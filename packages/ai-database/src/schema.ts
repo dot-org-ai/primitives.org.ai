@@ -3233,10 +3233,10 @@ async function generateEntity(
     if (!field.isRelation) {
       if (field.type === 'string') {
         // Generate context-aware content
-        data[fieldName] = generateContextAwareValue(fieldName, type, fullContext, prompt)
+        data[fieldName] = generateContextAwareValue(fieldName, type, fullContext, prompt, context.parentData)
       } else if (field.isArray && field.type === 'string') {
         // Generate array of strings
-        data[fieldName] = [generateContextAwareValue(fieldName, type, fullContext, prompt)]
+        data[fieldName] = [generateContextAwareValue(fieldName, type, fullContext, prompt, context.parentData)]
       }
     } else if (field.operator === '<-' && field.direction === 'backward') {
       // Backward relation to parent - set the parent's ID if this entity's
@@ -3892,7 +3892,7 @@ async function resolveForwardFuzzy(
           const generateType = typesToSearch[0]!
           const generated = await generateEntity(
             generateType,
-            field.prompt || searchQuery,
+            searchQuery,  // Use searchQuery which prioritizes hint over field.prompt
             { parent: typeName, parentData: data, parentId },
             schema
           )
