@@ -24,6 +24,8 @@ import {
   type BatchStatus,
 } from '../batch-queue.js'
 import { schema as convertSchema, type SimpleSchema } from '../schema.js'
+import type { ZodTypeAny } from 'zod'
+import { zodToJsonSchema as zodToJsonSchemaLib } from 'zod-to-json-schema'
 
 // ============================================================================
 // Types
@@ -380,39 +382,14 @@ const openaiAdapter: BatchAdapter = {
 // ============================================================================
 
 /**
- * Simple Zod to JSON Schema converter
- * In production, use a proper library like zod-to-json-schema
+ * Convert Zod schema to JSON Schema using the type-safe zod-to-json-schema library
  */
-function zodToJsonSchema(zodSchema: unknown): Record<string, unknown> {
-  // This is a simplified converter - in production use zod-to-json-schema
-  const schema = zodSchema as { _def?: { typeName?: string; shape?: unknown } }
-
-  if (!schema._def) {
-    return { type: 'object' }
-  }
-
-  const typeName = schema._def.typeName
-
-  switch (typeName) {
-    case 'ZodString':
-      return { type: 'string' }
-    case 'ZodNumber':
-      return { type: 'number' }
-    case 'ZodBoolean':
-      return { type: 'boolean' }
-    case 'ZodArray':
-      return { type: 'array', items: zodToJsonSchema((schema._def as any).type) }
-    case 'ZodObject': {
-      const shape = (schema._def as any).shape()
-      const properties: Record<string, unknown> = {}
-      for (const [key, value] of Object.entries(shape)) {
-        properties[key] = zodToJsonSchema(value)
-      }
-      return { type: 'object', properties, required: Object.keys(properties) }
-    }
-    default:
-      return { type: 'object' }
-  }
+function zodToJsonSchema(zodSchema: ZodTypeAny): Record<string, unknown> {
+  // ZodTypeAny is compatible with ZodSchema - cast to satisfy the library's type
+  return zodToJsonSchemaLib(zodSchema as Parameters<typeof zodToJsonSchemaLib>[0]) as Record<
+    string,
+    unknown
+  >
 }
 
 // ============================================================================

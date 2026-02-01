@@ -25,6 +25,7 @@
 
 import type { BatchProvider } from './batch-queue.js'
 import type { RequestContext as IRequestContext, ModelPricing } from './budget.js'
+import { assertNever } from './type-guards.js'
 
 // ============================================================================
 // Core Types (from template.ts equivalent)
@@ -343,8 +344,7 @@ export function getExecutionTier(itemCount: number): ExecutionTier {
       return 'flex'
     case 'deferred':
       return 'batch'
-    case 'auto':
-    default: {
+    case 'auto': {
       const flexThreshold = getFlexThreshold()
       const batchThreshold = getBatchThreshold()
 
@@ -356,6 +356,8 @@ export function getExecutionTier(itemCount: number): ExecutionTier {
         return 'batch'
       }
     }
+    default:
+      return assertNever(mode)
   }
 }
 

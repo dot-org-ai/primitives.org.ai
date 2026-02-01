@@ -140,7 +140,7 @@ export {
 } from './context.js'
 
 // Type guards
-export { isZodSchema } from './type-guards.js'
+export { isZodSchema, assertNever } from './type-guards.js'
 
 // ============================================================================
 // Export AI Proxy (the AI class/proxy from ai.ts)

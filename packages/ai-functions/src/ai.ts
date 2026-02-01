@@ -58,6 +58,7 @@ import type {
   AutoDefineResult,
 } from './types.js'
 import { schema as convertSchema, type SimpleSchema as SimpleSchemaType } from './schema.js'
+import { assertNever } from './type-guards.js'
 
 /**
  * Options for creating an AI RPC client instance
@@ -319,7 +320,7 @@ function createDefinedFunction<TOutput, TInput>(
       case 'human':
         return executeHumanFunction(definition, args) as Promise<TOutput>
       default:
-        throw new Error(`Unknown function type: ${(definition as FunctionDefinition).type}`)
+        return assertNever(definition)
     }
   }
 
@@ -515,7 +516,7 @@ async function executeGenerativeFunction<TOutput, TInput>(
     }
 
     default:
-      throw new Error(`Unknown output type: ${output}`)
+      return assertNever(output)
   }
 }
 

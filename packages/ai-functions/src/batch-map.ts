@@ -30,6 +30,7 @@ import {
 import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
 import { generateObject, generateText } from './generate.js'
 import type { SimpleSchema } from './schema.js'
+import { assertNever } from './type-guards.js'
 
 // ============================================================================
 // Types
@@ -149,7 +150,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
         return this._resolveViaBatchAPI()
 
       default:
-        return this._resolveImmediately()
+        return assertNever(tier)
     }
   }
 
@@ -349,8 +350,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
         })
         return (listResult.object as { items: string[] }).items
 
-      case 'object':
-      default:
+      case 'object': {
         const objResult = await generateObject({
           model,
           schema: op.schema || { result: 'The result' },
@@ -358,6 +358,10 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           ...(op.system !== undefined && { system: op.system }),
         })
         return objResult.object
+      }
+
+      default:
+        return assertNever(op.type)
     }
   }
 
@@ -575,6 +579,6 @@ export function isBatchMapPromise(value: unknown): value is BatchMapPromise<unkn
     value !== null &&
     typeof value === 'object' &&
     BATCH_MAP_SYMBOL in value &&
-    (value as any)[BATCH_MAP_SYMBOL] === true
+    (value as Record<symbol, unknown>)[BATCH_MAP_SYMBOL] === true
   )
 }

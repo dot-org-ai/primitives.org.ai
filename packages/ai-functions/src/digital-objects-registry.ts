@@ -30,6 +30,7 @@ import type {
   AgenticFunctionDefinition,
   HumanFunctionDefinition,
 } from './types.js'
+import { assertNever } from './type-guards.js'
 
 /**
  * Noun names for function types
@@ -111,6 +112,8 @@ function typeToNoun(type: FunctionDefinition['type']): string {
       return FUNCTION_NOUNS.AGENTIC
     case 'human':
       return FUNCTION_NOUNS.HUMAN
+    default:
+      return assertNever(type)
   }
 }
 
@@ -171,6 +174,8 @@ function definitionToData(definition: FunctionDefinition): StoredFunctionDefinit
         ...(humanDef.assignee !== undefined && { assignee: humanDef.assignee }),
       }
     }
+    default:
+      return assertNever(definition)
   }
 }
 
@@ -252,6 +257,8 @@ function dataToDefinition(data: StoredFunctionDefinition): FunctionDefinition {
       if (data.assignee !== undefined) def.assignee = data.assignee
       return def
     }
+    default:
+      return assertNever(data.type)
   }
 }
 
