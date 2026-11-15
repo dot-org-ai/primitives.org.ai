@@ -286,3 +286,6 @@ export function createGeminiEmbedder(options: GeminiEmbedderOptions = {}): Gemin
   }
   return embedder
 }
+
+// Judges for find-or-create (structured output, and the Decisions API).
+export * from './gemini-judge.js'

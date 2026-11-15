@@ -25,6 +25,22 @@
     "./client": {
       "import": "./dist/client.js",
       "types": "./dist/client.d.ts"
+    },
+    "./judge": {
+      "import": "./dist/judge.js",
+      "types": "./dist/judge.d.ts"
+    },
+    "./jev": {
+      "import": "./dist/providers/jev.js",
+      "types": "./dist/providers/jev.d.ts"
+    },
+    "./openai-decisions": {
+      "import": "./dist/providers/openai-decisions.js",
+      "types": "./dist/providers/openai-decisions.d.ts"
+    },
+    "./cloudflare-judge": {
+      "import": "./dist/providers/cloudflare-judge.js",
+      "types": "./dist/providers/cloudflare-judge.d.ts"
     }
   },
   "scripts": {
@@ -39,7 +55,8 @@
   },
   "dependencies": {
     "ai": "^5.0.0",
-    "language-models": "workspace:*"
+    "language-models": "workspace:*",
+    "zod": "^4.4.3"
   },
   "optionalDependencies": {
     "@ai-sdk/amazon-bedrock": "^3.0.0",
