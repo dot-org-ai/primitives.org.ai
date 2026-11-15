@@ -3836,7 +3836,7 @@ function createDBFindBackend(
   embedder?: EmbeddingProvider
 ): FindOrCreateBackend {
   if (isLiveVectorAdapter(provider)) {
-    return createLiveDBFindBackend({ adapter: provider, embed: embedFnFor(embedder) })
+    return createLiveDBFindBackend({ adapter: provider, embed: embedFnFor(embedder), keyOf })
   }
   return createGenericDBFindBackend(provider, keyOf)
 }

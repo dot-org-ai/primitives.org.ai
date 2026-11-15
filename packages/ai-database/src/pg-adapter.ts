@@ -128,7 +128,7 @@ import {
   validateListOptions,
   validateSearchOptions,
 } from './validation.js'
-import { EntityNotFoundError } from './errors.js'
+import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 
 // =============================================================================
 // Executor shape — driver-agnostic
@@ -643,13 +643,28 @@ export class PostgresProvider
     const now = new Date().toISOString()
     const payload = { ...data, createdAt: now, updatedAt: now }
 
-    await this.executor(
+    // Insert-or-find on the primary key (ns, id). A declared natural key gives a
+    // deterministic id (natural-key.ts), so the primary key is the unique index
+    // on the key: concurrent writers of one key race here, exactly one row is
+    // written, and every writer gets that row back.
+    const inserted = await this.executor(
       `INSERT INTO ${this.schema}.things (ns, id, type, data) VALUES ($1, $2, $3, $4::jsonb)
-       ON CONFLICT ON CONSTRAINT things_pk DO NOTHING`,
+       ON CONFLICT ON CONSTRAINT things_pk DO NOTHING
+       RETURNING id`,
       [this.namespace, entityId, type, JSON.stringify(payload)]
     )
+    if (inserted.length > 0) return { ...payload, $id: entityId, $type: type }
 
-    return { ...payload, $id: entityId, $type: type }
+    const rows = await this.executor(
+      `SELECT type, data FROM ${this.schema}.things WHERE ns = $1 AND id = $2 LIMIT 1`,
+      [this.namespace, entityId]
+    )
+    const existing = rows[0]
+    if (!existing) return { ...payload, $id: entityId, $type: type }
+    if (existing['type'] !== undefined && String(existing['type']) !== type) {
+      throw new EntityAlreadyExistsError(type, entityId, 'create')
+    }
+    return { ...asJsonb(existing['data']), $id: entityId, $type: type }
   }
 
   async update(

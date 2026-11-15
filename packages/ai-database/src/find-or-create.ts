@@ -273,6 +273,12 @@ export interface LiveDBFindBackendOptions {
   readonly embed: EmbedFn
   /** ANN metric to query the adapter with (default `'cosine'`). */
   readonly metric?: string
+  /**
+   * A type's declared natural key (`$key`), or undefined. For a keyed type the
+   * exact tier's key is the record id (natural-key.ts), so it is probed with a
+   * primary-key `get` before the name index.
+   */
+  readonly keyOf?: (noun: string) => unknown
 }
 
 /**
@@ -364,6 +370,7 @@ function rowText(row: Record<string, unknown>): string {
 export function createLiveDBFindBackend(options: LiveDBFindBackendOptions): FindOrCreateBackend {
   const { adapter, embed } = options
   const metric = options.metric ?? 'cosine'
+  const keyOf = options.keyOf ?? (() => undefined)
   // Resolve the FTS routing decision once: an adapter that advertises ranked
   // `tsvector` FTS + the normalized-key index gets the indexed lexical/exact
   // tiers; everything else (ClickHouse, memory, an FTS-less pg) falls back.
@@ -372,6 +379,12 @@ export function createLiveDBFindBackend(options: LiveDBFindBackendOptions): Find
   return {
     async exactLookup(noun: string, normalizedKey: string): Promise<string | null> {
       if (!normalizedKey) return null
+      // A keyed type: the key is the record id, so one primary-key probe. A
+      // name passed here is not a valid id; the adapter rejects it and we move on.
+      if (keyOf(noun) !== undefined) {
+        const row = await adapter.get(noun, normalizedKey).catch(() => null)
+        if (row) return normalizedKey
+      }
       // FTS adapter: a single O(1) probe of the normalized-key expression index.
       if (fts && adapter.keyLookup) {
         return adapter.keyLookup(noun, normalizedKey)

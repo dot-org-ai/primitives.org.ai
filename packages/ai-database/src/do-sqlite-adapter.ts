@@ -67,7 +67,7 @@ import type {
   VectorSearchHit,
   VectorSimilarityMetric,
 } from './db-provider-port.js'
-import { VectorSearchUnavailableError } from './errors.js'
+import { EntityAlreadyExistsError, VectorSearchUnavailableError } from './errors.js'
 
 // =============================================================================
 // Cloudflare Workers shape (declared structurally so this module compiles in
@@ -690,11 +690,20 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     const body: Record<string, unknown> = { type, data }
     if (id !== undefined) body['id'] = id
 
-    const row = await this.doFetch<DOEntityRow>(
-      { type },
-      '/data',
+    const stub = this.resolveStub({ type })
+    const response = await stub.fetch(
+      'https://do.test/data',
       DOSqliteAdapter.jsonInit('POST', body)
     )
+    // Insert-or-find on the id. A declared natural key gives a deterministic id
+    // (natural-key.ts), so `_data`'s primary key is the unique index on the key:
+    // a second writer of the same key gets the stored record, not an error.
+    if (response.status === 409 && id !== undefined) {
+      const existing = await this.get(type, id)
+      if (existing) return existing
+      throw new EntityAlreadyExistsError(type, id, 'create')
+    }
+    const row = await this.parseResponse<DOEntityRow>(response, '/data')
     return DOSqliteAdapter.normalizeEntity(row)
   }
 
