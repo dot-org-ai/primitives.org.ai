@@ -232,9 +232,31 @@ export type {
   Action as MemoryAction,
   Artifact as MemoryArtifact,
   MemoryProviderOptions,
-  // Embedding provider interface for pluggable embeddings
-  EmbeddingProvider,
 } from './memory-provider.js'
+
+// Embeddings: the provider seam, a content-addressed cache, calibration
+export {
+  withEmbeddingCache,
+  MemoryEmbeddingStore,
+  JsonlEmbeddingStore,
+  embeddingCacheKey,
+  normalizeEmbeddingText,
+  calibrateThreshold,
+  scorePairs,
+  reportsEmbeddingStatus,
+} from './embedding.js'
+export type {
+  EmbeddingProvider,
+  EmbeddingStatus,
+  EmbeddingStore,
+  EmbeddingCacheStats,
+  CachedEmbeddingProvider,
+  MatchThresholds,
+  MatchingConfig,
+  LabelledScore,
+  Calibration,
+  ScoreSummary,
+} from './embedding.js'
 
 // Event/Action/Artifact types for @mdxdb adapters (simple event sourcing style)
 export type { Event, Action, Artifact } from './schema.js'
