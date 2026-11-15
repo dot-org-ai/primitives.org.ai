@@ -187,6 +187,34 @@ export class AIGenerationError extends DatabaseError {
 }
 
 /**
+ * Error thrown when a configured embedding provider fails or returns no vector.
+ *
+ * Raised instead of silently substituting a mock embedding, so similarity
+ * scores are never computed against fake vectors without anyone knowing.
+ *
+ * @example
+ * ```ts
+ * throw new EmbeddingError('provider down', 'Product', 'custom-provider', err)
+ * // Error: Embedding failed for Product (custom-provider): provider down
+ * ```
+ */
+export class EmbeddingError extends DatabaseError {
+  public readonly code = 'EMBEDDING_ERROR'
+
+  constructor(message: string, entityType: string, public readonly source?: string, cause?: Error) {
+    const sourceInfo = source ? ` (${source})` : ''
+    super(
+      `Embedding failed for ${entityType}${sourceInfo}: ${message}`,
+      'embed',
+      entityType,
+      undefined,
+      cause
+    )
+    this.name = 'EmbeddingError'
+  }
+}
+
+/**
  * Error thrown when semantic search operations fail.
  *
  * @example

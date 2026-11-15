@@ -526,6 +526,7 @@ export {
   EntityAlreadyExistsError,
   ValidationError,
   AIGenerationError,
+  EmbeddingError,
   SemanticSearchError,
   VectorSearchUnavailableError,
   // Capability errors (re-exported from provider-capabilities)

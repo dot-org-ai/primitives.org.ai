@@ -37,7 +37,12 @@ import {
   validateFieldName,
   isDangerousField,
 } from './validation.js'
-import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
+import {
+  EntityNotFoundError,
+  EntityAlreadyExistsError,
+  EmbeddingError,
+  SemanticSearchError,
+} from './errors.js'
 import { logWarn } from './logger.js'
 
 // =============================================================================
@@ -755,6 +760,43 @@ export class MemoryProvider implements DBProvider {
   }
 
   /**
+   * Embed one text with the configured source.
+   *
+   * Priority: a custom `embeddingProvider`, then ai-functions when
+   * `useAiFunctions` is set, else the deterministic mock. The mock is used
+   * only when no real provider is configured: a configured provider that
+   * throws or returns no vector raises {@link EmbeddingError} rather than
+   * silently falling back to fake vectors.
+   *
+   * @internal
+   */
+  private async embedText(
+    text: string,
+    type: string
+  ): Promise<{ embedding: number[]; source: 'custom-provider' | 'ai-functions' | 'mock' }> {
+    if (!this.embeddingProvider && !this.useAiFunctions) {
+      return { embedding: this.generateEmbedding(text), source: 'mock' }
+    }
+    const source = this.embeddingProvider ? 'custom-provider' : 'ai-functions'
+    let embedding: number[] | undefined
+    try {
+      if (this.embeddingProvider) {
+        embedding = (await this.embeddingProvider.embedTexts([text])).embeddings[0]
+      } else {
+        const { embedTexts } = await import('ai-functions')
+        embedding = (await embedTexts([text])).embeddings[0]
+      }
+    } catch (err) {
+      const cause = err instanceof Error ? err : undefined
+      throw new EmbeddingError(cause?.message ?? String(err), type, source, cause)
+    }
+    if (!Array.isArray(embedding) || embedding.length === 0) {
+      throw new EmbeddingError('the provider returned no vector', type, source)
+    }
+    return { embedding, source }
+  }
+
+  /**
    * Auto-generate and store an embedding for an entity
    *
    * Called during create/update operations to automatically generate
@@ -780,36 +822,8 @@ export class MemoryProvider implements DBProvider {
     const { text, fields: embeddedFields } = extractEmbeddableText(data, fields)
     if (!text.trim()) return
 
-    let embedding: number[]
-    let dimensions: number = this.embeddingDimensions
-    let source: string = 'mock'
-
-    // Priority: embeddingProvider > useAiFunctions > mock
-    if (this.embeddingProvider) {
-      try {
-        const result = await this.embeddingProvider.embedTexts([text])
-        embedding = result.embeddings[0] ?? this.generateEmbedding(text)
-        dimensions = embedding.length
-        source = 'custom-provider'
-      } catch (err) {
-        logWarn('Custom embedding provider failed, falling back to mock:', err)
-        embedding = this.generateEmbedding(text)
-      }
-    } else if (this.useAiFunctions) {
-      try {
-        const { embedTexts } = await import('ai-functions')
-        const result = await embedTexts([text])
-        embedding = result.embeddings[0] ?? this.generateEmbedding(text)
-        dimensions = embedding.length
-        source = 'ai-functions'
-      } catch (err) {
-        // Fallback to mock embedding if ai-functions fails
-        logWarn('ai-functions embedTexts failed, falling back to mock:', err)
-        embedding = this.generateEmbedding(text)
-      }
-    } else {
-      embedding = this.generateEmbedding(text)
-    }
+    const { embedding, source } = await this.embedText(text, type)
+    const dimensions = source === 'mock' ? this.embeddingDimensions : embedding.length
 
     const contentHash = generateContentHash(text)
 
@@ -972,27 +986,13 @@ export class MemoryProvider implements DBProvider {
     const limit = options?.limit ?? 10
     const minScore = options?.minScore ?? 0
 
-    // Generate query embedding
+    // Generate query embedding (a configured provider that fails is an error)
     let queryEmbedding: number[]
-    if (this.embeddingProvider) {
-      try {
-        const result = await this.embeddingProvider.embedTexts([query])
-        queryEmbedding = result.embeddings[0] ?? this.generateEmbedding(query)
-      } catch (err) {
-        logWarn('Custom embedding provider failed for query, falling back to mock:', err)
-        queryEmbedding = this.generateEmbedding(query)
-      }
-    } else if (this.useAiFunctions) {
-      try {
-        const { embedTexts } = await import('ai-functions')
-        const result = await embedTexts([query])
-        queryEmbedding = result.embeddings[0] ?? this.generateEmbedding(query)
-      } catch (err) {
-        logWarn('ai-functions embedTexts failed for query, falling back to mock:', err)
-        queryEmbedding = this.generateEmbedding(query)
-      }
-    } else {
-      queryEmbedding = this.generateEmbedding(query)
+    try {
+      queryEmbedding = (await this.embedText(query, type)).embedding
+    } catch (err) {
+      const cause = err instanceof Error ? err : undefined
+      throw new SemanticSearchError(cause?.message ?? String(err), type, query, cause)
     }
 
     // Get similarity function
