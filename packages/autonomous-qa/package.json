@@ -1,0 +1,36 @@
+{
+  "name": "autonomous-qa",
+  "version": "0.1.0",
+  "description": "The primitive definition of external, agent-first verification and attestation (observe -> judge -> attest). api.qa is its managed instance.",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "lint": "eslint .",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "ai-database": "workspace:*",
+    "business-as-code": "workspace:*"
+  },
+  "keywords": [
+    "verification",
+    "attestation",
+    "agent-experience",
+    "external-verifier",
+    "goodhart",
+    "primitives",
+    "ai"
+  ],
+  "license": "MIT"
+}
