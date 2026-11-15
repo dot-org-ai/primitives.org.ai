@@ -239,17 +239,15 @@ import type { DBProviderExtended, SemanticSearchResult } from './schema/index.js
 import {
   createFindPorts,
   createLiveDBFindBackend,
+  type EmbedFn,
   isLiveVectorAdapter,
   findOrCreate as gateFindOrCreate,
   findOrGenerate as gateFindOrGenerate,
   routeFuzzyRef,
   normalizeKey,
 } from './find-or-create.js'
-// The ai-functions embeddings socket (aip-jo1o.3): mode-aware text embedding for
-// the live backend's `embed` tier. COLLAPSE for entity-dedup (symmetric), MATCH
-// for relationship resolution (asymmetric). The two modes must never be globally
-// flipped — the call site picks one per query.
-import { embedText, MATCH_MODE, COLLAPSE_MODE } from 'ai-functions/embeddings'
+// The configured embedder feeds the live backend's `embed` tier (no default model).
+import type { EmbeddingProvider, MatchingConfig } from './embedding.js'
 import type {
   FindOrCreateBackend,
   FindOrCreateInput,
@@ -271,6 +269,8 @@ import {
   primaryText,
   recordEscalation,
   resolveFuzzyTarget,
+  matchBand,
+  similarityStatus,
 } from './schema/fuzzy-gate.js'
 import type { EscalationsAPI } from './schema/fuzzy-gate.js'
 
@@ -1293,6 +1293,25 @@ export interface DBOptions {
    * ```
    */
   aiGeneration?: Partial<AIGenerationConfig>
+  /**
+   * Find-or-create similarity thresholds, for every type and per target type.
+   * A type's own `$fuzzyThreshold` / `$judgeFloor` win over these; these win
+   * over the embedding provider's calibrated, model-specific defaults.
+   *
+   * @example
+   * ```ts
+   * DB(schema, { matching: { find: 0.86, judgeFloor: 0.78, types: { Verb: { find: 0.9 } } } })
+   * ```
+   */
+  matching?: MatchingConfig
+  /**
+   * The embedding provider find-or-create uses. On a provider that embeds
+   * (memory, TSV) it is installed there unless that provider already has one;
+   * on a live vector adapter (Postgres, ClickHouse, DO) it embeds the query for
+   * the vector tier and each minted record. With none, no embedding call is
+   * made anywhere and matching is by exact key and normalised name.
+   */
+  embeddingProvider?: EmbeddingProvider
 }
 
 // =============================================================================
@@ -2445,6 +2464,31 @@ export function DB<TSchema extends DatabaseSchema>(
     return localProviderPromise
   }
 
+  // Matching thresholds and the gate's embedder travel with the parsed schema,
+  // which every resolver already receives.
+  if (options?.matching) {
+    ;(parsedSchema as ParsedSchema & { matching?: MatchingConfig }).matching = options.matching
+  }
+  if (options?.embeddingProvider) {
+    const embedder = options.embeddingProvider
+    ;(parsedSchema as ParsedSchema & { embedder?: EmbeddingProvider }).embedder = embedder
+    getProvider()
+      .then((provider) => {
+        const settable = provider as DBProvider & {
+          setEmbeddingProvider?: (p: EmbeddingProvider) => void
+        }
+        if (
+          typeof settable.setEmbeddingProvider === 'function' &&
+          similarityStatus(provider).source !== 'provider'
+        ) {
+          settable.setEmbeddingProvider(embedder)
+        }
+      })
+      .catch(() => {
+        // Provider resolution errors surface on first use.
+      })
+  }
+
   // Configure provider with embeddings settings if provided
   if (options?.embeddings) {
     const embeddingsConfig = options.embeddings
@@ -2768,7 +2812,6 @@ export function DB<TSchema extends DatabaseSchema>(
       // ---------------------------------------------------------------------
       {
         const nounMeta = entity.schema as SchemaMetadata | undefined
-        const nounThreshold = nounMeta?.$fuzzyThreshold ?? 0.75
         const generationPolicy: GenerationPolicy = nounMeta?.$generation ?? 'auto'
         const nounMode: GateMode = 'symmetric-collapse'
 
@@ -2781,9 +2824,11 @@ export function DB<TSchema extends DatabaseSchema>(
           ports: FindPorts
         }> => {
           const keyOf = keyLookupFor(parsedSchema)
-          const provider = withNaturalKeys(await getProvider(), keyOf)
-          const backend = createDBFindBackend(provider, keyOf)
-          const ports = createFindPorts(backend, { thresholds: () => gateBandFor(nounThreshold) })
+          const base = await getProvider()
+          const provider = withNaturalKeys(base, keyOf)
+          const backend = createDBFindBackend(provider, keyOf, gateEmbedderFor(parsedSchema))
+          const band = matchBand(parsedSchema, [entityName], undefined, similarityStatus(base))
+          const ports = createFindPorts(backend, { thresholds: () => band })
           return { backend, ports }
         }
 
@@ -3664,7 +3709,7 @@ async function cascadeResolveFuzzyProposal(
   const generateType = typesToSearch[0]!
   const relatedEntityDef = schema.entities.get(generateType)!
   const threshold =
-    field.threshold ?? (entityDef.schema as SchemaMetadata | undefined)?.$fuzzyThreshold ?? 0.75
+    field.threshold ?? (entityDef.schema as SchemaMetadata | undefined)?.$fuzzyThreshold
 
   const proposal = await cascadeGenerateEntity(
     generateType,
@@ -3684,7 +3729,7 @@ async function cascadeResolveFuzzyProposal(
     schema,
     typesToSearch,
     text,
-    threshold,
+    ...(threshold !== undefined ? { threshold } : {}),
     ...(keyed ? { exactIds: new Map([[generateType, keyed]]) } : {}),
     exactName: primaryText(proposal) !== undefined,
   })
@@ -3753,18 +3798,21 @@ async function cascadeResolveFuzzyProposal(
 // findOrCreate gate adapter (aip-jo1o.1/.2/.3) — DBProvider → FindOrCreateBackend
 // =============================================================================
 
+/** The embedder `DB(schema, { embeddingProvider })` attached to the parsed schema. */
+function gateEmbedderFor(schema: ParsedSchema): EmbeddingProvider | undefined {
+  return (schema as ParsedSchema & { embedder?: EmbeddingProvider }).embedder
+}
+
 /**
- * The mode-aware embedding socket the live backend's `embed` tier rides
- * (aip-jo1o.3): COLLAPSE for symmetric entity-dedup, MATCH for asymmetric
- * relationship resolution. Returns the bare vector (the gate only needs the
- * embedding, not the usage).
+ * The embedding socket the live backend's `embed` tier rides. Every call goes
+ * to the configured embedder; with none, it returns an empty vector (the
+ * vector tier then finds nothing and minting skips embed-on-write), so no
+ * network call can happen. The gate mode is not applied as a text prefix:
+ * prefixes are model-specific, so they belong to the embedder.
  */
-async function embedForGate(text: string, mode: GateMode): Promise<number[]> {
-  const { embedding } = await embedText(
-    text,
-    mode === 'symmetric-collapse' ? COLLAPSE_MODE : MATCH_MODE
-  )
-  return embedding
+function embedFnFor(embedder: EmbeddingProvider | undefined): EmbedFn {
+  if (!embedder) return async () => []
+  return async (text: string) => (await embedder.embedTexts([text])).embeddings[0] ?? []
 }
 
 /**
@@ -3784,10 +3832,11 @@ async function embedForGate(text: string, mode: GateMode): Promise<number[]> {
  */
 function createDBFindBackend(
   provider: DBProvider,
-  keyOf: (type: string) => unknown = () => undefined
+  keyOf: (type: string) => unknown = () => undefined,
+  embedder?: EmbeddingProvider
 ): FindOrCreateBackend {
   if (isLiveVectorAdapter(provider)) {
-    return createLiveDBFindBackend({ adapter: provider, embed: embedForGate })
+    return createLiveDBFindBackend({ adapter: provider, embed: embedFnFor(embedder) })
   }
   return createGenericDBFindBackend(provider, keyOf)
 }
@@ -3931,7 +3980,11 @@ async function resolveBackwardFuzzy(
   const resolved = { ...data }
   // Type-safe access to schema metadata with default fallback
   const schemaWithMeta = entity.schema as SchemaMetadata | undefined
-  const threshold = schemaWithMeta?.$fuzzyThreshold ?? 0.75
+  const status = similarityStatus(provider)
+  // With no embedder there is nothing to ground on by meaning.
+  if (status.source === 'none') return resolved
+  const thresholdFor = (types: readonly string[]): number =>
+    matchBand(schema, types, schemaWithMeta?.$fuzzyThreshold, status).autoLink
 
   /**
    * Search all union types in parallel and return matches
@@ -3977,6 +4030,7 @@ async function resolveBackwardFuzzy(
 
       // Get all types to search (union types or just the single related type)
       const typesToSearch = field.unionTypes || [field.relatedType!]
+      const threshold = thresholdFor(typesToSearch)
 
       // Check if provider supports semantic search
       if (hasSemanticSearch(provider)) {
@@ -4109,7 +4163,7 @@ async function resolveForwardFuzzy(
   }> = []
   // Type-safe access to schema metadata with default fallback
   const schemaWithMeta = entity.schema as SchemaMetadata | undefined
-  const defaultThreshold = schemaWithMeta?.$fuzzyThreshold ?? 0.75
+  const defaultThreshold = schemaWithMeta?.$fuzzyThreshold
 
   for (const [fieldName, field] of entity.fields) {
     if (field.operator === '~>' && field.direction === 'forward') {
@@ -4175,7 +4229,7 @@ async function resolveForwardFuzzy(
             schema,
             typesToSearch,
             text: hintStr,
-            threshold,
+            ...(threshold !== undefined ? { threshold } : {}),
           })
           if (verdict.kind === 'quarantine') {
             // Never auto-mint on uncertainty: leave this hint unresolved, record it.
@@ -4256,7 +4310,7 @@ async function resolveForwardFuzzy(
           schema,
           typesToSearch,
           text: searchQuery,
-          threshold,
+          ...(threshold !== undefined ? { threshold } : {}),
         })
         if (verdict.kind === 'quarantine') {
           // Never auto-mint on uncertainty: leave the field unresolved, record it.
@@ -4404,7 +4458,7 @@ async function resolveReferenceSpec(
       schema,
       typesToSearch,
       text: searchQuery,
-      threshold: spec.threshold ?? 0.75,
+      ...(spec.threshold !== undefined ? { threshold: spec.threshold } : {}),
     })
     if (verdict.kind === 'link' && match) {
       // Set metadata on contextData so it's available in the resolved entity

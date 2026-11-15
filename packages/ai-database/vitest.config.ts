@@ -27,6 +27,11 @@ export default defineConfig({
 
     globals: true,
     environment: 'node',
+    // The existing suite drives similarity paths with the deterministic mock
+    // embedding, so it opts in explicitly. Production code gets no mock: with no
+    // embedding provider, similarity search is off (see src/embedding.ts).
+    // Tests of the safe default pass `mockEmbeddings: false`.
+    env: { AI_DATABASE_MOCK_EMBEDDINGS: '1' },
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
     // test/worker/** and test/core-schema.test.ts require @cloudflare/vitest-pool-workers
     // (they import 'cloudflare:test' and use DurableObject stubs with SQLite storage).

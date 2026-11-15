@@ -10,12 +10,25 @@
  * - `quarantine` — mint nothing, leave the field unresolved, and record an
  *   {@link Escalation} a caller can list
  *
- * Thresholds: `autoLink` is the field's threshold (field-level `(0.8)`, else the
- * referencing type's `$fuzzyThreshold`, else 0.75). `judgeFloor` is the target
- * type's `$judgeFloor`; when absent the band collapses to a single cutoff
- * (`score >= threshold` links, anything else mints), which is the historical
- * behaviour. A best match in `[judgeFloor, autoLink)` escalates, because the
- * schema path has no ratifier: the gate never auto-mints on uncertainty.
+ * Thresholds ({@link matchBand}). The find threshold (`autoLink`), first set wins:
+ *
+ * 1. the field's own `(0.8)`, else the referencing type's `$fuzzyThreshold`
+ * 2. the target type's `$fuzzyThreshold`
+ * 3. `DB(schema, { matching: { types: { Target: { find } } } })`
+ * 4. `DB(schema, { matching: { find } })`
+ * 5. the embedding provider's calibrated `thresholds.find` (model-specific)
+ * 6. 0.75, the historical default (tuned to nothing in particular)
+ *
+ * The judge floor, first set wins: the target type's `$judgeFloor`, then
+ * `matching.types[Target].judgeFloor`, then `matching.judgeFloor`, then the
+ * provider's `thresholds.judgeFloor`; with none, the band collapses to a single
+ * cutoff (`score >= find` links, anything else mints). A best match in
+ * `[judgeFloor, find)` escalates, because the schema path has no ratifier: the
+ * gate never auto-mints on uncertainty.
+ *
+ * With no embedder ({@link similarityStatus} `none`) there is no semantic tier:
+ * the ladder is the exact key, then the normalised name (for hints too), and
+ * anything else is created or escalated by the gate's rules.
  *
  * @packageDocumentation
  */
@@ -23,6 +36,8 @@
 import type { ParsedSchema } from '../types.js'
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
+import { reportsEmbeddingStatus } from '../embedding.js'
+import type { EmbeddingStatus, MatchingConfig } from '../embedding.js'
 import { normalizeKey, routeFuzzyRef } from '../find-or-create.js'
 import type { FindPorts, GateCandidate, ThresholdBand, Verdict } from '../find-or-create.js'
 
@@ -75,19 +90,66 @@ export function primaryText(data: Record<string, unknown>): string | undefined {
   return typeof primary === 'string' && primary.trim() ? primary : undefined
 }
 
-/** The marginal band for a `~>` field (see the module comment). */
+/** The find threshold used when nothing else sets one. */
+export const DEFAULT_FIND_THRESHOLD = 0.75
+
+/**
+ * What a provider's similarity rests on. A provider that reports it (the
+ * memory and TSV providers) is asked; another provider with `semanticSearch`
+ * embeds by its own configuration and is trusted; one without has none.
+ */
+export function similarityStatus(provider: DBProvider): EmbeddingStatus {
+  if (reportsEmbeddingStatus(provider)) return provider.embeddingStatus()
+  return hasSemanticSearch(provider) ? { source: 'provider' } : { source: 'none' }
+}
+
+/** The matching config attached to a parsed schema by `DB(schema, { matching })`. */
+function matchingOf(schema: ParsedSchema): MatchingConfig | undefined {
+  return (schema as ParsedSchema & { matching?: MatchingConfig }).matching
+}
+
+/**
+ * The threshold band for a resolution against `typesToSearch` (see the module
+ * comment for precedence). `threshold` is the field-level or referencing-type
+ * value, when there is one.
+ */
+export function matchBand(
+  schema: ParsedSchema,
+  typesToSearch: readonly string[],
+  threshold?: number,
+  status?: EmbeddingStatus
+): ThresholdBand {
+  const matching = matchingOf(schema)
+  const lowest = (pick: (type: string) => unknown): number | undefined => {
+    let found: number | undefined
+    for (const type of typesToSearch) {
+      const v = pick(type)
+      if (typeof v === 'number') found = found === undefined ? v : Math.min(found, v)
+    }
+    return found
+  }
+  const find =
+    threshold ??
+    lowest((t) => schema.entities.get(t)?.schema?.['$fuzzyThreshold']) ??
+    lowest((t) => matching?.types?.[t]?.find) ??
+    matching?.find ??
+    status?.thresholds?.find ??
+    DEFAULT_FIND_THRESHOLD
+  const floor =
+    lowest((t) => schema.entities.get(t)?.schema?.['$judgeFloor']) ??
+    lowest((t) => matching?.types?.[t]?.judgeFloor) ??
+    matching?.judgeFloor ??
+    status?.thresholds?.judgeFloor
+  return { autoLink: find, judgeFloor: Math.min(floor ?? find, find) }
+}
+
+/** The marginal band for a `~>` field (kept for callers of the earlier API). */
 export function fuzzyBand(
   schema: ParsedSchema,
   typesToSearch: readonly string[],
   threshold: number
 ): ThresholdBand {
-  let floor: number | undefined
-  for (const type of typesToSearch) {
-    const declared = schema.entities.get(type)?.schema?.['$judgeFloor']
-    if (typeof declared === 'number')
-      floor = floor === undefined ? declared : Math.min(floor, declared)
-  }
-  return { autoLink: threshold, judgeFloor: Math.min(floor ?? threshold, threshold) }
+  return matchBand(schema, typesToSearch, threshold)
 }
 
 /**
@@ -103,12 +165,17 @@ export async function resolveFuzzyTarget(args: {
   schema: ParsedSchema
   typesToSearch: readonly string[]
   text: string
-  threshold: number
+  /** The field-level or referencing-type threshold, when one is declared. */
+  threshold?: number
   exactIds?: ReadonlyMap<string, string>
   exactName?: boolean
 }): Promise<FuzzyResolution> {
-  const { provider, schema, typesToSearch, text, threshold } = args
-  const band = fuzzyBand(schema, typesToSearch, threshold)
+  const { provider, schema, typesToSearch, text } = args
+  const status = similarityStatus(provider)
+  const band = matchBand(schema, typesToSearch, args.threshold, status)
+  // With no embedder, the normalised name is the only evidence beyond the key,
+  // so it applies to hints as well as generated proposals.
+  const exactName = args.exactName || status.source === 'none'
 
   // Exact tier: a declared natural key, then the normalized name/title/code.
   let exact: FuzzyCandidate | null = null
@@ -120,7 +187,7 @@ export async function resolveFuzzyTarget(args: {
     }
   }
   const key = normalizeKey(text)
-  if (!exact && key && args.exactName) {
+  if (!exact && key && exactName) {
     for (const type of typesToSearch) {
       const rows = await provider.list(type)
       const hit = rows.find((r) => {
@@ -136,7 +203,7 @@ export async function resolveFuzzyTarget(args: {
 
   // Semantic tier: everything at or above the judge floor, best first.
   const semantic: FuzzyCandidate[] = []
-  if (!exact && hasSemanticSearch(provider)) {
+  if (!exact && status.source !== 'none' && hasSemanticSearch(provider)) {
     for (const type of typesToSearch) {
       const matches = await provider.semanticSearch(type, text, {
         minScore: band.judgeFloor,

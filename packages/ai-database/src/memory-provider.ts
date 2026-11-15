@@ -44,6 +44,8 @@ import {
   SemanticSearchError,
 } from './errors.js'
 import { logWarn } from './logger.js'
+import { warnNoEmbedderOnce } from './embedding.js'
+import type { EmbeddingProvider, EmbeddingStatus } from './embedding.js'
 
 // =============================================================================
 // Semaphore for Concurrency Control
@@ -226,25 +228,7 @@ export interface Artifact {
   updatedAt?: Date
 }
 
-/**
- * Embedding provider interface for pluggable embedding generation
- *
- * Allows injecting custom embedding implementations for testing or
- * using different embedding providers (ai-functions, OpenAI, Voyage, etc.)
- */
-export interface EmbeddingProvider {
-  /** Embed multiple texts and return their embeddings */
-  embedTexts(texts: string[]): Promise<{ embeddings: number[][] }>
-  /** Find similar items based on query embedding */
-  findSimilar?<T>(
-    queryEmbedding: number[],
-    embeddings: number[][],
-    items: T[],
-    options?: { topK?: number; minScore?: number }
-  ): Array<{ item: T; score: number; index: number }>
-  /** Calculate cosine similarity between two vectors */
-  cosineSimilarity?(a: number[], b: number[]): number
-}
+export type { EmbeddingProvider } from './embedding.js'
 
 export interface MemoryProviderOptions {
   /** Concurrency limit for operations (default: 10) */
@@ -252,16 +236,28 @@ export interface MemoryProviderOptions {
   /** Embedding configuration per type */
   embeddings?: EmbeddingsConfig
   /**
-   * Use ai-functions for embeddings instead of deterministic mock embeddings.
-   * When enabled, embedTexts and cosineSimilarity from ai-functions will be used.
-   * Default: false (uses deterministic mock embeddings for testing)
+   * Use ai-functions' default embedding model (a network call per text).
+   * Default: false.
    */
   useAiFunctions?: boolean
   /**
-   * Custom embedding provider for testing or alternative embedding services.
-   * Takes precedence over useAiFunctions when provided.
+   * The embedding provider: anything with `embedTexts(texts)`, such as
+   * `createGeminiEmbedder()` from `ai-providers/gemini`, ideally wrapped in
+   * `withEmbeddingCache`. Takes precedence over `useAiFunctions`.
+   *
+   * With no provider (and no `useAiFunctions`), nothing is embedded:
+   * `semanticSearch` returns no results and find-or-create matches by exact
+   * key and normalised name only. A one-time warning says so.
    */
   embeddingProvider?: EmbeddingProvider
+  /**
+   * Use the deterministic mock embedding. For tests only: its scores mean
+   * nothing (unrelated names score around 0.98), but they let a test drive
+   * similarity paths offline. Ignored when a real provider is configured.
+   * Also enabled by the env var `AI_DATABASE_MOCK_EMBEDDINGS=1`.
+   * @default false
+   */
+  mockEmbeddings?: boolean
   /**
    * The number of dimensions for embeddings when using the built-in mock provider.
    *
@@ -272,7 +268,7 @@ export interface MemoryProviderOptions {
    * - 1024: Cohere embed-english-v3.0
    * - 4096: Voyage AI large models
    *
-   * Note: This option is ignored when using a custom embeddingProvider,
+   * Note: This option is ignored unless `mockEmbeddings` is on,
    * as the provider determines its own dimensions.
    *
    * @default 384
@@ -663,10 +659,16 @@ export class MemoryProvider implements DBProvider {
   // Embedding dimensions for mock provider
   private embeddingDimensions: number
 
+  // The deterministic mock, explicitly requested (tests only)
+  private mockEmbeddings: boolean
+
   constructor(options: MemoryProviderOptions = {}) {
     this.semaphore = new Semaphore(options.concurrency ?? 10)
     this.embeddingsConfig = options.embeddings ?? {}
     this.useAiFunctions = options.useAiFunctions ?? false
+    this.mockEmbeddings =
+      options.mockEmbeddings ??
+      (typeof process !== 'undefined' && process.env?.['AI_DATABASE_MOCK_EMBEDDINGS'] === '1')
     if (options.embeddingProvider !== undefined) {
       this.embeddingProvider = options.embeddingProvider
     }
@@ -689,6 +691,29 @@ export class MemoryProvider implements DBProvider {
     } else {
       this.embeddingProvider = undefined as unknown as EmbeddingProvider
     }
+  }
+
+  /**
+   * Turn the deterministic mock embedding on or off (tests only)
+   */
+  setMockEmbeddings(enabled: boolean): void {
+    this.mockEmbeddings = enabled
+  }
+
+  /**
+   * What this provider's similarity scores rest on: a configured provider,
+   * the explicitly requested mock, or nothing.
+   */
+  embeddingStatus(): EmbeddingStatus {
+    if (this.embeddingProvider) {
+      const status: EmbeddingStatus = { source: 'provider' }
+      if (this.embeddingProvider.model) status.model = this.embeddingProvider.model
+      if (this.embeddingProvider.thresholds) status.thresholds = this.embeddingProvider.thresholds
+      return status
+    }
+    if (this.useAiFunctions) return { source: 'provider', model: 'ai-functions-default' }
+    if (this.mockEmbeddings) return { source: 'mock', model: 'mock' }
+    return { source: 'none' }
   }
 
   /**
@@ -763,19 +788,21 @@ export class MemoryProvider implements DBProvider {
    * Embed one text with the configured source.
    *
    * Priority: a custom `embeddingProvider`, then ai-functions when
-   * `useAiFunctions` is set, else the deterministic mock. The mock is used
-   * only when no real provider is configured: a configured provider that
-   * throws or returns no vector raises {@link EmbeddingError} rather than
-   * silently falling back to fake vectors.
+   * `useAiFunctions` is set, then the mock when explicitly requested. With
+   * none of these, returns null (nothing is embedded, nothing is called). A
+   * configured provider that throws or returns no vector raises
+   * {@link EmbeddingError} rather than falling back to fake vectors.
    *
    * @internal
    */
   private async embedText(
     text: string,
     type: string
-  ): Promise<{ embedding: number[]; source: 'custom-provider' | 'ai-functions' | 'mock' }> {
+  ): Promise<{ embedding: number[]; source: 'custom-provider' | 'ai-functions' | 'mock' } | null> {
     if (!this.embeddingProvider && !this.useAiFunctions) {
-      return { embedding: this.generateEmbedding(text), source: 'mock' }
+      if (this.mockEmbeddings) return { embedding: this.generateEmbedding(text), source: 'mock' }
+      warnNoEmbedderOnce()
+      return null
     }
     const source = this.embeddingProvider ? 'custom-provider' : 'ai-functions'
     let embedding: number[] | undefined
@@ -804,9 +831,10 @@ export class MemoryProvider implements DBProvider {
    * is stored as an artifact associated with the entity.
    *
    * Priority for embedding generation:
-   * 1. Custom embeddingProvider if set (for testing or alternative services)
+   * 1. Custom embeddingProvider if set
    * 2. ai-functions if useAiFunctions is enabled
-   * 3. Deterministic mock embedding (default for testing)
+   * 3. Deterministic mock embedding, only when explicitly requested
+   * With none of these, nothing is stored.
    *
    * @param type - The entity type name
    * @param id - The entity ID
@@ -822,7 +850,9 @@ export class MemoryProvider implements DBProvider {
     const { text, fields: embeddedFields } = extractEmbeddableText(data, fields)
     if (!text.trim()) return
 
-    const { embedding, source } = await this.embedText(text, type)
+    const embedded = await this.embedText(text, type)
+    if (!embedded) return
+    const { embedding, source } = embedded
     const dimensions = source === 'mock' ? this.embeddingDimensions : embedding.length
 
     const contentHash = generateContentHash(text)
@@ -975,7 +1005,8 @@ export class MemoryProvider implements DBProvider {
    * Priority for embedding and similarity operations:
    * 1. Custom embeddingProvider if set
    * 2. ai-functions if useAiFunctions is enabled
-   * 3. Local mock implementations (default)
+   * 3. Local mock implementations, only when explicitly requested
+   * With none of these, returns no results (and warns once).
    */
   async semanticSearch(
     type: string,
@@ -989,7 +1020,9 @@ export class MemoryProvider implements DBProvider {
     // Generate query embedding (a configured provider that fails is an error)
     let queryEmbedding: number[]
     try {
-      queryEmbedding = (await this.embedText(query, type)).embedding
+      const embedded = await this.embedText(query, type)
+      if (!embedded) return []
+      queryEmbedding = embedded.embedding
     } catch (err) {
       const cause = err instanceof Error ? err : undefined
       throw new SemanticSearchError(cause?.message ?? String(err), type, query, cause)
