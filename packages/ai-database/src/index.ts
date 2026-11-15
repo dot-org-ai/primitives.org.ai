@@ -116,6 +116,14 @@ export type {
   SeedResult,
 } from './schema.js'
 
+// Value generator types (implement ValueGenerator and pass it to setValueGenerator)
+export type {
+  ValueGenerator,
+  GenerationRequest,
+  GenerationResult,
+  GenerationMetadata,
+} from './schema/value-generators/types.js'
+
 // Export CreateEventOptions and CreateActionOptions from types.ts
 // (the schema.js versions are for EventsAPI/ActionsAPI, these are for DBClientExtended)
 export type { CreateEventOptions, CreateActionOptions } from './types.js'
@@ -131,6 +139,10 @@ export {
   // AI Generation configuration
   configureAIGeneration,
   getAIGenerationConfig,
+  // Injectable value generation (a stub generator runs a cascade offline)
+  setValueGenerator,
+  getValueGenerator,
+  resetValueGenerator,
   // Schema parsing
   parseSchema,
   // Schema Definition

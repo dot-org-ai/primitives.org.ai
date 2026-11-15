@@ -123,6 +123,7 @@ export {
   // Cascade functions
   setValueGenerator,
   getValueGenerator,
+  resetValueGenerator,
   // Entity operations
   createEntityOperations,
   createEdgeEntityOperations,
@@ -166,7 +167,7 @@ export {
 import {
   generateAIFields,
   generateEntity as cascadeGenerateEntity,
-  generateContextAwareValue,
+  generateValue,
   generateNaturalLanguageContent,
   DEFAULT_MAX_DEPTH,
 } from './schema/cascade.js'
@@ -3109,10 +3110,10 @@ async function generateEntity(
     if (!field.isRelation) {
       if (field.type === 'string') {
         // Generate context-aware content
-        data[fieldName] = generateContextAwareValue(fieldName, type, fullContext, prompt)
+        data[fieldName] = await generateValue(fieldName, type, fullContext, prompt)
       } else if (field.isArray && field.type === 'string') {
         // Generate array of strings
-        data[fieldName] = [generateContextAwareValue(fieldName, type, fullContext, prompt)]
+        data[fieldName] = [await generateValue(fieldName, type, fullContext, prompt)]
       }
     } else if (field.operator === '<-' && field.direction === 'backward') {
       // Backward relation to parent - set the parent's ID if this entity's
@@ -3328,65 +3329,6 @@ async function resolveForwardExact(
     }
   }
   return { data: resolved, pendingRelations }
-}
-
-/**
- * Generate a simple entity with only scalar fields populated
- *
- * This is used by cascade generation to avoid infinite recursion.
- * Unlike generateEntity, this does NOT recursively generate nested relations.
- *
- * @param type - The type of entity to generate
- * @param prompt - Optional prompt for generation context
- * @param context - Parent context information
- * @param entityDef - The parsed entity definition
- */
-function generateSimpleEntity(
-  type: string,
-  prompt: string | undefined,
-  context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
-  entityDef: ParsedEntity,
-  schema?: ParsedSchema
-): Record<string, unknown> {
-  const data: Record<string, unknown> = {}
-
-  // Build context from parent $instructions and child $instructions
-  const contextParts: string[] = []
-  if (schema) {
-    const parentEntity = schema.entities.get(context.parent)
-    const parentInstructions = parentEntity?.schema?.['$instructions'] as string | undefined
-    const childInstructions = entityDef.schema?.['$instructions'] as string | undefined
-    if (parentInstructions) contextParts.push(parentInstructions)
-    if (childInstructions) contextParts.push(childInstructions)
-  }
-  if (prompt) contextParts.push(prompt)
-  for (const [key, value] of Object.entries(context.parentData)) {
-    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-      contextParts.push(`${key}: ${value}`)
-    }
-  }
-  const fullContext = contextParts.filter(Boolean).join(' | ')
-
-  for (const [fieldName, field] of entityDef.fields) {
-    if (!field.isRelation) {
-      const isPrompt = isPromptField(field)
-      if (field.type === 'string' || isPrompt) {
-        const fieldHint = isPrompt ? field.type : prompt
-        data[fieldName] = generateContextAwareValue(fieldName, type, fullContext, fieldHint)
-      } else if (field.isArray && (field.type === 'string' || isPrompt)) {
-        const fieldHint = isPrompt ? field.type : prompt
-        data[fieldName] = [generateContextAwareValue(fieldName, type, fullContext, fieldHint)]
-      }
-    } else if (field.operator === '<-' && field.direction === 'backward') {
-      // Backward relation to parent
-      if (field.relatedType === context.parent && context.parentId) {
-        data[fieldName] = context.parentId
-      }
-    }
-    // Skip forward relations - cascade will handle them
-  }
-
-  return data
 }
 
 /**
@@ -4399,12 +4341,7 @@ async function resolveReferenceSpec(
       if (!field.isOptional || isPrompt) {
         if (field.type === 'string' || isPrompt) {
           const fldHint = isPrompt ? field.type : undefined
-          generatedData[fieldName] = generateContextAwareValue(
-            fieldName,
-            spec.type,
-            genCtx,
-            fldHint
-          )
+          generatedData[fieldName] = await generateValue(fieldName, spec.type, genCtx, fldHint)
         } else if (field.type === 'number') {
           generatedData[fieldName] = 0
         } else if (field.type === 'boolean') {
@@ -4791,12 +4728,7 @@ function createEntityOperations<T>(
               }
             }
             const draftCtx = ctxParts.filter(Boolean).join(' | ')
-            const generatedText = generateContextAwareValue(
-              fieldName,
-              typeName,
-              draftCtx,
-              field.type
-            )
+            const generatedText = await generateValue(fieldName, typeName, draftCtx, field.type)
             draftData[fieldName] = generatedText
             if (options?.stream && options.onChunk) {
               options.onChunk(generatedText)

@@ -135,6 +135,8 @@ export {
   // Value generator configuration
   setValueGenerator,
   getValueGenerator,
+  resetValueGenerator,
+  generateValue,
 } from './cascade.js'
 
 // Re-export semantic functions

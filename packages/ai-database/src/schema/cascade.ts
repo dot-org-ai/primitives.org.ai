@@ -20,7 +20,7 @@ import {
   isPromptField,
 } from './resolve.js'
 import { PlaceholderValueGenerator } from './value-generators/index.js'
-import type { ValueGenerator } from './value-generators/types.js'
+import type { GenerationRequest, ValueGenerator } from './value-generators/types.js'
 
 // Re-export for backward compatibility
 export type { AIGenerationConfig, GenerationDetails } from './types.js'
@@ -46,12 +46,28 @@ const placeholderGenerator = new PlaceholderValueGenerator()
 let currentValueGenerator: ValueGenerator = placeholderGenerator
 
 /**
- * Configure the value generator to use for field generation
+ * Install the value generator every generation site uses: direct create, the
+ * draft/resolve pipeline, `->`/`~>` resolution and cascade.
+ *
+ * A generator other than the built-in placeholder also replaces the built-in
+ * LLM call (`generateObject` from `ai-functions`), so a stub generator runs a
+ * cascade fully offline. Implement {@link ValueGenerator.generateItems} to
+ * control how many children an array relationship gets.
  *
  * @param generator - The value generator instance to use
  */
 export function setValueGenerator(generator: ValueGenerator): void {
   currentValueGenerator = generator
+}
+
+/** Restore the built-in placeholder generator (and with it the built-in LLM path). */
+export function resetValueGenerator(): void {
+  currentValueGenerator = placeholderGenerator
+}
+
+/** True when a generator other than the built-in placeholder is installed. */
+export function hasCustomValueGenerator(): boolean {
+  return !(currentValueGenerator instanceof PlaceholderValueGenerator)
 }
 
 /**
@@ -148,7 +164,8 @@ async function generateEntityDataWithAI(
 ): Promise<Record<string, unknown> | null> {
   // Use injected config if provided, otherwise fall back to module-level config
   const config = injectedConfig ?? aiConfig
-  if (!config.enabled) {
+  // An injected value generator replaces the built-in LLM call.
+  if (!config.enabled || hasCustomValueGenerator()) {
     return null
   }
 
@@ -305,8 +322,23 @@ export function generateContextAwareValue(
     })
   }
 
-  // For non-PlaceholderValueGenerator instances, fall back to placeholder
-  // for backward compatibility (async generators require different call pattern)
+  // A custom generator that offers a synchronous method is honoured here too.
+  const syncCapable = generator as ValueGenerator & {
+    generateSync?: (request: GenerationRequest) => string
+  }
+  if (typeof syncCapable.generateSync === 'function') {
+    return syncCapable.generateSync({
+      fieldName,
+      type,
+      fullContext,
+      parentData,
+      ...(hint !== undefined && { hint }),
+    })
+  }
+
+  // Legacy synchronous callers with an async-only custom generator get the
+  // placeholder. Every internal generation site calls {@link generateValue}
+  // instead, which honours any installed generator.
   return placeholderGenerator.generateSync({
     fieldName,
     type,
@@ -314,6 +346,35 @@ export function generateContextAwareValue(
     parentData,
     ...(hint !== undefined && { hint }),
   })
+}
+
+/**
+ * Generate one field value with the installed value generator.
+ *
+ * Every internal generation site calls this, so a generator installed with
+ * {@link setValueGenerator} is honoured everywhere. The built-in placeholder
+ * gives the same values as {@link generateContextAwareValue}.
+ */
+export async function generateValue(
+  fieldName: string,
+  type: string,
+  fullContext: string,
+  hint: string | undefined,
+  parentData: Record<string, unknown> = {}
+): Promise<string> {
+  const request: GenerationRequest = {
+    fieldName,
+    type,
+    fullContext,
+    parentData,
+    ...(hint !== undefined && { hint }),
+  }
+  const generator = currentValueGenerator
+  if (generator instanceof PlaceholderValueGenerator) {
+    return generator.generateSync(request)
+  }
+  const result = await generator.generate(request)
+  return result.value
 }
 
 // =============================================================================
@@ -497,8 +558,9 @@ export async function generateAIFields(
     }
   }
 
-  // Try AI generation for all fields that need it
-  if (fieldsToGenerate.length > 0 && config.enabled) {
+  // Try AI generation for all fields that need it (an injected value generator
+  // replaces the built-in LLM call; it fills the fields below instead)
+  if (fieldsToGenerate.length > 0 && config.enabled && !hasCustomValueGenerator()) {
     try {
       const { generateObject } = await import('ai-functions')
 
@@ -544,13 +606,7 @@ export async function generateAIFields(
   // Fill in any remaining fields with placeholder values
   for (const { fieldName, prompt } of fieldsToGenerate) {
     if (result[fieldName] === undefined || result[fieldName] === null) {
-      result[fieldName] = generateContextAwareValue(
-        fieldName,
-        typeName,
-        fullContext,
-        prompt,
-        result
-      )
+      result[fieldName] = await generateValue(fieldName, typeName, fullContext, prompt, result)
     }
   }
 
@@ -724,7 +780,7 @@ export async function generateEntity(
 
       if (field.type === 'string' || isPrompt) {
         const fieldHint = isPrompt ? field.type : prompt
-        data[fieldName] = generateContextAwareValue(
+        data[fieldName] = await generateValue(
           fieldName,
           type,
           fullContext,
@@ -734,7 +790,7 @@ export async function generateEntity(
       } else if (field.isArray && (field.type === 'string' || isPrompt)) {
         const fieldHint = isPrompt ? field.type : prompt
         data[fieldName] = [
-          generateContextAwareValue(fieldName, type, fullContext, fieldHint, context.parentData),
+          await generateValue(fieldName, type, fullContext, fieldHint, context.parentData),
         ]
       }
     }
