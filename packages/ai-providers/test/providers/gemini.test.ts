@@ -164,6 +164,14 @@ describe('createGeminiEmbedder', () => {
     })
   })
 
+  it('declares itself uncalibrated until thresholds are measured or given', () => {
+    expect(createGeminiEmbedder({ apiKey: 'k' }).thresholds).toBeNull()
+    expect(createGeminiEmbedder({ apiKey: 'k', dimensions: 768 }).thresholds).toBeNull()
+    expect(
+      createGeminiEmbedder({ apiKey: 'k', thresholds: { find: 0.9, judgeFloor: 0.8 } }).thresholds
+    ).toEqual({ find: 0.9, judgeFloor: 0.8 })
+  })
+
   it('rejects an out-of-range dimension', () => {
     expect(() => createGeminiEmbedder({ apiKey: 'k', dimensions: 64 })).toThrow(RangeError)
   })

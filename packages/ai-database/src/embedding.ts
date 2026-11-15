@@ -65,8 +65,12 @@ export interface EmbeddingProvider {
   readonly model?: string
   /** Output dimensions, when known in advance. */
   readonly dimensions?: number
-  /** Calibrated thresholds for this model; used when the schema sets none. */
-  readonly thresholds?: MatchThresholds
+  /**
+   * Calibrated thresholds for this model; used when the schema sets none.
+   * `null` declares the model uncalibrated: every fuzzy match then escalates
+   * (exact key and name matches still link) until thresholds are set.
+   */
+  readonly thresholds?: MatchThresholds | null
   /** Find similar items based on query embedding */
   findSimilar?<T>(
     queryEmbedding: number[],
@@ -89,7 +93,7 @@ export interface EmbeddingProvider {
 export interface EmbeddingStatus {
   source: 'provider' | 'mock' | 'none'
   model?: string
-  thresholds?: MatchThresholds
+  thresholds?: MatchThresholds | null
 }
 
 /** A provider that reports what its similarity scores rest on. */
@@ -335,7 +339,7 @@ export function withEmbeddingCache(
   if (provider.dimensions !== undefined)
     (cached as { dimensions?: number }).dimensions = provider.dimensions
   if (provider.thresholds !== undefined) {
-    ;(cached as { thresholds?: MatchThresholds }).thresholds = provider.thresholds
+    ;(cached as { thresholds?: MatchThresholds | null }).thresholds = provider.thresholds
   }
   if (provider.cosineSimilarity) cached.cosineSimilarity = provider.cosineSimilarity.bind(provider)
   return cached

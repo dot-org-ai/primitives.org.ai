@@ -708,7 +708,9 @@ export class MemoryProvider implements DBProvider {
     if (this.embeddingProvider) {
       const status: EmbeddingStatus = { source: 'provider' }
       if (this.embeddingProvider.model) status.model = this.embeddingProvider.model
-      if (this.embeddingProvider.thresholds) status.thresholds = this.embeddingProvider.thresholds
+      if (this.embeddingProvider.thresholds !== undefined) {
+        status.thresholds = this.embeddingProvider.thresholds
+      }
       return status
     }
     if (this.useAiFunctions) return { source: 'provider', model: 'ai-functions-default' }

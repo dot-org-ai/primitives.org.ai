@@ -62,13 +62,17 @@ export interface GeminiMatchThresholds {
 }
 
 /**
- * Calibrated find-or-create thresholds for gemini-embedding-2 at 1536
- * dimensions with no prefix, embedding "name: definition". Model- and
- * setting-specific: a different model, dimension or prefix needs its own.
- * Measured on the apis.directory prototype's reconciliation record (see
- * prototype/cascade/calibrate.ts there); `undefined` until measured.
+ * Find-or-create thresholds for gemini-embedding-2 at 1536 dimensions with no
+ * prefix, embedding "name: definition". Model- and setting-specific: a
+ * different model, dimension or prefix needs its own.
+ *
+ * `null` means not yet calibrated: ai-database then escalates every fuzzy
+ * match (exact key and name matches still link) unless the schema or
+ * `DB(schema, { matching })` sets thresholds. Set from a run of
+ * prototype/cascade/calibrate.ts in apis.directory against the prototype's
+ * reconciliation record.
  */
-export const GEMINI_EMBEDDING_2_THRESHOLDS: GeminiMatchThresholds | undefined = undefined
+export const GEMINI_EMBEDDING_2_THRESHOLDS: GeminiMatchThresholds | null = null
 
 /** One batch request to the embeddings API. */
 export interface GeminiEmbedRequest {
@@ -163,8 +167,11 @@ export interface GeminiEmbedderOptions {
   retries?: number
   /** Base delay for backoff in ms (default 500). */
   retryDelayMs?: number
-  /** Override thresholds (default: the calibrated ones for the default setting). */
-  thresholds?: GeminiMatchThresholds
+  /**
+   * Override thresholds (default: the calibrated ones for the default
+   * setting; `null`, uncalibrated, for any other model, dimension or prefix).
+   */
+  thresholds?: GeminiMatchThresholds | null
   /** Injectable HTTP layer (tests stub this; default global fetch). */
   fetch?: typeof fetch
   /** API base URL (default the AI Studio v1beta endpoint). */
@@ -185,7 +192,7 @@ export interface GeminiEmbedder {
   /** Cache identity: model, dimensions and prefix (`gemini-embedding-2@1536`). */
   readonly model: string
   readonly dimensions: number
-  readonly thresholds?: GeminiMatchThresholds
+  readonly thresholds: GeminiMatchThresholds | null
   embedTexts(texts: string[]): Promise<{ embeddings: number[][] }>
   usage(): GeminiEmbedderUsage
 }
@@ -242,7 +249,11 @@ export function createGeminiEmbedder(options: GeminiEmbedderOptions = {}): Gemin
     dimensions === DEFAULT_GEMINI_EMBEDDING_DIMENSIONS &&
     prefix === ''
   const thresholds =
-    options.thresholds ?? (isDefaultSetting ? GEMINI_EMBEDDING_2_THRESHOLDS : undefined)
+    options.thresholds !== undefined
+      ? options.thresholds
+      : isDefaultSetting
+      ? GEMINI_EMBEDDING_2_THRESHOLDS
+      : null
 
   async function sendWithRetry(texts: string[]): Promise<number[][]> {
     for (let attempt = 0; ; attempt++) {
@@ -259,6 +270,7 @@ export function createGeminiEmbedder(options: GeminiEmbedderOptions = {}): Gemin
   const embedder: GeminiEmbedder = {
     model: `${modelId}@${dimensions}${prefix ? `+p${shortHash(prefix)}` : ''}`,
     dimensions,
+    thresholds,
     async embedTexts(texts: string[]): Promise<{ embeddings: number[][] }> {
       const embeddings: number[][] = []
       for (let i = 0; i < texts.length; i += batchSize) {
@@ -272,6 +284,5 @@ export function createGeminiEmbedder(options: GeminiEmbedderOptions = {}): Gemin
     },
     usage: () => ({ ...usage }),
   }
-  if (thresholds) (embedder as { thresholds?: GeminiMatchThresholds }).thresholds = thresholds
   return embedder
 }

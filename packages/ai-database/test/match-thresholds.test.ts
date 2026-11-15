@@ -69,6 +69,17 @@ describe('matchBand precedence', () => {
     expect(matchBand(schema, ['Noun'], 0.95).autoLink).toBe(0.95)
   })
 
+  it('an embedder that declares itself uncalibrated gives no band (escalate)', () => {
+    const status = { source: 'provider' as const, thresholds: null }
+    expect(matchBand(parsed({ Noun: NOUN }), ['Noun'], undefined, status)).toBeNull()
+    // Configured thresholds still apply.
+    const schema = parsed({ Noun: NOUN }, { find: 0.9, judgeFloor: 0.8 })
+    expect(matchBand(schema, ['Noun'], undefined, status)).toEqual({
+      autoLink: 0.9,
+      judgeFloor: 0.8,
+    })
+  })
+
   it('the judge floor never exceeds the find threshold', () => {
     const schema = parsed({ Noun: NOUN }, { find: 0.7, judgeFloor: 0.9 })
     expect(matchBand(schema, ['Noun'])).toEqual({ autoLink: 0.7, judgeFloor: 0.7 })

@@ -143,3 +143,36 @@ describe('no embedding provider: similarity is off', () => {
     })
   })
 })
+
+describe('an uncalibrated real embedder escalates fuzzy matches', () => {
+  it('a near proposal is queued, not linked or minted', async () => {
+    const provider = createMemoryProvider({
+      embeddingProvider: {
+        model: 'uncalibrated-model',
+        thresholds: null,
+        async embedTexts(texts: string[]) {
+          return {
+            embeddings: texts.map((t) => {
+              const s = t.toLowerCase()
+              return [s.includes('stripe') ? 1 : 0, s.includes('payments') ? 1 : 0, 0.1]
+            }),
+          }
+        },
+      },
+    })
+    setProvider(provider)
+    const { db, escalations } = DB(schema())
+    await db.Vendor.create({ name: 'Stripe', description: 'Online money movement' })
+    const product = await db.Product.create({
+      name: 'Billing',
+      description: 'Recurring billing',
+      vendorHint: 'Stripe Payments',
+    })
+
+    expect(await provider.list('Vendor')).toHaveLength(1)
+    expect((await provider.get('Product', product.$id))!['vendor']).toBeUndefined()
+    const listed = await escalations.list()
+    expect(listed).toHaveLength(1)
+    expect(listed[0]!.mechanism).toBe('no-calibrated-band')
+  })
+})

@@ -3984,7 +3984,9 @@ async function resolveBackwardFuzzy(
   // With no embedder there is nothing to ground on by meaning.
   if (status.source === 'none') return resolved
   const thresholdFor = (types: readonly string[]): number =>
-    matchBand(schema, types, schemaWithMeta?.$fuzzyThreshold, status).autoLink
+    // Uncalibrated (null band): <~ grounds nothing by similarity.
+    matchBand(schema, types, schemaWithMeta?.$fuzzyThreshold, status)?.autoLink ??
+    Number.POSITIVE_INFINITY
 
   /**
    * Search all union types in parallel and return matches

@@ -16,7 +16,9 @@
  * 2. the target type's `$fuzzyThreshold`
  * 3. `DB(schema, { matching: { types: { Target: { find } } } })`
  * 4. `DB(schema, { matching: { find } })`
- * 5. the embedding provider's calibrated `thresholds.find` (model-specific)
+ * 5. the embedding provider's calibrated `thresholds.find` (model-specific);
+ *    a provider that declares `thresholds: null` is uncalibrated, and with
+ *    nothing above set every fuzzy match escalates
  * 6. 0.75, the historical default (tuned to nothing in particular)
  *
  * The judge floor, first set wins: the target type's `$judgeFloor`, then
@@ -112,13 +114,17 @@ function matchingOf(schema: ParsedSchema): MatchingConfig | undefined {
  * The threshold band for a resolution against `typesToSearch` (see the module
  * comment for precedence). `threshold` is the field-level or referencing-type
  * value, when there is one.
+ *
+ * Returns null (uncalibrated: every fuzzy match escalates) when the embedder
+ * declares `thresholds: null` and neither the schema nor `matching` sets a
+ * find threshold.
  */
 export function matchBand(
   schema: ParsedSchema,
   typesToSearch: readonly string[],
   threshold?: number,
   status?: EmbeddingStatus
-): ThresholdBand {
+): ThresholdBand | null {
   const matching = matchingOf(schema)
   const lowest = (pick: (type: string) => unknown): number | undefined => {
     let found: number | undefined
@@ -128,13 +134,13 @@ export function matchBand(
     }
     return found
   }
-  const find =
+  const configured =
     threshold ??
     lowest((t) => schema.entities.get(t)?.schema?.['$fuzzyThreshold']) ??
     lowest((t) => matching?.types?.[t]?.find) ??
-    matching?.find ??
-    status?.thresholds?.find ??
-    DEFAULT_FIND_THRESHOLD
+    matching?.find
+  if (configured === undefined && status?.thresholds === null) return null
+  const find = configured ?? status?.thresholds?.find ?? DEFAULT_FIND_THRESHOLD
   const floor =
     lowest((t) => schema.entities.get(t)?.schema?.['$judgeFloor']) ??
     lowest((t) => matching?.types?.[t]?.judgeFloor) ??
@@ -149,7 +155,7 @@ export function fuzzyBand(
   typesToSearch: readonly string[],
   threshold: number
 ): ThresholdBand {
-  return matchBand(schema, typesToSearch, threshold)
+  return matchBand(schema, typesToSearch, threshold)!
 }
 
 /**
@@ -206,7 +212,7 @@ export async function resolveFuzzyTarget(args: {
   if (!exact && status.source !== 'none' && hasSemanticSearch(provider)) {
     for (const type of typesToSearch) {
       const matches = await provider.semanticSearch(type, text, {
-        minScore: band.judgeFloor,
+        minScore: band?.judgeFloor ?? 0,
         limit: 3,
       })
       for (const m of matches) semantic.push({ id: m.$id, type, score: m.$score })
