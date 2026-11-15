@@ -274,6 +274,8 @@ import {
 } from './schema/fuzzy-gate.js'
 import type { EscalationsAPI } from './schema/fuzzy-gate.js'
 
+import { deriveKeyedId, withNaturalKeys } from './natural-key.js'
+
 // Import parse functions for internal use (DB() factory needs parseSchema)
 import { parseSchema, parseOperator, parseField, isPrimitiveType } from './schema/parse.js'
 
@@ -367,6 +369,13 @@ interface SemanticMatchResult {
  */
 interface SchemaMetadata {
   $fuzzyThreshold?: number
+  /**
+   * Lower edge of the `~>` marginal band for this type as a target: a best match
+   * in `[$judgeFloor, threshold)` escalates instead of minting (schema/fuzzy-gate.ts).
+   */
+  $judgeFloor?: number
+  /** The type's natural key: one field or several, in order (natural-key.ts). */
+  $key?: string | readonly string[]
   $instructions?: string
   /**
    * The Noun's generation policy (aip-jo1o.2). `'never'` forbids minting fabricated
@@ -2664,8 +2673,25 @@ export function DB<TSchema extends DatabaseSchema>(
         }
 
         // Pre-generate entity ID so it's available during resolve phase
-        // This allows generated child entities to reference the parent via $generatedBy
-        const preGeneratedId = typeof args[0] === 'string' ? args[0] : crypto.randomUUID()
+        // This allows generated child entities to reference the parent via $generatedBy.
+        // A type with a declared natural key ($key) gets its keyed id instead.
+        const keyedId =
+          typeof args[0] === 'string'
+            ? null
+            : deriveKeyedId(entityName, entity.schema?.['$key'], data)
+        const preGeneratedId =
+          typeof args[0] === 'string' ? args[0] : keyedId ?? crypto.randomUUID()
+
+        // The keyed record already exists: find, don't mint. Skip draft/resolve
+        // (which would generate references) and let create() return it.
+        if (keyedId && (await (await getProvider()).get(entityName, keyedId))) {
+          return (originalCreate as (...a: unknown[]) => Promise<unknown>).call(
+            wrappedOps,
+            keyedId,
+            data,
+            { ...options, _preResolved: true }
+          )
+        }
 
         // Run draft phase first - draftFn returns an object with draft properties and emits 'draft' event
         const draftResult = await draftFn(data)
@@ -2754,8 +2780,9 @@ export function DB<TSchema extends DatabaseSchema>(
           backend: FindOrCreateBackend
           ports: FindPorts
         }> => {
-          const provider = await getProvider()
-          const backend = createDBFindBackend(provider)
+          const keyOf = keyLookupFor(parsedSchema)
+          const provider = withNaturalKeys(await getProvider(), keyOf)
+          const backend = createDBFindBackend(provider, keyOf)
           const ports = createFindPorts(backend, { thresholds: () => gateBandFor(nounThreshold) })
           return { backend, ports }
         }
@@ -2770,12 +2797,14 @@ export function DB<TSchema extends DatabaseSchema>(
           onEscalate?: 'throw' | 'mint' | 'skip'
         }): Promise<FindOrCreateResult> => {
           const { backend, ports } = await buildGateContext()
+          // The exact tier matches on the declared natural key when the data has it.
+          const key = input.key ?? deriveKeyedId(entityName, nounMeta?.['$key'], input.data)
           const focInput: FindOrCreateInput = {
             noun: entityName,
             mode: input.mode ?? nounMode,
             text: input.text,
             data: input.data,
-            ...(input.key !== undefined ? { key: input.key } : {}),
+            ...(key !== undefined && key !== null ? { key } : {}),
             ...(input.closedPool !== undefined ? { closedPool: input.closedPool } : {}),
             ...(input.provenance !== undefined ? { provenance: input.provenance } : {}),
           }
@@ -3559,6 +3588,11 @@ async function cascadeGenerate(
   }
 }
 
+/** Look up each type's declared natural key (`$key`) in a parsed schema. */
+function keyLookupFor(schema: ParsedSchema): (type: string) => unknown {
+  return (type) => schema.entities.get(type)?.schema?.['$key']
+}
+
 /**
  * Resolve one unpopulated `~>` field during a cascade through the find-or-create
  * gate. The generator proposes a candidate (its name is the text the find ladder
@@ -3642,6 +3676,8 @@ async function cascadeResolveFuzzyProposal(
     seed
   )
   const text = primaryText(proposal) ?? field.prompt ?? fieldName
+  // A declared natural key on the target: its keyed id is the first exact probe.
+  const keyed = deriveKeyedId(generateType, relatedEntityDef.schema?.['$key'], proposal)
 
   const { verdict, match, candidates } = await resolveFuzzyTarget({
     provider,
@@ -3649,6 +3685,7 @@ async function cascadeResolveFuzzyProposal(
     typesToSearch,
     text,
     threshold,
+    ...(keyed ? { exactIds: new Map([[generateType, keyed]]) } : {}),
     exactName: primaryText(proposal) !== undefined,
   })
 
@@ -3745,11 +3782,14 @@ async function embedForGate(text: string, mode: GateMode): Promise<number[]> {
  *    backend below: it rides the provider's `semanticSearch` (when present) and an
  *    O(n) `list()` exact scan. The decision core is identical either way.
  */
-function createDBFindBackend(provider: DBProvider): FindOrCreateBackend {
+function createDBFindBackend(
+  provider: DBProvider,
+  keyOf: (type: string) => unknown = () => undefined
+): FindOrCreateBackend {
   if (isLiveVectorAdapter(provider)) {
     return createLiveDBFindBackend({ adapter: provider, embed: embedForGate })
   }
-  return createGenericDBFindBackend(provider)
+  return createGenericDBFindBackend(provider, keyOf)
 }
 
 /**
@@ -3759,13 +3799,20 @@ function createDBFindBackend(provider: DBProvider): FindOrCreateBackend {
  * the candidate to `routeFuzzyGate`). This is the pre-aip-jo1o.3 behavior, retained
  * for in-memory / fs / sqlite providers.
  */
-function createGenericDBFindBackend(provider: DBProvider): FindOrCreateBackend {
+function createGenericDBFindBackend(
+  provider: DBProvider,
+  keyOf: (type: string) => unknown
+): FindOrCreateBackend {
   function normalizedPrimary(row: Record<string, unknown>): string {
     const primary = row['name'] ?? row['title'] ?? row['code'] ?? row['key']
     return typeof primary === 'string' ? normalizeKey(primary) : ''
   }
   return {
     async exactLookup(noun, key) {
+      // A type with a declared natural key: the key is the record id (natural-key.ts).
+      if (keyOf(noun) !== undefined && (await provider.get(noun, key).catch(() => null))) {
+        return key
+      }
       // O(n) scan over the type — the in-memory/fs providers have no key index.
       // aip-jo1o.3 replaces this with an indexed normalized-key lookup.
       const rows = await provider.list(noun)
@@ -4509,7 +4556,8 @@ function createEntityOperations<T>(
       maybeDataOrOptions?: Omit<T, '$id' | '$type'> | CreateEntityOptions,
       maybeOptions?: CreateEntityOptions
     ): Promise<T> {
-      const provider = await resolveProvider()
+      // Generated records honour declared natural keys ($key): find, never a duplicate.
+      const provider = withNaturalKeys(await resolveProvider(), keyLookupFor(schema))
 
       // Parse arguments: support both (data, options) and (id, data, options) signatures
       // Type assertions are necessary here because T extends Record<string, unknown>
@@ -4544,8 +4592,39 @@ function createEntityOperations<T>(
         }
       }
 
-      // Pre-generate entity ID so child entities can reference us
-      const entityId = providedId || crypto.randomUUID()
+      // Pre-generate entity ID so child entities can reference us. A type with a
+      // declared natural key ($key) gets the id derived from the type and key.
+      const keyedId = deriveKeyedId(typeName, entity.schema?.['$key'], data)
+      const entityId = providedId || keyedId || crypto.randomUUID()
+
+      // The keyed record already exists: return it (find, never a duplicate),
+      // cascading into it when asked so a rerun fills only what is missing.
+      if (keyedId && entityId === keyedId) {
+        const existing = await provider.get(typeName, keyedId)
+        if (existing) {
+          if (options?.cascade) {
+            const progress: CascadeProgress = {
+              phase: 'generating',
+              currentDepth: 0,
+              depth: 0,
+              currentType: typeName,
+              totalEntitiesCreated: 0,
+              typesGenerated: [],
+            }
+            options.onProgress?.({ ...progress })
+            try {
+              await cascadeGenerate(existing, entity, schema, provider, options, 0, progress)
+              progress.phase = 'complete'
+              options.onProgress?.({ ...progress })
+            } catch (error) {
+              progress.phase = 'error'
+              options.onProgress?.({ ...progress })
+              if (options.stopOnError) throw error
+            }
+          }
+          return hydrateEntity(existing, entity, schema) as T
+        }
+      }
 
       // Resolve forward exact (->) fields by auto-generating related entities
       // Pass the entityId so generated children can set backward references
@@ -4916,7 +4995,7 @@ function createEntityOperations<T>(
         throw new Error('Cannot resolve entity: not a draft (missing $phase: "draft")')
       }
 
-      const provider = await resolveProvider()
+      const provider = withNaturalKeys(await resolveProvider(), keyLookupFor(schema))
       const resolved: Record<string, unknown> = { ...draft }
       const errors: Array<{ field: string; error: string }> = []
 

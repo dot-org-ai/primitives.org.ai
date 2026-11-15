@@ -48,6 +48,7 @@
  */
 
 import type { DBProvider } from './schema/provider.js'
+import { deriveKeyedId, type NaturalKey } from './natural-key.js'
 import type { DBProviderPort, SVOAction, VerbDefinitionInput } from './db-provider-port.js'
 import { hasActionRecording, hasVerbRegistry } from './db-provider-port.js'
 import {
@@ -213,6 +214,16 @@ export interface GenerateCascadeOptions extends CascadeSpec {
    */
   embedder?: (text: string) => Promise<number[]>
   /**
+   * Natural keys per noun: one field or several, in order (the orchestrator's
+   * counterpart of the schema DSL's `$key` directive). When a noun has a key
+   * and the generated data carries it, the Thing id is derived from the noun
+   * and the key (`vendor_stripe-com`), so a rerun writes the same Thing
+   * instead of minting another. Nouns with no key keep content-hashed ids.
+   *
+   * @example `{ Vendor: 'domain', Product: ['vendor', 'slug'] }`
+   */
+  keys?: Readonly<Record<string, NaturalKey>>
+  /**
    * Override the LLM call. Default: `generate.generateObject` from
    * `ai-functions`. Tests pass a mock that returns deterministic objects.
    */
@@ -231,7 +242,9 @@ export interface GenerateCascadeOptions extends CascadeSpec {
    * Stable cascade id. The same id MUST produce the same shape (idempotency).
    * If omitted the orchestrator derives one by content-hashing the spec +
    * rootHints. Re-running with the same id re-uses content-hashed entity
-   * ids and lets `ON CONFLICT DO NOTHING` short-circuit duplicate writes.
+   * ids, and lets `ON CONFLICT DO NOTHING` short-circuit duplicate writes,
+   * only when the generator returns the same content; declare {@link keys}
+   * for ids that survive changed content.
    */
   cascadeId?: string
   /** Tenant id (required for `'partitioned-by-tenant'` sharding). */
@@ -559,7 +572,13 @@ export async function generateCascade(options: GenerateCascadeOptions): Promise<
     }
   }
 
-  const rootId = deriveEntityId(options.rootNoun, rootGen.data, cascadeId, [options.rootNoun])
+  const rootId = deriveEntityId(
+    options.rootNoun,
+    rootGen.data,
+    cascadeId,
+    [options.rootNoun],
+    options.keys
+  )
   const rootEntity: GeneratedEntity = {
     $id: rootId,
     $type: options.rootNoun,
@@ -597,6 +616,7 @@ export async function generateCascade(options: GenerateCascadeOptions): Promise<
       validationModel,
       maxRegenerationAttempts,
       embedder: options.embedder,
+      keys: options.keys,
       debug,
       thingsById,
       actions,
@@ -642,6 +662,7 @@ interface DescendArgs {
   validationModel: string
   maxRegenerationAttempts: number
   embedder: GenerateCascadeOptions['embedder']
+  keys: GenerateCascadeOptions['keys']
   debug: (message: string, data?: Record<string, unknown>) => void
   thingsById: Map<string, GeneratedEntity>
   actions: GeneratedAction[]
@@ -686,6 +707,7 @@ async function descendChildren(args: DescendArgs): Promise<void> {
         validationModel: args.validationModel,
         maxRegenerationAttempts: args.maxRegenerationAttempts,
         embedder: args.embedder,
+        keys: args.keys,
         rootData: args.thingsById.get(args.parent.path[0] ?? args.parent.$id)?.data,
         rootNoun: args.parent.path[0] ?? args.parent.$type,
         debug: args.debug,
@@ -925,6 +947,7 @@ async function generateOneSibling(args: {
   validationModel: string
   maxRegenerationAttempts: number
   embedder: GenerateCascadeOptions['embedder']
+  keys: GenerateCascadeOptions['keys']
   rootData: Record<string, unknown> | undefined
   rootNoun: string
   debug: (message: string, data?: Record<string, unknown>) => void
@@ -980,7 +1003,7 @@ async function generateOneSibling(args: {
     }
   }
 
-  const id = deriveEntityId(args.spec.noun, result.data, args.parent.$id, path)
+  const id = deriveEntityId(args.spec.noun, result.data, args.parent.$id, path, args.keys)
 
   return {
     outcome: 'accepted',
@@ -997,21 +1020,28 @@ async function generateOneSibling(args: {
 // =============================================================================
 
 /**
- * Derive a stable entity id from (parentKey + noun + path + sortable data).
+ * Derive an entity id.
  *
- * This is the lineage-key discipline from `cf-substrate/tierA-cascade`:
- * every child's id includes the parent's full idempotency key, so sibling
- * children at the same position across two cascade runs cannot collide.
- *
- * Same inputs → same id → idempotency on the write path
- * (`ON CONFLICT DO NOTHING`).
+ * - **Declared natural key** (`keys[noun]`, and the data carries every key
+ *   field): the id is derived from the noun and the key alone
+ *   (`vendor_stripe-com`, see natural-key.ts). A rerun finds the same Thing
+ *   whatever else the generator wrote, and the same key under another parent
+ *   is the same Thing.
+ * - **No key:** a content hash over (parentKey, path, data), the lineage-key
+ *   discipline from `cf-substrate/tierA-cascade`. Same inputs give the same
+ *   id (`ON CONFLICT DO NOTHING` makes the write idempotent), but any change
+ *   in the generated content, such as an LLM wording a rerun differently,
+ *   gives a new id and so a new Thing.
  */
 function deriveEntityId(
   noun: string,
   data: Record<string, unknown>,
   parentKey: string,
-  path: ReadonlyArray<string>
+  path: ReadonlyArray<string>,
+  keys?: Readonly<Record<string, NaturalKey>>
 ): string {
+  const keyed = deriveKeyedId(noun, keys?.[noun], data)
+  if (keyed) return keyed
   return `${noun.toLowerCase()}-${contentHashId(noun, {
     parentKey,
     path: [...path],
@@ -1020,7 +1050,10 @@ function deriveEntityId(
 }
 
 /**
- * Content-hash an object to a short stable string. FNV-1a 32-bit, hex, 8 chars.
+ * Content-hash a value to `<prefix>-<16 hex chars>`: two 32-bit FNV-1a passes
+ * over the stable JSON (the second strided and salted with the first), each
+ * rendered as 8 hex chars. Not cryptographic; collisions are unlikely at
+ * cascade scale but possible.
  */
 function contentHashId(prefix: string, value: unknown): string {
   const json = stableStringify(value)
@@ -1029,8 +1062,6 @@ function contentHashId(prefix: string, value: unknown): string {
     h ^= json.charCodeAt(i)
     h = (h * 0x01000193) >>> 0
   }
-  // 32 bits of stable hash → 8 hex chars. Combine with a second pass for
-  // a 16-char id (still short, much lower collision risk than 8).
   const second = (h ^ 0xdeadbeef) >>> 0
   let h2 = 0x811c9dc5
   for (let i = 0; i < json.length; i++) {

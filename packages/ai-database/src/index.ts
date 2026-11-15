@@ -116,6 +116,10 @@ export type {
   SeedResult,
 } from './schema.js'
 
+// Natural keys: a type's `$key` directive makes its record ids deterministic
+export { keyedId, deriveKeyedId, keySlug } from './natural-key.js'
+export type { NaturalKey } from './natural-key.js'
+
 // Value generator types (implement ValueGenerator and pass it to setValueGenerator)
 export type {
   ValueGenerator,
