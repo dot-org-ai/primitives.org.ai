@@ -264,6 +264,14 @@ import type {
   Verdict,
 } from './find-or-create.js'
 
+import {
+  createEscalationsAPI,
+  primaryText,
+  recordEscalation,
+  resolveFuzzyTarget,
+} from './schema/fuzzy-gate.js'
+import type { EscalationsAPI } from './schema/fuzzy-gate.js'
+
 // Import parse functions for internal use (DB() factory needs parseSchema)
 import { parseSchema, parseOperator, parseField, isPrimitiveType } from './schema/parse.js'
 
@@ -1868,6 +1876,12 @@ export type DBResult<TSchema extends DatabaseSchema> = TypedDB<TSchema> & {
 
   /** EventBridge for Cloudflare Queues integration */
   eventBridge: EventBridgeAPI
+
+  /**
+   * Find-or-create escalations: `~>` proposals the gate quarantined (left
+   * unresolved, nothing minted), listed for review.
+   */
+  escalations: EscalationsAPI
 }
 
 // =============================================================================
@@ -2980,6 +2994,7 @@ export function DB<TSchema extends DatabaseSchema>(
   const events = createEventsAPI(getProvider)
   const actions = createActionsPublicAPI(getProvider)
   const artifacts = createArtifactsAPI(getProvider)
+  const escalations = createEscalationsAPI(getProvider)
   const nouns = createNounsAPI(nounDefinitions)
   const verbs = createVerbsAPI(verbDefinitions)
   const eventBridge = createEventBridge()
@@ -2995,6 +3010,7 @@ export function DB<TSchema extends DatabaseSchema>(
     nouns,
     verbs,
     eventBridge,
+    escalations,
   }) as DBResult<TSchema>
 }
 
@@ -3472,6 +3488,24 @@ async function cascadeGenerate(
         continue
       }
 
+      // `~>` is find-or-create, not create: route it through the same gate as
+      // direct create, so a cascade links an existing record instead of minting
+      // a duplicate, and escalates instead of minting on uncertainty.
+      if (field.operator === '~>') {
+        await cascadeResolveFuzzy(
+          entity,
+          entityDef,
+          fieldName,
+          field,
+          schema,
+          provider,
+          options,
+          depth,
+          progress
+        )
+        continue
+      }
+
       // Generate new related entities
       if (field.isArray) {
         // Generate array of related entities using AI-enabled generation
@@ -3552,6 +3586,114 @@ async function cascadeGenerate(
   }
 }
 
+/**
+ * Resolve one unpopulated `~>` field during a cascade through the find-or-create
+ * gate. The generator proposes a candidate (its name is the text the find ladder
+ * searches with); the gate then decides:
+ *
+ * - `link` — the field points at the existing record, which is not re-cascaded
+ * - `mint` — the candidate is persisted and the cascade descends into it
+ * - `quarantine` — nothing is minted, the field stays unresolved, and the
+ *   escalation is recorded (see {@link recordEscalation})
+ */
+async function cascadeResolveFuzzy(
+  entity: Record<string, unknown>,
+  entityDef: ParsedEntity,
+  fieldName: string,
+  field: ParsedField,
+  schema: ParsedSchema,
+  provider: DBProvider,
+  options: CascadeOptions,
+  depth: number,
+  progress: CascadeProgress
+): Promise<void> {
+  // Escalated on an earlier pass: it stays unresolved until someone decides it.
+  if (entity[`${fieldName}$escalated`]) return
+  const entityId = (entity['$id'] || entity['id']) as string
+  const typesToSearch = field.unionTypes || [field.relatedType!]
+  const generateType = typesToSearch[0]!
+  const relatedEntityDef = schema.entities.get(generateType)
+  if (!relatedEntityDef) return
+  const threshold =
+    field.threshold ?? (entityDef.schema as SchemaMetadata | undefined)?.$fuzzyThreshold ?? 0.75
+
+  const proposal = await cascadeGenerateEntity(
+    generateType,
+    field.prompt,
+    { parent: entityDef.name, parentData: entity, parentId: entityId },
+    schema
+  )
+  const text = primaryText(proposal) ?? field.prompt ?? fieldName
+
+  const { verdict, match, candidates } = await resolveFuzzyTarget({
+    provider,
+    schema,
+    typesToSearch,
+    text,
+    threshold,
+    exactName: primaryText(proposal) !== undefined,
+  })
+
+  if (verdict.kind === 'quarantine') {
+    await recordEscalation(provider, {
+      noun: generateType,
+      operator: '~>',
+      fromType: entityDef.name,
+      fromId: entityId,
+      field: fieldName,
+      text,
+      proposal: Object.fromEntries(
+        Object.entries(proposal).filter(([k]) => !k.startsWith('_pending_'))
+      ),
+      candidates,
+      verdict,
+    })
+    await provider.update(entityDef.name, entityId, { [`${fieldName}$escalated`]: true })
+    entity[`${fieldName}$escalated`] = true
+    return
+  }
+
+  let targetId: string
+  let targetType: string
+  let created: Record<string, unknown> | null = null
+  if (verdict.kind === 'link' && match) {
+    targetId = match.id
+    targetType = match.type
+  } else {
+    const resolvedProposal = await resolveNestedPending(
+      proposal,
+      relatedEntityDef,
+      schema,
+      provider
+    )
+    created = await provider.create(generateType, undefined, {
+      ...resolvedProposal,
+      $generated: true,
+      $generatedBy: entityId,
+      $sourceField: fieldName,
+    })
+    targetId = created['$id'] as string
+    targetType = generateType
+    progress.totalEntitiesCreated++
+    if (!progress.typesGenerated.includes(generateType)) progress.typesGenerated.push(generateType)
+  }
+
+  const value = field.isArray
+    ? [...((entity[fieldName] as string[] | undefined) ?? []), targetId]
+    : targetId
+  await provider.update(entityDef.name, entityId, { [fieldName]: value })
+  entity[fieldName] = value
+  await provider.relate(entityDef.name, entityId, fieldName, targetType, targetId, {
+    matchMode: 'fuzzy',
+    ...(match ? { similarity: match.score } : {}),
+  })
+
+  // Descend into a freshly minted record only; a linked record already exists.
+  if (created) {
+    await cascadeGenerate(created, relatedEntityDef, schema, provider, options, depth + 1, progress)
+  }
+}
+
 // =============================================================================
 // findOrCreate gate adapter (aip-jo1o.1/.2/.3) — DBProvider → FindOrCreateBackend
 // =============================================================================
@@ -3563,7 +3705,10 @@ async function cascadeGenerate(
  * embedding, not the usage).
  */
 async function embedForGate(text: string, mode: GateMode): Promise<number[]> {
-  const { embedding } = await embedText(text, mode === 'symmetric-collapse' ? COLLAPSE_MODE : MATCH_MODE)
+  const { embedding } = await embedText(
+    text,
+    mode === 'symmetric-collapse' ? COLLAPSE_MODE : MATCH_MODE
+  )
   return embedding
 }
 
@@ -3901,43 +4046,11 @@ async function resolveForwardFuzzy(
   const schemaWithMeta = entity.schema as SchemaMetadata | undefined
   const defaultThreshold = schemaWithMeta?.$fuzzyThreshold ?? 0.75
 
-  /**
-   * Search all union types in parallel and return the best match
-   */
-  async function searchUnionTypes(
-    types: string[],
-    searchQuery: string,
-    threshold: number
-  ): Promise<SemanticMatchResult | null> {
-    if (!hasSemanticSearch(provider)) return null
-
-    // Search all types in parallel - results include $matchedType for tracking
-    interface SearchResultWithType extends SemanticSearchResult {
-      $matchedType: string
-    }
-
-    const allMatches = await Promise.all(
-      types.map(async (type) => {
-        const matches = await provider.semanticSearch(type, searchQuery, {
-          minScore: threshold,
-          limit: 3,
-        })
-        return matches.map((m): SearchResultWithType => ({ ...m, $matchedType: type }))
-      })
-    )
-
-    // Flatten and find the best match
-    const flat = allMatches.flat()
-    if (flat.length === 0) return null
-
-    const best = flat.reduce((a, b) => (a.$score > b.$score ? a : b))
-    return best.$score >= threshold
-      ? { id: best.$id, type: best.$matchedType, score: best.$score }
-      : null
-  }
-
   for (const [fieldName, field] of entity.fields) {
     if (field.operator === '~>' && field.direction === 'forward') {
+      // Already escalated by the draft/resolve pipeline: stay unresolved.
+      if (resolved[`${fieldName}$escalated`]) continue
+
       // Skip if value already provided (e.g., resolved by draft/resolve pipeline)
       if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
         if (field.isArray && Array.isArray(resolved[fieldName])) {
@@ -3991,16 +4104,28 @@ async function resolveForwardFuzzy(
           const hintStr = String(hint || fieldName)
           let matched = false
 
-          // Try semantic search across all union types; the link-vs-mint DECISION
-          // (reuse the match vs. generate) is the committed gate core's.
-          const match = await searchUnionTypes(typesToSearch, hintStr, threshold)
-          const verdict = await routeFuzzyGate(
-            match ? { id: match.id, score: match.score } : null,
+          // The find ladder + the committed gate core decide link | mint | quarantine.
+          const { verdict, match, candidates } = await resolveFuzzyTarget({
+            provider,
+            schema,
+            typesToSearch,
+            text: hintStr,
             threshold,
-            '~>',
-            match?.type ?? typesToSearch[0]!,
-            false
-          )
+          })
+          if (verdict.kind === 'quarantine') {
+            // Never auto-mint on uncertainty: leave this hint unresolved, record it.
+            await recordEscalation(provider, {
+              noun: typesToSearch[0]!,
+              operator: '~>',
+              fromType: typeName,
+              fromId: parentId,
+              field: fieldName,
+              text: hintStr,
+              candidates,
+              verdict,
+            })
+            continue
+          }
           if (match && verdict.kind === 'link') {
             resultIds.push(match.id)
             matchedTypes.push(match.type)
@@ -4060,16 +4185,29 @@ async function resolveForwardFuzzy(
         // Single fuzzy field
         let matched = false
 
-        // Try semantic search across all union types; the gate core decides
-        // link (reuse) vs. mint (generate) — no ad-hoc score compare here.
-        const match = await searchUnionTypes(typesToSearch, searchQuery, threshold)
-        const verdict = await routeFuzzyGate(
-          match ? { id: match.id, score: match.score } : null,
+        // The find ladder + the committed gate core decide link | mint | quarantine.
+        const { verdict, match, candidates } = await resolveFuzzyTarget({
+          provider,
+          schema,
+          typesToSearch,
+          text: searchQuery,
           threshold,
-          '~>',
-          match?.type ?? typesToSearch[0]!,
-          false
-        )
+        })
+        if (verdict.kind === 'quarantine') {
+          // Never auto-mint on uncertainty: leave the field unresolved, record it.
+          await recordEscalation(provider, {
+            noun: typesToSearch[0]!,
+            operator: '~>',
+            fromType: typeName,
+            fromId: parentId,
+            field: fieldName,
+            text: searchQuery,
+            candidates,
+            verdict,
+          })
+          resolved[`${fieldName}$escalated`] = true
+          continue
+        }
         if (match && verdict.kind === 'link') {
           resolved[fieldName] = match.id
           resolved[`${fieldName}$matched`] = true
@@ -4192,42 +4330,40 @@ async function resolveReferenceSpec(
   }
 
   if (spec.matchMode === 'fuzzy') {
-    // For fuzzy references, try to find an existing entity first
-    if (hasSemanticSearch(provider)) {
-      const searchQuery = spec.generatedText || spec.prompt || spec.field
-      const threshold = spec.threshold ?? 0.75
-      // Search across all union types (or just the single type)
-      const typesToSearch = spec.unionTypes || [spec.type]
-
-      let bestMatch: { $id: string; $score: number; $matchedType: string } | null = null
-
-      for (const searchType of typesToSearch) {
-        const matches = await provider.semanticSearch(searchType, searchQuery, {
-          minScore: threshold,
-          limit: 1,
-        })
-
-        if (matches.length > 0 && matches[0]) {
-          if (!bestMatch || matches[0].$score > bestMatch.$score) {
-            bestMatch = {
-              $id: matches[0].$id,
-              $score: matches[0].$score,
-              $matchedType: searchType,
-            }
-          }
-        }
-      }
-
-      if (bestMatch) {
-        // Set metadata on contextData so it's available in the resolved entity
-        contextData[`${spec.field}$matched`] = true
-        contextData[`${spec.field}$score`] = bestMatch.$score
-        contextData[`${spec.field}$matchedType`] = bestMatch.$matchedType
-        return bestMatch.$id
-      }
+    // Fuzzy references are find-or-create: the find ladder + the committed gate
+    // core decide link | mint | quarantine.
+    const searchQuery = spec.generatedText || spec.prompt || spec.field
+    const typesToSearch = spec.unionTypes || [spec.type]
+    const { verdict, match, candidates } = await resolveFuzzyTarget({
+      provider,
+      schema,
+      typesToSearch,
+      text: searchQuery,
+      threshold: spec.threshold ?? 0.75,
+    })
+    if (verdict.kind === 'link' && match) {
+      // Set metadata on contextData so it's available in the resolved entity
+      contextData[`${spec.field}$matched`] = true
+      contextData[`${spec.field}$score`] = match.score
+      contextData[`${spec.field}$matchedType`] = match.type
+      return match.id
     }
-
-    // If no match found for fuzzy, fall through to create
+    if (verdict.kind === 'quarantine') {
+      // Never auto-mint on uncertainty: record the escalation, leave it unresolved.
+      await recordEscalation(provider, {
+        noun: typesToSearch[0]!,
+        operator: '~>',
+        fromType: typeof contextData['$type'] === 'string' ? contextData['$type'] : '',
+        fromId: typeof contextData['$id'] === 'string' ? contextData['$id'] : '',
+        field: spec.field,
+        text: searchQuery,
+        candidates,
+        verdict,
+      })
+      contextData[`${spec.field}$escalated`] = true
+      return null
+    }
+    // mint: fall through to create
   }
 
   // Create a new entity
@@ -4806,6 +4942,10 @@ function createEntityOperations<T>(
           } else {
             // Single reference
             const resolvedId = await resolveReferenceSpec(refSpec, resolved, schema, provider)
+            if (!resolvedId && resolved[`${fieldName}$escalated`]) {
+              // Escalated: the field stays unresolved (no draft text, no id).
+              delete resolved[fieldName]
+            }
             if (resolvedId) {
               resolved[fieldName] = resolvedId
               // Mark as auto-generated so hydrateEntity creates a thenable proxy
