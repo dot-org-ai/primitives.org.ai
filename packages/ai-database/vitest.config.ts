@@ -32,6 +32,8 @@ export default defineConfig({
     // embedding provider, similarity search is off (see src/embedding.ts).
     // Tests of the safe default pass `mockEmbeddings: false`.
     env: { AI_DATABASE_MOCK_EMBEDDINGS: '1' },
+    // No test may reach the network: fetch throws (test/setup/offline-network-guard.ts).
+    setupFiles: ['./test/setup/offline-network-guard.ts'],
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
     // test/worker/** and test/core-schema.test.ts require @cloudflare/vitest-pool-workers
     // (they import 'cloudflare:test' and use DurableObject stubs with SQLite storage).
