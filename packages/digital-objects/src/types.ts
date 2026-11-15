@@ -19,6 +19,11 @@
  */
 
 import type { Verb as GraphdlVerb } from '@graphdl/core'
+import type { ResolvedWho, AttestationGrade, WhoResolver } from '@org.ai/types'
+
+// Re-export the shared attestation vocabulary so Action consumers reference ONE
+// canonical definition (stack-q9g.8.2 convergence) — no hand-mirrored copy here.
+export type { ResolvedWho, AttestationGrade, WhoResolver }
 
 /**
  * Query limit constants to prevent memory exhaustion
@@ -248,6 +253,145 @@ export interface Action<T = Record<string, unknown>> {
   status: ActionStatusType
   createdAt: Date
   completedAt?: Date | undefined
+
+  // ─── stack-q9g.8.2 convergence — 5W+H observation fields ────────────────────
+  // ALL ADDITIVE and optional: an Action authored the classic way (perform())
+  // is unchanged. When these are populated the record is a first-class
+  // immutable, tenant-keyed, two-clock 5W+H observation — the shape the event
+  // spine (events.do / epcis.dev) reads — and projects losslessly to
+  // `@org.ai/types.Event` via `actionToEvent()`. See also the `Observation`
+  // narrowing + the append-only `ObservationLog` port below.
+
+  /**
+   * WHERE — first-class tenant/namespace key. The hottest column in every
+   * landed store (db-adapter ns, headless tenant, epcis scope); previously had
+   * to be smuggled into `data` or `roles.destination`. Mirrors `where.ns`.
+   */
+  ns?: string | undefined
+  /** WHERE — richer place slot (url / geo). `ns` is the canonical tenant key. */
+  where?: ActionWhere | undefined
+  /**
+   * WHEN — two-clock: when the event actually HAPPENED. Distinct from
+   * `createdAt`/`recordTime` (when the ledger learned of it). Enables
+   * out-of-order + backdated ingestion an audit record cannot express.
+   */
+  eventTime?: Date | undefined
+  /**
+   * WHEN — two-clock: the gateway clock, when the ledger recorded the event.
+   * Un-forgeable; defaults to `createdAt` on the append-only path.
+   */
+  recordTime?: Date | undefined
+  /** WHY — reason + cause (`cause` = a parent Action id; also in `roles.cause`). */
+  why?: ActionWhy | undefined
+  /** HOW — method / tool / details. */
+  how?: ActionHow | undefined
+  /**
+   * WHO — the RESOLVED, graded actor (grade + warrantor), produced by a
+   * {@link WhoResolver}. `subject` stays the raw asserted actor ref; `who` is
+   * its resolved form. Never caller-supplied on the append-only path.
+   */
+  who?: ResolvedWho | undefined
+}
+
+/**
+ * ActionWhere — the WHERE slot of a 5W+H Action. Structurally aligned with
+ * `@org.ai/types.EventWhere` so projection is a field copy.
+ */
+export interface ActionWhere {
+  ns?: string | undefined
+  url?: string | undefined
+  location?: { lat: number; lng: number } | undefined
+}
+
+/** ActionWhy — the WHY slot (aligned with `@org.ai/types.EventWhy`). */
+export interface ActionWhy {
+  reason?: string | undefined
+  /** Parent Action id (cause). */
+  cause?: string | undefined
+  trigger?: string | undefined
+}
+
+/** ActionHow — the HOW slot (aligned with `@org.ai/types.EventHow`). */
+export interface ActionHow {
+  method?: string | undefined
+  tool?: string | undefined
+  details?: Record<string, unknown> | undefined
+}
+
+/**
+ * Observation — the APPEND-ONLY MODE of Action (stack-q9g.8.2).
+ *
+ * A narrowing of `Action` in which the event-ledger invariants are REQUIRED: a
+ * tenant key (`ns`), both clocks (`eventTime`/`recordTime`), and a resolved,
+ * graded `who`. `status` is pinned to `completed` — an Observation never
+ * transitions and is never deleted. This is the immutable, tenant-keyed,
+ * two-clock, 5W+H observation an event ledger stores; every Observation is a
+ * valid Action, so every existing Action consumer accepts one unchanged.
+ *
+ * Writes go through the append-only {@link ObservationLog} port — which, unlike
+ * `DigitalObjectsProvider`, has NO `deleteAction`/status-mutation member.
+ */
+export interface Observation<T = Record<string, unknown>> extends Action<T> {
+  ns: string
+  eventTime: Date
+  recordTime: Date
+  who: ResolvedWho
+  status: 'completed'
+}
+
+/**
+ * ObservationInput — what a caller SUPPLIES to append an observation. The
+ * server-derived fields (`id`, `recordTime`, and the resolved `who` grade) are
+ * stamped by the {@link ObservationLog}, never supplied. `ns` is REQUIRED so
+ * nothing ever lands tenant-less. `who` here is the raw asserted actor ref (a
+ * string), resolved to a graded {@link ResolvedWho} on append.
+ */
+export interface ObservationInput<T = Record<string, unknown>> {
+  verb: string
+  /** WHERE — required tenant key. */
+  ns: string
+  subject?: string | undefined
+  object?: string | undefined
+  roles?: Partial<Record<FrameRole, ThingRef | string>> | undefined
+  data?: T | undefined
+  where?: ActionWhere | undefined
+  /** WHEN — eventTime; defaults to recordTime when omitted. */
+  eventTime?: Date | undefined
+  why?: ActionWhy | undefined
+  how?: ActionHow | undefined
+  /** WHO — the raw asserted actor ref; resolved + graded on append. */
+  who?: string | undefined
+}
+
+/** Query options for the append-only observation log (read side, ns-scoped). */
+export interface ObservationQuery {
+  ns: string
+  verb?: string | undefined
+  subject?: string | undefined
+  object?: string | undefined
+  /** over eventTime */
+  since?: Date | undefined
+  until?: Date | undefined
+  limit?: number | undefined
+}
+
+/**
+ * ObservationLog — the APPEND-ONLY writer port for the Action ledger.
+ *
+ * Deliberately NARROWER than `DigitalObjectsProvider`: it has `append` but NO
+ * `update`, NO `deleteAction`, and NO status-mutation member. Corrections are
+ * new observations. `append` is idempotent on `id` — re-appending the same
+ * stamped observation is a benign no-op; an `id` collision with different
+ * content MUST throw. Nothing is ever overwritten. This is the port the event
+ * spine (events.do) binds to.
+ */
+export interface ObservationLog {
+  /** Resolve `who`, stamp `id`/`recordTime`, and append. Append-only. */
+  append<T = Record<string, unknown>>(input: ObservationInput<T>): Promise<Observation<T>>
+  /** Read one observation by id. */
+  getObservation<T = Record<string, unknown>>(id: string): Promise<Observation<T> | null>
+  /** Read the ns-scoped, eventTime-filtered slice. Read-only. */
+  listObservations<T = Record<string, unknown>>(query: ObservationQuery): Promise<Observation<T>[]>
 }
 
 /**

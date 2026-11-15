@@ -13,6 +13,10 @@
     "./finance": {
       "import": "./dist/finance/index.js",
       "types": "./dist/finance/index.d.ts"
+    },
+    "./meter": {
+      "import": "./dist/meter/index.js",
+      "types": "./dist/meter/index.d.ts"
     }
   },
   "scripts": {

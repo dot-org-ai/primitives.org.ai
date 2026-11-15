@@ -110,3 +110,15 @@ The publish script (`scripts/publish.ts`) auto-handles npm web auth for non-TTY 
 A `pnpm pre-publish` scope-ownership check (`npm access ls-packages <scope>`) is the right long-term guard; until it lands, the human-approval gate above is the discipline.
 
 (Why this section exists: in 2026-05 an agent scaffolded `@primitives/content-derived-id`, `@primitives/db-docs-rels`, and `@primitives/llm-pricing` under a scope we do not own — discovered at pre-publish review. They've since been folded into `@graphdl/core`, `ai-database`, and `language-models` respectively. See the `## Package Naming` note above: only `@org.ai/types` and `@org.ai/config` are scoped; everything else is unscoped.)
+
+## Sketches and conviction
+
+Thinking in this repo comes in two shapes. A **sketch** (any file whose first line is the sketch banner, wherever it lives) is throwaway exploration: the current best guess, nothing more. An **ADR** is a decision, and carries the conviction the owner stated when it was made.
+
+- **sketch**, or any ADR with no `Conviction:` line: treat as the current default. Propose alternatives freely. Cite it as "sketch", never as binding.
+- **ruling**: honor it. A counter-finding is welcome when it names the ADR's `Holds while` premise and shows the premise has fallen.
+- **law**: honor it. Propose no alternative outside a grill session. `docs/adr/LAW.md` lists every law in one place; read it first.
+
+Redefining a term that `CONTEXT.md` or a prior ADR already defines requires naming every prior definition and giving each a disposition. A redefinition that cites no prior definition is a sketch, whatever it calls itself; flag it.
+
+To explore a concept without deciding it, use /grill-to-explore. To decide, use /grill-with-docs.

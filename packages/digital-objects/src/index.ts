@@ -40,10 +40,31 @@ export type {
   ActionRef,
   // Token strata (L0 — orthogonal to Frame)
   TokenStratum,
+  // Event-spine convergence (stack-q9g.8.2): 5W+H observation + append-only mode
+  ActionWhere,
+  ActionWhy,
+  ActionHow,
+  Observation,
+  ObservationInput,
+  ObservationQuery,
+  ObservationLog,
+  // Shared attestation vocabulary (canonical home: @org.ai/types)
+  ResolvedWho,
+  AttestationGrade,
+  WhoResolver,
 } from './types.js'
 
 // Validation utilities and constants
 export { validateDirection, MAX_BATCH_SIZE, ActionStatus } from './types.js'
+
+// Event-spine convergence (stack-q9g.8.2): the Action->Event projector and the
+// append-only observation ledger.
+export {
+  actionToEvent,
+  MemoryObservationLog,
+  ObservationConflictError,
+  assertedWhoResolver,
+} from './observation.js'
 
 // Memory Provider
 export { MemoryProvider, createMemoryProvider } from './memory-provider.js'

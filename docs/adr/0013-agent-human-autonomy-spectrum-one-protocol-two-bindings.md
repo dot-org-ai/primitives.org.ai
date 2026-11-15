@@ -163,6 +163,12 @@ one-rung ladder is just the rung.
 - **No new npm package, no new scope** (CLAUDE.md guardrail). The
   `business-as-code` layering inversion is left untouched.
 
+## Reconciliation with ADR-0014 (substrate convergence)
+
+- The `Action` this ADR re-dispatches via the escalate seam, and the `LifecycleItem` (== a pending `Action` at tier `human`), are the **canonical `digital-objects` `Action`** (ADR-0014) — not a HITL-local shape.
+- This ADR's request-lifecycle FSM (`pending→claimed→in_progress→completed|released|timeout|escalated|cancelled`) is **adopted as the canonical `ActionStatus`** (it is shipped/battle-tested; the substrate aligns to it rather than inventing parallel names).
+- `digital-tools`' `OversightSink.report` / `OversightPattern.triggersAction:'operator-ticket'` lands through **this ADR's single `escalate` transition** (the only `LifecycleItem` minter). A Tool with `SensitivityTier:'compliance-binary'` ⇒ mandatory human `ratify` via that seam.
+
 ## ADRs respected
 
 - ADR-0008 (HITL workflow lifetime caps) — the escalate seam's `LifecycleItem`

@@ -359,7 +359,13 @@ export interface ListResult<T extends Thing = Thing> {
 // ============================================================================
 
 /**
- * Event with 5W+H dimensions
+ * Event with 5W+H dimensions.
+ *
+ * CANONICAL SERVED PROJECTION (stack-q9g.8.2): `Event` is the read/served shape
+ * of the stored `digital-objects.Action` observation record — Action is the
+ * stored record, Event is its projection (the same relationship the events.do
+ * facade realizes over the epcis.dev spine). Project a stored Action into this
+ * shape with `actionToEvent()` in `digital-objects`.
  */
 export interface Event {
   /** Event ID */
@@ -385,10 +391,14 @@ export interface EventWhat {
   action: string
   /** Verb used */
   verb?: string
-  /** Subject of the action */
-  subject?: Thing
-  /** Object of the action */
-  object?: Thing
+  /**
+   * Subject of the action. Accepts a resolved {@link Thing} OR a bare `$id`
+   * ref string (stack-q9g.8.2) — the stored `Action` ledger carries refs, and
+   * this superset lets `actionToEvent()` project them losslessly.
+   */
+  subject?: Thing | string
+  /** Object of the action — a resolved {@link Thing} or a bare `$id` ref. */
+  object?: Thing | string
 }
 
 export interface EventWho {
@@ -398,6 +408,14 @@ export interface EventWho {
   type: 'user' | 'system' | 'agent' | 'service'
   /** Actor name */
   name?: string
+  /**
+   * Server-derived provenance grade (stack-q9g.8.2). Optional so the historical
+   * `{id,type,name}` shape stays valid; populated when the actor has been run
+   * through a {@link WhoResolver}. Never caller-supplied.
+   */
+  grade?: AttestationGrade
+  /** The account that stands behind the claim — the two-grain envelope. */
+  warrantedBy?: string
 }
 
 export interface EventWhen {
@@ -407,6 +425,14 @@ export interface EventWhen {
   duration?: number
   /** Sequence number */
   sequence?: number
+  /**
+   * Two-clock (stack-q9g.8.2): when the event actually happened. Optional and
+   * additive — projections that carry only `timestamp` remain valid. Mirrors
+   * the events.do `eventTime`; resolves to `recordedAt` when the emitter omits it.
+   */
+  eventTime?: Date
+  /** Two-clock: the gateway clock — when the spine recorded the event. */
+  recordedAt?: Date
 }
 
 export interface EventWhere {
@@ -434,6 +460,51 @@ export interface EventHow {
   tool?: string
   /** Additional details */
   details?: Record<string, unknown>
+}
+
+// ============================================================================
+// Resolved Who — attestation vocabulary (stack-q9g.8.2)
+//
+// The canonical, shared vocabulary for a RESOLVED actor: the shape a resolver
+// returns after grading an asserted actor ref. It lives here (Layer 0) so both
+// the served `Event` projection (this package) and the stored `Action` ledger
+// record (`digital-objects`) reference ONE definition instead of hand-mirroring
+// it — the convergence this issue closes. Kept structurally identical to the
+// events.do facade (`epcis.dev/src/events/types.ts`).
+// ============================================================================
+
+/**
+ * AttestationGrade — server-derived provenance grade of a resolved Who.
+ *
+ * `anonymous` (no actor) and `claimed` (asserted, ungraded) are reachable today;
+ * `attested`/`hardware-attested` become reachable once the id.org.ai resolver
+ * integration lands (stack-l7h.4). Never caller-supplied.
+ */
+export type AttestationGrade = 'anonymous' | 'claimed' | 'attested' | 'hardware-attested'
+
+/**
+ * ResolvedWho — a Who reference AFTER resolution: the actor `id` plus the
+ * server-derived attestation `grade` and the `warrantedBy` account that stands
+ * behind the claim (the two-grain envelope). This is what a {@link WhoResolver}
+ * returns; the grade is computed, never supplied.
+ */
+export interface ResolvedWho {
+  /** Actor `$id` / resolvable ref. */
+  id: string
+  /** Server-derived provenance grade. */
+  grade: AttestationGrade
+  /** The account that stands behind the claim. */
+  warrantedBy?: string
+}
+
+/**
+ * WhoResolver — the named PORT (not the impl) that turns an asserted actor ref
+ * into a {@link ResolvedWho}. Backed by id.org.ai (stack-l7h.4). Injectable, the
+ * same seam the events.do facade uses; a null actor grades `anonymous`, an
+ * un-attested actor grades `claimed`.
+ */
+export interface WhoResolver {
+  resolve(actor: string | undefined): Promise<ResolvedWho>
 }
 
 // ============================================================================

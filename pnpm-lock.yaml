@@ -384,6 +384,15 @@ importers:
         specifier: ^3.105.0
         version: 3.114.17(@cloudflare/workers-types@4.20251202.0)
 
+  packages/autonomous-qa:
+    dependencies:
+      ai-database:
+        specifier: workspace:*
+        version: link:../ai-database
+      business-as-code:
+        specifier: workspace:*
+        version: link:../business-as-code
+
   packages/business-as-code:
     dependencies:
       ai-database:
@@ -416,6 +425,9 @@ importers:
       '@graphdl/core':
         specifier: workspace:*
         version: link:../graphdl
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       rpc.do:
         specifier: ^0.2.3
         version: 0.2.3(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
