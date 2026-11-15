@@ -168,6 +168,7 @@ import {
   generateAIFields,
   generateEntity as cascadeGenerateEntity,
   generateValue,
+  generateChildSeeds,
   generateNaturalLanguageContent,
   DEFAULT_MAX_DEPTH,
 } from './schema/cascade.js'
@@ -3267,34 +3268,50 @@ async function resolveForwardExact(
 
         // For union types, use first type for generation
         const generateType = field.relatedType!
-        const generated = await generateEntity(
-          generateType,
-          field.prompt,
-          { parent: typeName, parentData: data, parentId },
-          schema
-        )
-
-        // Resolve any pending nested relations in the generated data
-        const resolvedGenerated = await resolveNestedPending(
-          generated,
-          relatedEntity,
+        // One child per seed the generator proposes for this field (zero included)
+        const seeds = await generateChildSeeds({
+          parentType: typeName,
+          fieldName,
+          relatedType: generateType,
+          prompt: field.prompt,
+          parentData: data,
           schema,
-          provider
-        )
-        const created = await provider.create(generateType, undefined, resolvedGenerated)
-        resolved[fieldName] = [created['$id']]
+        })
+        const childIds: string[] = []
+        for (const seed of seeds) {
+          const generated = await cascadeGenerateEntity(
+            generateType,
+            field.prompt,
+            { parent: typeName, parentData: data, parentId },
+            schema,
+            0,
+            undefined,
+            seed
+          )
+
+          // Resolve any pending nested relations in the generated data
+          const resolvedGenerated = await resolveNestedPending(
+            generated,
+            relatedEntity,
+            schema,
+            provider
+          )
+          const created = await provider.create(generateType, undefined, resolvedGenerated)
+          childIds.push(created['$id'] as string)
+
+          // Queue relationship creation for after parent entity is created
+          pendingRelations.push({
+            fieldName,
+            targetType: generateType,
+            targetId: created['$id'] as string,
+          })
+        }
+        resolved[fieldName] = childIds
 
         // Store matched type for union types
         if (field.unionTypes) {
-          resolved[`${fieldName}$matchedTypes`] = [generateType]
+          resolved[`${fieldName}$matchedTypes`] = childIds.map(() => generateType)
         }
-
-        // Queue relationship creation for after parent entity is created
-        pendingRelations.push({
-          fieldName,
-          targetType: generateType,
-          targetId: created['$id'] as string,
-        })
       } else {
         // Single non-optional forward relation - generate the related entity
         // For union types, use first type for generation
@@ -3450,46 +3467,60 @@ async function cascadeGenerate(
 
       // Generate new related entities
       if (field.isArray) {
-        // Generate array of related entities using AI-enabled generation
-        const generated = await cascadeGenerateEntity(
-          field.relatedType!,
-          field.prompt,
-          { parent: entityDef.name, parentData: entity, parentId: entityId },
-          schema
-        )
-
-        const created = await provider.create(field.relatedType!, undefined, generated)
-
-        // Update the parent entity with the new relation
-        const existingIds = (entity[fieldName] as string[]) || []
-        const newIds = [...existingIds, created['$id'] as string]
-        await provider.update(entityDef.name, entityId, { [fieldName]: newIds })
-        entity[fieldName] = newIds
-
-        // Create relationship
-        await provider.relate(
-          entityDef.name,
-          entityId,
+        // One child per seed the generator proposes for this field (zero included)
+        const seeds = await generateChildSeeds({
+          parentType: entityDef.name,
           fieldName,
-          field.relatedType!,
-          created['$id'] as string
-        )
-
-        progress.totalEntitiesCreated++
-        if (!progress.typesGenerated.includes(field.relatedType!)) {
-          progress.typesGenerated.push(field.relatedType!)
-        }
-
-        // Recursively cascade into the new child
-        await cascadeGenerate(
-          created,
-          relatedEntityDef,
+          relatedType: field.relatedType!,
+          prompt: field.prompt,
+          parentData: entity,
           schema,
-          provider,
-          options,
-          depth + 1,
-          progress
-        )
+        })
+
+        for (const seed of seeds) {
+          const generated = await cascadeGenerateEntity(
+            field.relatedType!,
+            field.prompt,
+            { parent: entityDef.name, parentData: entity, parentId: entityId },
+            schema,
+            0,
+            undefined,
+            seed
+          )
+
+          const created = await provider.create(field.relatedType!, undefined, generated)
+
+          // Update the parent entity with the new relation
+          const existingIds = (entity[fieldName] as string[]) || []
+          const newIds = [...existingIds, created['$id'] as string]
+          await provider.update(entityDef.name, entityId, { [fieldName]: newIds })
+          entity[fieldName] = newIds
+
+          // Create relationship
+          await provider.relate(
+            entityDef.name,
+            entityId,
+            fieldName,
+            field.relatedType!,
+            created['$id'] as string
+          )
+
+          progress.totalEntitiesCreated++
+          if (!progress.typesGenerated.includes(field.relatedType!)) {
+            progress.typesGenerated.push(field.relatedType!)
+          }
+
+          // Recursively cascade into the new child
+          await cascadeGenerate(
+            created,
+            relatedEntityDef,
+            schema,
+            provider,
+            options,
+            depth + 1,
+            progress
+          )
+        }
       } else {
         // Generate single related entity using AI-enabled generation
         const generated = await cascadeGenerateEntity(
@@ -3551,11 +3582,53 @@ async function cascadeResolveFuzzy(
 ): Promise<void> {
   // Escalated on an earlier pass: it stays unresolved until someone decides it.
   if (entity[`${fieldName}$escalated`]) return
+  const generateType = (field.unionTypes || [field.relatedType!])[0]!
+  if (!schema.entities.get(generateType)) return
+
+  // An array `~>` proposes one candidate per seed; a single `~>` proposes one.
+  const seeds = field.isArray
+    ? await generateChildSeeds({
+        parentType: entityDef.name,
+        fieldName,
+        relatedType: generateType,
+        prompt: field.prompt,
+        parentData: entity,
+        schema,
+      })
+    : [undefined]
+  for (const seed of seeds) {
+    await cascadeResolveFuzzyProposal(
+      entity,
+      entityDef,
+      fieldName,
+      field,
+      schema,
+      provider,
+      options,
+      depth,
+      progress,
+      seed
+    )
+  }
+}
+
+/** Generate one `~>` proposal and resolve it through the gate (see {@link cascadeResolveFuzzy}). */
+async function cascadeResolveFuzzyProposal(
+  entity: Record<string, unknown>,
+  entityDef: ParsedEntity,
+  fieldName: string,
+  field: ParsedField,
+  schema: ParsedSchema,
+  provider: DBProvider,
+  options: CascadeOptions,
+  depth: number,
+  progress: CascadeProgress,
+  seed: Record<string, unknown> | undefined
+): Promise<void> {
   const entityId = (entity['$id'] || entity['id']) as string
   const typesToSearch = field.unionTypes || [field.relatedType!]
   const generateType = typesToSearch[0]!
-  const relatedEntityDef = schema.entities.get(generateType)
-  if (!relatedEntityDef) return
+  const relatedEntityDef = schema.entities.get(generateType)!
   const threshold =
     field.threshold ?? (entityDef.schema as SchemaMetadata | undefined)?.$fuzzyThreshold ?? 0.75
 
@@ -3563,7 +3636,10 @@ async function cascadeResolveFuzzy(
     generateType,
     field.prompt,
     { parent: entityDef.name, parentData: entity, parentId: entityId },
-    schema
+    schema,
+    0,
+    undefined,
+    seed
   )
   const text = primaryText(proposal) ?? field.prompt ?? fieldName
 

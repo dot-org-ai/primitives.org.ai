@@ -703,6 +703,9 @@ async function processRelationFields(
  * @param schema - The parsed schema
  * @param _depth - Current recursion depth (internal)
  * @param injectedConfig - Optional AI config to use instead of module-level config (for DI)
+ * @param seed - Fields already proposed for this entity (one item of an array
+ *   relationship's list). They are kept; only the fields a seed leaves out are
+ *   generated, and the per-entity LLM call is skipped when the seed covers them all.
  */
 export async function generateEntity(
   type: string,
@@ -710,7 +713,8 @@ export async function generateEntity(
   context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
   schema: ParsedSchema,
   _depth: number = 0,
-  injectedConfig?: AIGenerationConfig
+  injectedConfig?: AIGenerationConfig,
+  seed?: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   // Hard recursion guard to prevent infinite recursion with circular schemas
   if (_depth >= DEFAULT_MAX_DEPTH) {
@@ -726,32 +730,38 @@ export async function generateEntity(
   const instructions = parentSchema['$instructions'] as string | undefined
   const schemaContext = parentSchema['$context'] as string | undefined
 
+  // A seed that covers every generatable field needs no further generation.
+  const seedCoversAll =
+    seed !== undefined &&
+    Object.keys(buildSchemaForEntity(entity)).every((f) => seed[f] !== undefined)
+
   // Try AI-powered generation first
   let aiGeneratedData: Record<string, unknown> | null = null
-  try {
-    aiGeneratedData = await generateEntityDataWithAI(
-      type,
-      entity,
-      prompt,
-      {
-        parentData: context.parentData,
-        ...(instructions !== undefined && { instructions }),
-        ...(schemaContext !== undefined && { schemaContext }),
-      },
-      injectedConfig
-    )
-  } catch (error) {
-    // If AI generation fails (e.g., ai-functions not available in tests),
-    // fall through to placeholder generation below
-    if (!(error instanceof AIGenerationError)) {
-      throw error // Re-throw unexpected errors
+  if (!seedCoversAll)
+    try {
+      aiGeneratedData = await generateEntityDataWithAI(
+        type,
+        entity,
+        prompt,
+        {
+          parentData: context.parentData,
+          ...(instructions !== undefined && { instructions }),
+          ...(schemaContext !== undefined && { schemaContext }),
+        },
+        injectedConfig
+      )
+    } catch (error) {
+      // If AI generation fails (e.g., ai-functions not available in tests),
+      // fall through to placeholder generation below
+      if (!(error instanceof AIGenerationError)) {
+        throw error // Re-throw unexpected errors
+      }
+      // AIGenerationError: fall through to placeholder generation
     }
-    // AIGenerationError: fall through to placeholder generation
-  }
 
   // If AI generation succeeded, use that data but still handle relations
   if (aiGeneratedData) {
-    const data: Record<string, unknown> = { ...aiGeneratedData }
+    const data: Record<string, unknown> = { ...aiGeneratedData, ...seed }
     await processRelationFields(data, entity, type, context, schema, _depth, injectedConfig)
     return data
   }
@@ -773,9 +783,10 @@ export async function generateEntity(
 
   const fullContext = contextParts.join(' | ')
 
-  const data: Record<string, unknown> = {}
+  const data: Record<string, unknown> = { ...seed }
   for (const [fieldName, field] of entity.fields) {
     if (!field.isRelation) {
+      if (data[fieldName] !== undefined) continue
       const isPrompt = isPromptField(field)
 
       if (field.type === 'string' || isPrompt) {
@@ -799,6 +810,119 @@ export async function generateEntity(
   // Process relation fields using shared helper
   await processRelationFields(data, entity, type, context, schema, _depth, injectedConfig)
   return data
+}
+
+// =============================================================================
+// Array Relationship Fan-out
+// =============================================================================
+
+/**
+ * Propose the children of an array relationship field, one seed per child.
+ *
+ * The cascade creates exactly as many children as this returns (zero included):
+ *
+ * 1. an injected generator's {@link ValueGenerator.generateItems}, when it has one
+ * 2. otherwise, when the built-in LLM path is on, one `generateObject` call for
+ *    the whole list (`{ items: [childSchema] }`)
+ * 3. otherwise one empty seed: a single child, the placeholder's behaviour
+ *
+ * The schema DSL has no explicit count syntax; a count stated in the field's
+ * prompt ("List 5 topics") reaches the generator through `prompt`.
+ */
+export async function generateChildSeeds(
+  args: {
+    parentType: string
+    fieldName: string
+    relatedType: string
+    prompt: string | undefined
+    parentData: Record<string, unknown>
+    schema: ParsedSchema
+  },
+  injectedConfig?: AIGenerationConfig
+): Promise<Array<Record<string, unknown>>> {
+  const { parentType, fieldName, relatedType, prompt, parentData, schema } = args
+  const childEntity = schema.entities.get(relatedType)
+  if (!childEntity) return [{}]
+  const childSchema = buildSchemaForEntity(childEntity)
+
+  const parentInstructions = schema.entities.get(parentType)?.schema?.['$instructions']
+  const contextParts: string[] = []
+  if (typeof parentInstructions === 'string') contextParts.push(parentInstructions)
+  if (prompt) contextParts.push(prompt)
+  for (const [key, value] of Object.entries(parentData)) {
+    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
+      contextParts.push(`${key}: ${value}`)
+    }
+  }
+  const fullContext = contextParts.join(' | ')
+
+  const generator = currentValueGenerator
+  if (typeof generator.generateItems === 'function') {
+    const items = await generator.generateItems({
+      fieldName,
+      type: parentType,
+      relatedType,
+      ...(prompt !== undefined && { prompt }),
+      fullContext,
+      parentData,
+      fields: Object.keys(childSchema),
+    })
+    return items.map((item) => ({ ...item }))
+  }
+
+  const config = injectedConfig ?? aiConfig
+  if (!config.enabled || hasCustomValueGenerator() || Object.keys(childSchema).length === 0) {
+    return [{}]
+  }
+
+  const promptParts: string[] = []
+  if (prompt && prompt.trim()) promptParts.push(prompt)
+  if (typeof parentInstructions === 'string') promptParts.push(`Context: ${parentInstructions}`)
+  const parentEntries = contextParts.filter((p) => p.includes(': ') && p !== prompt)
+  if (parentEntries.length > 0)
+    promptParts.push(`Parent ${parentType}: ${parentEntries.join(', ')}`)
+  promptParts.push(
+    `List every ${relatedType} for the ${parentType}'s ${fieldName}, one item each. ` +
+      'Return an empty list if there are none.'
+  )
+  const fullPrompt = promptParts.join('\n')
+
+  try {
+    const { generateObject } = await import('ai-functions')
+    const startTime = Date.now()
+    const result = await generateObject({
+      model: config.model,
+      schema: { items: [childSchema] },
+      prompt: fullPrompt,
+    })
+    const items = (result.object as { items?: unknown }).items
+    config.onGenerate?.({
+      entityType: relatedType,
+      model: config.model,
+      prompt: fullPrompt,
+      result: result.object as Record<string, unknown>,
+      latencyMs: Date.now() - startTime,
+      timestamp: new Date(),
+    })
+    if (!Array.isArray(items)) return [{}]
+    return items.filter(
+      (i): i is Record<string, unknown> => typeof i === 'object' && i !== null && !Array.isArray(i)
+    )
+  } catch (error) {
+    config.onGenerate?.({
+      entityType: relatedType,
+      model: config.model,
+      prompt: fullPrompt,
+      result: null,
+      latencyMs: 0,
+      error: error instanceof Error ? error.message : String(error),
+      timestamp: new Date(),
+    })
+    // Same policy as generateEntity: when the built-in LLM is unavailable the
+    // cascade falls back to one placeholder child. Install a value generator
+    // (setValueGenerator) to make generation explicit and offline.
+    return [{}]
+  }
 }
 
 // =============================================================================
@@ -895,33 +1019,49 @@ export async function resolveForwardExact(
 
         if (!canGenerate) continue
 
-        const generated = await generateEntity(
-          generateType,
-          field.prompt,
-          { parent: typeName, parentData: data, parentId },
-          schema
-        )
-
-        // Resolve any pending nested relations in the generated data
-        const resolvedGenerated = await resolveNestedPending(
-          generated,
-          relatedEntity,
-          schema,
-          provider
-        )
-        const created = await provider.create(generateType, undefined, {
-          ...resolvedGenerated,
-          $matchedType: generateType,
-        })
-        resolved[fieldName] = [created['$id']]
-        resolved[`${fieldName}$matchedType`] = generateType
-
-        // Queue relationship creation for after parent entity is created
-        pendingRelations.push({
+        // One child per seed the generator proposes for this field (zero included)
+        const seeds = await generateChildSeeds({
+          parentType: typeName,
           fieldName,
-          targetType: generateType,
-          targetId: created['$id'] as string,
+          relatedType: generateType,
+          prompt: field.prompt,
+          parentData: data,
+          schema,
         })
+        const childIds: string[] = []
+        for (const seed of seeds) {
+          const generated = await generateEntity(
+            generateType,
+            field.prompt,
+            { parent: typeName, parentData: data, parentId },
+            schema,
+            0,
+            undefined,
+            seed
+          )
+
+          // Resolve any pending nested relations in the generated data
+          const resolvedGenerated = await resolveNestedPending(
+            generated,
+            relatedEntity,
+            schema,
+            provider
+          )
+          const created = await provider.create(generateType, undefined, {
+            ...resolvedGenerated,
+            $matchedType: generateType,
+          })
+          childIds.push(created['$id'] as string)
+
+          // Queue relationship creation for after parent entity is created
+          pendingRelations.push({
+            fieldName,
+            targetType: generateType,
+            targetId: created['$id'] as string,
+          })
+        }
+        resolved[fieldName] = childIds
+        resolved[`${fieldName}$matchedType`] = generateType
       } else {
         // Single non-optional forward relation - generate the related entity
         const generated = await generateEntity(

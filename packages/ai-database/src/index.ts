@@ -122,6 +122,7 @@ export type {
   GenerationRequest,
   GenerationResult,
   GenerationMetadata,
+  ItemsRequest,
 } from './schema/value-generators/types.js'
 
 // Export CreateEventOptions and CreateActionOptions from types.ts
