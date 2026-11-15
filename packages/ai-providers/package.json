@@ -14,6 +14,10 @@
       "import": "./dist/providers/cloudflare.js",
       "types": "./dist/providers/cloudflare.d.ts"
     },
+    "./gemini": {
+      "import": "./dist/providers/gemini.js",
+      "types": "./dist/providers/gemini.d.ts"
+    },
     "./worker": {
       "import": "./dist/worker.js",
       "types": "./dist/worker.d.ts"
