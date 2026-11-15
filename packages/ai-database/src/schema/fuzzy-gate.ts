@@ -39,6 +39,7 @@ import type { ParsedSchema } from '../types.js'
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
 import { reportsEmbeddingStatus } from '../embedding.js'
+import { keyedId, keySlug } from '../natural-key.js'
 import type { EmbeddingStatus, MatchingConfig } from '../embedding.js'
 import { normalizeKey, routeFuzzyRef } from '../find-or-create.js'
 import type { FindPorts, GateCandidate, ThresholdBand, Verdict } from '../find-or-create.js'
@@ -241,7 +242,24 @@ export async function resolveFuzzyTarget(args: {
   return { verdict, match, candidates }
 }
 
-/** Record a quarantined `~>` proposal so a caller can list it. */
+/**
+ * The id of an escalation: the record, field and proposal text it is about, so
+ * a rerun that escalates the same thing finds the existing queue row.
+ */
+export function escalationId(
+  fromType: string,
+  fromId: string,
+  field: string,
+  text: string
+): string {
+  return keyedId(ESCALATION_TYPE, [fromType, fromId, field, keySlug(text).slice(0, 60) || 'blank'])
+}
+
+/**
+ * Record a quarantined `~>` proposal so a caller can list it. Idempotent: the
+ * same record, field and proposal text escalate once, and an existing row
+ * (perhaps already decided) is left as it is.
+ */
 export async function recordEscalation(
   provider: DBProvider,
   entry: Omit<Escalation, '$id' | '$type' | 'status' | 'mechanism' | 'reason' | 'confidence'> & {
@@ -249,7 +267,9 @@ export async function recordEscalation(
   }
 ): Promise<void> {
   const { verdict, ...rest } = entry
-  await provider.create(ESCALATION_TYPE, undefined, {
+  const id = escalationId(rest.fromType, rest.fromId, rest.field, rest.text)
+  if (await provider.get(ESCALATION_TYPE, id).catch(() => null)) return
+  await provider.create(ESCALATION_TYPE, id, {
     ...rest,
     candidates: rest.candidates.slice(0, 3),
     mechanism: verdict.mechanism,
