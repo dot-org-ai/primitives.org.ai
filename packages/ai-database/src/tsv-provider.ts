@@ -294,6 +294,41 @@ const ESCALATION_COLUMNS: ColumnSpec[] = [
   { name: 'proposal', kind: 'json' },
 ]
 
+/**
+ * Columns of the built-in Decision type (adjudicate.ts: one audit row per
+ * find-or-create decision), in order, so a person reads the outcome first
+ * and numbers load as numbers.
+ */
+const DECISION_COLUMNS: ColumnSpec[] = [
+  { name: 'status', kind: 'string' },
+  { name: 'noun', kind: 'string' },
+  { name: 'name', kind: 'string' },
+  { name: 'outcome', kind: 'string' },
+  { name: 'targetId', kind: 'string' },
+  { name: 'mechanism', kind: 'string' },
+  { name: 'tier', kind: 'string' },
+  { name: 'confidence', kind: 'number' },
+  { name: 'judgeVerdict', kind: 'string' },
+  { name: 'judgeCandidate', kind: 'string' },
+  { name: 'judgeProbability', kind: 'number' },
+  { name: 'judgeReason', kind: 'string' },
+  { name: 'judgeFields', kind: 'string' },
+  { name: 'targetRank', kind: 'number' },
+  { name: 'targetScore', kind: 'number' },
+  { name: 'candidates', kind: 'string' },
+  { name: 'nameHit', kind: 'string' },
+  { name: 'source', kind: 'string' },
+  { name: 'reason', kind: 'string' },
+  { name: 'judgeModel', kind: 'string' },
+  { name: 'judgeVersion', kind: 'string' },
+  { name: 'judgeProbabilitySource', kind: 'string' },
+  { name: 'judgeCostUsd', kind: 'number' },
+  { name: 'judgeLatencyMs', kind: 'number' },
+  { name: 'candidateSet', kind: 'string' },
+  { name: 'stepVersion', kind: 'string' },
+  { name: 'decidedAt', kind: 'string' },
+]
+
 const EDGE_COLUMNS = [
   'fromType',
   'fromId',
@@ -408,6 +443,7 @@ export class TsvProvider implements DBProvider, ProvenanceStore {
   /** Declared columns for a type, in schema order (without `id`). */
   private declared(type: string): ColumnSpec[] {
     if (type === 'Escalation' && !this.parsed?.entities.has(type)) return ESCALATION_COLUMNS
+    if (type === 'Decision' && !this.parsed?.entities.has(type)) return DECISION_COLUMNS
     const entity = this.parsed?.entities.get(type)
     if (!entity) return []
     const cols: ColumnSpec[] = []
@@ -937,7 +973,7 @@ export class TsvProvider implements DBProvider, ProvenanceStore {
 
   /** Embed records whose text changed (or has no vector yet); no-op without an embedder. */
   private async embed(type: string, id: string, record: Record<string, unknown>): Promise<void> {
-    if (!this.embedder || type === 'Escalation') return
+    if (!this.embedder || type === 'Escalation' || type === 'Decision') return
     await this.embedMissing(type, [[id, record]])
   }
 

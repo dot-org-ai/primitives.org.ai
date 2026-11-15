@@ -124,6 +124,8 @@ export interface DecisionRecord {
   targetId?: string
   /** The gate's mechanism (exact, judge, judge-none, judge-unsure, judge-budget, greenfield...). */
   mechanism: string
+  /** A normalised-name or alias match that was handed to the judge (nameMatch: judge). */
+  nameHit?: string
   /** Which evidence decided: key, name, alias, judge, similarity (auto-link band), none. */
   tier: 'key' | 'name' | 'alias' | 'judge' | 'similarity' | 'none'
   /** Top candidates as `id@score` in rank order, joined by "; ". */
@@ -198,6 +200,14 @@ export interface AdjudicatorOptions {
   aliases?: (record: Record<string, unknown>) => string[]
   /** Persist a created thing; returns its id. Default: `provider.create(noun, proposal.id, data)`. */
   create?: (proposal: Proposal) => Promise<string>
+  /**
+   * What a normalised-name or alias match does. `link` (default): found, as
+   * the design's find ladder says. `judge`: the match goes to the judge as
+   * candidate 1 (score 1) with the retrieved ones, because a vendor's term can
+   * be a homonym of a vocabulary name ("Zone", "Card", "Domain"). An exact key
+   * always links.
+   */
+  nameMatch?: 'link' | 'judge'
   /** Record "created" without persisting (measurement runs). Default false. */
   dryRun?: boolean
   now?: () => string
@@ -274,7 +284,7 @@ function judgmentFromRecord(r: DecisionRecord): Judgment | null {
   if (!r.judgeVerdict) return null
   if (r.judgeVerdict.startsWith('failed')) return null // a failure is retried, not reused
   const base = {
-    probability: r.judgeProbability ?? 0,
+    probability: Number(r.judgeProbability ?? 0),
     reason: r.judgeReason ?? '',
     fields: (r.judgeFields ?? '').split(/,\s*/).filter(Boolean),
   }
@@ -306,6 +316,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
   const decisionType = options.decisionType ?? DECISION_TYPE
   const maxUsd = options.maxUsd ?? Infinity
   const describe = options.describe ?? defaultDescribe
+  const nameMatch = options.nameMatch ?? 'link'
   const aliasesOf = options.aliases ?? defaultAliases
   const now = options.now ?? (() => new Date().toISOString())
   const judgeVersion = options.judge ? `${options.judge.id}@${options.judge.version}` : undefined
@@ -354,8 +365,14 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
         }
       }
 
-      const exact = await exactTier(proposal)
-      const hits = exact ? [] : await retrieve(proposal)
+      const hit = await exactTier(proposal)
+      // A name or alias hit is a candidate for the judge, not a link, when nameMatch is "judge".
+      const nameHit = hit && hit.tier !== 'key' && nameMatch === 'judge' ? hit : null
+      const exact = nameHit ? null : hit
+      const retrievedHits = exact ? [] : await retrieve(proposal)
+      const hits = nameHit
+        ? [{ id: nameHit.id, score: 1 }, ...retrievedHits.filter((h) => h.id !== nameHit.id)]
+        : retrievedHits
       const candidates: GateCandidate[] = exact
         ? [{ id: exact.id, score: 1, exact: true }]
         : hits.map((h) => ({ id: h.id, score: h.score, exact: false }))
@@ -477,6 +494,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
         noun: proposal.noun,
         name: proposal.name,
         ...(proposal.source ? { source: proposal.source } : {}),
+        ...(nameHit ? { nameHit: `${nameHit.tier}:${nameHit.id}` } : {}),
         outcome,
         ...(targetId ? { targetId } : {}),
         mechanism: verdict.mechanism,

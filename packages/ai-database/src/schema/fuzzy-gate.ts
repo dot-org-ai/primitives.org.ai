@@ -344,7 +344,7 @@ export async function resolveFuzzyTarget(args: {
         !prior.judgeVerdict.startsWith('failed')
       ) {
         const base = {
-          probability: prior.judgeProbability ?? 0,
+          probability: Number(prior.judgeProbability ?? 0),
           reason: prior.judgeReason ?? '',
           fields: (prior.judgeFields ?? '').split(/,\s*/).filter(Boolean),
         }

@@ -292,5 +292,26 @@ describe('createAdjudicator', () => {
       judgeReason: 'stub reason',
       stepVersion: 'resolve-1',
     })
+    // The outcome columns come first, and numbers read back as numbers.
+    expect(cols.slice(0, 5)).toEqual(['id', 'status', 'noun', 'name', 'outcome'])
+    const back = await tsv.get(DECISION_TYPE, decisionId(charge))
+    expect(back?.['judgeProbability']).toBe(0.9)
+    expect(back?.['targetRank']).toBe(1)
+  })
+})
+
+describe('nameMatch: judge', () => {
+  it('a name hit goes to the judge as candidate 1 instead of linking', async () => {
+    const provider = createMemoryProvider({ mockEmbeddings: false })
+    await seed(provider)
+    const judge = judgeOf(() => ({ verdict: 'none', probability: 0.8 }))
+    const adj = createAdjudicator({ provider, judge, retrieve, nameMatch: 'judge', dryRun: true })
+    const r = await adj.resolve({ noun: 'Noun', name: 'Invoice', context: { product: 'a parking API' } })
+    expect(judge.calls[0]!.candidates[0]).toMatchObject({ id: 'Invoice', rank: 1, score: 1 })
+    expect(r).toMatchObject({ outcome: 'created', nameHit: 'name:Invoice', tier: 'judge' })
+    // an exact key still links without the judge
+    const k = await adj.resolve({ noun: 'Noun', name: 'whatever', id: 'Refund' })
+    expect(k).toMatchObject({ outcome: 'found', tier: 'key' })
+    expect(judge.calls).toHaveLength(1)
   })
 })

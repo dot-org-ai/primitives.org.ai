@@ -164,7 +164,7 @@ export function createGeminiJudge(options: GeminiJudgeOptions = {}): Judge {
   const model = options.model ?? DEFAULT_GEMINI_JUDGE_MODEL
   const price = options.price ?? GEMINI_JUDGE_PRICES[model] ?? { input: 2, output: 12 }
   const thinkingLevel = options.thinkingLevel ?? (model.includes('flash-lite') ? 'minimal' : 'low')
-  const thinkingAllowance = { minimal: 0, low: 600, medium: 2000, high: 6000 }[thinkingLevel]
+  const thinkingAllowance = { minimal: 0, low: 400, medium: 2000, high: 6000 }[thinkingLevel]
   const base = (options.baseUrl ?? AI_STUDIO_BASE_URL).replace(/\/+$/, '')
   const estimate = (r: JudgeRequest) =>
     ((approxTokens(SYSTEM_PROMPT + geminiJudgePrompt(r)) * 1.3) * price.input +
