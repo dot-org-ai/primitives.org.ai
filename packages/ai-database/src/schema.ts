@@ -272,9 +272,10 @@ import {
   matchBand,
   similarityStatus,
 } from './schema/fuzzy-gate.js'
-import type { EscalationsAPI } from './schema/fuzzy-gate.js'
+import type { EscalationsAPI, JudgingConfig } from './schema/fuzzy-gate.js'
+import type { Judge } from './adjudicate.js'
 
-import { deriveKeyedId, withNaturalKeys } from './natural-key.js'
+import { deriveKeyedId, keySlug, withNaturalKeys } from './natural-key.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
 import { parseSchema, parseOperator, parseField, isPrimitiveType } from './schema/parse.js'
@@ -1304,6 +1305,17 @@ export interface DBOptions {
    * ```
    */
   matching?: MatchingConfig
+  /**
+   * The judge for `~>` resolution: shown the proposal and the top k
+   * candidates, it decides same / none / unsure where the gate would
+   * otherwise escalate for want of adjudication (an uncalibrated embedder,
+   * or a best match in the judge band). Guardrails and the budget go in
+   * `judging`; every judged resolution writes a Decision record through the
+   * provider. See src/adjudicate.ts for the standalone resolver.
+   */
+  judge?: Judge
+  /** Guardrails and budget for {@link judge}. */
+  judging?: Omit<JudgingConfig, 'judge'>
   /**
    * The embedding provider find-or-create uses. On a provider that embeds
    * (memory, TSV) it is installed there unless that provider already has one;
@@ -2487,6 +2499,12 @@ export function DB<TSchema extends DatabaseSchema>(
   // which every resolver already receives.
   if (options?.matching) {
     ;(parsedSchema as ParsedSchema & { matching?: MatchingConfig }).matching = options.matching
+  }
+  if (options?.judge) {
+    ;(parsedSchema as ParsedSchema & { judging?: JudgingConfig }).judging = {
+      ...options.judging,
+      judge: options.judge,
+    }
   }
   if (options?.embeddingProvider) {
     const embedder = options.embeddingProvider
@@ -3751,6 +3769,11 @@ async function cascadeResolveFuzzyProposal(
     ...(threshold !== undefined ? { threshold } : {}),
     ...(keyed ? { exactIds: new Map([[generateType, keyed]]) } : {}),
     exactName: primaryText(proposal) !== undefined,
+    subject: {
+      proposal,
+      context: { proposedFor: `${entityDef.name}.${fieldName}`, ...(field.prompt ? { prompt: field.prompt } : {}) },
+      source: `${keySlug(entityDef.name)}:${entityId}`,
+    },
   })
 
   if (verdict.kind === 'quarantine') {

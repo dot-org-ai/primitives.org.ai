@@ -842,3 +842,29 @@ export type {
   ThresholdBand,
   Verdict,
 } from './find-or-create.js'
+
+// Adjudicated find-or-create: exact key, name and aliases, top-k retrieval,
+// a judge, guardrails, and a decision record for every outcome.
+export {
+  createAdjudicator,
+  decisionId,
+  proposalFingerprint,
+  compactKey,
+  DECISION_TYPE,
+  ADJUDICATE_STEP_VERSION,
+} from './adjudicate.js'
+export type {
+  Adjudicator,
+  AdjudicatorOptions,
+  Proposal,
+  DecisionRecord,
+  DecisionOutcome,
+  ResolveResult,
+  Judge,
+  JudgeRequest,
+  JudgeDecision,
+  JudgeSubject,
+  JudgeCandidate,
+} from './adjudicate.js'
+export { rankCandidates, DEFAULT_JUDGE_POLICY } from 'ai-functions/find-or-create'
+export type { Judgment, JudgePolicy } from 'ai-functions/find-or-create'

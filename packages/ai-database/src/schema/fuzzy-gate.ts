@@ -25,8 +25,14 @@
  * `matching.types[Target].judgeFloor`, then `matching.judgeFloor`, then the
  * provider's `thresholds.judgeFloor`; with none, the band collapses to a single
  * cutoff (`score >= find` links, anything else mints). A best match in
- * `[judgeFloor, find)` escalates, because the schema path has no ratifier: the
- * gate never auto-mints on uncertainty.
+ * `[judgeFloor, find)` escalates unless a judge is configured: the gate never
+ * auto-mints on uncertainty.
+ *
+ * With `DB(schema, { judge, judging })` a judge decides wherever the gate
+ * would otherwise escalate for want of adjudication (an uncalibrated
+ * embedder, or a best match in the judge band): it is shown the proposal and
+ * the top k candidates, and the core's guardrails apply. Each judged
+ * resolution writes a Decision record through the provider.
  *
  * With no embedder ({@link similarityStatus} `none`) there is no semantic tier:
  * the ladder is the exact key, then the normalised name (for hints too), and
@@ -43,6 +49,10 @@ import { keyedId, keySlug } from '../natural-key.js'
 import type { EmbeddingStatus, MatchingConfig } from '../embedding.js'
 import { normalizeKey, routeFuzzyRef } from '../find-or-create.js'
 import type { FindPorts, GateCandidate, ThresholdBand, Verdict } from '../find-or-create.js'
+import { rankCandidates } from 'ai-functions/find-or-create'
+import type { Judgment, JudgePolicy } from 'ai-functions/find-or-create'
+import { decisionId, DECISION_TYPE, ADJUDICATE_STEP_VERSION } from '../adjudicate.js'
+import type { DecisionRecord, Judge, JudgeDecision, JudgeRequest, JudgeSubject } from '../adjudicate.js'
 
 /** The provider type escalation records are stored under. */
 export const ESCALATION_TYPE = 'Escalation'
@@ -104,6 +114,65 @@ export const DEFAULT_FIND_THRESHOLD = 0.75
 export function similarityStatus(provider: DBProvider): EmbeddingStatus {
   if (reportsEmbeddingStatus(provider)) return provider.embeddingStatus()
   return hasSemanticSearch(provider) ? { source: 'provider' } : { source: 'none' }
+}
+
+/**
+ * The judge for `~>` resolution, attached by `DB(schema, { judge, judging })`.
+ * The judge decides where the gate would otherwise escalate for want of
+ * adjudication; the core's guardrails apply (see ai-functions find-or-create).
+ */
+export interface JudgingConfig {
+  judge: Judge
+  /** Candidates retrieved and shown (default 10). */
+  k?: number
+  /** A `same` on a candidate scored below this is unsure (default 0). */
+  sameFloor?: number
+  /** A verdict below this probability is unsure (default 0.5). */
+  minProbability?: number
+  /** Stop judging once this much has been spent by this DB (escalate the rest). */
+  maxUsd?: number
+  /** Write a Decision record per judged resolution (default true). */
+  recordDecisions?: boolean
+  /** How a candidate record is shown (default: name, definition / description, short string fields). */
+  describe?: (record: Record<string, unknown>, type: string) => JudgeSubject
+}
+
+const spentByConfig = new WeakMap<JudgingConfig, { usd: number }>()
+
+function judgingOf(schema: ParsedSchema): JudgingConfig | undefined {
+  return (schema as ParsedSchema & { judging?: JudgingConfig }).judging
+}
+
+const SUBJECT_SKIP = new Set([
+  'name',
+  'title',
+  'code',
+  'definition',
+  'description',
+  'meaning',
+  'createdAt',
+  'updatedAt',
+])
+
+function subjectFromRecord(record: Record<string, unknown>): JudgeSubject {
+  const name = String(record['name'] ?? record['title'] ?? record['code'] ?? record['$id'] ?? '')
+  const subject: JudgeSubject = { name }
+  const def = record['definition'] ?? record['description'] ?? record['meaning']
+  if (typeof def === 'string' && def.trim()) subject.definition = def
+  const context: Record<string, string> = {}
+  for (const [k, v] of Object.entries(record)) {
+    if (k.includes('$') || k.startsWith('_') || SUBJECT_SKIP.has(k)) continue
+    if (typeof v === 'string' && v.trim() && v.length <= 300) context[k] = v
+  }
+  if (Object.keys(context).length) subject.context = context
+  return subject
+}
+
+function hashIds(ids: readonly string[]): string {
+  let h = 5381
+  const text = ids.join('\n')
+  for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) >>> 0
+  return h.toString(16)
 }
 
 /** The matching config attached to a parsed schema by `DB(schema, { matching })`. */
@@ -176,8 +245,12 @@ export async function resolveFuzzyTarget(args: {
   threshold?: number
   exactIds?: ReadonlyMap<string, string>
   exactName?: boolean
+  /** What the judge is told about the proposal (when a judge is configured). */
+  subject?: { proposal?: Record<string, unknown>; context?: Record<string, string>; source?: string }
 }): Promise<FuzzyResolution> {
   const { provider, schema, typesToSearch, text } = args
+  const judging = judgingOf(schema)
+  const k = judging?.k ?? 10
   const status = similarityStatus(provider)
   const band = matchBand(schema, typesToSearch, args.threshold, status)
   // With no embedder, the normalised name is the only evidence beyond the key,
@@ -214,7 +287,7 @@ export async function resolveFuzzyTarget(args: {
     for (const type of typesToSearch) {
       const matches = await provider.semanticSearch(type, text, {
         minScore: band?.judgeFloor ?? 0,
-        limit: 3,
+        limit: judging ? k : 3,
       })
       for (const m of matches) semantic.push({ id: m.$id, type, score: m.$score })
     }
@@ -222,6 +295,27 @@ export async function resolveFuzzyTarget(args: {
   }
 
   const candidates = exact ? [exact] : semantic
+  const typeOf = new Map(candidates.map((c) => [c.id, c.type]))
+  const policy: JudgePolicy = {
+    k,
+    sameFloor: judging?.sameFloor ?? 0,
+    minProbability: judging?.minProbability ?? 0.5,
+  }
+  const proposalSubject: JudgeSubject = args.subject?.proposal
+    ? { ...subjectFromRecord(args.subject.proposal), name: text }
+    : { name: text }
+  if (args.subject?.context) {
+    proposalSubject.context = { ...proposalSubject.context, ...args.subject.context }
+  }
+  const recordId = decisionId({
+    noun: typesToSearch[0]!,
+    name: text,
+    ...(proposalSubject.definition ? { definition: proposalSubject.definition } : {}),
+    ...(proposalSubject.context ? { context: proposalSubject.context } : {}),
+  })
+  const judgeVersion = judging ? `${judging.judge.id}@${judging.judge.version}` : undefined
+  let judgeDecision: JudgeDecision | undefined
+  let shownIds: string[] = []
   const ports: FindPorts = {
     async exact() {
       return exact ? { id: exact.id, score: 1, exact: true } : null
@@ -236,10 +330,164 @@ export async function resolveFuzzyTarget(args: {
       return band
     },
   }
+  if (judging) {
+    ports.judgePolicy = () => policy
+    ports.judge = async (_input, shown): Promise<Judgment> => {
+      shownIds = shown.map((c) => c.id)
+      // The same proposal and candidate set were judged before: reuse that judgment.
+      const prior = (await provider.get(DECISION_TYPE, recordId).catch(() => null)) as DecisionRecord | null
+      if (
+        prior &&
+        prior.candidateSet === hashIds(shownIds) &&
+        prior.judgeVersion === judgeVersion &&
+        prior.judgeVerdict &&
+        !prior.judgeVerdict.startsWith('failed')
+      ) {
+        const base = {
+          probability: prior.judgeProbability ?? 0,
+          reason: prior.judgeReason ?? '',
+          fields: (prior.judgeFields ?? '').split(/,\s*/).filter(Boolean),
+        }
+        if (prior.judgeVerdict === 'same') {
+          return { kind: 'same', candidateId: prior.judgeCandidate ?? '', ...base }
+        }
+        if (prior.judgeVerdict === 'none') return { kind: 'none', ...base }
+        if (prior.judgeVerdict === 'unsure') return { kind: 'unsure', ...base }
+      }
+      const describe = judging.describe ?? ((r: Record<string, unknown>) => subjectFromRecord(r))
+      const request: JudgeRequest = {
+        noun: typesToSearch[0]!,
+        proposal: proposalSubject,
+        candidates: await Promise.all(
+          shown.map(async (c, i) => {
+            const type = typeOf.get(c.id) ?? typesToSearch[0]!
+            const record = (await provider.get(type, c.id).catch(() => null)) ?? { $id: c.id }
+            return { ...describe(record, type), id: c.id, rank: i + 1, score: c.score }
+          })
+        ),
+      }
+      const spent = spentByConfig.get(judging) ?? { usd: 0 }
+      spentByConfig.set(judging, spent)
+      const estimate = judging.judge.estimateUsd?.(request) ?? 0
+      if (judging.maxUsd !== undefined && spent.usd + estimate > judging.maxUsd) {
+        return {
+          kind: 'failed',
+          cause: 'budget',
+          reason: `budget: $${spent.usd.toFixed(4)} spent of $${judging.maxUsd}`,
+        }
+      }
+      judgeDecision = await judging.judge.judge(request)
+      if (!judgeDecision.cached) spent.usd += judgeDecision.usage?.costUsd ?? 0
+      const base = {
+        probability: judgeDecision.probability,
+        reason: judgeDecision.reason,
+        fields: judgeDecision.fields,
+      }
+      if (judgeDecision.verdict === 'same') {
+        return { kind: 'same', candidateId: judgeDecision.candidateId ?? '', ...base }
+      }
+      return judgeDecision.verdict === 'none' ? { kind: 'none', ...base } : { kind: 'unsure', ...base }
+    }
+  }
   const verdict = await routeFuzzyRef({ text, noun: typesToSearch[0]!, operator: '~>' }, ports)
+  if (judging && judging.recordDecisions !== false && (shownIds.length > 0 || exact)) {
+    await recordFuzzyDecision(provider, {
+      id: recordId,
+      noun: typesToSearch[0]!,
+      name: text,
+      ...(args.subject?.source ? { source: args.subject.source } : {}),
+      verdict,
+      exact: Boolean(exact),
+      ranked: rankCandidates(semantic.map((c) => ({ id: c.id, score: c.score, exact: false }))).slice(0, k),
+      shownIds,
+      ...(judgeVersion ? { judgeVersion } : {}),
+      ...(judgeDecision ? { judgeDecision } : {}),
+    })
+  }
   const match =
     verdict.kind === 'link' ? candidates.find((c) => c.id === verdict.canonical) ?? null : null
   return { verdict, match, candidates }
+}
+
+/**
+ * Write the Decision record for one judged (or exact) `~>` resolution. A mint
+ * is recorded as "created" with no target id: the caller persists the
+ * proposal after the gate returns. A rerun updates the row in place; an
+ * escalation a person has already decided is left alone.
+ */
+async function recordFuzzyDecision(
+  provider: DBProvider,
+  d: {
+    id: string
+    noun: string
+    name: string
+    source?: string
+    verdict: Verdict
+    exact: boolean
+    ranked: GateCandidate[]
+    shownIds: string[]
+    judgeVersion?: string
+    judgeDecision?: JudgeDecision
+  }
+): Promise<void> {
+  const v = d.verdict
+  const outcome = v.kind === 'link' ? 'found' : v.kind === 'mint' ? 'created' : 'escalated'
+  const targetId = v.kind === 'link' ? v.canonical : undefined
+  const idx = targetId ? d.ranked.findIndex((c) => c.id === targetId) : -1
+  const tier: DecisionRecord['tier'] = d.exact
+    ? 'key'
+    : v.mechanism === 'auto-link'
+    ? 'similarity'
+    : v.mechanism.startsWith('judge')
+    ? 'judge'
+    : 'none'
+  const record: Omit<DecisionRecord, '$id'> = {
+    noun: d.noun,
+    name: d.name,
+    ...(d.source ? { source: d.source } : {}),
+    outcome,
+    ...(targetId ? { targetId } : {}),
+    mechanism: v.mechanism,
+    tier,
+    candidates: d.ranked.map((c) => `${c.id}@${c.score.toFixed(4)}`).join('; '),
+    candidateSet: hashIds(d.shownIds),
+    ...(idx >= 0 ? { targetRank: idx + 1, targetScore: d.ranked[idx]!.score } : {}),
+    confidence: v.confidence,
+    ...(v.kind === 'quarantine' ? { reason: v.reason } : {}),
+    stepVersion: ADJUDICATE_STEP_VERSION,
+    status: outcome === 'escalated' ? 'open' : 'decided',
+    decidedAt: new Date().toISOString(),
+  }
+  const j = d.judgeDecision
+  if (j) {
+    record.judgeVerdict = j.verdict
+    if (j.candidateId) record.judgeCandidate = j.candidateId
+    record.judgeProbability = j.probability
+    if (j.probabilitySource) record.judgeProbabilitySource = j.probabilitySource
+    record.judgeReason = j.reason
+    record.judgeFields = j.fields.join(', ')
+    record.judgeModel = j.model
+    if (j.usage) record.judgeCostUsd = j.usage.costUsd
+    if (j.latencyMs !== undefined) record.judgeLatencyMs = j.latencyMs
+  } else if (v.kind === 'quarantine' && v.mechanism.startsWith('judge-') && v.mechanism !== 'judge-unsure') {
+    record.judgeVerdict = `failed-${v.mechanism.slice('judge-'.length)}`
+    record.judgeReason = v.reason
+  }
+  if (d.judgeVersion) record.judgeVersion = d.judgeVersion
+  const existing = (await provider.get(DECISION_TYPE, d.id).catch(() => null)) as DecisionRecord | null
+  if (!existing) {
+    await provider.create(DECISION_TYPE, d.id, record as unknown as Record<string, unknown>)
+    return
+  }
+  if (existing.outcome === 'escalated' && existing.status !== 'open') return
+  // A rerun that reused the recorded judgment keeps the original judge details.
+  const update: Record<string, unknown> = { ...record }
+  if (!j && existing.judgeVerdict && !existing.judgeVerdict.startsWith('failed')) {
+    for (const f of ['judgeVerdict', 'judgeReason', 'judgeModel', 'judgeCostUsd', 'judgeLatencyMs', 'judgeProbabilitySource']) {
+      delete update[f]
+    }
+  }
+  await provider.update(DECISION_TYPE, d.id, update)
 }
 
 /**
