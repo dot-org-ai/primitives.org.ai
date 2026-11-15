@@ -234,6 +234,12 @@ export type {
   MemoryProviderOptions,
 } from './memory-provider.js'
 
+// File store: one readable TSV file per type, with provenance and vector sidecars
+export { TsvProvider, createTsvProvider, TsvFormatError } from './tsv-provider.js'
+export type { TsvProviderOptions } from './tsv-provider.js'
+export { hasProvenance, PROVENANCE_FIELDS } from './provenance.js'
+export type { Provenance, ProvenanceStore } from './provenance.js'
+
 // Embeddings: the provider seam, a content-addressed cache, calibration
 export {
   withEmbeddingCache,
