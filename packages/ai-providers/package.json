@@ -34,7 +34,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test:online": "AI_PROVIDERS_ONLINE_TESTS=1 vitest run --config vitest.online.config.ts"
   },
   "dependencies": {
     "ai": "^5.0.0",

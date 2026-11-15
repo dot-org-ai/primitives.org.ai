@@ -31,7 +31,7 @@
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
     "test": "vitest run",
-    "test:unit": "vitest run --exclude 'test/evals/**' --exclude 'test/e2e-*'",
+    "test:unit": "vitest run",
     "test:evals": "vitest run test/evals/",
     "test:evals:primitives": "vitest run test/evals/primitives.eval.test.ts",
     "test:evals:define": "vitest run test/evals/define-function.eval.test.ts",
@@ -44,7 +44,8 @@
     "eval:marketing:all": "tsx evals/marketing.eval.ts --all",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "clean": "rm -rf dist"
+    "clean": "rm -rf dist",
+    "test:online": "AI_FUNCTIONS_ONLINE_TESTS=1 vitest run --config vitest.online.config.ts"
   },
   "dependencies": {
     "@ai-sdk/amazon-bedrock": "^3.0.0",

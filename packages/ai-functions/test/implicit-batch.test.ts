@@ -42,6 +42,8 @@ import { configureMemoryAdapter, clearBatches } from '../src/batch/memory.ts'
 // Tests
 // ============================================================================
 
+const ONLINE = process.env.AI_FUNCTIONS_ONLINE_TESTS === '1'
+
 describe('Implicit Batch Processing', () => {
   beforeEach(() => {
     resetContext()
@@ -238,7 +240,8 @@ describe('Implicit Batch Processing', () => {
   })
 
   describe('BatchMapPromise', () => {
-    it('resolves with immediate execution for small batches', async () => {
+    // Real model calls: online config only (pnpm test:online).
+    it.runIf(ONLINE)('resolves with immediate execution for small batches', async () => {
       configure({ batchMode: 'immediate' })
 
       const items = ['A', 'B', 'C']
@@ -264,7 +267,7 @@ describe('Implicit Batch Processing', () => {
       })
     })
 
-    it('supports iteration over results', async () => {
+    it.runIf(ONLINE)('supports iteration over results', async () => {
       configure({ batchMode: 'immediate' })
 
       const items = ['X', 'Y']

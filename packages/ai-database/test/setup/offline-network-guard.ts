@@ -5,6 +5,12 @@
  * Tests that need HTTP stub `fetch` themselves (vi.stubGlobal / vi.spyOn).
  */
 
+/** Credential-looking env vars are removed before any test module loads. */
+const CREDENTIAL = /(_API_KEY|_APIKEY|_TOKEN|_SECRET|_PASSWORD)$|^AI_GATEWAY_|^CLOUDFLARE_ACCOUNT_ID$/
+for (const name of Object.keys(process.env)) {
+  if (CREDENTIAL.test(name)) delete process.env[name]
+}
+
 export class OfflineNetworkError extends Error {
   constructor(readonly url: string) {
     super(`offline test suite: network call blocked (${url})`)

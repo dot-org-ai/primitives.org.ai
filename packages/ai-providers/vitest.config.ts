@@ -1,6 +1,15 @@
-import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { defineConfig } from 'vitest/config'
 
-export default defineWorkersConfig({
+/**
+ * The offline suite: Node, no key, no network (test/setup/offline.ts removes
+ * credential env vars and makes fetch throw). Nothing here loads a .env file.
+ *
+ * Online-only tests run under vitest.online.config.ts (`pnpm test:online`):
+ *   - test/integration.test.ts: real gateway / provider / Cloudflare calls
+ *   - test/worker.test.ts: needs the workerd pool and the Workers AI binding
+ *     (its last block makes a real AI Gateway call)
+ */
+export default defineConfig({
   test: {
     // CRITICAL: Limit concurrency to prevent resource exhaustion
     maxConcurrency: 1,
@@ -8,18 +17,11 @@ export default defineWorkersConfig({
     minWorkers: 1,
     fileParallelism: false,
 
-    poolOptions: {
-      workers: {
-        wrangler: { configPath: './wrangler.jsonc' },
-        miniflare: {
-          compatibilityDate: '2025-01-20',
-          compatibilityFlags: ['nodejs_compat_v2'],
-        },
-      },
-    },
-
+    environment: 'node',
+    setupFiles: ['./test/setup/offline.ts'],
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
-    testTimeout: 60000, // AI calls can take time
+    exclude: ['node_modules/**', 'dist/**', 'test/integration.test.ts', 'test/worker.test.ts'],
+    testTimeout: 30000,
     hookTimeout: 30000,
 
     // Coverage configuration

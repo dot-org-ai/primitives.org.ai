@@ -55,6 +55,17 @@ class MockWebSocket {
     MockWebSocket.instances.push(this)
   }
 
+  // llm.do.ts subscribes with addEventListener; route to the on* slots the
+  // helpers below fire.
+  addEventListener(type: 'open' | 'close' | 'message' | 'error', listener: (e: never) => void): void {
+    const slot = `on${type}` as 'onopen' | 'onclose' | 'onmessage' | 'onerror'
+    const previous = this[slot] as ((e: never) => void) | null
+    this[slot] = ((e: never) => {
+      previous?.(e)
+      listener(e)
+    }) as never
+  }
+
   send(data: string): void {
     this.sentMessages.push(data)
   }

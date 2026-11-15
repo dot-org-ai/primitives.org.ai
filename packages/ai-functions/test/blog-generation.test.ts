@@ -51,7 +51,9 @@ import { configureMemoryAdapter, clearBatches, getBatches } from '../src/batch/m
 // Configuration
 // ============================================================================
 
-const SKIP_LIVE = process.env.SKIP_LIVE_TESTS === 'true'
+// Live: real model calls. Runs only under the online config (pnpm test:online).
+const SKIP_LIVE =
+  process.env.SKIP_LIVE_TESTS === 'true' || process.env.AI_FUNCTIONS_ONLINE_TESTS !== '1'
 const describeLive = SKIP_LIVE ? describe.skip : describe
 
 // Detect available providers
