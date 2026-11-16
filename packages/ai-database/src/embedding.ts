@@ -19,6 +19,8 @@
  * @packageDocumentation
  */
 
+import type { SpendLedger } from 'ai-functions'
+
 // =============================================================================
 // Provider seam
 // =============================================================================
@@ -65,6 +67,8 @@ export interface EmbeddingProvider {
   readonly model?: string
   /** Output dimensions, when known in advance. */
   readonly dimensions?: number
+  /** Input price in USD per million tokens, for a spend ledger's estimate. */
+  readonly usdPerMInputTokens?: number
   /**
    * Calibrated thresholds for this model; used when the schema sets none.
    * `null` declares the model uncalibrated: every fuzzy match then escalates
@@ -275,13 +279,27 @@ export interface CachedEmbeddingProvider extends EmbeddingProvider {
  */
 export function withEmbeddingCache(
   provider: EmbeddingProvider,
-  options: { store?: EmbeddingStore; model?: string } = {}
+  options: {
+    store?: EmbeddingStore
+    model?: string
+    /**
+     * The run's shared spend ledger: the uncached texts of a call are
+     * estimated (4 characters a token, at `usdPerMInputTokens`) and refused
+     * before the provider is called if they would pass the ceiling, or, in
+     * replay mode, at all; cached texts are recorded as free answers.
+     */
+    ledger?: SpendLedger
+    /** Price override (default: the provider's `usdPerMInputTokens`, else 0). */
+    usdPerMInputTokens?: number
+  } = {}
 ): CachedEmbeddingProvider {
   const model = options.model ?? provider.model
   if (!model) {
     throw new Error('withEmbeddingCache: the provider has no `model`; pass `options.model`')
   }
   const store = options.store ?? new MemoryEmbeddingStore()
+  const ledger = options.ledger
+  const usdPerM = options.usdPerMInputTokens ?? provider.usdPerMInputTokens ?? 0
   let hits = 0
   let misses = 0
 
@@ -312,9 +330,27 @@ export function withEmbeddingCache(
         }
       }
 
+      const hitCount = texts.length - pending.size
+      for (let i = 0; ledger && i < hitCount; i++) {
+        ledger.record({
+          kind: 'embedding',
+          model,
+          inputTokens: 0,
+          outputTokens: 0,
+          costUsd: 0,
+          cached: true,
+        })
+      }
+
       if (pending.size > 0) {
         const entries = [...pending.entries()]
+        const chars = entries.reduce((sum, [, p]) => sum + p.text.length, 0)
+        const inputTokens = Math.ceil(chars / 4)
+        const costUsd = (inputTokens * usdPerM) / 1e6
+        if (ledger?.replay) ledger.miss('embedding', model, costUsd)
+        ledger?.reserve('embedding', model, costUsd)
         const { embeddings } = await provider.embedTexts(entries.map(([, p]) => p.text))
+        ledger?.record({ kind: 'embedding', model, inputTokens, outputTokens: 0, costUsd })
         if (embeddings.length !== entries.length) {
           throw new Error(
             `embedding provider returned ${embeddings.length} vectors for ${entries.length} texts`
@@ -338,6 +374,7 @@ export function withEmbeddingCache(
   }
   if (provider.dimensions !== undefined)
     (cached as { dimensions?: number }).dimensions = provider.dimensions
+  if (usdPerM) (cached as { usdPerMInputTokens?: number }).usdPerMInputTokens = usdPerM
   if (provider.thresholds !== undefined) {
     ;(cached as { thresholds?: MatchThresholds | null }).thresholds = provider.thresholds
   }
