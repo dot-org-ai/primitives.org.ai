@@ -313,6 +313,18 @@ const DECISION_COLUMNS: ColumnSpec[] = [
   { name: 'judgeProbability', kind: 'number' },
   { name: 'judgeReason', kind: 'string' },
   { name: 'judgeFields', kind: 'string' },
+  { name: 'runnerUp', kind: 'string' },
+  { name: 'runnerUpProbability', kind: 'number' },
+  { name: 'probabilities', kind: 'string' },
+  { name: 'decidedBy', kind: 'string' },
+  { name: 'overriddenOutcome', kind: 'string' },
+  { name: 'overriddenTarget', kind: 'string' },
+  { name: 'overriddenProbability', kind: 'number' },
+  { name: 'reviewOutcome', kind: 'string' },
+  { name: 'reviewTarget', kind: 'string' },
+  { name: 'reviewedBy', kind: 'string' },
+  { name: 'reviewedAt', kind: 'string' },
+  { name: 'staleBecause', kind: 'string' },
   { name: 'targetRank', kind: 'number' },
   { name: 'targetScore', kind: 'number' },
   { name: 'candidates', kind: 'string' },
@@ -325,6 +337,10 @@ const DECISION_COLUMNS: ColumnSpec[] = [
   { name: 'judgeCostUsd', kind: 'number' },
   { name: 'judgeLatencyMs', kind: 'number' },
   { name: 'candidateSet', kind: 'string' },
+  { name: 'retrievedBy', kind: 'string' },
+  { name: 'mode', kind: 'string' },
+  { name: 'proposalKey', kind: 'string' },
+  { name: 'inputsHash', kind: 'string' },
   { name: 'stepVersion', kind: 'string' },
   { name: 'decidedAt', kind: 'string' },
 ]
@@ -1038,9 +1054,7 @@ export class TsvProvider implements DBProvider, ProvenanceStore {
   // ---------------------------------------------------------------------------
 
   /** How a type's file maps to the schema: declared columns, extras, row count. */
-  async describe(
-    type: string
-  ): Promise<{
+  async describe(type: string): Promise<{
     file: string
     rows: number
     declared: string[]

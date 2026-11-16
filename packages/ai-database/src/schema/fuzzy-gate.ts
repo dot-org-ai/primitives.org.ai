@@ -51,8 +51,20 @@ import { normalizeKey, routeFuzzyRef } from '../find-or-create.js'
 import type { FindPorts, GateCandidate, ThresholdBand, Verdict } from '../find-or-create.js'
 import { rankCandidates } from 'ai-functions/find-or-create'
 import type { Judgment, JudgePolicy } from 'ai-functions/find-or-create'
-import { decisionId, DECISION_TYPE, ADJUDICATE_STEP_VERSION } from '../adjudicate.js'
-import type { DecisionRecord, Judge, JudgeDecision, JudgeRequest, JudgeSubject } from '../adjudicate.js'
+import {
+  decisionId,
+  proposalKey,
+  proposalInputsHash,
+  DECISION_TYPE,
+  ADJUDICATE_STEP_VERSION,
+} from '../adjudicate.js'
+import type {
+  DecisionRecord,
+  Judge,
+  JudgeDecision,
+  JudgeRequest,
+  JudgeSubject,
+} from '../adjudicate.js'
 
 /** The provider type escalation records are stored under. */
 export const ESCALATION_TYPE = 'Escalation'
@@ -246,7 +258,11 @@ export async function resolveFuzzyTarget(args: {
   exactIds?: ReadonlyMap<string, string>
   exactName?: boolean
   /** What the judge is told about the proposal (when a judge is configured). */
-  subject?: { proposal?: Record<string, unknown>; context?: Record<string, string>; source?: string }
+  subject?: {
+    proposal?: Record<string, unknown>
+    context?: Record<string, string>
+    source?: string
+  }
 }): Promise<FuzzyResolution> {
   const { provider, schema, typesToSearch, text } = args
   const judging = judgingOf(schema)
@@ -307,12 +323,18 @@ export async function resolveFuzzyTarget(args: {
   if (args.subject?.context) {
     proposalSubject.context = { ...proposalSubject.context, ...args.subject.context }
   }
-  const recordId = decisionId({
+  const proposal = {
     noun: typesToSearch[0]!,
     name: text,
     ...(proposalSubject.definition ? { definition: proposalSubject.definition } : {}),
     ...(proposalSubject.context ? { context: proposalSubject.context } : {}),
-  })
+  }
+  // The record's id is the proposal's identity (type and text; on this path the
+  // generating parent is not part of it, so a rerun under a new parent finds it);
+  // definition and context are the inputs hash, so a change re-decides the same
+  // record instead of orphaning it.
+  const recordId = decisionId(proposal)
+  const inputs = { proposalKey: proposalKey(proposal), inputsHash: proposalInputsHash(proposal) }
   const judgeVersion = judging ? `${judging.judge.id}@${judging.judge.version}` : undefined
   let judgeDecision: JudgeDecision | undefined
   let shownIds: string[] = []
@@ -335,10 +357,13 @@ export async function resolveFuzzyTarget(args: {
     ports.judge = async (_input, shown): Promise<Judgment> => {
       shownIds = shown.map((c) => c.id)
       // The same proposal and candidate set were judged before: reuse that judgment.
-      const prior = (await provider.get(DECISION_TYPE, recordId).catch(() => null)) as DecisionRecord | null
+      const prior = (await provider
+        .get(DECISION_TYPE, recordId)
+        .catch(() => null)) as DecisionRecord | null
       if (
         prior &&
         prior.candidateSet === hashIds(shownIds) &&
+        prior.inputsHash === inputs.inputsHash &&
         prior.judgeVersion === judgeVersion &&
         prior.judgeVerdict &&
         !prior.judgeVerdict.startsWith('failed')
@@ -386,19 +411,24 @@ export async function resolveFuzzyTarget(args: {
       if (judgeDecision.verdict === 'same') {
         return { kind: 'same', candidateId: judgeDecision.candidateId ?? '', ...base }
       }
-      return judgeDecision.verdict === 'none' ? { kind: 'none', ...base } : { kind: 'unsure', ...base }
+      return judgeDecision.verdict === 'none'
+        ? { kind: 'none', ...base }
+        : { kind: 'unsure', ...base }
     }
   }
   const verdict = await routeFuzzyRef({ text, noun: typesToSearch[0]!, operator: '~>' }, ports)
   if (judging && judging.recordDecisions !== false && (shownIds.length > 0 || exact)) {
     await recordFuzzyDecision(provider, {
       id: recordId,
+      ...inputs,
       noun: typesToSearch[0]!,
       name: text,
       ...(args.subject?.source ? { source: args.subject.source } : {}),
       verdict,
       exact: Boolean(exact),
-      ranked: rankCandidates(semantic.map((c) => ({ id: c.id, score: c.score, exact: false }))).slice(0, k),
+      ranked: rankCandidates(
+        semantic.map((c) => ({ id: c.id, score: c.score, exact: false }))
+      ).slice(0, k),
       shownIds,
       ...(judgeVersion ? { judgeVersion } : {}),
       ...(judgeDecision ? { judgeDecision } : {}),
@@ -428,6 +458,8 @@ async function recordFuzzyDecision(
     shownIds: string[]
     judgeVersion?: string
     judgeDecision?: JudgeDecision
+    proposalKey: string
+    inputsHash: string
   }
 ): Promise<void> {
   const v = d.verdict
@@ -451,6 +483,10 @@ async function recordFuzzyDecision(
     tier,
     candidates: d.ranked.map((c) => `${c.id}@${c.score.toFixed(4)}`).join('; '),
     candidateSet: hashIds(d.shownIds),
+    proposalKey: d.proposalKey,
+    inputsHash: d.inputsHash,
+    mode: 'match',
+    decidedBy: 'gate',
     ...(idx >= 0 ? { targetRank: idx + 1, targetScore: d.ranked[idx]!.score } : {}),
     confidence: v.confidence,
     ...(v.kind === 'quarantine' ? { reason: v.reason } : {}),
@@ -469,12 +505,18 @@ async function recordFuzzyDecision(
     record.judgeModel = j.model
     if (j.usage) record.judgeCostUsd = j.usage.costUsd
     if (j.latencyMs !== undefined) record.judgeLatencyMs = j.latencyMs
-  } else if (v.kind === 'quarantine' && v.mechanism.startsWith('judge-') && v.mechanism !== 'judge-unsure') {
+  } else if (
+    v.kind === 'quarantine' &&
+    v.mechanism.startsWith('judge-') &&
+    v.mechanism !== 'judge-unsure'
+  ) {
     record.judgeVerdict = `failed-${v.mechanism.slice('judge-'.length)}`
     record.judgeReason = v.reason
   }
   if (d.judgeVersion) record.judgeVersion = d.judgeVersion
-  const existing = (await provider.get(DECISION_TYPE, d.id).catch(() => null)) as DecisionRecord | null
+  const existing = (await provider
+    .get(DECISION_TYPE, d.id)
+    .catch(() => null)) as DecisionRecord | null
   if (!existing) {
     await provider.create(DECISION_TYPE, d.id, record as unknown as Record<string, unknown>)
     return
@@ -483,7 +525,14 @@ async function recordFuzzyDecision(
   // A rerun that reused the recorded judgment keeps the original judge details.
   const update: Record<string, unknown> = { ...record }
   if (!j && existing.judgeVerdict && !existing.judgeVerdict.startsWith('failed')) {
-    for (const f of ['judgeVerdict', 'judgeReason', 'judgeModel', 'judgeCostUsd', 'judgeLatencyMs', 'judgeProbabilitySource']) {
+    for (const f of [
+      'judgeVerdict',
+      'judgeReason',
+      'judgeModel',
+      'judgeCostUsd',
+      'judgeLatencyMs',
+      'judgeProbabilitySource',
+    ]) {
       delete update[f]
     }
   }

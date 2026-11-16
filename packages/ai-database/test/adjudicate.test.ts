@@ -26,7 +26,12 @@ const POOL = [
   { id: 'Payment', name: 'Payment', definition: 'Money moved from a payer to a payee' },
   { id: 'Invoice', name: 'Invoice', definition: 'A bill sent to a customer' },
   { id: 'Refund', name: 'Refund', definition: 'Money returned to a payer' },
-  { id: 'EmailAddress', name: 'Email address', definition: 'Where email is delivered', alsoRecordedAs: 'mailbox, e-mail' },
+  {
+    id: 'EmailAddress',
+    name: 'Email address',
+    definition: 'Where email is delivered',
+    alsoRecordedAs: 'mailbox, e-mail',
+  },
 ]
 
 async function seed(provider: Provider) {
@@ -34,7 +39,12 @@ async function seed(provider: Provider) {
 }
 
 /** A retriever that ranks the whole pool by a fixed score table. */
-const SCORES: Record<string, number> = { Payment: 0.74, Invoice: 0.71, Refund: 0.69, EmailAddress: 0.4 }
+const SCORES: Record<string, number> = {
+  Payment: 0.74,
+  Invoice: 0.71,
+  Refund: 0.69,
+  EmailAddress: 0.4,
+}
 const retrieve = async (_p: Proposal, k: number) =>
   Object.entries(SCORES)
     .map(([id, score]) => ({ id, score }))
@@ -89,12 +99,21 @@ describe('createAdjudicator', () => {
     const judge = judgeOf(() => ({ verdict: 'none' }))
     const adj = createAdjudicator({ provider, judge, retrieve })
     const r = await adj.resolve({ noun: 'Noun', name: 'Invoice record', id: 'Invoice' })
-    expect(r).toMatchObject({ outcome: 'found', targetId: 'Invoice', tier: 'key', mechanism: 'exact' })
+    expect(r).toMatchObject({
+      outcome: 'found',
+      targetId: 'Invoice',
+      tier: 'key',
+      mechanism: 'exact',
+    })
     expect(judge.calls).toHaveLength(0)
   })
 
   it('found by normalised name and by alias', async () => {
-    const adj = createAdjudicator({ provider, judge: judgeOf(() => ({ verdict: 'none' })), retrieve })
+    const adj = createAdjudicator({
+      provider,
+      judge: judgeOf(() => ({ verdict: 'none' })),
+      retrieve,
+    })
     expect(await adj.resolve({ noun: 'Noun', name: 'email-address' })).toMatchObject({
       outcome: 'found',
       targetId: 'EmailAddress',
@@ -126,7 +145,11 @@ describe('createAdjudicator', () => {
       status: 'decided',
     })
     const req = judge.calls[0]!
-    expect(req.proposal).toEqual({ name: 'charge', definition: 'A payment taken from a card', context: charge.context })
+    expect(req.proposal).toEqual({
+      name: 'charge',
+      definition: 'A payment taken from a card',
+      context: charge.context,
+    })
     expect(req.candidates.map((c) => [c.id, c.rank, c.score])).toEqual([
       ['Payment', 1, 0.74],
       ['Invoice', 2, 0.71],
@@ -136,14 +159,35 @@ describe('createAdjudicator', () => {
   })
 
   it('created when the judge says none of these; the new record is persisted', async () => {
-    const adj = createAdjudicator({ provider, judge: judgeOf(() => ({ verdict: 'none', probability: 0.8 })), retrieve })
-    const r = await adj.resolve({ ...charge, name: 'Payout', id: 'Payout', definition: 'Money sent to a seller' })
-    expect(r).toMatchObject({ outcome: 'created', targetId: 'Payout', mechanism: 'judge-none', tier: 'judge' })
-    expect(await provider.get('Noun', 'Payout')).toMatchObject({ name: 'Payout', definition: 'Money sent to a seller' })
+    const adj = createAdjudicator({
+      provider,
+      judge: judgeOf(() => ({ verdict: 'none', probability: 0.8 })),
+      retrieve,
+    })
+    const r = await adj.resolve({
+      ...charge,
+      name: 'Payout',
+      id: 'Payout',
+      definition: 'Money sent to a seller',
+    })
+    expect(r).toMatchObject({
+      outcome: 'created',
+      targetId: 'Payout',
+      mechanism: 'judge-none',
+      tier: 'judge',
+    })
+    expect(await provider.get('Noun', 'Payout')).toMatchObject({
+      name: 'Payout',
+      definition: 'Money sent to a seller',
+    })
   })
 
   it('escalated, never minted, when the judge is unsure', async () => {
-    const adj = createAdjudicator({ provider, judge: judgeOf(() => ({ verdict: 'unsure', probability: 0.4 })), retrieve })
+    const adj = createAdjudicator({
+      provider,
+      judge: judgeOf(() => ({ verdict: 'unsure', probability: 0.4 })),
+      retrieve,
+    })
     const r = await adj.resolve({ ...charge, id: 'Charge' })
     expect(r).toMatchObject({ outcome: 'escalated', mechanism: 'judge-unsure', status: 'open' })
     expect(r.targetId).toBeUndefined()
@@ -156,7 +200,10 @@ describe('createAdjudicator', () => {
       judge: judgeOf(() => ({ verdict: 'same', candidateId: 'Chargeback' })),
       retrieve,
     })
-    expect(await adj.resolve(charge)).toMatchObject({ outcome: 'escalated', mechanism: 'judge-invalid-candidate' })
+    expect(await adj.resolve(charge)).toMatchObject({
+      outcome: 'escalated',
+      mechanism: 'judge-invalid-candidate',
+    })
   })
 
   it('a same below the score floor or the probability floor escalates', async () => {
@@ -165,18 +212,25 @@ describe('createAdjudicator', () => {
       await createAdjudicator({ provider, judge: pick, retrieve, sameFloor: 0.7 }).resolve(charge)
     ).toMatchObject({ outcome: 'escalated', mechanism: 'judge-score-guard' })
     expect(
-      await createAdjudicator({ provider, judge: pick, retrieve, minProbability: 0.75 }).resolve({ ...charge, name: 'charge2' })
+      await createAdjudicator({ provider, judge: pick, retrieve, minProbability: 0.75 }).resolve({
+        ...charge,
+        name: 'charge2',
+      })
     ).toMatchObject({ outcome: 'escalated', mechanism: 'judge-low-probability' })
   })
 
   it('a judge error escalates; no judge escalates', async () => {
     const failing = judgeOf(() => new Error('upstream 503'))
-    expect(await createAdjudicator({ provider, judge: failing, retrieve }).resolve(charge)).toMatchObject({
+    expect(
+      await createAdjudicator({ provider, judge: failing, retrieve }).resolve(charge)
+    ).toMatchObject({
       outcome: 'escalated',
       mechanism: 'judge-error',
       judgeVerdict: 'failed-error',
     })
-    expect(await createAdjudicator({ provider, retrieve }).resolve({ ...charge, name: 'other' })).toMatchObject({
+    expect(
+      await createAdjudicator({ provider, retrieve }).resolve({ ...charge, name: 'other' })
+    ).toMatchObject({
       outcome: 'escalated',
       mechanism: 'judge-unavailable',
     })
@@ -186,7 +240,8 @@ describe('createAdjudicator', () => {
     const judge = judgeOf(() => ({ verdict: 'same', candidateId: 'Payment' }), 0.1)
     const adj = createAdjudicator({ provider, judge, retrieve, maxUsd: 0.25 })
     const outcomes = []
-    for (const name of ['a1', 'a2', 'a3', 'a4']) outcomes.push((await adj.resolve({ ...charge, name })).mechanism)
+    for (const name of ['a1', 'a2', 'a3', 'a4'])
+      outcomes.push((await adj.resolve({ ...charge, name })).mechanism)
     expect(outcomes).toEqual(['judge', 'judge', 'judge-budget', 'judge-budget'])
     expect(judge.calls).toHaveLength(2)
     expect(adj.stats()).toMatchObject({ judgeCalls: 2, budgetRefusals: 2 })
@@ -209,7 +264,12 @@ describe('createAdjudicator', () => {
       payout: { verdict: 'none' },
       dispute: { verdict: 'unsure' },
     }
-    const adj = createAdjudicator({ provider, judge: judgeOf((r) => answers[r.proposal.name]!), retrieve, now: () => 'T' })
+    const adj = createAdjudicator({
+      provider,
+      judge: judgeOf((r) => answers[r.proposal.name]!),
+      retrieve,
+      now: () => 'T',
+    })
     await adj.resolve({ noun: 'Noun', name: 'charge' })
     await adj.resolve({ noun: 'Noun', name: 'payout', id: 'Payout' })
     await adj.resolve({ noun: 'Noun', name: 'dispute' })
@@ -222,7 +282,9 @@ describe('createAdjudicator', () => {
       ['payout', 'created', 'judge-none'],
     ])
     const charged = rows.find((r) => r.name === 'charge')!
-    expect(charged.candidates).toBe('Payment@0.7400; Invoice@0.7100; Refund@0.6900; EmailAddress@0.4000')
+    expect(charged.candidates).toBe(
+      'Payment@0.7400; Invoice@0.7100; Refund@0.6900; EmailAddress@0.4000'
+    )
     expect(charged.judgeFields).toBe('proposal.definition, candidate.definition')
     expect(charged.decidedAt).toBe('T')
   })
@@ -233,7 +295,12 @@ describe('createAdjudicator', () => {
       const first = await createAdjudicator({ provider, judge, retrieve }).resolve(charge)
       const again = await createAdjudicator({ provider, judge, retrieve }).resolve(charge)
       expect(judge.calls).toHaveLength(1)
-      expect(again).toMatchObject({ outcome: 'found', targetId: 'Payment', reused: true, judgeCalled: false })
+      expect(again).toMatchObject({
+        outcome: 'found',
+        targetId: 'Payment',
+        reused: true,
+        judgeCalled: false,
+      })
       expect(again.$id).toBe(first.$id)
       expect((await provider.list(DECISION_TYPE)).length).toBe(1)
     })
@@ -253,7 +320,12 @@ describe('createAdjudicator', () => {
       await createAdjudicator({ provider, judge, retrieve }).resolve(charge)
       const again = await createAdjudicator({ provider, judge, retrieve }).resolve(charge)
       expect(judge.calls).toHaveLength(1)
-      expect(again).toMatchObject({ outcome: 'escalated', mechanism: 'judge-unsure', reused: true, judgeCalled: false })
+      expect(again).toMatchObject({
+        outcome: 'escalated',
+        mechanism: 'judge-unsure',
+        reused: true,
+        judgeCalled: false,
+      })
 
       const fewer = async (p: Proposal, k: number) => (await retrieve(p, k)).slice(0, 2)
       await createAdjudicator({ provider, judge, retrieve: fewer }).resolve(charge)
@@ -263,8 +335,15 @@ describe('createAdjudicator', () => {
     it('an escalation a person has decided is left alone', async () => {
       const judge = judgeOf(() => ({ verdict: 'unsure' }))
       await createAdjudicator({ provider, judge, retrieve }).resolve(charge)
-      await provider.update(DECISION_TYPE, decisionId(charge), { status: 'decided', targetId: 'Payment' })
-      const again = await createAdjudicator({ provider, judge: judgeOf(() => ({ verdict: 'none' })), retrieve }).resolve(charge)
+      await provider.update(DECISION_TYPE, decisionId(charge), {
+        status: 'decided',
+        targetId: 'Payment',
+      })
+      const again = await createAdjudicator({
+        provider,
+        judge: judgeOf(() => ({ verdict: 'none' })),
+        retrieve,
+      }).resolve(charge)
       expect(again).toMatchObject({ status: 'decided', targetId: 'Payment', reused: true })
     })
   })
@@ -290,7 +369,7 @@ describe('createAdjudicator', () => {
       targetId: 'Payment',
       judgeVerdict: 'same',
       judgeReason: 'stub reason',
-      stepVersion: 'resolve-1',
+      stepVersion: 'resolve-2',
     })
     // The outcome columns come first, and numbers read back as numbers.
     expect(cols.slice(0, 5)).toEqual(['id', 'status', 'noun', 'name', 'outcome'])
@@ -306,7 +385,11 @@ describe('nameMatch: judge', () => {
     await seed(provider)
     const judge = judgeOf(() => ({ verdict: 'none', probability: 0.8 }))
     const adj = createAdjudicator({ provider, judge, retrieve, nameMatch: 'judge', dryRun: true })
-    const r = await adj.resolve({ noun: 'Noun', name: 'Invoice', context: { product: 'a parking API' } })
+    const r = await adj.resolve({
+      noun: 'Noun',
+      name: 'Invoice',
+      context: { product: 'a parking API' },
+    })
     expect(judge.calls[0]!.candidates[0]).toMatchObject({ id: 'Invoice', rank: 1, score: 1 })
     expect(r).toMatchObject({ outcome: 'created', nameHit: 'name:Invoice', tier: 'judge' })
     // an exact key still links without the judge

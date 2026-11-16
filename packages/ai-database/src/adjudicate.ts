@@ -1,41 +1,53 @@
 /**
  * Adjudicated find-or-create: the judge step the gate lacked.
  *
- * Per proposed thing:
+ * Per proposed thing (mode `match`, the default):
  *
- * 1. exact key (the id it would have) -> found
- * 2. normalised name, then known aliases (alsoRecordedAs, aliases) -> found
- * 3. retrieve the top k candidates by embedding
- * 4. a judge, shown the proposal with its context and the k candidates with
- *    theirs, returns same as candidate X | none of these | unsure, with a
- *    probability, a reason and the fields it relied on
- * 5. the committed gate core (`ai-functions/find-or-create` collect/decide)
- *    applies the guardrails: an id outside the k shown, a pick ranked below
- *    k, a pick scored below `sameFloor`, or a verdict below `minProbability`
- *    is unsure; unsure, a judge error, no judge, or a spent budget escalate;
+ * 1. a review override for the proposal, when there is one, decides it
+ * 2. exact key (the id it would have): found when the definitions agree
+ *    (`keyMatch: 'compare'`, the default); otherwise the record goes to the
+ *    judge as candidate 1
+ * 3. normalised name (case and plural folded), then known aliases: found, or
+ *    candidate 1 for the judge (`nameMatch: 'judge'`, per type)
+ * 4. retrieve the top k candidates (default text: name, definition, context)
+ * 5. a judge, shown the proposal and the k candidates with definitions,
+ *    usage context and aliases, returns same as X | none | unsure with a
+ *    probability (and, from decision models, every option's probability)
+ * 6. the gate core (`ai-functions/find-or-create` collect/decide) applies the
+ *    guardrails; unsure, a judge error, no judge, or a spent budget escalate;
  *    nothing is minted on uncertainty
  *
- * Every outcome (found, created, escalated) writes a {@link DecisionRecord}
- * through the provider (with the TSV store: `Decision.tsv`), carrying the
- * evidence: which tier hit, the candidates with ranks and scores, the
- * judge's verdict, probability, reason, fields, model, cost, and the step
- * version, so a reconcile pass and a person can audit it. A rerun reuses a
- * recorded decision: a found or created one outright, an escalated one when
- * the same candidates were retrieved, so the judge is not asked twice about
- * the same proposal and candidate set.
+ * Mode `choice` (per type) is a closed choice: the judge chooses among every
+ * option (given, or the type's whole pool), each shown with its definition
+ * and the wordings it covers, and "none" escalates or creates as configured.
+ * No retrieval.
  *
- * Embedding similarity only shortlists here: with no calibrated band (the
- * default, `thresholds: null`), every non-exact case with candidates goes to
- * the judge.
+ * Every outcome writes a {@link DecisionRecord} through the provider (with
+ * the TSV store, `Decision.tsv`). Its id is the proposal's identity (type,
+ * name, id, source), not its text, so a rerun finds it. A found or created
+ * decision stands while the proposal's inputs (definition and context), the
+ * step version and the judge are unchanged and its target exists (a created
+ * target missing from a pool rebuilt in memory is replayed); an escalation is
+ * re-judged when its candidate set changes. When a decision is recomputed the
+ * record says why (`staleBecause`).
  *
  * @packageDocumentation
  */
 
 import { collect, decide, rankCandidates } from 'ai-functions/find-or-create'
-import type { FindPorts, GateCandidate, Judgment, JudgePolicy, ThresholdBand, Verdict } from 'ai-functions/find-or-create'
+import type {
+  FindPorts,
+  GateCandidate,
+  Judgment,
+  JudgePolicy,
+  ThresholdBand,
+  Verdict,
+} from 'ai-functions/find-or-create'
 import type { DBProvider } from './schema/provider.js'
 import { hasSemanticSearch } from './schema/provider.js'
 import { keySlug } from './natural-key.js'
+import { singularize } from './linguistic.js'
+import { hasIndexedStore } from './store-indexes.js'
 
 // =============================================================================
 // The judge contract (ai-providers' judges satisfy it by shape)
@@ -51,15 +63,26 @@ export interface JudgeSubject {
 /** A candidate the judge may pick. */
 export interface JudgeCandidate extends JudgeSubject {
   id: string
-  /** 1 = best retrieved. */
+  /** 1 = best retrieved (closed choice: the option's position). */
   rank: number
   score: number
 }
+
+/**
+ * Which question the judge answers. `same` (default): is the proposal the
+ * same thing as one of the candidates? `choice`: which option on a closed,
+ * deliberately coarse list covers the proposal, even when the proposal is
+ * narrower? `noneLabel` is what "none" means there.
+ */
+export type JudgeQuestion =
+  | { kind: 'same' }
+  | { kind: 'choice'; instructions?: string; noneLabel?: string }
 
 export interface JudgeRequest {
   noun: string
   proposal: JudgeSubject
   candidates: readonly JudgeCandidate[]
+  question?: JudgeQuestion
 }
 
 /** A judge's answer (see ai-providers/judge for the backends). */
@@ -68,6 +91,7 @@ export interface JudgeDecision {
   candidateId?: string
   probability: number
   probabilitySource?: string
+  /** Per option (candidate id or `none`), when the backend gives them. */
   probabilities?: Record<string, number>
   reason: string
   fields: string[]
@@ -104,7 +128,7 @@ export interface Proposal {
   context?: Record<string, string | undefined>
   /** What to persist on create (default `{ name, definition }`). */
   data?: Record<string, unknown>
-  /** Who proposed it (e.g. `product:stripe-payments`), recorded. */
+  /** Who proposed it (e.g. `product:stripe-payments`): part of its identity, recorded. */
   source?: string
   /** A closed pool never mints: create becomes escalate. */
   closedPool?: boolean
@@ -122,16 +146,24 @@ export interface DecisionRecord {
   outcome: DecisionOutcome
   /** The record found or created. */
   targetId?: string
-  /** The gate's mechanism (exact, judge, judge-none, judge-unsure, judge-budget, greenfield...). */
+  /** The gate's mechanism (exact, judge, judge-none, judge-unsure, choice, choice-none, override...). */
   mechanism: string
-  /** A normalised-name or alias match that was handed to the judge (nameMatch: judge). */
+  /** A key, name or alias match that was handed to the judge as candidate 1. */
   nameHit?: string
-  /** Which evidence decided: key, name, alias, judge, similarity (auto-link band), none. */
-  tier: 'key' | 'name' | 'alias' | 'judge' | 'similarity' | 'none'
+  /** Which evidence decided. */
+  tier: 'key' | 'name' | 'alias' | 'judge' | 'choice' | 'similarity' | 'review' | 'none'
+  /** `match` (find-or-create) or `choice` (closed choice). */
+  mode?: 'match' | 'choice'
   /** Top candidates as `id@score` in rank order, joined by "; ". */
   candidates: string
-  /** Hash of the candidate ids shown, in order (decides reuse of an escalation). */
+  /** Hash of the candidates shown, in order (decides reuse of an escalation). */
   candidateSet: string
+  /** Hash of the proposal's identity: type, name, id, source. */
+  proposalKey?: string
+  /** Hash of the proposal's inputs: definition and context. */
+  inputsHash?: string
+  /** What retrieved the candidates: `custom`, `semanticSearch`, `options` (choice), `none`. */
+  retrievedBy?: string
   targetRank?: number
   targetScore?: number
   judgeVerdict?: string
@@ -139,16 +171,34 @@ export interface DecisionRecord {
   judgeProbability?: number
   judgeProbabilitySource?: string
   judgeReason?: string
-  /** Fields the judge relied on, joined by ", ". */
+  /** Fields the judge relied on (or was shown), joined by ", ". */
   judgeFields?: string
   judgeModel?: string
   /** Judge id and version (`backend:model:mode@version`). */
   judgeVersion?: string
   judgeCostUsd?: number
   judgeLatencyMs?: number
-  /** Gate confidence (judge probability, or similarity, or 1 for exact). */
+  /** Every option's probability, highest first: `id:0.86; none:0.06; ...`. */
+  probabilities?: string
+  /** The best option the judge did not choose, and its probability. */
+  runnerUp?: string
+  runnerUpProbability?: number
+  /** Gate confidence (judge probability, or similarity, or 1 for exact and overrides). */
   confidence: number
   reason?: string
+  /** Who decided: `gate`, or the override's author (`review:...`). */
+  decidedBy?: string
+  /** When a review override replaced a gate decision: what the gate had decided. */
+  overriddenOutcome?: string
+  overriddenTarget?: string
+  overriddenProbability?: number
+  /** Why this decision was recomputed instead of reused. */
+  staleBecause?: string
+  /** A later review's verdict on this decision (calibration; see gate-calibration.ts). */
+  reviewOutcome?: 'agree' | 'disagree'
+  reviewTarget?: string
+  reviewedBy?: string
+  reviewedAt?: string
   /** Version of this resolve step. */
   stepVersion: string
   /** `open` for an escalation awaiting a person or reconcile pass; else `decided`. */
@@ -158,18 +208,69 @@ export interface DecisionRecord {
 
 /** A decision plus what happened on this call (not stored). */
 export interface ResolveResult extends DecisionRecord {
-  /** A recorded decision was reused (no retrieval-to-judge round trip). */
+  /** A recorded decision was reused (no judge call). */
   reused: boolean
   /** The judge was called (and paid for, unless its own cache answered). */
   judgeCalled: boolean
 }
 
 export const DECISION_TYPE = 'Decision'
-export const ADJUDICATE_STEP_VERSION = 'resolve-1'
+export const ADJUDICATE_STEP_VERSION = 'resolve-2'
 
 // =============================================================================
 // Options
 // =============================================================================
+
+/** One option of a closed choice. */
+export interface ClosedChoiceOption {
+  id: string
+  name?: string
+  definition?: string
+  /** Wordings the option covers (a narrower verb, a vendor term): shown to the judge. */
+  covers?: string | readonly string[]
+  /** A grouping shown with the option (e.g. read / write). */
+  group?: string
+}
+
+export interface ClosedChoiceSettings {
+  /** The options. Default: every record of the type in the provider (aliases as `covers`). */
+  options?: readonly ClosedChoiceOption[]
+  /** What "none" does: `escalate` (default; a person decides) or `create`. */
+  none?: 'escalate' | 'create'
+  /** The question, in the judge's words (default: the backend's closed-choice wording). */
+  instructions?: string
+  /** What "none" means, shown as the none option. */
+  noneLabel?: string
+}
+
+/** Gate settings for one type; each falls back to the adjudicator's. */
+export interface NounGateSettings {
+  /** `match` (find-or-create, default) or `choice` (closed choice). */
+  mode?: 'match' | 'choice'
+  choice?: ClosedChoiceSettings
+  nameMatch?: 'link' | 'judge'
+  keyMatch?: 'link' | 'compare' | 'judge'
+  minProbability?: number
+  sameFloor?: number
+  k?: number
+}
+
+/** A review decision that outranks the gate for one proposal. */
+export interface GateOverride {
+  outcome: DecisionOutcome
+  /** The record it is found as (outcome `found`). */
+  targetId?: string
+  /** Who decided (recorded as `decidedBy`). */
+  decidedBy: string
+  /** The rule applied (conventions.md R1...), recorded in the reason. */
+  rule?: string
+  reason?: string
+}
+
+/** Looks up the review decision for a proposal, if any. */
+export type OverrideLookup = (
+  proposal: Proposal
+) => GateOverride | undefined | Promise<GateOverride | undefined>
 
 export interface AdjudicatorOptions {
   provider: DBProvider
@@ -189,25 +290,35 @@ export interface AdjudicatorOptions {
   stepVersion?: string
   /** Provider type for decision records (default `Decision`). */
   decisionType?: string
+  /** Per-type settings (mode, closed choice, name and key matching, floors). */
+  nouns?: Record<string, NounGateSettings>
+  /** Review decisions that outrank the judge (see {@link overridesFrom}). */
+  overrides?: OverrideLookup
   /**
    * Retrieve the top k candidates for a proposal, best first. Default:
-   * `provider.semanticSearch(noun, "name: definition", { limit: k })`.
+   * `provider.semanticSearch(noun, subjectText(proposal), { limit: k })`.
    */
   retrieve?: (proposal: Proposal, k: number) => Promise<Array<{ id: string; score: number }>>
-  /** How a pool record is shown to the judge. Default: name (or id), definition / description / meaning. */
+  /** How a pool record is shown to the judge. Default {@link describeRecord}. */
   describe?: (record: Record<string, unknown>, noun: string) => JudgeSubject
   /** Known aliases of a pool record. Default: its `alsoRecordedAs` and `aliases` (array or comma list). */
   aliases?: (record: Record<string, unknown>) => string[]
   /** Persist a created thing; returns its id. Default: `provider.create(noun, proposal.id, data)`. */
   create?: (proposal: Proposal) => Promise<string>
   /**
-   * What a normalised-name or alias match does. `link` (default): found, as
-   * the design's find ladder says. `judge`: the match goes to the judge as
-   * candidate 1 (score 1) with the retrieved ones, because a vendor's term can
-   * be a homonym of a vocabulary name ("Zone", "Card", "Domain"). An exact key
-   * always links.
+   * A normalised-name or alias match: `link` (default), or `judge`: the match
+   * goes to the judge as candidate 1 (score 1) with the retrieved ones,
+   * because a vendor's term can be a homonym of a vocabulary name.
    */
   nameMatch?: 'link' | 'judge'
+  /**
+   * An exact key match: `compare` (default) links when the definitions agree
+   * (or either is missing) and otherwise hands the record to the judge as
+   * candidate 1; `judge` always hands it over; `link` always links.
+   */
+  keyMatch?: 'link' | 'compare' | 'judge'
+  /** Whether two definitions describe one thing. Default: content-word overlap. */
+  definitionsAgree?: (a: string, b: string) => boolean
   /** Record "created" without persisting (measurement runs). Default false. */
   dryRun?: boolean
   now?: () => string
@@ -226,6 +337,22 @@ export function compactKey(text: string): string {
     .replace(/[^a-z0-9]+/g, '')
 }
 
+/**
+ * A name as the name tier compares it: case, punctuation and the plural of
+ * the last word folded ("Payments", "payment", "PAYMENT" agree; "Email
+ * addresses" and "EmailAddress" agree).
+ */
+export function nameKey(text: string): string {
+  const words = text
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^A-Za-z0-9]+/)
+    .filter(Boolean)
+  if (words.length === 0) return ''
+  const last = words[words.length - 1]!.toLowerCase()
+  const single = last.length > 3 ? singularize(last) : last
+  return compactKey([...words.slice(0, -1), single].join(' '))
+}
+
 function hash(text: string): string {
   let h1 = 0xdeadbeef
   let h2 = 0x41c6ce57
@@ -239,17 +366,45 @@ function hash(text: string): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0')
 }
 
-/** What identifies a proposal: noun, name, id, definition and context. */
-export function proposalFingerprint(p: Proposal): string {
-  const ctx = Object.entries(p.context ?? {})
-    .filter(([, v]) => typeof v === 'string' && v.trim())
+function contextEntries(
+  context: Record<string, string | undefined> | undefined
+): Array<[string, string]> {
+  return Object.entries(context ?? {})
+    .filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].trim() !== '')
     .sort(([a], [b]) => (a < b ? -1 : 1))
-  return hash(JSON.stringify([p.noun, compactKey(p.name), p.id ?? '', p.definition ?? '', ctx]))
 }
 
-/** The decision record id for a proposal (stable across reruns). */
+/** A proposal's identity: type, normalised name, id and source. Stable while its text changes. */
+export function proposalKey(p: Proposal): string {
+  return hash(JSON.stringify([p.noun, compactKey(p.name), p.id ?? '', p.source ?? '']))
+}
+
+/** A proposal's inputs: definition and context. A change re-decides it. */
+export function proposalInputsHash(p: Proposal): string {
+  return hash(JSON.stringify([p.definition ?? '', contextEntries(p.context)]))
+}
+
+/** The decision record id for a proposal: its identity, not its text, so a rerun finds it. */
 export function decisionId(p: Proposal): string {
-  return `decision_${keySlug(p.noun)}_${keySlug(p.name).slice(0, 48) || 'blank'}_${proposalFingerprint(p).slice(0, 10)}`
+  return `decision_${keySlug(p.noun)}_${keySlug(p.name).slice(0, 48) || 'blank'}_${proposalKey(
+    p
+  ).slice(0, 10)}`
+}
+
+/**
+ * One line of text for a subject: name, definition, then every context field
+ * (usage, aliases, ...). The default text for retrieval, because retrieval
+ * was good only when the embedded text carried definition, context and aliases.
+ */
+export function subjectText(subject: JudgeSubject): string {
+  const head = subject.definition?.trim()
+    ? `${subject.name}: ${subject.definition.trim()}`
+    : subject.name
+  // Context keeps its given order here (as a reader wrote it), not sorted.
+  const ordered = Object.entries(subject.context ?? {})
+    .filter((e): e is [string, string] => typeof e[1] === 'string' && e[1].trim() !== '')
+    .map(([k, v]) => `${k}: ${v.trim()}`)
+  return [head, ...ordered].join('. ')
 }
 
 function asList(v: unknown): string[] {
@@ -259,38 +414,101 @@ function asList(v: unknown): string[] {
 }
 
 function defaultAliases(record: Record<string, unknown>): string[] {
-  return [...asList(record['alsoRecordedAs']), ...asList(record['aliases'])].map((s) => s.trim()).filter(Boolean)
+  return [...asList(record['alsoRecordedAs']), ...asList(record['aliases'])]
+    .map((s) => s.trim())
+    .filter(Boolean)
 }
 
-function defaultDescribe(record: Record<string, unknown>): JudgeSubject {
+/** Record fields shown to a judge as usage context, when present. */
+const USAGE_FIELDS = ['usedBy', 'usage', 'examples', 'context', 'products', 'notThis'] as const
+
+/**
+ * How a pool record is shown to a judge by default: name (or title, or id),
+ * definition (or description, or meaning), aliases, usage context, and, for a
+ * record that joined the pool from the queue, that it is not yet accepted.
+ */
+export function describeRecord(record: Record<string, unknown>): JudgeSubject {
   const name = String(record['name'] ?? record['title'] ?? record['$id'] ?? '')
   const def = record['definition'] ?? record['description'] ?? record['meaning']
   const subject: JudgeSubject = { name }
   if (typeof def === 'string' && def.trim()) subject.definition = def
+  const context: Record<string, string> = {}
   const aliases = defaultAliases(record)
-  if (aliases.length) subject.context = { aliases: aliases.join(', ') }
+  if (aliases.length) context['aliases'] = aliases.join(', ')
+  for (const f of USAGE_FIELDS) {
+    const v = record[f]
+    const text = Array.isArray(v) ? v.map(String).join(', ') : typeof v === 'string' ? v : ''
+    if (text.trim()) context[f] = text.trim()
+  }
+  if (record['gateStatus'] === 'queued') {
+    context['status'] = 'not yet accepted: itself waiting for a person'
+  }
+  if (Object.keys(context).length) subject.context = context
   return subject
 }
 
+const STOP = new Set(
+  'the and for with from that this into onto over under its their which what when where who whom whose are was were has have had not but any all one two per via thing things record records'.split(
+    ' '
+  )
+)
+
+function contentWords(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 2 && !STOP.has(w))
+      .map((w) => (w.length > 4 && w.endsWith('s') ? w.slice(0, -1) : w))
+  )
+}
+
+/** Default definition check: the two share at least a fifth of their content words. */
+export function definitionsOverlap(a: string, b: string): boolean {
+  const x = contentWords(a)
+  const y = contentWords(b)
+  if (x.size === 0 || y.size === 0) return true
+  let shared = 0
+  for (const w of x) if (y.has(w)) shared++
+  return shared / new Set([...x, ...y]).size >= 0.2
+}
+
 function judgmentFrom(decision: JudgeDecision): Judgment {
-  const base = { probability: decision.probability, reason: decision.reason, fields: decision.fields }
+  const base = {
+    probability: decision.probability,
+    reason: decision.reason,
+    fields: decision.fields,
+  }
   if (decision.verdict === 'same') {
     return { kind: 'same', candidateId: decision.candidateId ?? '', ...base }
   }
   return { kind: decision.verdict, ...base }
 }
 
-function judgmentFromRecord(r: DecisionRecord): Judgment | null {
-  if (!r.judgeVerdict) return null
-  if (r.judgeVerdict.startsWith('failed')) return null // a failure is retried, not reused
-  const base = {
-    probability: Number(r.judgeProbability ?? 0),
-    reason: r.judgeReason ?? '',
-    fields: (r.judgeFields ?? '').split(/,\s*/).filter(Boolean),
+/** Probabilities highest first as `id:0.86; ...`, and the best option not chosen. */
+function optionSpread(
+  decision: JudgeDecision | undefined
+): Pick<DecisionRecord, 'probabilities' | 'runnerUp' | 'runnerUpProbability'> {
+  const entries = Object.entries(decision?.probabilities ?? {})
+  if (!decision || entries.length === 0) return {}
+  const sorted = [...entries].sort((a, b) => b[1] - a[1])
+  const chosen =
+    decision.verdict === 'same'
+      ? decision.candidateId
+      : decision.verdict === 'none'
+      ? 'none'
+      : undefined
+  const runner = sorted.find(([id]) => id !== chosen)
+  return {
+    probabilities: sorted.map(([id, p]) => `${id}:${p.toFixed(2)}`).join('; '),
+    ...(runner ? { runnerUp: runner[0], runnerUpProbability: runner[1] } : {}),
   }
-  if (r.judgeVerdict === 'same') return { kind: 'same', candidateId: r.judgeCandidate ?? '', ...base }
-  if (r.judgeVerdict === 'none' || r.judgeVerdict === 'unsure') return { kind: r.judgeVerdict, ...base }
-  return null
+}
+
+/** A judge failure that means "stop spending": a run budget, the shared ledger, or replay mode. */
+function budgetError(err: unknown): boolean {
+  const name = err instanceof Error ? err.name : ''
+  return name === 'JudgeBudgetExceeded' || name === 'SpendLedgerExceeded' || name === 'ReplayMiss'
 }
 
 // =============================================================================
@@ -299,49 +517,135 @@ function judgmentFromRecord(r: DecisionRecord): Judgment | null {
 
 export interface Adjudicator {
   resolve(proposal: Proposal): Promise<ResolveResult>
+  /**
+   * Add an escalated proposal to the pool as not yet accepted
+   * (`gateStatus: 'queued'`), so later proposals meet it. No-op if present.
+   */
+  join(proposal: Proposal): Promise<void>
+  /** The settings in force for a type (floors, mode, matching). */
+  settings(
+    noun: string
+  ): Required<
+    Pick<NounGateSettings, 'mode' | 'nameMatch' | 'keyMatch' | 'minProbability' | 'sameFloor' | 'k'>
+  > & { choice?: ClosedChoiceSettings }
   /** Spend and counts for this run. */
   stats(): { judgeCalls: number; judgeCostUsd: number; budgetRefusals: number; reused: number }
+}
+
+interface NameIndex {
+  byName: Map<string, string>
+  byAlias: Map<string, string>
 }
 
 /** Create an adjudicated find-or-create resolver over a provider. */
 export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
   const { provider } = options
-  const k = options.k ?? 10
-  const policy: JudgePolicy = {
-    k,
-    sameFloor: options.sameFloor ?? 0,
-    minProbability: options.minProbability ?? 0.5,
-  }
   const stepVersion = options.stepVersion ?? ADJUDICATE_STEP_VERSION
   const decisionType = options.decisionType ?? DECISION_TYPE
   const maxUsd = options.maxUsd ?? Infinity
-  const describe = options.describe ?? defaultDescribe
-  const nameMatch = options.nameMatch ?? 'link'
+  const describe = options.describe ?? ((record: Record<string, unknown>) => describeRecord(record))
   const aliasesOf = options.aliases ?? defaultAliases
+  const agree = options.definitionsAgree ?? definitionsOverlap
   const now = options.now ?? (() => new Date().toISOString())
   const judgeVersion = options.judge ? `${options.judge.id}@${options.judge.version}` : undefined
   const stats = { judgeCalls: 0, judgeCostUsd: 0, budgetRefusals: 0, reused: 0 }
+  const names = new Map<string, Promise<NameIndex>>()
 
-  async function retrieve(p: Proposal): Promise<Array<{ id: string; score: number }>> {
-    if (options.retrieve) return options.retrieve(p, k)
-    if (!hasSemanticSearch(provider)) return []
-    const text = p.definition ? `${p.name}: ${p.definition}` : p.name
-    const hits = await provider.semanticSearch(p.noun, text, { limit: k })
-    return hits.map((h) => ({ id: h.$id, score: h.$score }))
+  function settings(noun: string) {
+    const s = options.nouns?.[noun] ?? {}
+    return {
+      mode: s.mode ?? 'match',
+      nameMatch: s.nameMatch ?? options.nameMatch ?? 'link',
+      keyMatch: s.keyMatch ?? options.keyMatch ?? 'compare',
+      minProbability: s.minProbability ?? options.minProbability ?? 0.5,
+      sameFloor: s.sameFloor ?? options.sameFloor ?? 0,
+      k: s.k ?? options.k ?? 10,
+      ...(s.choice ? { choice: s.choice } : {}),
+    } as ReturnType<Adjudicator['settings']>
   }
 
-  async function exactTier(p: Proposal): Promise<{ id: string; tier: 'key' | 'name' | 'alias' } | null> {
-    if (p.id && (await provider.get(p.noun, p.id).catch(() => null))) return { id: p.id, tier: 'key' }
-    const key = compactKey(p.name)
+  /** Every record of a type, a page at a time (never truncated at a provider's default limit). */
+  async function listAll(noun: string): Promise<Record<string, unknown>[]> {
+    const out: Record<string, unknown>[] = []
+    const page = 1000
+    for (let offset = 0; ; offset += page) {
+      const rows = await provider.list(noun, { limit: page, offset })
+      out.push(...rows)
+      if (rows.length < page) return out
+    }
+  }
+
+  /** The type's names and aliases, read once per run and kept current as the run creates. */
+  function nameIndex(noun: string): Promise<NameIndex> {
+    let index = names.get(noun)
+    if (!index) {
+      index = listAll(noun).then((rows) => {
+        const idx: NameIndex = { byName: new Map(), byAlias: new Map() }
+        for (const r of rows) remember(idx, r)
+        return idx
+      })
+      names.set(noun, index)
+    }
+    return index
+  }
+
+  function remember(idx: NameIndex, r: Record<string, unknown>): void {
+    const id = String(r['$id'])
+    for (const n of [String(r['name'] ?? r['title'] ?? ''), id]) {
+      const key = nameKey(n)
+      if (key && !idx.byName.has(key)) idx.byName.set(key, id)
+    }
+    for (const a of aliasesOf(r)) {
+      const key = nameKey(a)
+      if (key && !idx.byAlias.has(key)) idx.byAlias.set(key, id)
+    }
+  }
+
+  async function noteCreated(
+    noun: string,
+    id: string,
+    data: Record<string, unknown>
+  ): Promise<void> {
+    if (names.has(noun)) remember(await nameIndex(noun), { ...data, $id: id })
+  }
+
+  async function retrieve(
+    p: Proposal,
+    k: number
+  ): Promise<{ hits: Array<{ id: string; score: number }>; by: string }> {
+    if (options.retrieve) return { hits: await options.retrieve(p, k), by: 'custom' }
+    if (!hasSemanticSearch(provider)) return { hits: [], by: 'none' }
+    const text = subjectText({
+      name: p.name,
+      ...(p.definition ? { definition: p.definition } : {}),
+      ...(p.context ? { context: p.context } : {}),
+    })
+    const hits = await provider.semanticSearch(p.noun, text, { limit: k })
+    return { hits: hits.map((h) => ({ id: h.$id, score: h.$score })), by: 'semanticSearch' }
+  }
+
+  async function exactTier(
+    p: Proposal
+  ): Promise<{
+    id: string
+    tier: 'key' | 'name' | 'alias'
+    record: Record<string, unknown>
+  } | null> {
+    const byId = p.id ? await provider.get(p.noun, p.id).catch(() => null) : null
+    if (byId && p.id) return { id: p.id, tier: 'key', record: byId }
+    if (p.data && hasIndexedStore(provider)) {
+      const byKey = await provider.findByKey(p.noun, p.data).catch(() => null)
+      if (byKey) return { id: String(byKey['$id']), tier: 'key', record: byKey }
+    }
+    const key = nameKey(p.name)
     if (!key) return null
-    const rows = await provider.list(p.noun)
-    const byName = rows.find(
-      (r) => compactKey(String(r['name'] ?? r['title'] ?? '')) === key || compactKey(String(r['$id'] ?? '')) === key
-    )
-    if (byName) return { id: String(byName['$id']), tier: 'name' }
-    const byAlias = rows.find((r) => aliasesOf(r).some((a) => compactKey(a) === key))
-    if (byAlias) return { id: String(byAlias['$id']), tier: 'alias' }
-    return null
+    const idx = await nameIndex(p.noun)
+    const named = idx.byName.get(key)
+    const aliased = named ? undefined : idx.byAlias.get(key)
+    const id = named ?? aliased
+    if (!id) return null
+    const record = (await provider.get(p.noun, id).catch(() => null)) ?? { $id: id }
+    return { id, tier: named ? 'name' : 'alias', record }
   }
 
   async function persist(id: string, record: DecisionRecord, existed: boolean): Promise<void> {
@@ -350,40 +654,413 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
     else await provider.create(decisionType, id, data as Record<string, unknown>)
   }
 
+  function dataOf(p: Proposal, extra?: Record<string, unknown>): Record<string, unknown> {
+    return {
+      ...(p.data ?? { name: p.name, ...(p.definition ? { definition: p.definition } : {}) }),
+      ...extra,
+    }
+  }
+
+  async function createTarget(p: Proposal): Promise<string | undefined> {
+    if (options.dryRun) return p.id
+    let id: string
+    if (options.create) id = await options.create(p)
+    else {
+      const data = dataOf(p)
+      const existing = p.id ? await provider.get(p.noun, p.id).catch(() => null) : null
+      id = existing ? p.id! : String((await provider.create(p.noun, p.id, data))['$id'])
+    }
+    await noteCreated(p.noun, id, dataOf(p))
+    return id
+  }
+
+  async function exists(noun: string, id: string | undefined): Promise<boolean> {
+    return id ? Boolean(await provider.get(noun, id).catch(() => null)) : false
+  }
+
+  /** Why a recorded decision no longer stands for this proposal (empty: it stands). */
+  function staleness(existing: DecisionRecord, inputs: string): string[] {
+    const why: string[] = []
+    if (existing.inputsHash !== inputs) why.push('inputs changed')
+    if (existing.stepVersion !== stepVersion) why.push('step version changed')
+    const judged =
+      existing.tier === 'judge' || existing.tier === 'choice' || !!existing.judgeVerdict
+    if (judged && judgeVersion && existing.judgeVersion !== judgeVersion) why.push('judge changed')
+    if (existing.judgeVerdict?.startsWith('failed')) why.push('judge failed before')
+    if (existing.mechanism === 'override') why.push('override withdrawn')
+    return why
+  }
+
+  /** Ask the judge, with the budget, ledger and error handling every mode shares. */
+  async function askJudge(
+    request: JudgeRequest
+  ): Promise<{
+    decision?: JudgeDecision
+    failed?: { cause: 'budget' | 'error' | 'unavailable'; reason: string }
+    called: boolean
+  }> {
+    if (!options.judge)
+      return { failed: { cause: 'unavailable', reason: 'no judge configured' }, called: false }
+    const estimate = options.judge.estimateUsd?.(request) ?? 0
+    if (stats.judgeCostUsd + estimate > maxUsd) {
+      stats.budgetRefusals++
+      return {
+        failed: {
+          cause: 'budget',
+          reason: `budget: $${stats.judgeCostUsd.toFixed(4)} spent of $${maxUsd}`,
+        },
+        called: false,
+      }
+    }
+    try {
+      const decision = await options.judge.judge(request)
+      stats.judgeCalls++
+      if (!decision.cached) stats.judgeCostUsd += decision.usage?.costUsd ?? 0
+      return { decision, called: true }
+    } catch (err) {
+      const budget = budgetError(err)
+      if (budget) stats.budgetRefusals++
+      return {
+        failed: {
+          cause: budget ? 'budget' : 'error',
+          reason: err instanceof Error ? err.message : String(err),
+        },
+        called: true,
+      }
+    }
+  }
+
+  function judgeFieldsOnRecord(
+    record: DecisionRecord,
+    judgment: Judgment | undefined,
+    decision?: JudgeDecision
+  ): void {
+    if (!judgment) return
+    if (judgment.kind === 'failed') {
+      record.judgeVerdict = `failed-${judgment.cause}`
+      record.judgeReason = judgment.reason
+    } else {
+      record.judgeVerdict = judgment.kind
+      if (judgment.kind === 'same') record.judgeCandidate = judgment.candidateId
+      record.judgeProbability = judgment.probability
+      record.judgeReason = judgment.reason
+      record.judgeFields = judgment.fields.join(', ')
+    }
+    if (judgeVersion) record.judgeVersion = judgeVersion
+    if (decision) {
+      record.judgeModel = decision.model
+      if (decision.probabilitySource) record.judgeProbabilitySource = decision.probabilitySource
+      if (decision.usage) record.judgeCostUsd = decision.usage.costUsd
+      if (decision.latencyMs !== undefined) record.judgeLatencyMs = decision.latencyMs
+      Object.assign(record, optionSpread(decision))
+    }
+  }
+
+  async function applyOverride(
+    p: Proposal,
+    o: GateOverride,
+    id: string,
+    existing: DecisionRecord | null,
+    base: Pick<DecisionRecord, 'proposalKey' | 'inputsHash'>
+  ): Promise<ResolveResult> {
+    const reason = [o.rule, o.reason].filter(Boolean).join(': ')
+    if (
+      existing &&
+      existing.mechanism === 'override' &&
+      existing.inputsHash === base.inputsHash &&
+      existing.outcome === o.outcome &&
+      (existing.targetId ?? '') ===
+        (o.outcome === 'found' ? o.targetId ?? '' : existing.targetId ?? '') &&
+      existing.decidedBy === o.decidedBy
+    ) {
+      if (o.outcome === 'created' && !(await exists(p.noun, existing.targetId)))
+        await createTarget(p)
+      stats.reused++
+      return { ...existing, $id: id, reused: true, judgeCalled: false }
+    }
+    let targetId: string | undefined
+    if (o.outcome === 'found') targetId = o.targetId
+    else if (o.outcome === 'created') targetId = await createTarget(p)
+    const prior = existing && existing.mechanism !== 'override' ? existing : null
+    const record: DecisionRecord = {
+      $id: id,
+      noun: p.noun,
+      name: p.name,
+      ...(p.source ? { source: p.source } : {}),
+      outcome: o.outcome,
+      ...(targetId ? { targetId } : {}),
+      mechanism: 'override',
+      tier: 'review',
+      mode: settings(p.noun).mode,
+      candidates: '',
+      candidateSet: '',
+      ...base,
+      confidence: 1,
+      ...(reason ? { reason } : {}),
+      decidedBy: o.decidedBy,
+      ...(prior
+        ? {
+            overriddenOutcome: prior.outcome,
+            ...(prior.targetId ? { overriddenTarget: prior.targetId } : {}),
+            ...(prior.judgeProbability !== undefined
+              ? { overriddenProbability: Number(prior.judgeProbability) }
+              : {}),
+          }
+        : existing
+        ? {
+            ...(existing.overriddenOutcome
+              ? { overriddenOutcome: existing.overriddenOutcome }
+              : {}),
+            ...(existing.overriddenTarget ? { overriddenTarget: existing.overriddenTarget } : {}),
+            ...(existing.overriddenProbability !== undefined
+              ? { overriddenProbability: existing.overriddenProbability }
+              : {}),
+          }
+        : {}),
+      stepVersion,
+      status: o.outcome === 'escalated' ? 'open' : 'decided',
+      decidedAt: now(),
+    }
+    await persist(id, record, Boolean(existing))
+    return { ...record, reused: false, judgeCalled: false }
+  }
+
+  async function choiceOptions(
+    p: Proposal,
+    s: ClosedChoiceSettings | undefined
+  ): Promise<ClosedChoiceOption[]> {
+    if (s?.options) return [...s.options]
+    const rows = await listAll(p.noun)
+    return rows.map((r) => {
+      const subject = describe(r, p.noun)
+      return {
+        id: String(r['$id']),
+        name: subject.name,
+        ...(subject.definition ? { definition: subject.definition } : {}),
+        ...(subject.context?.['aliases'] ? { covers: subject.context['aliases'] } : {}),
+      }
+    })
+  }
+
+  async function resolveChoice(
+    p: Proposal,
+    id: string,
+    existing: DecisionRecord | null,
+    base: Pick<DecisionRecord, 'proposalKey' | 'inputsHash'>,
+    stale: string[]
+  ): Promise<ResolveResult> {
+    const s = settings(p.noun)
+    const opts = await choiceOptions(p, s.choice)
+    const candidates: JudgeCandidate[] = opts.map((o, i) => {
+      const covers = typeof o.covers === 'string' ? o.covers : (o.covers ?? []).join(', ')
+      const context: Record<string, string> = {}
+      if (covers) context['covers'] = covers
+      if (o.group) context['group'] = o.group
+      return {
+        id: o.id,
+        name: o.name ?? o.id,
+        ...(o.definition ? { definition: o.definition } : {}),
+        ...(Object.keys(context).length ? { context } : {}),
+        rank: i + 1,
+        score: 0,
+      }
+    })
+    const candidateSet = hash(
+      JSON.stringify(candidates.map((c) => [c.id, c.definition ?? '', c.context ?? {}]))
+    )
+
+    // An escalation over the same options is not asked again.
+    if (
+      existing &&
+      existing.outcome === 'escalated' &&
+      stale.length === 0 &&
+      existing.candidateSet === candidateSet
+    ) {
+      stats.reused++
+      return { ...existing, $id: id, reused: true, judgeCalled: false }
+    }
+
+    const question: JudgeQuestion = {
+      kind: 'choice',
+      ...(s.choice?.instructions ? { instructions: s.choice.instructions } : {}),
+      ...(s.choice?.noneLabel ? { noneLabel: s.choice.noneLabel } : {}),
+    }
+    const request: JudgeRequest = {
+      noun: p.noun,
+      proposal: {
+        name: p.name,
+        ...(p.definition ? { definition: p.definition } : {}),
+        ...(p.context ? { context: p.context } : {}),
+      },
+      candidates,
+      question,
+    }
+    const asked = await askJudge(request)
+    const d = asked.decision
+    let outcome: DecisionOutcome = 'escalated'
+    let mechanism: string
+    let targetId: string | undefined
+    let judgment: Judgment | undefined
+    if (!d) {
+      mechanism = `judge-${asked.failed!.cause}`
+      judgment = { kind: 'failed', cause: asked.failed!.cause, reason: asked.failed!.reason }
+    } else {
+      judgment = judgmentFrom(d)
+      const sure = d.probability >= s.minProbability
+      if (d.verdict === 'same' && d.candidateId && candidates.some((c) => c.id === d.candidateId)) {
+        if (sure) {
+          outcome = 'found'
+          targetId = d.candidateId
+          mechanism = 'choice'
+        } else mechanism = 'choice-low'
+      } else if (d.verdict === 'same') {
+        mechanism = 'choice-unknown-option'
+      } else if (d.verdict === 'none' && sure) {
+        if ((s.choice?.none ?? 'escalate') === 'create' && !p.closedPool) {
+          outcome = 'created'
+          targetId = await createTarget(p)
+          mechanism = 'choice-none-create'
+        } else mechanism = 'choice-none'
+      } else mechanism = 'choice-unsure'
+    }
+    const targetIndex = targetId ? candidates.findIndex((c) => c.id === targetId) : -1
+    const record: DecisionRecord = {
+      $id: id,
+      noun: p.noun,
+      name: p.name,
+      ...(p.source ? { source: p.source } : {}),
+      outcome,
+      ...(targetId ? { targetId } : {}),
+      mechanism,
+      tier: 'choice',
+      mode: 'choice',
+      candidates: candidates.map((c) => c.id).join('; '),
+      candidateSet,
+      ...base,
+      retrievedBy: 'options',
+      ...(targetIndex >= 0 ? { targetRank: targetIndex + 1 } : {}),
+      confidence: d?.probability ?? 0,
+      decidedBy: 'gate',
+      ...(stale.length && existing ? { staleBecause: stale.join(', ') } : {}),
+      stepVersion,
+      status: outcome === 'escalated' ? 'open' : 'decided',
+      decidedAt: now(),
+    }
+    judgeFieldsOnRecord(record, judgment, d)
+    await persist(id, record, Boolean(existing))
+    return { ...record, reused: false, judgeCalled: asked.called }
+  }
+
   return {
     stats: () => ({ ...stats }),
+    settings,
+
+    async join(proposal: Proposal): Promise<void> {
+      if (proposal.id && (await exists(proposal.noun, proposal.id))) return
+      if (options.create) {
+        const id = await options.create({
+          ...proposal,
+          data: dataOf(proposal, { gateStatus: 'queued' }),
+        })
+        await noteCreated(proposal.noun, id, dataOf(proposal))
+        return
+      }
+      const created = await provider.create(
+        proposal.noun,
+        proposal.id,
+        dataOf(proposal, { gateStatus: 'queued' })
+      )
+      await noteCreated(proposal.noun, String(created['$id']), dataOf(proposal))
+    },
 
     async resolve(proposal: Proposal): Promise<ResolveResult> {
       const id = decisionId(proposal)
-      const existing = (await provider.get(decisionType, id).catch(() => null)) as DecisionRecord | null
+      const existing = (await provider
+        .get(decisionType, id)
+        .catch(() => null)) as DecisionRecord | null
+      const base = { proposalKey: proposalKey(proposal), inputsHash: proposalInputsHash(proposal) }
+      const s = settings(proposal.noun)
 
-      // A found or created decision stands while its target exists.
-      if (existing && existing.outcome !== 'escalated' && existing.targetId && existing.stepVersion === stepVersion) {
-        if (await provider.get(proposal.noun, existing.targetId).catch(() => null)) {
+      // 1. A review decision outranks everything.
+      const override = options.overrides ? await options.overrides(proposal) : undefined
+      if (override) return applyOverride(proposal, override, id, existing, base)
+
+      // An escalation a person has decided (status changed by hand) is left alone.
+      if (existing && existing.outcome === 'escalated' && existing.status !== 'open') {
+        stats.reused++
+        return { ...existing, $id: id, reused: true, judgeCalled: false }
+      }
+
+      const stale = existing ? staleness(existing, base.inputsHash) : []
+
+      // 2. A found or created decision stands while nothing it rests on changed.
+      if (existing && stale.length === 0 && existing.outcome !== 'escalated' && existing.targetId) {
+        if (existing.outcome === 'created') {
+          if (!(await exists(proposal.noun, existing.targetId))) await createTarget(proposal)
           stats.reused++
           return { ...existing, $id: id, reused: true, judgeCalled: false }
         }
+        if (await exists(proposal.noun, existing.targetId)) {
+          stats.reused++
+          return { ...existing, $id: id, reused: true, judgeCalled: false }
+        }
+        stale.push('target missing')
       }
 
+      if (s.mode === 'choice') return resolveChoice(proposal, id, existing, base, stale)
+
+      // 3. Key, name and alias.
       const hit = await exactTier(proposal)
-      // A name or alias hit is a candidate for the judge, not a link, when nameMatch is "judge".
-      const nameHit = hit && hit.tier !== 'key' && nameMatch === 'judge' ? hit : null
-      const exact = nameHit ? null : hit
-      const retrievedHits = exact ? [] : await retrieve(proposal)
-      const hits = nameHit
-        ? [{ id: nameHit.id, score: 1 }, ...retrievedHits.filter((h) => h.id !== nameHit.id)]
-        : retrievedHits
+      let toJudge: typeof hit = null
+      let exact: typeof hit = null
+      if (hit?.tier === 'key') {
+        const theirs = describe(hit.record, proposal.noun).definition
+        const disagree =
+          s.keyMatch === 'judge' ||
+          (s.keyMatch === 'compare' &&
+            !!proposal.definition &&
+            !!theirs &&
+            !agree(proposal.definition, theirs))
+        if (disagree) toJudge = hit
+        else exact = hit
+      } else if (hit) {
+        if (s.nameMatch === 'judge') toJudge = hit
+        else exact = hit
+      }
+
+      // 4. Retrieval.
+      const retrieved = exact ? { hits: [], by: 'none' } : await retrieve(proposal, s.k)
+      const hits = toJudge
+        ? [{ id: toJudge.id, score: 1 }, ...retrieved.hits.filter((h) => h.id !== toJudge!.id)]
+        : retrieved.hits
       const candidates: GateCandidate[] = exact
         ? [{ id: exact.id, score: 1, exact: true }]
         : hits.map((h) => ({ id: h.id, score: h.score, exact: false }))
-      const ranked = rankCandidates(candidates).slice(0, k)
+      const ranked = rankCandidates(candidates).slice(0, s.k)
       const candidateSet = hash(ranked.map((c) => c.id).join('\n'))
 
-      let judgeDecision: JudgeDecision | undefined
-      let failedCause: string | undefined
-      let judgeCalled = false
-      let reusedJudgment = false
+      // An escalation with the same candidates, nothing else changed, is not judged again.
+      if (
+        existing &&
+        existing.outcome === 'escalated' &&
+        stale.length === 0 &&
+        existing.candidateSet === candidateSet
+      ) {
+        stats.reused++
+        return { ...existing, $id: id, reused: true, judgeCalled: false }
+      }
+      if (existing && existing.candidateSet !== candidateSet && existing.outcome === 'escalated') {
+        stale.push('candidates changed')
+      }
 
+      // 5. The judge, through the gate core's guardrails.
+      let judgeDecision: JudgeDecision | undefined
+      let judgeCalled = false
+      const policy: JudgePolicy = {
+        k: s.k,
+        sameFloor: s.sameFloor,
+        minProbability: s.minProbability,
+      }
       const ports: FindPorts = {
         exact: async () => (exact ? { id: exact.id, score: 1, exact: true } : null),
         lexical: async () => [],
@@ -391,18 +1068,6 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
         thresholds: () => options.thresholds ?? null,
         judgePolicy: () => policy,
         judge: async (_input, shown): Promise<Judgment> => {
-          // The same proposal and candidate set were judged before: reuse.
-          if (existing && existing.candidateSet === candidateSet && existing.judgeVersion === judgeVersion) {
-            const prior = judgmentFromRecord(existing)
-            if (prior) {
-              reusedJudgment = true
-              return prior
-            }
-          }
-          if (!options.judge) {
-            failedCause = 'unavailable'
-            return { kind: 'failed', cause: 'unavailable', reason: 'no judge configured' }
-          }
           const request: JudgeRequest = {
             noun: proposal.noun,
             proposal: {
@@ -412,37 +1077,22 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
             },
             candidates: await Promise.all(
               shown.map(async (c, i) => {
-                const record = (await provider.get(proposal.noun, c.id).catch(() => null)) ?? { $id: c.id, name: c.id }
+                const record = (await provider.get(proposal.noun, c.id).catch(() => null)) ?? {
+                  $id: c.id,
+                  name: c.id,
+                }
                 return { ...describe(record, proposal.noun), id: c.id, rank: i + 1, score: c.score }
               })
             ),
           }
-          const estimate = options.judge.estimateUsd?.(request) ?? 0
-          if (stats.judgeCostUsd + estimate > maxUsd) {
-            stats.budgetRefusals++
-            failedCause = 'budget'
-            return {
-              kind: 'failed',
-              cause: 'budget',
-              reason: `budget: $${stats.judgeCostUsd.toFixed(4)} spent of $${maxUsd}`,
-            }
+          const asked = await askJudge(request)
+          judgeCalled = asked.called
+          if (!asked.decision) {
+            const f = asked.failed!
+            return { kind: 'failed', cause: f.cause, reason: f.reason }
           }
-          try {
-            judgeCalled = true
-            judgeDecision = await options.judge.judge(request)
-          } catch (err) {
-            const name = err instanceof Error ? err.name : ''
-            failedCause = name === 'JudgeBudgetExceeded' ? 'budget' : 'error'
-            if (failedCause === 'budget') stats.budgetRefusals++
-            return {
-              kind: 'failed',
-              cause: failedCause as 'budget' | 'error',
-              reason: err instanceof Error ? err.message : String(err),
-            }
-          }
-          stats.judgeCalls++
-          if (!judgeDecision.cached) stats.judgeCostUsd += judgeDecision.usage?.costUsd ?? 0
-          return judgmentFrom(judgeDecision)
+          judgeDecision = asked.decision
+          return judgmentFrom(asked.decision)
         },
       }
 
@@ -464,18 +1114,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
         targetId = verdict.canonical
       } else if (verdict.kind === 'mint') {
         outcome = 'created'
-        if (options.dryRun) {
-          targetId = proposal.id
-        } else if (options.create) {
-          targetId = await options.create(proposal)
-        } else {
-          const data = proposal.data ?? {
-            name: proposal.name,
-            ...(proposal.definition ? { definition: proposal.definition } : {}),
-          }
-          const created = await provider.create(proposal.noun, proposal.id, data)
-          targetId = String(created['$id'])
-        }
+        targetId = await createTarget(proposal)
       } else {
         outcome = 'escalated'
       }
@@ -494,53 +1133,165 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
         noun: proposal.noun,
         name: proposal.name,
         ...(proposal.source ? { source: proposal.source } : {}),
-        ...(nameHit ? { nameHit: `${nameHit.tier}:${nameHit.id}` } : {}),
+        ...(toJudge ? { nameHit: `${toJudge.tier}:${toJudge.id}` } : {}),
         outcome,
         ...(targetId ? { targetId } : {}),
         mechanism: verdict.mechanism,
         tier,
+        mode: 'match',
         candidates: ranked.map((c) => `${c.id}@${c.score.toFixed(4)}`).join('; '),
         candidateSet,
-        ...(targetIndex >= 0 ? { targetRank: targetIndex + 1, targetScore: ranked[targetIndex]!.score } : {}),
+        ...base,
+        retrievedBy: exact ? 'none' : retrieved.by,
+        ...(targetIndex >= 0
+          ? { targetRank: targetIndex + 1, targetScore: ranked[targetIndex]!.score }
+          : {}),
         confidence: verdict.confidence,
         ...(verdict.kind === 'quarantine' ? { reason: verdict.reason } : {}),
+        decidedBy: 'gate',
+        ...(stale.length && existing ? { staleBecause: stale.join(', ') } : {}),
         stepVersion,
         status: outcome === 'escalated' ? 'open' : 'decided',
         decidedAt: now(),
       }
-      if (judgment) {
-        if (judgment.kind === 'failed') {
-          record.judgeVerdict = `failed-${judgment.cause}`
-          record.judgeReason = judgment.reason
-        } else {
-          record.judgeVerdict = judgment.kind
-          if (judgment.kind === 'same') record.judgeCandidate = judgment.candidateId
-          record.judgeProbability = judgment.probability
-          record.judgeReason = judgment.reason
-          record.judgeFields = judgment.fields.join(', ')
-        }
-        if (judgeVersion) record.judgeVersion = judgeVersion
-        if (judgeDecision) {
-          record.judgeModel = judgeDecision.model
-          if (judgeDecision.probabilitySource) record.judgeProbabilitySource = judgeDecision.probabilitySource
-          if (judgeDecision.usage) record.judgeCostUsd = judgeDecision.usage.costUsd
-          if (judgeDecision.latencyMs !== undefined) record.judgeLatencyMs = judgeDecision.latencyMs
-        } else if (reusedJudgment && existing) {
-          for (const f of ['judgeModel', 'judgeProbabilitySource', 'judgeCostUsd', 'judgeLatencyMs'] as const) {
-            if (existing[f] !== undefined) (record as unknown as Record<string, unknown>)[f] = existing[f]
-          }
-        }
-      }
-      void failedCause
-
-      // An escalation already decided by a person (status changed) is left alone.
-      if (existing && existing.outcome === 'escalated' && existing.status !== 'open') {
-        stats.reused++
-        return { ...existing, $id: id, reused: true, judgeCalled: false }
-      }
-      if (reusedJudgment) stats.reused++
+      judgeFieldsOnRecord(record, judgment ?? undefined, judgeDecision)
       await persist(id, record, Boolean(existing))
-      return { ...record, reused: reusedJudgment, judgeCalled }
+      return { ...record, reused: false, judgeCalled }
     },
   }
+}
+
+// =============================================================================
+// Ordered runs against a growing pool
+// =============================================================================
+
+export interface OrderedRunOptions {
+  /**
+   * The run's order: proposals sort by this key ascending (e.g. `-uses` for
+   * most-used first), then by type, normalised name and id, so the order does
+   * not depend on how the input was built. Default: by name.
+   */
+  order?: (proposal: Proposal) => number | string
+  /**
+   * Which decided proposals join the pool the next ones meet: `created`
+   * (default; a created proposal is in the pool by being created) or
+   * `created+escalated` (an escalated one joins too, marked not yet accepted).
+   */
+  joinPool?: 'created' | 'created+escalated'
+  /** Called after each decision (progress, logging). */
+  onDecision?: (result: ResolveResult, index: number, total: number) => void | Promise<void>
+}
+
+export interface OrderedRunResult {
+  /** One result per proposal, in run order. */
+  results: ResolveResult[]
+  /** Proposal id (or decision id) to the record it was found as, chains followed. */
+  redirects: Map<string, string>
+}
+
+/**
+ * Decide a list of proposals one at a time, in a stable order, each against
+ * the pool as the earlier decisions left it. Resumable: a rerun reuses every
+ * decision whose inputs are unchanged (created targets are replayed into a
+ * pool rebuilt in memory), so a killed run picks up where it stopped and
+ * pays only for what it had not decided.
+ */
+export async function runOrdered(
+  adjudicator: Adjudicator,
+  proposals: readonly Proposal[],
+  options: OrderedRunOptions = {}
+): Promise<OrderedRunResult> {
+  const keyOf = options.order ?? ((p: Proposal) => nameKey(p.name))
+  const sorted = proposals
+    .map((p) => ({ p, k: keyOf(p) }))
+    .sort((a, b) => {
+      if (a.k !== b.k) return a.k < b.k ? -1 : 1
+      const x = [a.p.noun, nameKey(a.p.name), a.p.id ?? '', a.p.source ?? ''].join('\u0000')
+      const y = [b.p.noun, nameKey(b.p.name), b.p.id ?? '', b.p.source ?? ''].join('\u0000')
+      return x < y ? -1 : x > y ? 1 : 0
+    })
+    .map((e) => e.p)
+  const results: ResolveResult[] = []
+  const redirects = new Map<string, string>()
+  for (const [i, p] of sorted.entries()) {
+    const r = await adjudicator.resolve(p)
+    results.push(r)
+    const self = p.id ?? r.$id
+    if (r.outcome === 'found' && r.targetId && r.targetId !== p.id) {
+      redirects.set(self, redirects.get(r.targetId) ?? r.targetId)
+    } else if (r.outcome === 'escalated' && options.joinPool === 'created+escalated') {
+      await adjudicator.join(p)
+    }
+    await options.onDecision?.(r, i, sorted.length)
+  }
+  return { results, redirects }
+}
+
+// =============================================================================
+// Review overrides
+// =============================================================================
+
+/** One curated decision row (the reconcile's `curated/noun-decisions.tsv` shape). */
+export interface OverrideRow {
+  noun: string
+  /** Matched by normalised name, or by source when given. */
+  name?: string
+  source?: string
+  /**
+   * `sameAs` / `notANoun` (found as target), `new` / `narrowerThan` (accepted:
+   * created), `ownerDecision` (stays queued), or an explicit outcome.
+   */
+  decision: string
+  target?: string
+  by?: string
+  rule?: string
+  reason?: string
+}
+
+/**
+ * Review overrides from curated rows: the lookup an adjudicator takes as
+ * `overrides`. Unknown decisions are ignored (the gate decides).
+ */
+export function overridesFrom(rows: readonly OverrideRow[]): OverrideLookup {
+  const byName = new Map<string, GateOverride>()
+  const bySource = new Map<string, GateOverride>()
+  for (const row of rows) {
+    const decidedBy = row.by ?? 'review'
+    const common = {
+      decidedBy,
+      ...(row.rule ? { rule: row.rule } : {}),
+      ...(row.reason ? { reason: row.reason } : {}),
+    }
+    let o: GateOverride | undefined
+    switch (row.decision) {
+      case 'sameAs':
+      case 'notANoun':
+      case 'found':
+        if (row.target) o = { outcome: 'found', targetId: row.target, ...common }
+        break
+      case 'new':
+      case 'created':
+        o = { outcome: 'created', ...common }
+        break
+      case 'narrowerThan':
+        o = {
+          outcome: 'created',
+          ...common,
+          reason: [row.reason, row.target ? `narrower than ${row.target}` : '']
+            .filter(Boolean)
+            .join('; '),
+        }
+        break
+      case 'ownerDecision':
+      case 'escalated':
+        o = { outcome: 'escalated', ...common }
+        break
+    }
+    if (!o) continue
+    if (row.source) bySource.set(`${row.noun}\u0000${row.source}`, o)
+    if (row.name) byName.set(`${row.noun}\u0000${nameKey(row.name)}`, o)
+  }
+  return (p) =>
+    (p.source ? bySource.get(`${p.noun}\u0000${p.source}`) : undefined) ??
+    byName.get(`${p.noun}\u0000${nameKey(p.name)}`)
 }
