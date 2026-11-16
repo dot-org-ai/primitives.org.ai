@@ -34,6 +34,10 @@
       "import": "./dist/ledger.js",
       "types": "./dist/ledger.d.ts"
     },
+    "./offline": {
+      "import": "./dist/offline.js",
+      "types": "./dist/offline.d.ts"
+    },
     "./jev": {
       "import": "./dist/providers/jev.js",
       "types": "./dist/providers/jev.d.ts"
