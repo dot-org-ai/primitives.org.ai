@@ -571,6 +571,17 @@ await actions.update(action.id, { status: 'completed' })
 
 ---
 
+## Find-or-Create with a Judge
+
+A shared vocabulary grows by proposals: each is found, created, or escalated to a person, never minted on uncertainty. A type's `$key` is a unique index in every SQL store (Postgres, D1, Durable Objects) and `$index` fields are indexed filters, so finding by key never scans. `createAdjudicator` runs the evidence ladder (review override, key, name, aliases, retrieval, a typed judge, floors per type), asks a closed choice for coarse lists, and writes a decision record you can rerun, review, calibrate and merge from.
+
+```ts
+const adjudicator = createAdjudicator({ provider, judge, nouns: { Noun: { minProbability: 0.8, nameMatch: 'judge' } } })
+const { results } = await runOrdered(adjudicator, proposals, { order: (p) => -usesOf(p) })
+```
+
+See [docs/find-or-create.md](./docs/find-or-create.md) for keys, stores, the gate's settings and a complete example.
+
 ## Installation
 
 ```bash

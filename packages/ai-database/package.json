@@ -30,6 +30,7 @@
   "files": [
     "dist",
     "src/docs-rels/migrations/*.sql",
+    "docs/*.md",
     "README.md",
     "CHANGELOG.md"
   ],

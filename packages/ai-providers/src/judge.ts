@@ -654,7 +654,13 @@ export class JudgeBudgetExceeded extends Error {
   }
 }
 
-/** A per-run spend counter shared by every judge wrapped with it. */
+/**
+ * A per-run spend counter shared by every judge wrapped with it.
+ *
+ * @deprecated Judges only. Use the shared spend ledger (`ai-providers/ledger`,
+ * `withJudgeLedger`), which also counts embeddings and generateObject. Kept
+ * because scripts outside the workspace still import it.
+ */
 export class JudgeBudget {
   spentUsd = 0
   calls = 0
@@ -678,6 +684,8 @@ export class JudgeBudget {
  * Refuse (throw {@link JudgeBudgetExceeded}) any call whose estimate would
  * take the budget past its ceiling; record what each call actually cost.
  * Cached answers cost nothing and are never refused.
+ *
+ * @deprecated Use `withJudgeLedger` with a shared spend ledger.
  */
 export function withJudgeBudget(judge: Judge, budget: JudgeBudget): Judge {
   return {
