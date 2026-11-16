@@ -70,11 +70,27 @@ export function setSchemaRelationInfo(info: Map<string, Map<string, string>>): v
 }
 
 /**
+ * What a database's DBPromises batch-load nested relations with: its own
+ * provider (the one passed to `DB(schema, { provider })`) and its own schema's
+ * relation fields. Without one, the global provider and the last schema's
+ * relation info are used.
+ */
+export interface BatchLoadContext {
+  provider: () => Promise<DBProvider | null>
+  /** entityType -> fieldName -> relatedType */
+  relations?: Map<string, Map<string, string>>
+}
+
+/**
  * Get the related type for a field on an entity type
  */
-function getRelatedType(entityType: string, fieldName: string): string | undefined {
-  if (!schemaRelationInfo) return undefined
-  return schemaRelationInfo.get(entityType)?.get(fieldName)
+function getRelatedType(
+  entityType: string,
+  fieldName: string,
+  relations: Map<string, Map<string, string>> | null = schemaRelationInfo
+): string | undefined {
+  if (!relations) return undefined
+  return relations.get(entityType)?.get(fieldName)
 }
 
 // =============================================================================
@@ -108,6 +124,8 @@ export interface DBPromiseOptions<T> {
   batchContext?: BatchContext
   /** Actions API for persistence (injected by wrapEntityOperations) */
   actionsAPI?: ForEachActionsAPI
+  /** The provider and relation info batch loading uses (injected by wrapEntityOperations) */
+  loadContext?: BatchLoadContext
 }
 
 /** Batch context for recording map operations */
@@ -369,7 +387,7 @@ export class DBPromise<T> implements PromiseLike<T> {
 
     // If result is an array, wrap it with batch-loading map
     if (Array.isArray(result)) {
-      this._resolvedValue = createBatchLoadingArray(result) as T
+      this._resolvedValue = createBatchLoadingArray(result, this._options.loadContext) as T
     } else {
       this._resolvedValue = result
     }
@@ -398,6 +416,7 @@ export class DBPromise<T> implements PromiseLike<T> {
 
     return new DBPromise<U[]>({
       ...(this._options.type !== undefined && { type: this._options.type }),
+      ...(this._options.loadContext !== undefined && { loadContext: this._options.loadContext }),
       executor: async () => {
         // Resolve the parent array
         const items = await parentPromise.resolve()
@@ -431,7 +450,11 @@ export class DBPromise<T> implements PromiseLike<T> {
 
         // Phase 2: Analyze recordings and batch-load relations
         const batchLoads = analyzeBatchLoads(recordings, items)
-        const loadedRelations = await executeBatchLoads(batchLoads, recordings)
+        const loadedRelations = await executeBatchLoads(
+          batchLoads,
+          recordings,
+          parentPromise._options.loadContext
+        )
 
         // Phase 3: Re-run callback with enriched items that have loaded relations
         const enrichedItems: Record<string, unknown>[] = []
@@ -461,6 +484,7 @@ export class DBPromise<T> implements PromiseLike<T> {
 
     return new DBPromise<T>({
       ...(this._options.type !== undefined && { type: this._options.type }),
+      ...(this._options.loadContext !== undefined && { loadContext: this._options.loadContext }),
       executor: async () => {
         const items = await parentPromise.resolve()
         if (!Array.isArray(items)) {
@@ -482,6 +506,7 @@ export class DBPromise<T> implements PromiseLike<T> {
 
     return new DBPromise<T>({
       ...(this._options.type !== undefined && { type: this._options.type }),
+      ...(this._options.loadContext !== undefined && { loadContext: this._options.loadContext }),
       executor: async () => {
         const items = await parentPromise.resolve()
         if (!Array.isArray(items)) {
@@ -501,6 +526,7 @@ export class DBPromise<T> implements PromiseLike<T> {
 
     return new DBPromise<T>({
       ...(this._options.type !== undefined && { type: this._options.type }),
+      ...(this._options.loadContext !== undefined && { loadContext: this._options.loadContext }),
       executor: async () => {
         const items = await parentPromise.resolve()
         if (!Array.isArray(items)) {
@@ -519,6 +545,7 @@ export class DBPromise<T> implements PromiseLike<T> {
 
     return new DBPromise({
       ...(this._options.type !== undefined && { type: this._options.type }),
+      ...(this._options.loadContext !== undefined && { loadContext: this._options.loadContext }),
       executor: async () => {
         const items = await parentPromise.resolve()
         if (Array.isArray(items)) {
@@ -952,7 +979,7 @@ const INTERNAL_PROPS = new Set(['accessedProps', 'path', 'isResolved'])
  * Type-safe interface for accessing DBPromise internals in proxy context.
  */
 interface DBPromiseInternals {
-  _options: { type?: string }
+  _options: { type?: string; loadContext?: BatchLoadContext }
   accessedProps: Set<string>
   path: string[]
   isResolved: boolean
@@ -1013,8 +1040,10 @@ const DB_PROXY_HANDLERS: ProxyHandler<DBPromise<unknown>> = {
     // Return a new DBPromise for the property path
     const internals = target as unknown as DBPromiseInternals
     const typeValue = internals._options?.type
+    const loadContext = internals._options?.loadContext
     return new DBPromise<unknown>({
       ...(typeValue !== undefined && { type: typeValue }),
+      ...(loadContext !== undefined && { loadContext }),
       parent: target,
       propertyPath: [...target.path, prop],
       executor: async () => {
@@ -1060,7 +1089,7 @@ function getNestedValue(obj: unknown, path: string[]): unknown {
  * Create an array that has a batch-loading map method
  * When .map() is called on the resolved array, it performs batch loading of relations
  */
-function createBatchLoadingArray<T>(items: T[]): T[] {
+function createBatchLoadingArray<T>(items: T[], loadContext?: BatchLoadContext): T[] {
   // Create a new array with all the original items
   const batchArray = [...items] as T[] & {
     map: <U>(callback: (item: T, index: number) => U) => U[] | Promise<U[]>
@@ -1110,7 +1139,7 @@ function createBatchLoadingArray<T>(items: T[]): T[] {
       // Phase 2 & 3: Async batch loading path (returns a Promise)
       return (async () => {
         const batchLoads = analyzeBatchLoads(recordings, items)
-        const loadedRelations = await executeBatchLoads(batchLoads, recordings)
+        const loadedRelations = await executeBatchLoads(batchLoads, recordings, loadContext)
 
         // Re-run callback with enriched items that have loaded relations
         const enrichedItems: Record<string, unknown>[] = []
@@ -1402,11 +1431,12 @@ interface NestedRelationInfo {
  */
 async function executeBatchLoads(
   batchLoads: Map<string, { type: string; ids: string[] }>,
-  recordings?: PropertyRecording[]
+  recordings?: PropertyRecording[],
+  loadContext?: BatchLoadContext
 ): Promise<Map<string, Map<string, unknown>>> {
   const results = new Map<string, Map<string, unknown>>()
 
-  const provider = await getProvider()
+  const provider = loadContext ? await loadContext.provider() : await getProvider()
   if (!provider) {
     // No provider available, return empty results
     for (const [relationName] of batchLoads) {
@@ -1493,7 +1523,11 @@ async function executeBatchLoads(
               }
               // Then, try to get from schema info using the entity's $type
               if (!nestedType && entityType) {
-                nestedType = getRelatedType(entityType, nestedPath)
+                nestedType = getRelatedType(
+                  entityType,
+                  nestedPath,
+                  loadContext?.relations ?? schemaRelationInfo
+                )
               }
             }
           } else if (isPlainObject(nestedValue)) {
@@ -1529,7 +1563,8 @@ async function executeBatchLoads(
 
         const nestedResults = await executeBatchLoads(
           nestedBatchLoads,
-          nestedRecordings.length > 0 ? nestedRecordings : undefined
+          nestedRecordings.length > 0 ? nestedRecordings : undefined,
+          loadContext
         )
 
         // Enrich the already-loaded entities with their nested relations
@@ -1752,7 +1787,8 @@ interface WrapEntityOutput<T> {
 export function wrapEntityOperations<T>(
   typeName: string,
   operations: WrapEntityInput<T>,
-  actionsAPI?: ForEachActionsAPI
+  actionsAPI?: ForEachActionsAPI,
+  loadContext?: BatchLoadContext
 ): WrapEntityOutput<T> {
   return {
     get(id: string): DBPromise<T | null> {
@@ -1760,6 +1796,7 @@ export function wrapEntityOperations<T>(
         type: typeName,
         executor: () => operations.get(id),
         ...(actionsAPI !== undefined && { actionsAPI }),
+        ...(loadContext !== undefined && { loadContext }),
       })
     },
 
@@ -1768,6 +1805,7 @@ export function wrapEntityOperations<T>(
         type: typeName,
         executor: () => operations.list(options),
         ...(actionsAPI !== undefined && { actionsAPI }),
+        ...(loadContext !== undefined && { loadContext }),
       })
     },
 
@@ -1776,6 +1814,7 @@ export function wrapEntityOperations<T>(
         type: typeName,
         executor: () => operations.find(where),
         ...(actionsAPI !== undefined && { actionsAPI }),
+        ...(loadContext !== undefined && { loadContext }),
       })
     },
 
@@ -1784,6 +1823,7 @@ export function wrapEntityOperations<T>(
         type: typeName,
         executor: () => operations.search(query, options),
         ...(actionsAPI !== undefined && { actionsAPI }),
+        ...(loadContext !== undefined && { loadContext }),
       })
     },
 
@@ -1795,6 +1835,7 @@ export function wrapEntityOperations<T>(
           return items[0] ?? null
         },
         ...(actionsAPI !== undefined && { actionsAPI }),
+        ...(loadContext !== undefined && { loadContext }),
       })
     },
 
@@ -1839,6 +1880,7 @@ export function wrapEntityOperations<T>(
         type: typeName,
         executor: () => operations.list(listOptions),
         ...(actionsAPI !== undefined && { actionsAPI }),
+        ...(loadContext !== undefined && { loadContext }),
       })
       // The callback and options are properly typed for T, but DBPromise.forEach
       // uses a conditional type. Use asCallback for the callback conversion.
