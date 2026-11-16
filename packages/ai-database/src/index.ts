@@ -899,3 +899,21 @@ export type {
 } from './adjudicate.js'
 export { rankCandidates, DEFAULT_JUDGE_POLICY } from 'ai-functions/find-or-create'
 export type { Judgment, JudgePolicy } from 'ai-functions/find-or-create'
+
+// Step definitions, staleness and the generation log (cascade slices 5 and 6)
+export {
+  defineSteps,
+  runStep,
+  MemoryGenerationLog,
+  JsonlGenerationLog,
+  type StepKind,
+  type StepDefinition,
+  type ResolvedStep,
+  type StepObject,
+  type StalePair,
+  type StepGraph,
+  type GenerationEntry,
+  type GenerationLog,
+  type RunStepOptions,
+  type RunStepResult,
+} from './steps.js'
