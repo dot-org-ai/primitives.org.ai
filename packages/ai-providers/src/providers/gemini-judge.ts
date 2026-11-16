@@ -51,7 +51,7 @@ import {
   NONE_OPTION,
   optionIds,
   postJson,
-  sameQuestion,
+  questionText,
   subjectObject,
   type DecisionAnswer,
   type DecisionMode,
@@ -100,14 +100,26 @@ export function geminiJudgeSchema(request: JudgeRequest) {
   const keys = optionIds(request)
   const fields = fieldsShown(request)
   return z.object({
-    reason: z.string().describe('One sentence naming what makes the proposal the same as, or different from, the candidates.'),
+    reason: z
+      .string()
+      .describe(
+        'One sentence naming what makes the proposal the same as, or different from, the candidates.'
+      ),
     verdict: z
       .enum(['same', 'none', 'unsure'])
-      .describe('same: the proposal is one of the candidates. none: no candidate is the proposal. unsure: the information given does not settle it.'),
+      .describe(
+        'same: the proposal is one of the candidates. none: no candidate is the proposal. unsure: the information given does not settle it.'
+      ),
     candidate: z
       .enum([...keys, NONE_OPTION] as unknown as [string, ...string[]])
-      .describe('The key of the candidate that is the same thing; none unless the verdict is same.'),
-    confidence: z.number().min(0).max(1).describe('Probability from 0 to 1 that the verdict is right.'),
+      .describe(
+        'The key of the candidate that is the same thing; none unless the verdict is same.'
+      ),
+    confidence: z
+      .number()
+      .min(0)
+      .max(1)
+      .describe('Probability from 0 to 1 that the verdict is right.'),
     fields: z
       .array(fields.length ? z.enum(fields as [string, ...string[]]) : z.string())
       .describe('The fields the decision rests on.'),
@@ -122,7 +134,7 @@ export function geminiJudgePrompt(request: JudgeRequest): string {
     proposal: subjectObject(request.proposal),
     candidates: Object.fromEntries(request.candidates.map((c, i) => [keys[i]!, subjectObject(c)])),
   }
-  return `${sameQuestion(request.noun)}\n\n${JSON.stringify(payload, null, 1)}`
+  return `${questionText(request)}\n\n${JSON.stringify(payload, null, 1)}`
 }
 
 export interface GeminiJudgeOptions {
@@ -141,7 +153,11 @@ export interface GeminiJudgeOptions {
 
 interface GenerateContentResponse {
   candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number }
+  usageMetadata?: {
+    promptTokenCount?: number
+    candidatesTokenCount?: number
+    thoughtsTokenCount?: number
+  }
   modelVersion?: string
 }
 
@@ -153,7 +169,9 @@ function keyFrom(options: { apiKey?: string; env?: Record<string, string | undef
       .map((n) => env[n]?.trim())
       .find(Boolean)
   if (!key) {
-    throw new Error('No Gemini API key: pass apiKey or set GOOGLE_GENERATIVE_AI_API_KEY, GOOGLE_AI_STUDIO_API_KEY or GEMINI_API_KEY')
+    throw new Error(
+      'No Gemini API key: pass apiKey or set GOOGLE_GENERATIVE_AI_API_KEY, GOOGLE_AI_STUDIO_API_KEY or GEMINI_API_KEY'
+    )
   }
   return key
 }
@@ -167,7 +185,7 @@ export function createGeminiJudge(options: GeminiJudgeOptions = {}): Judge {
   const thinkingAllowance = { minimal: 0, low: 400, medium: 2000, high: 6000 }[thinkingLevel]
   const base = (options.baseUrl ?? AI_STUDIO_BASE_URL).replace(/\/+$/, '')
   const estimate = (r: JudgeRequest) =>
-    ((approxTokens(SYSTEM_PROMPT + geminiJudgePrompt(r)) * 1.3) * price.input +
+    (approxTokens(SYSTEM_PROMPT + geminiJudgePrompt(r)) * 1.3 * price.input +
       (200 + thinkingAllowance) * price.output) /
     1e6
   return {
@@ -251,7 +269,13 @@ interface DecisionsWireAnswer {
 
 /** Gemini's Decisions API as a {@link DecisionTransport}. */
 export function geminiDecisionsTransport(
-  options: { apiKey?: string; model?: string; baseUrl?: string; env?: Record<string, string | undefined>; http?: PostJsonOptions } = {}
+  options: {
+    apiKey?: string
+    model?: string
+    baseUrl?: string
+    env?: Record<string, string | undefined>
+    http?: PostJsonOptions
+  } = {}
 ): DecisionTransport {
   const apiKey = keyFrom(options)
   const model = options.model ?? GEMINI_DECISION_MODEL
@@ -273,7 +297,12 @@ export function geminiDecisionsTransport(
         answers?: Record<string, DecisionsWireAnswer>
         usage?: { total_input_tokens?: number; total_output_tokens?: number }
         model?: string
-      }>(`${base}/decisions`, { 'x-goog-api-key': apiKey }, { model, input: JSON.stringify(state), questions: wire }, options.http)
+      }>(
+        `${base}/decisions`,
+        { 'x-goog-api-key': apiKey },
+        { model, input: JSON.stringify(state), questions: wire },
+        options.http
+      )
       const answers: Record<string, DecisionAnswer> = {}
       for (const q of questions) {
         const a = json.answers?.[q.id]
@@ -288,13 +317,20 @@ export function geminiDecisionsTransport(
         } else {
           // `noul` may be P(yes) or a boolean with its confidence.
           const p =
-            typeof a.noul === 'boolean' ? (a.noul ? (a.confidence ?? 1) : 1 - (a.confidence ?? 1)) : Number(a.noul)
+            typeof a.noul === 'boolean'
+              ? a.noul
+                ? a.confidence ?? 1
+                : 1 - (a.confidence ?? 1)
+              : Number(a.noul)
           answers[q.id] = { type: 'noul', probability: p }
         }
       }
       return {
         answers,
-        usage: { inputTokens: json.usage?.total_input_tokens ?? 0, outputTokens: json.usage?.total_output_tokens ?? 0 },
+        usage: {
+          inputTokens: json.usage?.total_input_tokens ?? 0,
+          outputTokens: json.usage?.total_output_tokens ?? 0,
+        },
         model: json.model ?? model,
         latencyMs,
       }

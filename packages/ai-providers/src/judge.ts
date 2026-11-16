@@ -55,13 +55,25 @@ export interface JudgeCandidate extends JudgeSubject {
   score: number
 }
 
+/**
+ * Which question a judge answers. `same` (default): is the proposal the same
+ * thing as one of the candidates? `choice`: a closed, deliberately coarse
+ * list; which option covers the proposal, even when the proposal is narrower?
+ * `noneLabel` says what "none" means there.
+ */
+export type JudgeQuestion =
+  | { kind: 'same' }
+  | { kind: 'choice'; instructions?: string; noneLabel?: string }
+
 /** What a judge is asked. */
 export interface JudgeRequest {
   /** The kind of thing (Noun, Verb, Vendor ...), used in the question. */
   noun: string
   proposal: JudgeSubject
-  /** Best first. */
+  /** Best first (closed choice: the options, in the list's order). */
   candidates: readonly JudgeCandidate[]
+  /** Default `{ kind: 'same' }`. */
+  question?: JudgeQuestion
 }
 
 export type JudgeVerdict = 'same' | 'none' | 'unsure'
@@ -156,11 +168,35 @@ export function sameQuestion(noun: string): string {
   )
 }
 
+/** The closed-choice question: the list is coarse on purpose, so narrower is not a reason for none. */
+export function choiceQuestion(noun: string): string {
+  const n = noun.toLowerCase()
+  return (
+    `Which ${n} on the closed list covers the proposal? The list is deliberately coarse: ` +
+    `choose the ${n} whose definition covers the proposal even when the proposal is narrower or ` +
+    `more specific; the specific meaning stays with the proposal. Answer ${NONE_OPTION} only when ` +
+    `no ${n} on the list covers it without changing what it means.`
+  )
+}
+
+/** Whether a request is a closed choice. */
+export function isChoice(request: JudgeRequest): boolean {
+  return request.question?.kind === 'choice'
+}
+
+/** The question a request asks, in words (its own instructions for a closed choice, when given). */
+export function questionText(request: JudgeRequest): string {
+  const q = request.question
+  if (q?.kind === 'choice') return q.instructions?.trim() || choiceQuestion(request.noun)
+  return sameQuestion(request.noun)
+}
+
 /** Every field name present in the request (proposal and candidates). */
 export function fieldsShown(request: JudgeRequest): string[] {
   const names = new Set<string>()
   for (const [k] of subjectFields(request.proposal)) names.add(`proposal.${k}`)
-  for (const c of request.candidates) for (const [k] of subjectFields(c)) names.add(`candidate.${k}`)
+  for (const c of request.candidates)
+    for (const [k] of subjectFields(c)) names.add(`candidate.${k}`)
   return [...names]
 }
 
@@ -200,11 +236,7 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /** An HTTP failure from a judge backend; never carries a key. */
 export class JudgeHttpError extends Error {
-  constructor(
-    message: string,
-    readonly status?: number,
-    readonly retryable = false
-  ) {
+  constructor(message: string, readonly status?: number, readonly retryable = false) {
     super(message)
     this.name = 'JudgeHttpError'
   }
@@ -259,7 +291,12 @@ export async function postJson<T>(
         )
       }
       const json = (await res.json()) as T
-      return { json, latencyMs: Date.now() - t0, totalMs: Date.now() - started, attempts: attempt + 1 }
+      return {
+        json,
+        latencyMs: Date.now() - t0,
+        totalMs: Date.now() - started,
+        attempts: attempt + 1,
+      }
     } catch (err) {
       const retryable =
         err instanceof JudgeHttpError ? err.retryable : err instanceof TypeError || isAbort(err)
@@ -285,7 +322,9 @@ export async function mapPool<T, R>(
   concurrency: number,
   fn: (item: T, index: number) => Promise<R>
 ): Promise<Array<{ ok: true; value: R } | { ok: false; error: unknown }>> {
-  const results: Array<{ ok: true; value: R } | { ok: false; error: unknown }> = new Array(items.length)
+  const results: Array<{ ok: true; value: R } | { ok: false; error: unknown }> = new Array(
+    items.length
+  )
   let next = 0
   const worker = async () => {
     for (;;) {
@@ -298,7 +337,9 @@ export async function mapPool<T, R>(
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, worker))
+  await Promise.all(
+    Array.from({ length: Math.max(1, Math.min(concurrency, items.length)) }, worker)
+  )
   return results
 }
 
@@ -335,6 +376,8 @@ export interface DecisionTransport {
   readonly usdPerMInput: number
   /** Most questions one request may carry. */
   readonly maxQuestions: number
+  /** Most options one choice question may carry, when the backend states it. */
+  readonly maxOptions?: number
   decide(state: Record<string, unknown>, questions: DecisionQuestion[]): Promise<DecisionResponse>
 }
 
@@ -352,8 +395,19 @@ export interface DecisionJudgeOptions {
 
 const NONE_DESCRIPTION = 'None of the listed candidates is the same thing as the proposal.'
 
-/** The state object a decision model reads: the task, the proposal, the candidates. */
+/**
+ * The state object a decision model reads: the task, the proposal, the
+ * candidates (keyed c1..ck). A closed choice keys its options by their own
+ * ids: the list is closed, so no id can be invented.
+ */
 export function decisionState(request: JudgeRequest): Record<string, unknown> {
+  if (isChoice(request)) {
+    return {
+      task: questionText(request),
+      proposal: subjectObject(request.proposal),
+      options: Object.fromEntries(request.candidates.map((c) => [c.id, subjectObject(c)])),
+    }
+  }
   const ids = optionIds(request)
   return {
     task: sameQuestion(request.noun),
@@ -368,8 +422,34 @@ function optionLabel(c: JudgeCandidate): string {
   return text.length > 300 ? `${text.slice(0, 297)}...` : text
 }
 
-/** Build the questions for a request in a mode. */
+/** An option of a closed choice: its definition (or name) and the wordings it covers. */
+function choiceOptionLabel(c: JudgeCandidate): string {
+  const covers = c.context?.['covers']?.trim()
+  const text = `${c.definition?.trim() || c.name}${covers ? ` Also covers: ${covers}.` : ''}`
+  return text.length > 300 ? `${text.slice(0, 297)}...` : text
+}
+
+const CHOICE_NONE_DESCRIPTION =
+  'No option on the list covers the proposal without changing its meaning.'
+
+/** Build the questions for a request in a mode (a closed choice is always one choice question). */
 export function decisionQuestions(request: JudgeRequest, mode: DecisionMode): DecisionQuestion[] {
+  if (isChoice(request)) {
+    const options: Record<string, string> = {}
+    for (const c of request.candidates) options[c.id] = choiceOptionLabel(c)
+    const q = request.question as { noneLabel?: string }
+    options[NONE_OPTION] = q.noneLabel?.trim() || CHOICE_NONE_DESCRIPTION
+    return [
+      {
+        type: 'choice',
+        id: 'match',
+        instructions: `${questionText(
+          request
+        )} Pick the option (by its key in \`options\`) that covers \`proposal\`, or ${NONE_OPTION}.`,
+        options,
+      },
+    ]
+  }
   const ids = optionIds(request)
   const n = request.noun.toLowerCase()
   if (mode === 'choice') {
@@ -408,11 +488,17 @@ export function readDecision(
   response: DecisionResponse
 ): Pick<JudgeDecision, 'verdict' | 'candidateId' | 'probability' | 'probabilities' | 'reason'> {
   const ids = optionIds(request)
-  const idOf = (opt: string) => request.candidates[ids.indexOf(opt)]?.id
-  if (mode === 'choice') {
+  const idOf = isChoice(request)
+    ? (opt: string) => request.candidates.find((c) => c.id === opt)?.id
+    : (opt: string) => request.candidates[ids.indexOf(opt)]?.id
+  if (mode === 'choice' || isChoice(request)) {
     const a = response.answers['match']
     if (!a || a.type !== 'choice') {
-      return { verdict: 'unsure', probability: 0, reason: `no choice answer (${a?.type ?? 'missing'})` }
+      return {
+        verdict: 'unsure',
+        probability: 0,
+        reason: `no choice answer (${a?.type ?? 'missing'})`,
+      }
     }
     const probabilities: Record<string, number> = {}
     for (const [opt, p] of Object.entries(a.probabilities)) {
@@ -422,7 +508,11 @@ export function readDecision(
     const top = Object.entries(a.probabilities).sort((x, y) => y[1] - x[1])
     const summary = top
       .slice(0, 3)
-      .map(([o, p]) => `${o === NONE_OPTION ? NONE_OPTION : `${o}=${idOf(o) ?? '?'}`} ${pct(p)}`)
+      .map(([o, p]) =>
+        isChoice(request) || o === NONE_OPTION
+          ? `${o} ${pct(p)}`
+          : `${o}=${idOf(o) ?? '?'} ${pct(p)}`
+      )
       .join(', ')
     const choice = a.choice
     const p = clampProbability(a.probabilities[choice] ?? a.confidence ?? 0)
@@ -431,9 +521,20 @@ export function readDecision(
     }
     const candidateId = idOf(choice)
     if (!candidateId) {
-      return { verdict: 'unsure', probability: 0, probabilities, reason: `unknown option ${choice}` }
+      return {
+        verdict: 'unsure',
+        probability: 0,
+        probabilities,
+        reason: `unknown option ${choice}`,
+      }
     }
-    return { verdict: 'same', candidateId, probability: p, probabilities, reason: `choice: ${summary}` }
+    return {
+      verdict: 'same',
+      candidateId,
+      probability: p,
+      probabilities,
+      reason: `choice: ${summary}`,
+    }
   }
 
   const scored: Array<{ id: string; opt: string; p: number }> = []
@@ -463,9 +564,20 @@ export function readDecision(
     }
   }
   if (best.p >= 0.5) {
-    return { verdict: 'same', candidateId: best.id, probability: best.p, probabilities, reason: `P(same): ${summary}` }
+    return {
+      verdict: 'same',
+      candidateId: best.id,
+      probability: best.p,
+      probabilities,
+      reason: `P(same): ${summary}`,
+    }
   }
-  return { verdict: 'none', probability: 1 - best.p, probabilities, reason: `P(same) all below 0.5: ${summary}` }
+  return {
+    verdict: 'none',
+    probability: 1 - best.p,
+    probabilities,
+    reason: `P(same) all below 0.5: ${summary}`,
+  }
 }
 
 /**
@@ -477,9 +589,10 @@ export function createDecisionJudge(options: DecisionJudgeOptions): Judge {
   const { transport } = options
   const mode = options.mode ?? 'choice'
   const estimate = (request: JudgeRequest) => {
-    const text = JSON.stringify(decisionState(request)) + JSON.stringify(decisionQuestions(request, mode))
+    const text =
+      JSON.stringify(decisionState(request)) + JSON.stringify(decisionQuestions(request, mode))
     // Each yes/no question re-reads the state on some backends; count it per question.
-    const reads = mode === 'noul' ? Math.max(1, request.candidates.length) : 1
+    const reads = mode === 'noul' && !isChoice(request) ? Math.max(1, request.candidates.length) : 1
     return (approxTokens(text) * reads * 1.5 * transport.usdPerMInput) / 1e6
   }
   return {
@@ -501,16 +614,22 @@ export function createDecisionJudge(options: DecisionJudgeOptions): Judge {
         }
       }
       const questions = decisionQuestions(request, mode)
+      const optionCount = request.candidates.length + 1
+      const asChoice = mode === 'choice' || isChoice(request)
+      if (asChoice && transport.maxOptions !== undefined && optionCount > transport.maxOptions) {
+        throw new RangeError(
+          `${transport.backend} takes at most ${transport.maxOptions} options per choice; ${optionCount} asked (with none)`
+        )
+      }
       if (questions.length > transport.maxQuestions) {
         throw new RangeError(
           `${transport.backend} takes at most ${transport.maxQuestions} questions; ${questions.length} asked (lower k)`
         )
       }
       const response = await transport.decide(decisionState(request), questions)
-      const read = readDecision(request, mode, response)
+      const read = readDecision(request, asChoice ? 'choice' : mode, response)
       const costUsd =
-        response.costUsd ??
-        (response.usage.inputTokens * transport.usdPerMInput) / 1e6
+        response.costUsd ?? (response.usage.inputTokens * transport.usdPerMInput) / 1e6
       return enforceCandidate(request, {
         ...read,
         probabilitySource: 'calibrated',
@@ -529,10 +648,7 @@ export function createDecisionJudge(options: DecisionJudgeOptions): Judge {
 
 /** Raised (and turned into an escalation by the gate) when a run's budget is spent. */
 export class JudgeBudgetExceeded extends Error {
-  constructor(
-    readonly spentUsd: number,
-    readonly maxUsd: number
-  ) {
+  constructor(readonly spentUsd: number, readonly maxUsd: number) {
     super(`judge budget spent: $${spentUsd.toFixed(4)} of $${maxUsd.toFixed(4)}`)
     this.name = 'JudgeBudgetExceeded'
   }
@@ -656,7 +772,8 @@ export function cacheAwareEstimate(
   judge: Judge,
   store: JudgeCacheStore
 ): (request: JudgeRequest) => Promise<number> {
-  return async (request) => ((await store.get(judgeCacheKey(judge, request))) ? 0 : judge.estimateUsd(request))
+  return async (request) =>
+    (await store.get(judgeCacheKey(judge, request))) ? 0 : judge.estimateUsd(request)
 }
 
 export interface CascadeJudgeOptions {
@@ -671,7 +788,11 @@ export interface CascadeJudgeOptions {
  * `escalateBelow`, or unsure) is asked again of a stronger judge, whose
  * answer stands. Usage and latency are the sum of what was called.
  */
-export function createCascadeJudge(first: Judge, second: Judge, options: CascadeJudgeOptions = {}): Judge {
+export function createCascadeJudge(
+  first: Judge,
+  second: Judge,
+  options: CascadeJudgeOptions = {}
+): Judge {
   const below = options.escalateBelow ?? 0.8
   const unsure = options.escalateUnsure ?? true
   return {
@@ -686,7 +807,9 @@ export function createCascadeJudge(first: Judge, second: Judge, options: Cascade
       const b = await second.judge(request)
       return {
         ...b,
-        reason: `[${second.model}; ${first.model} said ${a.verdict} p=${pct(a.probability)}] ${b.reason}`,
+        reason: `[${second.model}; ${first.model} said ${a.verdict} p=${pct(a.probability)}] ${
+          b.reason
+        }`,
         usage: {
           inputTokens: a.usage.inputTokens + b.usage.inputTokens,
           outputTokens: a.usage.outputTokens + b.usage.outputTokens,
