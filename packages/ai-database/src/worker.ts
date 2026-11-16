@@ -357,6 +357,13 @@ try {
   DurableObjectBase = MockDurableObject
 }
 import { MemoryProvider } from './memory-provider.js'
+import {
+  SQLITE_CORE_DDL,
+  SQLITE_KEY_COLUMN_SQL,
+  SQLITE_KEY_INDEX_SQL,
+  sqliteFieldExpr,
+} from './sqlite-store.js'
+import { SAFE_FIELD } from './store-indexes.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
 import type {
   ListOptions,
@@ -924,49 +931,14 @@ export class DatabaseDO extends DurableObjectBase {
   private ensureSchema(): void {
     if (this.initialized) return
 
-    // Create _data table
-    this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS _data (
-        id TEXT PRIMARY KEY,
-        type TEXT NOT NULL,
-        data TEXT NOT NULL DEFAULT '{}',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
-      )
-    `)
-
-    // Create _rels table with created_at
-    this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS _rels (
-        from_id TEXT NOT NULL,
-        relation TEXT NOT NULL,
-        to_id TEXT NOT NULL,
-        metadata TEXT,
-        created_at TEXT NOT NULL,
-        PRIMARY KEY(from_id, relation, to_id)
-      )
-    `)
-
-    // Create _meta table for schema versioning
-    this.sql.exec(`
-      CREATE TABLE IF NOT EXISTS _meta (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
-      )
-    `)
-
-    // Set initial schema version
-    this.sql.exec(`
-      INSERT OR IGNORE INTO _meta (key, value) VALUES ('version', '1')
-    `)
-
-    // Create indexes for performance
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_data_type ON _data(type)`)
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_data_created_at ON _data(created_at)`)
-    this.sql.exec(
-      `CREATE INDEX IF NOT EXISTS idx_rels_from_id_relation ON _rels(from_id, relation)`
-    )
-    this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_rels_to_id_relation ON _rels(to_id, relation)`)
+    // _data, _rels, _meta and their indexes: the same DDL the shared SQLite
+    // store (sqlite-store.ts, used for D1 and in-DO providers) runs, so either
+    // can open a database the other wrote. A _data table created before the
+    // declared-key column gets it here.
+    for (const ddl of SQLITE_CORE_DDL) this.sql.exec(ddl)
+    const columns = this.sql.exec('PRAGMA table_info(_data)').toArray() as Array<{ name?: unknown }>
+    if (!columns.some((c) => c.name === 'key')) this.sql.exec(SQLITE_KEY_COLUMN_SQL)
+    this.sql.exec(SQLITE_KEY_INDEX_SQL)
 
     // Create _events table for event sourcing
     this.sql.exec(`
@@ -2108,6 +2080,16 @@ export class DatabaseDO extends DurableObjectBase {
 
         // Handle nested field paths like "profile.location"
         const jsonPath = field.includes('.') ? `$.${field}` : `$.${field}`
+        // A simple field name is written into the SQL (validated above), so the
+        // expression matches a declared field index (sqliteFieldIndexSQL).
+        if (SAFE_FIELD.test(field) && (typeof value !== 'object' || value === null)) {
+          if (value === null) conditions.push(`${sqliteFieldExpr(field)} IS NULL`)
+          else {
+            conditions.push(`${sqliteFieldExpr(field)} = ?`)
+            params.push(this.toSqliteValue(value))
+          }
+          continue
+        }
 
         if (value === null) {
           conditions.push(`json_extract(data, ?) IS NULL`)

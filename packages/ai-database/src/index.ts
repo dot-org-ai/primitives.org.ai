@@ -124,6 +124,31 @@ export type { NaturalKey } from './natural-key.js'
 export { hasIndexedStore, indexSpecsFromSchema, indexFields, keyValue } from './store-indexes.js'
 export type { IndexedStore, KeyMigrationReport, TypeIndexSpec } from './store-indexes.js'
 
+// The SQLite store: one SQL for D1, a Durable Object's own SQLite, and local SQLite
+export {
+  SqliteProvider,
+  createSqliteProvider,
+  createD1Provider,
+  createDurableObjectSqliteProvider,
+  createD1Executor,
+  createDurableObjectSqlExecutor,
+  createSyncSqliteExecutor,
+  bootstrapSqliteSchema,
+  migrateSqliteSchema,
+  sqliteFieldExpr,
+  sqliteFieldIndexSQL,
+  SQLITE_CORE_DDL,
+} from './sqlite-store.js'
+export type {
+  SqliteExecutor,
+  SqliteStatement,
+  SqliteProviderOptions,
+  D1DatabaseLike,
+  D1PreparedStatementLike,
+  DurableObjectStorageLike,
+  SyncSqliteDatabaseLike,
+} from './sqlite-store.js'
+
 // Value generator types (implement ValueGenerator and pass it to setValueGenerator)
 export type {
   ValueGenerator,

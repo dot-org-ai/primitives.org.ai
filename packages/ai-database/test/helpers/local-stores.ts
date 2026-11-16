@@ -86,13 +86,13 @@ interface NodeSqliteStatement {
   all(...params: unknown[]): unknown[]
   run(...params: unknown[]): unknown
 }
-interface NodeSqliteDatabase {
+export interface NodeSqliteDatabase {
   prepare(sql: string): NodeSqliteStatement
   exec(sql: string): void
 }
 
 /** The Durable Object SqlStorage API over a node:sqlite database. */
-function sqlStorage(db: NodeSqliteDatabase): SqlStorage {
+export function sqlStorage(db: NodeSqliteDatabase): SqlStorage {
   return {
     exec(query: string, ...params: unknown[]) {
       const trimmed = query.trim()
@@ -149,4 +149,41 @@ export async function sqliteDurableObjectNamespace(): Promise<DurableObjectNames
       }
     },
   } as unknown as DurableObjectNamespaceLike
+}
+
+/** A new in-memory node:sqlite database. */
+export async function nodeSqliteDatabase(): Promise<NodeSqliteDatabase> {
+  const { DatabaseSync } = (await import('node:sqlite' as string)) as {
+    DatabaseSync: new (path: string) => NodeSqliteDatabase
+  }
+  return new DatabaseSync(':memory:')
+}
+
+/**
+ * A D1 binding over a node:sqlite database: prepare/bind/all and an atomic
+ * batch, the surface the D1 executor uses. The SQL runs on real SQLite.
+ */
+export function d1Binding(db: NodeSqliteDatabase) {
+  const statement = (sql: string, values: unknown[] = []) => ({
+    sql,
+    values,
+    bind: (...v: unknown[]) => statement(sql, v),
+    all: async () => ({
+      results: db.prepare(sql).all(...values) as Array<Record<string, unknown>>,
+    }),
+  })
+  return {
+    prepare: (sql: string) => statement(sql),
+    async batch(statements: Array<{ sql: string; values: unknown[] }>) {
+      db.exec('BEGIN')
+      try {
+        for (const s of statements) db.prepare(s.sql).all(...s.values)
+        db.exec('COMMIT')
+      } catch (err) {
+        db.exec('ROLLBACK')
+        throw err
+      }
+      return []
+    },
+  }
 }
