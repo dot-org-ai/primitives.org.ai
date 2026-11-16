@@ -99,7 +99,42 @@ export {
 } from './ai-promise.js'
 
 // Generation exports
-export { generateObject, generateText, streamObject, streamText } from './generate.js'
+export {
+  generateObject,
+  generateText,
+  streamObject,
+  streamText,
+  normalizeUsage,
+  type CachedGeneration,
+} from './generate.js'
+
+// The shared spend ledger and response cache (ai-providers/ledger): one
+// ceiling and one report across embedding, judge and generation calls
+export {
+  createSpendLedger,
+  cachedCall,
+  MemoryResponseCache,
+  JsonlResponseCache,
+  SpendLedgerExceeded,
+  ReplayMiss,
+  staleEntries,
+  jsonlSpendLog,
+  responseCacheKey,
+  canonicalJson,
+  approxTokenCount,
+  priceTokens,
+  type SpendKind,
+  type SpendUsage,
+  type SpendEntry,
+  type SpendTotals,
+  type SpendReport,
+  type SpendLedger,
+  type SpendLedgerOptions,
+  type Upstream,
+  type ResponseCacheEntry,
+  type ResponseCacheStore,
+  type CachedCallOptions,
+} from 'ai-providers/ledger'
 
 // Primitives
 export {

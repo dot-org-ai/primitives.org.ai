@@ -20,6 +20,17 @@ import {
 import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import type { ZodTypeAny } from 'zod'
+import { zodToJsonSchema } from 'zod-to-json-schema'
+import {
+  approxTokenCount,
+  cachedCall,
+  priceTokens,
+  responseCacheKey,
+  type ResponseCacheStore,
+  type SpendLedger,
+  type SpendUsage,
+  type Upstream,
+} from 'ai-providers/ledger'
 
 type ModelArg = string | LanguageModel
 type SchemaArg = ZodTypeAny | SimpleSchema
@@ -45,6 +56,52 @@ interface GenerateObjectOptions<T> {
     isEnabled?: boolean
     functionId?: string
     metadata?: Record<string, string>
+  }
+  /**
+   * The run's shared spend ledger: the call is estimated and refused before
+   * it is made if it would pass the ceiling (or, in replay mode, if it is not
+   * cached); what it cost is recorded under kind `generate`.
+   */
+  ledger?: SpendLedger
+  /** A response cache: the same model, schema, prompt and settings answer from it, free. */
+  cache?: ResponseCacheStore<CachedGeneration>
+  /** Per-million token prices; without them a call is recorded at $0. */
+  pricing?: { inputPerM: number; outputPerM?: number }
+  /** Part of the cache key: bump it when a prompt template or schema changes meaning. */
+  cacheVersion?: string
+  /** Inputs the answer rests on beyond the prompt, recorded beside it in the cache. */
+  upstream?: Upstream
+  /** What the call is about, for the spend log. */
+  label?: string
+}
+
+/** What {@link generateObject} keeps in a response cache. */
+export interface CachedGeneration {
+  object: unknown
+  spend: SpendUsage
+}
+
+/**
+ * Tokens from any usage spelling the AI SDK versions use: `inputTokens` /
+ * `outputTokens` (numbers, or AI SDK 6's `{ total }` objects) and
+ * `promptTokens` / `completionTokens`.
+ */
+export function normalizeUsage(usage: unknown): { inputTokens: number; outputTokens: number } {
+  const u = (usage ?? {}) as Record<string, unknown>
+  const read = (...names: string[]): number => {
+    for (const name of names) {
+      const v = u[name]
+      if (typeof v === 'number' && Number.isFinite(v)) return v
+      if (v && typeof v === 'object') {
+        const total = (v as { total?: unknown }).total
+        if (typeof total === 'number' && Number.isFinite(total)) return total
+      }
+    }
+    return 0
+  }
+  return {
+    inputTokens: read('inputTokens', 'promptTokens'),
+    outputTokens: read('outputTokens', 'completionTokens'),
   }
 }
 
@@ -134,19 +191,88 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  * })
  * ```
  */
-export async function generateObject<T>(
-  options: GenerateObjectOptions<T>
-): Promise<{ object: T; usage?: unknown; warnings?: unknown[] | undefined }> {
-  const model = await resolveModel(options.model)
+export async function generateObject<T>(options: GenerateObjectOptions<T>): Promise<{
+  object: T
+  usage?: unknown
+  warnings?: unknown[] | undefined
+  /** Tokens and cost as recorded (when a ledger, cache or pricing was given). */
+  spend?: SpendUsage
+  /** Answered from the response cache. */
+  cached?: boolean
+}> {
   const schema = resolveSchema(options.schema as SchemaArg)
-  const { schema: _schema, mode: _mode, ...rest } = options
-  // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
-  const result = await sdkGenerateText({
-    ...rest,
-    model,
-    output: Output.object({ schema }),
-  } as unknown as Parameters<typeof sdkGenerateText>[0])
-  return { object: result.output as T, usage: result.usage, warnings: result.warnings }
+  const {
+    schema: _schema,
+    mode: _mode,
+    ledger,
+    cache,
+    pricing,
+    cacheVersion,
+    upstream,
+    label,
+    ...rest
+  } = options
+  const call = async () => {
+    const model = await resolveModel(options.model)
+    // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
+    return sdkGenerateText({
+      ...rest,
+      model,
+      output: Output.object({ schema }),
+    } as unknown as Parameters<typeof sdkGenerateText>[0])
+  }
+  if (!ledger && !cache && !pricing) {
+    const result = await call()
+    return { object: result.output as T, usage: result.usage, warnings: result.warnings }
+  }
+
+  const modelId =
+    typeof options.model === 'string'
+      ? options.model
+      : String((options.model as { modelId?: unknown }).modelId ?? 'model')
+  const request = {
+    schema: zodToJsonSchema(schema),
+    prompt: options.prompt,
+    messages: options.messages,
+    system: options.system,
+    maxTokens: options.maxTokens,
+    temperature: options.temperature,
+    topP: options.topP,
+    topK: options.topK,
+    seed: options.seed,
+  }
+  const rates = pricing ?? { inputPerM: 0, outputPerM: 0 }
+  const estimateUsd = priceTokens(
+    {
+      inputTokens: approxTokenCount(JSON.stringify(request)),
+      outputTokens: options.maxTokens ?? 1000,
+    },
+    rates
+  )
+  let raw: { usage?: unknown; warnings?: unknown[] | undefined } = {}
+  const { value, cached } = await cachedCall<CachedGeneration>({
+    ...(ledger ? { ledger } : {}),
+    ...(cache ? { cache } : {}),
+    ...(upstream ? { upstream } : {}),
+    ...(label ? { label } : {}),
+    kind: 'generate',
+    model: modelId,
+    key: responseCacheKey(`generate:${modelId}@${cacheVersion ?? ''}`, request),
+    estimateUsd,
+    call: async () => {
+      const result = await call()
+      raw = { usage: result.usage, warnings: result.warnings }
+      const tokens = normalizeUsage(result.usage)
+      const spend = { ...tokens, costUsd: priceTokens(tokens, rates) }
+      return { value: { object: result.output, spend }, usage: spend }
+    },
+  })
+  return {
+    object: value.object as T,
+    ...(cached ? {} : raw),
+    spend: value.spend,
+    cached,
+  }
 }
 
 /**
@@ -205,7 +331,17 @@ export async function streamObject<T>(
 ): Promise<{ partialObjectStream: AsyncIterable<T> }> {
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
-  const { schema: _schema, mode: _mode, ...rest } = options
+  const {
+    schema: _schema,
+    mode: _mode,
+    ledger: _ledger,
+    cache: _cache,
+    pricing: _pricing,
+    cacheVersion: _cacheVersion,
+    upstream: _upstream,
+    label: _label,
+    ...rest
+  } = options
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   const result = await sdkStreamText({
     ...rest,
