@@ -356,6 +356,7 @@ export {
 
 export type {
   DBPromiseOptions,
+  BatchLoadContext,
   ForEachOptions,
   ForEachResult,
   ForEachProgress,

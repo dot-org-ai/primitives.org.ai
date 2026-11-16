@@ -37,6 +37,7 @@ import {
   type ForEachOptions,
   type ForEachResult,
   type ForEachActionsAPI,
+  type BatchLoadContext,
   type ForEachActionState,
 } from './ai-promise-db.js'
 import {
@@ -2681,12 +2682,19 @@ export function DB<TSchema extends DatabaseSchema>(
     return callableOps as unknown as Record<string, unknown>
   }
 
+  // Batch loading of nested relations in .map() reads this database's provider
+  // and this schema's relation fields, not the global ones.
+  const loadContext: BatchLoadContext = {
+    provider: () => providerFor(parsedSchema),
+    relations: relationInfo,
+  }
+
   for (const [entityName, entity] of parsedSchema.entities) {
     if (entityName === 'Edge') {
       // Special handling for Edge entity - query from in-memory edge records + runtime edges
       const edgeOps = createEdgeEntityOperations(allEdgeRecords, () => providerFor(parsedSchema))
       entityOperations[entityName] = makeCallableEntityOps(
-        wrapEntityOperations(entityName, edgeOps, forEachActionsAPI) as unknown as Record<
+        wrapEntityOperations(entityName, edgeOps, forEachActionsAPI, loadContext) as unknown as Record<
           string,
           unknown
         >,
@@ -2696,7 +2704,7 @@ export function DB<TSchema extends DatabaseSchema>(
       // Noun entity - auto-generated from schema entity types
       const nounOps = createNounEntityOperations(allNounRecords)
       entityOperations[entityName] = makeCallableEntityOps(
-        wrapEntityOperations(entityName, nounOps, forEachActionsAPI) as unknown as Record<
+        wrapEntityOperations(entityName, nounOps, forEachActionsAPI, loadContext) as unknown as Record<
           string,
           unknown
         >,
@@ -2706,7 +2714,7 @@ export function DB<TSchema extends DatabaseSchema>(
       // Verb entity - standard verbs with conjugation forms
       const verbOps = createVerbEntityOperations(allVerbRecords)
       entityOperations[entityName] = makeCallableEntityOps(
-        wrapEntityOperations(entityName, verbOps, forEachActionsAPI) as unknown as Record<
+        wrapEntityOperations(entityName, verbOps, forEachActionsAPI, loadContext) as unknown as Record<
           string,
           unknown
         >,
@@ -2715,7 +2723,7 @@ export function DB<TSchema extends DatabaseSchema>(
     } else {
       const baseOps = createEntityOperations(entityName, entity, parsedSchema)
       // Wrap with DBPromise for chainable queries, inject actions for forEach persistence
-      const wrappedOps = wrapEntityOperations(entityName, baseOps, forEachActionsAPI)
+      const wrappedOps = wrapEntityOperations(entityName, baseOps, forEachActionsAPI, loadContext)
 
       // Add draft and resolve with event emission
       const draftFn = async (
