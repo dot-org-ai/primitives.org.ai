@@ -588,7 +588,13 @@ export interface JudgeCacheStore {
 
 /** A stable 106-bit hash as hex (two cyrb53 lanes); not cryptographic. */
 export { stableHash } from './ledger.js'
-import { stableHash } from './ledger.js'
+import {
+  stableHash,
+  cachedCall,
+  type ResponseCacheStore,
+  type SpendLedger,
+  type Upstream,
+} from './ledger.js'
 
 /** The cache key of a request to a judge: its id, version and the full request. */
 export function judgeCacheKey(judge: Pick<Judge, 'id' | 'version'>, request: JudgeRequest): string {
@@ -597,16 +603,50 @@ export function judgeCacheKey(judge: Pick<Judge, 'id' | 'version'>, request: Jud
 
 /** Serve repeated requests from `store`; store every new answer. */
 export function withJudgeCache(judge: Judge, store: JudgeCacheStore): Judge {
+  return withJudgeLedger(judge, { cache: store })
+}
+
+/** Options for {@link withJudgeLedger}. */
+export interface JudgeLedgerOptions {
+  /** The run's shared ledger: ceiling, replay mode, report. */
+  ledger?: SpendLedger
+  /** Where answers are cached (shared with the run's other judges if wanted). */
+  cache?: ResponseCacheStore<JudgeDecision>
+  /** Inputs every answer rests on beyond the request, recorded beside it. */
+  upstream?: Upstream
+}
+
+/**
+ * Put a judge on the run's shared ledger and cache: a cached answer is free
+ * and never refused; in replay mode a miss is refused (`ReplayMiss`);
+ * otherwise a call whose estimate would pass the ceiling is refused
+ * (`SpendLedgerExceeded`) before it is made, and what each call cost is
+ * recorded under kind `judge`. The cache key is {@link judgeCacheKey}.
+ */
+export function withJudgeLedger(judge: Judge, options: JudgeLedgerOptions): Judge {
   return {
     ...judge,
     estimateUsd: (r) => judge.estimateUsd(r),
     async judge(request) {
-      const key = judgeCacheKey(judge, request)
-      const hit = await store.get(key)
-      if (hit) return { ...hit, cached: true }
-      const decision = await judge.judge(request)
-      await store.set(key, decision)
-      return decision
+      const { value, cached } = await cachedCall<JudgeDecision>({
+        ...(options.ledger ? { ledger: options.ledger } : {}),
+        ...(options.cache ? { cache: options.cache } : {}),
+        ...(options.upstream ? { upstream: options.upstream } : {}),
+        kind: 'judge',
+        model: judge.model,
+        key: judgeCacheKey(judge, request),
+        estimateUsd: judge.estimateUsd(request),
+        label: `${request.noun}:${request.proposal.name}`,
+        call: async () => {
+          const decision = await judge.judge(request)
+          // A wrapped judge that answered from its own cache cost nothing here.
+          const usage = decision.cached
+            ? { inputTokens: 0, outputTokens: 0, costUsd: 0 }
+            : decision.usage
+          return { value: decision, usage }
+        },
+      })
+      return cached ? { ...value, cached: true } : value
     },
   }
 }

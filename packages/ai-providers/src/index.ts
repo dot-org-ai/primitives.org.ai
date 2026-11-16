@@ -62,3 +62,11 @@ export {
   type ResponseCacheStore,
   type CachedCallOptions,
 } from './ledger.js'
+
+// Offline stand-ins for dry runs and tests (no key, no network, no cost)
+export {
+  createHashEmbedder,
+  createOfflineJudge,
+  type HashEmbedder,
+  type OfflineJudgeOptions,
+} from './offline.js'

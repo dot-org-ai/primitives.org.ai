@@ -147,6 +147,9 @@ export function aiStudioTransport(options: {
   }
 }
 
+/** gemini-embedding-2 text input, standard tier, USD per 1M tokens (pricing page, 2026-11-15). */
+export const GEMINI_EMBEDDING_2_USD_PER_M_TOKENS = 0.2
+
 /** Options for {@link createGeminiEmbedder}. */
 export interface GeminiEmbedderOptions {
   /** API key; defaults to the first of {@link GEMINI_API_KEY_ENV_VARS} that is set. */
@@ -178,6 +181,11 @@ export interface GeminiEmbedderOptions {
   baseUrl?: string
   /** Replace the transport entirely (e.g. a Vertex AI transport). */
   transport?: GeminiTransport
+  /**
+   * Input price in USD per million tokens, for a spend ledger's estimate
+   * (default {@link GEMINI_EMBEDDING_2_USD_PER_M_TOKENS}).
+   */
+  usdPerMInputTokens?: number
 }
 
 /** Running totals for one embedder. */
@@ -193,6 +201,8 @@ export interface GeminiEmbedder {
   readonly model: string
   readonly dimensions: number
   readonly thresholds: GeminiMatchThresholds | null
+  /** Input price in USD per million tokens (a ledger estimates a call from it). */
+  readonly usdPerMInputTokens: number
   embedTexts(texts: string[]): Promise<{ embeddings: number[][] }>
   usage(): GeminiEmbedderUsage
 }
@@ -271,6 +281,7 @@ export function createGeminiEmbedder(options: GeminiEmbedderOptions = {}): Gemin
     model: `${modelId}@${dimensions}${prefix ? `+p${shortHash(prefix)}` : ''}`,
     dimensions,
     thresholds,
+    usdPerMInputTokens: options.usdPerMInputTokens ?? GEMINI_EMBEDDING_2_USD_PER_M_TOKENS,
     async embedTexts(texts: string[]): Promise<{ embeddings: number[][] }> {
       const embeddings: number[][] = []
       for (let i = 0; i < texts.length; i += batchSize) {
