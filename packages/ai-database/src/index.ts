@@ -120,6 +120,10 @@ export type {
 export { keyedId, deriveKeyedId, keySlug } from './natural-key.js'
 export type { NaturalKey } from './natural-key.js'
 
+// Declared keys ($key) and indexed fields ($index) as store indexes
+export { hasIndexedStore, indexSpecsFromSchema, indexFields, keyValue } from './store-indexes.js'
+export type { IndexedStore, KeyMigrationReport, TypeIndexSpec } from './store-indexes.js'
+
 // Value generator types (implement ValueGenerator and pass it to setValueGenerator)
 export type {
   ValueGenerator,
@@ -640,6 +644,7 @@ export {
   createNeonHttpExecutor,
   createPgClientExecutor,
   bootstrapSchema as bootstrapPostgresSchema,
+  migrateGenericSchema as migratePostgresSchema,
 } from './pg-adapter.js'
 
 export type {

@@ -276,6 +276,8 @@ import type { EscalationsAPI, JudgingConfig } from './schema/fuzzy-gate.js'
 import type { Judge } from './adjudicate.js'
 
 import { deriveKeyedId, keySlug, withNaturalKeys } from './natural-key.js'
+import { hasIndexedStore, indexSpecsFromSchema } from './store-indexes.js'
+import type { IndexedStore } from './store-indexes.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
 import { parseSchema, parseOperator, parseField, isPrimitiveType } from './schema/parse.js'
@@ -2212,10 +2214,31 @@ function parseDatabaseUrl(url: string): ParsedDatabaseUrl {
  * `DB(schema, { provider })` when there is one, else the global provider
  * (setProvider / DATABASE_URL), looked up on every call as before.
  */
-function providerFor(schema: ParsedSchema): Promise<DBProvider> {
+async function providerFor(schema: ParsedSchema): Promise<DBProvider> {
   const own = (schema as ParsedSchema & { providerResolver?: () => Promise<DBProvider> })
     .providerResolver
-  return own ? own() : resolveProvider()
+  const provider = await (own ? own() : resolveProvider())
+  if (hasIndexedStore(provider)) await declareSchemaIndexes(provider, schema)
+  return provider
+}
+
+/** Schemas whose $key / $index declarations a store has already been given. */
+const declaredIndexes = new WeakMap<object, Map<ParsedSchema, Promise<void>>>()
+
+/** Give a store the schema's declared keys and indexed fields, once per store and schema. */
+function declareSchemaIndexes(
+  provider: DBProvider & IndexedStore,
+  schema: ParsedSchema
+): Promise<void> {
+  let bySchema = declaredIndexes.get(provider)
+  if (!bySchema) declaredIndexes.set(provider, (bySchema = new Map()))
+  let done = bySchema.get(schema)
+  if (!done) {
+    const specs = indexSpecsFromSchema(schema.entities)
+    done = specs.length ? provider.declareIndexes(specs) : Promise.resolve()
+    bySchema.set(schema, done)
+  }
+  return done
 }
 
 async function resolveProvider(): Promise<DBProvider> {
@@ -2491,8 +2514,9 @@ export function DB<TSchema extends DatabaseSchema>(
   // get, list, search, relationships, cascade, escalations), not only the
   // DB-level helpers.
   if (options?.provider) {
-    ;(parsedSchema as ParsedSchema & { providerResolver?: () => Promise<DBProvider> }).providerResolver =
-      getProvider
+    ;(
+      parsedSchema as ParsedSchema & { providerResolver?: () => Promise<DBProvider> }
+    ).providerResolver = getProvider
   }
 
   // Matching thresholds and the gate's embedder travel with the parsed schema,
@@ -3771,7 +3795,10 @@ async function cascadeResolveFuzzyProposal(
     exactName: primaryText(proposal) !== undefined,
     subject: {
       proposal,
-      context: { proposedFor: `${entityDef.name}.${fieldName}`, ...(field.prompt ? { prompt: field.prompt } : {}) },
+      context: {
+        proposedFor: `${entityDef.name}.${fieldName}`,
+        ...(field.prompt ? { prompt: field.prompt } : {}),
+      },
       source: `${keySlug(entityDef.name)}:${entityId}`,
     },
   })

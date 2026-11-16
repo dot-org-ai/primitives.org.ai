@@ -88,8 +88,9 @@ export type KeyLookup = (type: string) => unknown
  * Wrap a provider so `create(type, undefined, data)` honours declared keys:
  * when the type declares a key and the data carries it, the record gets its
  * keyed id, and an existing record with that id is returned instead of a new
- * one (find, never a duplicate). Creates with an explicit id, and types with
- * no key, pass straight through.
+ * one (find, never a duplicate); a store that indexes declared keys
+ * (store-indexes.ts) also finds one written under another id. Creates with an
+ * explicit id, and types with no key, pass straight through to the store.
  */
 export function withNaturalKeys<P extends DBProvider>(provider: P, keyOf: KeyLookup): P {
   return new Proxy(provider, {
@@ -103,7 +104,14 @@ export function withNaturalKeys<P extends DBProvider>(provider: P, keyOf: KeyLoo
           if (id === undefined) {
             const keyed = deriveKeyedId(type, keyOf(type), data)
             if (keyed) {
-              const existing = await target.get(type, keyed)
+              // A store that indexes declared keys also finds a record written
+              // under another id (an explicit id, or one from before the key).
+              const findByKey = (target as { findByKey?: unknown }).findByKey
+              const existing =
+                (await target.get(type, keyed)) ??
+                (typeof findByKey === 'function'
+                  ? ((await findByKey.call(target, type, data)) as Record<string, unknown> | null)
+                  : null)
               if (existing) return existing
               return target.create(type, keyed, data)
             }

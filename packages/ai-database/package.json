@@ -60,6 +60,7 @@
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.8.0",
     "@cloudflare/workers-types": "^4.20250124.0",
+    "@electric-sql/pglite": "0.5.13",
     "drizzle-orm": "^0.36.0",
     "vitest": "3.0.4"
   },

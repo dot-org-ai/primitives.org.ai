@@ -389,10 +389,20 @@ function queryThingsFromStore(
     return matches.slice(0, limit).map((t) => ({ id: t.id, data: t.data }))
   }
 
-  // list(): LIMIT $3 OFFSET $4
-  const limit = Number(params[2] ?? 1000)
-  const offset = Number(params[3] ?? 0)
-  const matches = [...store.things.values()].filter((t) => t.ns === ns && t.type === type)
+  // list(): equality terms pushed into SQL, then LIMIT $n OFFSET $m
+  const paging = sql.match(/LIMIT\s+\$(\d+)\s+OFFSET\s+\$(\d+)/i)
+  const limit = Number(params[Number(paging?.[1] ?? 3) - 1] ?? 1000)
+  const offset = Number(params[Number(paging?.[2] ?? 4) - 1] ?? 0)
+  const terms = [...sql.matchAll(/data->>?'(\w+)'\s*=\s*\$(\d+)(::jsonb)?|\bid\s*=\s*\$(\d+)/g)]
+  const matches = [...store.things.values()].filter((t) => {
+    if (t.ns !== ns || t.type !== type) return false
+    return terms.every((m) => {
+      if (m[4]) return t.id === String(params[Number(m[4]) - 1])
+      const want = params[Number(m[2]) - 1]
+      const have = (t.data as Record<string, unknown>)[m[1]!]
+      return m[3] ? JSON.stringify(have) === want : String(have) === want
+    })
+  })
   matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return matches.slice(offset, offset + limit).map((t) => ({ id: t.id, data: t.data }))
 }
@@ -545,7 +555,7 @@ function commitBatchFromStore(
   params: ReadonlyArray<unknown>
 ): Array<Record<string, unknown>> {
   // Walk the SQL to identify how many things and actions are in the batch.
-  // We rely on the placeholder-shape: things take 4 cols, actions take 10 cols.
+  // We rely on the placeholder-shape: things take 5 cols (ns, id, type, data, key), actions take 10 cols.
   // We scan params in chunks.
   const hasThings = /inserted_things/.test(sql)
   const hasActions = /inserted_actions/.test(sql)
@@ -558,12 +568,13 @@ function commitBatchFromStore(
       /INSERT INTO\s+\w+\.things\s+\([^)]+\)\s+VALUES\s+([\s\S]+?)\s+ON CONFLICT/i
     )
     const placeholders = thingsMatch?.[1]?.match(/\$\d+/g) ?? []
-    const cnt = placeholders.length / 4
+    const cnt = placeholders.length / 5
     for (let k = 0; k < cnt; k++) {
       const ns = String(params[i++])
       const id = String(params[i++])
       const type = String(params[i++])
       const data = JSON.parse(String(params[i++]))
+      i++ // the declared key (null for types with no $key)
       const key = store.thingKey(ns, id)
       if (!store.things.has(key)) {
         store.things.set(key, {
@@ -757,7 +768,7 @@ describe('PostgresProvider — Tier 1 CRUD', () => {
     expect(page.length).toBe(2)
   })
 
-  it('list() applies where filter client-side', async () => {
+  it('list() applies the where filter', async () => {
     await adapter.create('User', 'u1', { team: 'eng' })
     await adapter.create('User', 'u2', { team: 'sales' })
     const eng = await adapter.list('User', { where: { team: 'eng' } })

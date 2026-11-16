@@ -368,12 +368,13 @@ function makeFakePgExecutor(store: FakePgStore): PgExecutor {
           /INSERT INTO\s+\w+\.things\s+\([^)]+\)\s+VALUES\s+([\s\S]+?)\s+ON CONFLICT/i
         )
         const placeholders = m?.[1]?.match(/\$\d+/g) ?? []
-        const cnt = placeholders.length / 4
+        const cnt = placeholders.length / 5
         for (let k = 0; k < cnt; k++) {
           const ns = String(params[i++])
           const id = String(params[i++])
           const type = String(params[i++])
           const data = JSON.parse(String(params[i++]))
+          i++ // the declared key (null for types with no $key)
           const key = `${ns}:${id}`
           if (!store.things.has(key)) {
             store.things.set(key, { ns, id, type, data })

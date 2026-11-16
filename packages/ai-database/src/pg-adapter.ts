@@ -129,6 +129,9 @@ import {
   validateSearchOptions,
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
+import { keyedId } from './natural-key.js'
+import { keyValue, specMap, splitWhere, SAFE_FIELD } from './store-indexes.js'
+import type { IndexedStore, KeyMigrationReport, TypeIndexSpec } from './store-indexes.js'
 
 // =============================================================================
 // Executor shape — driver-agnostic
@@ -318,6 +321,39 @@ function normalizedKeyExpr(): string {
   return `regexp_replace(btrim(lower(coalesce(data->>'key', data->>'name', data->>'title', data->>'code', ''))), '\\s+', ' ', 'g')`
 }
 
+/** A short stable hash for index names (field names may differ only in case). */
+function shortHash(text: string): string {
+  let h = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0
+  return h.toString(36)
+}
+
+/** The expression index for one declared field: (ns, type, data->>'field'), shared by every type. */
+function fieldIndexDDL(schema: string, field: string): string {
+  if (!SAFE_FIELD.test(field)) throw new Error(`Invalid indexed field "${field}"`)
+  const name = `things_f_${field.toLowerCase().slice(0, 40)}_${shortHash(field)}_idx`
+  return `CREATE INDEX IF NOT EXISTS ${name} ON ${schema}.things (ns, type, (data->>'${field}'))`
+}
+
+/** DDL that makes declared keys and two-way relationship lookups real (idempotent). */
+function keyAndRelationDDL(schema: string): string[] {
+  return [
+    `ALTER TABLE ${schema}.things ADD COLUMN IF NOT EXISTS key text`,
+    // NULL keys (types with no $key) never collide: Postgres treats NULLs as distinct.
+    `CREATE UNIQUE INDEX IF NOT EXISTS things_key_uq ON ${schema}.things (ns, type, key)`,
+    `CREATE INDEX IF NOT EXISTS actions_subject_verb_idx ON ${schema}.actions (ns, subject, verb)`,
+    `CREATE INDEX IF NOT EXISTS actions_object_verb_idx ON ${schema}.actions (ns, object, verb)`,
+  ]
+}
+
+/** A unique-violation error from any driver (SQLSTATE 23505). */
+function isUniqueViolation(err: unknown): boolean {
+  const e = err as { code?: unknown; message?: unknown }
+  return (
+    e?.code === '23505' || /duplicate key value|unique constraint/i.test(String(e?.message ?? ''))
+  )
+}
+
 /**
  * Row shape for a Thing as written by the adapter.
  *
@@ -422,7 +458,7 @@ function embeddingLiteral(embedding: ReadonlyArray<number>): string {
  * {@link DBProviderSVO}.
  */
 export class PostgresProvider
-  implements DBProviderPort, DBProviderSVO, VectorSearchPort, FullTextSearchPort
+  implements DBProviderPort, DBProviderSVO, VectorSearchPort, FullTextSearchPort, IndexedStore
 {
   private readonly executor: PgExecutor
   private readonly namespace: string
@@ -431,6 +467,7 @@ export class PostgresProvider
   private readonly _shardingModel: 'partitioned-by-tenant' | 'unsharded'
   private readonly driver: string
   private readonly ftsConfig: string
+  private specs = new Map<string, TypeIndexSpec>()
 
   constructor(options: PostgresProviderOptions) {
     this.executor = options.executor
@@ -500,15 +537,31 @@ export class PostgresProvider
     const limit = options?.limit ?? 1000
     const offset = options?.offset ?? 0
 
-    // We ORDER BY id by default — adapters can layer richer ordering on
-    // top via $.data->>'field' if needed. Field-level orderBy is left to
-    // a future bead because it requires query-builder logic.
+    // Equality on a scalar runs in SQL (an indexed field uses its expression
+    // index, see declareIndexes); operators and objects are filtered in code.
+    const { pushed, rest } = splitWhere(options?.where)
+    const params: unknown[] = [this.namespace, type]
+    const conditions = ['ns = $1', 'type = $2']
+    for (const [field, value] of pushed) {
+      if (field === '$id') {
+        params.push(value)
+        conditions.push(`id = $${params.length}`)
+      } else if (typeof value === 'string') {
+        params.push(value)
+        conditions.push(`data->>'${field}' = $${params.length}`)
+      } else {
+        params.push(JSON.stringify(value))
+        conditions.push(`data->'${field}' = $${params.length}::jsonb`)
+      }
+    }
+    params.push(limit, offset)
+    // We ORDER BY id by default. Field-level orderBy is left to a future bead.
     const rows = await this.executor(
       `SELECT id, data FROM ${this.schema}.things
-       WHERE ns = $1 AND type = $2
+       WHERE ${conditions.join(' AND ')}
        ORDER BY id
-       LIMIT $3 OFFSET $4`,
-      [this.namespace, type, limit, offset]
+       LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params
     )
 
     let result: Array<Record<string, unknown> & { $id: string; $type: string }> = rows.map(
@@ -518,12 +571,11 @@ export class PostgresProvider
       }
     )
 
-    // Apply where filter client-side for parity with MemoryProvider.
-    // For high-volume paths, callers should use raw SQL via
-    // analyticsQuery() — this is the simple convenience path.
-    if (options?.where) {
+    // The rest of the filter (operators, objects) runs in code, for parity
+    // with MemoryProvider.
+    if (Object.keys(rest).length > 0) {
       result = result.filter((entity) => {
-        for (const [key, value] of Object.entries(options.where!)) {
+        for (const [key, value] of Object.entries(rest)) {
           if ((entity as Record<string, unknown>)[key] !== value) return false
         }
         return true
@@ -630,6 +682,43 @@ export class PostgresProvider
     return rows.length > 0 ? String(rows[0]!['id']) : null
   }
 
+  /**
+   * Materialise declared keys and indexed fields (see store-indexes.ts): the
+   * `key` column and its unique index on (ns, type, key), relationship
+   * indexes from both ends, and one expression index per declared field.
+   * Idempotent. Later writes of a keyed type carry its normalised key. Rows
+   * written before a type declared its key are keyed by
+   * {@link migrateGenericSchema}.
+   */
+  async declareIndexes(specs: readonly TypeIndexSpec[]): Promise<void> {
+    this.specs = specMap([...this.specs.values(), ...specs])
+    for (const sql of keyAndRelationDDL(this.schema)) await this.executor(sql)
+    const fields = new Set([...this.specs.values()].flatMap((s) => s.index ?? []))
+    for (const field of fields) await this.executor(fieldIndexDDL(this.schema, field))
+  }
+
+  /** Find a record by its declared key: one probe of the (ns, type, key) unique index. */
+  async findByKey(
+    type: string,
+    key: Record<string, unknown> | string
+  ): Promise<Record<string, unknown> | null> {
+    validateTypeName(type)
+    const value = keyValue(this.specs.get(type)?.key, key)
+    if (!value) return null
+    const rows = await this.executor(
+      `SELECT id, data FROM ${this.schema}.things WHERE ns = $1 AND type = $2 AND key = $3 LIMIT 1`,
+      [this.namespace, type, value]
+    )
+    const row = rows[0]
+    return row ? { ...asJsonb(row['data']), $id: String(row['id']), $type: type } : null
+  }
+
+  /** The normalised key a record of this type carries, or null. */
+  private keyOf(type: string, data: Record<string, unknown>): string | null {
+    const fields = this.specs.get(type)?.key
+    return fields ? keyValue(fields, data) : null
+  }
+
   async create(
     type: string,
     id: string | undefined,
@@ -642,16 +731,17 @@ export class PostgresProvider
     const entityId = id ?? genId()
     const now = new Date().toISOString()
     const payload = { ...data, createdAt: now, updatedAt: now }
+    const key = this.keyOf(type, data)
 
-    // Insert-or-find on the primary key (ns, id). A declared natural key gives a
-    // deterministic id (natural-key.ts), so the primary key is the unique index
-    // on the key: concurrent writers of one key race here, exactly one row is
-    // written, and every writer gets that row back.
+    // Insert-or-find on the primary key (ns, id) and, for a keyed type, on the
+    // unique (ns, type, key) index: concurrent writers of one key race here,
+    // exactly one row is written, and every writer gets that row back, even
+    // one that asked for another id (a declared key is identity).
     const inserted = await this.executor(
-      `INSERT INTO ${this.schema}.things (ns, id, type, data) VALUES ($1, $2, $3, $4::jsonb)
-       ON CONFLICT ON CONSTRAINT things_pk DO NOTHING
+      `INSERT INTO ${this.schema}.things (ns, id, type, data, key) VALUES ($1, $2, $3, $4::jsonb, $5)
+       ON CONFLICT DO NOTHING
        RETURNING id`,
-      [this.namespace, entityId, type, JSON.stringify(payload)]
+      [this.namespace, entityId, type, JSON.stringify(payload), key]
     )
     if (inserted.length > 0) return { ...payload, $id: entityId, $type: type }
 
@@ -660,7 +750,10 @@ export class PostgresProvider
       [this.namespace, entityId]
     )
     const existing = rows[0]
-    if (!existing) return { ...payload, $id: entityId, $type: type }
+    if (!existing) {
+      const byKey = key ? await this.findByKey(type, key) : null
+      return byKey ?? { ...payload, $id: entityId, $type: type }
+    }
     if (existing['type'] !== undefined && String(existing['type']) !== type) {
       throw new EntityAlreadyExistsError(type, entityId, 'create')
     }
@@ -681,11 +774,26 @@ export class PostgresProvider
     const { $id: _id, $type: _type, ...rest } = existing as Record<string, unknown>
     const merged = { ...rest, ...data, updatedAt: new Date().toISOString() }
 
-    await this.executor(
-      `UPDATE ${this.schema}.things SET data = $1::jsonb, updated_at = now()
-       WHERE ns = $2 AND type = $3 AND id = $4`,
-      [JSON.stringify(merged), this.namespace, type, id]
-    )
+    const keyed = this.specs.get(type)?.key !== undefined
+    try {
+      await this.executor(
+        `UPDATE ${this.schema}.things SET data = $1::jsonb, updated_at = now()${
+          keyed ? ', key = $5' : ''
+        }
+         WHERE ns = $2 AND type = $3 AND id = $4`,
+        [
+          JSON.stringify(merged),
+          this.namespace,
+          type,
+          id,
+          ...(keyed ? [this.keyOf(type, merged)] : []),
+        ]
+      )
+    } catch (err) {
+      // The update would give this record another record's key.
+      if (isUniqueViolation(err)) throw new EntityAlreadyExistsError(type, id, 'update')
+      throw err
+    }
 
     return { ...merged, $id: id, $type: type }
   }
@@ -1020,8 +1128,8 @@ export class PostgresProvider
       return { thingsInserted: 0, actionsInserted: 0 }
     }
 
-    // Things take 4 columns: ns, id, type, data
-    const thingCols = 4
+    // Things take 5 columns: ns, id, type, data, key
+    const thingCols = 5
     // Actions take 10 columns: ns, id, verb, subject, object, roles, data,
     // status, created_at, completed_at
     const actionCols = 10
@@ -1030,7 +1138,7 @@ export class PostgresProvider
     const thingPlaceholders = things
       .map((_, i) => {
         const base = i * thingCols
-        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}::jsonb)`
+        return `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}::jsonb, $${base + 5})`
       })
       .join(', ')
 
@@ -1046,7 +1154,7 @@ export class PostgresProvider
     const now = new Date()
     const params: unknown[] = []
     for (const t of things) {
-      params.push(this.namespace, t.id, t.type, JSON.stringify(t.data))
+      params.push(this.namespace, t.id, t.type, JSON.stringify(t.data), this.keyOf(t.type, t.data))
     }
     for (const a of actions) {
       const status = a.status ?? 'pending'
@@ -1072,8 +1180,8 @@ export class PostgresProvider
     if (things.length > 0) {
       ctes.push(
         `inserted_things AS (
-          INSERT INTO ${this.schema}.things (ns, id, type, data) VALUES ${thingPlaceholders}
-          ON CONFLICT ON CONSTRAINT things_pk DO NOTHING
+          INSERT INTO ${this.schema}.things (ns, id, type, data, key) VALUES ${thingPlaceholders}
+          ON CONFLICT DO NOTHING
           RETURNING 1
         )`
       )
@@ -1341,6 +1449,7 @@ export async function bootstrapSchema(
       data jsonb NOT NULL DEFAULT '{}'::jsonb,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
+      key text,
       CONSTRAINT things_pk PRIMARY KEY (ns, id)
     )`
   )
@@ -1387,10 +1496,10 @@ export async function bootstrapSchema(
     )`
   )
   await executor(`CREATE INDEX IF NOT EXISTS actions_verb_idx ON ${schema}.actions (ns, verb)`)
-  await executor(
-    `CREATE INDEX IF NOT EXISTS actions_subject_idx ON ${schema}.actions (ns, subject)`
-  )
-  await executor(`CREATE INDEX IF NOT EXISTS actions_object_idx ON ${schema}.actions (ns, object)`)
+  // Declared keys (unique (ns, type, key)) and relationships from both ends by
+  // relation: (ns, subject, verb) and (ns, object, verb) also serve lookups by
+  // subject or object alone.
+  for (const sql of keyAndRelationDDL(schema)) await executor(sql)
 
   await executor(
     `CREATE TABLE IF NOT EXISTS ${schema}.verbs (
@@ -1438,6 +1547,93 @@ export async function bootstrapSchema(
 
   // Hint for the unused-var linter on `_` destructure pattern downstream.
   void true as DBProvider | unknown
+}
+
+/**
+ * Bring a things/actions schema created before declared keys up to date:
+ * add the `key` column, its unique index and the two-way relationship
+ * indexes, create the declared field indexes, and backfill the key of every
+ * row of each keyed type. Idempotent and safe to rerun; it never merges or
+ * deletes a row.
+ *
+ * When one key was minted under several ids, the row whose id is the keyed id
+ * (`noun_contact`) holds it; otherwise the first by id. The others are
+ * reported as duplicates.
+ */
+export async function migrateGenericSchema(
+  executor: PgExecutor,
+  options: { schema?: string; specs: readonly TypeIndexSpec[]; pageSize?: number }
+): Promise<{ types: Record<string, KeyMigrationReport> }> {
+  const schema = options.schema ?? DEFAULT_SCHEMA
+  const pageSize = options.pageSize ?? 1000
+  const specs = specMap(options.specs)
+  for (const sql of keyAndRelationDDL(schema)) await executor(sql)
+  for (const field of new Set([...specs.values()].flatMap((s) => s.index ?? []))) {
+    await executor(fieldIndexDDL(schema, field))
+  }
+
+  const types: Record<string, KeyMigrationReport> = {}
+  for (const spec of specs.values()) {
+    if (!spec.key) continue
+    validateTypeName(spec.type)
+    const report: KeyMigrationReport = { keyed: 0, missingKey: [], duplicates: [] }
+    const dupes = new Map<string, string[]>()
+    // Pass 1: rows whose id is the keyed id take their key first. Pass 2: the rest.
+    for (const pass of [1, 2] as const) {
+      let after: [string, string] = ['', '']
+      for (;;) {
+        const page = await executor(
+          `SELECT ns, id, data FROM ${schema}.things
+           WHERE type = $1 AND key IS NULL AND (ns, id) > ($2, $3)
+           ORDER BY ns, id LIMIT $4`,
+          [spec.type, after[0], after[1], pageSize]
+        )
+        if (page.length === 0) break
+        for (const row of page) {
+          const ns = String(row['ns'])
+          const id = String(row['id'])
+          const data = asJsonb(row['data'])
+          const key = keyValue(spec.key, data)
+          if (!key) {
+            if (pass === 1) report.missingKey.push(`${ns}:${id}`)
+            continue
+          }
+          const isKeyedId =
+            id ===
+            keyedId(
+              spec.type,
+              spec.key.map((f) => data[f])
+            )
+          if ((pass === 1) !== isKeyedId) continue
+          const set = await executor(
+            `UPDATE ${schema}.things SET key = $1
+             WHERE ns = $2 AND id = $3 AND key IS NULL
+               AND NOT EXISTS (SELECT 1 FROM ${schema}.things t WHERE t.ns = $2 AND t.type = $4 AND t.key = $1)
+             RETURNING id`,
+            [key, ns, id, spec.type]
+          )
+          if (set.length > 0) report.keyed++
+          else dupes.set(`${ns}\u0000${key}`, [...(dupes.get(`${ns}\u0000${key}`) ?? []), id])
+        }
+        const last = page[page.length - 1]!
+        after = [String(last['ns']), String(last['id'])]
+      }
+    }
+    for (const [nsKey, ids] of dupes) {
+      const [ns, key] = nsKey.split('\u0000') as [string, string]
+      const holder = await executor(
+        `SELECT id FROM ${schema}.things WHERE ns = $1 AND type = $2 AND key = $3 LIMIT 1`,
+        [ns, spec.type, key]
+      )
+      report.duplicates.push({
+        key,
+        keptId: String(holder[0]?.['id'] ?? ''),
+        duplicateIds: [...ids].sort(),
+      })
+    }
+    types[spec.type] = report
+  }
+  return { types }
 }
 
 // =============================================================================

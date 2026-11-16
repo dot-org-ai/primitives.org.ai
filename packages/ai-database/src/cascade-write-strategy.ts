@@ -705,7 +705,10 @@ export class CascadeWriteStrategy {
  * it. The adapter's `commitBatch` remains the recommended path.
  *
  * Returns the SQL text + ordered positional params. Things take 4
- * columns: `(ns, id, type, data)`. Actions take 10 columns:
+ * columns: `(ns, id, type, data)`; unlike the adapter's `commitBatch`, it
+ * leaves the declared-key column NULL, so rows of a `$key` type written
+ * this way are not found by key until `migrateGenericSchema` keys them.
+ * Actions take 10 columns:
  * `(ns, id, verb, subject, object, roles, data, status, created_at, completed_at)`.
  *
  * Why: documenting the shape in a stand-alone helper anchors the write
