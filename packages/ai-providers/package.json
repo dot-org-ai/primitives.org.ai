@@ -30,6 +30,10 @@
       "import": "./dist/judge.js",
       "types": "./dist/judge.d.ts"
     },
+    "./ledger": {
+      "import": "./dist/ledger.js",
+      "types": "./dist/ledger.d.ts"
+    },
     "./jev": {
       "import": "./dist/providers/jev.js",
       "types": "./dist/providers/jev.d.ts"

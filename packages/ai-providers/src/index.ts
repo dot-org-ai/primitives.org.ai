@@ -35,3 +35,30 @@ export {
 
 // Re-export AI SDK types for convenience
 export type { Provider, ProviderRegistryProvider } from 'ai'
+
+// The shared spend ledger and response cache (embedding, judge, generation)
+export {
+  createSpendLedger,
+  cachedCall,
+  MemoryResponseCache,
+  JsonlResponseCache,
+  SpendLedgerExceeded,
+  ReplayMiss,
+  staleEntries,
+  jsonlSpendLog,
+  responseCacheKey,
+  canonicalJson,
+  approxTokenCount,
+  priceTokens,
+  type SpendKind,
+  type SpendUsage,
+  type SpendEntry,
+  type SpendTotals,
+  type SpendReport,
+  type SpendLedger,
+  type SpendLedgerOptions,
+  type Upstream,
+  type ResponseCacheEntry,
+  type ResponseCacheStore,
+  type CachedCallOptions,
+} from './ledger.js'
