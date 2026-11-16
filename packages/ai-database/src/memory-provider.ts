@@ -6,6 +6,7 @@
  * Supports automatic embedding generation on create/update.
  */
 
+import type { RelationshipChange, RepointResult, RepointStore } from './gate-merge.js'
 import type {
   DBProvider,
   ListOptions,
@@ -627,7 +628,7 @@ function toGerund(verb: string): string {
 /**
  * In-memory storage for entities, relationships, events, actions, and artifacts
  */
-export class MemoryProvider implements DBProvider {
+export class MemoryProvider implements DBProvider, RepointStore {
   // Things: type -> id -> entity
   private entities = new Map<string, Map<string, Record<string, unknown>>>()
 
@@ -1434,6 +1435,79 @@ export class MemoryProvider implements DBProvider {
       matchMode: metadata?.matchMode,
       similarity: metadata?.similarity,
     })
+  }
+
+  /**
+   * Re-point every relationship naming `fromId` (either end) to `toId`; one
+   * that would duplicate a relationship already there is removed instead.
+   * Synchronous, so atomic. See gate-merge.ts.
+   */
+  async repoint(type: string, fromId: string, toId: string): Promise<RepointResult> {
+    validateTypeName(type)
+    validateEntityId(fromId)
+    validateEntityId(toId)
+    const moved: RelationshipChange[] = []
+    const collapsed: RelationshipChange[] = []
+    const changes: Array<{
+      key: string
+      target: string
+      newKey: string
+      newTarget: string
+      change: RelationshipChange
+    }> = []
+    for (const [key, targets] of this.relations) {
+      const [fromType, fid, relation] = key.split(':') as [string, string, string]
+      for (const target of targets) {
+        const [toType, tid] = target.split(':') as [string, string]
+        const atFrom = fromType === type && fid === fromId
+        const atTo = toType === type && tid === fromId
+        if (!atFrom && !atTo) continue
+        changes.push({
+          key,
+          target,
+          newKey: this.relationKey(fromType, atFrom ? toId : fid, relation),
+          newTarget: `${toType}:${atTo ? toId : tid}`,
+          change: { from: fid, relation, to: tid, row: { fromType, toType } },
+        })
+      }
+    }
+    for (const c of changes) this.relations.get(c.key)?.delete(c.target)
+    for (const c of changes) {
+      const set = this.relations.get(c.newKey) ?? new Set<string>()
+      this.relations.set(c.newKey, set)
+      if (set.has(c.newTarget)) collapsed.push(c.change)
+      else {
+        set.add(c.newTarget)
+        moved.push(c.change)
+      }
+    }
+    return { moved, collapsed }
+  }
+
+  /** Put back exactly what {@link repoint} changed. */
+  async restoreRelationships(
+    type: string,
+    fromId: string,
+    toId: string,
+    result: RepointResult
+  ): Promise<void> {
+    const edge = (c: RelationshipChange, after: boolean) => {
+      const fromType = String(c.row?.['fromType'] ?? type)
+      const toType = String(c.row?.['toType'] ?? type)
+      const from = after && c.from === fromId ? toId : c.from
+      const to = after && c.to === fromId ? toId : c.to
+      return { key: this.relationKey(fromType, from, c.relation), target: `${toType}:${to}` }
+    }
+    for (const c of result.moved) {
+      const now = edge(c, true)
+      this.relations.get(now.key)?.delete(now.target)
+    }
+    for (const c of [...result.moved, ...result.collapsed]) {
+      const was = edge(c, false)
+      const set = this.relations.get(was.key) ?? new Set<string>()
+      this.relations.set(was.key, set)
+      set.add(was.target)
+    }
   }
 
   async unrelate(

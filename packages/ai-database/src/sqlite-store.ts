@@ -28,6 +28,7 @@ import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { keyedId } from './natural-key.js'
 import { keyValue, specMap, splitWhere, SAFE_FIELD } from './store-indexes.js'
 import type { IndexedStore, KeyMigrationReport, TypeIndexSpec } from './store-indexes.js'
+import type { RelationshipChange, RepointResult, RepointStore } from './gate-merge.js'
 import {
   validateTypeName,
   validateEntityId,
@@ -236,7 +237,7 @@ export interface SqliteProviderOptions {
 }
 
 /** DBProvider over SQLite (D1, a Durable Object, or local) with declared keys and indexed fields. */
-export class SqliteProvider implements DBProvider, IndexedStore {
+export class SqliteProvider implements DBProvider, IndexedStore, RepointStore {
   private readonly executor: SqliteExecutor
   private specs = new Map<string, TypeIndexSpec>()
   private ready: Promise<void> | null = null
@@ -468,6 +469,91 @@ export class SqliteProvider implements DBProvider, IndexedStore {
         new Date().toISOString(),
       ]
     )
+  }
+
+  /**
+   * Re-point every relationship naming `fromId` (either end) to `toId` in one
+   * atomic batch; one that would duplicate an existing relationship is
+   * deleted instead (collapsed). See gate-merge.ts.
+   */
+  async repoint(type: string, fromId: string, toId: string): Promise<RepointResult> {
+    validateTypeName(type)
+    validateEntityId(fromId)
+    validateEntityId(toId)
+    await this.ensure()
+    const rows = await this.executor.all(
+      `SELECT from_id, relation, to_id, metadata, created_at FROM _rels WHERE from_id = ? OR to_id = ?`,
+      [fromId, fromId]
+    )
+    const moved: RelationshipChange[] = []
+    const collapsed: RelationshipChange[] = []
+    const statements: Array<{ sql: string; params: unknown[] }> = []
+    const taken = new Set<string>()
+    for (const r of rows) {
+      const from = String(r['from_id'])
+      const relation = String(r['relation'])
+      const to = String(r['to_id'])
+      const nf = from === fromId ? toId : from
+      const nt = to === fromId ? toId : to
+      const change: RelationshipChange = { from, relation, to }
+      const key = `${nf}\u0000${relation}\u0000${nt}`
+      const there = await this.executor.all(
+        `SELECT 1 AS x FROM _rels WHERE from_id = ? AND relation = ? AND to_id = ?`,
+        [nf, relation, nt]
+      )
+      const where = {
+        sql: 'from_id = ? AND relation = ? AND to_id = ?',
+        params: [from, relation, to],
+      }
+      if (there.length > 0 || taken.has(key)) {
+        collapsed.push({
+          ...change,
+          row: { metadata: r['metadata'] ?? null, created_at: r['created_at'] },
+        })
+        statements.push({ sql: `DELETE FROM _rels WHERE ${where.sql}`, params: where.params })
+      } else {
+        taken.add(key)
+        moved.push(change)
+        statements.push({
+          sql: `UPDATE _rels SET from_id = ?, to_id = ? WHERE ${where.sql}`,
+          params: [nf, nt, ...where.params],
+        })
+      }
+    }
+    await this.executor.batch(statements)
+    return { moved, collapsed }
+  }
+
+  /** Put back exactly what {@link repoint} changed, in one atomic batch. */
+  async restoreRelationships(
+    type: string,
+    fromId: string,
+    toId: string,
+    result: RepointResult
+  ): Promise<void> {
+    validateTypeName(type)
+    await this.ensure()
+    const now = (c: RelationshipChange) => [
+      c.from === fromId ? toId : c.from,
+      c.relation,
+      c.to === fromId ? toId : c.to,
+    ]
+    await this.executor.batch([
+      ...result.moved.map((c) => ({
+        sql: `UPDATE _rels SET from_id = ?, to_id = ? WHERE from_id = ? AND relation = ? AND to_id = ?`,
+        params: [c.from, c.to, ...now(c)],
+      })),
+      ...result.collapsed.map((c) => ({
+        sql: `INSERT OR IGNORE INTO _rels (from_id, relation, to_id, metadata, created_at) VALUES (?, ?, ?, ?, ?)`,
+        params: [
+          c.from,
+          c.relation,
+          c.to,
+          c.row?.['metadata'] ?? null,
+          c.row?.['created_at'] ?? new Date().toISOString(),
+        ],
+      })),
+    ])
   }
 
   async unrelate(

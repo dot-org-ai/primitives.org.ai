@@ -132,6 +132,7 @@ import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { keyedId } from './natural-key.js'
 import { keyValue, specMap, splitWhere, SAFE_FIELD } from './store-indexes.js'
 import type { IndexedStore, KeyMigrationReport, TypeIndexSpec } from './store-indexes.js'
+import type { RelationshipChange, RepointResult, RepointStore } from './gate-merge.js'
 
 // =============================================================================
 // Executor shape — driver-agnostic
@@ -458,7 +459,13 @@ function embeddingLiteral(embedding: ReadonlyArray<number>): string {
  * {@link DBProviderSVO}.
  */
 export class PostgresProvider
-  implements DBProviderPort, DBProviderSVO, VectorSearchPort, FullTextSearchPort, IndexedStore
+  implements
+    DBProviderPort,
+    DBProviderSVO,
+    VectorSearchPort,
+    FullTextSearchPort,
+    IndexedStore,
+    RepointStore
 {
   private readonly executor: PgExecutor
   private readonly namespace: string
@@ -894,6 +901,85 @@ export class PostgresProvider
       `DELETE FROM ${this.schema}.actions
        WHERE ns = $1 AND verb = $2 AND subject = $3 AND object = $4`,
       [this.namespace, relation, fromId, toId]
+    )
+  }
+
+  /**
+   * Re-point every action naming `fromId` (subject or object) to `toId` in one
+   * statement, so it is atomic; an action that would duplicate one already
+   * there (same verb and endpoints) is deleted instead and returned whole, so
+   * {@link restoreRelationships} can put it back. See gate-merge.ts.
+   */
+  async repoint(type: string, fromId: string, toId: string): Promise<RepointResult> {
+    validateTypeName(type)
+    validateEntityId(fromId)
+    validateEntityId(toId)
+    const a = `${this.schema}.actions`
+    const rows = await this.executor(
+      `WITH src AS (
+         SELECT id, verb, subject, object,
+           CASE WHEN subject = $2 THEN $3 ELSE subject END AS new_subject,
+           CASE WHEN object = $2 THEN $3 ELSE object END AS new_object
+         FROM ${a} WHERE ns = $1 AND (subject = $2 OR object = $2)
+       ),
+       dup AS (
+         SELECT s.id FROM src s WHERE EXISTS (
+           SELECT 1 FROM ${a} b WHERE b.ns = $1 AND b.id <> s.id AND b.verb = s.verb
+             AND b.subject IS NOT DISTINCT FROM s.new_subject AND b.object IS NOT DISTINCT FROM s.new_object)
+       ),
+       deleted AS (
+         DELETE FROM ${a} d USING dup WHERE d.ns = $1 AND d.id = dup.id RETURNING d.*
+       ),
+       updated AS (
+         UPDATE ${a} u SET subject = s.new_subject, object = s.new_object FROM src s
+         WHERE u.ns = $1 AND u.id = s.id AND s.id NOT IN (SELECT id FROM dup)
+         RETURNING u.id, s.verb, s.subject, s.object
+       )
+       SELECT 'moved' AS what, id, verb, subject, object, NULL::jsonb AS row FROM updated
+       UNION ALL
+       SELECT 'collapsed', id, verb, subject, object, to_jsonb(deleted) FROM deleted`,
+      [this.namespace, fromId, toId]
+    )
+    const change = (r: Record<string, unknown>): RelationshipChange => ({
+      id: String(r['id']),
+      relation: String(r['verb']),
+      from: asString(r['subject']) ?? '',
+      to: asString(r['object']) ?? '',
+      ...(r['row'] ? { row: asJsonb(r['row']) } : {}),
+    })
+    return {
+      moved: rows.filter((r) => r['what'] === 'moved').map(change),
+      collapsed: rows.filter((r) => r['what'] === 'collapsed').map(change),
+    }
+  }
+
+  /** Put back exactly what {@link repoint} changed, in one statement. */
+  async restoreRelationships(
+    type: string,
+    fromId: string,
+    toId: string,
+    result: RepointResult
+  ): Promise<void> {
+    validateTypeName(type)
+    void fromId
+    void toId
+    const a = `${this.schema}.actions`
+    await this.executor(
+      `WITH m AS (SELECT * FROM jsonb_to_recordset($2::jsonb) AS x(id text, subject text, object text)),
+       moved AS (
+         UPDATE ${a} u SET subject = NULLIF(m.subject, ''), object = NULLIF(m.object, '')
+         FROM m WHERE u.ns = $1 AND u.id = m.id RETURNING 1
+       ),
+       restored AS (
+         INSERT INTO ${a} SELECT * FROM jsonb_populate_recordset(NULL::${a}, $3::jsonb)
+         ON CONFLICT DO NOTHING RETURNING 1
+       )
+       SELECT (SELECT count(*) FROM moved) AS moved, (SELECT count(*) FROM restored) AS restored`,
+      [
+        this.namespace,
+        JSON.stringify(result.moved.map((c) => ({ id: c.id, subject: c.from, object: c.to }))),
+        JSON.stringify(result.collapsed.map((c) => c.row)),
+      ]
     )
   }
 

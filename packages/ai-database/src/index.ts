@@ -913,6 +913,19 @@ export type {
   JudgeSubject,
   JudgeCandidate,
 } from './adjudicate.js'
+// Merge one record into another: re-point relationships, alias, a reversible log
+export { mergeRecords, undoMerge, mergeId, hasRepoint, MERGE_TYPE } from './gate-merge.js'
+export type {
+  MergeRecord,
+  MergeOptions,
+  RepointStore,
+  RepointResult,
+  RelationshipChange,
+} from './gate-merge.js'
+
+// Calibration: reviews on decisions, reliability tables, floors per type
+export { recordReview, reliabilityTable, floorFor, agreesWithReview } from './gate-calibration.js'
+export type { ReviewVerdict, ReliabilityRow } from './gate-calibration.js'
 export { rankCandidates, DEFAULT_JUDGE_POLICY } from 'ai-functions/find-or-create'
 export type { Judgment, JudgePolicy } from 'ai-functions/find-or-create'
 
