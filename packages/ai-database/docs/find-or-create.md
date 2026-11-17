@@ -43,20 +43,28 @@ For each proposal: a review override if there is one; then exact key, name (case
 | Setting | Default | What it does |
 |---|---|---|
 | `nouns[Type].mode` | `match` | `choice`: a closed choice among every option, no retrieval |
-| `nouns[Type].choice` | | `options` (default: the type's pool), `none: 'escalate' \| 'create'`, `instructions`, `noneLabel` |
+| `nouns[Type].choice` | | `options` (a list, a function of the proposal, `'retrieved'` for its k nearest, default: the type's pool), `relations` (a directed choice), `none: 'escalate' \| 'create'`, `instructions`, `noneLabel` |
+| `proposal.choice` | | this proposal's own options and question; it is then a closed choice whatever the type's mode |
+| `allow` | | `(proposal, candidateId) => boolean`: what a proposal may meet, applied before the nearest k are taken, on every path |
 | `minProbability` (per type) | 0.5 | a verdict under it escalates. The audit's operating rule is 0.8 |
 | `keyMatch` | `compare` | an exact key links when definitions agree, else goes to the judge; `judge`, `link` |
 | `nameMatch` (per type) | `link` | `judge`: a name or alias match is candidate 1 for the judge |
 | `k` | 10 | candidates shown |
 | `overrides` | | review decisions (`overridesFrom(rows)`) that outrank the judge |
-| `retrieve`, `describe` | `subjectText`, `describeRecord` | text carries definition, usage context and aliases |
+| `retrieve`, `describe` | `subjectText`, `describeRecord` | text carries definition, usage context and aliases. `vectorRetriever({ pool, query })` retrieves over vectors held outside the provider |
 | `thresholds` | null | similarity auto-link band; null means the judge decides every non-exact case |
 
 `runOrdered(adjudicator, proposals, { order, joinPool })` decides a list in a stable order, each against the pool the earlier decisions left; `joinPool: 'created+escalated'` lets a queued proposal be met by later duplicates, marked not yet accepted. A rerun reuses every unchanged decision, so a killed run resumes without paying twice.
 
+`adjudicator.resolveMany(proposals, { concurrency })` decides a list side by side against a closed pool: nothing is created, a proposal with the identity of an earlier one shares its decision, one that throws is returned as not decided and the rest still run, and judge calls in flight are held against `maxUsd` together.
+
+A directed choice asks which relation holds between two things, and which way. `choice.relations: [{ id, means: (a, b) => string }]` offers each relation as `A_rel_B` and `B_rel_A` (a `symmetric` one once); the decision records `relation` and `direction`. The options of a closed choice given as a list are not records and need not be in the store.
+
 A decision record (`Decision`, a TSV row with the TSV store) keeps the candidates and scores, the judge's verdict, every option's probability and the runner-up, what retrieved the candidates, model and step version, who decided, what an override replaced, and `staleBecause` when it was recomputed. A found or created decision stands while the proposal's definition and context, the step version and the judge are unchanged; an escalation is re-judged when its candidates change.
 
 After review: `mergeRecords(provider, { type, from, into, decidedBy })` re-points every relationship atomically in the store, records the alias and logs the merge; `undoMerge` reverses it from the log. `recordReview` writes the review's verdict onto the decision, `reliabilityTable` bins decisions by stated probability per judge and type, and `floorFor` reads the floor for a target error rate.
+
+A bulk extract step runs on `createStepRunner(graph, { log, ledger, concurrency })` (or `runStep` with `onError: 'continue'`): calls side by side, each one's worst case held against the ceiling while it is in flight, an outcome per object (done, failed, deferred because not cached or over the ceiling), an early stop when the first calls all fail or most recent ones do, and an offline stand-in per step. The log is a port: pass `key` to resume from answers cached under other keys.
 
 Every model call (embedding, judge, `generateObject`) can charge one spend ledger with a ceiling and a replay mode (`createSpendLedger` from `ai-functions`; `withJudgeLedger`, `withEmbeddingCache({ ledger })`). A refused call escalates; nothing is half-paid.
 

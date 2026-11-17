@@ -17,6 +17,13 @@
  *   in the log (same step version, same inputs) is answered from it, so a
  *   killed run restarts with no repeated call. Calls are charged to the run's
  *   spend ledger when one is passed.
+ * - A bulk extract step runs many calls side by side and must survive the
+ *   ones that fail: {@link createStepRunner} (and `runStep` with
+ *   `onError: 'continue'`) bounds the calls in flight, holds each call's worst
+ *   case against the ledger's ceiling while it is in flight, returns an
+ *   outcome per pair (done, failed, deferred: not cached or over the ceiling,
+ *   stopped), stops early when the first calls all fail or most recent ones
+ *   do, and can run every call on an offline stand-in.
  *
  * @packageDocumentation
  */
@@ -243,16 +250,292 @@ export function defineSteps(definitions: readonly StepDefinition[]): StepGraph {
 // Running a step
 // =============================================================================
 
-export interface RunStepOptions<T> {
-  log: GenerationLog
+/** What one model call returns. */
+export interface StepCallResult<T> {
+  value: T
+  usage: SpendUsage
+  model?: string
+  /** The call was answered by a cache of its own (free): recorded as a cached answer. */
+  cached?: boolean
+}
+
+/** How one step asks for one object. */
+export interface StepCall<T> {
   /** Make the model call for one object; return its value and what it cost. */
-  call: (object: StepObject) => Promise<{ value: T; usage: SpendUsage; model?: string }>
+  call: (object: StepObject) => Promise<StepCallResult<T>>
+  /** Typical cost of one call, checked against the ledger's ceiling (default 0). */
+  estimateUsd?: (object: StepObject) => number
+  /**
+   * The most one call can cost. It is held while the call is in flight, so
+   * calls side by side cannot pass the ceiling together (default: the estimate).
+   */
+  worstCaseUsd?: (object: StepObject) => number
+  /** The offline stand-in for the call: free, deterministic, logged apart from real answers. */
+  standIn?: (object: StepObject) => T | Promise<T>
+}
+
+/** What happened to one step-object pair. */
+export type StepOutcome<T> =
+  | {
+      status: 'done'
+      value: T
+      /** Answered from the log (or the call's own cache): no new call was paid for. */
+      reused: boolean
+    }
+  | { status: 'failed'; error: Error }
+  | {
+      status: 'deferred'
+      /** `notCached`: replay mode and no logged answer. `overBudget`: it could pass the ceiling. */
+      why: 'notCached' | 'overBudget'
+      error: Error
+    }
+  | { status: 'stopped'; reason: string }
+
+/** When a run gives up: its first calls all failed, or most of its recent ones did. */
+export interface StopRule {
+  /** Stop when the first this-many calls all fail (default 3). */
+  first?: number
+  /** Stop when more than `failures` of the last `window` calls failed (default 10 of 20). */
+  window?: number
+  failures?: number
+}
+
+export interface StepRunnerOptions {
+  log: GenerationLog
   /** The run's spend ledger (ceiling, replay mode, report). */
   ledger?: SpendLedger
-  /** Upper estimate of one call, checked against the ledger's ceiling (default 0). */
-  estimateUsd?: (object: StepObject) => number
+  /** Calls in flight at once (default 1). */
+  concurrency?: number
+  /** When to give up (default: the first 3 calls all fail, or over 10 of the last 20); false: never. */
+  stopAfter?: StopRule | false
+  /** Run every call on its stand-in: no model, no cost. A step with no stand-in fails. */
+  offline?: boolean
+  /**
+   * The log key for a pair. Default: a hash of the step, its version, the
+   * object id, its input hash and the upstream versions (a stand-in's answer
+   * has a key of its own). Override it to resume from a cache keyed otherwise.
+   */
+  key?: (
+    step: ResolvedStep,
+    object: StepObject,
+    parts: { inputHash: string; upstream: Record<string, string>; standIn: boolean }
+  ) => string
+  now?: () => string
+}
+
+export interface StepRunnerTotals {
+  /** Calls made (a stand-in's answers included). */
+  called: number
+  /** Pairs answered from the log or the call's own cache. */
+  reused: number
+  failed: number
+  deferred: number
+  /** Why the run gave up; empty while it has not. */
+  stopped: string
+}
+
+/** Runs step-object pairs side by side under one ceiling; see {@link createStepRunner}. */
+export interface StepRunner {
+  /** Run one pair. It never throws for a failed or refused call: read the outcome. */
+  run<T>(step: string, object: StepObject, call: StepCall<T>): Promise<StepOutcome<T>>
+  totals(): StepRunnerTotals
+}
+
+const ZERO_USAGE: SpendUsage = { inputTokens: 0, outputTokens: 0, costUsd: 0 }
+const asError = (err: unknown): Error => (err instanceof Error ? err : new Error(String(err)))
+
+/**
+ * A runner for bulk steps. Pairs may be run from anywhere, in any order; the
+ * runner bounds how many calls are in flight, answers a logged pair from the
+ * log, holds each call's worst case against the ledger's ceiling, appends
+ * every answer to the log before returning it, and gives up early when the
+ * calls keep failing. One failed call does not stop the others.
+ */
+export function createStepRunner(graph: StepGraph, options: StepRunnerOptions): StepRunner {
+  const { ledger, log } = options
+  const now = options.now ?? (() => new Date().toISOString())
+  const width = Math.max(1, options.concurrency ?? 1)
+  const rule: Required<StopRule> | null =
+    options.stopAfter === false
+      ? null
+      : {
+          first: options.stopAfter?.first ?? 3,
+          window: options.stopAfter?.window ?? 20,
+          failures: options.stopAfter?.failures ?? 10,
+        }
+  const totals: StepRunnerTotals = { called: 0, reused: 0, failed: 0, deferred: 0, stopped: '' }
+  let running = 0
+  const waiting: Array<() => void> = []
+  let held = 0
+  let attempts = 0
+  let firstFailures = 0
+  const recent: boolean[] = []
+
+  const note = (ok: boolean, err?: Error) => {
+    recent.push(ok)
+    if (rule && recent.length > rule.window) recent.shift()
+    if (ok || !rule) return
+    if (attempts <= rule.first) firstFailures++
+    if (attempts >= rule.first && firstFailures >= rule.first && !recent.includes(true)) {
+      totals.stopped = `the first ${attempts} calls all failed (${String(err?.message).slice(
+        0,
+        200
+      )}); stopping before spending more`
+    } else if (recent.length >= rule.window && recent.filter((x) => !x).length > rule.failures) {
+      totals.stopped = `more than ${rule.failures} of the last ${rule.window} calls failed; stopping`
+    }
+  }
+  const acquire = async () => {
+    if (running < width) {
+      running++
+      return
+    }
+    await new Promise<void>((resolve) => waiting.push(resolve))
+  }
+  const release = () => {
+    const next = waiting.shift()
+    if (next) next()
+    else running--
+  }
+
+  return {
+    totals: () => ({ ...totals }),
+    async run<T>(stepName: string, object: StepObject, call: StepCall<T>): Promise<StepOutcome<T>> {
+      const step = graph.get(stepName)
+      const standIn = Boolean(options.offline)
+      const upstream = Object.fromEntries(
+        (step.dependsOn ?? []).map((d) => [d, graph.get(d).version])
+      )
+      const inputHash = graph.inputHash(stepName, object)
+      const key = options.key
+        ? options.key(step, object, { inputHash, upstream, standIn })
+        : responseCacheKey(`step:${stepName}@${step.version}${standIn ? ':stand-in' : ''}`, {
+            objectId: object.id,
+            inputHash,
+            upstream,
+          })
+      const kind = step.kind === 'compute' ? 'compute' : 'generate'
+      const model = standIn ? 'stand-in' : step.model ?? 'model'
+      const label = `${stepName}:${object.id}`
+      await acquire()
+      try {
+        if (totals.stopped) return { status: 'stopped', reason: totals.stopped }
+        const logged = await log.get(key)
+        if (logged) {
+          totals.reused++
+          note(true)
+          ledger?.record({
+            kind,
+            model: logged.model ?? model,
+            ...ZERO_USAGE,
+            cached: true,
+            key,
+            label,
+          })
+          return { status: 'done', value: logged.output as T, reused: true }
+        }
+        const estimate = standIn ? 0 : call.estimateUsd?.(object) ?? 0
+        const worst = standIn ? 0 : Math.max(estimate, call.worstCaseUsd?.(object) ?? 0)
+        if (ledger && !standIn) {
+          try {
+            if (ledger.replay) ledger.miss(kind, model, estimate)
+            // The ledger refuses (and counts) a call that, with those in flight, could pass the ceiling.
+            ledger.reserve(kind, model, held + worst)
+          } catch (err) {
+            totals.deferred++
+            return {
+              status: 'deferred',
+              why: asError(err).name === 'ReplayMiss' ? 'notCached' : 'overBudget',
+              error: asError(err),
+            }
+          }
+        }
+        if (standIn && !call.standIn) {
+          totals.failed++
+          return {
+            status: 'failed',
+            error: new Error(`${stepName} has no stand-in, and the run is offline`),
+          }
+        }
+        held += worst
+        attempts++
+        let result: StepCallResult<T>
+        try {
+          result = standIn
+            ? { value: await call.standIn!(object), usage: ZERO_USAGE, model }
+            : await call.call(object)
+        } catch (err) {
+          const error = asError(err)
+          // A call that goes through a ledgered cache of its own is refused the same two ways.
+          held -= worst
+          if (error.name === 'ReplayMiss' || error.name === 'SpendLedgerExceeded') {
+            attempts--
+            totals.deferred++
+            return {
+              status: 'deferred',
+              why: error.name === 'ReplayMiss' ? 'notCached' : 'overBudget',
+              error,
+            }
+          }
+          totals.failed++
+          note(false, error)
+          return { status: 'failed', error }
+        }
+        const usedModel = result.model ?? (standIn ? model : step.model)
+        // What the call cost goes on the ledger in the same tick as its hold is released, before the log
+        // is written: a call in flight is always either held or spent, and a failed write loses no cost.
+        held -= worst
+        ledger?.record({
+          kind,
+          model: usedModel ?? model,
+          ...(result.cached ? ZERO_USAGE : result.usage),
+          ...(result.cached ? { cached: true } : {}),
+          key,
+          label,
+        })
+        await log.append({
+          key,
+          step: stepName,
+          version: step.version,
+          objectId: object.id,
+          inputHash,
+          upstream,
+          ...(usedModel ? { model: usedModel } : {}),
+          ...result.usage,
+          output: result.value,
+          at: now(),
+        })
+        if (result.cached) totals.reused++
+        else totals.called++
+        note(true)
+        return { status: 'done', value: result.value, reused: Boolean(result.cached) }
+      } finally {
+        release()
+      }
+    },
+  }
+}
+
+export interface RunStepOptions<T> extends StepCall<T> {
+  log: GenerationLog
+  /** The run's spend ledger (ceiling, replay mode, report). */
+  ledger?: SpendLedger
   /** Run only these pairs (for example the stale list); others are left alone. */
   only?: readonly StalePair[]
+  /** Calls in flight at once (default 1). */
+  concurrency?: number
+  /**
+   * `stop` (default): a call that throws, or that the ledger refuses, stops
+   * the run with that error. `continue`: it is reported in `failed` or
+   * `deferred` and the other objects still run (a bulk extract step).
+   */
+  onError?: 'stop' | 'continue'
+  /** With `continue`: when to give up (see {@link StepRunnerOptions.stopAfter}). */
+  stopAfter?: StopRule | false
+  /** Run on the stand-in instead of the model. */
+  offline?: boolean
+  /** The log key for a pair (see {@link StepRunnerOptions.key}). */
+  key?: StepRunnerOptions['key']
   now?: () => string
 }
 
@@ -261,13 +544,22 @@ export interface RunStepResult<T> {
   results: Map<string, T>
   called: number
   reused: number
+  /** `onError: 'continue'`: the objects whose call threw. */
+  failed: Map<string, Error>
+  /** `onError: 'continue'`: the objects left for a later pass, and why. */
+  deferred: Map<string, 'notCached' | 'overBudget'>
+  /** Why the run gave up before the end; absent when it did not. */
+  stopped?: string
 }
 
 /**
  * Run one step over objects. Each call is appended to the log before its
  * value is returned; a pair already logged at this version with these inputs
- * is answered from the log (free). A thrown call stops the run; what was
- * logged before it stays, so the rerun resumes after it.
+ * is answered from the log (free). By default a thrown call stops the run;
+ * what was logged before it stays, so the rerun resumes after it. With
+ * `onError: 'continue'` and a `concurrency`, it is a bulk step: calls run side
+ * by side under the ledger's ceiling and each object ends done, failed or
+ * deferred.
  */
 export async function runStep<T>(
   graph: StepGraph,
@@ -279,64 +571,43 @@ export async function runStep<T>(
   const only = options.only
     ? new Set(options.only.filter((p) => p.step === stepName).map((p) => p.objectId))
     : null
-  const now = options.now ?? (() => new Date().toISOString())
-  const upstream = Object.fromEntries((step.dependsOn ?? []).map((d) => [d, graph.get(d).version]))
+  const keepGoing = options.onError === 'continue'
+  const runner = createStepRunner(graph, {
+    log: options.log,
+    ...(options.ledger ? { ledger: options.ledger } : {}),
+    concurrency: options.concurrency ?? 1,
+    stopAfter: keepGoing ? options.stopAfter ?? {} : false,
+    ...(options.offline ? { offline: true } : {}),
+    ...(options.key ? { key: options.key } : {}),
+    ...(options.now ? { now: options.now } : {}),
+  })
+  const todo = objects.filter((o) => appliesTo(step, o) && (!only || only.has(o.id)))
   const results = new Map<string, T>()
-  let called = 0
-  let reused = 0
-  const { ledger } = options
-  for (const object of objects) {
-    if (!appliesTo(step, object) || (only && !only.has(object.id))) continue
-    const inputHash = graph.inputHash(stepName, object)
-    const key = responseCacheKey(`step:${stepName}@${step.version}`, {
-      objectId: object.id,
-      inputHash,
-      upstream,
-    })
-    const logged = await options.log.get(key)
-    if (logged) {
-      reused++
-      results.set(object.id, logged.output as T)
-      ledger?.record({
-        kind: step.kind === 'compute' ? 'compute' : 'generate',
-        model: logged.model ?? step.model ?? 'model',
-        inputTokens: 0,
-        outputTokens: 0,
-        costUsd: 0,
-        cached: true,
-        key,
-        label: `${stepName}:${object.id}`,
-      })
-      continue
+  const failed = new Map<string, Error>()
+  const deferred = new Map<string, 'notCached' | 'overBudget'>()
+  let next = 0
+  let thrown: Error | undefined
+  const worker = async () => {
+    while (next < todo.length && !thrown) {
+      const object = todo[next++]!
+      const outcome = await runner.run(stepName, object, options)
+      if (outcome.status === 'done') results.set(object.id, outcome.value)
+      else if (outcome.status === 'stopped') return
+      else if (!keepGoing) thrown ??= outcome.error
+      else if (outcome.status === 'failed') failed.set(object.id, outcome.error)
+      else deferred.set(object.id, outcome.why)
     }
-    const estimate = options.estimateUsd?.(object) ?? 0
-    const kind = step.kind === 'compute' ? 'compute' : 'generate'
-    const model = step.model ?? 'model'
-    if (ledger?.replay) ledger.miss(kind, model, estimate)
-    ledger?.reserve(kind, model, estimate)
-    const { value, usage, model: usedModel } = await options.call(object)
-    called++
-    const entry: GenerationEntry = {
-      key,
-      step: stepName,
-      version: step.version,
-      objectId: object.id,
-      inputHash,
-      upstream,
-      ...(usedModel ?? step.model ? { model: usedModel ?? step.model } : {}),
-      ...usage,
-      output: value,
-      at: now(),
-    }
-    await options.log.append(entry)
-    ledger?.record({
-      kind,
-      model: usedModel ?? model,
-      ...usage,
-      key,
-      label: `${stepName}:${object.id}`,
-    })
-    results.set(object.id, value)
   }
-  return { results, called, reused }
+  const width = Math.max(1, Math.min(options.concurrency ?? 1, todo.length))
+  await Promise.all(Array.from({ length: width }, worker))
+  if (thrown) throw thrown
+  const totals = runner.totals()
+  return {
+    results,
+    called: totals.called,
+    reused: totals.reused,
+    failed,
+    deferred,
+    ...(totals.stopped ? { stopped: totals.stopped } : {}),
+  }
 }

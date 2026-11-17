@@ -20,7 +20,15 @@
  * Mode `choice` (per type) is a closed choice: the judge chooses among every
  * option (given, or the type's whole pool), each shown with its definition
  * and the wordings it covers, and "none" escalates or creates as configured.
- * No retrieval.
+ * No retrieval. The options can also be the proposal's own
+ * (`proposal.choice.options`), its k nearest pool records
+ * (`options: 'retrieved'`), or a list of relations each offered in both
+ * directions (`relations`; the decision records the relation and its
+ * direction).
+ *
+ * `allow` limits what a proposal may meet, before the nearest k are taken.
+ * `resolveMany` decides a list side by side against a closed pool;
+ * {@link vectorRetriever} retrieves over vectors held outside the provider.
  *
  * Every outcome writes a {@link DecisionRecord} through the provider (with
  * the TSV store, `Decision.tsv`). Its id is the proposal's identity (type,
@@ -132,6 +140,21 @@ export interface Proposal {
   source?: string
   /** A closed pool never mints: create becomes escalate. */
   closedPool?: boolean
+  /**
+   * This proposal's own closed choice: its options and, when they differ from
+   * the type's, the question. A proposal that carries one is decided by
+   * closed choice whatever the type's mode.
+   */
+  choice?: ProposalChoice
+}
+
+/** A closed choice asked about one proposal. */
+export interface ProposalChoice {
+  options: readonly ClosedChoiceOption[]
+  instructions?: string
+  noneLabel?: string
+  /** What "none" does for this proposal (default: the type's setting). */
+  none?: 'escalate' | 'create'
 }
 
 export type DecisionOutcome = 'found' | 'created' | 'escalated'
@@ -162,8 +185,14 @@ export interface DecisionRecord {
   proposalKey?: string
   /** Hash of the proposal's inputs: definition and context. */
   inputsHash?: string
-  /** What retrieved the candidates: `custom`, `semanticSearch`, `options` (choice), `none`. */
+  /**
+   * What retrieved the candidates: `custom`, `semanticSearch`, `none`, or for
+   * a closed choice `options` (the type's), `proposal` (its own), `relations`.
+   */
   retrievedBy?: string
+  /** Directed choice: the relation chosen, and whether it reads A to B (`forward`) or B to A. */
+  relation?: string
+  direction?: 'forward' | 'reverse'
   targetRank?: number
   targetScore?: number
   judgeVerdict?: string
@@ -212,6 +241,8 @@ export interface ResolveResult extends DecisionRecord {
   reused: boolean
   /** The judge was called (and paid for, unless its own cache answered). */
   judgeCalled: boolean
+  /** Bulk runs: the proposal could not be decided (the error's name); nothing was recorded. */
+  error?: string
 }
 
 export const DECISION_TYPE = 'Decision'
@@ -230,11 +261,63 @@ export interface ClosedChoiceOption {
   covers?: string | readonly string[]
   /** A grouping shown with the option (e.g. read / write). */
   group?: string
+  /** Anything else shown with the option (aliases, usage). */
+  context?: Record<string, string | undefined>
+  /** Its retrieval score, when the option was retrieved for this proposal. */
+  score?: number
+  /** Directed choice: the relation this option stands for, and which way it reads. */
+  relation?: string
+  direction?: 'forward' | 'reverse'
+}
+
+/** A relation offered in a directed choice. */
+export interface DirectedRelation {
+  id: string
+  /** What the relation says of two things, in the judge's words: `means('A', 'B')`. */
+  means: (from: string, to: string) => string
+  /** A relation that reads the same both ways is offered once. */
+  symmetric?: boolean
+}
+
+/**
+ * The options of a directed choice: each relation twice, as `A_rel_B`
+ * (forward) and `B_rel_A` (reverse), a symmetric one once. `a` and `b` are
+ * the labels the proposal uses for its two things.
+ */
+export function directedOptions(
+  relations: readonly DirectedRelation[],
+  a = 'A',
+  b = 'B'
+): ClosedChoiceOption[] {
+  return relations.flatMap((r) => {
+    const forward: ClosedChoiceOption = {
+      id: `${a}_${r.id}_${b}`,
+      definition: r.means(a, b),
+      relation: r.id,
+      direction: 'forward',
+    }
+    if (r.symmetric) return [forward]
+    return [
+      forward,
+      { id: `${b}_${r.id}_${a}`, definition: r.means(b, a), relation: r.id, direction: 'reverse' },
+    ]
+  })
 }
 
 export interface ClosedChoiceSettings {
-  /** The options. Default: every record of the type in the provider (aliases as `covers`). */
-  options?: readonly ClosedChoiceOption[]
+  /**
+   * The options: a list, a function of the proposal, or `'retrieved'` (the
+   * proposal's k nearest pool records, a key or name match first). Default:
+   * every record of the type in the provider (aliases as `covers`).
+   */
+  options?:
+    | readonly ClosedChoiceOption[]
+    | 'retrieved'
+    | ((
+        proposal: Proposal
+      ) => readonly ClosedChoiceOption[] | Promise<readonly ClosedChoiceOption[]>)
+  /** A directed choice: each relation is offered in both directions (see {@link directedOptions}). */
+  relations?: readonly DirectedRelation[]
   /** What "none" does: `escalate` (default; a person decides) or `create`. */
   none?: 'escalate' | 'create'
   /** The question, in the judge's words (default: the backend's closed-choice wording). */
@@ -298,7 +381,17 @@ export interface AdjudicatorOptions {
    * Retrieve the top k candidates for a proposal, best first. Default:
    * `provider.semanticSearch(noun, subjectText(proposal), { limit: k })`.
    */
-  retrieve?: (proposal: Proposal, k: number) => Promise<Array<{ id: string; score: number }>>
+  retrieve?: (
+    proposal: Proposal,
+    k: number,
+    filter?: RetrieveFilter
+  ) => Promise<Array<{ id: string; score: number }>>
+  /**
+   * Limit what a proposal may meet: a candidate (retrieved, matched by key or
+   * name, or an option) for which this is false is never shown or found. It
+   * is applied before the nearest k are taken.
+   */
+  allow?: (proposal: Proposal, candidateId: string) => boolean
   /** How a pool record is shown to the judge. Default {@link describeRecord}. */
   describe?: (record: Record<string, unknown>, noun: string) => JudgeSubject
   /** Known aliases of a pool record. Default: its `alsoRecordedAs` and `aliases` (array or comma list). */
@@ -322,6 +415,12 @@ export interface AdjudicatorOptions {
   /** Record "created" without persisting (measurement runs). Default false. */
   dryRun?: boolean
   now?: () => string
+}
+
+/** What a retriever is told beyond the proposal and k. */
+export interface RetrieveFilter {
+  /** False for a candidate this proposal may not meet: leave it out before taking the top k. */
+  allow: (candidateId: string) => boolean
 }
 
 // =============================================================================
@@ -515,8 +614,42 @@ function budgetError(err: unknown): boolean {
 // The adjudicator
 // =============================================================================
 
+/** Options for {@link Adjudicator.resolveMany}. */
+export interface BulkResolveOptions {
+  /** Decisions in flight at once (default 6). */
+  concurrency?: number
+  /** Called after each decision (progress, logging). */
+  onDecision?: (result: ResolveResult, index: number, total: number) => void | Promise<void>
+}
+
+export interface BulkResolveResult {
+  /** One result per proposal, in the order given. */
+  results: ResolveResult[]
+  /** Distinct proposals decided (or reused from the record). */
+  decided: number
+  /** Proposals with the identity of an earlier one in the list: they share its decision. */
+  duplicates: number
+  /** Proposals that could not be decided (their result carries `error`; nothing was recorded). */
+  failed: number
+}
+
 export interface Adjudicator {
+  /**
+   * Decide one proposal. Two calls in flight for one proposal (the same
+   * identity) share one decision.
+   */
   resolve(proposal: Proposal): Promise<ResolveResult>
+  /**
+   * Decide a list side by side against a closed pool. The pool does not grow
+   * during the call (every proposal is treated as `closedPool`), so order
+   * does not matter; a proposal with the identity of an earlier one is
+   * decided once, and one that throws does not stop the rest. For a pool
+   * that grows as it is decided, use {@link runOrdered}.
+   */
+  resolveMany(
+    proposals: readonly Proposal[],
+    options?: BulkResolveOptions
+  ): Promise<BulkResolveResult>
   /**
    * Add an escalated proposal to the pool as not yet accepted
    * (`gateStatus: 'queued'`), so later proposals meet it. No-op if present.
@@ -550,6 +683,10 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
   const judgeVersion = options.judge ? `${options.judge.id}@${options.judge.version}` : undefined
   const stats = { judgeCalls: 0, judgeCostUsd: 0, budgetRefusals: 0, reused: 0 }
   const names = new Map<string, Promise<NameIndex>>()
+  const inFlight = new Map<string, Promise<ResolveResult>>()
+  /** Estimates of judge calls now in flight, so calls side by side cannot pass the budget together. */
+  let heldUsd = 0
+  const allowed = (p: Proposal, id: string) => !options.allow || options.allow(p, id)
 
   function settings(noun: string) {
     const s = options.nouns?.[noun] ?? {}
@@ -613,20 +750,36 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
     p: Proposal,
     k: number
   ): Promise<{ hits: Array<{ id: string; score: number }>; by: string }> {
-    if (options.retrieve) return { hits: await options.retrieve(p, k), by: 'custom' }
+    const filter: RetrieveFilter = { allow: (id) => allowed(p, id) }
+    if (options.retrieve) {
+      const hits = await options.retrieve(p, k, filter)
+      return { hits: options.allow ? hits.filter((h) => filter.allow(h.id)) : hits, by: 'custom' }
+    }
     if (!hasSemanticSearch(provider)) return { hits: [], by: 'none' }
     const text = subjectText({
       name: p.name,
       ...(p.definition ? { definition: p.definition } : {}),
       ...(p.context ? { context: p.context } : {}),
     })
-    const hits = await provider.semanticSearch(p.noun, text, { limit: k })
-    return { hits: hits.map((h) => ({ id: h.$id, score: h.$score })), by: 'semanticSearch' }
+    // With a filter, ask for more until k allowed ones are in hand or the pool has no more.
+    for (let limit = options.allow ? k * 4 : k; ; limit *= 4) {
+      const raw = await provider.semanticSearch(p.noun, text, { limit })
+      const hits = raw
+        .map((h) => ({ id: h.$id, score: h.$score }))
+        .filter((h) => filter.allow(h.id))
+      if (!options.allow || hits.length >= k || raw.length < limit) {
+        return { hits: hits.slice(0, k), by: 'semanticSearch' }
+      }
+    }
   }
 
-  async function exactTier(
-    p: Proposal
-  ): Promise<{
+  /** A key, name or alias match the proposal is allowed to meet. */
+  async function exactHit(p: Proposal): ReturnType<typeof exactTier> {
+    const hit = await exactTier(p)
+    return hit && allowed(p, hit.id) ? hit : null
+  }
+
+  async function exactTier(p: Proposal): Promise<{
     id: string
     tier: 'key' | 'name' | 'alias'
     record: Record<string, unknown>
@@ -692,9 +845,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
   }
 
   /** Ask the judge, with the budget, ledger and error handling every mode shares. */
-  async function askJudge(
-    request: JudgeRequest
-  ): Promise<{
+  async function askJudge(request: JudgeRequest): Promise<{
     decision?: JudgeDecision
     failed?: { cause: 'budget' | 'error' | 'unavailable'; reason: string }
     called: boolean
@@ -702,7 +853,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
     if (!options.judge)
       return { failed: { cause: 'unavailable', reason: 'no judge configured' }, called: false }
     const estimate = options.judge.estimateUsd?.(request) ?? 0
-    if (stats.judgeCostUsd + estimate > maxUsd) {
+    if (stats.judgeCostUsd + heldUsd + estimate > maxUsd) {
       stats.budgetRefusals++
       return {
         failed: {
@@ -712,6 +863,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
         called: false,
       }
     }
+    heldUsd += estimate
     try {
       const decision = await options.judge.judge(request)
       stats.judgeCalls++
@@ -727,6 +879,8 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
         },
         called: true,
       }
+    } finally {
+      heldUsd -= estimate
     }
   }
 
@@ -791,7 +945,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
       ...(targetId ? { targetId } : {}),
       mechanism: 'override',
       tier: 'review',
-      mode: settings(p.noun).mode,
+      mode: p.choice ? 'choice' : settings(p.noun).mode,
       candidates: '',
       candidateSet: '',
       ...base,
@@ -825,21 +979,82 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
     return { ...record, reused: false, judgeCalled: false }
   }
 
-  async function choiceOptions(
+  interface ChoicePlan {
+    options: ClosedChoiceOption[]
+    /** Recorded as `retrievedBy`. */
+    by: string
+    /** The options carry retrieval scores. */
+    scored: boolean
+  }
+
+  /**
+   * Options that are a given list (the proposal's own, the type's list or
+   * function, or relations), not pool records. Undefined: the options come
+   * from the pool.
+   */
+  async function listedOptions(
     p: Proposal,
-    s: ClosedChoiceSettings | undefined
-  ): Promise<ClosedChoiceOption[]> {
-    if (s?.options) return [...s.options]
-    const rows = await listAll(p.noun)
-    return rows.map((r) => {
+    c: ClosedChoiceSettings | undefined
+  ): Promise<ChoicePlan | undefined> {
+    const plan = (options: readonly ClosedChoiceOption[], by: string): ChoicePlan => ({
+      options: options.filter((o) => allowed(p, o.id)),
+      by,
+      scored: options.some((o) => o.score !== undefined),
+    })
+    if (p.choice) return plan(p.choice.options, 'proposal')
+    if (c?.relations) return plan(directedOptions(c.relations), 'relations')
+    if (typeof c?.options === 'function') return plan(await c.options(p), 'options')
+    if (Array.isArray(c?.options))
+      return plan(c.options as readonly ClosedChoiceOption[], 'options')
+    return undefined
+  }
+
+  /** Options from the pool: the proposal's nearest k (`'retrieved'`), or every record of the type. */
+  async function poolOptions(
+    p: Proposal,
+    s: ReturnType<Adjudicator['settings']>
+  ): Promise<ChoicePlan> {
+    const optionOf = (r: Record<string, unknown>): ClosedChoiceOption => {
       const subject = describe(r, p.noun)
       return {
         id: String(r['$id']),
         name: subject.name,
         ...(subject.definition ? { definition: subject.definition } : {}),
-        ...(subject.context?.['aliases'] ? { covers: subject.context['aliases'] } : {}),
       }
-    })
+    }
+    if (s.choice?.options === 'retrieved') {
+      const hit = await exactHit(p)
+      const retrieved = await retrieve(p, s.k)
+      const hits = (
+        hit
+          ? [{ id: hit.id, score: 1 }, ...retrieved.hits.filter((h) => h.id !== hit.id)]
+          : retrieved.hits
+      ).slice(0, s.k)
+      const options = await Promise.all(
+        hits.map(async (h) => {
+          const record = (await provider.get(p.noun, h.id).catch(() => null)) ?? {
+            $id: h.id,
+            name: h.id,
+          }
+          const context = describe(record, p.noun).context
+          return {
+            ...optionOf({ ...record, $id: h.id }),
+            ...(context ? { context } : {}),
+            score: Number(h.score.toFixed(4)),
+          }
+        })
+      )
+      return { options, by: retrieved.by, scored: true }
+    }
+    const rows = (await listAll(p.noun)).filter((r) => allowed(p, String(r['$id'])))
+    return {
+      options: rows.map((r) => {
+        const aliases = describe(r, p.noun).context?.['aliases']
+        return { ...optionOf(r), ...(aliases ? { covers: aliases } : {}) }
+      }),
+      by: 'options',
+      scored: false,
+    }
   }
 
   async function resolveChoice(
@@ -847,13 +1062,18 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
     id: string,
     existing: DecisionRecord | null,
     base: Pick<DecisionRecord, 'proposalKey' | 'inputsHash'>,
-    stale: string[]
+    stale: string[],
+    listed: ChoicePlan | undefined
   ): Promise<ResolveResult> {
     const s = settings(p.noun)
-    const opts = await choiceOptions(p, s.choice)
+    const plan = listed ?? (await poolOptions(p, s))
+    const opts = plan.options
     const candidates: JudgeCandidate[] = opts.map((o, i) => {
       const covers = typeof o.covers === 'string' ? o.covers : (o.covers ?? []).join(', ')
       const context: Record<string, string> = {}
+      for (const [k, v] of Object.entries(o.context ?? {})) {
+        if (typeof v === 'string' && v.trim() !== '') context[k] = v
+      }
       if (covers) context['covers'] = covers
       if (o.group) context['group'] = o.group
       return {
@@ -862,7 +1082,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
         ...(o.definition ? { definition: o.definition } : {}),
         ...(Object.keys(context).length ? { context } : {}),
         rank: i + 1,
-        score: 0,
+        score: o.score ?? 0,
       }
     })
     const candidateSet = hash(
@@ -880,10 +1100,12 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
       return { ...existing, $id: id, reused: true, judgeCalled: false }
     }
 
+    const instructions = p.choice?.instructions ?? s.choice?.instructions
+    const noneLabel = p.choice?.noneLabel ?? s.choice?.noneLabel
     const question: JudgeQuestion = {
       kind: 'choice',
-      ...(s.choice?.instructions ? { instructions: s.choice.instructions } : {}),
-      ...(s.choice?.noneLabel ? { noneLabel: s.choice.noneLabel } : {}),
+      ...(instructions ? { instructions } : {}),
+      ...(noneLabel ? { noneLabel } : {}),
     }
     const request: JudgeRequest = {
       noun: p.noun,
@@ -895,13 +1117,18 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
       candidates,
       question,
     }
-    const asked = await askJudge(request)
+    // Nothing to choose among (every option filtered out, or nothing retrieved): the judge is not asked.
+    const asked: Awaited<ReturnType<typeof askJudge>> = candidates.length
+      ? await askJudge(request)
+      : { called: false }
     const d = asked.decision
     let outcome: DecisionOutcome = 'escalated'
     let mechanism: string
     let targetId: string | undefined
     let judgment: Judgment | undefined
-    if (!d) {
+    if (!candidates.length) {
+      mechanism = 'choice-no-options'
+    } else if (!d) {
       mechanism = `judge-${asked.failed!.cause}`
       judgment = { kind: 'failed', cause: asked.failed!.cause, reason: asked.failed!.reason }
     } else {
@@ -916,7 +1143,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
       } else if (d.verdict === 'same') {
         mechanism = 'choice-unknown-option'
       } else if (d.verdict === 'none' && sure) {
-        if ((s.choice?.none ?? 'escalate') === 'create' && !p.closedPool) {
+        if ((p.choice?.none ?? s.choice?.none ?? 'escalate') === 'create' && !p.closedPool) {
           outcome = 'created'
           targetId = await createTarget(p)
           mechanism = 'choice-none-create'
@@ -924,6 +1151,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
       } else mechanism = 'choice-unsure'
     }
     const targetIndex = targetId ? candidates.findIndex((c) => c.id === targetId) : -1
+    const chosen = targetIndex >= 0 ? opts[targetIndex] : undefined
     const record: DecisionRecord = {
       $id: id,
       noun: p.noun,
@@ -934,11 +1162,20 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
       mechanism,
       tier: 'choice',
       mode: 'choice',
-      candidates: candidates.map((c) => c.id).join('; '),
+      candidates: candidates
+        .map((c) => (plan.scored ? `${c.id}@${c.score.toFixed(4)}` : c.id))
+        .join('; '),
       candidateSet,
       ...base,
-      retrievedBy: 'options',
-      ...(targetIndex >= 0 ? { targetRank: targetIndex + 1 } : {}),
+      retrievedBy: plan.by,
+      ...(chosen?.relation ? { relation: chosen.relation } : {}),
+      ...(chosen?.direction ? { direction: chosen.direction } : {}),
+      ...(targetIndex >= 0
+        ? {
+            targetRank: targetIndex + 1,
+            ...(plan.scored ? { targetScore: candidates[targetIndex]!.score } : {}),
+          }
+        : {}),
       confidence: d?.probability ?? 0,
       decidedBy: 'gate',
       ...(stale.length && existing ? { staleBecause: stale.join(', ') } : {}),
@@ -951,7 +1188,7 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
     return { ...record, reused: false, judgeCalled: asked.called }
   }
 
-  return {
+  const api: Adjudicator = {
     stats: () => ({ ...stats }),
     settings,
 
@@ -975,189 +1212,271 @@ export function createAdjudicator(options: AdjudicatorOptions): Adjudicator {
 
     async resolve(proposal: Proposal): Promise<ResolveResult> {
       const id = decisionId(proposal)
-      const existing = (await provider
-        .get(decisionType, id)
-        .catch(() => null)) as DecisionRecord | null
-      const base = { proposalKey: proposalKey(proposal), inputsHash: proposalInputsHash(proposal) }
-      const s = settings(proposal.noun)
-
-      // 1. A review decision outranks everything.
-      const override = options.overrides ? await options.overrides(proposal) : undefined
-      if (override) return applyOverride(proposal, override, id, existing, base)
-
-      // An escalation a person has decided (status changed by hand) is left alone.
-      if (existing && existing.outcome === 'escalated' && existing.status !== 'open') {
+      const running = inFlight.get(id)
+      if (running) {
+        const shared = await running
         stats.reused++
-        return { ...existing, $id: id, reused: true, judgeCalled: false }
+        return { ...shared, reused: true, judgeCalled: false }
       }
-
-      const stale = existing ? staleness(existing, base.inputsHash) : []
-
-      // 2. A found or created decision stands while nothing it rests on changed.
-      if (existing && stale.length === 0 && existing.outcome !== 'escalated' && existing.targetId) {
-        if (existing.outcome === 'created') {
-          if (!(await exists(proposal.noun, existing.targetId))) await createTarget(proposal)
-          stats.reused++
-          return { ...existing, $id: id, reused: true, judgeCalled: false }
-        }
-        if (await exists(proposal.noun, existing.targetId)) {
-          stats.reused++
-          return { ...existing, $id: id, reused: true, judgeCalled: false }
-        }
-        stale.push('target missing')
-      }
-
-      if (s.mode === 'choice') return resolveChoice(proposal, id, existing, base, stale)
-
-      // 3. Key, name and alias.
-      const hit = await exactTier(proposal)
-      let toJudge: typeof hit = null
-      let exact: typeof hit = null
-      if (hit?.tier === 'key') {
-        const theirs = describe(hit.record, proposal.noun).definition
-        const disagree =
-          s.keyMatch === 'judge' ||
-          (s.keyMatch === 'compare' &&
-            !!proposal.definition &&
-            !!theirs &&
-            !agree(proposal.definition, theirs))
-        if (disagree) toJudge = hit
-        else exact = hit
-      } else if (hit) {
-        if (s.nameMatch === 'judge') toJudge = hit
-        else exact = hit
-      }
-
-      // 4. Retrieval.
-      const retrieved = exact ? { hits: [], by: 'none' } : await retrieve(proposal, s.k)
-      const hits = toJudge
-        ? [{ id: toJudge.id, score: 1 }, ...retrieved.hits.filter((h) => h.id !== toJudge!.id)]
-        : retrieved.hits
-      const candidates: GateCandidate[] = exact
-        ? [{ id: exact.id, score: 1, exact: true }]
-        : hits.map((h) => ({ id: h.id, score: h.score, exact: false }))
-      const ranked = rankCandidates(candidates).slice(0, s.k)
-      const candidateSet = hash(ranked.map((c) => c.id).join('\n'))
-
-      // An escalation with the same candidates, nothing else changed, is not judged again.
-      if (
-        existing &&
-        existing.outcome === 'escalated' &&
-        stale.length === 0 &&
-        existing.candidateSet === candidateSet
-      ) {
-        stats.reused++
-        return { ...existing, $id: id, reused: true, judgeCalled: false }
-      }
-      if (existing && existing.candidateSet !== candidateSet && existing.outcome === 'escalated') {
-        stale.push('candidates changed')
-      }
-
-      // 5. The judge, through the gate core's guardrails.
-      let judgeDecision: JudgeDecision | undefined
-      let judgeCalled = false
-      const policy: JudgePolicy = {
-        k: s.k,
-        sameFloor: s.sameFloor,
-        minProbability: s.minProbability,
-      }
-      const ports: FindPorts = {
-        exact: async () => (exact ? { id: exact.id, score: 1, exact: true } : null),
-        lexical: async () => [],
-        vector: async () => ranked,
-        thresholds: () => options.thresholds ?? null,
-        judgePolicy: () => policy,
-        judge: async (_input, shown): Promise<Judgment> => {
-          const request: JudgeRequest = {
-            noun: proposal.noun,
-            proposal: {
-              name: proposal.name,
-              ...(proposal.definition ? { definition: proposal.definition } : {}),
-              ...(proposal.context ? { context: proposal.context } : {}),
-            },
-            candidates: await Promise.all(
-              shown.map(async (c, i) => {
-                const record = (await provider.get(proposal.noun, c.id).catch(() => null)) ?? {
-                  $id: c.id,
-                  name: c.id,
-                }
-                return { ...describe(record, proposal.noun), id: c.id, rank: i + 1, score: c.score }
-              })
-            ),
-          }
-          const asked = await askJudge(request)
-          judgeCalled = asked.called
-          if (!asked.decision) {
-            const f = asked.failed!
-            return { kind: 'failed', cause: f.cause, reason: f.reason }
-          }
-          judgeDecision = asked.decision
-          return judgmentFrom(asked.decision)
-        },
-      }
-
-      const evidence = await collect(
-        {
-          text: proposal.name,
-          noun: proposal.noun,
-          mode: 'asymmetric-match',
-          ...(proposal.closedPool ? { closedPool: true } : {}),
-        },
-        ports
-      )
-      const verdict: Verdict = decide(evidence)
-
-      let outcome: DecisionOutcome
-      let targetId: string | undefined
-      if (verdict.kind === 'link') {
-        outcome = 'found'
-        targetId = verdict.canonical
-      } else if (verdict.kind === 'mint') {
-        outcome = 'created'
-        targetId = await createTarget(proposal)
-      } else {
-        outcome = 'escalated'
-      }
-
-      const judgment = evidence.judgment
-      const targetIndex = targetId ? ranked.findIndex((c) => c.id === targetId) : -1
-      const tier: DecisionRecord['tier'] = exact
-        ? exact.tier
-        : verdict.mechanism === 'auto-link'
-        ? 'similarity'
-        : judgment
-        ? 'judge'
-        : 'none'
-      const record: DecisionRecord = {
-        $id: id,
-        noun: proposal.noun,
-        name: proposal.name,
-        ...(proposal.source ? { source: proposal.source } : {}),
-        ...(toJudge ? { nameHit: `${toJudge.tier}:${toJudge.id}` } : {}),
-        outcome,
-        ...(targetId ? { targetId } : {}),
-        mechanism: verdict.mechanism,
-        tier,
-        mode: 'match',
-        candidates: ranked.map((c) => `${c.id}@${c.score.toFixed(4)}`).join('; '),
-        candidateSet,
-        ...base,
-        retrievedBy: exact ? 'none' : retrieved.by,
-        ...(targetIndex >= 0
-          ? { targetRank: targetIndex + 1, targetScore: ranked[targetIndex]!.score }
-          : {}),
-        confidence: verdict.confidence,
-        ...(verdict.kind === 'quarantine' ? { reason: verdict.reason } : {}),
-        decidedBy: 'gate',
-        ...(stale.length && existing ? { staleBecause: stale.join(', ') } : {}),
-        stepVersion,
-        status: outcome === 'escalated' ? 'open' : 'decided',
-        decidedAt: now(),
-      }
-      judgeFieldsOnRecord(record, judgment ?? undefined, judgeDecision)
-      await persist(id, record, Boolean(existing))
-      return { ...record, reused: false, judgeCalled }
+      const run = resolveOne(proposal, id).finally(() => inFlight.delete(id))
+      inFlight.set(id, run)
+      return run
     },
+
+    async resolveMany(proposals, bulk = {}): Promise<BulkResolveResult> {
+      const results = new Array<ResolveResult>(proposals.length)
+      const firstOf = new Map<string, number>()
+      const todo: number[] = []
+      const copies: Array<[number, number]> = []
+      proposals.forEach((p, i) => {
+        const id = decisionId(p)
+        const first = firstOf.get(id)
+        if (first === undefined) {
+          firstOf.set(id, i)
+          todo.push(i)
+        } else copies.push([i, first])
+      })
+      let next = 0
+      let done = 0
+      let failed = 0
+      const worker = async () => {
+        while (next < todo.length) {
+          const i = todo[next++]!
+          const p: Proposal = { ...proposals[i]!, closedPool: true }
+          try {
+            results[i] = await api.resolve(p)
+          } catch (err) {
+            failed++
+            results[i] = notDecided(p, err)
+          }
+          await bulk.onDecision?.(results[i]!, done++, todo.length)
+        }
+      }
+      const width = Math.max(1, Math.min(bulk.concurrency ?? 6, todo.length))
+      await Promise.all(Array.from({ length: width }, worker))
+      for (const [i, first] of copies) {
+        results[i] = { ...results[first]!, reused: true, judgeCalled: false }
+      }
+      return { results, decided: todo.length - failed, duplicates: copies.length, failed }
+    },
+  }
+  return api
+
+  /** What a bulk run returns for a proposal that threw: open, not recorded, to be run again. */
+  function notDecided(p: Proposal, err: unknown): ResolveResult {
+    return {
+      $id: decisionId(p),
+      noun: p.noun,
+      name: p.name,
+      ...(p.source ? { source: p.source } : {}),
+      outcome: 'escalated',
+      mechanism: 'not-decided',
+      tier: 'none',
+      candidates: '',
+      candidateSet: '',
+      proposalKey: proposalKey(p),
+      inputsHash: proposalInputsHash(p),
+      confidence: 0,
+      reason: err instanceof Error ? err.message : String(err),
+      stepVersion,
+      status: 'open',
+      decidedAt: now(),
+      reused: false,
+      judgeCalled: false,
+      error: err instanceof Error ? err.name : 'Error',
+    }
+  }
+
+  async function resolveOne(proposal: Proposal, id: string): Promise<ResolveResult> {
+    const existing = (await provider
+      .get(decisionType, id)
+      .catch(() => null)) as DecisionRecord | null
+    const base = { proposalKey: proposalKey(proposal), inputsHash: proposalInputsHash(proposal) }
+    const s = settings(proposal.noun)
+
+    // 1. A review decision outranks everything.
+    const override = options.overrides ? await options.overrides(proposal) : undefined
+    if (override) return applyOverride(proposal, override, id, existing, base)
+
+    // An escalation a person has decided (status changed by hand) is left alone.
+    if (existing && existing.outcome === 'escalated' && existing.status !== 'open') {
+      stats.reused++
+      return { ...existing, $id: id, reused: true, judgeCalled: false }
+    }
+
+    const stale = existing ? staleness(existing, base.inputsHash) : []
+    const choiceMode = s.mode === 'choice' || !!proposal.choice
+    const listed = choiceMode ? await listedOptions(proposal, s.choice) : undefined
+    // A choice among listed options is found while its target is still on the list.
+    const stands = (target: string) =>
+      listed
+        ? Promise.resolve(listed.options.some((o) => o.id === target))
+        : exists(proposal.noun, target)
+
+    // 2. A found or created decision stands while nothing it rests on changed.
+    if (existing && stale.length === 0 && existing.outcome !== 'escalated' && existing.targetId) {
+      if (existing.outcome === 'created') {
+        if (!(await exists(proposal.noun, existing.targetId))) await createTarget(proposal)
+        stats.reused++
+        return { ...existing, $id: id, reused: true, judgeCalled: false }
+      }
+      if (await stands(existing.targetId)) {
+        stats.reused++
+        return { ...existing, $id: id, reused: true, judgeCalled: false }
+      }
+      stale.push('target missing')
+    }
+
+    if (choiceMode) return resolveChoice(proposal, id, existing, base, stale, listed)
+
+    // 3. Key, name and alias.
+    const hit = await exactHit(proposal)
+    let toJudge: typeof hit = null
+    let exact: typeof hit = null
+    if (hit?.tier === 'key') {
+      const theirs = describe(hit.record, proposal.noun).definition
+      const disagree =
+        s.keyMatch === 'judge' ||
+        (s.keyMatch === 'compare' &&
+          !!proposal.definition &&
+          !!theirs &&
+          !agree(proposal.definition, theirs))
+      if (disagree) toJudge = hit
+      else exact = hit
+    } else if (hit) {
+      if (s.nameMatch === 'judge') toJudge = hit
+      else exact = hit
+    }
+
+    // 4. Retrieval.
+    const retrieved = exact ? { hits: [], by: 'none' } : await retrieve(proposal, s.k)
+    const hits = toJudge
+      ? [{ id: toJudge.id, score: 1 }, ...retrieved.hits.filter((h) => h.id !== toJudge!.id)]
+      : retrieved.hits
+    const candidates: GateCandidate[] = exact
+      ? [{ id: exact.id, score: 1, exact: true }]
+      : hits.map((h) => ({ id: h.id, score: h.score, exact: false }))
+    const ranked = rankCandidates(candidates).slice(0, s.k)
+    const candidateSet = hash(ranked.map((c) => c.id).join('\n'))
+
+    // An escalation with the same candidates, nothing else changed, is not judged again.
+    if (
+      existing &&
+      existing.outcome === 'escalated' &&
+      stale.length === 0 &&
+      existing.candidateSet === candidateSet
+    ) {
+      stats.reused++
+      return { ...existing, $id: id, reused: true, judgeCalled: false }
+    }
+    if (existing && existing.candidateSet !== candidateSet && existing.outcome === 'escalated') {
+      stale.push('candidates changed')
+    }
+
+    // 5. The judge, through the gate core's guardrails.
+    let judgeDecision: JudgeDecision | undefined
+    let judgeCalled = false
+    const policy: JudgePolicy = {
+      k: s.k,
+      sameFloor: s.sameFloor,
+      minProbability: s.minProbability,
+    }
+    const ports: FindPorts = {
+      exact: async () => (exact ? { id: exact.id, score: 1, exact: true } : null),
+      lexical: async () => [],
+      vector: async () => ranked,
+      thresholds: () => options.thresholds ?? null,
+      judgePolicy: () => policy,
+      judge: async (_input, shown): Promise<Judgment> => {
+        const request: JudgeRequest = {
+          noun: proposal.noun,
+          proposal: {
+            name: proposal.name,
+            ...(proposal.definition ? { definition: proposal.definition } : {}),
+            ...(proposal.context ? { context: proposal.context } : {}),
+          },
+          candidates: await Promise.all(
+            shown.map(async (c, i) => {
+              const record = (await provider.get(proposal.noun, c.id).catch(() => null)) ?? {
+                $id: c.id,
+                name: c.id,
+              }
+              return { ...describe(record, proposal.noun), id: c.id, rank: i + 1, score: c.score }
+            })
+          ),
+        }
+        const asked = await askJudge(request)
+        judgeCalled = asked.called
+        if (!asked.decision) {
+          const f = asked.failed!
+          return { kind: 'failed', cause: f.cause, reason: f.reason }
+        }
+        judgeDecision = asked.decision
+        return judgmentFrom(asked.decision)
+      },
+    }
+
+    const evidence = await collect(
+      {
+        text: proposal.name,
+        noun: proposal.noun,
+        mode: 'asymmetric-match',
+        ...(proposal.closedPool ? { closedPool: true } : {}),
+      },
+      ports
+    )
+    const verdict: Verdict = decide(evidence)
+
+    let outcome: DecisionOutcome
+    let targetId: string | undefined
+    if (verdict.kind === 'link') {
+      outcome = 'found'
+      targetId = verdict.canonical
+    } else if (verdict.kind === 'mint') {
+      outcome = 'created'
+      targetId = await createTarget(proposal)
+    } else {
+      outcome = 'escalated'
+    }
+
+    const judgment = evidence.judgment
+    const targetIndex = targetId ? ranked.findIndex((c) => c.id === targetId) : -1
+    const tier: DecisionRecord['tier'] = exact
+      ? exact.tier
+      : verdict.mechanism === 'auto-link'
+      ? 'similarity'
+      : judgment
+      ? 'judge'
+      : 'none'
+    const record: DecisionRecord = {
+      $id: id,
+      noun: proposal.noun,
+      name: proposal.name,
+      ...(proposal.source ? { source: proposal.source } : {}),
+      ...(toJudge ? { nameHit: `${toJudge.tier}:${toJudge.id}` } : {}),
+      outcome,
+      ...(targetId ? { targetId } : {}),
+      mechanism: verdict.mechanism,
+      tier,
+      mode: 'match',
+      candidates: ranked.map((c) => `${c.id}@${c.score.toFixed(4)}`).join('; '),
+      candidateSet,
+      ...base,
+      retrievedBy: exact ? 'none' : retrieved.by,
+      ...(targetIndex >= 0
+        ? { targetRank: targetIndex + 1, targetScore: ranked[targetIndex]!.score }
+        : {}),
+      confidence: verdict.confidence,
+      ...(verdict.kind === 'quarantine' ? { reason: verdict.reason } : {}),
+      decidedBy: 'gate',
+      ...(stale.length && existing ? { staleBecause: stale.join(', ') } : {}),
+      stepVersion,
+      status: outcome === 'escalated' ? 'open' : 'decided',
+      decidedAt: now(),
+    }
+    judgeFieldsOnRecord(record, judgment ?? undefined, judgeDecision)
+    await persist(id, record, Boolean(existing))
+    return { ...record, reused: false, judgeCalled }
   }
 }
 
@@ -1294,4 +1613,57 @@ export function overridesFrom(rows: readonly OverrideRow[]): OverrideLookup {
   return (p) =>
     (p.source ? bySource.get(`${p.noun}\u0000${p.source}`) : undefined) ??
     byName.get(`${p.noun}\u0000${nameKey(p.name)}`)
+}
+
+// =============================================================================
+// Retrieval over vectors held outside the provider
+// =============================================================================
+
+export interface VectorRetrieverOptions {
+  /**
+   * The pool: one vector per candidate id (an embedding cache read once, not
+   * the provider's own vectors). Ties keep this order.
+   */
+  pool: Iterable<readonly [string, ArrayLike<number>]>
+  /** The proposal's vector. Undefined: nothing is retrieved for it. */
+  query: (
+    proposal: Proposal
+  ) => ArrayLike<number> | undefined | Promise<ArrayLike<number> | undefined>
+  /** Candidates shown first whatever their score (a mapper's own "nearest"), at score 1. */
+  force?: (proposal: Proposal) => readonly string[]
+}
+
+function unitVector(v: ArrayLike<number>): Float32Array {
+  let s = 0
+  for (let i = 0; i < v.length; i++) s += v[i]! * v[i]!
+  s = Math.sqrt(s) || 1
+  return Float32Array.from(v as ArrayLike<number>, (x) => x / s)
+}
+
+/**
+ * A `retrieve` for {@link AdjudicatorOptions} over vectors held outside the
+ * provider: cosine top k, with the adjudicator's `allow` filter applied
+ * before the top k are taken. The pool is normalised once.
+ */
+export function vectorRetriever(
+  options: VectorRetrieverOptions
+): NonNullable<AdjudicatorOptions['retrieve']> {
+  let pool: Array<{ id: string; vector: Float32Array }> | undefined
+  return async (proposal, k, filter) => {
+    pool ??= [...options.pool].map(([id, v]) => ({ id, vector: unitVector(v) }))
+    const allow = filter?.allow ?? (() => true)
+    const forced = (options.force?.(proposal) ?? []).filter((id) => allow(id))
+    const raw = await options.query(proposal)
+    if (!raw) return forced.map((id) => ({ id, score: 1 })).slice(0, k)
+    const q = unitVector(raw)
+    const scored: Array<{ id: string; score: number }> = []
+    for (const { id, vector } of pool) {
+      if (!allow(id) || forced.includes(id)) continue
+      let score = 0
+      for (let j = 0; j < q.length; j++) score += q[j]! * vector[j]!
+      scored.push({ id, score })
+    }
+    scored.sort((a, b) => b.score - a.score)
+    return [...forced.map((id) => ({ id, score: 1 })), ...scored].slice(0, k)
+  }
 }
