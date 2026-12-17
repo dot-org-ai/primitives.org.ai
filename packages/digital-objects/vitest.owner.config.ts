@@ -1,0 +1,23 @@
+import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+
+export default defineWorkersConfig({
+  test: {
+    poolOptions: {
+      workers: {
+        // Isolate by fresh physical IDs. Popping a SQLite storage stack with
+        // pending alarms leaves live WAL/SHM handles in this Miniflare build.
+        isolatedStorage: false,
+        main: './test/owner.fixture.ts',
+        miniflare: {
+          compatibilityDate: '2025-09-01',
+          compatibilityFlags: ['nodejs_compat'],
+          durableObjects: {
+            WRITERS: { className: 'TestOwner', useSQLite: true },
+            DIRECTORY: { className: 'Directory', useSQLite: true },
+          },
+        },
+      },
+    },
+    include: ['test/owner.integration.ts'],
+  },
+})

@@ -10,6 +10,44 @@ Unified storage primitive for AI primitives - a linguistically-aware entity and 
 
 `digital-objects` provides a coherent model for defining and managing entities (nouns/things) and relationships (verbs/actions). It automatically derives linguistic forms (pluralization, verb conjugation) and unifies events, graph edges, and audit trails into a single "action" concept.
 
+## SQLite owner for the dotdo rewrite
+
+`digital-objects/durable-worker` exports `DurableOwner` for Workers with SQLite
+DOs and `nodejs_compat`. The portable wire types and validators live in
+`digital-objects/durable-contract`. Existing memory, service and NS exports
+keep their 1.x behavior. Allocate a fresh DO namespace for this implementation.
+It cannot recover receipts from a legacy memory store or infer unlink history
+from previously deleted actions.
+
+Only bind owners to trusted application and reconciliation Workers. Override
+`authorize(route, operation)` to consult a separate authority on every request.
+The default denies access. Resolve the physical ID, generation and epoch there.
+Derive the actor and session at the gateway. Each physical owner accepts one
+route, stores records by type and ID and orders **its own** commits by sequence.
+Use one writer for a strict namespace order.
+
+`mutate(route, command)` atomically saves the new record, explicit link deltas,
+immutable version, action step and receipt. Use a unique action invocation ID
+and idempotency key. Retry the exact same command for a lost response.
+`expected` checks the prior record sequence, including tombstones, with
+`'0'` for an absent record. `get` returns that latest version. Use `links`
+for live edges and `history` for replay. The version journal retains tombstones.
+
+Implement `deliver` for alarm-driven batch sending. After six alarm retries,
+wake a pending owner through an external `sweep`. Independently compare
+`inspect().committed` with actual sink bytes, including absent suffixes. Replay
+missing intervals from `history`. Only trusted reconcilers should advance
+`audit` or `publish` with a verified contiguous head. `ack` asserts both.
+Backlog credit returns through the lower of these two cursors. The default cap
+is 10,000 changes. No acknowledgement deletes history.
+
+Before changing routes, drain and permanently `fence` the old writer at a
+verified head. Quarantine restorations until a new generation is externally
+granted. Automatic relocation and production migration remain disabled.
+
+Run `pnpm --filter digital-objects build` and `pnpm --filter digital-objects
+test:owner` to exercise SQLite transactions and alarms in local workerd.
+
 ## Core Concepts
 
 ### Nouns and Things

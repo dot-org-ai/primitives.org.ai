@@ -1,0 +1,391 @@
+import { DurableObject } from 'cloudflare:workers'
+import {
+  canonical, routeKey, sealVersion, sha256, validateRoute, ZERO,
+  type Command, type Delta, type Head, type Receipt, type Route, type Version,
+} from './durable-contract.js'
+
+export type OwnerOperation = 'read' | 'write' | 'ack' | 'deliver'
+
+/** Decimal text preserves UInt64 positions through SQLite and Worker RPC. */
+function position(seq: string): string {
+  if (typeof seq !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(seq) ||
+      BigInt(seq) > 0xffffffffffffffffn) throw Error('invalid_cursor')
+  return seq.padStart(20, '0')
+}
+
+function seqOf(position: string): string {
+  return BigInt(position).toString()
+}
+
+function at(route: Route, seq: string, digest: string): Head {
+  const { tenant, env, ns, branch, variant, owner, gen, epoch, obj } = route
+  return { tenant, env, ns, branch, variant, owner, gen, epoch, obj, seq, digest }
+}
+
+// SQLite binds strings as UTF-8. An unpaired surrogate would alias U+FFFD.
+function text(value: unknown): value is string {
+  return typeof value === 'string' && !/[\ud800-\udfff]/u.test(value)
+}
+
+function present(value: unknown): value is string {
+  return text(value) && value.length > 0 && !value.includes('\0')
+}
+
+function validateCommand(cmd: Command): void {
+  if (!cmd || ![cmd.key, cmd.act, cmd.actor, cmd.type, cmd.id, cmd.event].every(present) ||
+      !text(cmd.session) || !Number.isInteger(cmd.step) || cmd.step < 0 || cmd.step > 65535 ||
+      (cmd.content !== undefined && !text(cmd.content)) ||
+      (cmd.deleted !== undefined && cmd.deleted !== 0 && cmd.deleted !== 1) ||
+      (cmd.rels !== undefined && !Array.isArray(cmd.rels))) throw Error('invalid_command')
+  if (cmd.expected !== undefined) position(cmd.expected)
+  if (cmd.data !== undefined) {
+    if (!text(cmd.data)) throw Error('invalid_command')
+    const data: unknown = JSON.parse(cmd.data)
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('invalid_command')
+  }
+  if (cmd.reserve !== undefined && (!cmd.reserve || !present(cmd.reserve.order) ||
+      cmd.data !== undefined || cmd.rels !== undefined || cmd.content !== undefined || cmd.deleted)) {
+    throw Error('invalid_reservation')
+  }
+  const seen = new Set<string>()
+  for (const link of cmd.rels ?? []) {
+    if (!link || !present(link.verb) || !present(link.ref) ||
+        (link.deleted !== 0 && link.deleted !== 1) || (cmd.deleted && !link.deleted)) {
+      throw Error('invalid_command')
+    }
+    const key = JSON.stringify([link.verb, link.ref])
+    if (seen.has(key)) throw Error('invalid_command')
+    seen.add(key)
+  }
+}
+
+type StateRow = {
+  route: string
+  fenced: number
+  delivered: string
+  audited: string
+  published: string
+  failures: number
+}
+
+type Progress = 'delivered' | 'audited' | 'published'
+
+/**
+ * One deliberately immutable route per physical SQLite DO. Bind only to trusted
+ * gateway and reconciler Workers. Each operation needs a current external grant,
+ * including retries, reads and alarms. The journal doubles as the durable outbox:
+ * only its suffix beyond min(audited, published) consumes backlog credit.
+ */
+export class DurableOwner<Env = unknown> extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS owner_state (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), route TEXT NOT NULL,
+        fenced INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0,
+        delivered TEXT NOT NULL, audited TEXT NOT NULL, published TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS owner_versions (
+        pos TEXT PRIMARY KEY, digest TEXT NOT NULL, version TEXT NOT NULL,
+        act TEXT NOT NULL, step INTEGER NOT NULL, idem TEXT NOT NULL, receipt TEXT NOT NULL,
+        UNIQUE(act, step), UNIQUE(idem, step)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS owner_docs (
+        type TEXT NOT NULL, id TEXT NOT NULL, pos TEXT NOT NULL, PRIMARY KEY(type,id)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS owner_links (
+        type TEXT NOT NULL, id TEXT NOT NULL, verb TEXT NOT NULL, ref TEXT NOT NULL,
+        PRIMARY KEY(type,id,verb,ref)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS owner_orders (
+        type TEXT NOT NULL, id TEXT NOT NULL, order_id TEXT NOT NULL, PRIMARY KEY(type,id,order_id)
+      ) WITHOUT ROWID;
+    `)
+  }
+
+  protected get backlogCap(): number { return 10_000 }
+  protected get alarmDelayMs(): number { return 1000 }
+  protected get deliveryBatchSize(): number { return 100 }
+
+  /** Resolve an external route and policy. An old local SQLite image alone cannot grant authority. */
+  protected async authorize(_route: Route, _op: OwnerOperation): Promise<void> {
+    throw Error('forbidden')
+  }
+
+  /** Optional binding. A successful send advances delivery only. */
+  protected deliver?(route: Route, batch: Version[]): Promise<void>
+
+  /** Synchronous transaction extension point. Throwing here aborts all changes. */
+  protected beforeCommit(_row: Version): void {}
+
+  get #sql() { return this.ctx.storage.sql }
+
+  #state(): StateRow | undefined {
+    return this.#sql.exec<StateRow>('SELECT * FROM owner_state WHERE singleton=1').toArray()[0]
+  }
+
+  #init(route: Route) {
+    const zero = position('0')
+    this.#sql.exec(
+      'INSERT INTO owner_state(singleton,route,delivered,audited,published) VALUES(1,?,?,?,?)',
+      JSON.stringify(route), zero, zero, zero
+    )
+  }
+
+  #check(route: Route): StateRow | undefined {
+    const state = this.#state()
+    if (route.obj !== this.ctx.id.toString() || state?.fenced ||
+        (state && routeKey(JSON.parse(state.route)) !== routeKey(route))) throw Error('fenced')
+    return state
+  }
+
+  async #grant(route: Route, op: OwnerOperation): Promise<void> {
+    validateRoute(route)
+    if (![route.tenant, route.env, route.ns, route.branch, route.variant, route.owner].every(text)) {
+      throw Error('invalid_route')
+    }
+    this.#check(route)
+    await this.authorize(route, op)
+    this.#check(route)
+  }
+
+  #head(route: Route): Head {
+    const row = this.#sql.exec<{ pos: string, digest: string }>(
+      'SELECT pos,digest FROM owner_versions ORDER BY pos DESC LIMIT 1'
+    ).toArray()[0]
+    return row ? at(route, seqOf(row.pos), row.digest) : at(route, '0', ZERO)
+  }
+
+  #position(route: Route, pos = position('0')): Head {
+    if (pos === position('0')) return at(route, '0', ZERO)
+    const row = this.#sql.exec<{ digest: string }>(
+      'SELECT digest FROM owner_versions WHERE pos=?', pos
+    ).toArray()[0]
+    if (!row) throw Error('invalid_head')
+    return at(route, seqOf(pos), row.digest)
+  }
+
+  #pending(head: Head, state?: StateRow): number {
+    if (!state) return 0
+    const released = state.audited < state.published ? state.audited : state.published
+    return Number(BigInt(head.seq) - BigInt(released))
+  }
+
+  #get(type: string, id: string): Version | null {
+    if (!present(type) || !present(id)) throw Error('invalid_command')
+    const doc = this.#sql.exec<{ version: string }>(
+      'SELECT version FROM owner_docs JOIN owner_versions USING(pos) WHERE type=? AND id=?', type, id
+    ).toArray()[0]
+    return doc ? JSON.parse(doc.version) : null
+  }
+
+  #links(type: string, id: string): Delta[] {
+    if (!present(type) || !present(id)) throw Error('invalid_command')
+    return this.#sql.exec<{ verb: string, ref: string }>(
+      'SELECT verb,ref FROM owner_links WHERE type=? AND id=? ORDER BY verb,ref', type, id
+    ).toArray().map(({ verb, ref }) => ({ verb, ref, deleted: 0 }))
+  }
+
+  #history(after: string, limit: number): Version[] {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw Error('invalid_cursor')
+    return this.#sql.exec<{ version: string }>(
+      'SELECT version FROM owner_versions WHERE pos>? ORDER BY pos LIMIT ?', position(after), limit
+    ).toArray().map(({ version }) => JSON.parse(version))
+  }
+
+  async head(route: Route): Promise<Head> {
+    await this.#grant(route, 'read')
+    return this.#head(route)
+  }
+
+  /** Returns the latest immutable version, including tombstones and the deltas of that change. */
+  async get(route: Route, type: string, id: string): Promise<Version | null> {
+    await this.#grant(route, 'read')
+    return this.#get(type, id)
+  }
+
+  async links(route: Route, type: string, id: string): Promise<Delta[]> {
+    await this.#grant(route, 'read')
+    return this.#links(type, id)
+  }
+
+  async history(route: Route, after = '0', limit = 100): Promise<Version[]> {
+    await this.#grant(route, 'read')
+    return this.#history(after, limit)
+  }
+
+  async inspect(route: Route) {
+    await this.#grant(route, 'read')
+    const state = this.#state()
+    const committed = this.#head(route)
+    return {
+      committed,
+      delivered: this.#position(route, state?.delivered),
+      audited: this.#position(route, state?.audited),
+      published: this.#position(route, state?.published),
+      receipts: this.#sql.exec<{ n: number }>('SELECT count(*) AS n FROM owner_versions').one().n,
+      pending: this.#pending(committed, state),
+    }
+  }
+
+  #reservation(previous: Version, order: string) {
+    const { remaining, next } = JSON.parse(previous.data)
+    if (!Number.isSafeInteger(remaining) || remaining < 0 || !Number.isSafeInteger(next) ||
+        next < 0 || next === Number.MAX_SAFE_INTEGER) throw Error('invalid_reservation')
+    if (!remaining) throw Error('sold_out')
+    // SQLite updates only these fields without rounding unrelated large numbers.
+    // Reject duplicate or non-canonical counter keys that SQLite would update ambiguously.
+    const counters = this.#sql.exec<{ key: string, value: number }>(
+      "SELECT key,value FROM json_each(?) WHERE key IN ('remaining','next')", previous.data
+    ).toArray()
+    if (counters.length !== 2 || !counters.some(c => c.key === 'remaining' && c.value === remaining) ||
+        !counters.some(c => c.key === 'next' && c.value === next)) throw Error('invalid_reservation')
+    const { data } = this.#sql.exec<{ data: string }>(
+      "SELECT json_set(?, '$.remaining', ?, '$.next', ?) AS data", previous.data, remaining - 1, next + 1
+    ).one()
+    const changed = JSON.parse(data)
+    if (changed.remaining !== remaining - 1 || changed.next !== next + 1) throw Error('invalid_reservation')
+    const purchase = this.#sql.exec(
+      'INSERT OR IGNORE INTO owner_orders(type,id,order_id) VALUES(?,?,?) RETURNING order_id',
+      previous.type, previous.id, order
+    )
+    if (!purchase.toArray().length) throw Error('order_conflict')
+    return {
+      data,
+      rels: [{ verb: 'reservedBy', ref: order, deleted: 0 as const }],
+      result: { order, print: next },
+    }
+  }
+
+  async mutate(route: Route, cmd: Command): Promise<Receipt> {
+    await this.#grant(route, 'write')
+    validateCommand(cmd)
+    const inputHash = sha256(canonical(cmd))
+    // Arm before the write. A rollback may cause an idle wakeup. A committed
+    // row cannot be stranded between the SQLite commit and alarm registration.
+    if (this.deliver && await this.ctx.storage.getAlarm() === null) {
+      await this.ctx.storage.setAlarm(Date.now() + this.alarmDelayMs)
+    }
+    return this.ctx.storage.transactionSync(() => {
+      const state = this.#check(route)
+      const { act, step, key, type, id, event, actor, session } = cmd
+      const prior = this.#sql.exec<{ receipt: string }>(
+        'SELECT receipt FROM owner_versions WHERE (act=? AND step=?) OR (idem=? AND step=?)',
+        act, step, key, step
+      ).toArray()[0]
+      if (prior) {
+        const receipt: Receipt = JSON.parse(prior.receipt)
+        if (receipt.inputHash !== inputHash) throw Error('idempotency_conflict')
+        return receipt
+      }
+      const head = this.#head(route)
+      if (this.#pending(head, state) >= this.backlogCap) throw Error('backlog_full')
+      const prev = this.#get(type, id)
+      if (cmd.expected !== undefined && cmd.expected !== (prev?.seq ?? '0')) throw Error('version_conflict')
+      const live = prev && !prev.deleted ? prev : null
+      const deleted = cmd.deleted ?? 0
+      if (!live && (cmd.data === undefined || deleted || cmd.reserve)) throw Error('not_found')
+      const sale = cmd.reserve && live ? this.#reservation(live, cmd.reserve.order) : undefined
+      const rels = deleted
+        ? this.#links(type, id).map(link => ({ ...link, deleted: 1 as const }))
+        : sale?.rels ?? cmd.rels ?? []
+      const seq = (BigInt(head.seq) + 1n).toString()
+      const row = sealVersion({
+        ...route, seq, prev: head.digest, ts: Date.now(), actor, session, act, step,
+        source: 'digital-objects', type, id, event, deleted, rels,
+        data: deleted ? '' : sale?.data ?? cmd.data ?? live?.data ?? '',
+        content: deleted ? '' : cmd.content ?? live?.content ?? '',
+      })
+      const receipt: Receipt = {
+        ...at(route, seq, row.digest), act, step, key, inputHash, result: sale?.result ?? { type, id },
+      }
+      if (!state) this.#init(route)
+      this.#sql.exec(
+        'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
+        position(seq), row.digest, JSON.stringify(row), act, step, key, JSON.stringify(receipt)
+      )
+      this.#sql.exec(
+        'INSERT INTO owner_docs(type,id,pos) VALUES(?,?,?) ON CONFLICT(type,id) DO UPDATE SET pos=excluded.pos',
+        type, id, position(seq)
+      )
+      for (const link of rels) {
+        this.#sql.exec(link.deleted
+          ? 'DELETE FROM owner_links WHERE type=? AND id=? AND verb=? AND ref=?'
+          : 'INSERT OR IGNORE INTO owner_links(type,id,verb,ref) VALUES(?,?,?,?)',
+          type, id, link.verb, link.ref)
+      }
+      this.beforeCommit(row)
+      return receipt
+    })
+  }
+
+  async #advance(route: Route, head: Head, columns: Progress[]): Promise<void> {
+    await this.#grant(route, 'ack')
+    this.ctx.storage.transactionSync(() => {
+      const state = this.#check(route)
+      const pos = position(head.seq)
+      if (routeKey(route) !== routeKey(head) || this.#position(route, pos).digest !== head.digest) {
+        throw Error('invalid_head')
+      }
+      if (!state) return
+      for (const column of columns) {
+        // Internal enum only. Never accept a column name from the wire.
+        if (pos > state[column]) this.#sql.exec('UPDATE owner_state SET ' + column + '=? WHERE singleton=1', pos)
+      }
+    })
+  }
+
+  /** Trusted contiguous proofs only. Ack means both sink audit AND required publication succeeded. */
+  async ack(route: Route, head: Head) { await this.#advance(route, head, ['delivered', 'audited', 'published']) }
+  async delivered(route: Route, head: Head) { await this.#advance(route, head, ['delivered']) }
+  async audit(route: Route, head: Head) { await this.#advance(route, head, ['delivered', 'audited']) }
+  async publish(route: Route, head: Head) { await this.#advance(route, head, ['published']) }
+
+  /** Permanently quiesce the physical writer before changing external authority. */
+  async fence(route: Route, expected: Head): Promise<Head> {
+    await this.#grant(route, 'write')
+    return this.ctx.storage.transactionSync(() => {
+      const state = this.#check(route)
+      const head = this.#head(route)
+      if (routeKey(expected) !== routeKey(route) || expected.digest !== head.digest ||
+          expected.seq !== head.seq || this.#pending(head, state)) throw Error('invalid_head')
+      if (!state) this.#init(route)
+      this.#sql.exec('UPDATE owner_state SET fenced=1 WHERE singleton=1')
+      return head
+    })
+  }
+
+  /** The external source inventory can wake an owner after a retry budget is exhausted. */
+  async sweep(route: Route): Promise<void> {
+    await this.#grant(route, 'deliver')
+    const state = this.#check(route)
+    if (!this.deliver || !state) return
+    const batch = this.#history(seqOf(state.delivered), this.deliveryBatchSize)
+    const last = batch.at(-1)
+    if (!last) return
+    await this.deliver(route, batch)
+    await this.delivered(route, last)
+    this.#sql.exec('UPDATE owner_state SET failures=0 WHERE singleton=1 AND failures>0')
+    if (BigInt(this.#head(route).seq) > BigInt(last.seq)) {
+      await this.ctx.storage.setAlarm(Date.now() + this.alarmDelayMs)
+    }
+  }
+
+  override async alarm(): Promise<void> {
+    const state = this.#state()
+    if (!state || state.fenced || !this.deliver) return
+    try {
+      await this.sweep(JSON.parse(state.route))
+    } catch {
+      // Deliberately finite automatic retries. Acknowledged-but-absent suffixes
+      // must be detected by the independent audit against head() and history().
+      const { failures } = this.#sql.exec<{ failures: number }>(
+        'UPDATE owner_state SET failures=failures+1 WHERE singleton=1 RETURNING failures'
+      ).one()
+      if (failures <= 6) {
+        await this.ctx.storage.setAlarm(Date.now() + Math.min(60_000, this.alarmDelayMs * 2 ** failures))
+      }
+    }
+  }
+}
+

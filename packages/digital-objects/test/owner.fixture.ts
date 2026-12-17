@@ -1,0 +1,32 @@
+import { DurableObject } from 'cloudflare:workers'
+import { DurableOwner } from '../src/durable-worker.js'
+import { routeKey, type Route, type Version } from '../src/durable-contract.js'
+
+export class Directory extends DurableObject {
+  async grant(route: Route) { await this.ctx.storage.put('grant', routeKey(route)) }
+  async allowed(route: Route) { return routeKey(route) === await this.ctx.storage.get('grant') }
+  async sends() { return await this.ctx.storage.get<string[]>('sent') ?? [] }
+  async failThrough(limit: number) { await this.ctx.storage.put('fail', limit) }
+  async send(seq: string) {
+    const sent = [...await this.sends(), seq]
+    await this.ctx.storage.put('sent', sent)
+    if (sent.length <= (await this.ctx.storage.get<number>('fail') ?? 1)) throw Error('lost_response')
+  }
+}
+
+export class TestOwner extends DurableOwner<{ DIRECTORY: DurableObjectNamespace<Directory> }> {
+  protected override get backlogCap() { return 2 }
+  protected override get alarmDelayMs() { return 60_000 }
+  protected override get deliveryBatchSize() { return 1 }
+  protected override async authorize(route: Route) {
+    if (!await this.env.DIRECTORY.getByName(route.obj).allowed(route)) throw Error('forbidden')
+  }
+  protected override async deliver(_route: Route, rows: Version[]) {
+    for (const row of rows) await this.env.DIRECTORY.getByName(row.obj).send(row.seq)
+  }
+  protected override beforeCommit(row: Version) {
+    if (row.event === 'abort') throw Error('injected_rollback')
+  }
+}
+
+export default { fetch() { return new Response('no public access', { status: 403 }) } }
