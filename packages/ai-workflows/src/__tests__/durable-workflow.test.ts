@@ -177,6 +177,58 @@ describe('DurableWorkflow', () => {
       await workflow.destroy()
     })
 
+    it('persists the same event despite later caller and handler edits', async () => {
+      const workflow = new DurableWorkflow(provider)
+      const received = vi.fn()
+      const input = { id: 'order-1', terms: { amount: '250' } }
+      await workflow.initialize('orders', ($) => {
+        $.on.Order.created((event) => {
+          received(structuredClone(event))
+          ;(event as typeof input).terms.amount = '500'
+        })
+      })
+      const sent = workflow.send('Order.created', input)
+      input.id = 'changed'
+      input.terms.amount = '999'
+      const eventId = await sent
+      const expected = { id: 'order-1', terms: { amount: '250' } }
+      expect(received).toHaveBeenCalledWith({ ...expected, _eventId: eventId })
+      const restored = new DurableWorkflow(provider, { instanceId: workflow.id })
+      await restored.initialize('orders', () => {})
+      for (const instance of [workflow, restored]) {
+        expect(instance.getState().history).toMatchObject([{ data: expected }])
+      }
+    })
+
+    it.each(['emit', 'event'])(
+      'does not deliver an order when the %s write fails and delivers its retry once',
+      async (verb) => {
+        const workflow = new DurableWorkflow(provider)
+        const bill = vi.fn()
+        await workflow.initialize('orders', ($) => {
+          $.on.Order.created(bill)
+        })
+        const perform = provider.perform.bind(provider)
+        const fault = vi.spyOn(provider, 'perform').mockImplementation(async (name, ...args) => {
+          if (name === verb) throw new Error('write failed')
+          return perform(name, ...args)
+        })
+        await expect(workflow.send('Order.created', { id: 'o-1' })).rejects.toThrow('write failed')
+        fault.mockRestore()
+        expect(bill).not.toHaveBeenCalled()
+        expect(workflow.getState().history).toEqual([])
+
+        const eventId = await workflow.send('Order.created', { id: 'o-1' })
+        expect(bill).toHaveBeenCalledTimes(1)
+        expect(bill).toHaveBeenCalledWith({ id: 'o-1', _eventId: eventId }, expect.anything())
+        const restored = new DurableWorkflow(provider, { instanceId: workflow.id })
+        await restored.initialize('orders', () => {})
+        expect(restored.getState().history).toMatchObject([
+          { type: 'event', name: 'Order.created', data: { id: 'o-1' } },
+        ])
+      }
+    )
+
     it('delivers nested sends once and restores only the original history entries', async () => {
       const workflow = new DurableWorkflow(provider)
       const invoice = vi.fn()

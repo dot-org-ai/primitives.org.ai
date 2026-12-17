@@ -199,14 +199,38 @@ describe('StateMachineDurableObject recovery', () => {
     expect(await state()).toBe('fired')
   })
 
-  it('reports a failed event append and accepts later POSTs', async () => {
-    const { storage, state, send } = setup()
+  it.each(['same', 'new'])(
+    'retries a failed event append on the %s host without advancing twice',
+    async (mode) => {
+      const { storage, state, send, restart, adapter } = setup({
+        initial: 'a',
+        states: { a: { on: { GO: 'b' } }, b: { on: { GO: 'c' } }, c: {} },
+      })
+      expect(await state()).toBe('a')
+      vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('append failed'))
+      await expect(send('GO')).rejects.toThrow('append failed')
+      if (mode === 'new') restart()
+      expect(await state()).toBe('a')
+      expect(await adapter.getEvents('test')).toEqual([])
+      expect((await send('GO')).ok).toBe(true)
+      expect(await state()).toBe('b')
+      expect(await adapter.getEvents('test')).toMatchObject([{ type: 'GO' }])
+    }
+  )
+
+  it('retains an overdue timer when logging its event fails', async () => {
+    const { clock, storage, state, alarm, restart, adapter } = setup()
     await state()
+    clock.mockReturnValue(1050)
     vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('append failed'))
-    await expect(send('KEEP')).rejects.toThrow('append failed')
-    expect((await send('CANCEL')).ok).toBe(true)
-    expect(await state()).toBe('idle')
-    expect(await storage.get('sm:test:events')).toMatchObject([{ type: 'CANCEL' }])
+    await expect(alarm()).rejects.toThrow('append failed')
+    expect(await adapter.getTimers('test')).toMatchObject([{ fireAt: 1050 }])
+    expect(await adapter.getEvents('test')).toEqual([])
+    restart()
+    await alarm()
+    expect(await state()).toBe('fired')
+    expect(await adapter.getTimers('test')).toEqual([])
+    expect(await adapter.getEvents('test')).toHaveLength(1)
   })
 
   it('retries the original deadline before a late cancellation after a failed snapshot', async () => {

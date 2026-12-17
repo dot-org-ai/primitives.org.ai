@@ -242,17 +242,24 @@ describe('InMemoryStateMachineStorage - port behaviour', () => {
 // ============================================================================
 
 describe('runMachine - event logging', () => {
-  it('drains writes after a failure and reports it to the next waiter', async () => {
+  it('keeps the last logged checkpoint after a failed append and permits retry on resume', async () => {
     const storage = createDurableObjectStateMachineStorage(createFakeDurableObjectStorage())
     const handle = await runMachine(trafficLight, storage)
     vi.spyOn(storage, 'appendEvent').mockRejectedValueOnce(new Error('append failed'))
     handle.send('TIMER')
-    await expect(handle.whenWritesSettled()).rejects.toThrow('append failed')
-    expect(await storage.getSnapshot(handle.machineId)).toMatchObject({ value: 'yellow' })
-
     handle.send('TIMER')
-    await handle.whenWritesSettled()
-    expect(await storage.getSnapshot(handle.machineId)).toMatchObject({ value: 'red' })
+    await expect(handle.whenWritesSettled()).rejects.toThrow('append failed')
+    expect(() => handle.send('TIMER')).toThrow('append failed')
+    expect(await storage.getSnapshot(handle.machineId)).toMatchObject({ value: 'green' })
+    expect(await storage.getEvents(handle.machineId)).toEqual([])
+
+    const resumed = await runMachine(trafficLight, storage, {
+      machineId: handle.machineId,
+      resume: true,
+    })
+    resumed.send('TIMER')
+    await resumed.whenWritesSettled()
+    expect(await storage.getSnapshot(handle.machineId)).toMatchObject({ value: 'yellow' })
     expect(await storage.getEvents(handle.machineId)).toHaveLength(1)
   })
 

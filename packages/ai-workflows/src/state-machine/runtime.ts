@@ -175,8 +175,8 @@ export interface MachineHandle {
   stop(): void
 
   /**
-   * Wait for queued snapshots and event appends. Reject with the first write
-   * failure since the last drain, after all queued writes have settled.
+   * Wait for queued snapshots and event appends. A failed write stops this
+   * actor. Resume from the last durable snapshot before retrying.
    */
   whenWritesSettled(): Promise<void>
 }
@@ -266,24 +266,22 @@ export async function runMachine(
   if (options.clock) actorOptions.clock = options.clock as never
   const actor: AnyActor = createActor(machine, actorOptions)
 
-  // Serialise durable writes, keeping in-memory mutations synchronous. Record
-  // failures separately so a rejected append cannot block the next snapshot.
+  // A failed append invalidates every later snapshot of this actor. Leave the
+  // last durable checkpoint intact so a new actor can resume and retry.
   let writeTail: Promise<unknown> = Promise.resolve()
   let failure: { error: unknown } | undefined
   function enqueueWrite(op: () => Promise<unknown>): void {
-    const next = storage.kind === 'in-memory' ? op() : writeTail.then(op)
+    const write = () => (failure ? undefined : op())
+    const next = storage.kind === 'in-memory' ? op() : writeTail.then(write)
     writeTail = next.catch((error: unknown) => {
       failure ??= { error }
+      actor.stop()
     })
   }
 
   async function whenWritesSettled(): Promise<void> {
     await writeTail
-    if (failure) {
-      const { error } = failure
-      failure = undefined
-      throw error
-    }
+    if (failure) throw failure.error
   }
 
   // Persist a snapshot on every transition. xstate fires the subscriber
@@ -298,12 +296,7 @@ export async function runMachine(
 
   if (autoStart) {
     actor.start() // XState emits the initial snapshot to the subscriber.
-    try {
-      await whenWritesSettled()
-    } catch (error) {
-      actor.stop()
-      throw error
-    }
+    await whenWritesSettled()
   }
 
   function normaliseEvent(event: string | EventObject): EventObject {
@@ -315,6 +308,7 @@ export async function runMachine(
     actor,
 
     send(event) {
+      if (failure) throw failure.error
       const evt = normaliseEvent(event)
       if (logEvents) {
         // Serialise the append onto the per-machine tail so events log in the

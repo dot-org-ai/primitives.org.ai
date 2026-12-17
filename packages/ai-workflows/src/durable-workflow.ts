@@ -330,12 +330,14 @@ export class DurableWorkflow {
   // Context sends return an ID immediately. Public sends also await persistence and delivery.
   private publish(event: string, data: unknown) {
     const eventId = crypto.randomUUID()
-    const payload = { ...(data as object), _eventId: eventId }
-    const delivery = Promise.all([
-      this.addHistory('event', event, data),
-      this.db.recordEvent(event, payload),
-      this.events.dispatch(event, payload),
-    ])
+    const original = structuredClone(data)
+    const payload = { ...(original as object), _eventId: eventId }
+    // A failed send can be retried with a fresh ID. Do not invoke handlers
+    // until both records exist, or the retry could repeat their effects.
+    const delivery = this.db
+      .recordEvent(event, payload)
+      .then(() => this.addHistory('event', event, original))
+      .then(() => this.events.dispatch(event, structuredClone(payload)))
     return { eventId, delivery }
   }
 
@@ -417,14 +419,13 @@ export class DurableWorkflow {
       name,
       data,
     }
-    this.state.history.push(entry)
-
     // Persist as Action
     await this.provider.perform<DurableHistoryEntry>(type, this.instanceId, undefined, {
       type,
       name,
       data,
     })
+    this.state.history.push(entry)
   }
 
   /**
