@@ -113,6 +113,7 @@ function parseField(
     // Check for step (e.g., */5 or 0-30/5)
     const stepMatch = part.match(/^(.+)\/(\d+)$/)
     const step = stepMatch ? parseInt(stepMatch[2]!, 10) : 1
+    if (step === 0) throw new Error(`Invalid cron step: ${part} (expected a positive step)`)
     const range = stepMatch ? stepMatch[1]! : part
 
     let start: number

@@ -15,6 +15,9 @@
 import { parseCron, getNextCronDate, type ParsedCron } from './cron-parser.js'
 import { getLogger } from './logger.js'
 
+// Node reduces larger delays to 1 ms. Wait in chunks for distant occurrences.
+const MAX_TIMEOUT_MS = 2_147_483_647
+
 /**
  * Scheduled job handle
  */
@@ -29,6 +32,8 @@ export interface CronJob {
   handler: () => void | Promise<void>
   /** Current timer reference */
   timer: NodeJS.Timeout | null
+  /** Allow Node to exit while waiting for this job. */
+  unref?: boolean
   /** Next scheduled run time */
   nextRun: Date | null
   /** Whether the job is running */
@@ -80,6 +85,7 @@ export function createCronJob(
     id?: string
     onError?: (error: Error) => void
     startImmediately?: boolean
+    unref?: boolean
   } = {}
 ): CronJob {
   const cron = parseCron(expression)
@@ -94,6 +100,7 @@ export function createCronJob(
     nextRun: null,
     running: false,
     stopped: false,
+    ...(options.unref && { unref: true }),
     ...(options.onError !== undefined && { onError: options.onError }),
   }
 
@@ -132,6 +139,7 @@ function scheduleNext(job: CronJob): void {
   // Schedule next execution
   job.timer = setTimeout(async () => {
     if (job.stopped) return
+    if (Date.now() < nextRun.getTime()) return scheduleNext(job)
 
     job.running = true
     try {
@@ -147,7 +155,8 @@ function scheduleNext(job: CronJob): void {
       // Schedule next occurrence
       scheduleNext(job)
     }
-  }, delay)
+  }, Math.min(delay, MAX_TIMEOUT_MS))
+  if (job.unref) job.timer.unref?.()
 }
 
 /**

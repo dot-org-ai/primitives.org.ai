@@ -9,6 +9,22 @@ import {
   WaitForEventTimeoutError,
 } from '../src/durable-execution.js'
 
+it('keeps the in-memory stub on a one-second tick regardless of the expression', async () => {
+  vi.useFakeTimers()
+  try {
+    const task = vi.fn(async () => {})
+    const sub = createInMemoryDurableExecution().schedule('sync', 'opaque', task)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(task).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1001)
+    sub.unsubscribe()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(task).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 describe.each([
   { adapter: 'in-memory', create: createInMemoryDurableExecution },
   { adapter: 'in-process', create: createInProcessDurableExecution },

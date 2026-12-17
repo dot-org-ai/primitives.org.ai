@@ -119,6 +119,7 @@
  */
 
 import { recordStep } from './cascade-context.js'
+import { createCronJob, stopCronJob } from './cron-scheduler.js'
 import { parseDuration } from './durable-duration.js'
 import { getLogger } from './logger.js'
 import type { WorkflowRuntime } from './runtime.js'
@@ -435,10 +436,9 @@ function computeBackoff(config: NonNullable<StepConfig['retries']>, attempt: num
  * - `waitForEvent`: pairs with {@link InMemoryDurableExecution.emit} on the
  *   returned object. If `timeout` elapses first, rejects with
  *   {@link WaitForEventTimeoutError}.
- * - `schedule`: installs a `setInterval` that fires the workflow body each
- *   `cron` tick. The cron expression itself is **not** parsed in the stub —
- *   it is treated as opaque metadata. Tests that want time-driven schedules
- *   should drive emissions manually via the returned helpers.
+ * - `schedule`: fires once per second and treats the cron expression as
+ *   opaque metadata. Use {@link createInProcessDurableExecution} to exercise
+ *   real cron timing.
  *
  * The stub satisfies the full {@link DurableExecutionAdapter} surface so
  * tests can validate the port shape without writing a real adapter.
@@ -463,11 +463,12 @@ interface PendingWaiter {
 export function createInMemoryDurableExecution(
   options: InMemoryDurableExecutionOptions = {}
 ): InMemoryDurableExecution {
-  return createLocalExecution(options)
+  return createLocalExecution(options, 'stub')
 }
 
 function createLocalExecution(
   options: InMemoryDurableExecutionOptions,
+  scheduler: 'stub' | 'cron',
   runtime?: WorkflowRuntime
 ): InProcessDurableExecution {
   const now = options.now ?? (() => Date.now())
@@ -586,18 +587,25 @@ function createLocalExecution(
 
   function schedule<TResult = unknown>(
     name: string,
-    _cron: string,
+    cron: string,
     fn: InProcessWorkflowFn<TResult, undefined>
   ): Subscription {
-    const id = `sched-${++scheduleSeq}`
-    // The local scheduler uses a fixed one-second tick.
-    const handle = setInterval(() => {
-      void run(name, fn, undefined).catch((err) => {
+    async function tick() {
+      try {
+        await run(name, fn, undefined)
+      } catch (err) {
         if (runtime) getLogger().error(`[durable-execution] Scheduled run "${name}" failed:`, err)
-      })
-    }, 1000)
+      }
+    }
+
+    if (scheduler === 'cron') {
+      const job = createCronJob(cron, tick, { unref: true })
+      return { id: job.id, unsubscribe: () => stopCronJob(job) }
+    }
+
+    const handle = setInterval(tick, 1000)
     handle.unref?.()
-    return { id, unsubscribe: () => clearInterval(handle) }
+    return { id: `sched-${++scheduleSeq}`, unsubscribe: () => clearInterval(handle) }
   }
 
   function recordRunHistory(
@@ -670,9 +678,8 @@ function createLocalExecution(
  * Options for {@link createInProcessDurableExecution}.
  *
  * When a `runtime` is supplied the adapter records each durable run/step into
- * the runtime's cascade context, history, and (when configured) database. When
- * no runtime is supplied the adapter behaves identically to
- * {@link createInMemoryDurableExecution}.
+ * the runtime's cascade context, history, and (when configured) database.
+ * Cron schedules work with or without a runtime.
  *
  * `now` and `delay` are forwarded to the underlying machinery for tests that
  * need to fast-forward time. Real callers should leave them at the defaults.
@@ -734,29 +741,20 @@ export interface InProcessDurableExecution extends InMemoryDurableExecution {
 /**
  * Construct the production in-process {@link DurableExecutionAdapter}.
  *
- * Differs from {@link createInMemoryDurableExecution} in three ways:
+ * Schedules use five- or six-field cron expressions in local time. Each
+ * scheduled run settles before the scheduler computes the next occurrence.
  *
- *   1. **Runtime integration.** When a {@link WorkflowRuntime} is supplied,
- *      each run/step is reflected in the runtime's cascade context, history,
- *      and (when `runtime.$.db` is wired) database adapter — making durable
- *      runs observable through the same surfaces as event-driven dispatch.
- *
- *   2. **Production-shape logging.** Schedule failures and step failures with
- *      a configured runtime are routed through the package logger
- *      ({@link getLogger}). The in-memory stub silently swallows these because
- *      tests do not want noise in the console.
- *
- *   3. **Workflow context exposes the runtime.** Bodies receive an
- *      {@link InProcessWorkflowContext} with `ctx.runtime` set, so durable
- *      workflows can dispatch events through the same `$.on`/`$.send`
- *      registry the rest of the app uses.
+ * When supplied, the {@link WorkflowRuntime} is available as `ctx.runtime`
+ * for direct and scheduled runs. The adapter records runs in runtime history,
+ * traces steps in the cascade and optional database, and logs scheduled run
+ * and step failures through {@link getLogger}.
  *
  * The adapter is *not* durable across process restarts — that is the
  * Cloudflare Workflows adapter's job. It exists
  * for test environments, local development, and single-process callers that
  * want the port semantics without a real backend.
  *
- * @example No runtime — equivalent to the in-memory stub but production-shape
+ * @example No runtime
  * ```ts
  * const dx = createInProcessDurableExecution()
  * await dx.run('hello', async (ctx) => ctx.input.name, { name: 'world' })
@@ -781,7 +779,7 @@ export interface InProcessDurableExecution extends InMemoryDurableExecution {
 export function createInProcessDurableExecution(
   options: InProcessDurableExecutionOptions = {}
 ): InProcessDurableExecution {
-  return createLocalExecution(options, options.runtime)
+  return createLocalExecution(options, 'cron', options.runtime)
 }
 
 async function instrumentedStep<T>(
