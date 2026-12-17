@@ -173,6 +173,19 @@ test('a second action cannot reserve another print for the same order', async ()
   expect((await owner.inspect(route)).receipts).toBe(2)
 })
 
+test('a lost response retries before checking the prior owner head, intervening edits conflict', async () => {
+  const { owner, route } = await setup()
+  const empty = await owner.head(route)
+  const command = { ...create, expectedHead: empty }
+  const receipt = await owner.mutate(route, command)
+  const other = { ...command, id: 'other', act: 'new', key: 'new' }
+  await expect(owner.mutate(route, other)).rejects.toThrow('head_conflict')
+  await expect(owner.mutate(route, { ...other, expectedHead: { ...receipt, owner: 'new' } }))
+    .rejects.toThrow('head_conflict')
+  await owner.mutate(route, { ...other, expectedHead: receipt })
+  expect(await owner.mutate(route, command)).toEqual(receipt)
+})
+
 test('no malformed UTF-16 aliases at SQL boundaries and an empty route can be frozen', async () => {
   const { owner, route } = await setup()
   for (const field of ['id', 'type', 'key', 'act', 'session', 'actor', 'content']) {

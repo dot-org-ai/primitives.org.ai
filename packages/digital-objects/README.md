@@ -30,7 +30,9 @@ Use one writer for a strict namespace order.
 immutable version, action step and receipt. Use a unique action invocation ID
 and idempotency key. Retry the exact same command for a lost response.
 `expected` checks the prior record sequence, including tombstones, with
-`'0'` for an absent record. `get` returns that latest version. Use `links`
+`'0'` for an absent record. `expectedHead` additionally guards against changes
+to any record owned by the same writer. A retry returns its original receipt
+before either comparison. `get` returns the latest record version. Use `links`
 for live edges and `history` for replay. The version journal retains tombstones.
 
 Implement `deliver` for alarm-driven batch sending. After six alarm retries,

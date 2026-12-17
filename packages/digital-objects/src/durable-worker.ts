@@ -279,6 +279,9 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         return receipt
       }
       const head = this.#head(route)
+      const expected = cmd.expectedHead
+      if (expected !== undefined && (!expected || routeKey(expected) !== routeKey(route) ||
+          expected.seq !== head.seq || expected.digest !== head.digest)) throw Error('head_conflict')
       if (this.#pending(head, state) >= this.backlogCap) throw Error('backlog_full')
       const prev = this.#get(type, id)
       if (cmd.expected !== undefined && cmd.expected !== (prev?.seq ?? '0')) throw Error('version_conflict')
@@ -388,4 +391,3 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     }
   }
 }
-
