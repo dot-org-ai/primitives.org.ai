@@ -74,3 +74,5 @@ export type { StartupSpec, AutonomousStartup, LineageEntry } from './startup.js'
 // Readiness validation.
 export { validateStartup } from './validate.js'
 export type { ValidationResult, ValidationIssue, IssueSeverity } from './validate.js'
+
+export { bindStartupOperations, type StartupBinding, type StartupSubject } from './operations.js'

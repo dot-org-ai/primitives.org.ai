@@ -1,6 +1,8 @@
 import { registerHooks } from 'node:module'
 import { edgeFor } from './src/lifecycle.ts'
 import { validateStartup } from './src/validate.ts'
+import { bindStartupOperations } from './src/operations.ts'
+import { defineOperations } from '../business-as-code/src/operations.ts'
 
 // Resolve the real noun definition from source even on a clean checkout without a types build.
 const startupURL = new URL('./src/startup.ts', import.meta.url).href
@@ -19,6 +21,62 @@ const stages = ['idea', 'named', 'sited', 'sellable', 'running']
 const approvals = ['growth', 'product', 'money', 'delivery']
 
 export default [
+  {
+    id: 'offer-coverage',
+    given:
+      'a startup has an approved operating model with a required capability and a priced offer',
+    when: 'the host binds an offer in Test or Live at a particular stage',
+    then: 'each offer must be covered exactly once, with concrete terms and a live business ready to sell in Live',
+    domains: {
+      environment: ['test', 'live'],
+      stage: ['idea', 'sellable', 'dissolved'],
+      offer: ['bound', 'missing', 'duplicate', 'extra', 'unknown'],
+    },
+    model({ environment, stage, offer }) {
+      const ready = stage === 'sellable' || (stage === 'idea' && environment === 'test')
+      return ready && offer === 'bound' ? ['A', '1', 25] : null
+    },
+    observe({ environment, stage, offer }) {
+      const model = defineOperations({
+        id: 'delivery',
+        version: '1',
+        parts: {
+          deliver: { kind: 'capability', checks: ['received'] },
+          plan: { kind: 'offer', checks: ['charged'], requires: ['deliver'] },
+        },
+      })
+      const service = {
+        name: 'A',
+        version: '1',
+        pricing: { model: 'fixed', basePrice: 25 },
+        endpoints: [],
+      }
+      const offers = offer === 'missing' ? [] : [service]
+      if (offer === 'extra' || offer === 'duplicate')
+        offers.push({ ...service, name: offer === 'extra' ? 'B' : 'A' })
+      let startup = defineStartup({ name: 'Ship', business: { name: 'Ship' }, offers })
+      if (stage === 'sellable') for (let i = 0; i < 3; i++) startup = advance(startup, {})
+      if (stage === 'dissolved') startup = dissolve(startup, {})
+      try {
+        const { plan } = bindStartupOperations(startup, model, {
+          tenant: 'one',
+          environment,
+          playbook: 'delivery-v1',
+          release: 'r1',
+          offers: { plan: offer === 'unknown' ? 'B' : 'A' },
+        }).offers
+        return [plan.name, plan.version, plan.pricing.basePrice]
+      } catch (error) {
+        if (
+          !/^(Invalid startup|Live verification|Duplicate offer|Offer coverage|Unbound or repeated offer)/.test(
+            error.message
+          )
+        )
+          throw error
+        return null
+      }
+    },
+  },
   {
     id: 'startup-continuity',
     given: 'a business holds a stable identity and a founder across authorized changes',

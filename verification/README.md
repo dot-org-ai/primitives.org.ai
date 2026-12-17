@@ -17,12 +17,17 @@ from source. The owner checks exercise the real runtime on loopback.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm --filter @graphdl/core --filter digital-objects build
+pnpm --filter @graphdl/core --filter digital-objects --filter @org.ai/types build
 pnpm --filter digital-specs test
 pnpm verify:primitives
+pnpm verify:business
 pnpm --filter digital-objects test:owner
 pnpm verify:workerd
 ```
+
+The [business example](./business/README.md) runs one operating model
+against two playbooks and two startups. It verifies the shared requirements
+and each startup's offer terms separately, then replays both together.
 
 To record and replay package comparisons without rerunning observers, use
 

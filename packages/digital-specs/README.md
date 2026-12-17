@@ -6,6 +6,25 @@ The [workspace verification guide](../../verification/README.md) shows how to us
 `digital-specs/finite` to enumerate finite domains and reachable model transitions,
 pin expected results to a reviewed feature and report concrete counterexamples.
 
+## Which release did the evidence cover?
+
+Use `checkSubject(profile, properties, subject)` from `digital-specs/subject`
+to bind a finite run to a nonempty JSON object. The host supplies the exact
+feature text and a subject such as the [startup and release](../../verification/business/README.md)
+under review. Pin both independently before running observers.
+
+`replaySubject(profile, subject, report.replay)` checks the subject, model
+tables and each row, then recomputes property coverage from observations.
+The CLI accepts one such report or replay bundle at a time.
+
+```sh
+digital-specs-replay report.json --profile approved.feature --subject approved.json
+```
+
+Missing observations are inconclusive. Mixed subjects, duplicate rows or
+unapproved model tables invalidate replay. The checksums are public and anyone
+can recompute them. The host must establish the origin of evidence separately.
+
 ## What if a receipt arrives twice?
 
 With workspace dependencies installed and `@graphdl/core` built, run this ES module from the package directory in Node 22. The observation represents a synthetic ledger count.

@@ -21,12 +21,13 @@ jobs:
           node-version: '22'
           cache: 'pnpm'
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @graphdl/core --filter digital-objects build
+      - run: pnpm --filter @graphdl/core --filter digital-objects --filter @org.ai/types build
       - run: pnpm --filter digital-specs test
       - name: Check all primitive contracts and replay the approved tables
         run: |
           pnpm --silent verify:primitives --json > "$RUNNER_TEMP/primitives.json"
           node packages/digital-specs/bin/replay.mjs "$RUNNER_TEMP/primitives.json" --profile verification/primitives.feature
+      - run: pnpm verify:business
       - run: pnpm --filter digital-objects test:owner
       - run: pnpm verify:workerd
       - run: pnpm build

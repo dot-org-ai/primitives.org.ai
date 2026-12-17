@@ -120,3 +120,49 @@ test('separate profile pins every input and claim even when the report agrees wi
   altered.claims.reverse()
   assert.match(check(2, altered).stderr, /out-of-order claim/)
 })
+
+test('scoped evidence needs an independent matching subject and profile on every replay path', async () => {
+  const { prepareProperties, proposeFeature } = await import('digital-specs/finite')
+  const { checkSubject } = await import('digital-specs/subject')
+  const contract = {
+    id: 'release',
+    given: 'a proposed release',
+    when: 'publication is requested',
+    then: 'only a signed release is published',
+    domains: { signed: [false, true] },
+    model: ({ signed }) => signed,
+    observe: ({ signed }) => signed === true,
+  }
+  const properties = await prepareProperties([{ name: 'publishing', contracts: [contract] }])
+  const source = proposeFeature(properties)
+  const target = { owner: 'publisher', release: 7 }
+  const report = await checkSubject(source, properties, target)
+  const file = fixture('scoped-report.json', report)
+  const profile = fixture('publication.feature', source)
+  const subject = fixture('subject.json', target)
+  const flags = ['--profile', profile, '--subject', subject]
+  const checked = JSON.parse(run(0, file, ...flags, '--json').stdout)
+  assert.equal(checked.attested, false)
+  assert.deepEqual(checked.coverage, report.coverage)
+  const { claims, observations } = report.replay
+  const stripped = fixture('stripped.json', { claims, observations })
+  const control = fixture('control.json', { ...report.replay, staleControl: data })
+  const other = fixture('wrong-subject.json', { ...target, release: 8 })
+  for (const args of [
+    [file],
+    [file, '--profile', profile],
+    [stripped, '--profile', profile],
+    [control, '--stale-control'],
+    [file, '--subject', subject],
+    [file, '--profile', profile, '--subject', other],
+  ]) {
+    const { stdout, stderr } = run(2, ...args)
+    assert.equal(stdout, '')
+    assert.match(stderr, /subject/)
+  }
+  const missing = fixture('scoped-partial.json', {
+    ...report.replay,
+    observations: observations.slice(1),
+  })
+  assert.match(run(2, missing, ...flags).stdout, /^INCONCLUSIVE 1\/2/)
+})

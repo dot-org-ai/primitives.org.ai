@@ -11,7 +11,8 @@
   "exports": {
     ".": "./src/index.mjs",
     "./verify": "./src/verify.mjs",
-    "./finite": "./src/finite.mjs"
+    "./finite": "./src/finite.mjs",
+    "./subject": "./src/subject.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

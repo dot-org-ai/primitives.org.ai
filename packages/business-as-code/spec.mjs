@@ -1,5 +1,6 @@
 import { resolveOutcomeAmount } from './src/finance/outcome-contract.ts'
 import { getApprovalChainForRequest } from './src/organization.ts'
+import { defineOperations, evaluateOperations } from './src/operations.ts'
 import {
   canApproveRequest,
   canDelegateTask,
@@ -17,6 +18,54 @@ const seats = {
 }
 
 export default [
+  {
+    id: 'operating-dependencies',
+    given: 'two offers depend on different capabilities and one shared process',
+    when: 'process evidence, one capability check and the other offer check vary independently',
+    then: 'a failure blocks dependent offers, missing evidence stays inconclusive and siblings remain independent',
+    domains: {
+      process: ['pass', 'fail', 'missing'],
+      check: ['pass', 'fail', 'inconclusive'],
+      fee: ['pass', 'fail', 'missing'],
+    },
+    model({ process, check, fee }) {
+      const state = (a, b) => {
+        if (a === 'fail' || b === 'fail') return 'fail'
+        if (a === 'pass' && b === 'pass') return 'pass'
+        return 'inconclusive'
+      }
+      const a = state(process, check)
+      const b = state(process, fee)
+      return [a, b, state(a, b)]
+    },
+    observe({ process, check, fee }) {
+      const model = defineOperations({
+        id: 'desk',
+        version: '1',
+        parts: {
+          a: { kind: 'offer', checks: ['priceA'], requires: ['answer'] },
+          b: { kind: 'offer', checks: ['priceB'], requires: ['review'] },
+          answer: { kind: 'capability', checks: ['answer'], requires: ['intake'] },
+          review: { kind: 'capability', checks: ['review'], requires: ['intake'] },
+          intake: { kind: 'process', checks: ['intake'] },
+        },
+      })
+      const results = {
+        priceA: 'pass',
+        priceB: fee,
+        answer: check,
+        review: 'pass',
+        intake: process,
+      }
+      const report = evaluateOperations(
+        model,
+        Object.entries(results)
+          .filter(([, status]) => status !== 'missing')
+          .map(([id, status]) => ({ id, status }))
+      )
+      return [report.parts.a.status, report.parts.b.status, report.status]
+    },
+  },
   {
     id: 'approval-limits',
     given:

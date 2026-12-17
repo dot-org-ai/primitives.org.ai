@@ -181,6 +181,12 @@ Feature: Primitive contracts
     When the assigned roles are composed and a permission is requested
     Then only explicit grants apply and neither skills nor duplicate assignments expand authority
 
+  @model(090ad2b3921f31c4374cc8fe8ac93bb754d2b9338b5e5c50e55093efab797fa5)
+  Scenario: autonomous-startups/offer-coverage
+    Given a startup has an approved operating model with a required capability and a priced offer
+    When the host binds an offer in Test or Live at a particular stage
+    Then each offer must be covered exactly once, with concrete terms and a live business ready to sell in Live
+
   @model(90e4ae511971b437dcecb9d68299522ce0fc6f870d8c19fd4ebff410ab979f90)
   Scenario: autonomous-startups/startup-continuity
     Given a business holds a stable identity and a founder across authorized changes
@@ -198,6 +204,12 @@ Feature: Primitive contracts
     Given a startup at any stage including dissolution
     When a founder proposes a lifecycle change
     Then each legal change names its destination and authority and only pivots carry lineage
+
+  @model(19a68d5fa09075f802ac245c51aa3b545f661247a9d3524c98b755e97864fa33)
+  Scenario: business-as-code/operating-dependencies
+    Given two offers depend on different capabilities and one shared process
+    When process evidence, one capability check and the other offer check vary independently
+    Then a failure blocks dependent offers, missing evidence stays inconclusive and siblings remain independent
 
   @model(f65e5c5f4a0befc17253f3f81adf779a2044f7a305710a9a952f1a14a02a341d)
   Scenario: business-as-code/approval-limits

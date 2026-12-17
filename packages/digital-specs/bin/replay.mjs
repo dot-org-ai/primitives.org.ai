@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { verify } from '../src/verify.mjs'
+import { scoped, verify } from '../src/verify.mjs'
 
 // Reads data only. Never import code or resolve a path from a report.
 try {
@@ -9,26 +9,37 @@ try {
     allowPositionals: true,
     options: {
       profile: { type: 'string' },
+      subject: { type: 'string' },
       json: { type: 'boolean' },
       'stale-control': { type: 'boolean' },
     },
   })
   const [file] = positionals
-  if (positionals.length !== 1 || values.profile === '') {
+  if (positionals.length !== 1 || values.profile === '' || values.subject === '') {
     throw Error(
-      'Usage: digital-specs-replay <file.json> [--profile file.feature] [--stale-control] [--json]'
+      'Usage: digital-specs-replay <file.json> [--profile file.feature [--subject subject.json]] [--stale-control] [--json]'
     )
   }
+  if (values.subject && !values.profile) throw Error('--subject requires --profile')
   const data = JSON.parse(readFileSync(file, 'utf8'))
   const bundle = data.replay ?? data
   const evidence = values['stale-control'] ? bundle.staleControl : bundle
-  const result = values.profile
-    ? (await import('../src/finite.mjs')).replayFeature(
-        readFileSync(values.profile, 'utf8'),
-        evidence,
-        values.profile
-      )
-    : verify(evidence)
+  if (!values.subject && (scoped(bundle) || (evidence !== bundle && scoped(evidence))))
+    throw Error('Scoped replay requires --profile and --subject')
+  let result
+  if (values.subject) {
+    const { replaySubject } = await import('../src/subject.mjs')
+    result = replaySubject(
+      readFileSync(values.profile, 'utf8'),
+      JSON.parse(readFileSync(values.subject, 'utf8')),
+      evidence
+    )
+  } else if (values.profile) {
+    const { replayFeature } = await import('../src/finite.mjs')
+    result = replayFeature(readFileSync(values.profile, 'utf8'), evidence, values.profile)
+  } else {
+    result = verify(evidence)
+  }
   if (values.json) {
     console.log(JSON.stringify(result))
   } else {

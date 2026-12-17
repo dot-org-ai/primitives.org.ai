@@ -34,8 +34,20 @@ function index(rows, field) {
   return result
 }
 
+// Keep scoped rows out of the older comparison paths even if the header was removed.
+export function scoped(bundle) {
+  if (!bundle || typeof bundle !== 'object') return false
+  if (Object.hasOwn(bundle, 'scope') || Object.hasOwn(bundle, 'subject')) return true
+  return [bundle.claims, bundle.observations].some(
+    (rows) => Array.isArray(rows) && rows.some((row) => row && Object.hasOwn(row, 'binding'))
+  )
+}
+
 /** Exact JSON evidence replay. Unsupported input is an error, never a passing verdict. */
-export function verify({ claims, observations }) {
+export function verify(bundle) {
+  if (scoped(bundle))
+    throw Error('Scoped replay requires replaySubject with a trusted subject and profile')
+  const { claims, observations } = bundle
   const required = index(claims, 'expected')
   if (!required.size) throw Error('No required claims')
   const actuals = index(observations, 'actual')
