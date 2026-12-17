@@ -65,12 +65,26 @@ if (!directory) {
   for (let n = 0; n < count; n++) {
     const scope = owner(n)
     const org = openOrganization(journal, scope, host)
-    const id = 'order-1' // Intentionally identical across every company, tenant and release.
+    const id = 'order-1' // Every startup shares the same local order ID.
     if (phase === 'start') {
       at = start
       org.deploy(deployment(n))
       org.remember(knowledge(n))
       assert.equal(org.accept(acceptance(id)), start + 300000)
+      // Only promote the challenger when it preserves the inquiry and adds the buyer salutation.
+      const promoted = await org.improve(id, appointments(n, 3)[0], (job, baseline, trial) => {
+        const greeting = 'Hello ' + job.order.customer + ','
+        return (
+          !baseline.startsWith(greeting) &&
+          trial.startsWith(greeting) &&
+          trial.includes(job.order.request)
+        )
+      })
+      assert.equal(promoted, true)
+      assert.equal(
+        bank.prepare('SELECT COUNT(*) AS n FROM effects WHERE startup=?').get(scope.startup).n,
+        0
+      )
       await assert.rejects(org.run(id), /Lost provider acknowledgement/)
       assert.equal(org.inspect().orders[0].pending.charge.amount, '250')
       assert.equal(org.inspect().books.events.length, 0)
@@ -79,7 +93,7 @@ if (!directory) {
       const before = org.inspect()
       org.appoint(appointments(n, 2))
       for (const [i, seat] of org.inspect().staff.entries()) {
-        assert.equal(seat.epoch, 2)
+        assert.equal(seat.epoch, before.staff[i].epoch + 1)
         for (const k of ['identity', 'profile', 'persona', 'soul', 'model', 'harness']) {
           assert.notEqual(seat.agent[k], before.staff[i].agent[k])
         }
@@ -116,6 +130,7 @@ if (!directory) {
       assert.equal(order.due, start + 300000)
       assert.equal(order.pending, null)
       assert.equal(order.done.length, 5)
+      assert.equal(order.done[0].agent.identity, 'desk-' + n + '-intake-v3')
       assert.equal(order.done[2].instruction.author.identity, 'desk-' + n + '-cashier-v1')
       assert.equal(order.done[2].agent.identity, 'desk-' + n + '-cashier-v2')
       assert.match(order.done[3].receipt.output, /^Hello buyer-order-1,/)

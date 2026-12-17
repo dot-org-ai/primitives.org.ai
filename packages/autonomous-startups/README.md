@@ -30,6 +30,15 @@ startup. The host supplies trusted identifiers and retains authority over launch
 See [the support example](../../verification/business/README.md) for a shared
 capability with two different prices.
 
+### Running a franchise
+
+The optional `autonomous-startups/franchise` entry point composes
+`business-as-code/franchise` and `business-as-code/finance` with a host-owned
+journal. Use `openOrganization(sqliteJournal(ctx.storage.sql), owner, host)` in
+a SQLite-backed Durable Object. The host authorizes startup launch and external
+effects. A role can change occupants while accepted terms, knowledge, evidence
+and balances survive. See the [runnable desk and trust assumptions](../../verification/franchise/README.md).
+
 ### Composing a profile
 
 `compose(primitives)` builds a **blueprint** over a *profile* — an ordered set of primitives drawn from the `PRIMITIVE_REGISTRY`. `CANONICAL_FIVE` is the registry-resolved default, so `compose()` is the canonical startup and `defineStartup(spec)` is exactly `compose().define(spec)`. A custom profile changes which slots are bound — for example, adding the composable **`demand`** register:

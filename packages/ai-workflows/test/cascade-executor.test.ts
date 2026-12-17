@@ -212,10 +212,12 @@ describe('CascadeExecutor', () => {
         },
       })
 
-      const resultPromise = executor.execute({ input: 'test' })
+      // Attach the rejection handler before advancing through the final failed tier.
+      const failure = expect(executor.execute({ input: 'test' })).rejects.toThrow(
+        'All cascade tiers failed'
+      )
       await vi.runAllTimersAsync()
-
-      await expect(resultPromise).rejects.toThrow('All cascade tiers failed')
+      await failure
     })
 
     it('should execute tiers in correct order: code -> generative -> agentic -> human', async () => {

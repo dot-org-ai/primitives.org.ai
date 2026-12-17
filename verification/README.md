@@ -29,6 +29,11 @@ The [business example](./business/README.md) runs one operating model
 against two playbooks and two startups. It verifies the shared requirements
 and each startup's offer terms separately, then replays both together.
 
+The [franchise example](./franchise/README.md) runs one approved desk across
+2,048 isolated startups, replaces every agent after a lost payment reply and
+checks the ledger against provider records. It also reopens real Durable Objects
+across four local workerd processes.
+
 To record and replay package comparisons without rerunning observers, use
 
 ```sh
