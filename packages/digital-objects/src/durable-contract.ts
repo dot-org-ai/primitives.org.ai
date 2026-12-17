@@ -37,6 +37,7 @@ export interface Command {
   rels?: Delta[]
   deleted?: 0 | 1
   expected?: string
+  expectedHead?: Head
   reserve?: { order: string }
 }
 export interface Receipt extends Head {
