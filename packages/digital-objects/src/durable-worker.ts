@@ -685,8 +685,9 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
           data: deleted ? '' : sale?.data ?? cmd.data ?? live?.data ?? '',
           content: deleted ? '' : cmd.content ?? live?.content ?? '',
         })
+        head = headAt(route, seq, row.digest)
         const receipt: OwnerReceipt = {
-          ...headAt(route, seq, row.digest), act, step, key, inputHash, result: sale?.result ?? { type, id },
+          ...head, act, step, key, inputHash, result: sale?.result ?? { type, id },
         }
         const versionText = JSON.stringify(row)
         const receiptText = JSON.stringify(receipt)
@@ -723,7 +724,6 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         changes.push(row)
         links += rels.length
         pending++
-        head = row
         latest.set(record, row)
         return receipt
       })
