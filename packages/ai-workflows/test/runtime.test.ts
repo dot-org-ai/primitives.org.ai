@@ -147,28 +147,74 @@ describe('WorkflowRuntime', () => {
   })
 
   describe('execute (do / try semantics)', () => {
-    it('returns the first matching handler result for $.try', async () => {
-      const runtime = createWorkflowRuntime()
-      runtime.register('Math', 'add', async (data: { a: number; b: number }) => {
-        return data.a + data.b
-      })
+    it('returns only the first matching result and skips persistence for $.try', async () => {
+      const db = createMemoryDatabaseContext()
+      const create = vi.spyOn(db, 'createAction')
+      const complete = vi.spyOn(db, 'completeAction')
+      const runtime = createWorkflowRuntime({ db })
+      const second = vi.fn()
+      runtime.register('Quote', 'price', () => 5)
+      runtime.register('Quote', 'price', second)
 
-      const result = await runtime.$.try<number>('Math.add', { a: 2, b: 3 })
-      expect(result).toBe(5)
+      await expect(runtime.$.try('Quote.price', {})).resolves.toBe(5)
+      expect(second).not.toHaveBeenCalled()
+      expect(create).not.toHaveBeenCalled()
+      expect(complete).not.toHaveBeenCalled()
+      expect(await db.getEvents()).toEqual([])
     })
 
-    it('records an action on $.do when a database is wired', async () => {
+    it('completes $.do with the ID returned by the database', async () => {
       const db = createMemoryDatabaseContext()
+      const create = vi.spyOn(db, 'createAction')
+      const complete = vi.spyOn(db, 'completeAction')
       const runtime = createWorkflowRuntime({ db })
-      runtime.register('Math', 'add', async (data: { a: number; b: number }) => {
-        return data.a + data.b
+      runtime.register('Quote', 'price', () => 5)
+
+      await expect(runtime.$.do('Quote.price', { id: 'q' })).resolves.toBe(5)
+      expect(await db.getEvents()).toMatchObject([{ eventType: 'Quote.price' }])
+      expect(create).toHaveBeenCalledWith({
+        actor: 'workflow',
+        object: 'Quote.price',
+        action: 'execute',
+        metadata: { data: { id: 'q' } },
+      })
+      expect(complete).toHaveBeenCalledTimes(1)
+      expect(complete).toHaveBeenCalledWith(await create.mock.results[0]!.value, 5)
+    })
+
+    it('does not invent an ID for legacy databases that return void', async () => {
+      const db = {
+        ...createMemoryDatabaseContext(),
+        createAction: vi.fn(async () => {}),
+        completeAction: vi.fn(async () => {}),
+      }
+      const runtime = createWorkflowRuntime({ db })
+      runtime.register('Quote', 'price', () => 5)
+      await expect(runtime.$.do('Quote.price', {})).resolves.toBe(5)
+      expect(db.createAction).toHaveBeenCalledTimes(1)
+      expect(db.completeAction).not.toHaveBeenCalled()
+    })
+
+    it('propagates completion failures to the durable caller', async () => {
+      const db = createMemoryDatabaseContext()
+      const error = new Error('update failed')
+      vi.spyOn(db, 'completeAction').mockRejectedValue(error)
+      const runtime = createWorkflowRuntime({ db })
+      runtime.register('Quote', 'price', () => 5)
+      await expect(runtime.$.do('Quote.price', {})).rejects.toBe(error)
+    })
+
+    it('never completes an action whose handler failed', async () => {
+      const db = createMemoryDatabaseContext()
+      const complete = vi.spyOn(db, 'completeAction')
+      const runtime = createWorkflowRuntime({ db })
+      const error = new Error('quote expired')
+      runtime.register('Quote', 'price', () => {
+        throw error
       })
 
-      const result = await runtime.$.do<number>('Math.add', { a: 2, b: 3 })
-      expect(result).toBe(5)
-      // recordEvent + createAction were both invoked durably
-      const events = await db.getEvents()
-      expect(events.length).toBeGreaterThan(0)
+      await expect(runtime.$.do('Quote.price', {})).rejects.toBe(error)
+      expect(complete).not.toHaveBeenCalled()
     })
 
     it('throws when no handler is registered for $.try', async () => {

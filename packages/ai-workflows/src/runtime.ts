@@ -63,7 +63,6 @@ import type {
   DatabaseContext,
   EventHandler,
   EventRegistration,
-  ParsedEvent,
   ScheduleHandler,
   ScheduleInterval,
   ScheduleRegistration,
@@ -71,30 +70,14 @@ import type {
   WorkflowHistoryEntry,
   WorkflowState,
   DependencyConfig,
-  OnProxy,
-  EveryProxy,
 } from './types.js'
 import { createTypedOnProxy } from './on.js'
+import { createEventDispatcher } from './event-dispatch.js'
 import { createTypedEveryProxy } from './every.js'
 import { createCascadeContext, type CascadeContext } from './cascade-context.js'
 import { getLogger } from './logger.js'
 
-/**
- * Parse an event string in `Noun.event` form. Returns `null` for invalid
- * input. Lives on the runtime because dispatch is the only thing that needs
- * to crack event names; `workflow.ts` re-exports it for back-compat.
- */
-export function parseEvent(event: string): ParsedEvent | null {
-  const parts = event.split('.')
-  if (parts.length !== 2) {
-    return null
-  }
-  const [noun, eventName] = parts
-  if (!noun || !eventName) {
-    return null
-  }
-  return { noun, event: eventName }
-}
+export { parseEvent } from './event-dispatch.js'
 
 /**
  * Options for constructing a {@link WorkflowRuntime}.
@@ -172,8 +155,8 @@ export interface WorkflowRuntime {
    * Dispatch an event to all matching registered handlers.
    *
    * This is the canonical test surface — exercise a handler by registering
-   * it on the runtime and calling `dispatch`. Awaits all handlers; rethrows
-   * the first error if any handler throws.
+   * it on the runtime and calling `dispatch`. Waits for all handlers and
+   * logs individual failures so sibling handlers can still run.
    */
   dispatch(event: string, data: unknown): Promise<void>
 
@@ -263,85 +246,7 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
     })
   }
 
-  // ---------------------------------------------------------------------------
-  // Dispatch (the runtime's core: take an event, find handlers, run them)
-  // ---------------------------------------------------------------------------
-
-  const findMatching = (event: string): EventHandler[] => {
-    const parsed = parseEvent(event)
-    if (!parsed) {
-      getLogger().warn(`Invalid event format: ${event}. Expected Noun.event`)
-      return []
-    }
-    return eventRegistry
-      .filter((h) => h.noun === parsed.noun && h.event === parsed.event)
-      .map((h) => h.handler)
-  }
-
-  const dispatch: WorkflowRuntime['dispatch'] = async (event, data) => {
-    const matching = findMatching(event)
-    if (matching.length === 0) return
-
-    await Promise.all(
-      matching.map(async (handler) => {
-        try {
-          await handler(data, $)
-        } catch (error) {
-          getLogger().error(`Error in handler for ${event}:`, error)
-        }
-      })
-    )
-  }
-
-  const execute: WorkflowRuntime['execute'] = async <TResult = unknown>(
-    event: string,
-    data: unknown,
-    durable: boolean
-  ): Promise<TResult> => {
-    const parsed = parseEvent(event)
-    if (!parsed) {
-      throw new Error(`Invalid event format: ${event}. Expected Noun.event`)
-    }
-    const matching = eventRegistry.filter((h) => h.noun === parsed.noun && h.event === parsed.event)
-    if (matching.length === 0) {
-      throw new Error(`No handler registered for ${event}`)
-    }
-
-    const { handler } = matching[0]!
-
-    if (durable && db) {
-      await db.createAction({
-        actor: 'workflow',
-        object: event,
-        action: 'execute',
-        metadata: { data },
-      })
-    }
-
-    try {
-      const result = await handler(data, $)
-      return result as TResult
-    } catch (error) {
-      if (durable) {
-        getLogger().error(`[runtime] Durable action failed for ${event}:`, error)
-      }
-      throw error
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Build the `$` context. This is the WHOLE answer to "what does a handler
-  // see when it runs?" — every property below is a deliberate part of the
-  // handler-facing surface.
-  // ---------------------------------------------------------------------------
-
-  const onProxy: OnProxy = createTypedOnProxy((noun, event, handler, deps) => {
-    register(noun, event, handler, deps)
-  })
-
-  const everyProxy: EveryProxy = createTypedEveryProxy((interval, handler) => {
-    registerSchedule(interval, handler)
-  })
+  const { dispatch, execute } = createEventDispatcher(eventRegistry, () => $, 'runtime')
 
   const $: WorkflowContext = {
     track(event: string, data: unknown): void {
@@ -389,8 +294,8 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
       return execute<TResult>(event, data, false)
     },
 
-    on: onProxy,
-    every: everyProxy,
+    on: createTypedOnProxy(register),
+    every: createTypedEveryProxy(registerSchedule),
 
     state: state.context,
 

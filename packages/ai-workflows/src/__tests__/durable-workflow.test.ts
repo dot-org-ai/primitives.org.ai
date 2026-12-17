@@ -4,9 +4,11 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createMemoryProvider, type DigitalObjectsProvider } from 'digital-objects'
+import type { EveryProxy, WorkflowContext } from '../types.js'
 import {
   DurableWorkflow,
   createDurableWorkflow,
+  type DurableHistoryEntry,
   type DurableWorkflowState,
 } from '../durable-workflow.js'
 
@@ -41,7 +43,7 @@ describe('DurableWorkflow', () => {
     it('should use provided instance ID', async () => {
       const workflow = new DurableWorkflow(provider, { instanceId: 'my-workflow-id' })
 
-      await workflow.initialize('named-workflow', ($) => {})
+      await workflow.initialize('named-workflow', () => {})
 
       expect(workflow.id).toBe('my-workflow-id')
 
@@ -62,23 +64,35 @@ describe('DurableWorkflow', () => {
       expect(thing?.data.registeredEvents).toContain('Order.completed')
     })
 
-    it('should register schedule handlers', async () => {
+    it.each([
+      ['0 * * * *', (every: EveryProxy) => every.hour(() => {})],
+      ['0 9 * * 1', (every: EveryProxy) => every.Monday.at9am(() => {})],
+      ['first business day', (every: EveryProxy) => every('first business day', () => {})],
+    ])('persists "%s" but rejects it before starting timers', async (expected, register) => {
       const workflow = new DurableWorkflow(provider)
-
       await workflow.initialize('schedule-workflow', ($) => {
-        $.every.minutes(30)(async () => {})
+        $.every.minutes(30)(() => {})
+        register($.every)
       })
 
       const thing = await provider.get<DurableWorkflowState>(workflow.id)
-      expect(thing?.data.registeredSchedules).toContain('minute:30')
+      expect(thing?.data.registeredSchedules).toEqual(['minute:30', expected])
+      try {
+        await expect(workflow.start()).rejects.toThrow(
+          `Cron scheduling not yet implemented: "${expected}". Use interval-based patterns instead.`
+        )
+        expect(workflow.timerCount).toBe(0)
+      } finally {
+        await workflow.destroy()
+      }
     })
 
     it('should reject double initialization', async () => {
       const workflow = new DurableWorkflow(provider)
 
-      await workflow.initialize('test', ($) => {})
+      await workflow.initialize('test', () => {})
 
-      await expect(workflow.initialize('test2', ($) => {})).rejects.toThrow(
+      await expect(workflow.initialize('test2', () => {})).rejects.toThrow(
         'Workflow already initialized'
       )
     })
@@ -88,7 +102,7 @@ describe('DurableWorkflow', () => {
         context: { userId: 'user-123', tenant: 'acme' },
       })
 
-      await workflow.initialize('context-workflow', ($) => {})
+      await workflow.initialize('context-workflow', () => {})
 
       const thing = await provider.get<DurableWorkflowState>(workflow.id)
       expect(thing?.data.context).toMatchObject({
@@ -163,23 +177,59 @@ describe('DurableWorkflow', () => {
       await workflow.destroy()
     })
 
-    it('should record events as Actions', async () => {
+    it('delivers nested sends once and restores only the original history entries', async () => {
       const workflow = new DurableWorkflow(provider)
-
-      await workflow.initialize('action-workflow', ($) => {
-        $.on.Event.happened(async () => {})
+      const invoice = vi.fn()
+      const order = vi.fn()
+      let invoiceId: string | undefined
+      await workflow.initialize('orders', ($) => {
+        $.on.Order.created((data, ctx) => {
+          order(data)
+          invoiceId = ctx.send('Invoice.generate', { orderId: 'o-1' })
+        })
+        $.on.Invoice.generate(invoice)
       })
 
-      await workflow.start()
-      await workflow.send('Event.happened', { data: 'test' })
+      const orderId = await workflow.send('Order.created', { id: 'o-1' })
 
-      // Wait for async persistence
-      await new Promise((r) => setTimeout(r, 10))
+      expect(order).toHaveBeenCalledTimes(1)
+      expect(order).toHaveBeenCalledWith({ id: 'o-1', _eventId: orderId })
+      expect(invoice).toHaveBeenCalledTimes(1)
+      expect(invoice).toHaveBeenCalledWith(
+        { orderId: 'o-1', _eventId: invoiceId },
+        expect.anything()
+      )
+      const events = await provider.listActions({ verb: 'emit', subject: workflow.id })
+      expect(events).toMatchObject([
+        { data: { event: 'Order.created', data: { _eventId: orderId } } },
+        { data: { event: 'Invoice.generate', data: { _eventId: invoiceId } } },
+      ])
 
-      const actions = await provider.listActions({ verb: 'emit' })
-      expect(actions.length).toBeGreaterThan(0)
+      const restored = new DurableWorkflow(provider, { instanceId: workflow.id })
+      await restored.initialize('orders', () => {})
+      expect(restored.getState().history).toMatchObject([
+        { type: 'event', name: 'Order.created', data: { id: 'o-1' } },
+        { type: 'event', name: 'Invoice.generate', data: { orderId: 'o-1' } },
+      ])
+    })
 
-      await workflow.destroy()
+    it('links the durable result to its execute action and skips actions for $.try', async () => {
+      const workflow = new DurableWorkflow(provider)
+      let context!: WorkflowContext
+      await workflow.initialize('billing', ($) => {
+        context = $
+        $.on.Invoice.total(() => 25)
+      })
+      await expect(context.try('Invoice.total', {})).resolves.toBe(25)
+      expect(await provider.listActions({ verb: 'execute' })).toEqual([])
+      expect(await provider.listActions({ verb: 'complete' })).toEqual([])
+
+      await expect(context.do('Invoice.total', {})).resolves.toBe(25)
+      const actions = await provider.listActions({ verb: 'execute' })
+      expect(actions).toMatchObject([{ object: 'Invoice.total' }])
+      expect(await provider.listActions({ verb: 'complete' })).toMatchObject([
+        { object: actions[0]!.id, data: { result: 25 } },
+      ])
     })
 
     it('should throw for uninitialized workflow', async () => {
@@ -217,7 +267,10 @@ describe('DurableWorkflow', () => {
       // Wait for async persistence
       await new Promise((r) => setTimeout(r, 10))
 
-      const actions = await provider.listActions({ verb: 'action', subject: workflow.id })
+      const actions = await provider.listActions<DurableHistoryEntry>({
+        verb: 'action',
+        subject: workflow.id,
+      })
       expect(actions.some((a) => a.data?.name === 'log')).toBe(true)
 
       await workflow.destroy()
@@ -225,10 +278,51 @@ describe('DurableWorkflow', () => {
   })
 
   describe('lifecycle', () => {
+    it('keeps event handlers and interval timers local to each workflow', async () => {
+      vi.useFakeTimers()
+      const first = new DurableWorkflow(provider)
+      const second = new DurableWorkflow(provider)
+      const onOrder = vi.fn()
+      const tick = vi.fn()
+      try {
+        await first.initialize('first', ($) => {
+          $.on.Order.created(onOrder)
+          $.every.seconds(2)(tick)
+        })
+        await second.initialize('second', ($) => {
+          $.on.Order.created(() => {})
+          $.every.seconds(1)(() => {})
+        })
+        await first.start()
+        await second.start()
+        await second.send('Order.created', {})
+        expect(onOrder).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1999)
+        expect(tick).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(tick).toHaveBeenCalledTimes(1)
+        expect(first.getState().history.at(-1)).toMatchObject({
+          type: 'schedule',
+          name: '2 seconds',
+        })
+
+        await first.stop()
+        expect(first.timerCount).toBe(0)
+        expect(second.timerCount).toBe(1)
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(tick).toHaveBeenCalledTimes(1)
+      } finally {
+        await first.destroy()
+        await second.destroy()
+        vi.useRealTimers()
+      }
+      expect(second.timerCount).toBe(0)
+    })
+
     it('should start and stop workflow', async () => {
       const workflow = new DurableWorkflow(provider)
 
-      await workflow.initialize('lifecycle-workflow', ($) => {})
+      await workflow.initialize('lifecycle-workflow', () => {})
 
       await workflow.start()
 
@@ -244,7 +338,7 @@ describe('DurableWorkflow', () => {
     it('should destroy workflow', async () => {
       const workflow = new DurableWorkflow(provider)
 
-      await workflow.initialize('destroy-workflow', ($) => {})
+      await workflow.initialize('destroy-workflow', () => {})
       await workflow.start()
       await workflow.destroy()
 
@@ -274,7 +368,7 @@ describe('DurableWorkflow', () => {
       // Create new workflow with same ID - should restore
       const workflow2 = new DurableWorkflow(provider, { instanceId: 'recovery-test' })
 
-      await workflow2.initialize('recoverable', ($) => {})
+      await workflow2.initialize('recoverable', () => {})
 
       const state = workflow2.getState()
       expect(state.context.data).toBe('original')
