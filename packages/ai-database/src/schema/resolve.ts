@@ -12,7 +12,7 @@ import type { ParsedField, ParsedEntity, ParsedSchema } from '../types.js'
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
 import type { ReferenceSpec } from './types.js'
-import { loadEntity, matchedType } from '../dataloader.js'
+import { loadEntity, matchedType, lookupReference } from '../dataloader.js'
 import { findBestMatchAcrossTypes } from './search-utils.js'
 
 // =============================================================================
@@ -591,20 +591,16 @@ export function hydrateEntity(
     const stored = data[name]
     const targetType = (index?: number) => matchedType(data, name, index) ?? related.name
 
-    // A stored match identifies a specific collection. Only search other
-    // union members for older records that did not persist a type.
     const lookup = async (provider: DBProvider, key: string, index?: number) => {
-      const match = matchedType(data, name, index)
-      for (const type of match ? [match] : types) {
-        const target = schema.entities.get(type)
-        if (!target) continue
-        const row = await loadEntity(provider, type, key)
-        if (!row) continue
-        const result = hydrate(row, target)
-        if (union || arrayItems === 'ids') result['$matchedType'] = type
-        return result
-      }
-      return null
+      const found = await lookupReference(key, types, matchedType(data, name, index), (type, id) =>
+        loadEntity(provider, type, id)
+      )
+      if (!found) return null
+      const target = schema.entities.get(found.type)
+      if (!target) return null
+      const result = hydrate(found.row, target)
+      if (union || arrayItems === 'ids') result['$matchedType'] = found.type
+      return result
     }
 
     if (!field.isArray && stored && typeof stored === 'string') {

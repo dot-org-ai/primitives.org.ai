@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 
 /** Generic entity record for test assertions */
@@ -24,53 +24,23 @@ describe('Batch Relationship Loading', () => {
   })
 
   describe('Batch load relationships in map()', () => {
-    it('should batch load relationships in map()', async () => {
-      const { db } = DB({
-        Post: { title: 'string', author: '->Author' },
-        Author: { name: 'string' },
-      })
-
-      const author = await db.Author.create({ name: 'John' })
-      await db.Post.create({ title: 'Post 1', author: author.$id })
-      await db.Post.create({ title: 'Post 2', author: author.$id })
-      await db.Post.create({ title: 'Post 3', author: author.$id })
-
-      // Track fetches to verify batch loading
-      let fetchCount = 0
+    it('fetches one shared author for all three posts', async () => {
       const provider = createMemoryProvider()
-      const originalGet = provider.get.bind(provider)
-      provider.get = async (...args: Parameters<typeof provider.get>) => {
-        fetchCount++
-        return originalGet(...args)
+      const db = DB(
+        {
+          Post: { title: 'string', author: '->Author' },
+          Author: { name: 'string' },
+        } as const,
+        { provider }
+      )
+      await provider.create('Author', 'john', { name: 'John' })
+      for (const id of ['1', '2', '3']) {
+        await provider.create('Post', id, { title: 'Post ' + id, author: 'john' })
       }
-      setProvider(provider)
-
-      // Re-create db with tracked provider
-      const { db: trackedDb } = DB({
-        Post: { title: 'string', author: '->Author' },
-        Author: { name: 'string' },
-      })
-
-      // Re-create test data with tracked provider
-      const author2 = await trackedDb.Author.create({ name: 'John' })
-      await trackedDb.Post.create({ title: 'Post 1', author: author2.$id })
-      await trackedDb.Post.create({ title: 'Post 2', author: author2.$id })
-      await trackedDb.Post.create({ title: 'Post 3', author: author2.$id })
-
-      // Reset fetch count before the batch operation
-      fetchCount = 0
-
-      const posts = await trackedDb.Post.list()
-      const enriched = await posts.map((p: TestRecord) => ({
-        title: p.title,
-        authorName: p.author.name, // Should batch load authors
-      }))
-
-      // Should batch load authors (1 batch call, not 3 individual calls)
-      expect(enriched.length).toBe(3)
-      expect(enriched[0].authorName).toBe('John')
-      expect(enriched[1].authorName).toBe('John')
-      expect(enriched[2].authorName).toBe('John')
+      const get = vi.spyOn(provider, 'get')
+      const posts = await db.Post.list()
+      expect(await posts.map((post) => post.author.name)).toEqual(['John', 'John', 'John'])
+      expect(get).toHaveBeenCalledExactlyOnceWith('Author', 'john')
     })
 
     it('should batch load multiple different relationships', async () => {
@@ -291,6 +261,7 @@ describe('Batch Relationship Loading', () => {
       await db.Reference.create({ name: 'Broken', target: 'nonexistent-id' })
 
       const refs = await db.Reference.list()
+      expect(await refs.map((ref) => ref.target)).toEqual([null])
       const enriched = await refs.map((r: TestRecord) => ({
         name: r.name,
         targetValue: r.target?.value ?? 'NOT FOUND',

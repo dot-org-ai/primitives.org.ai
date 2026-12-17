@@ -220,6 +220,52 @@ describe('scoped provider', () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 
+  test('resolves older union rows without a matched type in declaration order for lazy and batch reads', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('Agent', 'same', { name: 'Rover' })
+    await provider.create('Book', 'b', { owner: 'same', authors: ['same'] })
+    const db = DB(
+      {
+        User: { name: 'string' },
+        Agent: { name: 'string' },
+        Book: { owner: '->User|Agent', authors: ['->User|Agent'] },
+      } as const,
+      { provider }
+    )
+    const book = await db.Book.get('b')
+    expect(await book!.owner).toMatchObject({ name: 'Rover' })
+    expect(await book!.authors).toMatchObject([{ name: 'Rover' }])
+    const get = vi.spyOn(provider, 'get')
+    expect(await db.Book.list().map((b) => [b.owner.name, b.authors[0]?.name])).toEqual([
+      ['Rover', 'Rover'],
+    ])
+    expect(get).toHaveBeenCalledTimes(2)
+    await provider.create('User', 'same', { name: 'Alice' })
+    expect(await db.Book.list().map((b) => b.owner.name)).toEqual(['Alice'])
+  })
+
+  test('respects recorded union members on create when multiple types contain the ID', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('Agent', 'same', { name: 'Rover' })
+    await provider.create('User', 'same', { name: 'Alice' })
+    const db = DB(
+      {
+        User: { name: 'string' },
+        Agent: { name: 'string' },
+        Book: { owner: '->User|Agent', authors: ['->User|Agent'] },
+      },
+      { provider }
+    )
+    const data = {
+      owner: 'same',
+      owner$matchedType: 'Agent',
+      authors: ['same'],
+      authors$matchedTypes: ['Agent'],
+    }
+    await db.Book.create('b', data)
+    expect(await provider.get('Book', 'b')).toMatchObject(data)
+  })
+
   test('retains matched types on nested batch loads for single and array fields', async () => {
     const provider = createMemoryProvider()
     await provider.create('User', 'same', { name: 'Alice' })
@@ -474,6 +520,30 @@ describe('scoped provider', () => {
     await expect(snapshot.get('Edition', 'last')).resolves.toMatchObject({ next: 40 })
     await snapshot.list('Edition')
     expect(reads).toEqual([options, options, { asOf: ['v1'] }])
+  })
+
+  test('an empty journal can pin a snapshot but cannot supply a row or write receipt', async () => {
+    const { client, provider } = fixture()
+    const genesis = { ...route, seq: '0', digest: ZERO }
+    const pins = [{ scope, commit: 'empty', heads: [genesis] }]
+    vi.spyOn(client, 'query')
+      .mockResolvedValueOnce({ pins, rows: [{ ...initial, ...genesis }] })
+      .mockResolvedValueOnce({ pins, rows: [] })
+    const view = provider.snapshot()
+    await expect(view.get('Edition', 'last')).rejects.toThrow('unexpected_row')
+    expect(await view.get('Edition', 'last')).toBeNull()
+    vi.spyOn(client, 'owner').mockReturnValue({
+      get: async () => null,
+      mutate: async ({ key, act, step }) => ({
+        ...genesis,
+        key,
+        act,
+        step,
+        inputHash: ZERO,
+        result: {},
+      }),
+    })
+    await expect(provider.create('Edition', 'new', {})).rejects.toThrow('unexpected_receipt')
   })
 
   test('checks all verbs before loading any related targets or pinning their commit', async () => {

@@ -260,6 +260,7 @@ export class DurableProvider implements DBProvider {
     const refs: string[] = []
     for (const row of answer.rows) {
       if (
+        row.seq === '0' ||
         !nonempty(row.type) ||
         !nonempty(row.id) ||
         (query.type !== undefined && query.type !== row.type) ||
@@ -383,7 +384,12 @@ export class DurableProvider implements DBProvider {
     const receipt = await this.#client.owner({ ...this.#scope }, owner).mutate(input, generation)
     this.#check(receipt, owner)
     if (receipt.gen !== generation) throw Error('stale_generation')
-    if (receipt.key !== key || receipt.act !== act || receipt.step !== step) {
+    if (
+      receipt.seq === '0' ||
+      receipt.key !== key ||
+      receipt.act !== act ||
+      receipt.step !== step
+    ) {
       throw Error('unexpected_receipt')
     }
     return receipt

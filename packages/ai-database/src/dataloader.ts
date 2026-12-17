@@ -31,6 +31,20 @@ export function matchedType(
   return typeof type === 'string' && type ? type : undefined
 }
 
+/** A recorded union member is authoritative. For older records search in declaration order. */
+export async function lookupReference(
+  id: string,
+  types: readonly string[],
+  match: string | undefined,
+  get: DBProvider['get']
+) {
+  for (const type of match ? [match] : types) {
+    const row = await get(type, id)
+    if (row) return { type, row }
+  }
+  return null
+}
+
 /** A queued request waiting to be batched */
 interface QueuedRequest {
   type: string

@@ -21,7 +21,7 @@
  * @packageDocumentation
  */
 
-import { makeCacheKey, matchedType } from './dataloader.js'
+import { DataLoader, lookupReference, matchedType } from './dataloader.js'
 import type { DBProvider } from './schema.js'
 import {
   extractEntityId,
@@ -48,13 +48,14 @@ export function setProviderResolver(resolver: () => Promise<DBProvider>): void {
 
 // Schema info for batch loading - stores relation field info for entity types
 // Maps entityType -> fieldName -> relatedType
-let schemaRelationInfo: Map<string, Map<string, string>> | null = null
+type RelationInfo = ReadonlyMap<string, ReadonlyMap<string, string | readonly string[]>>
+let schemaRelationInfo: RelationInfo | null = null
 
 /**
  * Set schema relation info for batch loading nested relations
  * Called from schema.ts when DB() is initialized
  */
-export function setSchemaRelationInfo(info: Map<string, Map<string, string>>): void {
+export function setSchemaRelationInfo(info: RelationInfo): void {
   schemaRelationInfo = info
 }
 
@@ -70,7 +71,7 @@ export const RAW_DB_PROMISE_SYMBOL = Symbol.for('db-promise-raw')
 
 interface ReadContext {
   getProvider(): Promise<DBProvider>
-  relationInfo: Map<string, Map<string, string>>
+  relationInfo: RelationInfo
 }
 
 /** Options for DBPromise creation */
@@ -819,7 +820,7 @@ function createBatchLoadingArray<T>(items: T[], readContext?: ReadContext): T[] 
           ? await loadRelations(
               items,
               paths,
-              provider,
+              new DataLoader(provider),
               readContext?.relationInfo ?? schemaRelationInfo
             )
           : items
@@ -904,53 +905,49 @@ function copyForProjection(item: unknown): unknown {
   return Object.defineProperties({}, fields)
 }
 
-/** Resolve each distinct typed reference once per field, then hydrate its requested children. */
+/** One loader per projection deduplicates typed IDs across fields and nested paths. */
 async function loadRelations(
   items: unknown[],
   paths: RelationPaths,
-  provider: DBProvider,
-  relationInfo: ReadContext['relationInfo'] | null
+  loader: DataLoader,
+  relationInfo: RelationInfo | null
 ): Promise<unknown[]> {
   if (!paths.size) return items
   const loaded = Array.from(items, copyForProjection)
+  const get = loader.load.bind(loader)
   for (const [field, children] of paths) {
-    const requests = new Map<string, { type: string; id: string }>()
-    const references = new Map<Record<string, unknown>, string[]>()
+    const requests: Promise<Record<string, unknown> | null>[] = []
+    const references = new Map<Record<string, unknown>, number[]>()
     for (const item of loaded) {
       if (!isPlainObject(item)) continue
-      // The same field may hold stored IDs on one row and a getter on another.
       const value = Object.getOwnPropertyDescriptor(item, field)?.value
       if (value == null) continue
-      const parentType = extractMarkerType(item)
-      const target =
-        extractMarkerType(value) ?? (parentType && relationInfo?.get(parentType)?.get(field))
-      const keys: string[] = []
+      const parent = extractMarkerType(item)
+      const declared = parent && relationInfo?.get(parent)?.get(field)
+      const indices: number[] = []
       const entries = Array.isArray(value) ? value : [value]
       for (const [index, entry] of entries.entries()) {
-        const type =
-          extractMarkerType(entry) ??
-          matchedType(item, field, Array.isArray(value) ? index : undefined) ??
-          target
-        if (!type) continue
         const id = extractEntityId(entry)
         if (!id) continue
-        const key = makeCacheKey(type, id)
-        keys.push(key)
-        requests.set(key, { type, id })
+        const marker = extractMarkerType(entry) ?? extractMarkerType(value)
+        const candidates = declared || marker
+        if (!candidates) continue
+        const types = typeof candidates === 'string' ? [candidates] : candidates
+        const match = matchedType(item, field, Array.isArray(value) ? index : undefined)
+        indices.push(requests.length)
+        requests.push(
+          lookupReference(id, types, match ?? (types.length === 1 ? marker : undefined), get).then(
+            (found) => found?.row ?? null
+          )
+        )
       }
-      if (keys.length) references.set(item, keys)
+      if (indices.length) references.set(item, indices)
     }
-
-    if (!requests.size) continue
-    const rows = await Promise.all(
-      Array.from(requests.values(), ({ type, id }) => provider.get(type, id))
-    )
-    const nested = await loadRelations(rows, children, provider, relationInfo)
-    const targets = new Map(Array.from(requests.keys(), (key, i) => [key, nested[i]]))
-    for (const [item, keys] of references) {
-      const values = keys.map((key) => targets.get(key)).filter((value) => value != null)
-      if (Array.isArray(item[field])) item[field] = values
-      else if (values.length) item[field] = values[0]
+    if (!requests.length) continue
+    const nested = await loadRelations(await Promise.all(requests), children, loader, relationInfo)
+    for (const [item, indices] of references) {
+      const values = indices.map((i) => nested[i]).filter((value) => value != null)
+      item[field] = Array.isArray(item[field]) ? values : values[0] ?? null
     }
   }
   return loaded

@@ -42,6 +42,7 @@ import { isDraft, extractRefs, isPlainObject, getSchemaMetadata } from './type-g
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
 
+import { lookupReference, matchedType } from './dataloader.js'
 import { logWarn } from './logger.js'
 
 // =============================================================================
@@ -1218,12 +1219,12 @@ export function DB<TSchema extends DatabaseSchema>(
 
   // Build and set schema relation info for batch loading
   // Maps entityType -> fieldName -> relatedType
-  const relationInfo = new Map<string, Map<string, string>>()
+  const relationInfo = new Map<string, Map<string, string | string[]>>()
   for (const [entityName, entity] of parsedSchema.entities) {
-    const fieldRelations = new Map<string, string>()
+    const fieldRelations = new Map<string, string | string[]>()
     for (const [fieldName, field] of entity.fields) {
       if (field.isRelation && field.relatedType) {
-        fieldRelations.set(fieldName, field.relatedType)
+        fieldRelations.set(fieldName, field.unionTypes ?? field.relatedType)
       }
     }
     if (fieldRelations.size > 0) {
@@ -1236,7 +1237,7 @@ export function DB<TSchema extends DatabaseSchema>(
   addSystemEntities(parsedSchema)
 
   const getProvider = bindProvider(parsedSchema, options?.provider)
-  const readContext = options?.provider ? { getProvider, relationInfo } : undefined
+  const readContext = { getProvider, relationInfo }
 
   // Configure provider with embeddings settings if provided
   if (options?.embeddings) {
@@ -1794,49 +1795,35 @@ async function resolveForwardExact(
   const resolved = { ...data }
   const pendingRelations: Array<{ fieldName: string; targetType: string; targetId: string }> = []
 
-  /**
-   * For union types, find which type an entity ID belongs to
-   */
-  async function findEntityType(id: string, types: string[]): Promise<string | null> {
-    for (const type of types) {
-      const entity = await provider.get(type, id)
-      if (entity) return type
-    }
-    return null
-  }
-
   for (const [fieldName, field] of entity.fields) {
     if (field.operator === '->' && field.direction === 'forward') {
       // Get all possible types (union types or just the single related type)
       const possibleTypes = field.unionTypes || [field.relatedType!]
 
-      // Skip if value already provided
-      if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        // If value is provided for array field, we still need to create relationships
-        if (field.isArray && Array.isArray(resolved[fieldName])) {
-          const ids = resolved[fieldName] as string[]
-          const matchedTypes: string[] = []
-          for (const targetId of ids) {
-            // For union types, determine the actual type of each ID
-            const actualType = field.unionTypes
-              ? (await findEntityType(targetId, possibleTypes)) || field.relatedType!
-              : field.relatedType!
-            pendingRelations.push({ fieldName, targetType: actualType, targetId })
-            matchedTypes.push(actualType)
-          }
-          // Store matched types for union type arrays
-          if (field.unionTypes && matchedTypes.length > 0) {
-            resolved[`${fieldName}$matchedTypes`] = matchedTypes
-          }
-        } else if (!field.isArray) {
-          // Single value provided - for union types, determine the actual type
-          const providedId = resolved[fieldName] as string
-          if (field.unionTypes) {
-            const actualType = await findEntityType(providedId, possibleTypes)
-            if (actualType) {
-              resolved[`${fieldName}$matchedType`] = actualType
-            }
-          }
+      // Resolve supplied IDs once, respecting explicit union members even
+      // when a different collection contains a record with the same ID.
+      const supplied = resolved[fieldName]
+      if (supplied != null) {
+        const ids = field.isArray ? supplied : [supplied]
+        if (!Array.isArray(ids)) continue
+        const matches: string[] = []
+        for (const [index, targetId] of ids.entries()) {
+          const recorded = matchedType(resolved, fieldName, field.isArray ? index : undefined)
+          const found = field.unionTypes
+            ? await lookupReference(
+                targetId,
+                possibleTypes,
+                recorded && possibleTypes.includes(recorded) ? recorded : undefined,
+                provider.get.bind(provider)
+              )
+            : undefined
+          const targetType = found?.type ?? field.relatedType!
+          if (field.isArray) pendingRelations.push({ fieldName, targetType, targetId })
+          matches.push(targetType)
+        }
+        if (field.unionTypes && matches.length) {
+          if (field.isArray) resolved[`${fieldName}$matchedTypes`] = matches
+          else resolved[`${fieldName}$matchedType`] = matches[0]
         }
         continue
       }
