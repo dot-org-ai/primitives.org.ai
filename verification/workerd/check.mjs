@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import workerd from 'workerd'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
-import { ownerProperties } from './progress.mjs'
-import { checkFeature } from '../../packages/digital-specs/src/finite.mjs'
+import { ownerProperties, retries } from './progress.mjs'
+import { assignments, checkFeature } from '../../packages/digital-specs/src/finite.mjs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -63,7 +63,14 @@ try {
     const { committed, delivered } = await request('/inspect')
     assert.equal(delivered.seq, '0')
     assert.equal(committed.seq, '1')
-    return { receipt, committed }
+    // Keep the replies in the test driver, then compare them with storage
+    // reloaded by an entirely new workerd process.
+    const attempts = new Map()
+    for (const input of assignments(retries)) {
+      const key = JSON.stringify(input)
+      attempts.set(key, await request('/retry-task', 'POST', 200, key))
+    }
+    return { receipt, committed, attempts }
   })
   await run(directory, async (request) => {
     const retry = await request('/save', 'POST')
@@ -90,9 +97,12 @@ try {
     })
     console.log(JSON.stringify(report))
     assert.equal(report.passed, true)
-    const model = await ownerProperties((events) =>
-      request('/progress', 'POST', 200, JSON.stringify(events))
-    )
+    const model = await ownerProperties(async (input, path = '/progress') => {
+      const key = JSON.stringify(input)
+      if (path !== '/retry-state') return request(path, 'POST', 200, key)
+      const { id, accepted, refused } = before.attempts.get(key)
+      return { accepted, refused, ...(await request(path, 'POST', 200, id)) }
+    })
     const feature = await readFile(new URL('progress.feature', import.meta.url), 'utf8')
     const progress = await checkFeature(feature, model, 'progress.feature')
     console.log(JSON.stringify(progress.coverage))

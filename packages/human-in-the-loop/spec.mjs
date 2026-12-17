@@ -1,4 +1,7 @@
 import { claim, resolve, startProgress, timeout } from './src/request-lifecycle.ts'
+import { LifecycleStoreMemory } from './src/lifecycle-store-memory.ts'
+
+const terminalActions = ['approve', 'reject', 'escalate', 'cancel']
 
 export default [
   {
@@ -45,6 +48,69 @@ export default [
         if (!(next instanceof Error)) item = next
       }
       return { outcomes, status: item.status, decision: item.resolution?.verb ?? null }
+    },
+  },
+  {
+    id: 'review-queue-finality',
+    given: 'a reviewer has claimed requests in multiple businesses and studios',
+    when: 'a decision or handoff is followed by another terminal action on one request',
+    then: 'the first action stands and only its assignee sees it in the matching scoped list',
+    domains: { first: terminalActions, second: terminalActions },
+    model: ({ first }) => {
+      const decision = first === 'approve' || first === 'reject'
+      return {
+        blocked: true,
+        status: decision ? 'completed' : first === 'cancel' ? 'cancelled' : 'escalated',
+        resolution: decision ? [first, 'Jo'] : null,
+        jo: first === 'escalate' ? [] : ['review'],
+        mae: first === 'escalate' ? ['review'] : [],
+      }
+    },
+    observe: async ({ first, second }) => {
+      const store = new LifecycleStoreMemory()
+      const scope = { studioId: 'north', businessId: 'shop' }
+      const request = {
+        ...scope,
+        id: 'review',
+        kind: 'approve',
+        status: 'claimed',
+        assignee: 'Jo',
+        claimedBy: 'Jo',
+        priority: 'normal',
+        title: 'Release funds',
+        artifact: { kind: 'Invoice', id: 'one' },
+        createdAt: new Date(0),
+        updatedAt: new Date(100),
+        claimedAt: new Date(100),
+        slaDeadline: new Date('2100-01-01'),
+      }
+      await store.create(request)
+      await store.create({ ...request, id: 'foreign-business', businessId: 'supplier' })
+      await store.create({ ...request, id: 'foreign-studio', studioId: 'south' })
+      const actions = {
+        approve: () => store.complete('review', { verb: 'approve', resolvedBy: 'Jo' }),
+        reject: () => store.reject('review', 'wrong amount', 'Jo'),
+        escalate: () => store.escalate('review', 'Mae'),
+        cancel: () => store.cancel('review'),
+      }
+      await actions[first]()
+      let blocked = false
+      try {
+        await actions[second]()
+      } catch (error) {
+        if (!error.message.startsWith('request-lifecycle: cannot ')) throw error
+        blocked = true
+      }
+      const { status, resolution } = await store.get('review')
+      const queue = async (assignee) =>
+        (await store.list({ ...scope, assignee })).map((item) => item.id)
+      return {
+        blocked,
+        status,
+        resolution: resolution ? [resolution.verb, resolution.resolvedBy] : null,
+        jo: await queue('Jo'),
+        mae: await queue('Mae'),
+      }
     },
   },
 ]

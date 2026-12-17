@@ -1,4 +1,4 @@
-import { Role } from './src/role.ts'
+import { Role, getPermissions, hasPermission, mergeRoles } from './src/role.ts'
 import { Team, findBestMemberForTask } from './src/team.ts'
 
 export default [
@@ -35,6 +35,44 @@ export default [
       team.updateMember('publisher', { status, availability })
       const required = task === 'release' ? ['verify', 'publish'] : [task]
       return findBestMemberForTask(team, required)?.id ?? null
+    },
+  },
+  {
+    id: 'delegated-authority',
+    given: 'an agent has release skills and zero or more explicit job assignments',
+    when: 'the assigned roles are composed and a permission is requested',
+    then: 'only explicit grants apply and neither skills nor duplicate assignments expand authority',
+    domains: {
+      jobs: [[], ['review'], ['publish'], ['review', 'publish'], ['review', 'review']],
+      request: ['read:release', 'approve:release', 'deploy:production', 'deploy:*', 'pay:supplier'],
+    },
+    model: ({ jobs, request }) => {
+      const authorized = {
+        'read:release': jobs.length > 0,
+        'approve:release': jobs.includes('review'),
+        'deploy:production': jobs.includes('publish'),
+      }
+      return {
+        allowed: authorized[request] ?? false,
+        grants: Object.values(authorized).filter(Boolean).length,
+      }
+    },
+    observe: async ({ jobs, request }) => {
+      const agent = Role({
+        name: 'Agent',
+        description: 'Trained to assist with releases',
+        skills: ['approve:release', 'deploy:production'],
+      })
+      const roles = jobs.map((job) =>
+        Role({
+          name: job,
+          description: 'Release duty',
+          skills: [job],
+          permissions: ['read:release', job === 'review' ? 'approve:release' : 'deploy:production'],
+        })
+      )
+      const delegate = mergeRoles('Delegate', agent, ...roles)
+      return { allowed: hasPermission(delegate, request), grants: getPermissions(delegate).length }
     },
   },
 ]

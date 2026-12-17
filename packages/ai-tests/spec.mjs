@@ -44,4 +44,40 @@ export default [
       return { total, passed, failed, skipped, runs }
     },
   },
+  {
+    id: 'verification-prerequisites',
+    given: 'a shared fixture and a scoped prerequisite for a release check',
+    when: 'setup or the check itself may fail before a new suite starts',
+    then: 'failed prerequisites block dependent checks and reset isolates the next suite',
+    domains: { failure: ['none', 'setup', 'scope', 'check'] },
+    model: ({ failure }) => {
+      const traces = {
+        none: ['setup', 'scope', 'check', 'sibling'],
+        setup: ['setup'],
+        scope: ['setup', 'scope', 'sibling'],
+        check: ['setup', 'scope', 'check', 'sibling'],
+      }
+      const failed = failure === 'none' ? 0 : failure === 'setup' ? 2 : 1
+      return { failed, passed: 2 - failed, trace: [...traces[failure], 'fresh'], fresh: [1, 1] }
+    },
+    observe: async ({ failure }) => {
+      const runner = createRunner()
+      const trace = []
+      const record = (name) => async () => {
+        trace.push(name)
+        if (failure === name) throw Error('failed ' + name)
+      }
+      runner.beforeAll(record('setup'))
+      runner.describe('release', () => {
+        runner.beforeEach(record('scope'))
+        runner.it('verify', record('check'))
+      })
+      runner.it('separate check', record('sibling'))
+      const { failed, passed } = await runner.run()
+      runner.reset()
+      runner.it('next suite', record('fresh'))
+      const next = await runner.run()
+      return { failed, passed, trace, fresh: [next.total, next.passed] }
+    },
+  },
 ]

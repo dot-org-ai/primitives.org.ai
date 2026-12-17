@@ -12,7 +12,7 @@ const programs = {
 const presets = ['base', 'library', 'react']
 const probes = new Map()
 
-function loadPreset(preset) {
+function loadPreset(preset, examples = programs, rejectionCodes = [2322, 2375, 2584]) {
   const config = ts.parseJsonConfigFileContent(
     { extends: `./typescript/${preset}.json`, files: ['example.ts'] },
     ts.sys,
@@ -20,13 +20,36 @@ function loadPreset(preset) {
   )
   if (config.errors.length)
     throw new Error(config.errors.map((error) => error.messageText).join('\n'))
-  return typeProbe(import.meta.url, programs, {
+  return typeProbe(import.meta.url, examples, {
     compilerOptions: config.options,
-    rejectionCodes: [2322, 2375, 2584],
+    rejectionCodes,
   })
 }
 
+const contract = {
+  typedImport:
+    "import type { CompilerOptions } from 'typescript'; const options: CompilerOptions = {}",
+  valueImport: "import { CompilerOptions } from 'typescript'; const options: CompilerOptions = {}",
+  explicit: 'class Task { run() {} } class Build extends Task { override run() {} }',
+  implicit: 'class Task { run() {} } class Build extends Task { run() {} }',
+  total: 'function canPublish(grant: boolean) { if (grant) return true; return false }',
+  partial: 'function canPublish(grant: boolean) { if (grant) return true }',
+}
+const checks = new Map()
+
 export default [
+  {
+    id: 'portable-handler',
+    given: 'a typed handler shared across a builder and worker deployments',
+    when: 'it imports a declaration, replaces a method or decides whether to publish',
+    then: 'every preset requires type-only imports, explicit overrides and a return path for each branch',
+    domains: { preset: presets, program: Object.keys(contract) },
+    model: ({ program }) => ['typedImport', 'explicit', 'total'].includes(program),
+    observe({ preset, program }) {
+      if (!checks.has(preset)) checks.set(preset, loadPreset(preset, contract, [1484, 4114, 7030]))
+      return checks.get(preset)(program)
+    },
+  },
   {
     id: 'strict-presets',
     given: 'a TypeScript project using a shared preset',

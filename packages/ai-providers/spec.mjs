@@ -24,4 +24,31 @@ export default [
       return { models, vectors: embeddings }
     },
   },
+  {
+    id: 'failed-embedding-batch',
+    given: 'three documents and a binding that may reject one with a provider error',
+    when: 'the documents are embedded together',
+    then: 'the caller gets a complete batch or the provider failure without a partial success',
+    domains: { rejected: [null, 'offer', 'terms', 'receipt'], status: [429, 503] },
+    model: ({ rejected, status }) =>
+      rejected === null ? { status: 200, vectors: [[1], [2], [3]] } : { status, vectors: null },
+    observe: async ({ rejected, status }) => {
+      const values = ['offer', 'terms', 'receipt']
+      const failure = Object.assign(Error('provider unavailable'), { status })
+      const binding = {
+        async run(_, { text }) {
+          if (text === rejected) throw failure
+          return { data: [[values.indexOf(text) + 1]] }
+        },
+      }
+      try {
+        const provider = cloudflareEmbedding('index', {}, binding)
+        const { embeddings } = await provider.doEmbed({ values })
+        return { status: 200, vectors: embeddings }
+      } catch (error) {
+        if (error !== failure) throw error
+        return { status: error.status, vectors: null }
+      }
+    },
+  },
 ]

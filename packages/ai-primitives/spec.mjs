@@ -1,6 +1,10 @@
 import { assemble } from './src/assembly.ts'
+import { isolatedApproval, resume, scopedRead } from './assembly-contracts.mjs'
 
 export default [
+  resume,
+  scopedRead,
+  isolatedApproval,
   {
     id: 'scoped-operation',
     given: 'a selected operation and a private host binding with a revocable grant',

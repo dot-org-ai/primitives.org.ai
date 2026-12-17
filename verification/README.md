@@ -11,8 +11,9 @@ small program. An unresolved import fails the probe.
 ## Run locally
 
 Use current Node 22 (22.15 or later for `registerHooks`) and pnpm 9. The
-`ai-tests` probe substitutes only the Workers RPC base class while counting
-suite outcomes. The owner checks exercise the real runtime on loopback.
+`ai-tests` probe substitutes the Workers RPC base class while counting
+suite outcomes. The startup lifecycle probe resolves the local type package
+from source. The owner checks exercise the real runtime on loopback.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -55,13 +56,51 @@ breadth-first search. For each state and event, a fresh SQLite owner executes
 a shortest trace to the state, then the event. The check compares the prior
 state, result and next state. Nine reachable states and six events give 54
 transitions for **one retriable write**. Exceeding a search limit aborts the
-run. The restart fixture also drops an acknowledgement after a local R2 write,
-restarts workerd with its data directory intact, retries the command and
-checks the receipt, duplicate delivery and absent suffix.
+run. Three other SQLite properties cover 36 atomic batch and retry cases,
+48 route and recovery checkpoint cases, and 32 combinations of independent
+audit and publication progress. The restart fixture drops an acknowledgement
+after a local R2 write, restarts workerd with its data directory intact,
+retries the command and checks the receipt, duplicate delivery and absent
+suffix. A separate task Durable Object handles 16 retry cases. The driver
+keeps the responses from the first process and checks the reloaded task
+after restart. Two callers may race, but only one may consume a failure.
+Another 16 cases exercise execution against a local model binding. Blocked
+tasks must never call it, and a missing or failed response cannot count as
+completed work. The task test configuration omits the production AI binding.
 
 These are exhaustive checks over the named finite models. They cover selected
 behavior per package. They leave arbitrary payloads, longer histories, hidden
 state, scheduling, production infrastructure and scale outside the claim.
+
+## What a business can rely on
+
+Review a change from the perspective of a caller that can lose its session,
+resume on a new worker, or act for several businesses. The contract should
+specify the effect, the authority to cause it, and the evidence left after a
+failed attempt. Use small examples that can survive changes in the product UI,
+storage layout and choice of provider.
+
+The [assembly checks](../packages/ai-primitives/assembly-contracts.mjs) exercise
+several packages together. Each includes a host fixture that chooses the
+trusted scope and binds the operations. The fixture shows what a host must
+supply for the property to hold.
+
+| Question | Required result in the model | Boundary of the check |
+| --- | --- | --- |
+| Can a paused build publish different terms? | The worker must resolve the approved definition and check the current grant. Replaying a completed step reuses its result. | A fresh workflow adapter reads a serialized input. A local step store and publisher stand in for outside services. |
+| Can a portfolio agent combine grants from two businesses? | A direct invocation, HTTP request and catalog tool call all require the same scoped permission. A revoked grant stops the database read. A stale or foreign projection cannot supply the offer. | The host binds a single permission to the business, environment and operation. The test exercises MCP discovery and a local handler invocation. |
+| Can an approval release a different build with the same local ID? | Only the assigned, authorized human can release work in the selected scope. Rejection keeps automation blocked. | The host partitions queues and review stores by the full scope key. Both stores address items by local ID. Project filters alone provide no isolation. |
+
+The [per-package scenarios](./primitives.feature) cover additional decisions,
+including startup lineage and launch readiness, worker handoffs, metering,
+tool settlement, service disputes and verification of evidence. A passing
+scenario covers only its stated domain. A type-only check can establish what
+a TypeScript consumer may declare. Runtime enforcement needs its own observer.
+
+Important outstanding checks include concurrent reservations across processes,
+the outcome of a crash between an outside effect and its receipt, independent
+proof that a later projection contains an earlier write, and the custody of
+the approved profile and collected evidence.
 
 ## Journal compatibility
 

@@ -7,6 +7,7 @@ import {
   frozenV1,
   readVersion,
   validateHead,
+  verifyReceiptPage,
 } from './src/durable-contract.ts'
 import { versionReader } from './src/version-schema.ts'
 import { journalReader } from './src/journal-reader.ts'
@@ -196,6 +197,68 @@ export default [
         return auditJournal(checkpoint(through), files, checkpoint(after))
       } catch (error) {
         if (error.message !== 'invalid_interval') throw error
+        return error.message
+      }
+    },
+  },
+  {
+    id: 'receipt-recovery',
+    given: 'a journal pinned at deletion and a page of receipts spanning a reservation',
+    when: 'a recovery reader checks the page, its continuation and the reservation against the journal',
+    then: 'only matching evidence advances the cursor, even when altered evidence is checksummed again',
+    domains: {
+      after: [0, 1],
+      through: [2, 3, 4],
+      fault: [
+        'none',
+        'gap',
+        'generation',
+        'prior-route',
+        'digest',
+        'step',
+        'order',
+        'print',
+        'cursor',
+        'checksum',
+      ],
+    },
+    model({ through, fault }) {
+      if (fault !== 'none') return 'invalid_receipt_evidence'
+      return through === 4 ? null : String(through)
+    },
+    observe({ after, through, fault }) {
+      const rows = v1.rows.slice(after, through).map((text) => JSON.parse(text))
+      const previous = checkpoint(after)
+      // The key and input hash require independent trust. This checks only what the journal proves.
+      const receipts = rows.map((row) => ({
+        ...checkpoint(Number(row.seq)),
+        act: row.act,
+        step: row.step,
+        key: 'key-' + row.seq,
+        inputHash: hash('intent-' + row.seq),
+        result: row.seq === '2' ? { order: 'order:1', print: 40 } : { type: 'Edition', id: 'one' },
+      }))
+      const index = 1 - after
+      const reserve = receipts[index]
+      if (fault === 'gap') {
+        rows.splice(index, 1)
+        receipts.splice(index, 1)
+      }
+      if (fault === 'generation') reserve.gen++
+      if (fault === 'prior-route') previous.branch = 'preview'
+      if (fault === 'digest') reserve.digest = 'f'.repeat(64)
+      if (fault === 'step') reserve.step++
+      if (fault === 'order') reserve.result.order = 'order:2'
+      if (fault === 'print') reserve.result.print++
+      const next = through === 4 ? null : String(through)
+      const body = { pin: v1.pin, after: String(after), next, receipts }
+      if (fault === 'cursor') body.next = next === null ? '4' : null
+      const evidenceHash = fault === 'checksum' ? ZERO : hash(canonical(body))
+      try {
+        verifyReceiptPage({ ...body, evidenceHash }, v1.pin, previous, rows)
+        return body.next
+      } catch (error) {
+        if (error.message !== 'invalid_receipt_evidence') throw error
         return error.message
       }
     },

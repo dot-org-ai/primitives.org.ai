@@ -22,7 +22,32 @@ for (const domain of domains) {
 }
 const accepts = typeProbe(import.meta.url, examples)
 
+const gateCases = {}
+const seats = ['controller', 'finn']
+const principals = ['here', 'elsewhere']
+const competencies = ['money', 'quality']
+for (const seat of seats)
+  for (const principal of principals)
+    for (const domain of competencies) {
+      gateCases[[seat, principal, domain].join('-')] = `
+    import { authorityGate, executor, tenant, type Principal, type Seat } from './src/index.js'
+    declare const checker: Seat<'${seat}', '${domain}', Principal<'${principal}'>>
+    authorityGate('money','invoice',tenant('here'),executor('finn'),checker)
+  `
+    }
+const acceptsGate = typeProbe(import.meta.url, gateCases)
+
 export default [
+  {
+    id: 'independent-approval',
+    given: 'an agent submitting a payment and one candidate checker seat',
+    when: 'a consumer constructs the payment authority gate',
+    then: 'the checker must belong to this tenant, hold money authority and be distinct from the author',
+    domains: { seat: seats, principal: principals, domain: competencies },
+    model: ({ seat, principal, domain }) =>
+      seat === 'controller' && principal === 'here' && domain === 'money',
+    observe: ({ seat, principal, domain }) => acceptsGate([seat, principal, domain].join('-')),
+  },
   {
     id: 'delivery-authority',
     given: 'a pending delivery and its authority gate for the first order',

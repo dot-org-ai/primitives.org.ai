@@ -1,6 +1,76 @@
 import { resolveOutcomeAmount } from './src/finance/outcome-contract.ts'
+import {
+  canApproveRequest,
+  canDelegateTask,
+  canHandleTask,
+  findRoleForTask,
+  hasPermission,
+} from './src/roles.ts'
+
+// A staffed seat may perform work without holding the founder's approvals.
+const seats = {
+  operator: { canHandle: ['publish', 'spend'], permissions: { listing: ['act:publish'] } },
+  editor: { canHandle: ['publish'], canDelegate: ['publish'], permissions: { listing: ['act:*'] } },
+  owner: { canApprove: ['publish', 'spend'], canDelegate: ['*'], permissions: { '*': ['read'] } },
+  vacant: {},
+}
 
 export default [
+  {
+    id: 'founder-approvals',
+    given: 'a founder retains approvals while an operator and editor staff the startup',
+    when: 'a role asks to handle, delegate, approve or act on a listing or an invoice',
+    then: 'each grant stands alone and a listing grant never extends to an invoice',
+    domains: {
+      seat: Object.keys(seats),
+      request: ['publish', 'spend', 'sign'],
+      resource: ['listing', 'invoice'],
+    },
+    model({ seat, request, resource }) {
+      const known = request !== 'sign'
+      const edit = seat === 'editor' && request === 'publish'
+      return {
+        handle: edit || (seat === 'operator' && known),
+        delegate: edit || seat === 'owner',
+        approve: seat === 'owner' && known,
+        read: seat === 'owner',
+        act:
+          resource === 'listing' &&
+          (seat === 'editor' || (seat === 'operator' && request === 'publish')),
+      }
+    },
+    async observe({ seat, request, resource }) {
+      const role = seats[seat]
+      return {
+        handle: canHandleTask(role, request),
+        delegate: canDelegateTask(role, request),
+        approve: canApproveRequest(role, request),
+        read: hasPermission(role, resource, 'read'),
+        act: hasPermission(role, resource, 'act:' + request),
+      }
+    },
+  },
+  {
+    id: 'spend-escalation',
+    given: 'finance handles spending through 2500 minor units and the owner handles larger amounts',
+    when: 'the dispatcher routes a spend, publication or unconfigured task',
+    then: 'only spending above the limit escalates and unrelated rules cannot supply a fallback',
+    domains: { task: ['spend', 'publish', 'sign'], amount: [0, 2499, 2500, 2501] },
+    model: ({ task, amount }) =>
+      ({
+        spend: amount > 2500 ? 'owner' : 'finance',
+        publish: 'editor',
+        sign: null,
+      }[task]),
+    async observe({ task, amount }) {
+      const rules = [
+        { taskType: 'spend', requiredRole: 'finance', escalateAbove: 2500, escalateTo: 'owner' },
+        { taskType: 'publish', requiredRole: 'editor' },
+        { taskType: 'spend', requiredRole: 'owner' },
+      ]
+      return findRoleForTask(task, rules, { amount })?.requiredRole ?? null
+    },
+  },
   {
     id: 'outcome-quote',
     given: 'a service offers a free trial and a paid review in either catalog order',

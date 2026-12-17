@@ -1,6 +1,82 @@
 import { requiresReverify } from './src/v3/service/reverify-policy.ts'
+import { ServiceDefineError, validateTriggers } from './src/v3/binding.ts'
+import { canTransition, isWaitingOnCustomer } from './src/v3/invoke/invocation-state.ts'
+
+const executing = [
+  'ORDERED',
+  'ONBOARDING',
+  'ACTIVE',
+  'DELIVERING',
+  'NEEDS_CLARIFICATION',
+  'QUALITY_REVIEW',
+]
+const resolving = ['DELIVERED', 'ACCEPTED', 'DISPUTED', 'ESCALATED_TO_HUMAN_REVIEW']
+const closed = ['CANCELLED', 'FAILED', 'CLOSED', 'REFUNDED']
 
 export default [
+  {
+    id: 'service-delivery',
+    given: 'an order may require clarification, quality review or a dispute decision',
+    when: 'a worker proposes the next state before or after delivery',
+    then: 'delivery requires review, disputes require a human decision and failures cannot become deliveries',
+    domains: {
+      from: [...executing, ...resolving, ...closed],
+      to: [...executing, ...resolving, ...closed],
+    },
+    model({ from, to }) {
+      const path = [
+        'ORDERED',
+        'ONBOARDING',
+        'ACTIVE',
+        'DELIVERING',
+        'QUALITY_REVIEW',
+        'DELIVERED',
+        'ACCEPTED',
+      ]
+      const customer = ['NEEDS_CLARIFICATION', 'DELIVERED'].includes(from)
+      const ordinary = path.includes(from) && path[path.indexOf(from) + 1] === to
+      const cancel = executing.includes(from) && ['CANCELLED', 'FAILED'].includes(to)
+      const clarify =
+        [from, to].includes('NEEDS_CLARIFICATION') &&
+        [from, to].some((state) => ['ACTIVE', 'DELIVERING'].includes(state))
+      const retry = from === 'QUALITY_REVIEW' && to === 'DELIVERING'
+      const dispute = ['DELIVERED', 'ACCEPTED'].includes(from) && to === 'DISPUTED'
+      const escalate = from === 'DISPUTED' && to === 'ESCALATED_TO_HUMAN_REVIEW'
+      const ruling = from === 'ESCALATED_TO_HUMAN_REVIEW' && ['REFUNDED', 'CLOSED'].includes(to)
+      return {
+        customer,
+        allowed: ordinary || cancel || clarify || retry || dispute || escalate || ruling,
+      }
+    },
+    async observe({ from, to }) {
+      return { customer: isWaitingOnCustomer(from), allowed: canTransition(from, to) }
+    },
+  },
+  {
+    id: 'service-handoff',
+    given: 'a delivery plan may bind an automatic review and can escalate to a human',
+    when: 'the service author adds a routing instruction before or after a valid instruction',
+    then: 'every route must name a bound function or recognized handoff even if earlier routes are valid',
+    domains: {
+      bound: [false, true],
+      target: ['review', 'human-agent', 'unregistered', null],
+      first: [false, true],
+    },
+    model: ({ bound, target }) => target === 'human-agent' || (bound && target === 'review'),
+    async observe({ bound, target, first }) {
+      const cascade = [{ name: 'deliver' }]
+      if (bound) cascade.push({ name: 'review' })
+      const route = { action: 'route-to', ...(target !== null && { target }) }
+      const valid = { action: 'route-to', target: 'deliver' }
+      try {
+        validateTriggers(cascade, first ? [route, valid] : [valid, route], 'delivery')
+        return true
+      } catch (error) {
+        if (!(error instanceof ServiceDefineError)) throw error
+        return false
+      }
+    },
+  },
   {
     id: 'service-verification-scope',
     given: 'a verified service requires reviewer signoff and read access only',
