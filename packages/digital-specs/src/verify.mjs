@@ -1,6 +1,9 @@
 // No I/O, clocks, adapters or signing authority. Trust in the inputs is the caller's job.
 export function canonical(value, seen = new Set()) {
   if (value === null || ['boolean', 'string'].includes(typeof value)) return value
+  // JSON.parse can collapse distinct sequence numbers before comparison.
+  if (Number.isInteger(value) && !Number.isSafeInteger(value))
+    throw Error('Use a decimal string for an unsafe JSON integer')
   if (Number.isFinite(value)) return value
   if (typeof value !== 'object' || seen.has(value)) throw Error('Expected acyclic JSON data')
   seen.add(value)

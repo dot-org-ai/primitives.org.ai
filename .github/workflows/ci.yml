@@ -31,5 +31,7 @@ jobs:
       - run: pnpm --filter digital-objects test:owner
       - run: pnpm verify:workerd
       - run: pnpm build
+      - run: pnpm verify:franchise
+      - run: pnpm --filter autonomous-startups --filter business-as-code test
       - run: pnpm typecheck
       - run: pnpm test

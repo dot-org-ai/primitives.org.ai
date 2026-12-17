@@ -25,6 +25,20 @@ test('arrays, types and extra fields matter', () => {
   }
 })
 
+test('wide integer evidence must use strings to preserve distinct values at JSON decode', () => {
+  const wire =
+    '{"claims":[{"id":"seq","expected":9007199254740992}],"observations":[{"id":"seq","actual":9007199254740993}]}'
+  assert.throws(() => verify(JSON.parse(wire)), /unsafe JSON integer/)
+
+  const claims = [{ id: 'seq', expected: '9007199254740992' }]
+  const compare = (actual) => verify({ claims, observations: [{ id: 'seq', actual }] })
+  assert.throws(() => compare(Number.MIN_SAFE_INTEGER - 1), /unsafe JSON integer/)
+  assert.equal(compare('9007199254740992').status, 'pass')
+  assert.equal(compare('9007199254740993').status, 'fail')
+  assert.equal(compare(Number.MAX_SAFE_INTEGER).status, 'fail')
+  assert.equal(compare(0.5).status, 'fail')
+})
+
 test('missing evidence is inconclusive, explicit null is evidence and failure dominates', () => {
   const required = [...claims, { id: 'other', expected: null }]
   const run = (rows) => verify({ claims: required, observations: rows })
