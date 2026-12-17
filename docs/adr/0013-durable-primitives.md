@@ -85,6 +85,20 @@ establish lineage independently.
    Both are required to release backlog credit. Neither deletes the journal.
    Comparing bytes with a supplied head cannot authenticate the head itself.
 
+## Journal compatibility
+
+`digital-objects` owns the journal schema, its canonical encoding and the
+reader for raw and Pipelines files. The runtime owns archive access, route
+selection, repair and publication. A transport change or a different query
+projection can reuse the same journal entries.
+
+Keep v1 as the only writer format. Verify each entry under its original
+schema before deriving views. Rewriting an old entry changes its digest and
+breaks the next link. Recomputing the suffix would invalidate the independently
+retained head and receipts. Retain old readers for as long as their evidence
+must be replayable. Deploy compatible readers and rehearse rollback before
+changing writers.
+
 ## Runtime choices
 
 Cloudflare documents [experimental self-hosted clustering](https://developers.cloudflare.com/changelog/post/2026-12-03-workerd-self-hosted-durable-objects/)

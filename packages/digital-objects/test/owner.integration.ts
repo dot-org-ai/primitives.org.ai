@@ -719,3 +719,57 @@ test('large UTF-8 idempotency keys shorten a receipt page even for tiny document
   expect(last.next).toBeNull()
   verifyReceiptPage(last,pin,page.receipts[1]!,rows.slice(2))
 })
+
+test('an unsupported SQLite row stops reads and delivery before the cursor moves', async () => {
+  const { owner, route, directory } = await setup()
+  await owner.enableWideDelivery()
+  await directory.failThrough(0)
+  await owner.mutate(route, create)
+  const pin = await owner.mutate(route, reserve)
+  const [one, two] = await owner.history(route)
+  const future = { ...two!, schema: 2 }
+  await runInDurableObject(owner, (_, state) => {
+    state.storage.sql.exec("UPDATE owner_versions SET version=? WHERE act='sale'", JSON.stringify(future))
+  })
+  expect(await owner.history(route, '0', 1)).toEqual([one])
+  await expect(owner.get(route, 'Edition', 'one')).rejects.toThrow('unknown_sink_schema')
+  await expect(owner.history(route)).rejects.toThrow('unknown_sink_schema')
+  await expect(owner.sweep(route)).rejects.toThrow('unknown_sink_schema')
+  await expect(owner.receiptPage(route, pin)).rejects.toThrow('invalid_receipt_evidence')
+  expect(await directory.sends()).toEqual([])
+  expect((await owner.inspect(route)).delivered.seq).toBe('0')
+})
+
+test('delivery cannot jump a missing first position even when the suffix is valid', async () => {
+  const { owner, route, directory } = await setup()
+  await directory.failThrough(0)
+  await owner.mutate(route, create)
+  await owner.mutate(route, reserve)
+  await runInDurableObject(owner, (_, state) => {
+    state.storage.sql.exec("DELETE FROM owner_versions WHERE act='setup'")
+  })
+  let failure: unknown
+  try { await owner.sweep(route) } catch (error) { failure = error }
+  expect({ sends: await directory.sends(), delivered: (await owner.inspect(route)).delivered.seq })
+    .toEqual({ sends: [], delivered: '0' })
+  expect(failure).toMatchObject({ message: 'journal_history_gap' })
+})
+
+test('the next delivery must link to the last delivered digest across page boundaries', async () => {
+  const { owner, route, directory } = await setup()
+  await directory.failThrough(0)
+  await owner.mutate(route, create)
+  await owner.mutate(route, reserve)
+  await owner.sweep(route)
+  const [second] = await owner.history(route, '1')
+  const { digest: _digest, ...body } = second!
+  const fork = { ...body, prev: 'e'.repeat(64) }
+  const row = { ...fork, digest: sha256(canonical(fork)) }
+  verifyVersion(row)
+  await runInDurableObject(owner, (_, state) => {
+    state.storage.sql.exec("UPDATE owner_versions SET version=?,digest=? WHERE act='sale'", JSON.stringify(row), row.digest)
+  })
+  await expect(owner.sweep(route)).rejects.toThrow('broken_chain')
+  expect(await directory.sends()).toEqual(['1'])
+  expect((await owner.inspect(route)).delivered.seq).toBe('1')
+})

@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import { createHash } from 'node:crypto'
+import { versionReader } from './version-schema.js'
 
 export interface Scope {
   tenant: string
@@ -126,7 +127,7 @@ export function validateHead(row: Head): void {
       (row.seq === '0') !== (row.digest === ZERO)) throw Error('invalid_head')
 }
 const versionKeys = 'act actor branch content data deleted digest env epoch event gen h id ns obj owner prev rels schema seq session source step tenant ts type variant'
-function validateVersion(v: Version) {
+function validateV1(v: Version) {
   validateHead(v)
   if (v.schema !== 1 || Object.keys(v).sort().join(' ') !== versionKeys ||
       v.seq === '0' || typeof v.prev !== 'string' || !/^[a-f0-9]{64}$/.test(v.prev) ||
@@ -142,7 +143,8 @@ function validateVersion(v: Version) {
     seen.add(key)
   }
   if (v.data || !v.deleted) {
-    const parsed = JSON.parse(v.data)
+    let parsed: unknown
+    try { parsed = JSON.parse(v.data) } catch { throw Error('invalid_data') }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error('invalid_data')
   }
 }
@@ -150,15 +152,27 @@ function contentHash(data: string, content: string): string {
   return BigInt('0x' + sha256(JSON.stringify([data,content])).slice(0,16)).toString()
 }
 export function sealVersion(fields: Omit<Version,'digest'|'h'|'schema'>): Version {
+  // A foreign wire record must never be silently rewritten as v1.
+  if ('schema' in fields && fields.schema !== 1) throw Error('invalid_version')
   const row = {...fields,schema:1 as const,h:contentHash(fields.data,fields.content)}
   const sealed = {...row,digest:sha256(canonical(row))}
-  validateVersion(sealed)
+  validateV1(sealed)
   return sealed
 }
-export function verifyVersion(row: Version): void {
-  validateVersion(row)
+function readV1(value: unknown): Version {
+  const row = value as Version
+  validateV1(row)
   const {digest,...payload} = row
   if (row.h !== contentHash(row.data,row.content) || digest !== sha256(canonical(payload))) throw Error('digest_mismatch')
+  return row
+}
+
+/** Validate the original row before deriving any projection. No coercion or resealing. */
+export const readVersion = versionReader<Version>(new Map([[1, readV1]]))
+
+/** Keep the original assertion-only interface for existing consumers. */
+export function verifyVersion(row: Version): void {
+  readVersion(row)
 }
 
 function evidenceHead(head: Head): Head {

@@ -2,14 +2,13 @@ import { Buffer } from 'node:buffer'
 import {
   canonical,
   routeKey,
-  validateHead,
+  readVersion,
   validateRoute,
   verifyVersion,
-  ZERO,
-  type Head,
   type Route,
   type Version,
 } from './durable-contract.js'
+import { journalReader } from './journal-reader.js'
 
 /** A private, single-string-column stream. Delivery must reject on failure. */
 export interface JournalStream {
@@ -66,69 +65,6 @@ export async function sendJournal(stream: JournalStream, route: Route, batch: re
   await handoff
 }
 
-// The wire format permits exactly one string column per record. JSON.parse
-// alone would silently coalesce duplicate keys, including escaped spellings.
-function countFields(line: string) {
-  let quoted = false,
-    fields = 0
-  for (let i = 0; i < line.length; i++) {
-    if (quoted && line[i] === '\\') i++
-    else if (line[i] === '"') quoted = !quoted
-    else if (!quoted && line[i] === ':') fields++
-  }
-  return fields
-}
-
-/**
- * Check an independently collected, decompressed R2 interval for one route.
- * prior and pin must come from trusted sources outside the submitted files.
- * Accept exact retries and reordered records. Refuse ambiguous or mixed cuts.
- */
-export function auditJournal(pin: Head, files: Iterable<string>, prior?: Head) {
-  validateHead(pin)
-  const start = prior ?? { ...pin, seq: '0', digest: ZERO }
-  validateHead(start)
-  const route = routeKey(pin)
-  if (routeKey(start) !== route || BigInt(start.seq) > BigInt(pin.seq))
-    throw Error('invalid_interval')
-  const rows = new Map<string, Version>()
-  let bytes = 0,
-    copies = 0,
-    count = 0
-  for (const text of files) {
-    bytes += Buffer.byteLength(text)
-    if (++count > 8192 || bytes > 16 * 1024 * 1024) throw Error('archive_budget')
-    for (const line of text.trimEnd().split('\n')) {
-      const message: unknown = JSON.parse(line)
-      const records = Array.isArray(message) ? message : [message]
-      if (!records.length || countFields(line) !== records.length) throw Error('invalid_payload')
-      for (const record of records) {
-        if (++copies > 32768) throw Error('archive_budget')
-        if (!record || Object.keys(record).length !== 1 || typeof record.payload !== 'string')
-          throw Error('invalid_payload')
-        const row: Version = JSON.parse(record.payload)
-        verifyVersion(row)
-        if (canonical(row) !== record.payload) throw Error('invalid_payload')
-        if (
-          routeKey(row) !== route ||
-          BigInt(row.seq) <= BigInt(start.seq) ||
-          BigInt(row.seq) > BigInt(pin.seq)
-        )
-          throw Error('outside_interval')
-        const seen = rows.get(row.seq)
-        if (seen && seen.digest !== row.digest) throw Error('conflicting_replay')
-        rows.set(row.seq, row)
-      }
-    }
-  }
-  let previous = start
-  while (previous.seq !== pin.seq) {
-    const next = (BigInt(previous.seq) + 1n).toString()
-    const row = rows.get(next)
-    if (!row) return { complete: false as const, missing: next }
-    if (row.prev !== previous.digest) throw Error('broken_chain')
-    previous = row
-  }
-  if (previous.digest !== pin.digest) throw Error('pin_mismatch')
-  return { complete: true as const, unique: rows.size, duplicates: copies - rows.size }
-}
+// Raw archive rows and Pipelines envelopes share the same closed schema set.
+// The audit additionally checks a trusted, contiguous single-route interval.
+export const { decodeJournal, auditJournal } = journalReader(readVersion)

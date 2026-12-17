@@ -97,6 +97,24 @@ Feature: Primitive contracts
     When the project checks a lookup, a missing value or browser code
     Then all presets require safe values and only the React preset provides the DOM
 
+  @model(a86f45a657635b0e6fa151e5875425bda86a2273d3665db357d6a6af95379467)
+  Scenario: digital-objects/cdc-schema-replay
+    Given three changes in every combination of v1 and a synthetic future format
+    When the current reader or a test-only dual reader audits a pinned history
+    Then only supported complete chains reach the pin, including exact retries in reverse order
+
+  @model(fac01acc2f44c2ba0ea102c3e0e7b26a5ab8ebe869777c4bbb62c487df6c5ef3)
+  Scenario: digital-objects/cdc-v1-wire
+    Given historical create, reserve, unlink, delete and maximum sequence records
+    When a writer seals each change and hands it to the stream
+    Then the original row bytes, single payload column and frozen create projection survive
+
+  @model(66980855ee7e42b9eed078abd27271d96729d635698221875bb662069e8cef98)
+  Scenario: digital-objects/cdc-v1-replay
+    Given two checkpoints in the original four change journal
+    When a reader audits the records after the first checkpoint through the second
+    Then every forward or empty interval is complete and reversed intervals are rejected
+
   @model(7f3e2c3f0633efce36332d320a531459ac43da9c691c4437a96e7aa43f711098)
   Scenario: digital-objects/journal-completeness
     Given a trusted two-write head and three deliveries that can repeat, fork, cross tenants or disappear

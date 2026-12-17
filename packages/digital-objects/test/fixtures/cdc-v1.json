@@ -1,0 +1,60 @@
+{
+  "route": {
+    "tenant": "shop",
+    "env": "test",
+    "ns": "prints.example/gallery",
+    "branch": "main",
+    "variant": "control",
+    "owner": "one",
+    "obj": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "gen": 1,
+    "epoch": 1
+  },
+  "pin": {
+    "tenant": "shop",
+    "env": "test",
+    "ns": "prints.example/gallery",
+    "branch": "main",
+    "variant": "control",
+    "owner": "one",
+    "obj": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "gen": 1,
+    "epoch": 1,
+    "seq": "4",
+    "digest": "fd5f844778713a69f500927c53026f536e8acacfee4c5d90d1d313e1c816af40"
+  },
+  "rows": [
+    "{\"act\":\"web-0\",\"actor\":\"buyer\",\"branch\":\"main\",\"content\":\"Print 👋\\n東京\",\"data\":\"{ \\\"remaining\\\" : 1, \\\"next\\\": 40, \\\"wide\\\":18446744073709551615 }\",\"deleted\":0,\"digest\":\"777fe8e66ed69d251bebf759ccb1f48d9b08d7a6e3a10e14e3e40a3cd30c94bf\",\"env\":\"test\",\"epoch\":1,\"event\":\"create\",\"gen\":1,\"h\":\"13498771862484287374\",\"id\":\"one\",\"ns\":\"prints.example/gallery\",\"obj\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"owner\":\"one\",\"prev\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"rels\":[{\"deleted\":0,\"ref\":\"https://example.com/A\",\"verb\":\"about\"}],\"schema\":1,\"seq\":\"1\",\"session\":\"checkout\",\"source\":\"digital-objects\",\"step\":0,\"tenant\":\"shop\",\"ts\":1797519000000,\"type\":\"Edition\",\"variant\":\"control\"}",
+    "{\"act\":\"web-1\",\"actor\":\"buyer\",\"branch\":\"main\",\"content\":\"Print 👋\\n東京\",\"data\":\"{\\\"remaining\\\":0,\\\"next\\\":41,\\\"wide\\\":18446744073709551615}\",\"deleted\":0,\"digest\":\"43bd5c8548a78da955587d7b0864db23cc6f4b2cd58ced7c1c768f448e5d8a20\",\"env\":\"test\",\"epoch\":1,\"event\":\"reserve\",\"gen\":1,\"h\":\"12144528553368935491\",\"id\":\"one\",\"ns\":\"prints.example/gallery\",\"obj\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"owner\":\"one\",\"prev\":\"777fe8e66ed69d251bebf759ccb1f48d9b08d7a6e3a10e14e3e40a3cd30c94bf\",\"rels\":[{\"deleted\":0,\"ref\":\"order:1\",\"verb\":\"reservedBy\"}],\"schema\":1,\"seq\":\"2\",\"session\":\"checkout\",\"source\":\"digital-objects\",\"step\":1,\"tenant\":\"shop\",\"ts\":1797519000001,\"type\":\"Edition\",\"variant\":\"control\"}",
+    "{\"act\":\"web-2\",\"actor\":\"buyer\",\"branch\":\"main\",\"content\":\"Print 👋\\n東京\",\"data\":\"{\\\"remaining\\\":0,\\\"next\\\":41,\\\"wide\\\":18446744073709551615}\",\"deleted\":0,\"digest\":\"40cd6ef6e148fb8c22461056e4cfb48d87779fb46c86e221fbe8701f734573ca\",\"env\":\"test\",\"epoch\":1,\"event\":\"unlink\",\"gen\":1,\"h\":\"12144528553368935491\",\"id\":\"one\",\"ns\":\"prints.example/gallery\",\"obj\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"owner\":\"one\",\"prev\":\"43bd5c8548a78da955587d7b0864db23cc6f4b2cd58ced7c1c768f448e5d8a20\",\"rels\":[{\"deleted\":1,\"ref\":\"https://example.com/A\",\"verb\":\"about\"}],\"schema\":1,\"seq\":\"3\",\"session\":\"checkout\",\"source\":\"digital-objects\",\"step\":2,\"tenant\":\"shop\",\"ts\":1797519000002,\"type\":\"Edition\",\"variant\":\"control\"}",
+    "{\"act\":\"web-3\",\"actor\":\"buyer\",\"branch\":\"main\",\"content\":\"\",\"data\":\"\",\"deleted\":1,\"digest\":\"fd5f844778713a69f500927c53026f536e8acacfee4c5d90d1d313e1c816af40\",\"env\":\"test\",\"epoch\":1,\"event\":\"delete\",\"gen\":1,\"h\":\"4868536279191960145\",\"id\":\"one\",\"ns\":\"prints.example/gallery\",\"obj\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"owner\":\"one\",\"prev\":\"40cd6ef6e148fb8c22461056e4cfb48d87779fb46c86e221fbe8701f734573ca\",\"rels\":[{\"deleted\":1,\"ref\":\"order:1\",\"verb\":\"reservedBy\"}],\"schema\":1,\"seq\":\"4\",\"session\":\"checkout\",\"source\":\"digital-objects\",\"step\":3,\"tenant\":\"shop\",\"ts\":1797519000003,\"type\":\"Edition\",\"variant\":\"control\"}"
+  ],
+  "high": "{\"act\":\"high\",\"actor\":\"buyer\",\"branch\":\"main\",\"content\":\"限\",\"data\":\"{ \\\"remaining\\\" : 1, \\\"next\\\": 40, \\\"wide\\\":18446744073709551615 }\",\"deleted\":0,\"digest\":\"e3eb4d77f776dad41d904226f6b4903063e29c853f2f08d7a10944d72cc26f8c\",\"env\":\"test\",\"epoch\":1,\"event\":\"update\",\"gen\":1,\"h\":\"6313362983276243263\",\"id\":\"one\",\"ns\":\"prints.example/gallery\",\"obj\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"owner\":\"one\",\"prev\":\"fd5f844778713a69f500927c53026f536e8acacfee4c5d90d1d313e1c816af40\",\"rels\":[],\"schema\":1,\"seq\":\"18446744073709551615\",\"session\":\"checkout\",\"source\":\"digital-objects\",\"step\":65535,\"tenant\":\"shop\",\"ts\":1797519000004,\"type\":\"Edition\",\"variant\":\"control\"}",
+  "frozen": {
+    "ns": "prints.example/gallery",
+    "branch": "main",
+    "type": "Edition",
+    "id": "one",
+    "event": "create",
+    "ts": 1797519000000,
+    "actor": "buyer",
+    "session": "checkout",
+    "act": "web-0",
+    "step": 0,
+    "source": "digital-objects",
+    "obj": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "gen": 1,
+    "seq": "1",
+    "deleted": 0,
+    "rels": [
+      [
+        "about",
+        "https://example.com/A",
+        0
+      ]
+    ],
+    "data": "{ \"remaining\" : 1, \"next\": 40, \"wide\":18446744073709551615 }",
+    "content": "Print 👋\n東京",
+    "h": "13498771862484287374"
+  }
+}

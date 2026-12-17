@@ -63,6 +63,26 @@ These are exhaustive checks over the named finite models. They cover selected
 behavior per package. They leave arbitrary payloads, longer histories, hidden
 state, scheduling, production infrastructure and scale outside the claim.
 
+## Journal compatibility
+
+Run `pnpm verify:primitives` for the CDC contracts in
+[`digital-objects`](../packages/digital-objects/spec.mjs). The byte comparison
+uses fixed historical strings, including exact JSON text, Unicode and integers
+above the JavaScript safe range. The interval property covers every pair of
+checkpoints in the four-entry history. The mixed-history property tries
+every three-entry combination of v1 and a synthetic format, with two readers
+and seven delivery conditions. Only the test reader knows that synthetic
+format. This exercises schema selection and chain continuity without defining
+a production v2.
+
+For an actual format change, keep the v1 profile and its raw fixtures intact.
+Add independently pinned samples for the new format and exercise both readers
+on a single owner history spanning the switch. Check the original receipt
+digests, the final trusted head, missing positions and conflicting retries.
+Test restoring an older snapshot, catching up through the switch, then
+resuming v1 writes. Deploy readers before writers. After the first new-format
+commit, a rollback must keep a reader capable of verifying that commit.
+
 ## Review a contract change
 
 Add a property with an independent expected result and an observer of the

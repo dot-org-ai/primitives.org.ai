@@ -28,6 +28,15 @@ _Avoid_: Entity, instance, record.
 **Action**: A `subject --verb--> object` triple with status, timestamp, and lifecycle. Unified record — graph edge, event, audit entry — all in one shape.
 _Avoid_: Event (Actions surface as events but the durable record is the Action), transaction.
 
+**Journal** — The ordered history of committed changes for one owner. Change data capture (CDC) carries these changes to readers.
+_Avoid_ — A snapshot, a list of deliveries.
+
+**Journal entry** — One committed change to a Thing, with the resulting state or deletion and the relationships added or removed by that change.
+_Avoid_ — A receipt, a whole Action.
+
+**Journal schema** — The versioned rules for interpreting a journal entry. A journal may contain entries written under different schemas over its lifetime.
+_Avoid_ — A Thing's schema, an owner's generation, a position in history.
+
 ### Frame roles (closed taxonomy)
 
 **Subject**: Who or what acts. Filled by a Worker, Person, Agent, or System. Required.

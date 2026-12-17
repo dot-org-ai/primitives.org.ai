@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Buffer } from 'node:buffer'
 import {
-  canonical, routeKey, scopeKey, sealVersion, sha256, validateHead, validateRoute, verifyReceiptPage, ZERO,
+  canonical, readVersion, routeKey, scopeKey, sealVersion, sha256, validateHead, validateRoute, verifyReceiptPage, ZERO,
   type Command, type Delta, type Head, type OwnerReceipt, type ReceiptPage, type Route, type Version,
 } from './durable-contract.js'
 
@@ -257,7 +257,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     const doc = this.#sql.exec<{ version: string }>(
       'SELECT version FROM owner_docs JOIN owner_versions USING(pos) WHERE type=? AND id=?', type, id
     ).toArray()[0]
-    return doc ? JSON.parse(doc.version) : null
+    return doc ? readVersion(JSON.parse(doc.version)) : null
   }
 
   #links(type: string, id: string): Delta[] {
@@ -267,7 +267,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     ).toArray().map(({ verb, ref }) => ({ verb, ref, deleted: 0 }))
   }
 
-  #history(after: string, limit: number): Version[] {
+  #history(route: Route, after: string, limit: number): Version[] {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw Error('invalid_cursor')
     // Bound bytes before retrieving any version bodies into the isolate.
     // Probe small runs to stop early on a large suffix. BLOB length counts
@@ -291,12 +291,24 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       }
       if (sizes.length < take) break
     }
-    const rows = count ? this.#sql.exec<{ version: string }>(
-      'SELECT version FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos', start, cursor
+    const rows = count ? this.#sql.exec<{ pos: string, digest: string, version: string }>(
+      'SELECT pos,digest,version FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos', start, cursor
     ).toArray() : []
     this.#usage.historyReads++
     this.#usage.historyRows += rows.length
-    return rows.map(({ version }) => JSON.parse(version))
+    if (!rows.length) return []
+    // Check the start of the page as well as links inside it. A valid
+    // singleton suffix must not allow sweep() to jump a lost position.
+    let previous = this.#position(route, start)
+    const expectedRoute = routeKey(route)
+    return rows.map(({ pos, digest, version }) => {
+      if (BigInt(pos) !== BigInt(previous.seq) + 1n) throw Error('journal_history_gap')
+      const row = readVersion(JSON.parse(version))
+      if (row.seq !== seqOf(pos) || row.digest !== digest || row.prev !== previous.digest ||
+          routeKey(row) !== expectedRoute) throw Error('broken_chain')
+      previous = row
+      return row
+    })
   }
 
   async head(route: Route): Promise<Head> {
@@ -317,7 +329,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
 
   async history(route: Route, after = '0', limit = 100): Promise<Version[]> {
     await this.#grant(route, 'read')
-    return this.#history(after, limit)
+    return this.#history(route, after, limit)
   }
 
   /**
@@ -455,6 +467,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     }
     const claims = new Map<string, { orders: Set<string>, floor?: number }>()
     for (const row of rows) {
+      readVersion(row)
       if (scopeKey(row) !== scopeKey(route) || row.owner !== route.owner) throw Error('invalid_recovery_journal')
       // All nondeleted versions are staged as explicit imports, even a
       // metadata edit inheriting the same counters. Tombstones retain claims.
@@ -522,7 +535,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         const body = this.#sql.exec<{ version: string, receipt: string }>(
           'SELECT version,receipt FROM owner_versions WHERE pos=?', pos
         ).one()
-        const version: Version = JSON.parse(body.version)
+        const version = readVersion(JSON.parse(body.version))
         const receipt: OwnerReceipt = JSON.parse(body.receipt)
         const links = version.rels.filter(link => !link.deleted && link.verb === 'reservedBy')
         const sale = 'print' in receipt.result ? receipt.result : undefined
@@ -644,7 +657,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
             const { version } = this.#sql.exec<{ version: string }>(
               'SELECT version FROM owner_versions WHERE pos=?', prior.pos
             ).one()
-            if (receipt.inputHash !== sha256(canonical({ ...intent, session: JSON.parse(version).session }))) {
+            if (receipt.inputHash !== sha256(canonical({ ...intent, session: readVersion(JSON.parse(version)).session }))) {
               throw Error('idempotency_conflict')
             }
           }
@@ -786,7 +799,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     await this.#grant(route, 'deliver')
     const state = this.#check(route)
     if (!this.deliver || !state) return
-    const batch = this.#history(seqOf(state.delivered), this.deliveryBatchSize)
+    const batch = this.#history(route, seqOf(state.delivered), this.deliveryBatchSize)
     const last = batch.at(-1)
     if (!last) return
     this.#usage.sends++

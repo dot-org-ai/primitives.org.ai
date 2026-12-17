@@ -59,6 +59,50 @@ private JSON lines for one route in the interval `(prior, pin]`. An absent
 Malformed, conflicting and out-of-range records throw. See the
 [delivery and reconciliation example](../../docs/adr/0013-durable-primitives.md).
 
+### CDC compatibility
+
+The writer emits **journal schema 1**. The schema selects the rules for one
+entry. An owner's generation and sequence identify a position. The event name
+and the JSON inside `data` belong to the application. Changing a Thing's fields
+inside that document does not require a new journal schema.
+
+```ts
+import { decodeJournal, auditJournal } from 'digital-objects/durable-pipeline'
+
+// Choose the framing from trusted configuration. Input is decompressed text.
+const archive = decodeJournal(rawNDJSON, 'raw')
+const delivered = decodeJournal(streamNDJSON, 'payload')
+const coverage = auditJournal(pin, privateStreamFiles, prior)
+```
+
+- `raw` accepts one canonical journal entry per line. `payload` accepts a
+  single-column JSON object or an array of those objects per line. Each
+  `payload` holds the canonical entry string. Both accept LF and CRLF.
+- Decoding validates the entire file before returning any entries. It preserves
+  arrival order and retries. A decoder cannot establish completeness or
+  authorize reads. Use the audit with independent heads for that interval.
+  The file limit is 16 MiB and 32,768 copies. The audit applies these limits
+  across at most 8,192 inputs.
+- `readVersion(value)` from `digital-objects/durable-contract` verifies a
+  parsed entry. Preserve the original canonical bytes for long-term replay.
+  Missing or malformed schema tags are invalid. An unknown positive schema
+  or a sealed-segment notice raises `unknown_sink_schema`. Keep the bytes
+  and stop advancement. Never skip the row or substitute a default version.
+- SQLite history verifies each page against its starting position and the
+  stored sequence, route and digest. A gap or broken link stops the entire
+  page before delivery. An independent head is still needed to detect a
+  missing tail or a rolled-back owner.
+
+The [v1 fixture](test/fixtures/cdc-v1.json) was generated once with the original
+writer from `264d0cf`, also preserved in [`55fa1ae`](https://github.com/dot-org-ai/primitives.org.ai/blob/55fa1ae1d901bc6857460a9d2c7270d97883dd6f/packages/digital-objects/src/durable-contract.ts).
+Its four linked rows cover creation, reservation,
+unlinking and deletion. The UInt64 maximum is a separate sample. The file
+also pins the original head and a legacy ClickHouse projection. Preserve these
+values across releases. Add new vectors alongside them.
+
+Before enabling another writer, follow the
+[compatibility checks](../../verification/README.md#journal-compatibility).
+
 Before changing routes, drain and permanently `fence` the old writer at a
 verified head. Quarantine restorations until a new generation is externally
 granted. Automatic relocation and production migration remain disabled.
