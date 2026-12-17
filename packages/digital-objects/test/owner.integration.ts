@@ -1,7 +1,7 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { expect, test } from 'vitest'
 import type { Command, Route } from '../src/durable-contract.js'
-import { verifyVersion } from '../src/durable-contract.js'
+import { canonical, sha256, verifyVersion } from '../src/durable-contract.js'
 import type { Directory, TestOwner } from './owner.fixture.js'
 
 declare module 'cloudflare:test' {
@@ -43,6 +43,7 @@ test('one immutable receipt across races, preserving raw payloads and wide numbe
   const first = sales[0]!
   expect(sales.every(s => s.digest === first.digest)).toBe(true)
   expect(first.result).toEqual({ order: 'order:42', print: 40 })
+  expect(await owner.mutate(route, { ...reserve, session: 'renewed' })).toEqual(first)
   await owner.ack(route, initial)
   const latest = await owner.get(route, create.type, create.id)
   expect(latest?.data).toContain('18446744073709551615')
@@ -72,6 +73,18 @@ test('fault after state, receipt, edges and journal insert aborts everything', a
   // A pre-armed wake with no committed state has nothing to deliver.
   await runDurableObjectAlarm(owner)
   expect(await owner.mutate(route, create)).toMatchObject({ seq: '1' })
+})
+
+test('renewed sessions also recover old preview receipts, without changing the actor', async () => {
+  const { owner, route } = await setup()
+  const original = await owner.mutate(route, create)
+  const legacy = { ...original, inputHash: sha256(canonical(create)) }
+  await runInDurableObject(owner, (_, state) => {
+    state.storage.sql.exec('UPDATE owner_versions SET receipt=?', JSON.stringify(legacy))
+  })
+  expect(await owner.mutate(route, { ...create, session: 'renewed' })).toEqual(legacy)
+  await expect(owner.mutate(route, { ...create, actor: 'another' })).rejects.toThrow('idempotency_conflict')
+  expect((await owner.history(route))[0]!.session).toBe(create.session)
 })
 
 test('alarm retries a lost send, backpressure waits for both audit and publication', async () => {

@@ -260,7 +260,10 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   async mutate(route: Route, cmd: Command): Promise<Receipt> {
     await this.#grant(route, 'write')
     validateCommand(cmd)
-    const inputHash = sha256(canonical(cmd))
+    // Sessions rotate while retries are outstanding. The authenticated actor
+    // remains part of the input and the original session stays in history.
+    const { session: _session, ...intent } = cmd
+    const inputHash = sha256(canonical(intent))
     // Arm before the write. A rollback may cause an idle wakeup. A committed
     // row cannot be stranded between the SQLite commit and alarm registration.
     if (this.deliver && await this.ctx.storage.getAlarm() === null) {
@@ -269,13 +272,18 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     return this.ctx.storage.transactionSync(() => {
       const state = this.#check(route)
       const { act, step, key, type, id, event, actor, session } = cmd
-      const prior = this.#sql.exec<{ receipt: string }>(
-        'SELECT receipt FROM owner_versions WHERE (act=? AND step=?) OR (idem=? AND step=?)',
+      const prior = this.#sql.exec<{ receipt: string, version: string }>(
+        'SELECT receipt,version FROM owner_versions WHERE (act=? AND step=?) OR (idem=? AND step=?)',
         act, step, key, step
       ).toArray()[0]
       if (prior) {
         const receipt: Receipt = JSON.parse(prior.receipt)
-        if (receipt.inputHash !== inputHash) throw Error('idempotency_conflict')
+        // Earlier preview receipts hashed the original session too. Compare
+        // against the immutable journal rather than rewriting those receipts.
+        if (receipt.inputHash !== inputHash &&
+            receipt.inputHash !== sha256(canonical({ ...intent, session: JSON.parse(prior.version).session }))) {
+          throw Error('idempotency_conflict')
+        }
         return receipt
       }
       const head = this.#head(route)

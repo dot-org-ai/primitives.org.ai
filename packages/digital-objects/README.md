@@ -28,7 +28,8 @@ Use one writer for a strict namespace order.
 
 `mutate(route, command)` atomically saves the new record, explicit link deltas,
 immutable version, action step and receipt. Use a unique action invocation ID
-and idempotency key. Retry the exact same command for a lost response.
+and idempotency key. Retry the exact same command for a lost response. A new
+session for the same authenticated actor recovers the original receipt.
 `expected` checks the prior record sequence, including tombstones, with
 `'0'` for an absent record. `expectedHead` additionally guards against changes
 to any record owned by the same writer. A retry returns its original receipt
