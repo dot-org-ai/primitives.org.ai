@@ -8,13 +8,12 @@
  * latency-sensitive workflows. It maps the port's three concerns onto DO
  * primitives:
  *
- *   - **Snapshot** → a single `state.storage` key per machine
- *     (`sm:<machineId>:snapshot`), replaced on every transition.
+ *   - **Snapshot and timers** → one checkpoint under `sm:<machineId>:snapshot`.
+ *     The actor state and pending timers change together on every transition.
  *   - **Event log** → an append-only array under `sm:<machineId>:events`, with a
  *     0-based monotonic `seq` matching the in-memory adapter's behaviour.
- *   - **Timers** → a map under `sm:<machineId>:timers`; `scheduleTimer` arms the
- *     DO alarm at the earliest pending `fireAt`, `cancelTimer` removes the timer
- *     and reschedules the alarm to the next-earliest (or clears it).
+ *   - **Alarm** → the earliest pending `fireAt`, repaired from the checkpoint
+ *     on startup if the last alarm write was interrupted.
  *
  * ## Two pieces, one seam
  *
@@ -25,25 +24,21 @@
  *      knowledge of actors, alarms-as-event-delivery, or fetch.
  *
  *   2. {@link StateMachineDurableObject} — the host. It owns a running actor
- *      (via {@link runMachine}), provides xstate a {@link Clock} that translates
- *      delayed transitions into durable timers + DO alarms, resolves due timers
- *      in `alarm()`, and accepts external events in `fetch()`.
+ *      (via {@link runMachine}), schedules durable timers for delayed transitions,
+ *      and delivers due events in `alarm()` and `fetch()`.
  *
  * ## No Workers types at module load
  *
  * Per the port's design, importing this module must not pull in
  * `cloudflare:workers` for non-Workers consumers. The DO surfaces it needs are
  * declared as **structural** TypeScript interfaces ({@link DurableObjectStorageLike},
- * {@link DurableObjectStateLike}); the {@link StateMachineDurableObject} base is
- * resolved lazily so this file imports cleanly under plain Node (the storage
- * adapter is fully usable there with any object satisfying the structural
- * surface — e.g. a Miniflare stub in tests).
+ * {@link DurableObjectStateLike}) so tests in Node can supply a storage stub.
  *
  * @packageDocumentation
  */
 
-import { runMachine } from './runtime.js'
-import type { MachineHandle, RunnableMachine } from './runtime.js'
+import { activeAfterTransitions, runMachine } from './runtime.js'
+import type { ActorClock, MachineHandle, RunnableMachine } from './runtime.js'
 import type {
   MachineEventLogEntry,
   PersistedMachineSnapshot,
@@ -79,14 +74,23 @@ export interface DurableObjectStateLike {
   blockConcurrencyWhile?<T>(callback: () => Promise<T>): Promise<T>
 }
 
-/**
- * xstate's `Clock` shape, re-declared structurally so the adapter does not have
- * to import it from xstate's internals. `setTimeout` returns an opaque handle;
- * `clearTimeout` cancels by that handle.
- */
-interface ClockLike {
-  setTimeout(fn: (...args: unknown[]) => void, timeoutMs: number): unknown
-  clearTimeout(handle: unknown): void
+// Only the durable timers drive delayed transitions, including after eviction.
+const noopClock: ActorClock = {
+  setTimeout: () => undefined,
+  clearTimeout: () => undefined,
+}
+
+/** Report each result to its caller and let the queue continue after a failure. */
+function createSerialQueue() {
+  let tail = Promise.resolve()
+  return function enqueue<T>(run: () => Promise<T>): Promise<T> {
+    const result = tail.then(run)
+    tail = result.then(
+      () => undefined,
+      () => undefined
+    )
+    return result
+  }
 }
 
 // =============================================================================
@@ -95,7 +99,42 @@ interface ClockLike {
 
 const snapshotKey = (machineId: string): string => `sm:${machineId}:snapshot`
 const eventsKey = (machineId: string): string => `sm:${machineId}:events`
-const timersKey = (machineId: string): string => `sm:${machineId}:timers`
+interface MachineCheckpoint {
+  snapshot: PersistedMachineSnapshot | undefined
+  timers: ScheduledTimer[] | undefined
+}
+
+async function readCheckpoint(
+  storage: DurableObjectStorageLike,
+  machineId: string
+): Promise<MachineCheckpoint> {
+  const stored = await storage.get<MachineCheckpoint | PersistedMachineSnapshot>(
+    snapshotKey(machineId)
+  )
+  if (stored && !('status' in stored)) return stored
+  // Older hosts wrote the XState snapshot and its timers under separate keys.
+  const timers = await storage.get<ScheduledTimer[]>(`sm:${machineId}:timers`)
+  return { snapshot: stored, timers }
+}
+
+async function saveCheckpoint(
+  storage: DurableObjectStorageLike,
+  machineId: string,
+  checkpoint: MachineCheckpoint
+) {
+  await storage.put(snapshotKey(machineId), checkpoint)
+  await syncAlarm(storage, checkpoint.timers ?? [])
+}
+
+/** A timer row may have been saved before an interrupted alarm write. */
+async function syncAlarm(storage: DurableObjectStorageLike, timers: readonly ScheduledTimer[]) {
+  const deadline = timers.length
+    ? timers.reduce((earliest, timer) => Math.min(earliest, timer.fireAt), Infinity)
+    : null
+  if ((await storage.getAlarm()) === deadline) return
+  if (deadline === null) await storage.deleteAlarm()
+  else await storage.setAlarm(deadline)
+}
 
 // =============================================================================
 // The storage adapter
@@ -128,78 +167,69 @@ export interface DurableObjectStateMachineStorage extends StateMachineStorage {
 export function createDurableObjectStateMachineStorage(
   storage: DurableObjectStorageLike
 ): DurableObjectStateMachineStorage {
+  // Checkpoint and event mutations each read, modify and replace a shared row.
+  const mutate = createSerialQueue()
+
   async function readEvents(machineId: string): Promise<MachineEventLogEntry[]> {
     return (await storage.get<MachineEventLogEntry[]>(eventsKey(machineId))) ?? []
-  }
-
-  async function readTimers(machineId: string): Promise<ScheduledTimer[]> {
-    return (await storage.get<ScheduledTimer[]>(timersKey(machineId))) ?? []
-  }
-
-  /**
-   * Re-arm the DO alarm at the earliest pending `fireAt` across this machine's
-   * timers, or clear it when none remain. The DO alarm is a single global
-   * wakeup, so the adapter always points it at the soonest deadline.
-   */
-  async function rearmAlarm(timers: readonly ScheduledTimer[]): Promise<void> {
-    if (timers.length === 0) {
-      await storage.deleteAlarm()
-      return
-    }
-    const earliest = timers.reduce((min, t) => (t.fireAt < min ? t.fireAt : min), timers[0]!.fireAt)
-    await storage.setAlarm(earliest)
   }
 
   return {
     kind: 'durable-object',
 
-    async setSnapshot(machineId, snapshot) {
-      await storage.put(snapshotKey(machineId), snapshot)
+    setSnapshot(machineId, snapshot) {
+      return mutate(async () => {
+        const { timers } = await readCheckpoint(storage, machineId)
+        await storage.put(snapshotKey(machineId), { snapshot, timers })
+      })
     },
 
     async getSnapshot(machineId) {
-      return storage.get<PersistedMachineSnapshot>(snapshotKey(machineId))
+      return (await readCheckpoint(storage, machineId)).snapshot
     },
 
-    async appendEvent(machineId, event) {
-      const events = await readEvents(machineId)
-      const entry: MachineEventLogEntry = {
-        seq: events.length,
-        timestamp: Date.now(),
-        type: event.type,
-        event: { ...event },
-      }
-      events.push(entry)
-      await storage.put(eventsKey(machineId), events)
-      return entry
+    appendEvent(machineId, event) {
+      return mutate(async () => {
+        const events = await readEvents(machineId)
+        const entry: MachineEventLogEntry = {
+          seq: events.length,
+          timestamp: Date.now(),
+          type: event.type,
+          event: { ...event },
+        }
+        events.push(entry)
+        await storage.put(eventsKey(machineId), events)
+        return entry
+      })
     },
 
     async getEvents(machineId) {
       return readEvents(machineId)
     },
 
-    async scheduleTimer(machineId, timer) {
-      const timers = await readTimers(machineId)
-      const idx = timers.findIndex((t) => t.id === timer.id)
-      if (idx >= 0) timers[idx] = timer
-      else timers.push(timer)
-      await storage.put(timersKey(machineId), timers)
-      await rearmAlarm(timers)
+    scheduleTimer(machineId, timer) {
+      return mutate(async () => {
+        const { snapshot, timers = [] } = await readCheckpoint(storage, machineId)
+        const idx = timers.findIndex((t) => t.id === timer.id)
+        if (idx >= 0) timers[idx] = timer
+        else timers.push(timer)
+        await saveCheckpoint(storage, machineId, { snapshot, timers })
+      })
     },
 
-    async cancelTimer(machineId, timerId) {
-      const timers = await readTimers(machineId)
-      const idx = timers.findIndex((t) => t.id === timerId)
-      if (idx < 0) return false
-      timers.splice(idx, 1)
-      if (timers.length === 0) await storage.delete(timersKey(machineId))
-      else await storage.put(timersKey(machineId), timers)
-      await rearmAlarm(timers)
-      return true
+    cancelTimer(machineId, timerId) {
+      return mutate(async () => {
+        const { snapshot, timers = [] } = await readCheckpoint(storage, machineId)
+        const idx = timers.findIndex((t) => t.id === timerId)
+        if (idx < 0) return false
+        timers.splice(idx, 1)
+        await saveCheckpoint(storage, machineId, { snapshot, timers })
+        return true
+      })
     },
 
     async getTimers(machineId) {
-      return readTimers(machineId)
+      return (await readCheckpoint(storage, machineId)).timers ?? []
     },
   }
 }
@@ -229,7 +259,7 @@ export interface StateMachineBootOptions {
  * It binds the actor's lifecycle to DO primitives:
  *
  *   - **Resume on boot** — reads the stored snapshot (if any) and rehydrates the
- *     actor via `runMachine(..., { resume: true })`, restoring the full
+ *     actor via `runMachine(..., { resume: snapshot })`, restoring the full
  *     active-state configuration.
  *   - **Durable timers that survive resume** — xstate's `getPersistedSnapshot()`
  *     does NOT persist pending `after` timers, and `createActor(..., { snapshot })`
@@ -239,22 +269,18 @@ export interface StateMachineBootOptions {
  *     timers against the actor's *current* pending `after` transitions
  *     ({@link MachineHandle.pendingAfterTransitions}), storing each timer keyed
  *     on xstate's REAL delay-event type (e.g. `xstate.after.50.machine.armed`).
- *     The DO `alarm()` resolves which timers are due and **sends each timer's
- *     real event** into the actor, which then takes the transition normally. The
- *     xstate clock supplied here is a no-op so xstate's own `setTimeout` never
- *     fires — all `after` firing flows through durable timers + DO alarms.
+ *     Both alarms and incoming requests deliver due timers to the actor. An
+ *     early alarm preserves the deadline, and a late alarm cannot extend it.
  *   - **External events via fetch** — `fetch()` accepts an event POST, sends it
  *     into the running actor, and persists the resulting snapshot.
  *
- * Subclasses bind a concrete machine by overriding {@link describeMachine}. The
- * base resolves a DO base class lazily so this module imports under plain Node;
- * in the Workers runtime the host extends `cloudflare:workers`' `DurableObject`.
+ * Subclasses bind a concrete machine by overriding {@link describeMachine}.
  *
  * @example
  * ```ts
  * export class PrReviewDO extends StateMachineDurableObject {
  *   protected describeMachine() {
- *     return { machine: prReviewMachine, machineId: this.idString }
+ *     return { machine: prReviewMachine, machineId: 'review' }
  *   }
  * }
  * ```
@@ -270,6 +296,8 @@ export abstract class StateMachineDurableObject {
 
   /** The running actor handle, lazily booted on first use. */
   private handle: MachineHandle | undefined
+  /** The running actor's pending timers, restored with its snapshot. */
+  private timers: ScheduledTimer[] = []
   /** Resolved boot config (machine + machineId). */
   private boot: StateMachineBootOptions | undefined
 
@@ -285,61 +313,24 @@ export abstract class StateMachineDurableObject {
    */
   protected abstract describeMachine(): StateMachineBootOptions
 
-  /**
-   * A no-op xstate {@link ClockLike}. The host does NOT use xstate's clock to
-   * fire `after` transitions — those flow through durable timers + DO alarms,
-   * reconciled by {@link syncTimers}. This clock simply prevents xstate's own
-   * `setTimeout` from firing in the DO (DOs have no long-lived event loop across
-   * hibernation anyway), so the durable path is the single source of truth.
-   */
-  private noopClock(): ClockLike {
-    return {
-      setTimeout: (): unknown => undefined,
-      clearTimeout: (): void => undefined,
-    }
-  }
-
-  /**
-   * Reconcile durable timers against the actor's *current* pending `after`
-   * transitions. This is the durability fix: xstate does not persist or re-arm
-   * `after` timers across resume, but the rehydrated actor's active states still
-   * declare them ({@link MachineHandle.pendingAfterTransitions}, carrying
-   * xstate's real delay-event type). We schedule a durable timer per pending
-   * transition keyed on that real event type, and cancel any durable timer that
-   * is no longer pending (the state was left before it fired).
-   *
-   * A durable timer's id is its real delay-event type — stable across resume —
-   * so re-running this is idempotent: the same pending transition maps to the
-   * same timer id. `nowMs` (default wall-clock) anchors `fireAt`; on resume we
-   * cannot recover the original arm time, so the remaining delay is measured
-   * from now (an `after X` survives as "X from when the machine came back up",
-   * which is the correct durable-resume semantics — a hibernated DO that wakes
-   * re-arms its outstanding deadline).
-   */
-  private async syncTimers(handle: MachineHandle, nowMs: number = Date.now()): Promise<void> {
-    const machineId = handle.machineId
-    const pending = handle.pendingAfterTransitions()
-    const wanted = new Map(pending.map((t) => [t.eventType, t] as const))
-
-    // Cancel durable timers that are no longer pending (state left before fire),
-    // but never cancel a still-pending one (that is the resume defect this fixes).
-    for (const existing of await this.storage.getTimers(machineId)) {
-      if (!wanted.has(existing.id)) {
-        await this.storage.cancelTimer(machineId, existing.id)
+  /** Reentry creates a fresh XState schedule. Resumed states have only durable rows. */
+  private pendingTimers(handle: MachineHandle): ScheduledTimer[] {
+    const { actor } = handle
+    const deadlines = new Map(this.timers.map(({ id, fireAt }) => [id, fireAt]))
+    for (const entry of Object.values(actor.system.getSnapshot()._scheduledEvents)) {
+      if (entry.source === actor && entry.target === actor) {
+        deadlines.set(entry.event.type, entry.startedAt + entry.delay)
       }
     }
 
-    // Schedule a durable timer per pending after-transition, keyed on xstate's
-    // real delay-event type so a resumed actor responds when we deliver it.
-    const current = new Map((await this.storage.getTimers(machineId)).map((t) => [t.id, t]))
-    for (const [eventType, t] of wanted) {
-      if (current.has(eventType)) continue // already armed; keep its fireAt
-      await this.storage.scheduleTimer(machineId, {
-        id: eventType,
-        fireAt: nowMs + t.delay,
-        event: { type: eventType },
-      })
+    // An active state still declares its delays after a guard fails or an
+    // action runs without leaving the state. Keep only unconsumed deadlines.
+    const active = new Set(activeAfterTransitions(handle.getSnapshot()).map((t) => t.eventType))
+    const timers: ScheduledTimer[] = []
+    for (const [id, fireAt] of deadlines) {
+      if (active.has(id)) timers.push({ id, fireAt, event: { type: id } })
     }
+    return timers
   }
 
   /**
@@ -349,21 +340,37 @@ export abstract class StateMachineDurableObject {
   protected async ensureStarted(): Promise<MachineHandle> {
     if (this.handle) return this.handle
     const boot = (this.boot ??= this.describeMachine())
-    const existing = await this.storage.getSnapshot(boot.machineId)
-
-    this.handle = await runMachine(boot.machine, this.storage, {
-      machineId: boot.machineId,
-      resume: existing ? true : false,
-      clock: this.noopClock(),
-    })
-
-    // Reconcile durable timers against the actor's pending `after` transitions.
-    // On a FRESH start this arms the initial state's timers; on RESUME (after
-    // hibernation/eviction) this re-arms still-pending timers that xstate did
-    // not restore — the core durability fix. Pending durable timers are never
-    // deleted here, only reconciled.
-    await this.syncTimers(this.handle)
-    return this.handle
+    const checkpoint = await readCheckpoint(this.state.storage, boot.machineId)
+    const handle: MachineHandle = await runMachine(
+      boot.machine,
+      {
+        ...this.storage,
+        setSnapshot: async (machineId, snapshot) => {
+          const timers = this.pendingTimers(handle)
+          await saveCheckpoint(this.state.storage, machineId, { snapshot, timers })
+          this.timers = timers
+        },
+      },
+      {
+        machineId: boot.machineId,
+        resume: checkpoint.snapshot ?? false,
+        clock: noopClock,
+        autoStart: false,
+      }
+    )
+    // Legacy snapshots may predate timer storage. An explicit empty list means
+    // every delay for this entry has already fired.
+    this.timers =
+      checkpoint.timers ??
+      handle.pendingAfterTransitions().map(({ eventType, delay }) => ({
+        id: eventType,
+        fireAt: Date.now() + delay,
+        event: { type: eventType },
+      }))
+    handle.start()
+    await this.flush(handle)
+    this.handle = handle
+    return handle
   }
 
   /**
@@ -377,64 +384,65 @@ export abstract class StateMachineDurableObject {
   protected forgetInMemoryState(): void {
     this.handle?.stop()
     this.handle = undefined
+    this.timers = []
   }
 
-  /**
-   * Cloudflare DO `alarm()` handler. Resolves which timers are due (`fireAt <=
-   * now`) and **sends each timer's real delay-event into the actor** (xstate's
-   * generated `xstate.after.*` event), which then takes the `after` transition
-   * normally — even when the actor was just reconstructed and no in-memory
-   * callback survives. After delivery it reconciles timers against the actor's
-   * new pending set (arming any newly-entered state's delays, dropping fired
-   * ones) and reschedules the alarm.
-   */
-  async alarm(): Promise<void> {
-    const handle = await this.ensureStarted()
-    const machineId = handle.machineId
-    const timers = await this.storage.getTimers(machineId)
-    if (timers.length === 0) return
-
-    // The DO arms its alarm at the *earliest* pending `fireAt`; the alarm firing
-    // is the signal that that deadline has arrived. Fire every timer due at-or-
-    // before that earliest deadline (using the later of it and wall-clock `now`,
-    // so a batch sharing the earliest deadline all fire), leaving strictly-later
-    // timers pending for the next alarm.
-    const earliest = timers.reduce((min, t) => (t.fireAt < min ? t.fireAt : min), timers[0]!.fireAt)
-    const threshold = Math.max(Date.now(), earliest)
-    const due = timers.filter((t) => t.fireAt <= threshold)
-
-    for (const timer of due) {
-      // Remove the fired durable timer first (at-most-once delivery for this
-      // deadline), then deliver xstate's real delay-event into the actor.
-      await this.storage.cancelTimer(machineId, timer.id)
-      handle.send(timer.event as { type: string } & Record<string, unknown>)
+  private async flush(handle: MachineHandle): Promise<void> {
+    try {
+      await handle.whenWritesSettled()
+    } catch (error) {
+      // Rehydrate from the last durable snapshot on the next request.
+      handle.stop()
+      this.handle = undefined
+      throw error
     }
-
-    // Reconcile timers against the post-transition active states: the `after`
-    // transition may have entered a new state with its own `after` delays, and
-    // the fired transitions' timers are gone. This also re-arms the DO alarm.
-    await this.syncTimers(handle)
-
-    // Persist the post-alarm snapshot (the actor's subscription persists on
-    // transition, but capture once more to be safe / for cases that no-op).
-    await this.storage.setSnapshot(machineId, handle.getPersistedSnapshot())
   }
 
-  /**
-   * Cloudflare DO `fetch()` handler. Accepts an external event as a JSON POST
-   * (`{ type, ...payload }`), sends it into the running actor, persists the
-   * resulting snapshot, and returns the new state value.
-   *
-   * `GET` returns the current state value and persisted snapshot for inspection.
-   */
-  async fetch(request: Request): Promise<Response> {
-    const handle = await this.ensureStarted()
+  /** A wakeup can arrive early or late. The stored deadline determines event order. */
+  private async fireDueTimers(handle: MachineHandle, fromAlarm = false): Promise<void> {
+    const now = Date.now()
+    const due = this.timers.filter((t) => t.fireAt <= now).sort((a, b) => a.fireAt - b.fireAt)
+    if (!due.length) {
+      // Only an alarm invocation consumes the scheduled wakeup.
+      if (fromAlarm) await syncAlarm(this.state.storage, this.timers)
+      return
+    }
+    for (const timer of due) {
+      if (handle.getSnapshot().status !== 'active') break
+      // A preceding transition may have cancelled or reset another due timer.
+      if (!this.timers.some((t) => t.id === timer.id && t.fireAt === timer.fireAt)) continue
+      if (!isEventLike(timer.event)) throw new Error(`Invalid timer event: ${timer.id}`)
+      // Consume XState's schedule now, but keep the durable deadline until
+      // the resulting snapshot has been written successfully.
+      this.timers = this.timers.filter((t) => t.id !== timer.id)
+      handle.actor.system.scheduler.cancel(handle.actor, timer.id)
+      handle.send(timer.event)
+      await this.flush(handle)
+    }
+  }
 
+  // A request owns the actor until its checkpoint is durable. Concurrent
+  // cold starts and alarms must not boot or advance a second actor.
+  private readonly enqueueRequest = createSerialQueue()
+
+  private withActor<T>(run: (handle: MachineHandle) => Promise<T>): Promise<T> {
+    return this.enqueueRequest(async () => run(await this.ensureStarted()))
+  }
+
+  alarm(): Promise<void> {
+    return this.withActor((handle) => this.fireDueTimers(handle, true))
+  }
+
+  /** GET inspects the machine. POST sends an event after processing overdue delays. */
+  async fetch(request: Request): Promise<Response> {
     if (request.method === 'GET') {
-      return jsonResponse({
-        machineId: handle.machineId,
-        state: handle.getState(),
-        snapshot: handle.getPersistedSnapshot(),
+      return this.withActor(async (handle) => {
+        await this.fireDueTimers(handle)
+        return jsonResponse({
+          machineId: handle.machineId,
+          state: handle.getState(),
+          snapshot: handle.getPersistedSnapshot(),
+        })
       })
     }
 
@@ -453,18 +461,13 @@ export abstract class StateMachineDurableObject {
       return jsonResponse({ error: 'event must be an object with a string `type`' }, 400)
     }
 
-    handle.send(body)
-    // An external event may enter a state with `after` delays (or leave one),
-    // so reconcile durable timers against the new active states. This arms the
-    // DO alarm for any newly-pending `after` transition.
-    await this.syncTimers(handle)
-    // The actor's transition subscription persists asynchronously; capture the
-    // post-send snapshot explicitly so the response and storage agree.
-    await this.storage.setSnapshot(handle.machineId, handle.getPersistedSnapshot())
-
-    return jsonResponse({
-      machineId: handle.machineId,
-      state: handle.getState(),
+    return this.withActor(async (handle) => {
+      await this.fireDueTimers(handle)
+      if (handle.getSnapshot().status === 'active') {
+        handle.send(body)
+        await this.flush(handle)
+      }
+      return jsonResponse({ machineId: handle.machineId, state: handle.getState() })
     })
   }
 }

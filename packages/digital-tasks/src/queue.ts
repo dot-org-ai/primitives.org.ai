@@ -17,54 +17,79 @@ import type {
   WorkerRef,
   TaskQueueStats,
   TaskEvent,
-  FunctionDefinition,
 } from './types.js'
 
-/**
- * Priority values for sorting
- */
-const priorityOrder: Record<TaskPriority, number> = {
-  critical: 5,
-  urgent: 4,
-  high: 3,
-  normal: 2,
-  low: 1,
+import {
+  isBlocking,
+  isDue,
+  isTerminal,
+  priorityOrder,
+  reconcile,
+  validProgress,
+} from './eligibility.js'
+
+const statusEvent: Record<TaskStatus, TaskEvent['type']> = {
+  pending: 'progress',
+  queued: 'progress',
+  assigned: 'assigned',
+  in_progress: 'started',
+  blocked: 'blocked',
+  review: 'progress',
+  completed: 'completed',
+  failed: 'failed',
+  cancelled: 'cancelled',
+}
+
+function awaitingStart(status: TaskStatus): boolean {
+  return status === 'pending' || status === 'queued' || status === 'assigned'
+}
+
+function eligible(task: AnyTask, worker: WorkerRef): boolean {
+  const allowed = task.allowedWorkers
+  if (allowed && !allowed.includes('any') && !allowed.includes(worker.type)) return false
+  return isDue(task, new Date()) && !task.dependencies?.some(isBlocking)
+}
+
+function canClaim(task: AnyTask, worker: WorkerRef): boolean {
+  return (
+    !task.assignment &&
+    (task.status === 'pending' || task.status === 'queued') &&
+    eligible(task, worker)
+  )
+}
+
+function assign(worker: WorkerRef): UpdateTaskOptions {
+  return {
+    assignment: { worker, assignedAt: new Date() },
+    event: { type: 'assigned', actor: worker, message: `Assigned to ${worker.name || worker.id}` },
+  }
 }
 
 /**
  * In-memory task queue implementation
  */
 class InMemoryTaskQueue implements TaskQueue {
-  private tasks: Map<string, AnyTask> = new Map()
-  private options: TaskQueueOptions
-
-  constructor(options: TaskQueueOptions = {}) {
-    this.options = {
-      name: 'default',
-      concurrency: 10,
-      defaultTimeout: 5 * 60 * 1000, // 5 minutes
-      persistent: false,
-      ...options,
-    }
-  }
+  private readonly tasks = new Map<string, AnyTask>()
 
   async add(task: AnyTask): Promise<void> {
-    // Read the underlying Tool, tolerating the legacy `function` alias.
+    if (this.tasks.has(task.id)) return
+
+    // A prerequisite can finish before its dependant is added.
+    if (task.dependencies?.some(isBlocking)) {
+      const dependencies = reconcile(
+        task.dependencies,
+        (dep) => dep.satisfied || this.tasks.get(dep.taskId)?.status === 'completed'
+      )
+      const released = task.status === 'blocked' && !dependencies.some(isBlocking)
+      const status = released ? 'queued' : task.status
+      task = { ...task, dependencies, status }
+    }
     const tool = task.tool ?? task.function
-    // Add created event
-    const event: TaskEvent = {
-      id: `evt_${Date.now()}`,
-      type: 'created',
-      timestamp: new Date(),
-      message: `Task created: ${tool?.name ?? task.id}`,
-    }
-
-    const taskWithEvent = {
-      ...task,
-      events: [...(task.events || []), event],
-    }
-
-    this.tasks.set(task.id, taskWithEvent)
+    this.applyUpdate(task, {
+      event: { type: 'created', message: `Task created: ${tool?.name ?? task.id}` },
+    })
+    // Imported results are already terminal and never transition through complete().
+    if (task.status === 'completed') this.releaseDependants(task.id)
   }
 
   async get(id: string): Promise<AnyTask | undefined> {
@@ -73,77 +98,56 @@ class InMemoryTaskQueue implements TaskQueue {
 
   async update(id: string, options: UpdateTaskOptions): Promise<AnyTask | undefined> {
     const task = this.tasks.get(id)
-    if (!task) return undefined
+    if (
+      task &&
+      isTerminal(task.status) &&
+      (options.status || options.assignment || options.progress)
+    )
+      return task
+    if (options.progress?.percent !== undefined && !validProgress(options.progress.percent))
+      throw new RangeError('Progress percent must be between 0 and 100')
+    return task && this.applyUpdate(task, options)
+  }
 
-    const events = [...(task.events || [])]
-
-    // Add event if provided
-    if (options.event) {
-      events.push({
-        ...options.event,
-        id: `evt_${Date.now()}`,
-        timestamp: new Date(),
-      })
+  private applyUpdate(task: AnyTask, options: UpdateTaskOptions, starter?: WorkerRef): AnyTask {
+    const { event, progress, metadata, status, assignment, priority } = options
+    const events = [...(task.events ?? [])]
+    const timestamp = new Date()
+    const record = (entry: Omit<TaskEvent, 'id' | 'timestamp'>) => {
+      events.push({ ...entry, id: `evt_${timestamp.getTime()}_${events.length}`, timestamp })
     }
-
-    // Add status change event
-    if (options.status && options.status !== task.status) {
-      events.push({
-        id: `evt_${Date.now()}_status`,
-        type:
-          options.status === 'completed'
-            ? 'completed'
-            : options.status === 'failed'
-            ? 'failed'
-            : options.status === 'in_progress'
-            ? 'started'
-            : options.status === 'blocked'
-            ? 'blocked'
-            : 'progress',
-        timestamp: new Date(),
-        message: `Status changed from ${task.status} to ${options.status}`,
-      })
-    }
-
-    // Build progress update if provided
-    let progressUpdate = task.progress
-    if (options.progress) {
-      progressUpdate = {
-        percent: options.progress.percent ?? task.progress?.percent ?? 0,
-        updatedAt: new Date(),
-      }
-      const step = options.progress.step ?? task.progress?.step
-      if (step !== undefined) {
-        progressUpdate.step = step
-      }
-      const totalSteps = options.progress.totalSteps ?? task.progress?.totalSteps
-      if (totalSteps !== undefined) {
-        progressUpdate.totalSteps = totalSteps
-      }
-      const currentStep = options.progress.currentStep ?? task.progress?.currentStep
-      if (currentStep !== undefined) {
-        progressUpdate.currentStep = currentStep
-      }
-      const estTime =
-        options.progress.estimatedTimeRemaining ?? task.progress?.estimatedTimeRemaining
-      if (estTime !== undefined) {
-        progressUpdate.estimatedTimeRemaining = estTime
+    if (event) record(event)
+    if (status && status !== task.status) {
+      // A direct start records an assignment and a start. A detailed outcome
+      // already describes its transition and must not generate a second event.
+      const type =
+        status === 'queued' && task.status === 'blocked' ? 'unblocked' : statusEvent[status]
+      if (type !== event?.type) {
+        record({
+          type,
+          ...(starter && { actor: starter }),
+          message: starter
+            ? `Started by ${starter.name || starter.id}`
+            : `Status changed from ${task.status} to ${status}`,
+        })
       }
     }
 
     const updated: AnyTask = {
       ...task,
-      ...(options.status && { status: options.status }),
-      ...(options.priority && { priority: options.priority }),
-      ...(options.assignment && { assignment: options.assignment }),
-      ...(progressUpdate && { progress: progressUpdate }),
-      ...(options.metadata && {
-        metadata: { ...task.metadata, ...options.metadata },
+      ...(starter && { startedAt: timestamp }),
+      ...(status && { status }),
+      ...(status && isTerminal(status) && { completedAt: task.completedAt ?? timestamp }),
+      ...(priority && { priority }),
+      ...(assignment && { assignment }),
+      ...(progress && {
+        progress: { percent: 0, ...task.progress, ...progress, updatedAt: timestamp },
       }),
+      ...(metadata && { metadata: { ...task.metadata, ...metadata } }),
       events,
     }
-
-    this.tasks.set(id, updated)
+    this.tasks.set(task.id, updated)
+    if (status === 'completed') this.releaseDependants(task.id)
     return updated
   }
 
@@ -244,152 +248,106 @@ class InMemoryTaskQueue implements TaskQueue {
   }
 
   async getNextForWorker(worker: WorkerRef): Promise<AnyTask | undefined> {
-    // Get queued tasks sorted by priority, then by deadline
     const queuedTasks = await this.query({
       status: ['pending', 'queued'],
       sortBy: 'priority',
       sortOrder: 'desc',
     })
 
-    // Find first task the worker can handle
-    for (const task of queuedTasks) {
-      // Check if worker type is allowed
-      if (
-        task.allowedWorkers &&
-        !task.allowedWorkers.includes(worker.type) &&
-        !task.allowedWorkers.includes('any')
-      ) {
-        continue
-      }
-
-      // Note: Could check worker skills against task requirements in the future
-
-      // Check if task is scheduled for later
-      if (task.scheduledFor && task.scheduledFor > new Date()) {
-        continue
-      }
-
-      // Check dependencies
-      if (task.dependencies && task.dependencies.length > 0) {
-        const unblockedDeps = task.dependencies.filter(
-          (d) => d.type === 'blocked_by' && !d.satisfied
-        )
-        if (unblockedDeps.length > 0) {
-          continue
-        }
-      }
-
-      return task
+    // A concurrent claim can invalidate a candidate while the query is pending.
+    for (const { id } of queuedTasks) {
+      const task = this.tasks.get(id)
+      if (task && canClaim(task, worker)) return task
     }
 
     return undefined
   }
 
   async claim(taskId: string, worker: WorkerRef): Promise<boolean> {
-    const task = await this.get(taskId)
-    if (!task) return false
-
-    // Check if already assigned
-    if (task.assignment) {
-      return false
-    }
-
-    // Update task with assignment
-    await this.update(taskId, {
-      status: 'assigned',
-      assignment: {
-        worker,
-        assignedAt: new Date(),
-      },
-      event: {
-        type: 'assigned',
-        actor: worker,
-        message: `Assigned to ${worker.name || worker.id}`,
-      },
-    })
+    // Keep the eligibility check and assignment in one synchronous turn of this queue.
+    const task = this.tasks.get(taskId)
+    if (!task || !canClaim(task, worker)) return false
+    this.applyUpdate(task, { ...assign(worker), status: 'assigned' })
 
     return true
   }
 
+  start(taskId: string, worker: WorkerRef): AnyTask | undefined {
+    const task = this.tasks.get(taskId)
+    if (!task) return undefined
+    if (!task.assignment) {
+      if (!canClaim(task, worker)) return undefined
+      return this.applyUpdate(task, { ...assign(worker), status: 'in_progress' }, worker)
+    }
+
+    const owner = task.assignment.worker
+    if (owner.id !== worker.id || owner.type !== worker.type || !eligible(task, worker))
+      return undefined
+    if (task.status === 'in_progress') return task
+    // Completing the final dependency requeues a task while retaining its owner.
+    if (!awaitingStart(task.status)) return undefined
+    return this.applyUpdate(task, { status: 'in_progress' }, owner)
+  }
+
   async complete(taskId: string, output: unknown): Promise<void> {
-    const task = await this.get(taskId)
-    if (!task) return
-
-    const event: Omit<TaskEvent, 'id' | 'timestamp'> = {
-      type: 'completed',
-      message: 'Task completed successfully',
-      data: { output },
-    }
-    if (task.assignment?.worker !== undefined) {
-      event.actor = task.assignment.worker
-    }
-    await this.update(taskId, {
-      status: 'completed',
-      event,
-    })
-
-    // Update task output separately since it's not in UpdateTaskOptions
-    const updated = await this.get(taskId)
-    if (updated) {
-      this.tasks.set(taskId, {
-        ...updated,
-        output: {
-          value: output,
-          producedAt: new Date(),
+    const task = this.tasks.get(taskId)
+    if (!task || isTerminal(task.status)) return
+    const completedAt = new Date()
+    this.applyUpdate(
+      { ...task, output: { value: output, producedAt: completedAt }, completedAt },
+      {
+        status: 'completed',
+        event: {
+          type: 'completed',
+          message: 'Task completed successfully',
+          data: { output },
+          ...(task.assignment && { actor: task.assignment.worker }),
         },
-        completedAt: new Date(),
-      })
-    }
+      }
+    )
+  }
 
-    // Satisfy dependencies in other tasks
-    for (const [, otherTask] of this.tasks) {
-      if (otherTask.dependencies) {
-        const hasDep = otherTask.dependencies.find(
-          (d) => d.taskId === taskId && d.type === 'blocked_by'
-        )
-        if (hasDep) {
-          const updatedDeps = otherTask.dependencies.map((d) =>
-            d.taskId === taskId ? { ...d, satisfied: true } : d
-          )
-          this.tasks.set(otherTask.id, {
-            ...otherTask,
-            dependencies: updatedDeps,
-          })
-
-          // Unblock if all dependencies satisfied
-          const allSatisfied = updatedDeps
-            .filter((d) => d.type === 'blocked_by')
-            .every((d) => d.satisfied)
-          if (allSatisfied && otherTask.status === 'blocked') {
-            await this.update(otherTask.id, {
-              status: 'queued',
-              event: {
-                type: 'unblocked',
-                message: 'All dependencies satisfied',
-              },
-            })
-          }
-        }
+  private releaseDependants(taskId: string): void {
+    for (const other of this.tasks.values()) {
+      if (!other.dependencies) continue
+      const dependencies = reconcile(
+        other.dependencies,
+        (dep) => dep.satisfied || dep.taskId === taskId
+      )
+      if (dependencies === other.dependencies) continue
+      const released = other.status === 'blocked' && !dependencies.some(isBlocking)
+      const updated = { ...other, dependencies }
+      if (released) {
+        this.applyUpdate(updated, {
+          status: 'queued',
+          event: { type: 'unblocked', message: 'All dependencies satisfied' },
+        })
+      } else {
+        this.tasks.set(other.id, updated)
       }
     }
   }
 
-  async fail(taskId: string, error: string): Promise<void> {
-    const task = await this.get(taskId)
-    if (!task) return
-
-    const event: Omit<TaskEvent, 'id' | 'timestamp'> = {
-      type: 'failed',
-      message: `Task failed: ${error}`,
-      data: { error },
-    }
-    if (task.assignment?.worker !== undefined) {
-      event.actor = task.assignment.worker
-    }
-    await this.update(taskId, {
-      status: 'failed',
-      event,
-    })
+  async fail(taskId: string, cause: string | Error): Promise<void> {
+    const task = this.tasks.get(taskId)
+    if (!task || isTerminal(task.status)) return
+    const error = cause instanceof Error ? cause.message : cause
+    this.applyUpdate(
+      {
+        ...task,
+        error,
+        ...(cause instanceof Error && { errorDetails: { stack: cause.stack } }),
+      },
+      {
+        status: 'failed',
+        event: {
+          type: 'failed',
+          message: `Task failed: ${error}`,
+          data: { error },
+          ...(task.assignment && { actor: task.assignment.worker }),
+        },
+      }
+    )
   }
 
   async stats(): Promise<TaskQueueStats> {
@@ -453,11 +411,18 @@ class InMemoryTaskQueue implements TaskQueue {
 /**
  * Global task queue instance
  */
-export const taskQueue: TaskQueue = new InMemoryTaskQueue()
+const defaultQueue = new InMemoryTaskQueue()
+export const taskQueue: TaskQueue = defaultQueue
+
+/** Claim and start in one turn. An active owner's retry returns the same task. */
+export async function startTask(taskId: string, worker: WorkerRef): Promise<AnyTask | undefined> {
+  return defaultQueue.start(taskId, worker)
+}
 
 /**
- * Create a new task queue instance
+ * Create an independent in-memory queue. The options argument remains for
+ * compatibility. This queue has no executor or persistent backend.
  */
-export function createTaskQueue(options?: TaskQueueOptions): TaskQueue {
-  return new InMemoryTaskQueue(options)
+export function createTaskQueue(_options?: TaskQueueOptions): TaskQueue {
+  return new InMemoryTaskQueue()
 }

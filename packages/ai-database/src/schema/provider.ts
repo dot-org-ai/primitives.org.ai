@@ -18,6 +18,7 @@ import type {
   CreateActionOptions,
   EmbeddingsConfig,
 } from './types.js'
+import type { ParsedSchema } from '../types.js'
 import { setProviderResolver } from '../ai-promise-db.js'
 import { logWarn } from '../logger.js'
 
@@ -308,20 +309,44 @@ export function hasEmbeddingsConfig(
 // Provider Resolution
 // =============================================================================
 
-let globalProvider: DBProvider | null = null
-let providerPromise: Promise<DBProvider> | null = null
+type ProviderResolver = () => Promise<DBProvider>
+
+// Share an in-flight factory call. A failed initialization can be retried.
+function lazyProvider(factory: () => DBProvider | Promise<DBProvider>): ProviderResolver {
+  let pending: Promise<DBProvider> | undefined
+  return () =>
+    (pending ??= Promise.resolve()
+      .then(factory)
+      .catch((error) => {
+        pending = undefined
+        throw error
+      }))
+}
+
+const injected = new WeakMap<ParsedSchema, ProviderResolver>()
+let defaultProvider = lazyProvider(loadProvider)
+
+export function providerFor(schema: ParsedSchema): ProviderResolver {
+  return injected.get(schema) ?? resolveProvider
+}
+
+export function bindProvider(
+  schema: ParsedSchema,
+  source?: DBProvider | (() => DBProvider | Promise<DBProvider>)
+): ProviderResolver {
+  if (!source) return resolveProvider
+  const get = typeof source === 'function' ? lazyProvider(source) : () => Promise.resolve(source)
+  injected.set(schema, get)
+  return get
+}
 
 /** File count threshold for suggesting ClickHouse upgrade */
 const FILE_COUNT_THRESHOLD = 10_000
 
-/**
- * Set the global database provider
- */
-export function setProvider(provider: DBProvider): void {
-  globalProvider = provider
-  providerPromise = null
-  // Also update the ai-promise-db module's provider resolver
-  setProviderResolver(() => Promise.resolve(provider))
+/** Pass null to reset the default and resolve DATABASE_URL on the next read. */
+export function setProvider(provider: DBProvider | null): void {
+  defaultProvider = provider ? () => Promise.resolve(provider) : lazyProvider(loadProvider)
+  setProviderResolver(resolveProvider)
 }
 
 /**
@@ -407,106 +432,42 @@ function parseDatabaseUrl(url: string): ParsedDatabaseUrl {
  * DATABASE_URL=:memory:
  * ```
  */
-export async function resolveProvider(): Promise<DBProvider> {
-  if (globalProvider) return globalProvider
+export function resolveProvider(): Promise<DBProvider> {
+  return defaultProvider()
+}
 
-  if (providerPromise) return providerPromise
+async function loadProvider(): Promise<DBProvider> {
+  setProviderResolver(resolveProvider)
+  const databaseUrl =
+    (typeof process !== 'undefined' && process.env?.['DATABASE_URL']) || './content'
+  const { provider, root, remoteUrl } = parseDatabaseUrl(databaseUrl)
 
-  providerPromise = (async () => {
-    const databaseUrl =
-      (typeof process !== 'undefined' && process.env?.['DATABASE_URL']) || './content'
-
-    const parsed = parseDatabaseUrl(databaseUrl)
-
-    switch (parsed.provider) {
-      case 'memory': {
-        const { createMemoryProvider } = await import('../memory-provider.js')
-        globalProvider = createMemoryProvider()
-        break
-      }
-
+  try {
+    switch (provider) {
       case 'fs': {
-        try {
-          // `as any` cast required: @mdxdb/fs is an optional external package
-          // that may or may not have TypeScript declarations available
-          const { createFsProvider } = await import('@mdxdb/fs' as any)
-          globalProvider = createFsProvider({ root: parsed.root })
-
-          // Check file count and warn if approaching threshold
-          checkFileCountThreshold(parsed.root)
-        } catch (err) {
-          logWarn('@mdxdb/fs not available, falling back to memory provider')
-          const { createMemoryProvider } = await import('../memory-provider.js')
-          globalProvider = createMemoryProvider()
-        }
-        break
+        const { createFsProvider } = await import('@mdxdb/fs')
+        const db = await createFsProvider({ root })
+        void checkFileCountThreshold(root)
+        return db
       }
-
       case 'sqlite': {
-        try {
-          // `as any` cast required: @mdxdb/sqlite is an optional external package
-          // that may or may not have TypeScript declarations available
-          const { createSqliteProvider } = await import('@mdxdb/sqlite' as any)
-
-          if (parsed.remoteUrl) {
-            // Remote Turso
-            globalProvider = await createSqliteProvider({ url: parsed.remoteUrl })
-          } else {
-            // Local SQLite in .db folder
-            const dbPath = `${parsed.root}/.db/index.sqlite`
-            globalProvider = await createSqliteProvider({ url: `file:${dbPath}` })
-          }
-        } catch (err) {
-          logWarn('@mdxdb/sqlite not available, falling back to memory provider')
-          const { createMemoryProvider } = await import('../memory-provider.js')
-          globalProvider = createMemoryProvider()
-        }
-        break
+        const { createSqliteProvider } = await import('@mdxdb/sqlite')
+        return await createSqliteProvider({ url: remoteUrl ?? `file:${root}/.db/index.sqlite` })
       }
-
       case 'clickhouse': {
-        try {
-          // `as any` cast required: @mdxdb/clickhouse is an optional external package
-          // that may or may not have TypeScript declarations available
-          const { createClickhouseProvider } = await import('@mdxdb/clickhouse' as any)
-
-          if (parsed.remoteUrl) {
-            // Remote ClickHouse
-            globalProvider = await createClickhouseProvider({
-              mode: 'http',
-              url: parsed.remoteUrl,
-            })
-          } else {
-            // Local chDB in .db folder
-            const dbPath = `${parsed.root}/.db/clickhouse`
-            globalProvider = await createClickhouseProvider({
-              mode: 'chdb',
-              url: dbPath,
-            })
-          }
-        } catch (err) {
-          logWarn('@mdxdb/clickhouse not available, falling back to memory provider')
-          const { createMemoryProvider } = await import('../memory-provider.js')
-          globalProvider = createMemoryProvider()
-        }
-        break
-      }
-
-      default: {
-        const { createMemoryProvider } = await import('../memory-provider.js')
-        globalProvider = createMemoryProvider()
+        const { createClickhouseProvider } = await import('@mdxdb/clickhouse')
+        return await createClickhouseProvider(
+          remoteUrl
+            ? { mode: 'http', url: remoteUrl }
+            : { mode: 'chdb', url: `${root}/.db/clickhouse` }
+        )
       }
     }
-
-    // Update the ai-promise-db module's provider resolver
-    if (globalProvider) {
-      setProviderResolver(() => Promise.resolve(globalProvider!))
-    }
-
-    return globalProvider!
-  })()
-
-  return providerPromise
+  } catch {
+    logWarn(`@mdxdb/${provider} not available, falling back to memory provider`)
+  }
+  const { createMemoryProvider } = await import('../memory-provider.js')
+  return createMemoryProvider()
 }
 
 /**

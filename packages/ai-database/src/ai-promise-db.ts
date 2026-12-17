@@ -21,14 +21,13 @@
  * @packageDocumentation
  */
 
-import { Semaphore } from './memory-provider.js'
+import { makeCacheKey, matchedType } from './dataloader.js'
 import type { DBProvider } from './schema.js'
 import {
-  isEntityArray,
   extractEntityId,
   extractMarkerType,
+  isEntityArray,
   isPlainObject,
-  hasRelationElements,
   asCallback,
   asPredicate,
   asComparator,
@@ -47,16 +46,6 @@ export function setProviderResolver(resolver: () => Promise<DBProvider>): void {
   providerResolver = resolver
 }
 
-/**
- * Get the provider for batch operations
- */
-async function getProvider(): Promise<DBProvider | null> {
-  if (providerResolver) {
-    return providerResolver()
-  }
-  return null
-}
-
 // Schema info for batch loading - stores relation field info for entity types
 // Maps entityType -> fieldName -> relatedType
 let schemaRelationInfo: Map<string, Map<string, string>> | null = null
@@ -69,14 +58,6 @@ export function setSchemaRelationInfo(info: Map<string, Map<string, string>>): v
   schemaRelationInfo = info
 }
 
-/**
- * Get the related type for a field on an entity type
- */
-function getRelatedType(entityType: string, fieldName: string): string | undefined {
-  if (!schemaRelationInfo) return undefined
-  return schemaRelationInfo.get(entityType)?.get(fieldName)
-}
-
 // =============================================================================
 // Types
 // =============================================================================
@@ -87,15 +68,14 @@ export const DB_PROMISE_SYMBOL = Symbol.for('db-promise')
 /** Symbol to get raw promise */
 export const RAW_DB_PROMISE_SYMBOL = Symbol.for('db-promise-raw')
 
-/** Dependency for batch loading */
-interface DBDependency {
-  type: string
-  ids: string[]
-  relation?: string
+interface ReadContext {
+  getProvider(): Promise<DBProvider>
+  relationInfo: Map<string, Map<string, string>>
 }
 
 /** Options for DBPromise creation */
 export interface DBPromiseOptions<T> {
+  readContext?: ReadContext | undefined
   /** The entity type */
   type?: string
   /** Parent promise (for relationship chains) */
@@ -104,31 +84,10 @@ export interface DBPromiseOptions<T> {
   propertyPath?: string[]
   /** Executor function */
   executor: () => Promise<T>
-  /** Batch context for .map() */
-  batchContext?: BatchContext
+  /** @deprecated Batch recording is scoped to each map call. */
+  batchContext?: unknown
   /** Actions API for persistence (injected by wrapEntityOperations) */
   actionsAPI?: ForEachActionsAPI
-}
-
-/** Batch context for recording map operations */
-interface BatchContext {
-  items: unknown[]
-  recordings: Map<string, PropertyRecording>
-}
-
-/** Recording of property accesses */
-interface PropertyRecording {
-  paths: Set<string>
-  relations: Map<string, RelationRecording>
-}
-
-/** Recording of relation accesses */
-interface RelationRecording {
-  type: string
-  isArray: boolean
-  nestedPaths: Set<string>
-  /** Nested relations accessed on this relation (e.g., customer.address where address is a relation) */
-  nestedRelations: Map<string, RelationRecording>
 }
 
 // =============================================================================
@@ -170,6 +129,7 @@ export type ForEachErrorAction = 'continue' | 'retry' | 'skip' | 'stop'
 export interface ForEachActionsAPI {
   create(data: { type: string; data: unknown; total?: number }): Promise<{ id: string }>
   get(id: string): Promise<ForEachActionState | null>
+  retry?(id: string): Promise<unknown>
   update(id: string, updates: Partial<ForEachActionState>): Promise<unknown>
 }
 
@@ -218,7 +178,7 @@ export interface ForEachOptions<T = unknown> {
   concurrency?: number
 
   /**
-   * Batch size for fetching items (default: 100)
+   * @deprecated Kept for compatibility. DBPromise resolves the full list before iteration.
    */
   batchSize?: number
 
@@ -261,7 +221,7 @@ export interface ForEachOptions<T = unknown> {
 
   /**
    * Persist progress to actions (survives crashes)
-   * - `true`: Auto-name action as "{Entity}.forEach"
+   * - `true`: Auto-name the action with the entity type
    * - `string`: Custom action name
    */
   persist?: boolean | string
@@ -317,16 +277,12 @@ export class DBPromise<T> implements PromiseLike<T> {
   private _options: DBPromiseOptions<T>
   private _accessedProps = new Set<string>()
   private _propertyPath: string[]
-  private _parent: DBPromise<unknown> | null
   private _resolver: Promise<T> | null = null
-  private _resolvedValue: T | undefined
   private _isResolved = false
-  private _pendingRelations = new Map<string, DBDependency>()
 
   constructor(options: DBPromiseOptions<T>) {
     this._options = options
     this._propertyPath = options.propertyPath || []
-    this._parent = options.parent || null
 
     // Return proxy for property tracking
     return new Proxy(this, DB_PROXY_HANDLERS) as DBPromise<T>
@@ -347,35 +303,29 @@ export class DBPromise<T> implements PromiseLike<T> {
     return this._isResolved
   }
 
-  /**
-   * Resolve this promise
-   */
-  async resolve(): Promise<T> {
-    if (this._isResolved) {
-      return this._resolvedValue as T
-    }
-
-    // If this is a property access on parent, resolve parent first
-    if (this._parent && this._propertyPath.length > 0) {
-      const parentValue = await this._parent.resolve()
-      const value = getNestedValue(parentValue, this._propertyPath)
-      this._resolvedValue = value as T
+  /** Share a single read across all projections, including concurrent ones. */
+  resolve(): Promise<T> {
+    this._resolver ??= Promise.resolve().then(async () => {
+      const { parent, executor, readContext } = this._options
+      const result =
+        parent && this.path.length
+          ? await getNestedValue(await parent.resolve(), this.path)
+          : await executor()
+      const value = Array.isArray(result) ? createBatchLoadingArray(result, readContext) : result
       this._isResolved = true
-      return this._resolvedValue
-    }
+      return value as T
+    })
+    return this._resolver
+  }
 
-    // Execute the query
-    const result = await this._options.executor()
-
-    // If result is an array, wrap it with batch-loading map
-    if (Array.isArray(result)) {
-      this._resolvedValue = createBatchLoadingArray(result) as T
-    } else {
-      this._resolvedValue = result
-    }
-    this._isResolved = true
-
-    return this._resolvedValue
+  private derive<U>(transform: (value: T) => U): DBPromise<U> {
+    const { type, readContext, actionsAPI } = this._options
+    return new DBPromise<U>({
+      ...(type !== undefined && { type }),
+      ...(actionsAPI !== undefined && { actionsAPI }),
+      readContext,
+      executor: async () => transform(await this.resolve()),
+    })
   }
 
   /**
@@ -391,142 +341,34 @@ export class DBPromise<T> implements PromiseLike<T> {
    * }))
    * ```
    */
-  map<U>(
-    callback: (item: DBPromise<T extends (infer I)[] ? I : T>, index: number) => U
-  ): DBPromise<U[]> {
-    const parentPromise = this
-
-    return new DBPromise<U[]>({
-      ...(this._options.type !== undefined && { type: this._options.type }),
-      executor: async () => {
-        // Resolve the parent array
-        const items = await parentPromise.resolve()
-        if (!Array.isArray(items)) {
-          throw new Error('Cannot map over non-array result')
-        }
-
-        // Create recording context
-        const recordings: PropertyRecording[] = []
-
-        // Phase 1: Record what the callback accesses for each item (using placeholder proxies)
-        for (let i = 0; i < items.length; i++) {
-          const item = items[i]
-          const recording: PropertyRecording = {
-            paths: new Set(),
-            relations: new Map(),
-          }
-
-          // Create a recording proxy for this item
-          const recordingProxy = createRecordingProxy(item, recording)
-
-          // Execute callback with recording proxy to discover accesses
-          // Use asCallback to convert the callback to accept unknown items
-          try {
-            asCallback(callback)(recordingProxy, i)
-          } catch {
-            // Ignore errors during recording phase - they'll surface in Phase 3
-          }
-          recordings.push(recording)
-        }
-
-        // Phase 2: Analyze recordings and batch-load relations
-        const batchLoads = analyzeBatchLoads(recordings, items)
-        const loadedRelations = await executeBatchLoads(batchLoads, recordings)
-
-        // Phase 3: Re-run callback with enriched items that have loaded relations
-        const enrichedItems: Record<string, unknown>[] = []
-        for (let i = 0; i < items.length; i++) {
-          enrichedItems.push(
-            enrichItemWithLoadedRelations(items[i] as Record<string, unknown>, loadedRelations)
-          )
-        }
-
-        // Execute callback again with enriched data
-        // Use asCallback to convert the callback to accept unknown items
-        const results: U[] = []
-        const typedCallback = asCallback(callback)
-        for (let i = 0; i < enrichedItems.length; i++) {
-          results.push(typedCallback(enrichedItems[i], i))
-        }
-        return results
-      },
+  map<U>(callback: (item: T extends (infer I)[] ? I : T, index: number) => U): DBPromise<U[]> {
+    return this.derive((items) => {
+      if (!Array.isArray(items)) throw new Error('Cannot map over non-array result')
+      // resolve() already equipped the array with the same batched map as an awaited list.
+      return items.map(asCallback(callback))
     })
   }
 
-  /**
-   * Filter results
-   */
   filter(predicate: (item: T extends (infer I)[] ? I : T, index: number) => boolean): DBPromise<T> {
-    const parentPromise = this
-
-    return new DBPromise<T>({
-      ...(this._options.type !== undefined && { type: this._options.type }),
-      executor: async () => {
-        const items = await parentPromise.resolve()
-        if (!Array.isArray(items)) {
-          return items
-        }
-        // Use asPredicate to convert the predicate to accept unknown items
-        return items.filter(asPredicate(predicate)) as T
-      },
-    })
+    return this.derive((items) =>
+      Array.isArray(items) ? (items.filter(asPredicate(predicate)) as T) : items
+    )
   }
 
-  /**
-   * Sort results
-   */
   sort(
     compareFn?: (a: T extends (infer I)[] ? I : T, b: T extends (infer I)[] ? I : T) => number
   ): DBPromise<T> {
-    const parentPromise = this
-
-    return new DBPromise<T>({
-      ...(this._options.type !== undefined && { type: this._options.type }),
-      executor: async () => {
-        const items = await parentPromise.resolve()
-        if (!Array.isArray(items)) {
-          return items
-        }
-        // Use asComparator to convert the compareFn to accept unknown items
-        return [...items].sort(asComparator(compareFn)) as T
-      },
-    })
+    return this.derive((items) =>
+      Array.isArray(items) ? ([...items].sort(asComparator(compareFn)) as T) : items
+    )
   }
 
-  /**
-   * Limit results
-   */
   limit(n: number): DBPromise<T> {
-    const parentPromise = this
-
-    return new DBPromise<T>({
-      ...(this._options.type !== undefined && { type: this._options.type }),
-      executor: async () => {
-        const items = await parentPromise.resolve()
-        if (!Array.isArray(items)) {
-          return items
-        }
-        return items.slice(0, n) as T
-      },
-    })
+    return this.derive((items) => (Array.isArray(items) ? (items.slice(0, n) as T) : items))
   }
 
-  /**
-   * Get first item
-   */
   first(): DBPromise<T extends (infer I)[] ? I | null : T> {
-    const parentPromise = this
-
-    return new DBPromise({
-      ...(this._options.type !== undefined && { type: this._options.type }),
-      executor: async () => {
-        const items = await parentPromise.resolve()
-        if (Array.isArray(items)) {
-          return items[0] ?? null
-        }
-        return items
-      },
-    }) as DBPromise<T extends (infer I)[] ? I | null : T>
+    return this.derive((items) => (Array.isArray(items) ? items[0] ?? null : items))
   }
 
   /**
@@ -569,7 +411,6 @@ export class DBPromise<T> implements PromiseLike<T> {
   ): Promise<ForEachResult> {
     const {
       concurrency = 1,
-      batchSize = 100,
       maxRetries = 0,
       retryDelay = 1000,
       onProgress,
@@ -581,279 +422,158 @@ export class DBPromise<T> implements PromiseLike<T> {
       resume,
     } = options
 
+    if (!Number.isSafeInteger(concurrency) || concurrency < 1)
+      throw new RangeError('concurrency must be a positive integer')
+    const actions = this._options.actionsAPI
+    if ((persist || resume) && !actions)
+      throw new Error(
+        'Persistence requires actions API - use db.Entity.forEach instead of db.Entity.list().forEach'
+      )
+
     const startTime = Date.now()
+    const items = await this.resolve()
+    if (!Array.isArray(items)) throw new Error('forEach can only be called on array results')
+    const total = items.length
     const errors: ForEachResult['errors'] = []
     let completed = 0
     let failed = 0
     let skipped = 0
     let cancelled = false
     let actionId: string | undefined
+    const processedIds = new Set<string>()
+    let itemIds: string[] | undefined
 
-    // Persistence state
-    let processedIds = new Set<string>()
-    let persistCounter = 0
-    const getItemId = (item: unknown): string => extractEntityId(item) ?? String(item)
-
-    // Get actions API from options (injected by wrapEntityOperations)
-    const actionsAPI = this._options.actionsAPI
-
-    // Initialize persistence if enabled
-    if (persist || resume) {
-      if (!actionsAPI) {
-        throw new Error(
-          'Persistence requires actions API - use db.Entity.forEach instead of db.Entity.list().forEach'
-        )
-      }
-
-      // Auto-generate action type from entity name
-      const actionType =
-        typeof persist === 'string' ? persist : `${this._options.type ?? 'unknown'}.forEach`
-
+    if (actions && (persist || resume)) {
+      // A checkpoint must identify the same item even if a resumed list is reordered.
+      itemIds = Array.from(items, (item) => {
+        const id = extractEntityId(item) ?? (typeof item === 'number' ? String(item) : undefined)
+        if (!id) throw new Error('Persistent forEach requires stable item IDs')
+        return id
+      })
+      if (new Set(itemIds).size !== total)
+        throw new Error('Persistent forEach requires unique item IDs')
       if (resume) {
-        // Resume from existing action
-        const existingAction = await actionsAPI.get(resume)
-        if (existingAction) {
-          actionId = existingAction.id
-          processedIds = new Set(existingAction.data?.processedIds ?? [])
-          await actionsAPI.update(actionId, { status: 'active' })
-        } else {
-          throw new EntityNotFoundError('Action', resume, 'resume')
-        }
+        const previous = await actions.get(resume)
+        if (!previous) throw new EntityNotFoundError('Action', resume, 'resume')
+        actionId = previous.id
+        if (previous.status === 'failed') await actions.retry?.(actionId)
+        for (const id of previous.data.processedIds ?? []) processedIds.add(id)
       } else {
-        // Create new action
-        const action = await actionsAPI.create({
-          type: actionType,
-          data: { processedIds: [] },
-        })
-        actionId = action.id
+        const type =
+          typeof persist === 'string' ? persist : `forEach_${this._options.type ?? 'unknown'}`
+        actionId = (await actions.create({ type, total, data: { processedIds: [] } })).id
       }
+      await actions.update(actionId, { total, status: 'active' })
     }
 
-    // Resolve the items
-    const items = await this.resolve()
-    if (!Array.isArray(items)) {
-      throw new Error('forEach can only be called on array results')
+    const progress = () => completed + failed + skipped
+    const elapsed = () => Date.now() - startTime
+    // Serialize checkpoints so an older slow write cannot erase newer progress.
+    let checkpoint: Promise<unknown> = Promise.resolve()
+    const record = async (id: string) => {
+      if (!actions || !actionId) return
+      processedIds.add(id)
+      if ((completed + failed) % 10 !== 0) return
+      const updates = { progress: progress(), data: { processedIds: [...processedIds] } }
+      const key = actionId
+      checkpoint = checkpoint.then(() => actions.update(key, updates))
+      await checkpoint
     }
 
-    const total = items.length
-
-    // Update action with total if persistence is enabled
-    if ((persist || resume) && actionId && actionsAPI) {
-      await actionsAPI.update(actionId, { total, status: 'active' })
-    }
-
-    // Helper to calculate progress
-    const getProgress = (index: number, current?: unknown): ForEachProgress => {
-      const elapsed = Date.now() - startTime
-      const processed = completed + failed + skipped
-      const rate = processed > 0 ? (processed / elapsed) * 1000 : 0
-      const remaining = rate > 0 && total ? ((total - processed) / rate) * 1000 : undefined
-
-      return {
-        index,
-        total,
-        completed,
-        failed,
-        skipped,
-        current,
-        elapsed,
-        ...(remaining !== undefined && { remaining }),
-        rate,
-      }
-    }
-
-    // Helper to persist progress
-    const persistProgress = async (itemId: string): Promise<void> => {
-      if ((!persist && !resume) || !actionId || !actionsAPI) return
-
-      processedIds.add(itemId)
-      persistCounter++
-
-      // Persist every 10 items to reduce overhead
-      if (persistCounter % 10 === 0) {
-        await actionsAPI.update(actionId, {
-          progress: completed + failed + skipped,
-          data: { processedIds: Array.from(processedIds) },
-        })
-      }
-    }
-
-    // Helper to get retry delay
-    const getRetryDelay = (attempt: number): number => {
-      return typeof retryDelay === 'function' ? retryDelay(attempt) : retryDelay
-    }
-
-    // Helper to handle error - use asItem for type conversion
-    const handleError = async (
-      error: Error,
-      item: unknown,
-      attempt: number
-    ): Promise<ForEachErrorAction> => {
-      if (typeof onError === 'function') {
-        return onError(error, asItem(item), attempt)
-      }
-      return onError
-    }
-
-    // Process a single item with retries
-    const processItem = async (item: unknown, index: number): Promise<void> => {
-      if (cancelled || signal?.aborted) {
-        cancelled = true
-        return
-      }
-
-      // Check if already processed (for resume)
-      const itemId = getItemId(item)
-      if (processedIds.has(itemId)) {
+    type Item = T extends (infer I)[] ? I : T
+    const processItem = async (item: Item, index: number) => {
+      const id = itemIds?.[index]
+      if (id !== undefined && processedIds.has(id)) {
         skipped++
         return
       }
-
-      let attempt = 0
-      while (true) {
+      for (let attempt = 1; !cancelled && !signal?.aborted; attempt++) {
+        // Only failure of the operation itself can justify repeating its effects.
+        let value: U
         try {
-          // Create timeout wrapper if needed - use asCallback for type conversion
-          let result: U
-          const typedCallback = asCallback(callback)
-          if (timeout) {
-            const timeoutPromise = new Promise<never>((_, reject) => {
-              setTimeout(() => reject(new Error(`Timeout after ${timeout}ms`)), timeout)
-            })
-            result = await Promise.race([
-              Promise.resolve(typedCallback(item, index)),
-              timeoutPromise,
-            ])
+          value = timeout
+            ? await withTimeout(() => callback(item, index), timeout)
+            : await callback(item, index)
+        } catch (cause) {
+          const error = cause instanceof Error ? cause : new Error(String(cause))
+          const action =
+            typeof onError === 'function' ? await onError(error, item, attempt) : onError
+          if (action === 'retry' && attempt <= maxRetries && !signal?.aborted && !cancelled) {
+            await sleep(typeof retryDelay === 'function' ? retryDelay(attempt) : retryDelay)
+            continue
+          }
+          if (action === 'skip') {
+            skipped++
           } else {
-            result = await typedCallback(item, index)
+            failed++
+            errors.push({ item, error, index })
+            if (action === 'stop') cancelled = true
+            if (id !== undefined) await record(id)
           }
-
-          // Success
-          completed++
-          await persistProgress(itemId)
-          await onComplete?.(asItem(item), result, index)
-          onProgress?.(getProgress(index, item))
-          return
-        } catch (error) {
-          attempt++
-          const action = await handleError(error as Error, item, attempt)
-
-          switch (action) {
-            case 'retry':
-              if (attempt <= maxRetries) {
-                await sleep(getRetryDelay(attempt))
-                continue // Retry
-              }
-              // Fall through to continue if max retries exceeded
-              failed++
-              await persistProgress(itemId) // Still mark as processed
-              errors.push({ item, error: error as Error, index })
-              onProgress?.(getProgress(index, item))
-              return
-
-            case 'skip':
-              skipped++
-              onProgress?.(getProgress(index, item))
-              return
-
-            case 'stop':
-              failed++
-              await persistProgress(itemId)
-              errors.push({ item, error: error as Error, index })
-              cancelled = true
-              return
-
-            case 'continue':
-            default:
-              failed++
-              await persistProgress(itemId)
-              errors.push({ item, error: error as Error, index })
-              onProgress?.(getProgress(index, item))
-              return
-          }
+          break
         }
+        completed++
+        if (id !== undefined) await record(id)
+        await onComplete?.(item, value, index)
+        break
       }
-    }
 
-    // Process items with concurrency
-    try {
-      if (concurrency === 1) {
-        // Sequential processing
-        for (let i = 0; i < items.length; i++) {
-          if (cancelled || signal?.aborted) {
-            cancelled = true
-            break
-          }
-          await processItem(items[i], i)
-        }
-      } else {
-        // Concurrent processing with semaphore
-        const semaphore = new Semaphore(concurrency)
-        const promises: Promise<void>[] = []
-
-        for (let i = 0; i < items.length; i++) {
-          if (cancelled || signal?.aborted) {
-            cancelled = true
-            break
-          }
-
-          const itemIndex = i
-          const item = items[i]
-
-          promises.push(
-            semaphore.acquire().then(async (release) => {
-              try {
-                await processItem(item, itemIndex)
-              } finally {
-                release()
-              }
-            })
-          )
-        }
-
-        await Promise.all(promises)
-      }
-    } finally {
-      // Final persistence update
-      if ((persist || resume) && actionId && actionsAPI) {
-        const finalResult: ForEachResult = {
+      if (onProgress) {
+        const ms = elapsed()
+        const rate = ms > 0 ? (progress() * 1000) / ms : 0
+        await onProgress({
+          index,
           total,
           completed,
           failed,
           skipped,
-          elapsed: Date.now() - startTime,
-          errors,
-          cancelled,
-          actionId,
-        }
-
-        const updatePayload: Partial<ForEachActionState> = {
-          status: cancelled ? 'failed' : 'completed',
-          progress: completed + failed + skipped,
-          data: { processedIds: Array.from(processedIds) },
-          result: finalResult,
-        }
-        const errorMessage = cancelled
-          ? 'Cancelled'
-          : errors.length > 0
-          ? `${errors.length} items failed`
-          : undefined
-        if (errorMessage !== undefined) {
-          updatePayload.error = errorMessage
-        }
-        await actionsAPI.update(actionId, updatePayload)
+          current: item,
+          elapsed: ms,
+          rate,
+          ...(rate > 0 && { remaining: ((total - progress()) * 1000) / rate }),
+        })
       }
     }
 
-    return {
+    // Pull one item at a time per worker. Drain in-flight callbacks before saving
+    // the final checkpoint, including when a notification or checkpoint fails.
+    const pending = items.entries()
+    const worker = async () => {
+      try {
+        for (const [index, item] of pending) {
+          if (cancelled || signal?.aborted) break
+          await processItem(asItem<Item>(item), index)
+        }
+      } catch (error) {
+        cancelled = true
+        throw error
+      }
+    }
+    const workers = Array.from({ length: Math.min(concurrency, total) }, worker)
+    const outcomes = await Promise.allSettled(workers)
+    const rejected = outcomes.find((outcome) => outcome.status === 'rejected')
+    cancelled ||= !!signal?.aborted
+    const result: ForEachResult = {
       total,
       completed,
       failed,
       skipped,
-      elapsed: Date.now() - startTime,
+      elapsed: elapsed(),
       errors,
       cancelled,
-      ...(actionId !== undefined && { actionId }),
+      ...(actionId && { actionId }),
     }
+    if (actions && actionId) {
+      await actions.update(actionId, {
+        status: cancelled ? 'failed' : 'completed',
+        progress: progress(),
+        data: { processedIds: [...processedIds] },
+        result,
+        ...(cancelled ? { error: 'Cancelled' } : failed ? { error: `${failed} items failed` } : {}),
+      })
+    }
+    if (rejected) throw rejected.reason
+    return result
   }
 
   /**
@@ -881,20 +601,7 @@ export class DBPromise<T> implements PromiseLike<T> {
     onfulfilled?: ((value: T) => TResult1 | PromiseLike<TResult1>) | null,
     onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
   ): Promise<TResult1 | TResult2> {
-    if (!this._resolver) {
-      this._resolver = new Promise<T>((resolve, reject) => {
-        queueMicrotask(async () => {
-          try {
-            const value = await this.resolve()
-            resolve(value)
-          } catch (error) {
-            reject(error)
-          }
-        })
-      })
-    }
-
-    return this._resolver.then(onfulfilled, onrejected)
+    return this.resolve().then(onfulfilled, onrejected)
   }
 
   /**
@@ -952,7 +659,7 @@ const INTERNAL_PROPS = new Set(['accessedProps', 'path', 'isResolved'])
  * Type-safe interface for accessing DBPromise internals in proxy context.
  */
 interface DBPromiseInternals {
-  _options: { type?: string }
+  _options: DBPromiseOptions<unknown>
   accessedProps: Set<string>
   path: string[]
   isResolved: boolean
@@ -1010,12 +717,13 @@ const DB_PROXY_HANDLERS: ProxyHandler<DBPromise<unknown>> = {
     // Track property access
     target.accessedProps.add(prop)
 
-    // Return a new DBPromise for the property path
+    // Keep the full path for introspection. The executor reads just this
+    // property after the immediate parent (including lazy relations) resolves.
     const internals = target as unknown as DBPromiseInternals
     const typeValue = internals._options?.type
     return new DBPromise<unknown>({
+      readContext: internals._options.readContext,
       ...(typeValue !== undefined && { type: typeValue }),
-      parent: target,
       propertyPath: [...target.path, prop],
       executor: async () => {
         const parentValue = await target.resolve()
@@ -1036,6 +744,18 @@ const DB_PROXY_HANDLERS: ProxyHandler<DBPromise<unknown>> = {
 // =============================================================================
 // Helper Functions
 // =============================================================================
+
+async function withTimeout<T>(run: () => T | Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Timeout after ${ms}ms`)), ms)
+    })
+    return await Promise.race([run(), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /**
  * Sleep helper
@@ -1060,11 +780,10 @@ function getNestedValue(obj: unknown, path: string[]): unknown {
  * Create an array that has a batch-loading map method
  * When .map() is called on the resolved array, it performs batch loading of relations
  */
-function createBatchLoadingArray<T>(items: T[]): T[] {
-  // Create a new array with all the original items
-  const batchArray = [...items] as T[] & {
-    map: <U>(callback: (item: T, index: number) => U) => U[] | Promise<U[]>
-  }
+function createBatchLoadingArray<T>(items: T[], readContext?: ReadContext): T[] {
+  const batchArray = [...items]
+  // Scalar projections have no relationships to discover. Preserve native map.
+  if (!items.some((item) => item !== null && typeof item === 'object')) return batchArray
 
   // Override the map method to do batch loading only when needed
   // Returns synchronously when no relations are accessed (preserving native Array behavior)
@@ -1073,59 +792,38 @@ function createBatchLoadingArray<T>(items: T[]): T[] {
     value: function <U>(callback: (item: T, index: number) => U): U[] | Promise<U[]> {
       const items = this as T[]
 
-      // Phase 1: Record what the callback accesses using placeholder proxies
-      const recordings: PropertyRecording[] = []
-
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i]
-        const recording: PropertyRecording = {
-          paths: new Set(),
-          relations: new Map(),
-        }
-
-        // Create a recording proxy for this item
-        const recordingProxy = createRecordingProxy(item, recording)
-
-        // Execute callback with recording proxy to discover accesses
+      // Record all rows into the same tree. Two callbacks can follow the
+      // same relation but read different fields several levels below it.
+      const paths: RelationPaths = new Map()
+      for (const [index, item] of items.entries()) {
+        if (!isPlainObject(item) || !mayHaveRelations(item)) continue
         try {
-          callback(recordingProxy as T, i)
+          callback(createRecordingProxy(item, paths) as T, index)
         } catch {
-          // Ignore errors during recording phase - they'll surface in Phase 3
+          // A placeholder may lack the requested value. Run again with the real data below.
         }
-        recordings.push(recording)
       }
-
-      // Check if any relations were accessed
-      const hasRelations = recordings.some((r) => r.relations.size > 0)
 
       // If no relations were accessed, run synchronously like native Array.map
-      if (!hasRelations) {
+      if (!paths.size) {
         try {
-          return Array.prototype.map.call(items, (item: T, i: number) => callback(item, i)) as U[]
+          return Array.from(items, callback)
         } catch (error) {
-          return Promise.reject(error) as unknown as U[]
+          return Promise.reject(error)
         }
       }
 
-      // Phase 2 & 3: Async batch loading path (returns a Promise)
       return (async () => {
-        const batchLoads = analyzeBatchLoads(recordings, items)
-        const loadedRelations = await executeBatchLoads(batchLoads, recordings)
-
-        // Re-run callback with enriched items that have loaded relations
-        const enrichedItems: Record<string, unknown>[] = []
-        for (let i = 0; i < items.length; i++) {
-          enrichedItems.push(
-            enrichItemWithLoadedRelations(items[i] as Record<string, unknown>, loadedRelations)
-          )
-        }
-
-        // Execute callback again with enriched data
-        const results: U[] = []
-        for (let i = 0; i < enrichedItems.length; i++) {
-          results.push(callback(enrichedItems[i] as T, i))
-        }
-        return results
+        const provider = await (readContext ? readContext.getProvider() : providerResolver?.())
+        const loaded = provider
+          ? await loadRelations(
+              items,
+              paths,
+              provider,
+              readContext?.relationInfo ?? schemaRelationInfo
+            )
+          : items
+        return Array.from(loaded, (item, index) => callback(item as T, index))
       })()
     },
     writable: true,
@@ -1136,459 +834,126 @@ function createBatchLoadingArray<T>(items: T[]): T[] {
   return batchArray
 }
 
-/**
- * Create a proxy that records nested property accesses for relations
- * This returns placeholder values to allow the callback to complete
- *
- * When accessing customer.address.city:
- * - At depth 0 (path=[]), accessing 'address' records it in nestedPaths
- * - Accessing 'city' on 'address' creates a nestedRelation for 'address' and records 'city' in its nestedPaths
- */
-function createRelationRecordingProxy(
-  relationRecording: RelationRecording,
-  path: string[] = [],
-  currentNestedRecording?: RelationRecording
-): unknown {
-  // Return a proxy that records all nested accesses
-  return new Proxy({} as Record<string, unknown>, {
-    get(target, prop: string | symbol) {
-      if (typeof prop === 'symbol') {
+type RelationPaths = Map<string, RelationPaths>
+
+function recordPath(paths: RelationPaths, field: string): RelationPaths {
+  let nested = paths.get(field)
+  if (!nested) {
+    nested = new Map()
+    paths.set(field, nested)
+  }
+  return nested
+}
+
+// After crossing a relation we only know the requested property names.
+// The schema identifies which names are further relations once the row arrives.
+function placeholder(paths: RelationPaths): unknown {
+  return new Proxy(
+    {},
+    {
+      get(_, prop) {
+        if (typeof prop === 'string') return placeholder(recordPath(paths, prop))
         return undefined
-      }
+      },
+    }
+  )
+}
 
-      // For common array methods that don't need recording
-      if (prop === 'map' || prop === 'filter' || prop === 'forEach' || prop === 'length') {
-        if (relationRecording.isArray) {
-          // Return array-like behavior
-          if (prop === 'length') return 0
-          if (prop === 'map') return (fn: Function) => []
-          if (prop === 'filter') return (fn: Function) => []
-          if (prop === 'forEach') return (fn: Function) => {}
-        }
-        return undefined
-      }
+function isRelation(value: unknown): boolean {
+  return (
+    Boolean(extractMarkerType(value)) ||
+    isEntityArray(value) ||
+    (Array.isArray(value) && value.some(extractMarkerType))
+  )
+}
 
-      if (path.length === 0) {
-        // First level: recording access to properties of the relation itself (e.g., customer.address)
-        // This is a direct property access on the relation - record it
-        relationRecording.nestedPaths.add(prop)
-
-        // Create a nested recording for potential deeper access
-        // We don't know if 'prop' is a relation yet, but if there's further access we'll need it
-        let nestedRec = relationRecording.nestedRelations.get(prop)
-        if (!nestedRec) {
-          nestedRec = {
-            type: 'unknown', // Type will be inferred when loading
-            isArray: false,
-            nestedPaths: new Set(),
-            nestedRelations: new Map(),
-          }
-          relationRecording.nestedRelations.set(prop, nestedRec)
-        }
-
-        // Return a proxy that will record further accesses into the nested recording
-        return createRelationRecordingProxy(relationRecording, [prop], nestedRec)
-      } else {
-        // Deeper level: recording access to properties of a nested relation (e.g., customer.address.city)
-        // Record this property in the current nested recording
-        if (currentNestedRecording) {
-          currentNestedRecording.nestedPaths.add(prop)
-
-          // Create another nested recording for even deeper access
-          let deeperRec = currentNestedRecording.nestedRelations.get(prop)
-          if (!deeperRec) {
-            deeperRec = {
-              type: 'unknown',
-              isArray: false,
-              nestedPaths: new Set(),
-              nestedRelations: new Map(),
-            }
-            currentNestedRecording.nestedRelations.set(prop, deeperRec)
-          }
-
-          return createRelationRecordingProxy(relationRecording, [...path, prop], deeperRec)
-        }
-
-        // Fallback - just record in nestedPaths of root
-        relationRecording.nestedPaths.add(prop)
-        return createRelationRecordingProxy(relationRecording, [...path, prop])
-      }
-    },
+// Skip the recording pass for ordinary records without evaluating lazy getters.
+function mayHaveRelations(item: Record<string, unknown>): boolean {
+  return Object.keys(item).some((key) => {
+    const field = Object.getOwnPropertyDescriptor(item, key)
+    return Boolean(field?.get) || isRelation(field?.value)
   })
 }
 
-/**
- * Create a proxy that records property accesses
- */
-function createRecordingProxy(item: unknown, recording: PropertyRecording): unknown {
-  if (typeof item !== 'object' || item === null) {
-    return item
-  }
-
-  return new Proxy(item as Record<string, unknown>, {
-    get(target, prop: string | symbol) {
-      if (typeof prop === 'symbol') {
-        // Use getSymbolProperty for type-safe symbol access
-        return getSymbolProperty(target, prop)
+function createRecordingProxy(item: Record<string, unknown>, paths: RelationPaths): unknown {
+  return new Proxy(item, {
+    get(target, prop) {
+      // A lazy getter starts its own query. Only the final callback may read it.
+      if (Object.getOwnPropertyDescriptor(target, prop)?.get) return undefined
+      const value = Reflect.get(target, prop)
+      if (typeof prop === 'symbol') return value
+      if (isRelation(value)) {
+        const nested = recordPath(paths, prop)
+        return Array.isArray(value)
+          ? Array.from(value, () => placeholder(nested))
+          : placeholder(nested)
       }
-
-      recording.paths.add(prop)
-
-      const value = target[prop]
-
-      // If accessing a relation (identified by $type marker from hydration)
-      // Note: proxies may not expose $type in 'has' trap, so check via property access
-      const maybeType = extractMarkerType(value)
-      if (maybeType) {
-        const relationType = maybeType
-
-        // Get or create the relation recording
-        let relationRecording = recording.relations.get(prop)
-        if (!relationRecording) {
-          relationRecording = {
-            type: relationType,
-            isArray: Array.isArray(value),
-            nestedPaths: new Set(),
-            nestedRelations: new Map(),
-          }
-          recording.relations.set(prop, relationRecording)
-        }
-
-        // Return a proxy that records nested accesses but uses placeholder values
-        return createRelationRecordingProxy(relationRecording)
-      }
-
-      // Handle arrays with potential relation elements (like members: ['->User'])
-      if (Array.isArray(value)) {
-        // Check if the array itself is a relation array (has $type marker from thenableArray)
-        const arrayMarker = isEntityArray(value) ? value : null
-        const arrayType = arrayMarker?.$type
-        const isArrayRelationFlag = arrayMarker !== null
-
-        // Also check if array contains relation proxies (for backwards compatibility)
-        const hasRelationElementsFlag = !isArrayRelationFlag && hasRelationElements(value)
-
-        if (isArrayRelationFlag || hasRelationElementsFlag) {
-          // Get the type from the array $type or first element
-          let relationType = arrayType
-          if (!relationType) {
-            const firstRelation = value.find((v) => extractMarkerType(v) !== undefined)
-            relationType = firstRelation ? extractMarkerType(firstRelation) ?? 'unknown' : 'unknown'
-          }
-
-          let relationRecording = recording.relations.get(prop)
-          if (!relationRecording) {
-            relationRecording = {
-              type: relationType,
-              isArray: true,
-              nestedPaths: new Set(),
-              nestedRelations: new Map(),
-            }
-            recording.relations.set(prop, relationRecording)
-          }
-
-          // Return a proxy array that records element accesses
-          return new Proxy(value, {
-            get(arrayTarget, arrayProp) {
-              if (arrayProp === 'map') {
-                return (fn: Function) => {
-                  // Record what the map callback accesses
-                  const elementProxy = createRelationRecordingProxy(relationRecording!)
-                  // Execute callback to record accesses, but we can't return real results
-                  try {
-                    fn(elementProxy, 0)
-                  } catch {}
-                  return []
-                }
-              }
-              if (arrayProp === 'length') return value.length
-              if (arrayProp === 'filter') return (fn: Function) => []
-              if (arrayProp === 'forEach') return (fn: Function) => {}
-              // Numeric index access
-              if (!isNaN(Number(arrayProp))) {
-                return createRelationRecordingProxy(relationRecording!)
-              }
-              return Reflect.get(arrayTarget, arrayProp)
-            },
-          })
-        }
-
-        // Regular array - wrap for recording
-        return createRecordingProxy(value, recording)
-      }
-
-      // Return a nested recording proxy for regular objects
-      if (value && typeof value === 'object') {
-        return createRecordingProxy(value, recording)
-      }
-
       return value
     },
   })
 }
 
-/**
- * Analyze recordings to find batch-loadable relations
- */
-function analyzeBatchLoads(
-  recordings: PropertyRecording[],
-  items: unknown[]
-): Map<string, { type: string; ids: string[] }> {
-  const batchLoads = new Map<string, { type: string; ids: string[] }>()
-
-  // Find common relations across all recordings
-  const relationCounts = new Map<string, number>()
-
-  for (const recording of recordings) {
-    for (const [relationName] of recording.relations) {
-      relationCounts.set(relationName, (relationCounts.get(relationName) || 0) + 1)
-    }
+// Spreading a hydrated record starts every lazy query, including ones the
+// caller never requested. Keep getters lazy and allow replacing stored IDs.
+function copyForProjection(item: unknown): unknown {
+  if (!isPlainObject(item)) return item
+  const fields = Object.getOwnPropertyDescriptors(item)
+  for (const field of Object.values(fields)) {
+    if ('value' in field) field.writable = true
   }
-
-  // Batch-load any relation that was accessed at least once
-  for (const [relationName, count] of relationCounts) {
-    if (count > 0) {
-      // At least one item accesses this relation
-      const ids: string[] = []
-
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i] as Record<string, unknown>
-        const relationValue = item[relationName]
-
-        // Handle array relations (e.g., members: ['id1', 'id2'])
-        if (Array.isArray(relationValue)) {
-          for (const element of relationValue) {
-            const elementId = extractEntityId(element)
-            if (elementId) {
-              ids.push(elementId)
-            }
-          }
-        } else {
-          // Handle single relations - string ID or proxy object
-          const relationId = extractEntityId(relationValue)
-          if (relationId) {
-            ids.push(relationId)
-          }
-        }
-      }
-
-      if (ids.length > 0) {
-        // Find the relation info from any recording that has it
-        let relation: RelationRecording | undefined
-        for (const recording of recordings) {
-          relation = recording.relations.get(relationName)
-          if (relation) break
-        }
-        if (relation) {
-          batchLoads.set(relationName, { type: relation.type, ids })
-        }
-      }
-    }
-  }
-
-  return batchLoads
+  return Object.defineProperties({}, fields)
 }
 
-/** Info about nested relations to load */
-interface NestedRelationInfo {
-  type: string
-  ids: string[]
-  nestedPaths: Set<string>
-  nestedRelations: Map<string, RelationRecording>
-}
-
-/**
- * Execute batch loads for relations, including nested relations recursively
- */
-async function executeBatchLoads(
-  batchLoads: Map<string, { type: string; ids: string[] }>,
-  recordings?: PropertyRecording[]
-): Promise<Map<string, Map<string, unknown>>> {
-  const results = new Map<string, Map<string, unknown>>()
-
-  const provider = await getProvider()
-  if (!provider) {
-    // No provider available, return empty results
-    for (const [relationName] of batchLoads) {
-      results.set(relationName, new Map())
-    }
-    return results
-  }
-
-  // Collect nested relation info from recordings
-  const nestedRelationInfo = new Map<
-    string,
-    { nestedPaths: Set<string>; nestedRelations: Map<string, RelationRecording> }
-  >()
-  if (recordings) {
-    for (const recording of recordings) {
-      for (const [relationName, relationRecording] of recording.relations) {
-        if (!nestedRelationInfo.has(relationName)) {
-          nestedRelationInfo.set(relationName, {
-            nestedPaths: new Set(relationRecording.nestedPaths),
-            nestedRelations: new Map(relationRecording.nestedRelations),
-          })
-        } else {
-          // Merge nested paths
-          const existing = nestedRelationInfo.get(relationName)!
-          for (const path of relationRecording.nestedPaths) {
-            existing.nestedPaths.add(path)
-          }
-          for (const [nestedName, nestedRec] of relationRecording.nestedRelations) {
-            if (!existing.nestedRelations.has(nestedName)) {
-              existing.nestedRelations.set(nestedName, nestedRec)
-            }
-          }
-        }
+/** Resolve each distinct typed reference once per field, then hydrate its requested children. */
+async function loadRelations(
+  items: unknown[],
+  paths: RelationPaths,
+  provider: DBProvider,
+  relationInfo: ReadContext['relationInfo'] | null
+): Promise<unknown[]> {
+  if (!paths.size) return items
+  const loaded = Array.from(items, copyForProjection)
+  for (const [field, children] of paths) {
+    const requests = new Map<string, { type: string; id: string }>()
+    const references = new Map<Record<string, unknown>, string[]>()
+    for (const item of loaded) {
+      if (!isPlainObject(item)) continue
+      // The same field may hold stored IDs on one row and a getter on another.
+      const value = Object.getOwnPropertyDescriptor(item, field)?.value
+      if (value == null) continue
+      const parentType = extractMarkerType(item)
+      const target =
+        extractMarkerType(value) ?? (parentType && relationInfo?.get(parentType)?.get(field))
+      const keys: string[] = []
+      const entries = Array.isArray(value) ? value : [value]
+      for (const [index, entry] of entries.entries()) {
+        const type =
+          extractMarkerType(entry) ??
+          matchedType(item, field, Array.isArray(value) ? index : undefined) ??
+          target
+        if (!type) continue
+        const id = extractEntityId(entry)
+        if (!id) continue
+        const key = makeCacheKey(type, id)
+        keys.push(key)
+        requests.set(key, { type, id })
       }
+      if (keys.length) references.set(item, keys)
+    }
+
+    if (!requests.size) continue
+    const rows = await Promise.all(
+      Array.from(requests.values(), ({ type, id }) => provider.get(type, id))
+    )
+    const nested = await loadRelations(rows, children, provider, relationInfo)
+    const targets = new Map(Array.from(requests.keys(), (key, i) => [key, nested[i]]))
+    for (const [item, keys] of references) {
+      const values = keys.map((key) => targets.get(key)).filter((value) => value != null)
+      if (Array.isArray(item[field])) item[field] = values
+      else if (values.length) item[field] = values[0]
     }
   }
-
-  // Batch load each relation type
-  for (const [relationName, { type, ids }] of batchLoads) {
-    const relationResults = new Map<string, unknown>()
-
-    // Deduplicate IDs
-    const uniqueIds = [...new Set(ids)]
-
-    // Fetch all entities in parallel
-    const entities = await Promise.all(uniqueIds.map((id) => provider.get(type, id)))
-
-    // Map results by ID
-    for (let i = 0; i < uniqueIds.length; i++) {
-      const entity = entities[i]
-      if (entity) {
-        const entityId = (entity['$id'] || entity['id']) as string
-        relationResults.set(entityId, entity)
-      }
-    }
-
-    results.set(relationName, relationResults)
-
-    // Check for nested relations that need to be loaded
-    const nestedInfo = nestedRelationInfo.get(relationName)
-    if (nestedInfo && nestedInfo.nestedPaths.size > 0) {
-      // For each nested path, check if it's actually a relation (string ID) on loaded entities
-      const nestedBatchLoads = new Map<string, { type: string; ids: string[] }>()
-
-      for (const nestedPath of nestedInfo.nestedPaths) {
-        // Collect IDs from all loaded entities for this nested path
-        const nestedIds: string[] = []
-        let nestedType: string | undefined
-
-        for (const entity of relationResults.values()) {
-          const entityObj = entity as Record<string, unknown>
-          const entityType = entityObj['$type'] as string | undefined
-          const nestedValue = entityObj[nestedPath]
-
-          if (typeof nestedValue === 'string') {
-            // It's a string - could be an ID
-            nestedIds.push(nestedValue)
-            // Try to determine the type from various sources
-            if (!nestedType) {
-              // First, check the nested relation recording
-              const nestedRecording = nestedInfo.nestedRelations.get(nestedPath)
-              if (nestedRecording && nestedRecording.type !== 'unknown') {
-                nestedType = nestedRecording.type
-              }
-              // Then, try to get from schema info using the entity's $type
-              if (!nestedType && entityType) {
-                nestedType = getRelatedType(entityType, nestedPath)
-              }
-            }
-          } else if (isPlainObject(nestedValue)) {
-            // Check if it has a $type marker (for already-hydrated proxies)
-            const valueType = extractMarkerType(nestedValue)
-            if (valueType) {
-              nestedType = valueType
-              // Try to get the ID via valueOf or $id
-              const nestedId = extractEntityId(nestedValue)
-              if (nestedId) {
-                nestedIds.push(nestedId)
-              }
-            }
-          }
-        }
-
-        if (nestedIds.length > 0 && nestedType) {
-          nestedBatchLoads.set(nestedPath, { type: nestedType, ids: nestedIds })
-        }
-      }
-      // Recursively load nested relations
-      if (nestedBatchLoads.size > 0) {
-        // Create nested recordings for the next level if available
-        // The key must be the field name (not the type) so that nestedRelationInfo
-        // lookups in the recursive call match by relation field name
-        const nestedRecordings: PropertyRecording[] = []
-        for (const [nestedFieldName, nestedRecording] of nestedInfo.nestedRelations) {
-          nestedRecordings.push({
-            paths: new Set(),
-            relations: new Map([[nestedFieldName, nestedRecording]]),
-          })
-        }
-
-        const nestedResults = await executeBatchLoads(
-          nestedBatchLoads,
-          nestedRecordings.length > 0 ? nestedRecordings : undefined
-        )
-
-        // Enrich the already-loaded entities with their nested relations
-        for (const [entityId, entity] of relationResults) {
-          const enrichedEntity = enrichItemWithLoadedRelations(
-            entity as Record<string, unknown>,
-            nestedResults
-          )
-          relationResults.set(entityId, enrichedEntity)
-        }
-      }
-    }
-  }
-
-  return results
-}
-
-/**
- * Enrich an item with loaded relations, replacing thenable proxies with actual data
- */
-function enrichItemWithLoadedRelations(
-  item: Record<string, unknown>,
-  loadedRelations: Map<string, Map<string, unknown>>
-): Record<string, unknown> {
-  const enriched: Record<string, unknown> = { ...item }
-
-  for (const [relationName, relationData] of loadedRelations) {
-    const relationValue = item[relationName]
-
-    if (relationValue === undefined || relationValue === null) {
-      continue
-    }
-
-    // Handle array relations
-    if (Array.isArray(relationValue)) {
-      const loadedArray: unknown[] = []
-      for (const element of relationValue) {
-        const idStr = extractEntityId(element)
-        if (idStr) {
-          const loaded = relationData.get(idStr)
-          if (loaded) {
-            loadedArray.push(loaded)
-          }
-        }
-      }
-      enriched[relationName] = loadedArray
-    } else {
-      // Handle single relations - get the ID from the thenable proxy or direct value
-      const relationId = extractEntityId(relationValue)
-      if (relationId) {
-        const loaded = relationData.get(relationId)
-        if (loaded) {
-          enriched[relationName] = loaded
-        }
-      }
-    }
-  }
-
-  return enriched
+  return loaded
 }
 
 // =============================================================================
@@ -1611,12 +976,7 @@ export function isDBPromise(value: unknown): value is DBPromise<unknown> {
  * Get the raw DBPromise from a proxied value
  */
 export function getRawDBPromise<T>(value: DBPromise<T>): DBPromise<T> {
-  if (RAW_DB_PROMISE_SYMBOL in value) {
-    // We know the symbol exists from the check above, so this cast is safe
-    const raw = (value as Record<symbol, unknown>)[RAW_DB_PROMISE_SYMBOL]
-    return raw as DBPromise<T>
-  }
-  return value
+  return getSymbolProperty<DBPromise<T>>(value, RAW_DB_PROMISE_SYMBOL) ?? value
 }
 
 // =============================================================================
@@ -1735,10 +1095,14 @@ interface WrapEntityOutput<T> {
   update: (id: string, data: EntityUpdateData<T>) => Promise<T>
   upsert: (id: string, data: EntityData<T>) => Promise<T>
   delete: (id: string) => Promise<boolean>
-  forEach: <U>(
+  forEach<U>(
     callback: (item: T, index: number) => U | Promise<U>,
     options?: ForEachOptions<T>
-  ) => Promise<ForEachResult>
+  ): Promise<ForEachResult>
+  forEach<U>(
+    options: ForEachOptions<T>,
+    callback: (item: T, index: number) => U | Promise<U>
+  ): Promise<ForEachResult>
   first: () => DBPromise<T | null>
   // These may be overwritten after wrapEntityOperations returns
   // Using unknown return type for compatibility - actual returns are Draft<T>/Resolved<T>
@@ -1752,51 +1116,24 @@ interface WrapEntityOutput<T> {
 export function wrapEntityOperations<T>(
   typeName: string,
   operations: WrapEntityInput<T>,
-  actionsAPI?: ForEachActionsAPI
+  actionsAPI?: ForEachActionsAPI,
+  readContext?: ReadContext
 ): WrapEntityOutput<T> {
+  function query<U>(executor: () => Promise<U>): DBPromise<U> {
+    return new DBPromise({
+      type: typeName,
+      readContext,
+      executor,
+      ...(actionsAPI !== undefined && { actionsAPI }),
+    })
+  }
+
   return {
-    get(id: string): DBPromise<T | null> {
-      return new DBPromise({
-        type: typeName,
-        executor: () => operations.get(id),
-        ...(actionsAPI !== undefined && { actionsAPI }),
-      })
-    },
-
-    list(options?: ListOptions): DBPromise<T[]> {
-      return new DBPromise({
-        type: typeName,
-        executor: () => operations.list(options),
-        ...(actionsAPI !== undefined && { actionsAPI }),
-      })
-    },
-
-    find(where: Partial<T>): DBPromise<T[]> {
-      return new DBPromise({
-        type: typeName,
-        executor: () => operations.find(where),
-        ...(actionsAPI !== undefined && { actionsAPI }),
-      })
-    },
-
-    search(query: string, options?: SearchOptions): DBPromise<T[]> {
-      return new DBPromise({
-        type: typeName,
-        executor: () => operations.search(query, options),
-        ...(actionsAPI !== undefined && { actionsAPI }),
-      })
-    },
-
-    first(): DBPromise<T | null> {
-      return new DBPromise({
-        type: typeName,
-        executor: async () => {
-          const items = await operations.list({ limit: 1 })
-          return items[0] ?? null
-        },
-        ...(actionsAPI !== undefined && { actionsAPI }),
-      })
-    },
+    get: (id) => query(() => operations.get(id)),
+    list: (options) => query(() => operations.list(options)),
+    find: (where) => query(() => operations.find(where)),
+    search: (term, options) => query(() => operations.search(term, options)),
+    first: () => query(async () => (await operations.list({ limit: 1 }))[0] ?? null),
 
     /**
      * Process all entities with concurrency, progress, and optional persistence
@@ -1835,11 +1172,7 @@ export function wrapEntityOperations<T>(
       // Extract where filter and pass to list
       const listOptions = options.where ? { where: options.where } : undefined
 
-      const listPromise = new DBPromise<T[]>({
-        type: typeName,
-        executor: () => operations.list(listOptions),
-        ...(actionsAPI !== undefined && { actionsAPI }),
-      })
+      const listPromise = query(() => operations.list(listOptions))
       // The callback and options are properly typed for T, but DBPromise.forEach
       // uses a conditional type. Use asCallback for the callback conversion.
       type ItemType = T[] extends (infer I)[] ? I : T

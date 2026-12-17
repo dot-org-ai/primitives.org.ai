@@ -99,7 +99,7 @@ const translationService = Service({
         required: ['language', 'confidence'],
         additionalProperties: false,
       },
-      handler: async (input) => {
+      handler: async () => {
         // Language detection logic
         return {
           language: 'en',
@@ -223,5 +223,4 @@ async function example() {
   console.log('Subscription:', subscription)
 }
 
-// Export the service
-export { translationService }
+export { translationService, example }

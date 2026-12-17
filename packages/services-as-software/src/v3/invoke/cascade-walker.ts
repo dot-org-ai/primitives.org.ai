@@ -40,7 +40,7 @@ import { getTool, type AnyTool, type FunctionRef, type ToolParameter } from 'dig
 
 import type { ServiceInstance } from '../service.js'
 import {
-  ClarificationInbox,
+  type ClarificationInbox,
   ClarificationTimeoutError,
   MOCK_CLARIFICATION_DWELL_MS,
 } from './clarification-inbox.js'

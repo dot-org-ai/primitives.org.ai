@@ -117,31 +117,27 @@
  *
  * @example Wiring an adapter
  * ```ts
- * // worker.ts
+ * import { env, WorkflowEntrypoint } from 'cloudflare:workers'
  * import {
  *   createCloudflareWorkflowsDurableExecution,
  *   createWorkflowEntrypoint,
+ *   type WorkflowContext,
  * } from 'ai-workflows/durable-execution'
  *
- * type Env = { WORKFLOW: import('cloudflare:workers').Workflow }
- *
- * const dx = createCloudflareWorkflowsDurableExecution({
- *   binding: () => env.WORKFLOW,  // resolved per-request
- * })
- *
- * dx.register('cascade', async (ctx) => {
+ * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })
+ * async function cascade(ctx: WorkflowContext<{ customerId: string }>) {
  *   const plan = await ctx.step('plan', () => generatePlan(ctx.input))
  *   await ctx.sleep('1 minute')
  *   return ctx.step('write', () => writeAll(plan))
- * })
+ * }
  *
- * // The class wrangler binds; CF instantiates it on each run.
- * export const MyWorkflow = createWorkflowEntrypoint(dx)
+ * // Register on startup so a separate workflow isolate can dispatch the body.
+ * dx.register('cascade', cascade)
+ * export const MyWorkflow = createWorkflowEntrypoint(dx, WorkflowEntrypoint)
  *
  * export default {
- *   async fetch(req: Request, env: Env) {
- *     // Trigger from anywhere — adapter.run() goes through the binding.
- *     const result = await dx.run('cascade', undefined as never, { customerId: 'c-1' })
+ *   async fetch() {
+ *     const result = await dx.run('cascade', cascade, { customerId: 'c-1' })
  *     return Response.json(result)
  *   },
  * }
@@ -150,6 +146,7 @@
  * @packageDocumentation
  */
 
+import { parseDuration } from './durable-duration.js'
 import {
   DurableStepError,
   WaitForEventTimeoutError,
@@ -252,7 +249,7 @@ export interface WorkflowsBindingLike<PARAMS = unknown> {
  * `cloudflare:workers`. Real callers receive an actual `WorkflowEntrypoint`
  * subclass; tests can stub it.
  */
-export interface WorkflowEntrypointLike<Env = unknown, T = unknown> {
+export interface WorkflowEntrypointLike<_Env = unknown, T = unknown> {
   run(event: Readonly<WorkflowEventLike<T>>, step: WorkflowStepLike): Promise<unknown>
 }
 
@@ -434,12 +431,12 @@ export interface CloudflareWorkflowsDurableExecution extends DurableExecutionAda
  * ```ts
  * import { createCloudflareWorkflowsDurableExecution, createWorkflowEntrypoint } from 'ai-workflows/durable-execution'
  *
- * type Env = { WORKFLOW: Workflow }
+ * import { env, WorkflowEntrypoint } from 'cloudflare:workers'
  *
  * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })
  * dx.register('hello', async (ctx) => `hi, ${ctx.input}`)
  *
- * export const HelloWorkflow = createWorkflowEntrypoint(dx)
+ * export const HelloWorkflow = createWorkflowEntrypoint(dx, WorkflowEntrypoint)
  * ```
  */
 export function createCloudflareWorkflowsDurableExecution(
@@ -452,7 +449,7 @@ export function createCloudflareWorkflowsDurableExecution(
     options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
   const registry = new Map<string, WorkflowFn>()
-  const schedules = new Map<string, { cron: string; fn: WorkflowFn<unknown, undefined> }>()
+  const schedules = new Set<string>()
 
   function resolveBinding(): WorkflowsBindingLike {
     const b = options.binding
@@ -613,13 +610,11 @@ export function createCloudflareWorkflowsDurableExecution(
     fn: WorkflowFn<TResult, TInput>,
     input: TInput
   ): Promise<TResult> {
-    // Implicitly register if the caller supplied a body. Allows the
-    // canonical port shape `dx.run(name, fn, input)` without a separate
-    // register() step. If the same name is later run() with no body, the
-    // most recent registration wins — matching the in-process adapter.
-    if (typeof fn === 'function') {
-      registry.set(name, fn as WorkflowFn)
-    }
+    register(name, fn)
+    return start<TResult, TInput>(name, input)
+  }
+
+  async function start<TResult, TInput>(name: string, input: TInput): Promise<TResult> {
     const binding = resolveBinding()
     const envelope: WorkflowEnvelope<TInput> = { __wfName: name, __wfInput: input }
     const instance = await binding.create({ params: envelope })
@@ -649,7 +644,7 @@ export function createCloudflareWorkflowsDurableExecution(
   async function sleep(duration: string | number): Promise<void> {
     // Outside a body, sleep is just a delay — there's no CF step context to
     // suspend. This matches the in-memory stub.
-    const ms = typeof duration === 'number' ? duration : parseDurationLoose(duration)
+    const ms = parseDuration(duration, 'cloudflare')
     if (ms > 0) await delay(ms)
   }
 
@@ -675,11 +670,11 @@ export function createCloudflareWorkflowsDurableExecution(
 
   function schedule<TResult = unknown>(
     name: string,
-    cron: string,
+    _cron: string,
     fn: WorkflowFn<TResult, undefined>
   ): Subscription {
-    schedules.set(name, { cron, fn: fn as WorkflowFn<unknown, undefined> })
-    registry.set(name, fn as WorkflowFn)
+    schedules.add(name)
+    register(name, fn)
     return {
       id: name,
       unsubscribe(): void {
@@ -689,23 +684,14 @@ export function createCloudflareWorkflowsDurableExecution(
     }
   }
 
-  function defineSchedule<TResult = unknown>(
-    name: string,
-    cron: string,
-    fn: WorkflowFn<TResult, undefined>
-  ): Subscription {
-    return schedule(name, cron, fn)
-  }
-
   async function runSchedule(name: string): Promise<unknown> {
-    const entry = schedules.get(name)
-    if (!entry) {
+    if (!schedules.has(name)) {
       throw new Error(
         `Cloudflare Workflows adapter: no schedule registered for "${name}". ` +
           'Call adapter.defineSchedule(name, cron, fn) before invoking runSchedule.'
       )
     }
-    return run(name, entry.fn, undefined)
+    return start(name, undefined)
   }
 
   const adapter: CloudflareWorkflowsDurableExecution = {
@@ -718,7 +704,7 @@ export function createCloudflareWorkflowsDurableExecution(
     sleepUntil,
     waitForEvent,
     schedule,
-    defineSchedule,
+    defineSchedule: schedule,
     runSchedule,
     entrypointHandler,
   }
@@ -762,7 +748,7 @@ export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => 
  * injection, `[Rpc.__WORKFLOW_ENTRYPOINT_BRAND]`, etc.) is preserved:
  *
  * ```ts
- * import { WorkflowEntrypoint } from 'cloudflare:workers'
+ * import { env, WorkflowEntrypoint } from 'cloudflare:workers'
  * import { createCloudflareWorkflowsDurableExecution, createWorkflowEntrypoint } from 'ai-workflows/durable-execution'
  *
  * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })
@@ -773,7 +759,7 @@ export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => 
  * call without `Base` and the adapter's dispatch logic is exercised against
  * the structural fake.
  */
-export function createWorkflowEntrypoint<Env = unknown, T = unknown>(
+export function createWorkflowEntrypoint<_Env = unknown, T = unknown>(
   adapter: CloudflareWorkflowsDurableExecution,
   Base?: WorkflowEntrypointConstructor
 ): WorkflowEntrypointConstructor {
@@ -797,59 +783,4 @@ export function createWorkflowEntrypoint<Env = unknown, T = unknown>(
       return adapter.entrypointHandler(event, step)
     }
   } as unknown as WorkflowEntrypointConstructor
-}
-
-// =============================================================================
-// Internal: minimal duration parser (top-level sleep outside a body)
-// =============================================================================
-
-/**
- * Tolerant duration parser used only by the top-level `sleep()` outside a
- * body. Inside a body, durations are passed verbatim to CF's `step.sleep`,
- * which has its own grammar. We do not constrain string forms here as
- * tightly as the in-memory stub since CF accepts a richer grammar
- * (`'10 seconds'`, `'1 day'`, etc.).
- */
-function parseDurationLoose(input: string): number {
-  const trimmed = input.trim().toLowerCase()
-  const match = trimmed.match(
-    /^(\d+(?:\.\d+)?)\s*(ms|millisecond|milliseconds|s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours|d|day|days|w|week|weeks)$/
-  )
-  if (!match) {
-    throw new Error(`Cloudflare Workflows adapter: unrecognised duration "${input}"`)
-  }
-  const value = parseFloat(match[1]!)
-  const unit = match[2]!
-  switch (unit) {
-    case 'ms':
-    case 'millisecond':
-    case 'milliseconds':
-      return value
-    case 's':
-    case 'sec':
-    case 'second':
-    case 'seconds':
-      return value * 1000
-    case 'm':
-    case 'min':
-    case 'minute':
-    case 'minutes':
-      return value * 60_000
-    case 'h':
-    case 'hr':
-    case 'hour':
-    case 'hours':
-      return value * 3_600_000
-    case 'd':
-    case 'day':
-    case 'days':
-      return value * 86_400_000
-    case 'w':
-    case 'week':
-    case 'weeks':
-      return value * 604_800_000
-    /* istanbul ignore next */
-    default:
-      throw new Error(`Cloudflare Workflows adapter: unrecognised duration unit "${unit}"`)
-  }
 }

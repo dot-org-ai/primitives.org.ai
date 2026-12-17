@@ -1,5 +1,5 @@
 /**
- * DBProvider Integration Adapter Tests (RED Phase)
+ * DBProvider Integration Adapter Tests
  *
  * Tests for integrating ai-database's DBProvider with ai-workflows.
  * These tests verify the adapter that bridges ai-database's DBProvider
@@ -17,11 +17,9 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
-// These imports will fail until the adapter is implemented
-// import { createDBProviderAdapter, DBProviderAdapter } from '../src/db-provider-adapter.js'
-// import type { DBProvider, DBProviderExtended } from 'ai-database'
-import type { DatabaseContext, ActionData, ArtifactData } from '../src/types.js'
+import { describe, it, expect, vi } from 'vitest'
+import { createDBProviderAdapter, DBProviderAdapter } from '../src/db-provider-adapter.js'
+import type { DatabaseContext } from '../src/types.js'
 
 /**
  * Mock DBProvider interface matching ai-database
@@ -148,7 +146,7 @@ function createMockDBProvider(): MockDBProvider {
     async delete(type, id) {
       return getStore(type).delete(id)
     },
-    async related(type, id, relation) {
+    async related() {
       // Simplified: return empty array
       return []
     },
@@ -268,22 +266,18 @@ function createMockDBProviderExtended(): MockDBProviderExtended {
 describe('DBProviderAdapter', () => {
   describe('createDBProviderAdapter', () => {
     it('should create an adapter from a DBProvider', () => {
-      // RED: This test will fail until the adapter is implemented
       const mockProvider = createMockDBProvider()
 
       // The adapter should be creatable from a DBProvider
-      // This will fail as createDBProviderAdapter doesn't exist yet
       expect(() => {
-        // @ts-expect-error - createDBProviderAdapter not implemented yet
         const adapter = createDBProviderAdapter(mockProvider)
         expect(adapter).toBeDefined()
       }).not.toThrow()
     })
 
     it('should require a valid DBProvider', () => {
-      // RED: Should throw if no provider is passed
       expect(() => {
-        // @ts-expect-error - createDBProviderAdapter not implemented yet
+        // @ts-expect-error null is an invalid provider
         createDBProviderAdapter(null)
       }).toThrow('DBProvider is required')
     })
@@ -291,8 +285,6 @@ describe('DBProviderAdapter', () => {
     it('should accept options for configuration', () => {
       const mockProvider = createMockDBProvider()
 
-      // RED: Should accept configuration options
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
       const adapter = createDBProviderAdapter(mockProvider, {
         workflowId: 'test-workflow',
         source: 'test-source',
@@ -306,9 +298,7 @@ describe('DBProviderAdapter', () => {
     it('should implement DatabaseContext interface', () => {
       const mockProvider = createMockDBProvider()
 
-      // RED: Adapter should implement DatabaseContext
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter: DatabaseContext = createDBProviderAdapter(mockProvider)
 
       expect(typeof adapter.recordEvent).toBe('function')
       expect(typeof adapter.createAction).toBe('function')
@@ -321,10 +311,8 @@ describe('DBProviderAdapter', () => {
   describe('recordEvent()', () => {
     it('should record events to the DBProvider', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
-      // RED: Should store event in DBProvider
       await adapter.recordEvent('Customer.created', { id: '123', name: 'John' })
 
       // Verify event was stored
@@ -337,8 +325,7 @@ describe('DBProviderAdapter', () => {
 
     it('should store event data as JSON', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       const eventData = { orderId: 'order-1', total: 99.99 }
       await adapter.recordEvent('Order.completed', eventData)
@@ -350,8 +337,7 @@ describe('DBProviderAdapter', () => {
 
     it('should include timestamp on events', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       const before = Date.now()
       await adapter.recordEvent('Test.event', {})
@@ -365,10 +351,9 @@ describe('DBProviderAdapter', () => {
 
     it('should include workflow ID when configured', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
       const adapter = createDBProviderAdapter(mockProvider, {
         workflowId: 'wf-123',
-      }) as DatabaseContext
+      })
 
       await adapter.recordEvent('Test.event', {})
 
@@ -380,8 +365,7 @@ describe('DBProviderAdapter', () => {
       const mockProvider = createMockDBProviderExtended()
       const emitSpy = vi.spyOn(mockProvider, 'emit')
 
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.recordEvent('Customer.created', { id: '1' })
 
@@ -391,10 +375,29 @@ describe('DBProviderAdapter', () => {
   })
 
   describe('createAction()', () => {
+    it.each(['native', 'fallback'])(
+      'returns the persisted %s action ID for completion',
+      async (mode) => {
+        const native = mode === 'native' ? createMockDBProviderExtended() : undefined
+        const provider = native ?? createMockDBProvider()
+        const adapter: DatabaseContext<string> = createDBProviderAdapter(provider)
+        const id = await adapter.createAction({
+          actor: 'agent:desk',
+          object: 'Order/order-1',
+          action: 'review',
+          status: 'active',
+        })
+        const read = () => (native ? native.getAction(id) : provider.get('WorkflowAction', id))
+        expect(id).toBeTypeOf('string')
+        expect(await read()).toMatchObject({ status: 'active' })
+        await adapter.completeAction(id, { approved: true })
+        expect(await read()).toMatchObject({ status: 'completed' })
+      }
+    )
+
     it('should create an action in the DBProvider', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.createAction({
         actor: 'user:john',
@@ -414,8 +417,7 @@ describe('DBProviderAdapter', () => {
 
     it('should respect initial status', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.createAction({
         actor: 'system',
@@ -430,8 +432,7 @@ describe('DBProviderAdapter', () => {
 
     it('should store action metadata', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.createAction({
         actor: 'system',
@@ -449,8 +450,7 @@ describe('DBProviderAdapter', () => {
       const mockProvider = createMockDBProviderExtended()
       const createActionSpy = vi.spyOn(mockProvider, 'createAction')
 
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.createAction({
         actor: 'user:alice',
@@ -466,8 +466,7 @@ describe('DBProviderAdapter', () => {
   describe('completeAction()', () => {
     it('should mark action as completed', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       // Create action first
       await adapter.createAction({
@@ -488,8 +487,7 @@ describe('DBProviderAdapter', () => {
 
     it('should store action result', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.createAction({
         actor: 'system',
@@ -509,16 +507,14 @@ describe('DBProviderAdapter', () => {
 
     it('should throw for non-existent action', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await expect(adapter.completeAction('non-existent', {})).rejects.toThrow('Action not found')
     })
 
     it('should record completedAt timestamp', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.createAction({
         actor: 'user:bob',
@@ -543,8 +539,7 @@ describe('DBProviderAdapter', () => {
   describe('storeArtifact()', () => {
     it('should store an artifact', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.storeArtifact({
         key: 'compiled/workflow-1/code.esm',
@@ -564,8 +559,7 @@ describe('DBProviderAdapter', () => {
 
     it('should store complex artifact content', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       const ast = {
         type: 'Program',
@@ -585,8 +579,7 @@ describe('DBProviderAdapter', () => {
 
     it('should store artifact metadata', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.storeArtifact({
         key: 'bundle/app.js',
@@ -605,8 +598,7 @@ describe('DBProviderAdapter', () => {
       const mockProvider = createMockDBProviderExtended()
       const setArtifactSpy = vi.spyOn(mockProvider, 'setArtifact')
 
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.storeArtifact({
         key: 'test/artifact',
@@ -623,8 +615,7 @@ describe('DBProviderAdapter', () => {
   describe('getArtifact()', () => {
     it('should retrieve an artifact', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await adapter.storeArtifact({
         key: 'test-key',
@@ -639,8 +630,7 @@ describe('DBProviderAdapter', () => {
 
     it('should return null for non-existent artifact', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       const content = await adapter.getArtifact('non-existent')
       expect(content).toBeNull()
@@ -648,8 +638,7 @@ describe('DBProviderAdapter', () => {
 
     it('should deserialize complex content', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       const original = { nested: { data: [1, 2, 3] } }
       await adapter.storeArtifact({
@@ -668,11 +657,9 @@ describe('DBProviderAdapter', () => {
     describe('Event subscription', () => {
       it('should forward event subscriptions to provider', async () => {
         const mockProvider = createMockDBProviderExtended()
-        // @ts-expect-error - createDBProviderAdapter not implemented yet
         const adapter = createDBProviderAdapter(mockProvider)
 
         const handler = vi.fn()
-        // RED: Adapter should expose subscribe method for extended providers
         adapter.subscribe('Customer.created', handler)
 
         await mockProvider.emit('Customer.created', { id: '1' })
@@ -684,8 +671,7 @@ describe('DBProviderAdapter', () => {
     describe('Event replay', () => {
       it('should support event replay through provider', async () => {
         const mockProvider = createMockDBProviderExtended()
-        // @ts-expect-error - createDBProviderAdapter not implemented yet
-        const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+        const adapter = createDBProviderAdapter(mockProvider)
 
         // Record some events
         await adapter.recordEvent('Step1.completed', { result: 'a' })
@@ -693,8 +679,6 @@ describe('DBProviderAdapter', () => {
 
         const replayed: Array<{ event: string; data: unknown }> = []
 
-        // RED: Adapter should expose replay method
-        // @ts-expect-error - replay not implemented yet
         await adapter.replay(async (event: string, data: unknown) => {
           replayed.push({ event, data })
         })
@@ -719,11 +703,8 @@ describe('DBProviderAdapter', () => {
         rollback: vi.fn().mockResolvedValue(undefined),
       })
 
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
       const adapter = createDBProviderAdapter(mockProvider)
 
-      // RED: Adapter should expose transaction support
-      // @ts-expect-error - beginTransaction not exposed yet
       const txn = await adapter.beginTransaction()
       expect(txn).toBeDefined()
       expect(typeof txn.commit).toBe('function')
@@ -734,10 +715,8 @@ describe('DBProviderAdapter', () => {
   describe('Workflow integration', () => {
     it('should be usable as WorkflowOptions.db', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
-      // RED: Adapter should be assignable to WorkflowOptions.db
       // This verifies the type compatibility
       const workflowOptions = {
         db: adapter,
@@ -754,11 +733,10 @@ describe('DBProviderAdapter', () => {
 
     it('should maintain workflow context across operations', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
       const adapter = createDBProviderAdapter(mockProvider, {
         workflowId: 'wf-integration-test',
         source: 'integration-test',
-      }) as DatabaseContext
+      })
 
       // Simulate workflow execution
       await adapter.recordEvent('Workflow.started', { input: { orderId: 'order-1' } })
@@ -786,16 +764,14 @@ describe('DBProviderAdapter', () => {
       const mockProvider = createMockDBProvider()
       mockProvider.create = vi.fn().mockRejectedValue(new Error('Provider error'))
 
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       await expect(adapter.recordEvent('Test.event', {})).rejects.toThrow('Provider error')
     })
 
     it('should handle null/undefined data gracefully', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       // Should not throw for null/undefined data
       await expect(adapter.recordEvent('Test.event', null)).resolves.not.toThrow()
@@ -806,8 +782,7 @@ describe('DBProviderAdapter', () => {
   describe('Type safety', () => {
     it('should preserve type information through the adapter', async () => {
       const mockProvider = createMockDBProvider()
-      // @ts-expect-error - createDBProviderAdapter not implemented yet
-      const adapter = createDBProviderAdapter(mockProvider) as DatabaseContext
+      const adapter = createDBProviderAdapter(mockProvider)
 
       // Store typed artifact
       interface MyArtifact {
@@ -824,7 +799,6 @@ describe('DBProviderAdapter', () => {
         content: artifact,
       })
 
-      // RED: getArtifact should preserve type
       const retrieved = (await adapter.getArtifact('typed-artifact')) as MyArtifact
       expect(retrieved.version).toBe(1)
       expect(retrieved.data).toEqual(['a', 'b', 'c'])
@@ -834,18 +808,13 @@ describe('DBProviderAdapter', () => {
 
 describe('DBProviderAdapter class', () => {
   it('should be exportable as a class', () => {
-    // RED: The adapter should also be available as a class
-    // @ts-expect-error - DBProviderAdapter not implemented yet
     expect(DBProviderAdapter).toBeDefined()
-    // @ts-expect-error - DBProviderAdapter not implemented yet
     expect(typeof DBProviderAdapter).toBe('function')
   })
 
   it('should be instantiable with new', () => {
     const mockProvider = createMockDBProvider()
 
-    // RED: Should be instantiable
-    // @ts-expect-error - DBProviderAdapter not implemented yet
     const adapter = new DBProviderAdapter(mockProvider)
     expect(adapter).toBeDefined()
   })
@@ -853,10 +822,8 @@ describe('DBProviderAdapter class', () => {
   it('should expose the underlying provider', () => {
     const mockProvider = createMockDBProvider()
 
-    // @ts-expect-error - DBProviderAdapter not implemented yet
     const adapter = new DBProviderAdapter(mockProvider)
 
-    // RED: Should expose the provider for advanced use cases
     expect(adapter.provider).toBe(mockProvider)
   })
 })

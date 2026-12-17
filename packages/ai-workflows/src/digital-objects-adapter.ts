@@ -88,7 +88,7 @@ export interface DigitalObjectsAdapterOptions {
 /**
  * Extended DatabaseContext with digital-objects specific methods
  */
-export interface DigitalObjectsDatabaseContext extends DatabaseContext {
+export interface DigitalObjectsDatabaseContext extends DatabaseContext<string> {
   /**
    * The underlying digital-objects provider
    */
@@ -248,7 +248,7 @@ export async function createDigitalObjectsAdapter(
       })
     },
 
-    async createAction(action: ActionData): Promise<void> {
+    async createAction(action: ActionData): Promise<string> {
       const stepData: StepActionData = {
         stepName: `${action.actor}.${action.action}.${action.object}`,
         status: (action.status as ActionStatusType) ?? 'pending',
@@ -256,7 +256,8 @@ export async function createDigitalObjectsAdapter(
       if (action.metadata) {
         stepData.metadata = action.metadata
       }
-      await provider.perform<StepActionData>(action.action, action.actor, action.object, stepData)
+      const { id } = await provider.perform(action.action, action.actor, action.object, stepData)
+      return id
     },
 
     async completeAction(id: string, result: unknown): Promise<void> {
@@ -337,7 +338,7 @@ export function createDigitalObjectsAdapterSync(
 export async function createSimpleAdapter(
   provider: DigitalObjectsProvider,
   options: DigitalObjectsAdapterOptions = {}
-): Promise<DatabaseContext> {
+): Promise<DatabaseContext<string>> {
   const fullAdapter = await createDigitalObjectsAdapter(provider, options)
 
   // Return only the DatabaseContext interface

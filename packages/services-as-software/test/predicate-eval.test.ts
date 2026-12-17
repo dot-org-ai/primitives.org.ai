@@ -123,10 +123,22 @@ describe('predicate-eval: evaluator-pass', () => {
     expect(r.passed).toBe(true)
   })
 
+  it.each([
+    ['all-approved', 'all-approved', 0, 0],
+    ['all-approved', 'all-approved', 2, 1],
+    ['majority', 'all-approved', 1, 1],
+    [0.6, 'rejected', 2, 1],
+  ] as const)(
+    'enforces %s on a %s verdict with %i approvals and %i rejections',
+    async (minScore, verdict, approvals, rejections) => {
+      const result = await evaluatePredicate(EvaluatorPass({ panelRef: 'self', minScore }), {
+        panelVerdict: panelVerdict({ verdict, approvals, rejections }),
+      })
+      expect(result.passed).toBe(false)
+    }
+  )
+
   it('fails when no panelVerdict is wired and predicate is composed inside AND', async () => {
-    // Composed predicates always go through the full evaluator (the legacy
-    // shortcut only applies to bare evaluator-pass at the top level via
-    // verifyService).
     const composed = AND(EvaluatorPass({ panelRef: 'self', minScore: 'all-approved' }))
     const r = await evaluatePredicate(composed, {})
     expect(r.passed).toBe(false)
@@ -212,6 +224,30 @@ describe('predicate-eval: external + verifier registry', () => {
     }
     const r = await evaluatePredicate(External({ verifier: 'github', spec: {} }), ctx)
     expect(r.passed).toBe(true)
+  })
+
+  it.each(['false', 'true', 1])('rejects non-boolean verifier evidence %j', async (passed) => {
+    const proof = External({ verifier: 'auditor', spec: {} })
+    const cached = await evaluatePredicate(proof, { externalResults: { auditor: { passed } } })
+    registerVerifier({
+      name: 'auditor',
+      async verify() {
+        // Simulate a verifier returning an unchecked response at the runtime boundary.
+        return { passed: passed as unknown as boolean }
+      },
+    })
+    const live = await evaluatePredicate(proof, {})
+    for (const result of [cached, live]) {
+      expect(result.passed).toBe(false)
+      expect(result.failures[0]).toContain('auditor')
+    }
+  })
+
+  it.each([false, true])('honors a cached legacy boolean %j', async (passed) => {
+    const result = await evaluatePredicate(External({ verifier: 'auditor', spec: {} }), {
+      externalResults: { auditor: passed },
+    })
+    expect(result.passed).toBe(passed)
   })
 })
 

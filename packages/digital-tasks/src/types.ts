@@ -269,6 +269,9 @@ export type Task<TInput = unknown, TOutput = unknown> = Omit<Action<TInput>, 'st
   /** Error (when failed) */
   error?: string
 
+  /** Details retained when the failure was reported with an Error. */
+  errorDetails?: { stack: string | undefined }
+
   // Assignment
   /** Worker types permitted to claim this task */
   allowedWorkers?: WorkerType[]
@@ -503,7 +506,7 @@ export interface TaskQueue {
   getNextForWorker(worker: WorkerRef): Promise<AnyTask | undefined>
   claim(taskId: string, worker: WorkerRef): Promise<boolean>
   complete(taskId: string, output: unknown): Promise<void>
-  fail(taskId: string, error: string): Promise<void>
+  fail(taskId: string, error: string | Error): Promise<void>
   stats(): Promise<TaskQueueStats>
 }
 

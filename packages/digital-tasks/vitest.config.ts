@@ -10,7 +10,9 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.jsonc' },
+        // Keep the production AI binding out of local tests. Task state and
+        // queues run in Miniflare and tests supply their own model responses.
+        main: './src/worker.ts',
         miniflare: {
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
@@ -28,7 +30,7 @@ export default defineWorkersConfig({
     },
 
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
-    testTimeout: 60000, // AI calls can take time
+    testTimeout: 60000,
     hookTimeout: 30000,
 
     // Coverage configuration

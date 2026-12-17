@@ -44,27 +44,19 @@
  * @packageDocumentation
  */
 
-import { createInvocationHandle } from '../invoke/runtime.js'
 import {
   getMarketplaceRepo,
   getRuntimeUnitRepo,
   type MarketplaceListing,
   type RuntimeUnit,
 } from '../marketplace/index.js'
-import type {
-  InvocationHandle,
-  InvokeOpts,
-  PublishOpts,
-  ServiceInstance,
-  VerificationReport,
-  VerifyOpts,
-} from '../service.js'
-import type { Schema } from '../types.js'
-import type { ServiceRef } from '../types.js'
+import type { ServiceInstance } from '../service.js'
+import type { ServiceSpec } from '../service-spec.js'
+import type { Schema, ServiceRef } from '../types.js'
 
-import { ServiceLifecycle } from './lifecycle.js'
-import { verifyService } from './verify.js'
-import { publishService } from './publish.js'
+import { buildServiceInstance } from './define.js'
+import { restorePublished } from './lifecycle.js'
+import { snapshot } from './reverify-policy.js'
 
 // ============================================================================
 // Errors
@@ -77,7 +69,7 @@ import { publishService } from './publish.js'
  * - `code: 'NOT_FOUND'`     — no listing exists for `ref` in the configured
  *                             {@link MarketplaceRepo}.
  * - `code: 'CORRUPT_STATE'` — a listing exists but its paired
- *                             {@link RuntimeUnit} is missing (or vice-versa).
+ *                             {@link RuntimeUnit} is missing or mismatched.
  *                             Indicates a partial publish or repo drift.
  * - `code: 'INVALID_REF'`   — the ref string is malformed (empty, wrong
  *                             prefix, etc.).
@@ -96,72 +88,6 @@ export class ServiceLoadError extends Error {
     this.name = 'ServiceLoadError'
     this.code = opts.code
     this.ref = opts.ref
-  }
-}
-
-// ============================================================================
-// Bound method builder (mirrors define.ts → buildBoundMethods)
-// ============================================================================
-
-/**
- * Build the bound runtime methods for a hydrated Service. Identical in shape
- * to `define.ts → buildBoundMethods`; we re-derive here to avoid an internal
- * cross-import (and to keep `Service.load` independent of `Service.define`'s
- * internals — the two factories share semantics, not code).
- */
-function buildBoundMethods<TIn, TOut>(
-  serviceId: string
-): {
-  invoke: (input: TIn, opts?: InvokeOpts) => InvocationHandle<TOut>
-  verify: (opts?: VerifyOpts) => Promise<VerificationReport>
-  publish: (opts?: PublishOpts) => Promise<MarketplaceListing>
-  retire: (reason?: string) => Promise<void>
-} {
-  return {
-    invoke(input: TIn, opts?: InvokeOpts): InvocationHandle<TOut> {
-      const service = ServiceLifecycle.getService(serviceId) as
-        | ServiceInstance<TIn, TOut>
-        | undefined
-      if (!service) {
-        throw new Error(
-          `Service ${serviceId} not registered in lifecycle — was it loaded via Service.load()?`
-        )
-      }
-      return createInvocationHandle<TIn, TOut>(service, input, opts)
-    },
-
-    verify(opts?: VerifyOpts): Promise<VerificationReport> {
-      const service = ServiceLifecycle.getService(serviceId) as
-        | ServiceInstance<TIn, TOut>
-        | undefined
-      if (!service) {
-        return Promise.reject(
-          new Error(
-            `Service ${serviceId} not registered in lifecycle — was it loaded via Service.load()?`
-          )
-        )
-      }
-      return verifyService<TIn, TOut>(service, opts)
-    },
-
-    publish(opts?: PublishOpts): Promise<MarketplaceListing> {
-      const service = ServiceLifecycle.getService(serviceId) as
-        | ServiceInstance<TIn, TOut>
-        | undefined
-      if (!service) {
-        return Promise.reject(
-          new Error(
-            `Service ${serviceId} not registered in lifecycle — was it loaded via Service.load()?`
-          )
-        )
-      }
-      return publishService<TIn, TOut>(service, opts)
-    },
-
-    retire(reason?: string): Promise<void> {
-      ServiceLifecycle.markRetired(serviceId, reason)
-      return Promise.resolve()
-    },
   }
 }
 
@@ -193,21 +119,14 @@ async function resolveListing(ref: ServiceRef): Promise<MarketplaceListing | und
 // ============================================================================
 
 /**
- * Materialise a read-only {@link ServiceInstance} from the persisted
- * `(listing, runtimeUnit)` pair. Mirrors `define.ts → buildServiceInstance`
- * but pulls fields from the persisted records rather than the input spec.
+ * Rebuild the service spec from the two halves of a publication. Take a
+ * copy so caller edits cannot change the records in an in-memory repo.
  */
 function hydrateServiceInstance<TIn, TOut>(
   listing: MarketplaceListing,
   runtimeUnit: RuntimeUnit
 ): ServiceInstance<TIn, TOut> {
-  const serviceId = listing.serviceRef
-  const methods = buildBoundMethods<TIn, TOut>(serviceId)
-
-  // exactOptionalPropertyTypes — only set optional fields that are present.
-  const instance: ServiceInstance<TIn, TOut> = {
-    $id: serviceId,
-    $type: 'Service' as const,
+  const spec: ServiceSpec<TIn, TOut> = {
     name: listing.name,
     promise: listing.promise,
     ...(listing.description !== undefined && { description: listing.description }),
@@ -215,24 +134,8 @@ function hydrateServiceInstance<TIn, TOut>(
     archetype: listing.archetype,
     schema: runtimeUnit.commitment.schema as { input: Schema<TIn>; output: Schema<TOut> },
     binding: runtimeUnit.commitment.binding,
-    // outputContract / costModel / reward are not persisted (function-valued);
-    // see module-level JSDoc on round-trip limitations.
-    ...(runtimeUnit.fulfillment.evaluators !== undefined && {
-      evaluators: runtimeUnit.fulfillment.evaluators,
-    }),
-    ...(runtimeUnit.fulfillment.outcomeContract !== undefined && {
-      outcomeContract: runtimeUnit.fulfillment.outcomeContract,
-    }),
-    ...(runtimeUnit.demand.pricing !== undefined && { pricing: runtimeUnit.demand.pricing }),
-    ...(runtimeUnit.demand.refundContract !== undefined && {
-      refundContract: runtimeUnit.demand.refundContract,
-    }),
-    ...(runtimeUnit.demand.authorityBoundary !== undefined && {
-      authorityBoundary: runtimeUnit.demand.authorityBoundary,
-    }),
-    ...(runtimeUnit.fulfillment.oversight !== undefined && {
-      oversight: runtimeUnit.fulfillment.oversight,
-    }),
+    ...runtimeUnit.fulfillment,
+    ...runtimeUnit.demand,
     ...(listing.provenance.lineage !== undefined && { lineage: listing.provenance.lineage }),
     // Pre-rendered UI shapes (post-deriveAll). Round-trip note: the original
     // `define()`-time partial overrides are not separable from the derived
@@ -242,13 +145,8 @@ function hydrateServiceInstance<TIn, TOut>(
     onboarding: listing.rendered.onboarding,
     delivery: listing.rendered.delivery,
     portal: listing.rendered.portal,
-    invoke: methods.invoke,
-    verify: methods.verify,
-    publish: methods.publish,
-    retire: methods.retire,
   }
-
-  return Object.freeze(instance)
+  return buildServiceInstance(snapshot(spec), listing.serviceRef)
 }
 
 // ============================================================================
@@ -263,8 +161,7 @@ function hydrateServiceInstance<TIn, TOut>(
  *   1. Validate the ref (non-empty string).
  *   2. Resolve to a {@link MarketplaceListing} via the configured
  *      {@link MarketplaceRepo} — try as listing id, then as service id.
- *   3. Resolve the paired {@link RuntimeUnit} via
- *      {@link RuntimeUnitRepo.byService}.
+ *   3. Fetch the exact runtime unit named by the listing and check the pair.
  *   4. Hydrate the readonly {@link ServiceInstance} from the persisted pair.
  *   5. Register in {@link ServiceLifecycle} as `'published'` (load implies the
  *      service was published before, so we skip the draft → verified →
@@ -273,7 +170,7 @@ function hydrateServiceInstance<TIn, TOut>(
  * Throws {@link ServiceLoadError} on any of:
  *   - `INVALID_REF`   — empty / non-string ref.
  *   - `NOT_FOUND`     — no listing exists for the ref.
- *   - `CORRUPT_STATE` — listing exists but the runtime unit is missing.
+ *   - `CORRUPT_STATE` — the runtime unit is missing or belongs to another publication.
  *
  * Type params `TIn` / `TOut` cannot be recovered from persisted state and
  * MUST be supplied by the caller (or default to `unknown`). The function
@@ -296,37 +193,38 @@ export async function load<TIn = unknown, TOut = unknown>(
     throw new ServiceLoadError({ code: 'NOT_FOUND', ref })
   }
 
-  const runtimeUnit = await getRuntimeUnitRepo().byService(listing.serviceRef)
-  if (!runtimeUnit) {
+  // A later publication can share the service ID, even if its listing write failed.
+  const runtimeUnit = await getRuntimeUnitRepo().get(listing.runtimeUnitRef)
+  if (
+    !runtimeUnit ||
+    runtimeUnit.$id !== listing.runtimeUnitRef ||
+    runtimeUnit.marketplace?.listingRef !== listing.$id ||
+    runtimeUnit.serviceRef !== listing.serviceRef ||
+    runtimeUnit.tenantRef !== listing.tenantRef ||
+    runtimeUnit.runtimeContract?.syntheticInvocationRef !== listing.provenance.verificationReportRef
+  ) {
     throw new ServiceLoadError({
       code: 'CORRUPT_STATE',
       ref,
-      detail: `listing ${listing.$id} exists but runtime unit for service ${listing.serviceRef} is missing`,
+      detail: `listing ${listing.$id} has a missing or mismatched runtime unit ${listing.runtimeUnitRef}`,
     })
   }
 
   const instance = hydrateServiceInstance<TIn, TOut>(listing, runtimeUnit)
 
-  // Register as `published` — load implies the service was published before.
-  // The lifecycle FSM expects a draft → verified → published walk; for loads
-  // we re-seed via `draft()` (idempotent overwrite) and then mark verified +
-  // published using the persisted records as the report/listing payloads.
-  ServiceLifecycle.draft(instance as ServiceInstance<unknown, unknown>)
-  // Synthesise a minimal verification-report shim for the FSM transition.
-  // The persisted runtimeUnit carries `runtimeContract.syntheticInvocationRef`
-  // which IS the original report's `$id` — we surface it so callers reading
-  // `ServiceLifecycle.getVerificationReport()` get a stable ref back.
-  ServiceLifecycle.markVerified(listing.serviceRef, {
+  // The persisted pair is already published. Restore its report reference
+  // without passing through a publishable draft.
+  restorePublished(instance as ServiceInstance<unknown, unknown>, listing, {
     $id: runtimeUnit.runtimeContract.syntheticInvocationRef,
     $type: 'VerificationReport',
     serviceRef: listing.serviceRef,
     passed: true,
     failures: [],
     evaluatorPasses: [],
-    versionVector: runtimeUnit.versionVector,
+    passingFixtures: [...runtimeUnit.runtimeContract.passingFixtures],
+    versionVector: { ...runtimeUnit.versionVector },
     verifiedAt: runtimeUnit.emittedAt,
   })
-  ServiceLifecycle.markPublished(listing.serviceRef, listing)
 
   return instance
 }

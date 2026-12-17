@@ -8,7 +8,10 @@
  *      `need` is derived from the tool's `auth` declaration.
  *      On rejection, returns the broker's pre-baked `denialResponse(...)`.
  *
- *   2. When the tool declares `pricing`, calls
+ *   2. Parses declared JSON input before settlement. Malformed JSON
+ *      returns 400 without charging the caller or running the tool.
+ *
+ *   3. When the tool declares `pricing`, calls
  *      `PaymentBroker.settle(req, identity, required)`. On rejection,
  *      returns the broker's pre-baked 402 (`PaymentRejection.response`).
  *      `required` is translated from our local MDXLD `PaymentRequired`
@@ -16,13 +19,13 @@
  *      intent — `session` intent is not yet supported in 0.3.0 and we
  *      throw a clear error if a tool requests it).
  *
- *   3. Reads `application/json` body, calls `tool.handler(input, ctx)`
+ *   4. Calls `tool.handler(input, ctx)`
  *      with `ctx.identity = Identity` and (when paid) `ctx.paymentReceipt
  *      = PaymentReceipt`. The receipt's `responseHeader` (e.g.
  *      `PAYMENT-RESPONSE` for x402 or `Payment-Receipt` for MPP) is
  *      stamped onto the success response.
  *
- *   4. Tools without `auth` and without `pricing` pass through directly;
+ *   5. Tools without `auth` and without `pricing` pass through directly;
  *      the handler is invoked with `ctx.identity` undefined-cast (we set
  *      it to a synthetic anonymous ref) so the handler signature stays
  *      consistent.
@@ -107,19 +110,15 @@ function toIdPaymentRequired(pricing: PaymentRequired): IdPaymentRequired {
 }
 
 /**
- * Read the request body as JSON. Returns `undefined` for empty bodies
+ * Read application/json and structured +json bodies. Return `undefined` for empty bodies
  * and non-JSON content types so tools with no input still work.
  */
-async function readJsonBody(req: Request): Promise<unknown> {
-  const ct = req.headers.get('content-type') ?? ''
-  if (!ct.toLowerCase().includes('application/json')) return undefined
-  const text = await req.text()
-  if (!text) return undefined
-  try {
-    return JSON.parse(text)
-  } catch {
-    return undefined
-  }
+async function readJsonBody(req: Request, preserveBody: boolean): Promise<unknown> {
+  const mediaType = req.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
+  if (mediaType !== 'application/json' && !mediaType?.endsWith('+json')) return undefined
+  // The payment broker may read the original bytes to verify a purchase.
+  const text = await (preserveBody ? req.clone() : req).text()
+  return text ? JSON.parse(text) : undefined
 }
 
 /**
@@ -196,6 +195,13 @@ export function wrapTool<TInput, TOutput>(
       identity = decision.identity
     }
 
+    let input: TInput
+    try {
+      input = (await readJsonBody(req, idPricing !== null)) as TInput
+    } catch {
+      return jsonError(400, 'invalid_request', 'Could not parse request body as JSON')
+    }
+
     // --- Payment settle ----------------------------------------------
     if (idPricing) {
       if (!paymentBroker) {
@@ -225,13 +231,6 @@ export function wrapTool<TInput, TOutput>(
     }
 
     // --- Invoke handler -----------------------------------------------
-    let input: TInput
-    try {
-      input = (await readJsonBody(req)) as TInput
-    } catch {
-      return jsonError(400, 'invalid_request', 'Could not parse request body as JSON')
-    }
-
     const ctx: ToolHandlerContext = {
       identity: identity ?? 'anonymous',
       ...(receipt && { paymentReceipt: receipt }),

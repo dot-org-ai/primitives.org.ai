@@ -1,3 +1,8 @@
+# Local Beads storage, automatic backup and import state
+embeddeddolt/
+backup/
+.auto-import-issues.jsonl
+
 # SQLite databases
 *.db
 *.db?*

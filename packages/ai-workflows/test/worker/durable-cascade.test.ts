@@ -1,12 +1,9 @@
 /**
- * DurableStep.cascade() Tests (RED Phase)
+ * DurableStep.cascade() Tests
  *
  * Tests for DurableStep.cascade() - durable tiered execution pattern that
  * combines code -> generative -> agentic -> human escalation with
  * Cloudflare Workflows durability guarantees.
- *
- * These tests define the expected behavior for DurableStep.cascade() before implementation.
- * All tests SHOULD FAIL because DurableStep.cascade() does not exist yet.
  *
  * Uses @cloudflare/vitest-pool-workers - NO MOCKS.
  * Tests run against real Cloudflare Workflows bindings with AI Gateway.
@@ -16,40 +13,19 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-
-// ============================================================================
-// These imports will FAIL because DurableStep.cascade() is not yet implemented.
-// This is the RED phase of TDD.
-// ============================================================================
+import { describe, it, expect } from 'vitest'
+import { env } from 'cloudflare:test'
 import {
   DurableStep,
-  StepContext,
-  type StepConfig,
-  type WorkflowStep,
+  type CascadeConfig,
+  type CascadeTierConfig,
+  type CascadeResult,
+  type CascadeContext,
 } from '../../src/worker/durable-step.js'
-
-// Import cascade types - these will need to be defined in DurableStep
-// These imports WILL FAIL because the types don't exist yet
-import type {
-  CascadeConfig,
-  CascadeTierConfig,
-  CascadeTierResult,
-  CascadeResult,
-  CascadeContext,
-  DurableCascadeStep,
-} from '../../src/worker/durable-step.js'
-
-// Import the TestWorkflow that should be defined in worker.ts
-import { TestWorkflow } from '../../src/worker.js'
-
-// ============================================================================
-// Type Definitions for Test Environment
-// ============================================================================
 
 interface TestEnv {
   WORKFLOW: Workflow
+  CASCADE_FAILURES: KVNamespace
   AI: Ai
   AI_GATEWAY: AiGateway
 }
@@ -71,36 +47,21 @@ async function getWorkflowInstance(name?: string): Promise<WorkflowInstance> {
 /**
  * Run a workflow and wait for it to complete.
  */
-async function runWorkflow<T>(instance: WorkflowInstance, params?: unknown): Promise<T> {
-  const status = await instance.status()
-  if (status.status === 'queued' || status.status === 'running') {
-    let current = status
-    while (current.status !== 'complete' && current.status !== 'errored') {
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      current = await instance.status()
-    }
-    if (current.status === 'errored') {
-      const error = current.error as unknown
-      let errorMessage: string
-
-      if (typeof error === 'string') {
-        errorMessage = error
-      } else if (error && typeof error === 'object') {
-        const err = error as Record<string, unknown>
-        errorMessage = (err.message ??
-          err.name ??
-          err.error ??
-          (err.cause &&
-            typeof err.cause === 'object' &&
-            (err.cause as Record<string, unknown>).message) ??
-          JSON.stringify(error)) as string
-      } else {
-        errorMessage = String(error ?? 'Unknown error')
-      }
-      throw new Error(errorMessage)
-    }
-    return current.output as T
+async function runWorkflow<T>(instance: WorkflowInstance): Promise<T> {
+  let status = await instance.status()
+  while (status.status === 'queued' || status.status === 'running') {
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    status = await instance.status()
   }
+  if (status.status === 'errored') {
+    const failure = await (env as TestEnv).CASCADE_FAILURES.get<{ message: string }>(
+      instance.id,
+      'json'
+    )
+    if (failure) throw Object.assign(new Error(failure.message), failure)
+    throw Error(status.error?.message ?? 'Missing workflow exception')
+  }
+  expect(status.status).toBe('complete')
   return status.output as T
 }
 
@@ -118,7 +79,7 @@ describe('DurableStep.cascade()', () => {
 
     it('should create a DurableCascadeStep with cascade configuration', () => {
       const cascadeStep = DurableStep.cascade('process-refund', {
-        code: async (input) => ({ approved: true }),
+        code: async (_input) => ({ approved: true }),
       })
 
       expect(cascadeStep).toBeDefined()
@@ -127,7 +88,7 @@ describe('DurableStep.cascade()', () => {
 
     it('should return a DurableCascadeStep that can be run with workflow step', async () => {
       const cascadeStep = DurableStep.cascade('test-cascade', {
-        code: async (input) => ({ result: 'code' }),
+        code: async (_input) => ({ result: 'code' }),
       })
 
       // Should have a run method like regular DurableStep
@@ -156,7 +117,7 @@ describe('DurableStep.cascade()', () => {
 
     it('should accept generative tier handler with AI context', () => {
       const cascadeStep = DurableStep.cascade('with-generative', {
-        code: async (input) => {
+        code: async (_input) => {
           throw new Error('Escalate to generative')
         },
         generative: async (input, ctx) => {
@@ -173,7 +134,7 @@ describe('DurableStep.cascade()', () => {
 
     it('should accept agentic tier handler with tools', () => {
       const cascadeStep = DurableStep.cascade('with-agentic', {
-        code: async (input) => {
+        code: async (_input) => {
           throw new Error('Escalate to agentic')
         },
         agentic: async (input, ctx) => {
@@ -190,7 +151,7 @@ describe('DurableStep.cascade()', () => {
 
     it('should accept human tier handler for human-in-the-loop', () => {
       const cascadeStep = DurableStep.cascade('with-human', {
-        code: async (input) => {
+        code: async (_input) => {
           throw new Error('Escalate to human')
         },
         human: async (input, ctx) => {
@@ -525,7 +486,11 @@ describe('DurableStep.cascade()', () => {
       const instance = await getWorkflowInstance('total-timeout-test-1')
 
       // Cascade with 60s total timeout
-      await expect(runWorkflow(instance)).rejects.toThrow(/cascade.*timeout/i)
+      await expect(runWorkflow(instance)).rejects.toMatchObject({
+        name: 'CascadeTimeout',
+        message: expect.stringMatching(/cascade timed out/i),
+        timeout: 1,
+      })
     })
   })
 
@@ -731,14 +696,10 @@ describe('DurableStep.cascade()', () => {
     it('should include error history in AllTiersFailedError', async () => {
       const instance = await getWorkflowInstance('error-history-test-1')
 
-      try {
-        await runWorkflow(instance)
-        expect.fail('Should have thrown')
-      } catch (error: unknown) {
-        const err = error as Error & { history?: Array<{ tier: string; error: Error }> }
-        expect(err.history).toBeDefined()
-        expect(err.history?.length).toBeGreaterThan(0)
-      }
+      await expect(runWorkflow(instance)).rejects.toMatchObject({
+        name: 'AllTiersFailed',
+        history: [expect.objectContaining({ tier: 'code', success: false })],
+      })
     })
 
     it('should support custom error handlers per tier', async () => {
@@ -1069,10 +1030,10 @@ describe('CascadeConfig types', () => {
 
   it('should define CascadeConfig with all tiers', () => {
     const config: CascadeConfig<{ approved: boolean }> = {
-      code: async (input) => ({ approved: true }),
-      generative: async (input, ctx) => ({ approved: true }),
-      agentic: async (input, ctx) => ({ approved: true }),
-      human: async (input, ctx) => ({ approved: true }),
+      code: async (_input) => ({ approved: true }),
+      generative: async (_input, _ctx) => ({ approved: true }),
+      agentic: async (_input, _ctx) => ({ approved: true }),
+      human: async (_input, _ctx) => ({ approved: true }),
       timeouts: {
         code: 5000,
         generative: 30000,

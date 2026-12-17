@@ -47,12 +47,13 @@ export function Client(config: ClientConfig): ServiceClient {
           config.auth.credentials['apiKey'] || config.auth.credentials['token']
         }`
         break
-      case 'basic':
+      case 'basic': {
         const basicAuth = Buffer.from(
           `${config.auth.credentials['username']}:${config.auth.credentials['password']}`
         ).toString('base64')
         headers['Authorization'] = `Basic ${basicAuth}`
         break
+      }
       case 'jwt':
         headers['Authorization'] = `Bearer ${config.auth.credentials['token']}`
         break

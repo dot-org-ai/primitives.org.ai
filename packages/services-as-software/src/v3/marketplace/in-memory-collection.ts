@@ -28,7 +28,7 @@
  * @packageDocumentation
  */
 
-import type { MarketplaceListing } from './listing.js'
+import { matchesVisibility, type MarketplaceListing } from './listing.js'
 import type { MarketplaceRepo, MarketplaceListingFilter } from './repo.js'
 import {
   clampPageSize,
@@ -139,7 +139,7 @@ function passesFilter(
   filter: ServiceCollectionFilter | undefined
 ): boolean {
   if (!filter) return true
-  if (filter.visibility !== undefined && listing.visibility !== filter.visibility) return false
+  if (!matchesVisibility(listing.visibility, filter.visibility)) return false
   if (filter.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) return false
   if (filter.archetype !== undefined && listing.archetype !== filter.archetype) return false
   if (!audienceMatches(listing, filter.audience)) return false

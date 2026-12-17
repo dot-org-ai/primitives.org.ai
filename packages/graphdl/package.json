@@ -13,6 +13,10 @@
     "./ids": {
       "import": "./dist/ids/index.js",
       "types": "./dist/ids/index.d.ts"
+    },
+    "./behavior": {
+      "import": "./dist/behavior/index.js",
+      "types": "./dist/behavior/index.d.ts"
     }
   },
   "files": [

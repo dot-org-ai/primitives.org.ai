@@ -36,6 +36,17 @@ import type { Audience } from '../types.js'
  */
 export type MarketplaceVisibility = 'public' | 'tenant' | string[]
 
+/** Explicit allow-lists match exactly the same set of tenant refs, in any order. */
+export function matchesVisibility(
+  visibility: MarketplaceVisibility,
+  filter: MarketplaceVisibility | undefined
+): boolean {
+  if (filter === undefined || visibility === filter) return true
+  if (!Array.isArray(visibility) || !Array.isArray(filter)) return false
+  const tenants = new Set(visibility)
+  return tenants.size === new Set(filter).size && filter.every((ref) => tenants.has(ref))
+}
+
 // ============================================================================
 // Provenance
 // ============================================================================

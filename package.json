@@ -8,6 +8,10 @@
     "build": "turbo build",
     "dev": "turbo dev",
     "test": "turbo test",
+    "verify:workerd": "node --import tsx verification/workerd/check.mjs",
+    "verify:franchise": "node verification/franchise/check.mjs && node verification/franchise/workerd.mjs",
+    "verify:business": "node --import tsx verification/business/check.mjs",
+    "verify:primitives": "node --import tsx verification/check.mjs",
     "lint": "turbo lint",
     "typecheck": "turbo typecheck",
     "clean": "turbo clean",
@@ -22,11 +26,13 @@
     "@changesets/cli": "^2.29.8",
     "@types/node": "^20.0.0",
     "@vitest/coverage-v8": "^2.1.8",
+    "esbuild": "0.27.0",
     "eslint": "^9.16.0",
     "tsx": "^4.7.0",
     "turbo": "^2.0.0",
     "typescript": "^5.7.2",
-    "vitest": "^2.1.8"
+    "vitest": "^2.1.8",
+    "workerd": "1.20261216.1"
   },
   "pnpm": {
     "overrides": {

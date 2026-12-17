@@ -1,31 +1,25 @@
-/**
- * Tests for the DurableExecutionAdapter port and its in-memory stub.
- *
- * The in-memory stub is the only adapter shipped in this bead (Phase 0). The
- * goal of these tests is twofold: (1) prove the port shape compiles and is
- * exercisable end-to-end without leaning on a real backend; (2) document the
- * port semantics callers can rely on across all adapters (run, step memo,
- * retries, sleep, waitForEvent timeouts, schedule subscription).
- */
+/** Exercise durable execution semantics without a backend. */
 
 import { describe, expect, it, vi } from 'vitest'
 
 import {
   createInMemoryDurableExecution,
+  createInProcessDurableExecution,
   DurableStepError,
   WaitForEventTimeoutError,
-  type DurableExecutionAdapter,
-  type WorkflowContext,
 } from '../src/durable-execution.js'
 
-describe('DurableExecutionAdapter port', () => {
+describe.each([
+  { adapter: 'in-memory', create: createInMemoryDurableExecution },
+  { adapter: 'in-process', create: createInProcessDurableExecution },
+])('$adapter durable execution', ({ create }) => {
   it('exposes the documented kind discriminant', () => {
-    const dx = createInMemoryDurableExecution()
+    const dx = create()
     expect(dx.kind).toBe('in-process')
   })
 
   it('runs a workflow body with the supplied input', async () => {
-    const dx = createInMemoryDurableExecution()
+    const dx = create()
     const result = await dx.run<number, { x: number; y: number }>(
       'sum',
       async (ctx) => ctx.input.x + ctx.input.y,
@@ -35,24 +29,60 @@ describe('DurableExecutionAdapter port', () => {
   })
 
   it('passes a context with stable instanceId and name', async () => {
-    const dx = createInMemoryDurableExecution()
-    let captured: WorkflowContext<undefined> | null = null
+    const dx = create()
+    const ctx = await dx.run('named', async (ctx) => ctx, undefined)
+    expect(ctx.name).toBe('named')
+    expect(ctx.instanceId).toEqual(expect.any(String))
+    expect(ctx.instanceId.length).toBeGreaterThan(0)
+  })
+
+  it('keeps overlapping runs and standalone calls independent', async () => {
+    const dx = create()
+    const run = (name: string) =>
+      dx.run(
+        name,
+        async (ctx) => {
+          await ctx.waitForEvent('start-' + name)
+          const value = await ctx.step('reserve', async () => name)
+          dx.emit('ready-' + name, true)
+          await ctx.waitForEvent('end-' + name)
+          return value
+        },
+        undefined
+      )
+    const a = run('A')
+    const b = run('B')
+    const readyB = dx.waitForEvent('ready-B')
+    dx.emit('start-B', true)
+    await readyB
+    const readyA = dx.waitForEvent('ready-A')
+    dx.emit('start-A', true)
+    await readyA
+    expect(dx.emit('end-A', true)).toBe(true)
+    expect(dx.emit('end-B', true)).toBe(true)
+    expect(await Promise.all([a, b])).toEqual(['A', 'B'])
+    expect(await dx.step('reserve', async () => 'outside')).toBe('outside')
+    expect(await dx.step('reserve', async () => 'again')).toBe('again')
+  })
+
+  it('shares an in-flight step but lets a later call retry after failure', async () => {
+    const dx = create()
     await dx.run(
-      'named',
+      'charge',
       async (ctx) => {
-        captured = ctx
+        const fn = vi.fn(async () => 'paid').mockRejectedValueOnce(Error('offline'))
+        const attempts = await Promise.allSettled([ctx.step('pay', fn), ctx.step('pay', fn)])
+        expect(attempts.map((step) => step.status)).toEqual(['rejected', 'rejected'])
+        expect(await ctx.step('pay', fn)).toBe('paid')
+        expect(fn).toHaveBeenCalledTimes(2)
       },
       undefined
     )
-    expect(captured).not.toBeNull()
-    expect(captured!.name).toBe('named')
-    expect(typeof captured!.instanceId).toBe('string')
-    expect(captured!.instanceId.length).toBeGreaterThan(0)
   })
 
   it('memoizes step results within a run', async () => {
-    const dx = createInMemoryDurableExecution()
-    const fn = vi.fn(async () => Math.random())
+    const dx = create()
+    const fn = vi.fn(async () => 'persisted')
     const result = await dx.run(
       'memo',
       async (ctx) => {
@@ -63,11 +93,11 @@ describe('DurableExecutionAdapter port', () => {
       undefined
     )
     expect(fn).toHaveBeenCalledTimes(1)
-    expect(result[0]).toBe(result[1])
+    expect(result).toEqual(['persisted', 'persisted'])
   })
 
   it('retries failing steps according to config', async () => {
-    const dx = createInMemoryDurableExecution({ delay: async () => {} })
+    const dx = create({ delay: async () => {} })
     let attempts = 0
     const result = await dx.run(
       'retry',
@@ -85,19 +115,19 @@ describe('DurableExecutionAdapter port', () => {
   })
 
   it('throws DurableStepError when retries are exhausted', async () => {
-    const dx = createInMemoryDurableExecution({ delay: async () => {} })
+    const dx = create({ delay: async () => {} })
     const cause = new Error('persistent')
-    await expect(
-      dx.run(
-        'exhaust',
-        async (ctx) => {
-          return ctx.step('always-fails', { retries: { limit: 2 } }, async () => {
-            throw cause
-          })
-        },
-        undefined
-      )
-    ).rejects.toMatchObject({
+    const failure = dx.run(
+      'exhaust',
+      async (ctx) => {
+        return ctx.step('always-fails', { retries: { limit: 2 } }, async () => {
+          throw cause
+        })
+      },
+      undefined
+    )
+    await expect(failure).rejects.toBeInstanceOf(DurableStepError)
+    await expect(failure).rejects.toMatchObject({
       name: 'DurableStepError',
       stepName: 'always-fails',
       attempts: 2,
@@ -106,28 +136,22 @@ describe('DurableExecutionAdapter port', () => {
     })
   })
 
-  it('exposes DurableStepError as an Error instance with cause', async () => {
-    const dx = createInMemoryDurableExecution({ delay: async () => {} })
-    let caught: unknown
-    try {
-      await dx.run(
-        'exhaust2',
-        async (ctx) =>
-          ctx.step('boom', async () => {
-            throw new Error('nope')
-          }),
-        undefined
-      )
-    } catch (err) {
-      caught = err
-    }
-    expect(caught).toBeInstanceOf(Error)
-    expect(caught).toBeInstanceOf(DurableStepError)
+  it('uses the configured clock and delay for top-level sleeps', async () => {
+    const sleeps: number[] = []
+    const dx = create({
+      now: () => 1000,
+      delay: async (ms) => {
+        sleeps.push(ms)
+      },
+    })
+    await dx.sleep('100ms')
+    await dx.sleepUntil(new Date(1050))
+    expect(sleeps).toEqual([100, 50])
   })
 
   it('sleeps for the requested duration (string form)', async () => {
     const sleeps: number[] = []
-    const dx = createInMemoryDurableExecution({
+    const dx = create({
       delay: async (ms) => {
         sleeps.push(ms)
       },
@@ -147,7 +171,7 @@ describe('DurableExecutionAdapter port', () => {
   it('sleeps until a future date', async () => {
     let nowVal = 1_000_000
     const sleeps: number[] = []
-    const dx = createInMemoryDurableExecution({
+    const dx = create({
       now: () => nowVal,
       delay: async (ms) => {
         sleeps.push(ms)
@@ -166,7 +190,7 @@ describe('DurableExecutionAdapter port', () => {
 
   it('does not sleep when sleepUntil is in the past', async () => {
     const sleeps: number[] = []
-    const dx = createInMemoryDurableExecution({
+    const dx = create({
       now: () => 5_000,
       delay: async (ms) => {
         sleeps.push(ms)
@@ -183,45 +207,126 @@ describe('DurableExecutionAdapter port', () => {
   })
 
   it('rejects unrecognised duration strings', async () => {
-    const dx = createInMemoryDurableExecution({ delay: async () => {} })
+    const dx = create({ delay: async () => {} })
     await expect(
       dx.run('bad', async (ctx) => ctx.sleep('two fortnights'), undefined)
-    ).rejects.toThrow(/Unrecognised duration/)
+    ).rejects.toThrow('Unrecognised duration: "two fortnights"')
+    for (const duration of ['1w', '1 week', '2 weeks']) {
+      await expect(dx.sleep(duration)).rejects.toThrow(`Unrecognised duration: "${duration}"`)
+    }
   })
 
   it('waitForEvent resolves when emit is called with matching name', async () => {
-    const dx = createInMemoryDurableExecution()
+    const dx = create()
     const promise = dx.waitForEvent<number>('Order.placed')
     expect(dx.emit('Order.placed', 42)).toBe(true)
     await expect(promise).resolves.toBe(42)
   })
 
+  it('removes the timeout after delivery and rejects invalid durations before queuing', async () => {
+    vi.useFakeTimers()
+    try {
+      const dx = create()
+      const timers = vi.getTimerCount()
+      await expect(dx.waitForEvent('decision', 'invalid')).rejects.toThrow(/duration/)
+      const pending = dx.waitForEvent('decision', 500)
+      expect(dx.emit('decision', 'approve')).toBe(true)
+      await expect(pending).resolves.toBe('approve')
+      expect(vi.getTimerCount()).toBe(timers)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('releases losing waits when a race ends so the next run receives its event', async () => {
+    vi.useFakeTimers()
+    try {
+      const dx = create()
+      const timers = vi.getTimerCount()
+      const first = dx.run(
+        'decision',
+        (ctx) => Promise.race([ctx.waitForEvent('review', '1 hour'), ctx.waitForEvent('cancel')]),
+        undefined
+      )
+      expect(dx.emit('cancel', 'cancelled')).toBe(true)
+      await expect(first).resolves.toBe('cancelled')
+      expect(vi.getTimerCount()).toBe(timers)
+
+      const next = dx.run('decision', (ctx) => ctx.waitForEvent('review'), undefined)
+      expect(dx.emit('review', 'approved')).toBe(true)
+      expect(dx.emit('review', 'duplicate')).toBe(false)
+      await expect(next).resolves.toBe('approved')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('removes waits from failed runs and preserves other waiters in order', async () => {
+    const dx = create()
+    const failed = dx.run(
+      'aborted',
+      async (ctx) => {
+        void ctx.waitForEvent('review')
+        throw new Error('aborted')
+      },
+      undefined
+    )
+    const standalone = dx.waitForEvent('review')
+    const other = dx.run('other', (ctx) => ctx.waitForEvent('review'), undefined)
+    await expect(failed).rejects.toThrow('aborted')
+    expect(dx.emit('review', 'first')).toBe(true)
+    expect(dx.emit('review', 'second')).toBe(true)
+    expect(dx.emit('review', 'extra')).toBe(false)
+    await expect(Promise.all([standalone, other])).resolves.toEqual(['first', 'second'])
+  })
+
+  it('rejects a wait registered by a losing race branch after its run finished', async () => {
+    const dx = create()
+    let resume!: () => void
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    let late!: Promise<unknown>
+    await dx.run(
+      'cancelled',
+      (ctx) => {
+        late = gate.then(() => ctx.waitForEvent('review'))
+        return Promise.race([Promise.resolve('cancelled'), late])
+      },
+      undefined
+    )
+    resume()
+    await gate
+    const current = dx.run('current', (ctx) => ctx.waitForEvent('review'), undefined)
+    expect(dx.emit('review', 'approved')).toBe(true)
+    expect(dx.emit('review', 'extra')).toBe(false)
+    await expect(current).resolves.toBe('approved')
+    await expect(late).rejects.toThrow(/finished/)
+  })
+
   it('waitForEvent times out with WaitForEventTimeoutError', async () => {
-    const dx = createInMemoryDurableExecution()
+    const dx = create()
     await expect(dx.waitForEvent('never', 10)).rejects.toBeInstanceOf(WaitForEventTimeoutError)
   })
 
   it('emit returns false when no waiter is pending', () => {
-    const dx = createInMemoryDurableExecution()
+    const dx = create()
     expect(dx.emit('nothing', null)).toBe(false)
   })
 
   it('waitForEvent inside a workflow run resolves via emit', async () => {
-    const dx = createInMemoryDurableExecution()
+    const dx = create()
     const completion = dx.run<string, undefined>(
       'await-event',
       async (ctx) => ctx.waitForEvent<string>('approved'),
       undefined
     )
-    // Allow the run to register its waiter before we emit.
-    await Promise.resolve()
-    await Promise.resolve()
     expect(dx.emit('approved', 'go')).toBe(true)
     await expect(completion).resolves.toBe('go')
   })
 
   it('schedule returns a subscription with a stable id and unsubscribe', () => {
-    const dx = createInMemoryDurableExecution()
+    const dx = create()
     const sub = dx.schedule('midnight', '0 0 * * *', async () => undefined)
     expect(typeof sub.id).toBe('string')
     expect(sub.id.length).toBeGreaterThan(0)
@@ -231,17 +336,10 @@ describe('DurableExecutionAdapter port', () => {
   })
 
   it('top-level step() executes outside a run', async () => {
-    const dx = createInMemoryDurableExecution()
+    const dx = create()
     const fn = vi.fn(async () => 'value')
     const result = await dx.step('once', fn)
     expect(result).toBe('value')
     expect(fn).toHaveBeenCalledTimes(1)
-  })
-
-  it('satisfies the DurableExecutionAdapter port type', () => {
-    // Compile-time check: assigning the stub to the port type proves
-    // structural compatibility.
-    const adapter: DurableExecutionAdapter = createInMemoryDurableExecution()
-    expect(adapter.kind).toBe('in-process')
   })
 })

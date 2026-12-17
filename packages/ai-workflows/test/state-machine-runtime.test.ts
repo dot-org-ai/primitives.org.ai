@@ -1,22 +1,14 @@
 /**
- * State machine runtime tests (Slice 1 - the spine).
- *
- * Covers ADR-0011's spine: a hand-written xstate `MachineConfig` driven
- * through transitions via {@link runMachine}, snapshot persist + restore
- * round-trips through the {@link StateMachineStorage} port, and the in-memory
- * adapter's observable behaviour (snapshot read/write, event-log append, timer
- * schedule/cancel).
- *
- * Tests cross the runtime's natural seam — drive the actor with events, assert
- * on the resulting state value and the persisted snapshot. They do not mock
- * xstate internals or assert on intermediate shapes.
- *
+ * Drive the actor through real transitions. The shared storage contract
+ * tests each adapter, so only in-memory-specific behavior is exercised here.
  * @packageDocumentation
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import type { MachineConfig } from 'xstate'
 import { runMachine, createInMemoryStateMachineStorage, createStateMachine } from '../src/index.js'
+import { createDurableObjectStateMachineStorage } from '../src/state-machine/durable-object-adapter.js'
+import { createFakeDurableObjectStorage } from './helpers/fake-durable-object-storage.js'
 
 // ============================================================================
 // Test machines
@@ -231,80 +223,14 @@ describe('InMemoryStateMachineStorage - port behaviour', () => {
     expect(storage.kind).toBe('in-memory')
   })
 
-  it('returns undefined for an unknown snapshot', async () => {
-    const storage = createInMemoryStateMachineStorage()
-    expect(await storage.getSnapshot('nope')).toBeUndefined()
-  })
-
-  it('sets and gets a snapshot, replacing on re-write', async () => {
-    const storage = createInMemoryStateMachineStorage()
-    const snapA = { status: 'active', output: undefined, error: undefined } as const
-    const snapB = { status: 'done', output: 42, error: undefined } as const
-
-    await storage.setSnapshot('m', snapA)
-    expect(await storage.getSnapshot('m')).toEqual(snapA)
-
-    await storage.setSnapshot('m', snapB)
-    expect(await storage.getSnapshot('m')).toEqual(snapB)
-  })
-
-  it('appends events to the log in arrival order with monotonic seq', async () => {
-    const storage = createInMemoryStateMachineStorage()
-
-    const e0 = await storage.appendEvent('m', { type: 'A' })
-    const e1 = await storage.appendEvent('m', { type: 'B', payload: 1 })
-
-    expect(e0.seq).toBe(0)
-    expect(e1.seq).toBe(1)
-    expect(typeof e0.timestamp).toBe('number')
-
-    const log = await storage.getEvents('m')
-    expect(log.map((e) => e.type)).toEqual(['A', 'B'])
-    expect(log[1]?.event).toEqual({ type: 'B', payload: 1 })
-  })
-
-  it('isolates event logs per machine id', async () => {
-    const storage = createInMemoryStateMachineStorage()
-    await storage.appendEvent('m1', { type: 'A' })
-    await storage.appendEvent('m2', { type: 'B' })
-
-    expect((await storage.getEvents('m1')).map((e) => e.type)).toEqual(['A'])
-    expect((await storage.getEvents('m2')).map((e) => e.type)).toEqual(['B'])
-    expect(await storage.getEvents('unknown')).toEqual([])
-  })
-
-  it('schedules, lists, and cancels timers', async () => {
-    const storage = createInMemoryStateMachineStorage()
-    const timer = { id: 't1', fireAt: Date.now() + 1000, event: { type: 'TIMEOUT' } }
-
-    await storage.scheduleTimer('m', timer)
-    expect(await storage.getTimers('m')).toEqual([timer])
-
-    const removed = await storage.cancelTimer('m', 't1')
-    expect(removed).toBe(true)
-    expect(await storage.getTimers('m')).toEqual([])
-
-    // Cancelling an unknown timer is a no-op returning false.
-    expect(await storage.cancelTimer('m', 'nope')).toBe(false)
-  })
-
-  it('replaces a re-scheduled timer with the same id', async () => {
-    const storage = createInMemoryStateMachineStorage()
-    await storage.scheduleTimer('m', { id: 't', fireAt: 1, event: { type: 'X' } })
-    await storage.scheduleTimer('m', { id: 't', fireAt: 2, event: { type: 'Y' } })
-
-    const timers = await storage.getTimers('m')
-    expect(timers).toHaveLength(1)
-    expect(timers[0]?.fireAt).toBe(2)
-    expect(timers[0]?.event).toEqual({ type: 'Y' })
-  })
-
   it('clear() removes all machine state', async () => {
     const storage = createInMemoryStateMachineStorage()
     await storage.appendEvent('m', { type: 'A' })
     await storage.setSnapshot('m', { status: 'active', output: undefined, error: undefined })
 
+    await storage.scheduleTimer('m', { id: 't', fireAt: 123, event: { type: 'T' } })
     storage.clear()
+    expect(await storage.getTimers('m')).toEqual([])
 
     expect(await storage.getSnapshot('m')).toBeUndefined()
     expect(await storage.getEvents('m')).toEqual([])
@@ -316,6 +242,27 @@ describe('InMemoryStateMachineStorage - port behaviour', () => {
 // ============================================================================
 
 describe('runMachine - event logging', () => {
+  it('keeps the last logged checkpoint after a failed append and permits retry on resume', async () => {
+    const storage = createDurableObjectStateMachineStorage(createFakeDurableObjectStorage())
+    const handle = await runMachine(trafficLight, storage)
+    vi.spyOn(storage, 'appendEvent').mockRejectedValueOnce(new Error('append failed'))
+    handle.send('TIMER')
+    handle.send('TIMER')
+    await expect(handle.whenWritesSettled()).rejects.toThrow('append failed')
+    expect(() => handle.send('TIMER')).toThrow('append failed')
+    expect(await storage.getSnapshot(handle.machineId)).toMatchObject({ value: 'green' })
+    expect(await storage.getEvents(handle.machineId)).toEqual([])
+
+    const resumed = await runMachine(trafficLight, storage, {
+      machineId: handle.machineId,
+      resume: true,
+    })
+    resumed.send('TIMER')
+    await resumed.whenWritesSettled()
+    expect(await storage.getSnapshot(handle.machineId)).toMatchObject({ value: 'yellow' })
+    expect(await storage.getEvents(handle.machineId)).toHaveLength(1)
+  })
+
   it('appends sent events to the storage log by default', async () => {
     const storage = createInMemoryStateMachineStorage()
     const handle = await runMachine(trafficLight, storage, { machineId: 'tl-log' })

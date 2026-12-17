@@ -86,9 +86,9 @@ export interface EvaluationContext {
    * Pre-computed external-verifier results, keyed by verifier name. When a
    * predicate's verifier is present here, the evaluator skips the registry
    * lookup and uses the cached value (useful in tests + when verify-time
-   * already ran the verifier inline). The runtime value is matched
-   * structurally against the predicate's `spec` only when the cached value
-   * is an `{ passed, detail }`-shaped record.
+   * already ran the verifier inline). The caller must bind cached evidence
+   * to the relevant spec. Only a boolean or a record with a boolean
+   * `passed` field can establish success.
    */
   externalResults?: Record<string, unknown>
   /** Per-item rubric breakdown read by `load-bearing-pass` + `overall-floor`. */
@@ -118,9 +118,7 @@ export interface PredicateEvalResult {
  * as a pass; everything else is a fail (including missing/undefined).
  */
 function rubricItemPassed(item: RubricItemBreakdown): boolean {
-  if (item.passed === true) return true
-  if (item.score === 1) return true
-  return false
+  return item.passed === true || item.score === 1
 }
 
 /**
@@ -202,9 +200,22 @@ function evalEvaluatorPass(
       failures: ['evaluator-pass: no PanelVerdict captured during verify run'],
     }
   }
+  const total = verdict.approvals.length + verdict.rejections.length
+  if (total === 0) {
+    return { passed: false, failures: ['evaluator-pass: no panel votes recorded'] }
+  }
+  // A mandatory reviewer can veto a panel even when a majority approves.
+  if (verdict.verdict === 'rejected') {
+    return { passed: false, failures: ['evaluator-pass: panel rejected'] }
+  }
+
+  // A majority-policy panel can label its result 'all-approved' despite
+  // dissent. Measure the predicate's threshold against the actual votes.
   const { minScore } = predicate
   if (minScore === 'all-approved') {
-    if (verdict.verdict === 'all-approved') return { passed: true, failures: [] }
+    if (verdict.verdict === 'all-approved' && verdict.rejections.length === 0) {
+      return { passed: true, failures: [] }
+    }
     return {
       passed: false,
       failures: [
@@ -214,10 +225,7 @@ function evalEvaluatorPass(
     }
   }
   if (minScore === 'majority') {
-    if (verdict.verdict === 'all-approved') return { passed: true, failures: [] }
-    // 'partial' with > 50% approvals also satisfies majority.
-    const total = verdict.approvals.length + verdict.rejections.length
-    if (total > 0 && verdict.approvals.length > total / 2) {
+    if (verdict.approvals.length > total / 2) {
       return { passed: true, failures: [] }
     }
     return {
@@ -228,8 +236,7 @@ function evalEvaluatorPass(
     }
   }
   // Numeric threshold — count approvals against personas.
-  const total = verdict.approvals.length + verdict.rejections.length
-  const ratio = total === 0 ? 0 : verdict.approvals.length / total
+  const ratio = verdict.approvals.length / total
   if (ratio >= minScore) return { passed: true, failures: [] }
   return {
     passed: false,
@@ -271,53 +278,27 @@ async function evalExternal(
   predicate: Extract<ProofPredicate, { kind: 'external' }>,
   ctx: EvaluationContext
 ): Promise<PredicateEvalResult> {
-  // Cached result short-circuit. Accept either `{ passed, detail }` or a raw
-  // `boolean` (legacy callers).
-  const cached = ctx.externalResults?.[predicate.verifier]
-  if (cached !== undefined) {
-    if (typeof cached === 'boolean') {
-      if (cached) return { passed: true, failures: [] }
-      return {
-        passed: false,
-        failures: [`external[${predicate.verifier}]: cached result was false`],
-      }
-    }
-    if (cached !== null && typeof cached === 'object' && 'passed' in cached) {
-      const r = cached as { passed: boolean; detail?: string }
-      if (r.passed) return { passed: true, failures: [] }
-      return {
-        passed: false,
-        failures: [
-          `external[${predicate.verifier}]: ${r.detail ?? 'cached result reported failure'}`,
-        ],
-      }
-    }
-    // Unrecognised cached shape — fall through to the registry path.
+  const name = predicate.verifier
+  const fail = (reason: string): PredicateEvalResult => ({
+    passed: false,
+    failures: [`external[${name}]: ${reason}`],
+  })
+  function verdict(result: { passed: unknown }, fallback: string): PredicateEvalResult {
+    if (result.passed === true) return { passed: true, failures: [] }
+    return fail('detail' in result && typeof result.detail === 'string' ? result.detail : fallback)
   }
-  const verifier = getVerifier(predicate.verifier)
-  if (!verifier) {
-    return {
-      passed: false,
-      failures: [
-        `external[${predicate.verifier}]: no verifier registered for "${predicate.verifier}"`,
-      ],
-    }
-  }
+
+  const cached = ctx.externalResults?.[name]
+  if (typeof cached === 'boolean') return verdict({ passed: cached }, 'cached result was false')
+  if (cached && typeof cached === 'object' && 'passed' in cached)
+    return verdict(cached, 'cached result reported failure')
+
+  const verifier = getVerifier(name)
+  if (!verifier) return fail(`no verifier registered for "${name}"`)
   try {
-    const result = await verifier.verify(predicate.spec, ctx)
-    if (result.passed) return { passed: true, failures: [] }
-    return {
-      passed: false,
-      failures: [
-        `external[${predicate.verifier}]: ${result.detail ?? 'verifier reported failure'}`,
-      ],
-    }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return {
-      passed: false,
-      failures: [`external[${predicate.verifier}]: verifier threw — ${msg}`],
-    }
+    return verdict(await verifier.verify(predicate.spec, ctx), 'verifier reported failure')
+  } catch (error) {
+    return fail(`verifier threw — ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 

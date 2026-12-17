@@ -9,7 +9,6 @@ import {
   createSimpleAdapter,
   type DigitalObjectsDatabaseContext,
 } from '../digital-objects-adapter.js'
-import type { DatabaseContext } from '../types.js'
 
 describe('createDigitalObjectsAdapter', () => {
   let provider: DigitalObjectsProvider
@@ -110,16 +109,17 @@ describe('createDigitalObjectsAdapter', () => {
 
   describe('completeAction', () => {
     it('should record completion as an action', async () => {
-      // First create an action
-      const action = await provider.perform('process', 'worker', 'task-1', {})
+      const id = await adapter.createAction({
+        actor: 'worker',
+        object: 'task-1',
+        action: 'process',
+      })
+      await adapter.completeAction(id, { success: true, output: 'done' })
 
-      // Complete it
-      await adapter.completeAction(action.id, { success: true, output: 'done' })
-
-      // Verify completion action was recorded
+      const [action] = await provider.listActions({ verb: 'process' })
       const completions = await provider.listActions({ verb: 'complete' })
       expect(completions.length).toBe(1)
-      expect(completions[0]?.object).toBe(action.id)
+      expect(completions[0]?.object).toBe(action!.id)
       expect(completions[0]?.data).toMatchObject({
         result: { success: true, output: 'done' },
       })

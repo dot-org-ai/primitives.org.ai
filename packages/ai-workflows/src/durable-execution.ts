@@ -121,6 +121,7 @@
  */
 
 import { recordStep } from './cascade-context.js'
+import { parseDuration } from './durable-duration.js'
 import { getLogger } from './logger.js'
 import type { WorkflowRuntime } from './runtime.js'
 
@@ -406,52 +407,6 @@ export interface InMemoryDurableExecutionOptions {
   delay?: (ms: number) => Promise<void>
 }
 
-/**
- * Internal: parse human-readable durations like `'1 second'`, `'500ms'`,
- * `'5 minutes'` into milliseconds. The supported grammar is small on
- * purpose; real backends define their own. Numbers pass through.
- */
-function parseDuration(input: string | number): number {
-  if (typeof input === 'number') return input
-  const trimmed = input.trim().toLowerCase()
-  const match = trimmed.match(
-    /^(\d+(?:\.\d+)?)\s*(ms|millisecond|milliseconds|s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours|d|day|days)$/
-  )
-  if (!match) {
-    throw new Error(`Unrecognised duration: "${input}"`)
-  }
-  const value = parseFloat(match[1]!)
-  const unit = match[2]!
-  switch (unit) {
-    case 'ms':
-    case 'millisecond':
-    case 'milliseconds':
-      return value
-    case 's':
-    case 'sec':
-    case 'second':
-    case 'seconds':
-      return value * 1000
-    case 'm':
-    case 'min':
-    case 'minute':
-    case 'minutes':
-      return value * 60_000
-    case 'h':
-    case 'hr':
-    case 'hour':
-    case 'hours':
-      return value * 3_600_000
-    case 'd':
-    case 'day':
-    case 'days':
-      return value * 86_400_000
-    /* istanbul ignore next */
-    default:
-      throw new Error(`Unrecognised duration unit: "${unit}"`)
-  }
-}
-
 /** Internal: compute backoff delay for retry attempt n (1-based). */
 function computeBackoff(config: NonNullable<StepConfig['retries']>, attempt: number): number {
   const baseMs = config.delay !== undefined ? parseDuration(config.delay) : 0
@@ -501,7 +456,7 @@ export interface InMemoryDurableExecution extends DurableExecutionAdapter {
 
 interface PendingWaiter {
   resolve: (value: unknown) => void
-  reject: (reason: unknown) => void
+  remove(): void
 }
 
 /**
@@ -510,53 +465,61 @@ interface PendingWaiter {
 export function createInMemoryDurableExecution(
   options: InMemoryDurableExecutionOptions = {}
 ): InMemoryDurableExecution {
+  return createLocalExecution(options)
+}
+
+function createLocalExecution(
+  options: InMemoryDurableExecutionOptions,
+  runtime?: WorkflowRuntime
+): InProcessDurableExecution {
   const now = options.now ?? (() => Date.now())
   const delay =
     options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
-  // Per-run memoization is keyed by the surrounding run's instanceId. Calls
-  // outside of a run get an `undefined` key (single shared bucket).
-  const runMemo = new Map<string | undefined, Map<string, unknown>>()
-
   // Active event waiters, FIFO per event name.
-  const waiters = new Map<string, PendingWaiter[]>()
+  const waiters = new Map<string, Set<PendingWaiter>>()
 
-  // Active scheduled intervals, by subscription id.
-  const schedules = new Map<string, ReturnType<typeof setInterval>>()
   let scheduleSeq = 0
   let runSeq = 0
 
-  // Tracks the active run so step() can attribute results to the right
-  // memo bucket. We only support a single concurrent run for memo purposes;
-  // concurrent runs do not share state regardless.
-  type RunFrame = { instanceId: string }
-  const runStack: RunFrame[] = []
-  const currentRun = (): RunFrame | undefined => runStack[runStack.length - 1]
+  // Each workflow context owns its memo. Cache the whole attempt, including
+  // retries and instrumentation, so concurrent callers observe the same work.
+  function makeStep(memo?: Map<string, Promise<unknown>>): WorkflowContext['step'] {
+    return function step<T>(
+      name: string,
+      configOrFn: StepConfig | (() => Promise<T>),
+      maybeFn?: () => Promise<T>
+    ): Promise<T> {
+      const existing = memo?.get(name)
+      if (existing) return existing as Promise<T>
+      const execute = () =>
+        typeof configOrFn === 'function'
+          ? executeStep(name, undefined, configOrFn)
+          : executeStep(name, configOrFn, maybeFn!)
+      const run = () => (runtime ? instrumentedStep(runtime, name, execute) : execute())
+      if (!memo) return run()
+      const pending = Promise.resolve()
+        .then(run)
+        .catch((error) => {
+          memo.delete(name)
+          throw error
+        })
+      memo.set(name, pending)
+      return pending
+    }
+  }
 
   async function executeStep<T>(
     name: string,
     config: StepConfig | undefined,
     fn: () => Promise<T>
   ): Promise<T> {
-    const frame = currentRun()
-    const bucketKey = frame?.instanceId
-    let bucket = runMemo.get(bucketKey)
-    if (!bucket) {
-      bucket = new Map()
-      runMemo.set(bucketKey, bucket)
-    }
-    if (bucket.has(name)) {
-      return bucket.get(name) as T
-    }
-
     const retries = config?.retries
     const maxAttempts = retries?.limit ?? 1
     let lastErr: unknown
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        const result = await fn()
-        bucket.set(name, result)
-        return result
+        return await fn()
       } catch (err) {
         lastErr = err
         if (attempt < maxAttempts && retries) {
@@ -583,133 +546,122 @@ export function createInMemoryDurableExecution(
     if (ms > 0) await delay(ms)
   }
 
-  function waitForEvent<T = unknown>(name: string, timeout?: number | string): Promise<T> {
+  function waitForEvent<T>(
+    name: string,
+    timeout?: number | string,
+    pending?: Set<PendingWaiter>
+  ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const queue = waiters.get(name) ?? []
+      const ms = timeout === undefined ? undefined : parseDuration(timeout)
+      const queue = waiters.get(name) ?? new Set<PendingWaiter>()
+      let timer: ReturnType<typeof setTimeout> | undefined
       const waiter: PendingWaiter = {
-        resolve: (v) => resolve(v as T),
-        reject,
+        resolve: (value) => resolve(value as T),
+        remove() {
+          clearTimeout(timer)
+          pending?.delete(waiter)
+          queue.delete(waiter)
+          if (!queue.size) waiters.delete(name)
+        },
       }
-      queue.push(waiter)
+      queue.add(waiter)
       waiters.set(name, queue)
+      pending?.add(waiter)
 
       if (timeout !== undefined) {
-        const ms = parseDuration(timeout)
-        const timer = setTimeout(() => {
-          const q = waiters.get(name)
-          if (!q) return
-          const idx = q.indexOf(waiter)
-          if (idx >= 0) {
-            q.splice(idx, 1)
-            if (q.length === 0) waiters.delete(name)
-            reject(new WaitForEventTimeoutError(name, timeout))
-          }
+        timer = setTimeout(() => {
+          waiter.remove()
+          reject(new WaitForEventTimeoutError(name, timeout))
         }, ms)
-        // Don't keep the process alive solely for a wait timeout.
-        if (typeof (timer as { unref?: () => void }).unref === 'function') {
-          ;(timer as { unref?: () => void }).unref!()
-        }
+        timer.unref?.()
       }
     })
   }
 
   function emit<T = unknown>(name: string, value: T): boolean {
-    const queue = waiters.get(name)
-    if (!queue || queue.length === 0) return false
-    const waiter = queue.shift()!
-    if (queue.length === 0) waiters.delete(name)
+    const waiter = waiters.get(name)?.values().next().value
+    if (!waiter) return false
+    waiter.remove()
     waiter.resolve(value)
     return true
   }
 
   function schedule<TResult = unknown>(
     name: string,
-    cron: string,
-    fn: WorkflowFn<TResult, undefined>
+    _cron: string,
+    fn: InProcessWorkflowFn<TResult, undefined>
   ): Subscription {
     const id = `sched-${++scheduleSeq}`
-    // The stub does not parse cron — it fires every second. Tests that
-    // need precise timing should drive runs manually rather than rely on
-    // the stub's scheduler. Real adapters honour the cron expression.
-    void cron
-    void name
+    // The local scheduler uses a fixed one-second tick.
     const handle = setInterval(() => {
-      void adapter.run(name, fn, undefined).catch(() => {
-        // Schedule errors are swallowed; the stub has nowhere to surface
-        // them. Real adapters log/persist failures.
+      void run(name, fn, undefined).catch((err) => {
+        if (runtime) getLogger().error(`[durable-execution] Scheduled run "${name}" failed:`, err)
       })
     }, 1000)
-    if (typeof (handle as unknown as { unref?: () => void }).unref === 'function') {
-      ;(handle as unknown as { unref: () => void }).unref()
-    }
-    schedules.set(id, handle)
-    return {
-      id,
-      unsubscribe(): void {
-        const h = schedules.get(id)
-        if (h) {
-          clearInterval(h)
-          schedules.delete(id)
-        }
-      },
-    }
+    handle.unref?.()
+    return { id, unsubscribe: () => clearInterval(handle) }
   }
 
-  async function run<TResult = unknown, TInput = unknown>(
+  function recordRunHistory(
     name: string,
-    fn: WorkflowFn<TResult, TInput>,
+    phase: 'start' | 'finish' | 'error',
+    data: unknown
+  ): void {
+    runtime?.state.history.push({
+      timestamp: Date.now(),
+      type: 'event',
+      name: `durable-run:${phase}:${name}`,
+      data,
+    })
+  }
+
+  async function run<TResult, TInput>(
+    name: string,
+    fn: InProcessWorkflowFn<TResult, TInput>,
     input: TInput
   ): Promise<TResult> {
-    const instanceId = `run-${++runSeq}`
-    const frame: RunFrame = { instanceId }
-    runStack.push(frame)
-    const ctx: WorkflowContext<TInput> = {
+    const pending = new Set<PendingWaiter>()
+    let finished = false
+    const ctx: InProcessWorkflowContext<TInput> = {
       input,
-      instanceId,
+      instanceId: `run-${++runSeq}`,
       name,
-      step: ((
-        stepName: string,
-        configOrFn: StepConfig | (() => Promise<unknown>),
-        maybeFn?: () => Promise<unknown>
-      ) => {
-        if (typeof configOrFn === 'function') {
-          return executeStep(stepName, undefined, configOrFn) as Promise<unknown>
-        }
-        return executeStep(stepName, configOrFn, maybeFn!) as Promise<unknown>
-      }) as WorkflowContext<TInput>['step'],
+      step: makeStep(new Map()),
       sleep,
       sleepUntil,
-      waitForEvent,
+      waitForEvent: (event, timeout) => {
+        if (finished) return Promise.reject(new Error(`Workflow "${name}" already finished`))
+        return waitForEvent(event, timeout, pending)
+      },
+      ...(runtime && { runtime }),
     }
+
+    recordRunHistory(name, 'start', { input })
     try {
-      return await fn(ctx)
+      const result = await fn(ctx)
+      recordRunHistory(name, 'finish', { result })
+      return result
+    } catch (err) {
+      recordRunHistory(name, 'error', { error: err instanceof Error ? err.message : String(err) })
+      throw err
     } finally {
-      runStack.pop()
-      runMemo.delete(instanceId)
+      // A losing race branch can resume after cleanup and try to register a new wait.
+      finished = true
+      for (const waiter of pending) waiter.remove()
     }
   }
 
-  const adapter: InMemoryDurableExecution = {
+  return {
     kind: 'in-process',
     run,
-    step: ((
-      name: string,
-      configOrFn: StepConfig | (() => Promise<unknown>),
-      maybeFn?: () => Promise<unknown>
-    ) => {
-      if (typeof configOrFn === 'function') {
-        return executeStep(name, undefined, configOrFn) as Promise<unknown>
-      }
-      return executeStep(name, configOrFn, maybeFn!) as Promise<unknown>
-    }) as DurableExecutionAdapter['step'],
+    step: makeStep(),
     sleep,
     sleepUntil,
     waitForEvent,
     schedule,
     emit,
+    ...(runtime && { runtime }),
   }
-
-  return adapter
 }
 
 // =============================================================================
@@ -722,10 +674,7 @@ export function createInMemoryDurableExecution(
  * When a `runtime` is supplied the adapter records each durable run/step into
  * the runtime's cascade context, history, and (when configured) database. When
  * no runtime is supplied the adapter behaves identically to
- * {@link createInMemoryDurableExecution} but uses production logging instead of
- * silently swallowing schedule errors — making it suitable for local dev and
- * single-process callers that want durable-execution semantics without
- * crash-recovery.
+ * {@link createInMemoryDurableExecution}.
  *
  * `now` and `delay` are forwarded to the underlying machinery for tests that
  * need to fast-forward time. Real callers should leave them at the defaults.
@@ -741,13 +690,10 @@ export interface InProcessDurableExecutionOptions extends InMemoryDurableExecuti
    *     completed/failed when the body resolves/rejects.
    *   - When `runtime.$.db` is present, each durable step creates an action
    *     via `db.createAction({ actor: 'workflow', object: name, action: 'step' })`
-   *     before invoking the body, and completes (or records failure) on resolution.
-   *   - The workflow context handed to the body exposes the runtime's `$` as
+   *     before invoking the body and completes it when the step succeeds.
+   *   - The workflow context handed to the body exposes the runtime as
    *     {@link InProcessWorkflowContext.runtime} so handlers can dispatch
    *     events through the same registry the rest of the app uses.
-   *
-   * Pass `null`/omitted to opt out — the adapter still satisfies the port and
-   * runs durably in-process, just without the runtime integration.
    */
   runtime?: WorkflowRuntime
 }
@@ -765,21 +711,24 @@ export interface InProcessWorkflowContext<TInput = unknown> extends WorkflowCont
   readonly runtime?: WorkflowRuntime
 }
 
-/**
- * The adapter returned by {@link createInProcessDurableExecution}.
- *
- * Extends {@link DurableExecutionAdapter} with `emit` (for paired
- * `waitForEvent` testing) and exposes the wrapped runtime when one was
- * supplied. The `runtime` reference is the same object passed in at
- * construction; callers can use it to register handlers, inspect history, or
- * read cascade traces emitted during durable runs.
- */
-export interface InProcessDurableExecution extends DurableExecutionAdapter {
-  /**
-   * Manually deliver an event to the next pending {@link waitForEvent} call
-   * with the matching name. Mirrors {@link InMemoryDurableExecution.emit}.
-   */
-  emit<T = unknown>(name: string, value: T): boolean
+type InProcessWorkflowFn<TResult, TInput> = (
+  ctx: InProcessWorkflowContext<TInput>
+) => Promise<TResult>
+
+/** Local execution with the runtime available to direct and scheduled workflows. */
+export interface InProcessDurableExecution extends InMemoryDurableExecution {
+  run<TResult = unknown, TInput = unknown>(
+    name: string,
+    fn: InProcessWorkflowFn<TResult, TInput>,
+    input: TInput
+  ): Promise<TResult>
+
+  schedule<TResult = unknown>(
+    name: string,
+    cron: string,
+    fn: InProcessWorkflowFn<TResult, undefined>
+  ): Subscription
+
   /** The runtime wrapped by the adapter, if one was supplied. */
   readonly runtime?: WorkflowRuntime
 }
@@ -805,7 +754,7 @@ export interface InProcessDurableExecution extends DurableExecutionAdapter {
  *      registry the rest of the app uses.
  *
  * The adapter is *not* durable across process restarts — that is the
- * Cloudflare Workflows adapter's job (separate bead `aip-i456`). It exists
+ * Cloudflare Workflows adapter's job. It exists
  * for test environments, local development, and single-process callers that
  * want the port semantics without a real backend.
  *
@@ -834,186 +783,52 @@ export interface InProcessDurableExecution extends DurableExecutionAdapter {
 export function createInProcessDurableExecution(
   options: InProcessDurableExecutionOptions = {}
 ): InProcessDurableExecution {
-  // The in-process adapter delegates step/sleep/wait/schedule mechanics to
-  // the in-memory factory and wraps run/step with runtime-integration hooks.
-  // This keeps the two factories from drifting in their core behaviour and
-  // lets the in-memory stub remain the canonical reference for the port's
-  // baseline semantics.
-  const inner = createInMemoryDurableExecution({
-    ...(options.now !== undefined && { now: options.now }),
-    ...(options.delay !== undefined && { delay: options.delay }),
-  })
-  const runtime = options.runtime
+  return createLocalExecution(options, options.runtime)
+}
 
-  function recordRunHistory(
-    name: string,
-    phase: 'start' | 'finish' | 'error',
-    data?: unknown
-  ): void {
-    if (!runtime) return
-    runtime.state.history.push({
-      timestamp: Date.now(),
-      type: 'event',
-      name: `durable-run:${phase}:${name}`,
-      ...(data !== undefined && { data }),
-    })
-  }
-
-  async function instrumentedStep<T>(
-    stepName: string,
-    config: StepConfig | undefined,
-    fn: () => Promise<T>,
-    innerStep: DurableExecutionAdapter['step']
-  ): Promise<T> {
-    if (!runtime) {
-      // No runtime — defer to the inner mechanics unchanged.
-      return config !== undefined ? innerStep<T>(stepName, config, fn) : innerStep<T>(stepName, fn)
-    }
-
-    const cascadeStep = recordStep(runtime.cascade, stepName)
-    const db = runtime.$.db
-    let actionRecorded = false
-    if (db) {
-      try {
-        await db.createAction({
-          actor: 'workflow',
-          object: stepName,
-          action: 'step',
-          status: 'active',
-        })
-        actionRecorded = true
-      } catch (err) {
-        // Do not fail the step because action recording failed; surface the
-        // error through the package logger so it is observable.
-        getLogger().error(
-          `[durable-execution] Failed to record action for step "${stepName}":`,
-          err
-        )
-      }
-    }
-
-    const wrapped = async (): Promise<T> => fn()
+async function instrumentedStep<T>(
+  runtime: WorkflowRuntime,
+  stepName: string,
+  execute: () => Promise<T>
+): Promise<T> {
+  const cascadeStep = recordStep(runtime.cascade, stepName)
+  const db = runtime.$.db
+  let actionId: string | undefined
+  if (db) {
     try {
-      const result = await (config !== undefined
-        ? innerStep<T>(stepName, config, wrapped)
-        : innerStep<T>(stepName, wrapped))
-      cascadeStep.complete()
-      if (actionRecorded && db) {
-        try {
-          await db.completeAction(stepName, result as unknown)
-        } catch (err) {
-          getLogger().error(
-            `[durable-execution] Failed to complete action for step "${stepName}":`,
-            err
-          )
-        }
-      }
-      return result
+      const id = await db.createAction({
+        actor: 'workflow',
+        object: stepName,
+        action: 'step',
+        status: 'active',
+      })
+      actionId = id ?? stepName
     } catch (err) {
-      cascadeStep.fail(err instanceof Error ? err : new Error(String(err)))
-      getLogger().error(`[durable-execution] Step "${stepName}" failed:`, err)
-      throw err
+      getLogger().error(`[durable-execution] Failed to record action for step "${stepName}":`, err)
     }
   }
 
-  async function run<TResult = unknown, TInput = unknown>(
-    name: string,
-    fn: (ctx: InProcessWorkflowContext<TInput>) => Promise<TResult>,
-    input: TInput
-  ): Promise<TResult> {
-    recordRunHistory(name, 'start', { input })
+  let result: T
+  try {
+    result = await execute()
+  } catch (err) {
+    cascadeStep.fail(err instanceof Error ? err : new Error(String(err)))
+    getLogger().error(`[durable-execution] Step "${stepName}" failed:`, err)
+    throw err
+  }
+
+  cascadeStep.complete()
+  if (db && actionId !== undefined) {
     try {
-      const result = await inner.run<TResult, TInput>(
-        name,
-        async (innerCtx) => {
-          const ctx: InProcessWorkflowContext<TInput> = {
-            input: innerCtx.input,
-            instanceId: innerCtx.instanceId,
-            name: innerCtx.name,
-            sleep: innerCtx.sleep,
-            sleepUntil: innerCtx.sleepUntil,
-            waitForEvent: innerCtx.waitForEvent,
-            step: ((
-              stepName: string,
-              configOrFn: StepConfig | (() => Promise<unknown>),
-              maybeFn?: () => Promise<unknown>
-            ) => {
-              if (typeof configOrFn === 'function') {
-                return instrumentedStep(
-                  stepName,
-                  undefined,
-                  configOrFn,
-                  innerCtx.step
-                ) as Promise<unknown>
-              }
-              return instrumentedStep(
-                stepName,
-                configOrFn,
-                maybeFn!,
-                innerCtx.step
-              ) as Promise<unknown>
-            }) as InProcessWorkflowContext<TInput>['step'],
-            ...(runtime !== undefined && { runtime }),
-          }
-          return fn(ctx)
-        },
-        input
+      await db.completeAction(actionId, result)
+    } catch (err) {
+      getLogger().error(
+        `[durable-execution] Failed to complete action for step "${stepName}":`,
+        err
       )
-      recordRunHistory(name, 'finish', { result })
-      return result
-    } catch (err) {
-      recordRunHistory(name, 'error', { error: err instanceof Error ? err.message : String(err) })
-      throw err
     }
   }
-
-  function topLevelStep<T>(
-    name: string,
-    configOrFn: StepConfig | (() => Promise<T>),
-    maybeFn?: () => Promise<T>
-  ): Promise<T> {
-    if (typeof configOrFn === 'function') {
-      return instrumentedStep(name, undefined, configOrFn, inner.step)
-    }
-    return instrumentedStep(name, configOrFn, maybeFn!, inner.step)
-  }
-
-  function instrumentedSchedule<TResult = unknown>(
-    name: string,
-    cron: string,
-    fn: WorkflowFn<TResult, undefined>
-  ): Subscription {
-    if (!runtime) {
-      return inner.schedule(name, cron, fn)
-    }
-    // When a runtime is wired, surface schedule failures through the logger
-    // (the in-memory stub silently swallows them). We do this by wrapping the
-    // body to log; the inner schedule itself continues to swallow rejections
-    // so the interval keeps firing.
-    const wrapped: WorkflowFn<TResult, undefined> = async (ctx) => {
-      try {
-        return await fn(ctx)
-      } catch (err) {
-        getLogger().error(`[durable-execution] Scheduled run "${name}" failed:`, err)
-        throw err
-      }
-    }
-    return inner.schedule(name, cron, wrapped)
-  }
-
-  const adapter: InProcessDurableExecution = {
-    kind: 'in-process',
-    run: run as DurableExecutionAdapter['run'],
-    step: topLevelStep as DurableExecutionAdapter['step'],
-    sleep: inner.sleep,
-    sleepUntil: inner.sleepUntil,
-    waitForEvent: inner.waitForEvent,
-    schedule: instrumentedSchedule,
-    emit: inner.emit,
-    ...(runtime !== undefined && { runtime }),
-  }
-
-  return adapter
+  return result
 }
 
 // =============================================================================

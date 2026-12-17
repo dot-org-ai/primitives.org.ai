@@ -154,7 +154,7 @@ export interface DatabaseContextOptions {
 /**
  * Extended DatabaseContext with event sourcing capabilities
  */
-export interface EventSourcingContext extends DatabaseContext {
+export interface EventSourcingContext extends DatabaseContext<string> {
   /** Get all events for a workflow */
   getEvents: (options?: { since?: Date; limit?: number }) => Promise<StoredEvent[]>
 
@@ -274,7 +274,7 @@ export function createDatabaseContext(options: DatabaseContextOptions): EventSou
     /**
      * Create an action (pending work)
      */
-    async createAction(action: ActionData): Promise<void> {
+    async createAction(action: ActionData): Promise<string> {
       const actionId = generateId()
       const now = Date.now()
 
@@ -302,6 +302,7 @@ export function createDatabaseContext(options: DatabaseContextOptions): EventSou
           objectData: storedAction,
         })
       }
+      return actionId
     },
 
     /**
@@ -538,7 +539,7 @@ export function createMemoryDatabaseContext(): EventSourcingContext {
       })
     },
 
-    async createAction(action: ActionData): Promise<void> {
+    async createAction(action: ActionData): Promise<string> {
       const actionId = generateId()
       const now = Date.now()
       actions.set(actionId, {
@@ -552,6 +553,7 @@ export function createMemoryDatabaseContext(): EventSourcingContext {
         createdAt: now,
         updatedAt: now,
       })
+      return actionId
     },
 
     async completeAction(id: string, result: unknown): Promise<void> {

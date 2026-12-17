@@ -127,7 +127,12 @@ const task = await createTask({
 
 #### `startTask(taskId, worker)`
 
-Assigns a worker to a task and starts execution.
+Starts work in the default in-memory queue. An unassigned task must be
+eligible for a claim. For an assigned task the worker ID and type must match
+the assignment. Worker restrictions, schedule and prerequisites still apply.
+The call returns `undefined` on refusal. An active owner's retry returns the
+current task without recording another start. Check the result before running
+any work.
 
 ```typescript
 const worker: WorkerRef = { type: 'agent', id: 'agent_1', name: 'Worker' }
@@ -232,16 +237,36 @@ const stats = await taskQueue.stats()
 
 #### `createTaskQueue(options?)`
 
-Creates a new task queue instance.
+Creates an independent in-memory queue. The optional settings remain for
+compatibility. The caller controls concurrency and timeouts, and the queue
+lives only in the current process. Within this instance, discovery and direct
+`queue.claim(id, worker)` use the same eligibility rules. Concurrent claims
+have at most one winner. A claim returning `false` leaves the task unchanged.
 
-```typescript
-const queue = createTaskQueue({
-  name: 'my-queue',
-  concurrency: 10,
-  defaultTimeout: 300000,  // 5 minutes
-  persistent: false
-})
-```
+IDs and dependencies are local to a queue. A project filter only narrows
+queries. Hosts serving multiple businesses must choose a separate queue per
+trusted scope and authenticate workers before accepting their references.
+Independent processes require coordination through shared durable storage.
+
+For the separate Worker service, `TaskServiceCore.retry(id)` checks the
+current failure inside the task Durable Object. At most one request can
+consume that failure. Set `metadata.maxRetries` to zero to disable retries.
+An accepted retry increments `metadata.retryCount`, keeps the input and
+clears the previous attempt's assignment, progress, output, error and timestamps.
+
+`TaskServiceCore.executeWithAI(id)` reserves one execution attempt before
+calling the provider. A missing binding, provider error or empty text result
+leaves the task failed. Successful text output completes the task and
+satisfies its dependants. Use `retry(id)` to reopen a failed attempt.
+Late AI replies cannot finish a cancelled task or a newer attempt.
+Manual operations take a task ID and apply to the current attempt.
+
+The Worker service checks the same schedule and dependencies when listing
+ready tasks, starting a task directly or dequeuing it. A delay passed to
+`enqueue` can postpone a scheduled start. It cannot bring that start forward.
+Scheduling and enqueueing are limited to waiting tasks. The Durable Object
+persists the outcome, dependent tasks and queue membership together.
+Deploy the service and its Durable Object together so both use the same RPCs.
 
 ### Project DSL
 
@@ -324,7 +349,10 @@ const project = workflow('Feature Launch')
 
 #### `materializeProject(project)`
 
-Converts a project's task definitions into actual Task objects with dependencies.
+Each project task enters the queue with its final ID. Reusing a project ID
+and task index returns the existing task, including any saved outcome. Use a
+new project ID to run a changed definition. A parallel group waits for all
+incoming prerequisites and releases its successor after every branch finishes.
 
 ```typescript
 const { project, tasks } = await materializeProject(project)
@@ -419,7 +447,7 @@ const project = parseMarkdown(markdown)
 - `!!` - Critical priority
 - `!` - Urgent priority
 - `^` - High priority
-- `v` - Low priority
+- `v` - Low priority. Write `v verify` or `vLow` to keep titles like `verify` unambiguous.
 
 #### `toMarkdown(project, options?)`
 

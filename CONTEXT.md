@@ -28,6 +28,15 @@ _Avoid_: Entity, instance, record.
 **Action**: A `subject --verb--> object` triple with status, timestamp, and lifecycle. Unified record — graph edge, event, audit entry — all in one shape.
 _Avoid_: Event (Actions surface as events but the durable record is the Action), transaction.
 
+**Journal** — The ordered history of committed changes for one owner. Change data capture (CDC) carries these changes to readers.
+_Avoid_ — A snapshot, a list of deliveries.
+
+**Journal entry** — One committed change to a Thing, with the resulting state or deletion and the relationships added or removed by that change.
+_Avoid_ — A receipt, a whole Action.
+
+**Journal schema** — The versioned rules for interpreting a journal entry. A journal may contain entries written under different schemas over its lifetime.
+_Avoid_ — A Thing's schema, an owner's generation, a position in history.
+
 ### Frame roles (closed taxonomy)
 
 **Subject**: Who or what acts. Filled by a Worker, Person, Agent, or System. Required.
@@ -106,6 +115,20 @@ _Avoid_: session — reserved to MCP's transport handshake and the web-login sen
 Verb **axes** (kind · audience · autonomy) are defined at the **Verb axes** entry in the Language section above — that entry ships with `FunctionKind` in `@org.ai/types` (SG-3; primitives PR #45) and is not duplicated here.
 
 **Customization doors**: The four (and only four) ways an app customizes the shared core: its definition; a function override (a different Tool bound to the same Verb at app scope); a component override at a named slot; theme tokens. No ejection, no per-app fork.
+
+### Business operations
+
+**Operating model** — The versioned description of how a business delivers its promises. It identifies the parts of the business, the checks each must satisfy and which other parts each depends on.
+_Avoid_ — A particular playbook, an organizational chart.
+
+**Process** — A repeatable responsibility for achieving a business outcome. One or more Workflows carry out the work. The responsibility persists when a team changes its method.
+_Avoid_ — An individual run, an isolated task.
+
+**Playbook** — A particular way to carry out a process. A team can change its playbook while keeping the promised outcome and required controls fixed.
+_Avoid_ — The operating model as a whole.
+
+**Business capability** — An ability the business can demonstrate under stated conditions. A customer offer depends on one or more capabilities and adds its own terms.
+_Avoid_ — A permission to invoke a tool, an advertised feature alone.
 
 ## Relationships
 

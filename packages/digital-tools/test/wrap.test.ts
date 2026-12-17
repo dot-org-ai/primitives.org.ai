@@ -254,6 +254,56 @@ describe('wrapTool', () => {
     expect(body).toEqual({ settled: true, txRef: '0xdeadbeef' })
   })
 
+  it('rejects malformed JSON before settlement and keeps the valid body readable by the broker', async () => {
+    const payments = fakePaymentBrokerOk()
+    const seen: string[] = []
+    const settle = payments.settle.bind(payments)
+    payments.settle = async (request, identity, required) => {
+      seen.push(await request.text())
+      return settle(request, identity, required)
+    }
+    const handler = wrapTool(
+      fakeAuthBrokerOk(),
+      payments,
+      defineTool({
+        id: 'svo.pay.lookup',
+        name: 'Lookup',
+        description: 'Look up a record',
+        category: 'data',
+        auth: { scopes: [], required: 'apiKey' },
+        pricing: {
+          $type: 'PaymentRequired',
+          amount: '0.01',
+          currency: 'USDC',
+          accepts: ['x402'],
+          recipient: '0xfeed',
+        },
+        input: { type: 'object', properties: { id: { type: 'string' } } },
+        handler: async (input: { id: string }) => ({ record: input.id }),
+      })
+    )
+    const invoke = (body: string, contentType = 'application/json; charset=utf-8') =>
+      handler(
+        new Request('https://example.com/tool', {
+          method: 'POST',
+          headers: { 'content-type': contentType },
+          body,
+        })
+      )
+
+    const invalid = await invoke('{"id":')
+    expect(invalid.status).toBe(400)
+    expect(await invalid.json()).toMatchObject({ error: 'invalid_request' })
+    expect((await invoke('{"id":', 'Application/Vnd.example+JSON; charset=utf-8')).status).toBe(400)
+    expect(seen).toEqual([])
+
+    const raw = '{ "id": "sample" }'
+    const valid = await invoke(raw)
+    expect(seen).toEqual([raw])
+    expect(valid.status).toBe(200)
+    expect(await valid.json()).toEqual({ record: 'sample' })
+  })
+
   it('returns the broker 402 response when payment fails', async () => {
     const tool = defineTool({
       id: 'svo.pay.deny',

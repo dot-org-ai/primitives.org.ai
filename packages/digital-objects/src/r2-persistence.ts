@@ -5,9 +5,16 @@
  * using Cloudflare R2 object storage.
  */
 
-/// <reference types="@cloudflare/workers-types" />
-
 import type { DigitalObjectsProvider, Noun, Verb, Thing, Action } from './types.js'
+
+// The root entry point also serves ordinary Node consumers. Expose only
+// the operations used here so it works without ambient Worker declarations.
+interface SnapshotBucket {
+  put(key: string, value: string): Promise<unknown>
+  get(key: string): Promise<{ text(): Promise<string>; json<T>(): Promise<T> } | null>
+  list(options: { prefix: string }): Promise<{ objects: readonly { key: string }[] }>
+  delete(keys: string[]): Promise<void>
+}
 
 /**
  * Snapshot data structure
@@ -56,7 +63,7 @@ export interface SnapshotResult {
  */
 export async function createSnapshot(
   provider: DigitalObjectsProvider,
-  r2: R2Bucket,
+  r2: SnapshotBucket,
   namespace: string,
   options?: SnapshotOptions
 ): Promise<SnapshotResult> {
@@ -104,7 +111,7 @@ export async function createSnapshot(
  */
 export async function restoreSnapshot(
   provider: DigitalObjectsProvider,
-  r2: R2Bucket,
+  r2: SnapshotBucket,
   namespace: string,
   snapshotKey?: string
 ): Promise<void> {
@@ -156,7 +163,7 @@ export async function restoreSnapshot(
 /**
  * Append an operation to the WAL
  */
-export async function appendWAL(r2: R2Bucket, namespace: string, entry: WALEntry): Promise<void> {
+export async function appendWAL(r2: SnapshotBucket, namespace: string, entry: WALEntry): Promise<void> {
   const key = `wal/${namespace}/${entry.timestamp}.json`
   await r2.put(key, JSON.stringify(entry))
 }
@@ -166,7 +173,7 @@ export async function appendWAL(r2: R2Bucket, namespace: string, entry: WALEntry
  */
 export async function replayWAL(
   provider: DigitalObjectsProvider,
-  r2: R2Bucket,
+  r2: SnapshotBucket,
   namespace: string,
   afterTimestamp?: number
 ): Promise<number> {
@@ -220,7 +227,7 @@ export async function replayWAL(
  * Compact WAL by deleting entries older than the latest snapshot
  */
 export async function compactWAL(
-  r2: R2Bucket,
+  r2: SnapshotBucket,
   namespace: string,
   beforeTimestamp?: number
 ): Promise<number> {
@@ -341,7 +348,7 @@ export async function importJSONL(
  */
 export async function exportToR2(
   provider: DigitalObjectsProvider,
-  r2: R2Bucket,
+  r2: SnapshotBucket,
   key: string
 ): Promise<{ key: string; size: number }> {
   const jsonl = await exportJSONL(provider)
@@ -354,7 +361,7 @@ export async function exportToR2(
  */
 export async function importFromR2(
   provider: DigitalObjectsProvider,
-  r2: R2Bucket,
+  r2: SnapshotBucket,
   key: string
 ): Promise<{ nouns: number; verbs: number; things: number; actions: number }> {
   const obj = await r2.get(key)

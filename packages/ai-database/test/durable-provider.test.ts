@@ -1,0 +1,657 @@
+import { describe, expect, test, vi } from 'vitest'
+import { DB, createEntityOperations, createMemoryProvider, setProvider } from '../src/index.js'
+import { createRequestLoader, clearRequestLoader, loadEntity } from '../src/dataloader.js'
+import {
+  createDurableProvider,
+  entityRef,
+  type DurableClient,
+  type DurableAnswer,
+  type SnapshotOptions,
+} from '../src/durable.js'
+import { sealVersion, ZERO, type Command, type Version } from 'digital-objects/durable-contract'
+
+const scope = {
+  tenant: 'shop',
+  env: 'test',
+  ns: 'prints.example/gallery',
+  branch: 'main',
+  variant: 'A',
+}
+const route = { ...scope, owner: 'one', gen: 1, epoch: 1, obj: 'a'.repeat(64) }
+const order = { act: 'purchase-8', step: 1, key: 'web-8', order: 'o:8' }
+const initial = sealVersion({
+  ...route,
+  prev: ZERO,
+  seq: '1',
+  ts: 1,
+  actor: 'user',
+  session: 's',
+  act: 'setup',
+  step: 0,
+  type: 'Edition',
+  id: 'last',
+  event: 'create',
+  source: 'test',
+  rels: [],
+  deleted: 0,
+  data: '{"remaining":1,"next":40}',
+  content: '',
+})
+const about = { ...initial, verb: 'about', ref: entityRef('Edition', 'last') }
+
+// A structural transport spy, independent from the real SQLite Worker's tests.
+function fixture(firstRows?: DurableAnswer['rows']) {
+  let current: Version | null = initial
+  const writes: Omit<Command, 'actor' | 'session'>[] = []
+  const reads: SnapshotOptions[] = []
+  const client: DurableClient = {
+    owner(s, owner) {
+      expect(s).toEqual(scope)
+      expect(owner).toBe(route.owner)
+      return {
+        async get() {
+          return current
+        },
+        async mutate(command) {
+          writes.push(command)
+          const { act, key, step, type, id, event } = command
+          const prev = current
+          const seq = String(Number(prev?.seq ?? 0) + 1)
+          current = sealVersion({
+            ...route,
+            actor: 'user',
+            session: 's',
+            source: 'test',
+            act,
+            step,
+            type,
+            id,
+            event,
+            seq,
+            ts: Number(seq),
+            prev: prev?.digest ?? ZERO,
+            rels: command.rels ?? [],
+            deleted: command.deleted ?? 0,
+            data: command.data ?? prev?.data ?? '{}',
+            content: '',
+          })
+          return {
+            ...route,
+            seq,
+            digest: current.digest,
+            act,
+            key,
+            step,
+            inputHash: ZERO,
+            result: {},
+          }
+        },
+      }
+    },
+    async query(scopes, query, options = {}) {
+      expect(scopes).toEqual([scope])
+      reads.push(options)
+      if (firstRows && reads.length === 1) {
+        return { pins: [{ scope, commit: 'first', heads: [initial] }], rows: firstRows }
+      }
+      const rows = query.kind === 'outgoing' || query.kind === 'incoming' ? [about] : [initial]
+      return { pins: [{ scope, commit: 'v1', heads: [initial] }], rows }
+    },
+  }
+  return {
+    client,
+    writes,
+    reads,
+    setCurrent(row: Version | null) {
+      current = row
+    },
+    provider: createDurableProvider({ client, scope, route: () => 'one' }),
+  }
+}
+
+describe('scoped provider', () => {
+  test('DB uses the injected provider for CRUD even with a global provider and an unrelated loader', async () => {
+    const { provider, writes, setCurrent } = fixture()
+    setCurrent(null)
+    const global = createMemoryProvider()
+    await global.create('Edition', 'last', { remaining: 99, next: 7 })
+    setProvider(global)
+    createRequestLoader(global)
+    try {
+      const { db } = DB({ Edition: { remaining: 'number', next: 'number' } }, { provider })
+      const created = await db.Edition.create('last', { remaining: 1, next: 40 })
+      expect(created).toMatchObject({ $type: 'Edition', $id: 'last', remaining: 1 })
+      expect(writes[0]).toMatchObject({ expected: '0', type: 'Edition', id: 'last' })
+      expect(await loadEntity(provider, 'Edition', 'last')).toMatchObject({ remaining: 1 })
+      expect(await db.Edition.get('last')).toMatchObject({ remaining: 1 })
+      expect(await db.Edition.update('last', { remaining: 0 })).toMatchObject({
+        next: 40,
+        remaining: 0,
+      })
+      expect(writes[1]!.expected).toBe('1')
+      expect(await db.Edition.delete('last')).toBe(true)
+      expect(writes[2]).toMatchObject({ deleted: 1, expected: '2' })
+      expect(await db.Edition.get('last')).toBeNull()
+      expect(await global.get('Edition', 'last')).toMatchObject({ remaining: 99 })
+    } finally {
+      clearRequestLoader()
+    }
+  })
+
+  test('lazy relation, batched relation and tagged queries stay on their instance', async () => {
+    const left = createMemoryProvider()
+    const right = createMemoryProvider()
+    for (const [provider, name] of [
+      [left, 'alice'],
+      [right, 'bob'],
+    ] as const) {
+      await provider.create('User', 'same', { name })
+      await provider.create('Book', 'same', { author: 'same' })
+    }
+    setProvider(right)
+    const schema = { User: { name: 'string' }, Book: { author: 'User.books' } } as const
+    const a = DB(schema, { provider: left }).db
+    const b = DB(schema, { provider: () => right }).db
+    const [bookA, bookB] = await Promise.all([a.Book.get('same'), b.Book.get('same')])
+    expect(await bookA!.author).toMatchObject({ name: 'alice' })
+    expect(await bookB!.author).toMatchObject({ name: 'bob' })
+    const book = a.Book.get('same')
+    expect(await Reflect.get(book, 'author').name).toBe('alice')
+    const names = a.Book.list().map((book) => book.author.name)
+    expect(await names).toEqual(['alice'])
+    expect(await names.map((name) => name + '!')).toEqual(['alice!'])
+    const books = await a.Book.list()
+    expect(await books.map((book) => book.author.name)).toEqual(['alice'])
+    const users = createEntityOperations('User', a.$schema.entities.get('User')!, a.$schema)
+    expect(await users.get('same')).toMatchObject({ name: 'alice' })
+    const reply = await a.User`show all`
+    expect(reply.results[0]).toMatchObject({ name: 'alice' })
+  })
+
+  test('reservation retries preserve the exact caller action, step and order', async () => {
+    const { provider, writes } = fixture()
+    await provider.reserve('Edition', 'last', order)
+    await provider.reserve('Edition', 'last', order)
+    expect(writes[0]).toEqual(writes[1])
+    expect(writes[0]).toMatchObject({
+      event: 'reserve',
+      key: order.key,
+      step: 1,
+      reserve: { order: 'o:8' },
+    })
+  })
+
+  test('batch loading combines nested relation paths across records on the same provider', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('City', 'A', { name: 'Austin' })
+    await provider.create('City', 'B', { name: 'Boston' })
+    await provider.create('Route', 'trip', { origin: 'A', destination: 'B' })
+    await provider.create('Driver', 'd', { route: 'trip' })
+    for (const id of ['1', '2']) await provider.create('Ride', id, { driver: 'd' })
+    const { db } = DB(
+      {
+        City: { name: 'string' },
+        Route: { origin: '->City', destination: '->City' },
+        Driver: { route: '->Route' },
+        Ride: { driver: '->Driver' },
+      } as const,
+      { provider }
+    )
+    const cities = await db.Ride.list().map(({ driver }, index) =>
+      index ? driver.route.destination.name : driver.route.origin.name
+    )
+    expect(cities).toEqual(['Austin', 'Boston'])
+  })
+
+  test('batches each typed ID once when union targets share a local ID', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('User', 'same', { name: 'Alice' })
+    await provider.create('Agent', 'same', { name: 'Rover' })
+    for (const [id, owner$matchedType] of ['User', 'Agent', 'Agent'].entries()) {
+      await provider.create('Book', String(id), { owner: 'same', owner$matchedType })
+    }
+    const { db } = DB(
+      { User: { name: 'string' }, Agent: { name: 'string' }, Book: { owner: '->User|Agent' } },
+      { provider }
+    )
+    const get = vi.spyOn(provider, 'get')
+    const owners = await db.Book.list().map((book) => book.owner)
+    expect(owners).toMatchObject([{ name: 'Alice' }, { name: 'Rover' }, { name: 'Rover' }])
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  test('retains matched types on nested batch loads for single and array fields', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('User', 'same', { name: 'Alice' })
+    await provider.create('Agent', 'same', { name: 'Rover' })
+    await provider.create('Book', 'b', {
+      owner: 'same',
+      owner$matchedType: 'Agent',
+      authors: ['same', 'same'],
+      authors$matchedTypes: ['Agent', 'User'],
+    })
+    await provider.create('Note', 'n', { book: 'b' })
+    const { db } = DB(
+      {
+        User: { name: 'string' },
+        Agent: { name: 'string' },
+        Book: { owner: '->User|Agent', authors: ['->User|Agent'] },
+        Note: { book: '->Book' },
+      } as const,
+      { provider }
+    )
+    expect(await db.Note.list().map((n) => n.book.owner.name)).toEqual(['Rover'])
+    expect(await db.Note.list().map((n) => n.book.authors[0]!.name)).toEqual(['Rover'])
+  })
+
+  test('resolves a typed union by index and as a whole, preserving empty and absent relations', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('User', 'same', { name: 'Alice' })
+    await provider.create('Agent', 'same', { name: 'Rover' })
+    await provider.create('Team', 'both', {
+      members: ['same', 'same', 'missing'],
+      members$matchedTypes: ['User', 'Agent', 'User'],
+    })
+    await provider.create('Team', 'empty', { members: [] })
+    await provider.create('Team', 'absent', {})
+    const { db } = DB(
+      {
+        User: { name: 'string' },
+        Agent: { name: 'string' },
+        Team: { members: ['->User|Agent'] },
+      } as const,
+      { provider }
+    )
+    const team = await db.Team.get('both')
+    const members = Reflect.get(team!, 'members')
+    expect(Array.isArray(members)).toBe(true)
+    expect(String(members[1])).toBe('same')
+    expect(await members[1]).toMatchObject({ name: 'Rover', $matchedType: 'Agent' })
+    expect(await members[2]).toBeNull()
+    expect(await members).toMatchObject([
+      { name: 'Alice', $matchedType: 'User' },
+      { name: 'Rover', $matchedType: 'Agent' },
+    ])
+    const related = vi.spyOn(provider, 'related')
+    expect(await (await db.Team.get('empty'))!.members).toEqual([])
+    expect(related).not.toHaveBeenCalled()
+    expect(await (await db.Team.get('absent'))!.members).toEqual([])
+    expect(related).toHaveBeenCalledWith('Team', 'absent', 'members')
+  })
+
+  test('pins caller generations per owner across retries and rejects stale mutations or receipts', async () => {
+    const calls: [string, number | undefined][] = []
+    const generations = { one: 2 }
+    let active = 2
+    let staleReply = false
+    const client: DurableClient = {
+      owner(_scope, owner) {
+        return {
+          async get() {
+            const { schema: _schema, h: _h, digest: _digest, ...fields } = initial
+            return sealVersion({ ...fields, owner, gen: active })
+          },
+          async mutate(cmd, generation) {
+            calls.push([owner, generation])
+            if (generation !== (owner === 'one' ? active : 1)) throw Error('stale_generation')
+            return {
+              ...initial,
+              owner,
+              gen: staleReply ? 1 : generation,
+              key: cmd.key,
+              act: cmd.act,
+              step: cmd.step,
+              inputHash: ZERO,
+              result: {},
+            }
+          },
+        }
+      },
+      async query() {
+        throw Error('unexpected_query')
+      },
+    }
+    const options = {
+      client,
+      scope,
+      route: (_: string, id: string) => (id === 'last' ? 'one' : 'two'),
+      generations,
+    }
+    const pinned = createDurableProvider(options)
+    generations.one = 3
+    const reserve = () => pinned.reserve('Edition', 'last', order)
+    expect((await reserve()).gen).toBe(2)
+    expect((await reserve()).gen).toBe(2)
+    expect((await pinned.reserve('Edition', 'other', order)).gen).toBe(1)
+    expect(calls).toEqual([
+      ['one', 2],
+      ['one', 2],
+      ['two', 1],
+    ])
+    staleReply = true
+    await expect(reserve()).rejects.toThrow('stale_generation')
+    staleReply = false
+    active = 3
+    await expect(reserve()).rejects.toThrow('stale_generation')
+    await expect(pinned.update('Edition', 'last', { remaining: 0 })).rejects.toThrow(
+      'stale_generation'
+    )
+    await expect(pinned.delete('Edition', 'last')).rejects.toThrow('stale_generation')
+    await expect(pinned.link('Edition', 'last', 'about', 'target')).rejects.toThrow(
+      'stale_generation'
+    )
+    expect(calls).toHaveLength(5)
+    const current = createDurableProvider(options)
+    expect((await current.reserve('Edition', 'last', order)).gen).toBe(3)
+    for (const gen of [0, -1, 1.5, 2 ** 32, NaN]) {
+      expect(() => createDurableProvider({ ...options, generations: { one: gen } })).toThrow(
+        'invalid_generation'
+      )
+    }
+  })
+
+  test('relation deltas round-trip typed IDs separately from opaque and URL refs', async () => {
+    const { provider, writes } = fixture()
+    const args = ['Edition', 'last', 'about', 'Article', 'user:1/a'] as const
+    await provider.relate(...args)
+    await provider.unrelate(...args)
+    await provider.link('Edition', 'last', 'ref', 'https://schema.org.ai/Dataset')
+    const edge = { verb: 'about', ref: 'entity:Article:user%3A1%2Fa' }
+    expect(writes[0]!.rels).toEqual([{ ...edge, deleted: 0 }])
+    expect(writes[1]!.rels).toEqual([{ ...edge, deleted: 1 }])
+    expect(writes[2]!.rels![0]!.ref).toBe('https://schema.org.ai/Dataset')
+  })
+
+  test('a single pin covers concurrent queries, subsequent relations and typed DB reads', async () => {
+    const { provider, reads } = fixture()
+    await expect(provider.list('Edition')).rejects.toThrow('snapshot_required')
+    const pinned = provider.snapshot({ atLeast: [initial] })
+    const { db } = DB({ Edition: { remaining: 'number', next: 'number' } }, { provider: pinned })
+    const [entries, targets] = await Promise.all([
+      pinned.list('Edition'),
+      pinned.related('Edition', 'last', 'about'),
+    ])
+    expect(entries).toEqual(targets)
+    expect(await db.Edition.find({ remaining: 1 })).toMatchObject([{ $id: 'last' }])
+    expect(reads[0]).toEqual({ atLeast: [initial] })
+    expect(reads.slice(1)).toEqual(Array.from({ length: 3 }, () => ({ asOf: ['v1'] })))
+    await expect(pinned.reserve('Edition', 'last', order)).rejects.toThrow('read_only_snapshot')
+    await expect(pinned.list('Edition', { where: { next: { gt: 39 } } })).rejects.toThrow(
+      'unsupported_predicate'
+    )
+  })
+
+  test('never forwards a proof from another tenant to the projection', async () => {
+    const { provider, reads } = fixture()
+    const pinned = provider.snapshot({ atLeast: [{ ...initial, tenant: 'another' }] })
+    await expect(pinned.get('Edition', 'last')).rejects.toThrow('scope_mismatch')
+    expect(reads).toEqual([])
+  })
+
+  test('requires the original receipt on later reads even when the commit name matches', async () => {
+    const { provider, client, reads } = fixture()
+    const receipt = await provider.reserve('Edition', 'last', order)
+    const snapshot = provider.snapshot({ atLeast: [receipt] })
+    vi.spyOn(client, 'query').mockResolvedValueOnce({
+      pins: [{ scope, commit: 'v1', heads: [receipt] }],
+      rows: [{ ...initial, ...receipt, data: '{"remaining":0}' }],
+    })
+
+    await expect(snapshot.get('Edition', 'last')).resolves.toMatchObject({ remaining: 0 })
+    // The transport's next answer reverts both the row and its pin to sequence 1.
+    await expect(snapshot.get('Edition', 'last')).rejects.toThrow('incomplete_snapshot')
+    expect(reads).toEqual([{ asOf: ['v1'] }])
+  })
+
+  test('keeps the original owner heads even if the caller edits the raw answer', async () => {
+    const { provider, client } = fixture()
+    const next = await provider.reserve('Edition', 'last', order)
+    const snapshot = provider.snapshot()
+    const answer = await snapshot.query({ kind: 'where', where: {} })
+    answer.pins[0]!.heads[0] = next
+    vi.spyOn(client, 'query').mockResolvedValueOnce({
+      pins: [{ scope, commit: 'v1', heads: [next] }],
+      rows: [],
+    })
+    await expect(snapshot.list('Edition')).rejects.toThrow('incomplete_snapshot')
+    await expect(snapshot.list('Edition')).resolves.toMatchObject([{ remaining: 1 }])
+  })
+
+  test('allows owner heads in another order but rejects an omitted owner', async () => {
+    const { provider, client } = fixture()
+    const other = { ...initial, owner: 'two' }
+    vi.spyOn(client, 'query')
+      .mockResolvedValueOnce({ pins: [{ scope, commit: 'v1', heads: [initial, other] }], rows: [] })
+      .mockResolvedValueOnce({ pins: [{ scope, commit: 'v1', heads: [other, initial] }], rows: [] })
+    const snapshot = provider.snapshot()
+    await expect(snapshot.list('Edition')).resolves.toEqual([])
+    await expect(snapshot.list('Edition')).resolves.toEqual([])
+    await expect(snapshot.list('Edition')).rejects.toThrow('incomplete_snapshot')
+  })
+
+  test('rejects an absent pin array before accepting a commit', async () => {
+    const { provider, client } = fixture()
+    const snapshot = provider.snapshot()
+    // @ts-expect-error A malformed transport response can omit the pins.
+    vi.spyOn(client, 'query').mockResolvedValueOnce({ rows: [initial] })
+    await expect(snapshot.list('Edition')).rejects.toThrow('scope_mismatch')
+    await expect(snapshot.list('Edition')).resolves.toMatchObject([{ remaining: 1 }])
+  })
+
+  test.each([{ remaining: 0 }, { remaining: '1' }, { remaining: true }, { missing: null }])(
+    'rejects a document contradicting %o before pinning',
+    async (where) => {
+      const { provider, reads } = fixture([initial])
+      const options = { atLeast: [initial] }
+      const snapshot = provider.snapshot(options)
+      await expect(snapshot.list('Edition', { where })).rejects.toThrow('unexpected_row')
+      await expect(snapshot.list('Edition', { where: { remaining: 1 } })).resolves.toMatchObject([
+        { remaining: 1 },
+      ])
+      expect(reads).toEqual([options, options])
+    }
+  )
+
+  test('accepts matching typed scalar predicates including null', async () => {
+    const where = { label: '1', remaining: 1, sold: false, owner: null }
+    const row = { ...initial, data: JSON.stringify(where) }
+    const snapshot = fixture([row]).provider.snapshot()
+    await expect(snapshot.query({ kind: 'where', where })).resolves.toMatchObject({ rows: [row] })
+  })
+
+  test.each([
+    { rows: [initial, initial], error: 'ambiguous_point' },
+    { rows: [about], error: 'unexpected_row' },
+    { rows: [{ ...initial, data: '' }], error: 'invalid_data' },
+    { rows: [{ ...initial, data: '[]' }], error: 'invalid_data' },
+    { rows: [{ ...initial, data: 'null' }], error: 'invalid_data' },
+    { rows: [{ ...initial, data: '{"next":9007199254740992}' }], error: 'unsafe_number' },
+  ])('rejects bad point result %# before pinning ($error)', async ({ rows, error }) => {
+    const { provider, reads } = fixture(rows)
+    const options = { atLeast: [initial] }
+    const snapshot = provider.snapshot(options)
+    await expect(snapshot.get('Edition', 'last')).rejects.toThrow(error)
+    await expect(snapshot.get('Edition', 'last')).resolves.toMatchObject({ next: 40 })
+    await snapshot.list('Edition')
+    expect(reads).toEqual([options, options, { asOf: ['v1'] }])
+  })
+
+  test('checks all verbs before loading any related targets or pinning their commit', async () => {
+    const { provider, reads } = fixture([about, { ...about, verb: 'other' }])
+    const options = { atLeast: [initial] }
+    const snapshot = provider.snapshot(options)
+    await expect(snapshot.related('Edition', 'last', 'about')).rejects.toThrow('unexpected_row')
+    expect(reads).toEqual([options])
+    await expect(snapshot.related('Edition', 'last', 'about')).resolves.toMatchObject([
+      { next: 40 },
+    ])
+    expect(reads).toEqual([options, options, { asOf: ['v1'] }])
+  })
+
+  test('rejects invalid direct queries before calling the projection', async () => {
+    const { provider, reads } = fixture()
+    const snapshot = provider.snapshot()
+    await expect(snapshot.query({ kind: 'point', id: '' })).rejects.toThrow('invalid_query')
+    await expect(snapshot.query({ kind: 'outgoing', verb: '' })).rejects.toThrow('invalid_query')
+    await expect(
+      // @ts-expect-error Untyped clients can send nested predicates.
+      snapshot.query({ kind: 'where', where: { next: { gt: 39 } } })
+    ).rejects.toThrow('unsupported_predicate')
+    await expect(snapshot.query({ kind: 'where', where: { next: Infinity } })).rejects.toThrow(
+      'unsafe_number'
+    )
+    expect(reads).toEqual([])
+  })
+
+  test('validates raw document and edge results before returning them', async () => {
+    const { provider } = fixture([initial])
+    const snapshot = provider.snapshot()
+    await expect(snapshot.query({ kind: 'outgoing' })).rejects.toThrow('unexpected_row')
+    await expect(snapshot.query({ kind: 'incoming', verb: 'other' })).rejects.toThrow(
+      'unexpected_row'
+    )
+    await expect(snapshot.query({ kind: 'incoming', target: 'order:8' })).rejects.toThrow(
+      'unexpected_row'
+    )
+    await expect(snapshot.query({ kind: 'incoming', target: about.ref })).resolves.toMatchObject({
+      rows: [about],
+    })
+    const malformed = fixture([initial, { ...initial, data: '{' }]).provider.snapshot()
+    await expect(malformed.query({ kind: 'where', where: {} })).rejects.toThrow('invalid_data')
+  })
+
+  test('retains raw tombstones and permits untyped points across types', async () => {
+    const rows = [initial, { ...initial, type: 'Book', deleted: 1 as const, data: '' }]
+    const snapshot = fixture(rows).provider.snapshot()
+    const answer = await snapshot.query({ kind: 'point', id: 'last', includeDeleted: true })
+    expect(answer.rows).toEqual(rows)
+  })
+
+  test.each(['base', 'domain'] as const)(
+    'allows incoming %s matches with different paths',
+    async (match) => {
+      const edge = { ...about, ref: 'https://example.org/books/2' }
+      const snapshot = fixture([edge]).provider.snapshot()
+      const answer = await snapshot.query({
+        kind: 'incoming',
+        target: 'https://example.org/books',
+        match,
+      })
+      expect(answer.rows).toEqual([edge])
+    }
+  )
+
+  test('wrong scope, unsafe numbers, stale proof and inconsistent pins fail closed', async () => {
+    const { provider, setCurrent } = fixture()
+    const { schema: _schema, h: _h, digest: _digest, ...fields } = initial
+    setCurrent(sealVersion({ ...fields, tenant: 'hidden' }))
+    await expect(provider.get('Edition', 'last')).rejects.toThrow('scope_mismatch')
+    setCurrent(sealVersion({ ...fields, data: '{"wide":18446744073709551615}' }))
+    await expect(provider.update('Edition', 'last', { next: 2 })).rejects.toThrow('unsafe_number')
+    await expect(
+      provider.snapshot({ atLeast: [{ ...initial, seq: '2' }] }).list('Edition')
+    ).rejects.toThrow('incomplete_snapshot')
+    await expect(provider.snapshot({ asOf: ['other'] }).list('Edition')).rejects.toThrow(
+      'scope_mismatch'
+    )
+  })
+})
+
+describe('durable request isolation', () => {
+  test('an echoed scope and receipt cannot change subsequent reads', async () => {
+    const { provider, client } = fixture()
+    const tenants: string[] = []
+    vi.spyOn(client, 'query').mockImplementation(async ([requested], _query, options) => {
+      tenants.push(requested!.tenant)
+      return {
+        pins: [{ scope: requested!, commit: 'v1', heads: options?.atLeast ?? [initial] }],
+        rows: [],
+      }
+    })
+    const snapshot = provider.snapshot({ atLeast: [initial] })
+    const answer = await snapshot.query({ kind: 'where', where: {} })
+    answer.pins[0]!.scope.tenant = 'other'
+    answer.pins[0]!.heads[0]!.seq = '2'
+    await expect(snapshot.list('Edition')).resolves.toEqual([])
+    expect(tenants).toEqual(['shop', 'shop'])
+  })
+
+  test('owner reads and writes receive independent scopes', async () => {
+    const { provider, client } = fixture()
+    const owner = vi.spyOn(client, 'owner')
+    await provider.get('Edition', 'last')
+    owner.mock.calls[0]![0].tenant = 'other'
+    await provider.reserve('Edition', 'last', order)
+    owner.mock.calls[1]![0].tenant = 'other'
+    await expect(provider.get('Edition', 'last')).resolves.toMatchObject({ $id: 'last' })
+  })
+
+  test('checks point results against the ID requested before awaiting a response', async () => {
+    const { provider } = fixture()
+    const request = { kind: 'point' as const, type: 'Edition', id: 'other' }
+    const pending = provider.snapshot().query(request)
+    request.id = 'last'
+    await expect(pending).rejects.toThrow('unexpected_row')
+  })
+
+  test('captures predicates before waiting for a concurrent query to pin the commit', async () => {
+    const { provider } = fixture()
+    const snapshot = provider.snapshot()
+    const first = snapshot.get('Edition', 'last')
+    const where = { remaining: 0 }
+    const pending = snapshot.list('Edition', { where })
+    where.remaining = 1
+    await first
+    await expect(pending).rejects.toThrow('unexpected_row')
+  })
+
+  test('checks receipts against the submitted action and keeps the command independent', async () => {
+    const { provider, client } = fixture()
+    const input = {
+      type: 'Edition',
+      id: 'last',
+      event: 'reserve',
+      key: 'web-9',
+      act: 'purchase-9',
+      step: 1,
+      reserve: { order: 'o:9' },
+    }
+    const mutate = vi.fn(async () => ({
+      ...initial,
+      key: 'web-9',
+      act: 'other',
+      step: 1,
+      inputHash: ZERO,
+      result: {},
+    }))
+    vi.spyOn(client, 'owner').mockReturnValue({ get: async () => null, mutate })
+    const pending = provider.mutate(input)
+    input.act = 'other'
+    input.reserve.order = 'o:10'
+    await expect(pending).rejects.toThrow('unexpected_receipt')
+    expect(mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ act: 'purchase-9', reserve: { order: 'o:9' } }),
+      1
+    )
+  })
+
+  test('captures search fields and pagination before the read starts', async () => {
+    const { provider } = fixture()
+    const snapshot = provider.snapshot()
+    const options = { fields: ['$id'], limit: 1 }
+    const search = snapshot.search('Edition', 'last', options)
+    const list = snapshot.list('Edition', options)
+    options.fields[0] = 'remaining'
+    options.limit = 0
+    await expect(search).resolves.toMatchObject([{ $id: 'last' }])
+    await expect(list).resolves.toMatchObject([{ $id: 'last' }])
+  })
+
+  test('captures nested updates before reading the previous version', async () => {
+    const { provider } = fixture()
+    const patch = { details: { buyer: 'alice' } }
+    const pending = provider.update('Edition', 'last', patch)
+    patch.details.buyer = 'bob'
+    await expect(pending).resolves.toMatchObject({ details: { buyer: 'alice' } })
+  })
+})

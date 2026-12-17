@@ -6,6 +6,9 @@ import {
   createProject,
   workflow,
   materializeProject,
+  taskQueue,
+  startTask,
+  completeTask,
   getDependants,
   getDependencies,
   getReadyTasks,
@@ -196,6 +199,54 @@ describe('Project DSL', () => {
   })
 
   describe('materializeProject()', () => {
+    it('runs parallel branches between sequential steps under their project IDs', async () => {
+      const project = workflow('Build').task('A').parallel(task('B'), task('C')).task('D').build()
+      const { tasks } = await materializeProject(project)
+      const [a, b, c, d] = tasks
+      const worker = { type: 'agent', id: 'builder' } as const
+      const ready = async () =>
+        getReadyTasks(await taskQueue.query({ projectId: project.id })).map((t) => t.id)
+
+      expect(await ready()).toEqual([a.id])
+      expect(await startTask(b.id, worker)).toBeUndefined()
+      expect((await startTask(a.id, worker))?.status).toBe('in_progress')
+      await completeTask(a.id, 'built')
+      expect(await ready()).toEqual([b.id, c.id])
+      await completeTask(c.id, 'done')
+      expect(await startTask(d.id, worker)).toBeUndefined()
+      await completeTask(b.id, 'done')
+      expect(await ready()).toEqual([d.id])
+
+      const repeated = await materializeProject(project)
+      expect(repeated.tasks[0].output.value).toBe('built')
+      expect(repeated.tasks).toEqual(await taskQueue.query({ projectId: project.id }))
+    })
+
+    it('keeps root branches independent and joins only the last step of each nested branch', async () => {
+      const project = createProject({
+        name: 'Parallel project',
+        defaultMode: 'parallel',
+        tasks: [
+          task('Independent'),
+          sequential(
+            task('Setup'),
+            parallel(sequential(task('Build'), task('Test')), task('Review')),
+            task('Ship')
+          ),
+        ],
+      })
+      const { tasks } = await materializeProject(project)
+      expect(getReadyTasks(tasks).map((t) => t.verb)).toEqual(['Independent', 'Setup'])
+      expect(tasks.map((t) => getDependencies(t, tasks).map((dep) => dep.verb))).toEqual([
+        [],
+        [],
+        ['Setup'],
+        ['Build'],
+        ['Setup'],
+        ['Test', 'Review'],
+      ])
+    })
+
     it('should convert project to actual Task objects', async () => {
       const project = createProject({
         name: 'Test Project',
@@ -360,6 +411,14 @@ describe('Project DSL', () => {
         expect(ready).toHaveLength(2)
         expect(ready.map((t) => t.id)).toContain('task_1')
         expect(ready.map((t) => t.id)).toContain('task_2')
+      })
+
+      it('excludes scheduled tasks until they are due', () => {
+        const tasks = createTestTasks()
+        tasks[0]!.scheduledFor = new Date(Date.now() + 60000)
+        expect(getReadyTasks(tasks)).toEqual([])
+        tasks[0]!.scheduledFor = new Date(0)
+        expect(getReadyTasks(tasks)).toEqual([tasks[0]])
       })
 
       it('should exclude non-queued tasks', () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { createTaskQueue, createTask } from '../src/index.js'
+import { createTaskQueue } from '../src/index.js'
 import type { FunctionDefinition, WorkerRef, AnyTask, TaskQueue } from '../src/index.js'
 
 describe('TaskQueue', () => {
@@ -17,6 +17,68 @@ describe('TaskQueue', () => {
   })
 
   describe('add() and get()', () => {
+    it.each(['before', 'after'])(
+      'queues a dependant added %s its completed prerequisite',
+      async (order) => {
+        const prerequisite: AnyTask = {
+          id: 'imported',
+          verb: 'import',
+          status: 'completed',
+          priority: 'normal',
+          createdAt: new Date(),
+          output: 'saved',
+        }
+        const child: AnyTask = {
+          id: 'child',
+          verb: 'process',
+          status: 'blocked',
+          priority: 'normal',
+          createdAt: new Date(),
+          dependencies: [{ type: 'blocked_by', taskId: prerequisite.id }],
+        }
+        if (order === 'before') await queue.add(child)
+        await queue.add(prerequisite)
+        if (order === 'after') await queue.add(child)
+
+        const released = await queue.get(child.id)
+        expect(released).toMatchObject({ status: 'queued', dependencies: [{ satisfied: true }] })
+        await queue.complete(prerequisite.id, 'replacement')
+        expect(await queue.get(child.id)).toEqual(released)
+        expect((await queue.get(prerequisite.id))?.output).toBe('saved')
+      }
+    )
+
+    it('resolves completed prerequisites in this queue and preserves remaining links', async () => {
+      const step: AnyTask = {
+        id: 'first',
+        verb: 'build',
+        status: 'queued',
+        priority: 'normal',
+        createdAt: new Date(),
+      }
+      await queue.add(step)
+      await queue.complete('first', 'ok')
+      await queue.add({ ...step, id: 'second' })
+      await queue.add({
+        ...step,
+        id: 'last',
+        status: 'blocked',
+        dependencies: [
+          { type: 'blocked_by', taskId: 'first' },
+          { type: 'related_to', taskId: 'first' },
+          { type: 'blocked_by', taskId: 'second' },
+        ],
+      })
+      expect((await queue.get('last'))?.dependencies).toEqual([
+        { type: 'blocked_by', taskId: 'first', satisfied: true },
+        { type: 'related_to', taskId: 'first' },
+        { type: 'blocked_by', taskId: 'second' },
+      ])
+      expect((await queue.get('last'))?.status).toBe('blocked')
+      await queue.update('second', { status: 'completed' })
+      expect((await queue.get('last'))?.status).toBe('queued')
+    })
+
     it('should add and retrieve a task', async () => {
       const task: AnyTask = {
         id: 'test_task_1',
@@ -42,6 +104,23 @@ describe('TaskQueue', () => {
   })
 
   describe('update()', () => {
+    it('keeps terminal outcomes when updating or re-adding the same ID', async () => {
+      const task: AnyTask = {
+        id: 'stop',
+        verb: 'stop',
+        status: 'queued',
+        priority: 'normal',
+        createdAt: new Date(),
+      }
+      await queue.add(task)
+      const cancelled = await queue.update(task.id, { status: 'cancelled' })
+      await queue.update(task.id, { status: 'queued' })
+      await queue.add(task)
+      await queue.complete(task.id, 'too late')
+      await queue.fail(task.id, 'too late')
+      expect(await queue.get(task.id)).toEqual(cancelled)
+    })
+
     it('should update task status', async () => {
       const task: AnyTask = {
         id: 'update_test',
@@ -341,10 +420,58 @@ describe('TaskQueue', () => {
       const worker: WorkerRef = { type: 'agent', id: 'agent_1' }
       const next = await queue.getNextForWorker(worker)
       expect(next).toBeUndefined()
+      expect(await queue.claim(task.id, worker)).toBe(false)
+      expect((await queue.get(task.id))?.status).toBe('queued')
     })
   })
 
   describe('claim()', () => {
+    it('enforces worker eligibility on direct claims without changing the task on denial', async () => {
+      await queue.add({
+        id: 'release',
+        verb: 'release',
+        tool: createTestFunc('release'),
+        status: 'queued',
+        priority: 'normal',
+        allowedWorkers: ['human'],
+        createdAt: new Date(),
+        events: [],
+      })
+      const agent: WorkerRef = { type: 'agent', id: 'agent' }
+      expect(await queue.getNextForWorker(agent)).toBeUndefined()
+      expect(await queue.claim('release', agent)).toBe(false)
+      const after = await queue.get('release')
+      expect(after?.status).toBe('queued')
+      expect(after?.assignment).toBeUndefined()
+      expect(after?.events?.map((event) => event.type)).toEqual(['created'])
+      expect(await queue.claim('release', { type: 'human', id: 'owner' })).toBe(true)
+    })
+
+    it('assigns a contested task exactly once and exposes no stale offer', async () => {
+      await queue.add({
+        id: 'review',
+        verb: 'review',
+        tool: createTestFunc('review'),
+        status: 'queued',
+        priority: 'normal',
+        createdAt: new Date(),
+        events: [],
+      })
+      const workers: WorkerRef[] = [
+        { type: 'human', id: 'a' },
+        { type: 'human', id: 'b' },
+      ]
+      const discovery = queue.getNextForWorker(workers[1]!)
+      const claims = await Promise.all(workers.map((worker) => queue.claim('review', worker)))
+      expect(claims).toEqual([true, false])
+      expect(await discovery).toBeUndefined()
+      const after = await queue.get('review')
+      expect(after?.assignment?.worker).toEqual(workers[0])
+      expect(
+        after?.events?.filter((event) => event.type === 'assigned').map((event) => event.actor)
+      ).toEqual([workers[0]])
+    })
+
     it('should claim a task and assign it to worker', async () => {
       const task: AnyTask = {
         id: 'claim_test',
@@ -412,6 +539,8 @@ describe('TaskQueue', () => {
 
       const updated = await queue.get('complete_test')
       expect(updated!.status).toBe('completed')
+      expect(updated!.events?.map((event) => event.type)).toEqual(['created', 'completed'])
+      expect(updated!.output).toEqual({ value: 'Result data', producedAt: updated!.completedAt })
     })
 
     it('should satisfy dependencies in other tasks', async () => {
@@ -440,7 +569,8 @@ describe('TaskQueue', () => {
 
       const updated = await queue.get('dep_complete_2')
       expect(updated!.dependencies![0].satisfied).toBe(true)
-      expect(updated!.status).toBe('queued') // Unblocked
+      expect(updated!.status).toBe('queued')
+      expect(updated!.events?.map((event) => event.type)).toEqual(['created', 'unblocked'])
     })
   })
 
@@ -460,6 +590,9 @@ describe('TaskQueue', () => {
 
       const updated = await queue.get('fail_test')
       expect(updated!.status).toBe('failed')
+      expect(updated!.events?.map((event) => event.type)).toEqual(['created', 'failed'])
+      expect(updated!.error).toBe('Error message')
+      expect(updated!.completedAt).toBeInstanceOf(Date)
     })
   })
 

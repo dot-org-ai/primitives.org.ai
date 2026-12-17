@@ -14,7 +14,7 @@
  * against the captured calls.
  */
 
-import { describe, expect, it, vi } from 'vitest'
+import { assert, describe, expect, it, vi } from 'vitest'
 
 import {
   createCloudflareWorkflowsDurableExecution,
@@ -392,6 +392,7 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
         await ctx.sleep('1 second')
         await ctx.sleep(500)
         await ctx.sleep('1 minute')
+        await ctx.sleep('native duration')
       })
       const { step, sleepCalls } = makeFakeStep()
       await dx.entrypointHandler(
@@ -402,6 +403,7 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
         { name: '__sleep__1', duration: '1 second' },
         { name: '__sleep__2', duration: 500 },
         { name: '__sleep__3', duration: '1 minute' },
+        { name: '__sleep__4', duration: 'native duration' },
       ])
     })
 
@@ -496,6 +498,22 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       expect(result).toBe('ok')
     })
 
+    it('dispatches a fired schedule through the current registry even after unsubscribe', async () => {
+      const { binding, created } = makeFakeBinding()
+      const dx = createCloudflareWorkflowsDurableExecution({ binding, delay: async () => {} })
+      const sub = dx.defineSchedule('daily', '* * * * *', async () => 'old')
+      dx.register('daily', async () => 'current')
+      await dx.runSchedule('daily')
+      sub.unsubscribe()
+      const { step } = makeFakeStep()
+      const payload = created[0]?.params
+      assert.isDefined(payload)
+      await expect(dx.entrypointHandler({ payload, instanceId: 'triggered' }, step)).resolves.toBe(
+        'current'
+      )
+      await expect(dx.runSchedule('daily')).rejects.toThrow(/no schedule registered/)
+    })
+
     it('runSchedule throws when the schedule is not registered', async () => {
       const { binding } = makeFakeBinding()
       const dx = createCloudflareWorkflowsDurableExecution({ binding })
@@ -533,7 +551,13 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       await dx.sleep('500ms')
       await dx.sleep(250)
       await dx.sleep('1 second')
-      expect(sleeps).toEqual([500, 250, 1000])
+      await dx.sleep('1w')
+      await dx.sleep('1 week')
+      await dx.sleep(' 1.5 WEEKS ')
+      expect(sleeps).toEqual([500, 250, 1000, 604_800_000, 604_800_000, 907_200_000])
+      await expect(dx.sleep('native duration')).rejects.toThrow(
+        'Cloudflare Workflows adapter: unrecognised duration "native duration"'
+      )
     })
 
     it('top-level waitForEvent rejects with a helpful message', async () => {

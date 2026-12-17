@@ -7,12 +7,12 @@
  * @packageDocumentation
  */
 
-import type { ParsedField, ParsedEntity, ParsedSchema, EntitySchema } from '../types.js'
+import type { ParsedField, ParsedEntity, ParsedSchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
 import type { ReferenceSpec } from './types.js'
-import { isPrimitiveType } from './parse.js'
+import { loadEntity, matchedType } from '../dataloader.js'
 import { findBestMatchAcrossTypes } from './search-utils.js'
 
 // =============================================================================
@@ -535,345 +535,156 @@ export async function resolveReferenceSpec(
 // Entity Hydration
 // =============================================================================
 
-/**
- * Hydrate an entity with lazy-loaded relations
- *
- * For backward edges (direction === 'backward'), we query for entities
- * of the related type that have a reference pointing TO this entity.
- * This enables reverse lookups like "get all comments for a post".
- *
- * ## Backward Exact (<-) vs Backward Fuzzy (<~) Resolution
- *
- * This function handles both backward exact and backward fuzzy resolution,
- * but the resolution strategies differ:
- *
- * **Backward Exact (`<-`)**: Uses foreign key lookup (exact ID match)
- * - Queries `provider.list(type, { where: { backrefField: id } })`
- * - Returns all entities that explicitly reference the current entity
- * - Example: `Blog.posts: ['<-Post']` finds Posts where `post.blog === blog.$id`
- *
- * **Backward Fuzzy (`<~`)**: Uses pre-resolved IDs from semantic search
- * - During creation, `resolveBackwardFuzzy()` stores matched IDs
- * - Hydration retrieves entities using those stored IDs
- * - Example: `ICP.as: '<~Occupation'` was resolved via semantic search at creation time
- *
- * ## Resolution Cases
- *
- * - Single backward ref with stored ID: resolve directly (e.g., member.team = teamId)
- * - Single backward ref without stored ID: find related entity that points to us via relations
- * - Array backward ref with stored IDs: resolve each stored ID (backward fuzzy case)
- * - Array backward ref without stored IDs: query via backref lookup (backward exact case)
- */
+type Row = Record<string, unknown>
+
+// References behave like IDs until awaited. Keep their implementation details
+// non-enumerable so spreading an entity does not start a read.
+function reference(id: string, type: string, load: () => Promise<Row | null>) {
+  return new Proxy(
+    {},
+    {
+      get(_, key) {
+        switch (key) {
+          case 'then':
+            return (resolve: (row: Row | null) => void, reject: (error: unknown) => void) =>
+              load().then(resolve, reject)
+          case '$id':
+            return id
+          case '$type':
+            return type
+          case 'match':
+            return (pattern: RegExp) => id.match(pattern)
+          case 'valueOf':
+          case 'toString':
+          case Symbol.toPrimitive:
+            return () => id
+          default:
+            return undefined
+        }
+      },
+    }
+  )
+}
+
+/** Hydrate stored references lazily. DB arrays support awaiting individual
+ * entries, while standalone entity operations expose the raw IDs until the
+ * whole array is awaited. Both use the same provider and typed lookup. */
 export function hydrateEntity(
-  data: Record<string, unknown>,
+  data: Row,
   entity: ParsedEntity,
   schema: ParsedSchema,
-  resolveProvider: () => Promise<DBProvider>
-): Record<string, unknown> {
-  const hydrated: Record<string, unknown> = { ...data }
+  resolveProvider: () => Promise<DBProvider>,
+  arrayItems: 'ids' | 'references' = 'ids'
+): Row {
+  const hydrated = { ...data }
   const id = (data['$id'] || data['id']) as string
-  const typeName = entity.name
+  const hydrate = (row: Row, target: ParsedEntity) =>
+    hydrateEntity(row, target, schema, resolveProvider, arrayItems)
 
-  // Add lazy getters for relations
-  for (const [fieldName, field] of entity.fields) {
-    if (field.isRelation && field.relatedType) {
-      const relatedEntity = schema.entities.get(field.relatedType)
-      if (!relatedEntity) continue
+  for (const [name, field] of entity.fields) {
+    if (!field.isRelation || !field.relatedType) continue
+    const related = schema.entities.get(field.relatedType)
+    if (!related) continue
+    const backward = field.direction === 'backward'
+    const union = field.unionTypes?.length ? field.unionTypes : undefined
+    const types = union ?? [related.name]
+    const stored = data[name]
+    const targetType = (index?: number) => matchedType(data, name, index) ?? related.name
 
-      // Check if this is a backward edge
-      const isBackward = field.direction === 'backward'
-
-      // For forward single relations with stored IDs, create a proxy that:
-      // - Acts like a string (for .toMatch(), String(), etc.)
-      // - Can be awaited to get the related entity (thenable)
-      if (!isBackward && !field.isArray && data[fieldName]) {
-        const storedId = data[fieldName] as string
-        // For union types, we need to check all possible types
-        const typesToSearch =
-          field.unionTypes && field.unionTypes.length > 0 ? field.unionTypes : [field.relatedType!]
-        // Check if we have a stored matchedType from the creation
-        const storedMatchedType = data[`${fieldName}$matchedType`] as string | undefined
-
-        const thenableProxy = new Proxy({} as Record<string, unknown>, {
-          get(target, prop) {
-            if (prop === 'then') {
-              return (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
-                return (async () => {
-                  const provider = await resolveProvider()
-
-                  // If we have a stored matched type, use it directly
-                  if (storedMatchedType && typesToSearch.includes(storedMatchedType)) {
-                    const result = await provider.get(storedMatchedType, storedId)
-                    if (result) {
-                      const matchedEntity = schema.entities.get(storedMatchedType)
-                      if (matchedEntity) {
-                        const hydrated = hydrateEntity(
-                          result,
-                          matchedEntity,
-                          schema,
-                          resolveProvider
-                        )
-                        return { ...hydrated, $matchedType: storedMatchedType }
-                      }
-                    }
-                  }
-
-                  // For union types, try each type until we find the entity
-                  for (const searchType of typesToSearch) {
-                    const searchEntity = schema.entities.get(searchType)
-                    if (!searchEntity) continue
-
-                    const result = await provider.get(searchType, storedId)
-                    if (result) {
-                      const hydrated = hydrateEntity(result, searchEntity, schema, resolveProvider)
-                      // Include $matchedType to indicate which union type matched
-                      return { ...hydrated, $matchedType: searchType }
-                    }
-                  }
-                  return null
-                })().then(resolve, reject)
-              }
-            }
-            if (prop === Symbol.toPrimitive || prop === 'valueOf') {
-              return () => storedId
-            }
-            if (prop === 'toString') {
-              return () => storedId
-            }
-            if (prop === 'match') {
-              return (regex: RegExp) => storedId.match(regex)
-            }
-            if (prop === '$type') {
-              return storedMatchedType || field.relatedType
-            }
-            // Return the stored ID for $id property access (useful for equality checks)
-            if (prop === '$id') {
-              return storedId
-            }
-            // For any other property access, return undefined
-            // Note: Use problem.task.$id or String(problem.task) for equality checks
-            return undefined
-          },
-        })
-        hydrated[fieldName] = thenableProxy
-        continue
+    // A stored match identifies a specific collection. Only search other
+    // union members for older records that did not persist a type.
+    const lookup = async (provider: DBProvider, key: string, index?: number) => {
+      const match = matchedType(data, name, index)
+      for (const type of match ? [match] : types) {
+        const target = schema.entities.get(type)
+        if (!target) continue
+        const row = await loadEntity(provider, type, key)
+        if (!row) continue
+        const result = hydrate(row, target)
+        if (union || arrayItems === 'ids') result['$matchedType'] = type
+        return result
       }
-
-      // For forward array relations with stored IDs, create a thenable array that:
-      // - Behaves like a normal array of IDs (has length, can be iterated, etc.)
-      // - Can be awaited to fetch and hydrate the full entities
-      // Note: we create the proxy even for empty arrays so they have $type for batch loading detection
-      if (!isBackward && field.isArray && Array.isArray(data[fieldName])) {
-        const storedIds = data[fieldName] as string[]
-        // For union types, we need to check all possible types
-        const typesToSearch =
-          field.unionTypes && field.unionTypes.length > 0 ? field.unionTypes : [field.relatedType!]
-
-        // Create a proxy that wraps the array but adds thenable behavior
-        const thenableArray = new Proxy(storedIds, {
-          get(target, prop) {
-            if (prop === 'then') {
-              return (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
-                return (async () => {
-                  const provider = await resolveProvider()
-                  const results: Array<Record<string, unknown>> = []
-
-                  for (const targetId of storedIds) {
-                    // For union types, try each type until we find the entity
-                    for (const searchType of typesToSearch) {
-                      const searchEntity = schema.entities.get(searchType)
-                      if (!searchEntity) continue
-
-                      const result = await provider.get(searchType, targetId)
-                      if (result) {
-                        const hydrated = hydrateEntity(
-                          result,
-                          searchEntity,
-                          schema,
-                          resolveProvider
-                        )
-                        // Include $matchedType to indicate which union type matched
-                        results.push({ ...hydrated, $matchedType: searchType })
-                        break
-                      }
-                    }
-                  }
-                  return results
-                })().then(resolve, reject)
-              }
-            }
-            // Expose $type for batch loading detection
-            if (prop === '$type') {
-              return field.relatedType
-            }
-            // Expose $isArrayRelation marker for batch loading
-            if (prop === '$isArrayRelation') {
-              return true
-            }
-            // For all other properties, delegate to the actual array
-            const value = Reflect.get(target, prop)
-            // Bind methods to the target array
-            if (typeof value === 'function') {
-              return value.bind(target)
-            }
-            return value
-          },
-        })
-        hydrated[fieldName] = thenableArray
-        continue
-      }
-
-      // Define lazy getter
-      Object.defineProperty(hydrated, fieldName, {
-        get: () => {
-          // Check if this is a backward edge
-          if (isBackward && !field.isArray) {
-            // Case 1: Single backward ref
-            // Returns a Promise that resolves to the related entity
-            const storedId = data[fieldName] as string | undefined
-
-            return (async () => {
-              const provider = await resolveProvider()
-
-              if (storedId) {
-                // Has stored ID - directly fetch the related entity
-                const result = await provider.get(field.relatedType!, storedId)
-                return result ? hydrateEntity(result, relatedEntity, schema, resolveProvider) : null
-              }
-
-              // No stored ID - find via inverse relation lookup
-              // Find entities of relatedType that have this entity in their relations
-              for (const [relFieldName, relField] of relatedEntity.fields) {
-                if (
-                  relField.isRelation &&
-                  relField.relatedType === typeName &&
-                  relField.direction !== 'backward' &&
-                  relField.isArray
-                ) {
-                  // Found a forward array relation on related entity pointing to us
-                  // Check if any entity of relatedType has this entity in that relation
-                  const allRelated = await provider.list(field.relatedType!)
-                  for (const candidate of allRelated) {
-                    const candidateId = (candidate['$id'] || candidate['id']) as string
-                    const related = await provider.related(
-                      field.relatedType!,
-                      candidateId,
-                      relFieldName
-                    )
-                    if (related.some((r) => (r['$id'] || r['id']) === id)) {
-                      return hydrateEntity(candidate, relatedEntity, schema, resolveProvider)
-                    }
-                  }
-                }
-              }
-              return null
-            })()
-          }
-
-          // For forward relations and backward arrays, return async resolver
-          return (async () => {
-            const provider = await resolveProvider()
-
-            if (isBackward) {
-              // Case 2: Array backward ref
-              // For union types, we need to check all possible types
-              const typesToSearch =
-                field.unionTypes && field.unionTypes.length > 0
-                  ? field.unionTypes
-                  : [field.relatedType!]
-
-              // Check if we have stored IDs (e.g., from backward fuzzy resolution)
-              const storedIds = data[fieldName] as string[] | undefined
-              if (Array.isArray(storedIds) && storedIds.length > 0) {
-                // Use stored IDs directly - this handles backward fuzzy (<~) array fields
-                // For union types, try each type until we find the entity
-                const hydrated: Array<Record<string, unknown>> = []
-                for (const targetId of storedIds) {
-                  for (const searchType of typesToSearch) {
-                    const searchEntity = schema.entities.get(searchType)
-                    if (!searchEntity) continue
-
-                    const result = await provider.get(searchType, targetId)
-                    if (result) {
-                      const hydratedEntity = hydrateEntity(
-                        result,
-                        searchEntity,
-                        schema,
-                        resolveProvider
-                      )
-                      hydrated.push({ ...hydratedEntity, $matchedType: searchType })
-                      break
-                    }
-                  }
-                }
-                return hydrated
-              }
-
-              // No stored IDs - use backref lookup across all union types
-              // e.g., Blog.posts: ['<-Post'] - find Posts where post.blog === blog.$id
-              // The backref tells us which field on the related type stores our ID
-              const allResults: Array<Record<string, unknown>> = []
-
-              for (const searchType of typesToSearch) {
-                const searchEntity = schema.entities.get(searchType)
-                if (!searchEntity) continue
-
-                // If no explicit backref, infer from schema relationships
-                let backrefField = field.backref
-
-                if (!backrefField) {
-                  // Infer backref: look for a field on related entity that points to us
-                  for (const [relFieldName, relField] of searchEntity.fields) {
-                    if (
-                      relField.isRelation &&
-                      relField.relatedType === typeName &&
-                      relField.direction !== 'backward' &&
-                      !relField.isArray
-                    ) {
-                      // Found a forward single relation pointing to us - use its name
-                      backrefField = relFieldName
-                      break
-                    }
-                  }
-
-                  // Fallback to entity name lowercase if no explicit relation found
-                  if (!backrefField) {
-                    backrefField = typeName.toLowerCase()
-                  }
-                }
-
-                // Query the related type for entities that reference this entity
-                const results = await provider.list(searchType, {
-                  where: { [backrefField]: id },
-                })
-
-                for (const r of results) {
-                  const hydratedEntity = hydrateEntity(r, searchEntity, schema, resolveProvider)
-                  allResults.push({ ...hydratedEntity, $matchedType: searchType })
-                }
-              }
-
-              return allResults
-            } else if (field.isArray) {
-              // Forward array relation - get related entities via relationship
-              const results = await provider.related(entity.name, id, fieldName)
-              return Promise.all(
-                results.map((r) => hydrateEntity(r, relatedEntity, schema, resolveProvider))
-              )
-            } else {
-              // Forward single relation - get the stored ID and fetch
-              const relatedId = data[fieldName] as string | undefined
-              if (!relatedId) return null
-              const result = await provider.get(field.relatedType!, relatedId)
-              return result ? hydrateEntity(result, relatedEntity, schema, resolveProvider) : null
-            }
-          })()
-        },
-        enumerable: true,
-        configurable: true,
-      })
+      return null
     }
-  }
 
+    if (!field.isArray && stored && typeof stored === 'string') {
+      hydrated[name] = reference(stored, targetType(), async () =>
+        lookup(await resolveProvider(), stored)
+      )
+      continue
+    }
+
+    if (field.isArray && Array.isArray(stored) && (!backward || stored.length)) {
+      const load = async () => {
+        const provider = await resolveProvider()
+        const results = await Promise.all(stored.map((key, i) => lookup(provider, key, i)))
+        return results.filter((row) => row !== null)
+      }
+      if (backward) {
+        Object.defineProperty(hydrated, name, { enumerable: true, configurable: true, get: load })
+      } else {
+        const entries =
+          arrayItems === 'ids'
+            ? stored.slice()
+            : stored.map((key, i) =>
+                reference(key, targetType(i), async () => lookup(await resolveProvider(), key, i))
+              )
+        hydrated[name] = Object.assign(entries, {
+          $type: related.name,
+          $isArrayRelation: true,
+          then: (resolve: (rows: Row[]) => void, reject: (error: unknown) => void) =>
+            load().then(resolve, reject),
+        })
+      }
+      continue
+    }
+
+    // Without stored IDs, only exact inverse links and explicit forward
+    // relation lists need a lookup. Fuzzy matches were resolved at creation.
+    Object.defineProperty(hydrated, name, {
+      enumerable: true,
+      configurable: true,
+      async get() {
+        if (!backward) {
+          if (!field.isArray) return null
+          const rows = await (await resolveProvider()).related(entity.name, id, name)
+          return rows.map((row) => hydrate(row, related))
+        }
+        if (union && field.operator === '<~') return field.isArray ? [] : null
+        const provider = await resolveProvider()
+        const results: Row[] = []
+        for (const type of types) {
+          const target = schema.entities.get(type)
+          if (!target) continue
+          const inverse = [...target.fields].filter(
+            ([, other]) =>
+              other.isRelation &&
+              other.relatedType === entity.name &&
+              other.direction !== 'backward' &&
+              other.isArray !== field.isArray
+          )
+          if (field.isArray) {
+            const backref = field.backref || inverse[0]?.[0] || entity.name.toLowerCase()
+            const rows = await provider.list(type, { where: { [backref]: id } })
+            for (const row of rows) {
+              const result = hydrate(row, target)
+              if (union || arrayItems === 'ids') result['$matchedType'] = type
+              results.push(result)
+            }
+          } else {
+            for (const [link] of inverse) {
+              for (const candidate of await provider.list(type)) {
+                const from = (candidate['$id'] || candidate['id']) as string
+                const rows = await provider.related(type, from, link)
+                if (rows.some((row) => (row['$id'] || row['id']) === id))
+                  return hydrate(candidate, target)
+              }
+            }
+          }
+        }
+        return field.isArray ? results : null
+      },
+    })
+  }
   return hydrated
 }

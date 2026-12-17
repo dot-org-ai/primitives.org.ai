@@ -10,172 +10,148 @@
  * @packageDocumentation
  */
 
-// @ts-expect-error - cloudflare:workers is a Cloudflare-specific import
+/// <reference types="@cloudflare/workers-types" />
+
+import {
+  blockers,
+  isBlocking,
+  isDue,
+  isTerminal,
+  priorityOrder,
+  reconcile,
+  validProgress,
+} from './eligibility.js'
 import { WorkerEntrypoint, RpcTarget, DurableObject } from 'cloudflare:workers'
+import type {
+  CreateTaskOptions,
+  EnqueueOptions,
+  ExecuteOptions,
+  ListOptions,
+  ScheduleOptions,
+  TaskData,
+  TaskServiceAPI,
+  TaskStats,
+  WorkerRef,
+} from './client.js'
 
-// Cloudflare types for Durable Objects (not available in @cloudflare/workers-types at compile time)
-declare interface DurableObjectNamespace<T = unknown> {
-  idFromName(name: string): DurableObjectId
-  idFromString(id: string): DurableObjectId
-  newUniqueId(): DurableObjectId
-  get(id: DurableObjectId): DurableObjectStub<T>
-}
+export type {
+  CreateTaskOptions,
+  EnqueueOptions,
+  ExecuteOptions,
+  ListOptions,
+  ScheduleOptions,
+  TaskAssignment,
+  TaskData,
+  TaskDependency,
+  TaskPriority,
+  TaskProgress,
+  TaskStats,
+  TaskStatus,
+  WorkerRef,
+} from './client.js'
 
-declare interface DurableObjectId {
-  toString(): string
-  equals(other: DurableObjectId): boolean
-}
+// Cloudflare's generated RPC type narrows TaskData's unknown payloads to never.
+// Expose the owner's public methods with their declared task return types.
+type TaskStateStub = Pick<TaskStateDO, Exclude<keyof TaskStateDO, keyof DurableObject>> &
+  Pick<DurableObjectStub, 'id' | 'name'>
 
-type DurableObjectStub<T = unknown> = T & {
-  id: DurableObjectId
-  name?: string
-}
-
-declare interface DurableObjectState {
-  id: DurableObjectId
-  storage: DurableObjectStorage
-  blockConcurrencyWhile<T>(callback: () => Promise<T>): Promise<T>
-}
-
-declare interface DurableObjectStorage {
-  get<T>(key: string): Promise<T | undefined>
-  get<T>(keys: string[]): Promise<Map<string, T>>
-  put<T>(key: string, value: T): Promise<void>
-  put<T>(entries: Record<string, T>): Promise<void>
-  delete(key: string): Promise<boolean>
-  delete(keys: string[]): Promise<number>
-  list<T>(options?: {
-    prefix?: string
-    limit?: number
-    start?: string
-    end?: string
-  }): Promise<Map<string, T>>
-}
-
-declare interface Queue<T = unknown> {
-  send(message: T, options?: { contentType?: string }): Promise<void>
-  sendBatch(messages: { body: T; contentType?: string }[]): Promise<void>
-}
-
-declare interface Ai {
-  run(model: string, inputs: unknown): Promise<unknown>
-}
-
-// ============================================================================
-// Types
-// ============================================================================
-
-export type TaskStatus =
-  | 'pending'
-  | 'scheduled'
-  | 'queued'
-  | 'blocked'
-  | 'in_progress'
-  | 'completed'
-  | 'failed'
-  | 'cancelled'
-
-export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical'
-
-export interface WorkerRef {
-  type: 'agent' | 'human' | 'team' | 'any'
-  id: string
-  name?: string
-}
-
-export interface TaskDependency {
-  type: 'blocked_by'
-  taskId: string
-  satisfied: boolean
-}
-
-export interface TaskProgress {
-  percent: number
-  step?: string
-  updatedAt: Date
-}
-
-export interface TaskAssignment {
-  worker: WorkerRef
-  assignedAt: Date
-}
-
-export interface TaskData<TInput = unknown, TOutput = unknown> {
-  id: string
-  name: string
-  description: string
-  status: TaskStatus
-  priority: TaskPriority
-  input?: TInput
-  output?: TOutput
-  error?: string
-  scheduledFor?: Date
-  deadline?: Date
-  createdAt: Date
-  startedAt?: Date
-  completedAt?: Date
-  progress?: TaskProgress
-  dependencies?: TaskDependency[]
-  assignment?: TaskAssignment
-  metadata?: Record<string, unknown>
-}
-
-export interface CreateTaskOptions<TInput = unknown> {
-  id?: string
-  name: string
-  description: string
-  priority?: TaskPriority
-  input?: TInput
-  scheduledFor?: Date
-  deadline?: Date
-  tags?: string[]
-  metadata?: Record<string, unknown>
-  dependencies?: string[]
-}
-
-export interface ScheduleOptions {
-  priority?: TaskPriority
-}
-
-export interface ExecuteOptions {
-  worker?: WorkerRef
-}
-
-export interface ListOptions {
-  status?: TaskStatus | TaskStatus[]
-  priority?: TaskPriority
-  tags?: string[]
-  search?: string
-  sortBy?: 'createdAt' | 'priority'
-  sortOrder?: 'asc' | 'desc'
-  limit?: number
-  offset?: number
-}
-
-export interface EnqueueOptions {
-  delaySeconds?: number
-}
-
-export interface TaskStats {
-  total: number
-  byStatus: Record<string, number>
-  byPriority: Record<string, number>
-}
-
-// Environment bindings
 export interface Env {
-  TASK_STATE: DurableObjectNamespace<TaskStateDO>
+  TASK_STATE: Pick<DurableObjectNamespace, 'idFromName' | 'idFromString' | 'newUniqueId'> & {
+    get(id: DurableObjectId): TaskStateStub
+  }
   TASK_QUEUE?: Queue
-  AI?: Ai
+  AI?: { run(model: string, inputs: unknown): Promise<unknown> }
 }
 
-// Priority values for sorting
-const priorityOrder: Record<TaskPriority, number> = {
-  critical: 5,
-  urgent: 4,
-  high: 3,
-  normal: 2,
-  low: 1,
+type TaskPlan =
+  | ({ action: 'schedule'; scheduledFor: Date } & ScheduleOptions)
+  | ({ action: 'enqueue' } & EnqueueOptions)
+
+type TaskOutcome = { status: 'completed'; output: unknown } | { status: 'failed'; error: string }
+type TaskLookup = (id: string) => TaskData | undefined
+
+interface Denied {
+  denied: string
+}
+
+function requireTask(result: TaskData | Denied): TaskData {
+  if ('denied' in result) throw new Error(result.denied)
+  return result
+}
+
+function waiting(task: TaskData): boolean {
+  return ['pending', 'scheduled', 'queued', 'blocked'].includes(task.status)
+}
+
+function executionBlock(task: TaskData, now: Date): string | undefined {
+  if (task.status === 'in_progress') return `Task ${task.id} is already in progress`
+  if (!waiting(task)) return `Cannot execute ${task.status} task`
+  if (task.status === 'blocked' || task.dependencies?.some(isBlocking))
+    return `Task ${task.id} is blocked by dependencies`
+  if (!isDue(task, now)) return 'Task is scheduled for later'
+  return undefined
+}
+
+function retryCount(task: TaskData): number | null {
+  const count = task.metadata?.['retryCount'] ?? 0
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : null
+}
+
+function dependencyFailure(task: TaskData, get: TaskLookup): string | undefined {
+  if (task.metadata?.['failOnDependencyFailure'] !== true) return
+  const failed = task.dependencies?.find(({ taskId }) => get(taskId)?.status === 'failed')
+  if (failed) return `dependency ${failed.taskId} failed`
+  return undefined
+}
+
+function retryFailedTask(task: TaskData, get: TaskLookup): TaskData | Denied {
+  if (task.status !== 'failed') return { denied: 'Cannot retry task that is not failed' }
+  const failure = dependencyFailure(task, get)
+  if (failure) return { denied: failure }
+  const previous = retryCount(task)
+  const maximum = task.metadata?.['maxRetries'] ?? Infinity
+  if (
+    previous === null ||
+    typeof maximum !== 'number' ||
+    (maximum !== Infinity && !Number.isSafeInteger(maximum)) ||
+    maximum < 0
+  ) {
+    return { denied: 'Invalid retry metadata' }
+  }
+  if (previous >= maximum || previous === Number.MAX_SAFE_INTEGER)
+    return { denied: `Task ${task.id} has exceeded max retries (${maximum})` }
+
+  // Omit the previous attempt's fields from both the cache and the persisted value.
+  const next: TaskData = {
+    ...task,
+    status: 'pending',
+    metadata: { ...task.metadata, retryCount: previous + 1 },
+  }
+  delete next.error
+  delete next.startedAt
+  delete next.completedAt
+  delete next.progress
+  delete next.output
+  delete next.assignment
+  return next
+}
+
+function resolveDependencies(task: TaskData, get: TaskLookup): TaskData {
+  if (!waiting(task) || !task.dependencies?.length) return task
+  const dependencies = reconcile(
+    task.dependencies,
+    (link) => get(link.taskId)?.status === 'completed'
+  )
+  const error = dependencyFailure(task, get)
+  if (error) return { ...task, dependencies, status: 'failed', error, completedAt: new Date() }
+  // Queued and explicitly scheduled tasks keep their place while blocked.
+  let status = task.status
+  if (status === 'blocked' || status === 'pending') {
+    status = dependencies.some(isBlocking) ? 'blocked' : task.scheduledFor ? 'scheduled' : 'pending'
+  }
+  return dependencies !== task.dependencies || status !== task.status
+    ? { ...task, dependencies, status }
+    : task
 }
 
 // ============================================================================
@@ -188,155 +164,216 @@ const priorityOrder: Record<TaskPriority, number> = {
  * Uses a single DO instance to store all tasks for simplicity.
  * In production, you might shard by project or date.
  */
-export class TaskStateDO extends DurableObject {
-  declare ctx: DurableObjectState
-  declare env: Env
-
-  private tasks: Map<string, TaskData> = new Map()
-  private queue: string[] = [] // Task IDs in queue order
-  private initialized = false
+export class TaskStateDO extends DurableObject<Env> {
+  private readonly tasks = new Map<string, TaskData>()
+  private readonly dependants = new Map<string, Set<string>>()
+  private queue = new Set<string>()
+  private readonly ready: Promise<void>
 
   constructor(state: DurableObjectState, env: Env) {
     super(state, env)
+    this.ready = this.#restore()
   }
 
-  private async ensureInitialized(): Promise<void> {
-    if (this.initialized) return
-
-    // Load all tasks from storage
+  async #restore(): Promise<void> {
     const stored = await this.ctx.storage.list<TaskData>({ prefix: 'task:' })
-    for (const [key, task] of stored) {
-      const id = key.replace('task:', '')
-      // Restore Date objects
-      this.tasks.set(id, this.deserializeTask(task))
+    const order = await this.ctx.storage.get<string[]>('queue')
+    for (const id of order ?? []) {
+      if (stored.get(`task:${id}`)?.status === 'queued') this.queue.add(id)
     }
-
-    // Load queue
-    const storedQueue = await this.ctx.storage.get<string[]>('queue')
-    if (storedQueue) {
-      this.queue = storedQueue
+    for (const task of stored.values()) {
+      // Normalize older serialized dates once. Storage and RPC preserve Date objects.
+      for (const key of [
+        'createdAt',
+        'startedAt',
+        'completedAt',
+        'scheduledFor',
+        'deadline',
+      ] as const) {
+        const value = task[key]
+        if (value !== undefined && !(value instanceof Date)) task[key] = new Date(value)
+      }
+      if (task.progress) task.progress.updatedAt = new Date(task.progress.updatedAt)
+      if (task.assignment) task.assignment.assignedAt = new Date(task.assignment.assignedAt)
+      this.#remember(task)
+      // Recover tasks saved before the old two-write enqueue recorded their order.
+      if (task.status === 'queued') this.queue.add(task.id)
     }
-
-    this.initialized = true
+    // Older owners wrote outcomes and notified children in separate RPCs.
+    await this.#commit([...this.tasks.values()])
   }
 
-  private serializeTask(task: TaskData): TaskData {
-    const result: TaskData = {
-      ...task,
-      createdAt: task.createdAt instanceof Date ? task.createdAt : new Date(task.createdAt),
-    }
-
-    if (task.startedAt !== undefined) {
-      result.startedAt = task.startedAt instanceof Date ? task.startedAt : new Date(task.startedAt)
-    }
-    if (task.completedAt !== undefined) {
-      result.completedAt =
-        task.completedAt instanceof Date ? task.completedAt : new Date(task.completedAt)
-    }
-    if (task.scheduledFor !== undefined) {
-      result.scheduledFor =
-        task.scheduledFor instanceof Date ? task.scheduledFor : new Date(task.scheduledFor)
-    }
-    if (task.deadline !== undefined) {
-      result.deadline = task.deadline instanceof Date ? task.deadline : new Date(task.deadline)
-    }
-    if (task.progress !== undefined) {
-      result.progress = {
-        ...task.progress,
-        updatedAt:
-          task.progress.updatedAt instanceof Date
-            ? task.progress.updatedAt
-            : new Date(task.progress.updatedAt),
+  #remember(task: TaskData) {
+    // Dependency IDs are fixed at creation. Only their satisfaction can change.
+    if (!this.tasks.has(task.id)) {
+      for (const { taskId } of task.dependencies ?? []) {
+        const children = this.dependants.get(taskId) ?? new Set<string>()
+        children.add(task.id)
+        this.dependants.set(taskId, children)
       }
     }
-    if (task.assignment !== undefined) {
-      result.assignment = {
-        ...task.assignment,
-        assignedAt:
-          task.assignment.assignedAt instanceof Date
-            ? task.assignment.assignedAt
-            : new Date(task.assignment.assignedAt),
-      }
-    }
-
-    return result
+    this.tasks.set(task.id, task)
   }
 
-  private deserializeTask(task: TaskData): TaskData {
-    return this.serializeTask(task)
-  }
-
-  async createTask(options: CreateTaskOptions): Promise<TaskData> {
-    await this.ensureInitialized()
+  async createTask(options: CreateTaskOptions): Promise<TaskData | Denied> {
+    await this.ready
 
     const id = options.id || `task_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+    if (typeof id !== 'string') return { denied: 'Invalid task ID' }
+    if (this.tasks.has(id)) return { denied: `Task ${id} already exists` }
     const now = new Date()
 
-    // Determine initial status
-    let status: TaskStatus = 'pending'
-    if (options.scheduledFor) {
-      status = 'scheduled'
-    }
-
-    // Convert dependency IDs to TaskDependency objects
-    let dependencies: TaskDependency[] | undefined
-    if (options.dependencies && options.dependencies.length > 0) {
-      dependencies = options.dependencies.map((taskId) => ({
-        type: 'blocked_by' as const,
-        taskId,
-        satisfied: false,
-      }))
-      status = 'blocked'
-    }
-
-    // Build metadata with tags and name for searchability
-    let metadata = options.metadata || {}
-    if (options.tags) {
-      metadata = { ...metadata, tags: options.tags }
-    }
-    // Store name in metadata for search purposes
-    metadata = { ...metadata, name: options.name }
-
-    const task: TaskData = {
+    const dependencies = options.dependencies?.length ? blockers(options.dependencies) : undefined
+    return this.#persist({
       id,
       name: options.name,
       description: options.description,
-      status,
-      priority: options.priority || 'normal',
+      status: dependencies?.length ? 'blocked' : options.scheduledFor ? 'scheduled' : 'pending',
+      priority: options.priority ?? 'normal',
       createdAt: now,
       ...(options.input !== undefined && { input: options.input }),
       ...(options.scheduledFor !== undefined && { scheduledFor: options.scheduledFor }),
       ...(options.deadline !== undefined && { deadline: options.deadline }),
-      ...(dependencies !== undefined && { dependencies }),
-      ...(Object.keys(metadata).length > 0 && { metadata }),
-    }
-
-    this.tasks.set(id, task)
-    await this.ctx.storage.put(`task:${id}`, task)
-
-    return this.serializeTask(task)
+      ...(dependencies?.length && { dependencies }),
+      metadata: {
+        ...options.metadata,
+        ...(options.tags && { tags: options.tags }),
+        name: options.name,
+      },
+    })
   }
 
   async getTask(id: string): Promise<TaskData | null> {
-    await this.ensureInitialized()
-    const task = this.tasks.get(id)
-    return task ? this.serializeTask(task) : null
+    await this.ready
+    return this.tasks.get(id) ?? null
   }
 
-  async updateTask(id: string, updates: Partial<TaskData>): Promise<TaskData | null> {
-    await this.ensureInitialized()
+  async #persist(task: TaskData): Promise<TaskData> {
+    const changes = await this.#commit([task])
+    return changes.get(task.id)!
+  }
+
+  async #commit(work: TaskData[]) {
+    const changes = new Map<string, TaskData>()
+    const get = (id: string) => changes.get(id) ?? this.tasks.get(id)
+    // Resolve against staged outcomes, including chains of opt-in failures.
+    for (const candidate of work) {
+      const next = resolveDependencies(changes.get(candidate.id) ?? candidate, get)
+      if (next === get(next.id)) continue
+      changes.set(next.id, next)
+      if (next.status === 'completed' || next.status === 'failed') {
+        for (const id of this.dependants.get(next.id) ?? []) work.push(get(id)!)
+      }
+    }
+    if (!changes.size) return changes
+
+    let queue: Set<string> | undefined
+    const entries: [string, TaskData | string[]][] = []
+    for (const [id, task] of changes) {
+      entries.push([`task:${id}`, task])
+      const queued = task.status === 'queued'
+      if (this.queue.has(id) === queued) continue
+      queue ??= new Set(this.queue)
+      if (queued) queue.add(id)
+      else queue.delete(id)
+    }
+    if (queue) entries.push(['queue', [...queue]])
+
+    // Storage operations hold the input gate. Publish the cache only once
+    // the outcome, dependants and queue have all been accepted together.
+    const limit = 128
+    if (entries.length <= limit) {
+      await this.ctx.storage.put(Object.fromEntries(entries))
+    } else {
+      await this.ctx.storage.transaction(async (tx) => {
+        for (let i = 0; i < entries.length; i += limit) {
+          await tx.put(Object.fromEntries(entries.slice(i, i + limit)))
+        }
+      })
+    }
+    for (const task of changes.values()) this.#remember(task)
+    if (queue) this.queue = queue
+    return changes
+  }
+
+  // Check and reserve the attempt in the owner turn, before returning to
+  // the caller that runs the supplier. Competing clients see the new status.
+  async transitionAttempt(
+    id: string,
+    action: 'execute' | 'retry',
+    worker?: WorkerRef
+  ): Promise<TaskData | Denied> {
+    await this.ready
     const task = this.tasks.get(id)
-    if (!task) return null
+    if (!task) return { denied: `Task ${id} not found` }
+    if (action === 'retry') {
+      const next = retryFailedTask(task, (id) => this.tasks.get(id))
+      return 'denied' in next ? next : this.#persist(next)
+    }
+    if (action !== 'execute') return { denied: 'Unknown task action' }
+    const now = new Date()
+    const denied = executionBlock(task, now)
+    return denied ? { denied } : this.#start(task, now, worker)
+  }
 
-    const updated = { ...task, ...updates }
-    this.tasks.set(id, updated)
-    await this.ctx.storage.put(`task:${id}`, updated)
+  #start(task: TaskData, now: Date, worker?: WorkerRef): Promise<TaskData> {
+    return this.#persist({
+      ...task,
+      status: 'in_progress',
+      startedAt: now,
+      ...(worker && { assignment: { worker, assignedAt: now } }),
+    })
+  }
 
-    return this.serializeTask(updated)
+  async finishTask(
+    id: string,
+    outcome: TaskOutcome,
+    attempt?: number | null
+  ): Promise<TaskData | Denied> {
+    await this.ready
+    const task = this.tasks.get(id)
+    if (!task) return { denied: `Task ${id} not found` }
+    if (attempt !== undefined && (task.status !== 'in_progress' || retryCount(task) !== attempt))
+      return { denied: `Task ${id} execution attempt is no longer active` }
+
+    const completedAt = new Date()
+    if (outcome.status === 'completed') {
+      if (task.status !== 'in_progress') return { denied: `Cannot complete ${task.status} task` }
+      return this.#persist({ ...task, status: 'completed', output: outcome.output, completedAt })
+    }
+    if (outcome.status !== 'failed') return { denied: 'Unknown task outcome' }
+    if (isTerminal(task.status)) return { denied: `Cannot fail ${task.status} task` }
+    return this.#persist({ ...task, status: 'failed', error: outcome.error, completedAt })
+  }
+
+  async updateProgress(id: string, percent: number, step?: string): Promise<TaskData | Denied> {
+    await this.ready
+    const task = this.tasks.get(id)
+    if (!task) return { denied: `Task ${id} not found` }
+    if (task.status !== 'in_progress')
+      return { denied: 'Cannot update progress of task that is not in progress' }
+    if (!validProgress(percent)) return { denied: 'Progress percent must be between 0 and 100' }
+    return this.#persist({
+      ...task,
+      progress: { percent, updatedAt: new Date(), ...(step !== undefined && { step }) },
+    })
+  }
+
+  async cancelTask(id: string, reason?: string): Promise<boolean> {
+    await this.ready
+    const task = this.tasks.get(id)
+    if (!task || isTerminal(task.status)) return false
+    await this.#persist({
+      ...task,
+      status: 'cancelled',
+      completedAt: new Date(),
+      ...(reason && { metadata: { ...task.metadata, cancellationReason: reason } }),
+    })
+    return true
   }
 
   async listTasks(options: ListOptions = {}): Promise<TaskData[]> {
-    await this.ensureInitialized()
+    await this.ready
 
     let results = Array.from(this.tasks.values())
 
@@ -393,13 +430,11 @@ export class TaskStateDO extends DurableObject {
     // Pagination
     const offset = options.offset ?? 0
     const limit = options.limit ?? results.length
-    results = results.slice(offset, offset + limit)
-
-    return results.map((t) => this.serializeTask(t))
+    return results.slice(offset, offset + limit)
   }
 
   async getStats(): Promise<TaskStats> {
-    await this.ensureInitialized()
+    await this.ready
 
     const byStatus: Record<string, number> = {}
     const byPriority: Record<string, number> = {}
@@ -417,122 +452,57 @@ export class TaskStateDO extends DurableObject {
   }
 
   async getReadyTasks(): Promise<TaskData[]> {
-    await this.ensureInitialized()
+    await this.ready
 
-    const results: TaskData[] = []
-    for (const task of this.tasks.values()) {
-      if (
-        task.status !== 'blocked' &&
-        task.status !== 'in_progress' &&
-        task.status !== 'completed' &&
-        task.status !== 'failed' &&
-        task.status !== 'cancelled'
-      ) {
-        results.push(this.serializeTask(task))
-      }
-    }
-
-    return results
+    const now = new Date()
+    return Array.from(this.tasks.values()).filter((task) => !executionBlock(task, now))
   }
 
   async getDependants(taskId: string): Promise<TaskData[]> {
-    await this.ensureInitialized()
-
-    const results: TaskData[] = []
-    for (const task of this.tasks.values()) {
-      if (task.dependencies?.some((d) => d.taskId === taskId)) {
-        results.push(this.serializeTask(task))
-      }
-    }
-
-    return results
+    await this.ready
+    return Array.from(this.dependants.get(taskId) ?? [], (id) => this.tasks.get(id)!)
   }
 
-  async satisfyDependency(completedTaskId: string): Promise<void> {
-    await this.ensureInitialized()
-
-    for (const [id, task] of this.tasks) {
-      if (task.dependencies) {
-        const hasDep = task.dependencies.some((d) => d.taskId === completedTaskId)
-        if (hasDep) {
-          const updatedDeps = task.dependencies.map((d) =>
-            d.taskId === completedTaskId ? { ...d, satisfied: true } : d
-          )
-          const allSatisfied = updatedDeps.every((d) => d.satisfied)
-          const updated = {
-            ...task,
-            dependencies: updatedDeps,
-            status:
-              allSatisfied && task.status === 'blocked' ? ('pending' as TaskStatus) : task.status,
-          }
-          this.tasks.set(id, updated)
-          await this.ctx.storage.put(`task:${id}`, updated)
-        }
-      }
+  async planTask(id: string, plan: TaskPlan): Promise<TaskData | Denied> {
+    await this.ready
+    const task = this.tasks.get(id)
+    if (!task) return { denied: `Task ${id} not found` }
+    if (!waiting(task)) return { denied: `Cannot ${plan.action} ${task.status} task` }
+    if (plan.action === 'schedule') {
+      const { scheduledFor, priority = task.priority } = plan
+      if (!(scheduledFor instanceof Date) || !Number.isFinite(scheduledFor.getTime()))
+        return { denied: 'Invalid scheduled time' }
+      return this.#persist({ ...task, status: 'scheduled', scheduledFor, priority })
     }
+    if (plan.action !== 'enqueue') return { denied: 'Unknown task action' }
+    const queued: TaskData = { ...task, status: 'queued' }
+    const delay = plan.delaySeconds
+    if (delay !== undefined && delay !== 0) {
+      const until = new Date(Date.now() + Math.ceil(delay * 1000))
+      if (!Number.isFinite(delay) || delay < 0 || !Number.isFinite(until.getTime()))
+        return { denied: 'Invalid queue delay' }
+      if (!task.scheduledFor || task.scheduledFor < until) queued.scheduledFor = until
+      queued.metadata = { ...task.metadata, queueDelay: delay }
+    }
+    return this.#persist(queued)
   }
 
-  async failDependants(failedTaskId: string): Promise<void> {
-    await this.ensureInitialized()
-
-    for (const [id, task] of this.tasks) {
-      if (
-        task.dependencies?.some((d) => d.taskId === failedTaskId) &&
-        task.metadata?.['failOnDependencyFailure'] === true
-      ) {
-        const updated = {
-          ...task,
-          status: 'failed' as TaskStatus,
-          error: `dependency ${failedTaskId} failed`,
-          completedAt: new Date(),
-        }
-        this.tasks.set(id, updated)
-        await this.ctx.storage.put(`task:${id}`, updated)
-      }
-    }
-  }
-
-  // Queue operations
+  /** Preserve the original void-returning Durable Object RPC. */
   async enqueue(taskId: string): Promise<void> {
-    await this.ensureInitialized()
-    if (!this.queue.includes(taskId)) {
-      this.queue.push(taskId)
-      await this.ctx.storage.put('queue', this.queue)
-    }
+    requireTask(await this.planTask(taskId, { action: 'enqueue' }))
   }
 
   async dequeue(): Promise<TaskData | null> {
-    await this.ensureInitialized()
-
-    // Sort queue by priority
-    const sortedQueue = [...this.queue].sort((a, b) => {
-      const taskA = this.tasks.get(a)
-      const taskB = this.tasks.get(b)
-      if (!taskA || !taskB) return 0
-      return priorityOrder[taskB.priority] - priorityOrder[taskA.priority]
-    })
-
-    for (const taskId of sortedQueue) {
-      const task = this.tasks.get(taskId)
-      if (task && task.status === 'queued') {
-        // Remove from queue
-        this.queue = this.queue.filter((id) => id !== taskId)
-        await this.ctx.storage.put('queue', this.queue)
-
-        // Update status
-        const updated = {
-          ...task,
-          status: 'in_progress' as TaskStatus,
-          startedAt: new Date(),
-        }
-        this.tasks.set(taskId, updated)
-        await this.ctx.storage.put(`task:${taskId}`, updated)
-
-        return this.serializeTask(updated)
-      }
+    await this.ready
+    const now = new Date()
+    let next: TaskData | undefined
+    for (const id of this.queue) {
+      const task = this.tasks.get(id)
+      if (!task || executionBlock(task, now)) continue
+      // Set iteration preserves enqueue order for equal priorities.
+      if (!next || priorityOrder[task.priority] > priorityOrder[next.priority]) next = task
     }
-
-    return null
+    return next ? this.#start(next, now) : null
   }
 }
 
@@ -545,152 +515,50 @@ export class TaskStateDO extends DurableObject {
  *
  * Contains all task functionality: create, schedule, execute, complete, etc.
  */
-export class TaskServiceCore extends RpcTarget {
-  private env: Env
-  private doStub: DurableObjectStub<TaskStateDO>
+export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
+  private readonly env: Env
+  private readonly doStub: TaskStateStub
 
   constructor(env: Env) {
     super()
-    // Handle both direct env and wrapped env ({ env }) patterns for test compatibility
-    const actualEnv = (env as unknown as { env?: Env }).env ?? env
-    this.env = actualEnv
-    // Use a single DO instance for all tasks
-    const doId = actualEnv.TASK_STATE.idFromName('global')
-    this.doStub = actualEnv.TASK_STATE.get(doId) as DurableObjectStub<TaskStateDO>
+    this.env = env
+    this.doStub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
   }
 
   /**
    * Create a new task
    */
   async create(options: CreateTaskOptions): Promise<TaskData> {
-    return this.doStub.createTask(options)
+    return requireTask(await this.doStub.createTask(options))
   }
 
   /**
    * Schedule a task for future execution
    */
   async schedule(taskId: string, scheduledFor: Date, options?: ScheduleOptions): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
-    }
-
-    if (task.status === 'completed' || task.status === 'cancelled') {
-      throw new Error(`Cannot schedule ${task.status} task`)
-    }
-
-    const updates: Partial<TaskData> = {
-      scheduledFor,
-      status: 'scheduled',
-    }
-
-    if (options?.priority) {
-      updates.priority = options.priority
-    }
-
-    const updated = await this.doStub.updateTask(taskId, updates)
-    if (!updated) {
-      throw new Error(`Failed to update task ${taskId}`)
-    }
-
-    return updated
+    return requireTask(
+      await this.doStub.planTask(taskId, { ...options, action: 'schedule', scheduledFor })
+    )
   }
 
   /**
    * Start task execution
    */
   async execute(taskId: string, options?: ExecuteOptions): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
-    }
-
-    if (task.status === 'in_progress') {
-      throw new Error(`Task ${taskId} is already in progress`)
-    }
-
-    if (task.status === 'completed' || task.status === 'failed' || task.status === 'cancelled') {
-      throw new Error(`Cannot execute ${task.status} task`)
-    }
-
-    if (task.status === 'blocked') {
-      throw new Error(`Task ${taskId} is blocked by dependencies`)
-    }
-
-    const updates: Partial<TaskData> = {
-      status: 'in_progress',
-      startedAt: new Date(),
-    }
-
-    if (options?.worker) {
-      updates.assignment = {
-        worker: options.worker,
-        assignedAt: new Date(),
-      }
-    }
-
-    const updated = await this.doStub.updateTask(taskId, updates)
-    if (!updated) {
-      throw new Error(`Failed to update task ${taskId}`)
-    }
-
-    return updated
+    return requireTask(await this.doStub.transitionAttempt(taskId, 'execute', options?.worker))
   }
 
   /**
    * Complete a task with output
    */
   async complete(taskId: string, output: unknown): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
-    }
-
-    if (task.status !== 'in_progress') {
-      throw new Error(`Cannot complete task that is not in progress (status: ${task.status})`)
-    }
-
-    const updated = await this.doStub.updateTask(taskId, {
-      status: 'completed',
-      output,
-      completedAt: new Date(),
-    })
-
-    if (!updated) {
-      throw new Error(`Failed to update task ${taskId}`)
-    }
-
-    // Satisfy dependencies in other tasks
-    await this.doStub.satisfyDependency(taskId)
-
-    return updated
+    return requireTask(await this.doStub.finishTask(taskId, { status: 'completed', output }))
   }
 
-  /**
-   * Fail a task with error
-   */
+  /** Fail a waiting or running task. */
   async fail(taskId: string, error: string | Error): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
-    }
-
-    const errorMessage = error instanceof Error ? error.message : error
-
-    const updated = await this.doStub.updateTask(taskId, {
-      status: 'failed',
-      error: errorMessage,
-      completedAt: new Date(),
-    })
-
-    if (!updated) {
-      throw new Error(`Failed to update task ${taskId}`)
-    }
-
-    // Fail dependent tasks that have failOnDependencyFailure set
-    await this.doStub.failDependants(taskId)
-
-    return updated
+    const message = error instanceof Error ? error.message : error
+    return requireTask(await this.doStub.finishTask(taskId, { status: 'failed', error: message }))
   }
 
   /**
@@ -704,62 +572,12 @@ export class TaskServiceCore extends RpcTarget {
    * Update task progress
    */
   async updateProgress(taskId: string, percent: number, step?: string): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
-    }
-
-    if (task.status !== 'in_progress') {
-      throw new Error(`Cannot update progress of task that is not in progress`)
-    }
-
-    if (percent < 0 || percent > 100) {
-      throw new Error(`Progress percent must be between 0 and 100`)
-    }
-
-    const progressUpdate: TaskProgress = {
-      percent,
-      updatedAt: new Date(),
-    }
-    if (step !== undefined) {
-      progressUpdate.step = step
-    }
-    const updated = await this.doStub.updateTask(taskId, {
-      progress: progressUpdate,
-    })
-
-    if (!updated) {
-      throw new Error(`Failed to update task ${taskId}`)
-    }
-
-    return updated
+    return requireTask(await this.doStub.updateProgress(taskId, percent, step))
   }
 
-  /**
-   * Cancel a task
-   */
+  /** Cancel a waiting or running task. */
   async cancel(taskId: string, reason?: string): Promise<boolean> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      return false
-    }
-
-    if (task.status === 'completed' || task.status === 'failed') {
-      return false
-    }
-
-    const metadata = { ...task.metadata }
-    if (reason) {
-      metadata['cancellationReason'] = reason
-    }
-
-    await this.doStub.updateTask(taskId, {
-      status: 'cancelled',
-      completedAt: new Date(),
-      metadata,
-    })
-
-    return true
+    return this.doStub.cancelTask(taskId, reason)
   }
 
   /**
@@ -780,39 +598,7 @@ export class TaskServiceCore extends RpcTarget {
    * Retry a failed task
    */
   async retry(taskId: string): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
-    }
-
-    if (task.status !== 'failed') {
-      throw new Error(`Cannot retry task that is not failed`)
-    }
-
-    const retryCount = ((task.metadata?.['retryCount'] as number) || 0) + 1
-    const maxRetries = (task.metadata?.['maxRetries'] as number) || Infinity
-
-    if (retryCount > maxRetries) {
-      throw new Error(`Task ${taskId} has exceeded max retries (${maxRetries})`)
-    }
-
-    // Build update object without setting undefined values
-    const updateObj: Partial<TaskData> = {
-      status: 'pending',
-      metadata: {
-        ...task.metadata,
-        retryCount,
-      },
-    }
-    // We need to unset these fields - but can't use undefined with exactOptionalPropertyTypes
-    // The Durable Object will need to handle this via spreading
-    const updated = await this.doStub.updateTask(taskId, updateObj)
-
-    if (!updated) {
-      throw new Error(`Failed to update task ${taskId}`)
-    }
-
-    return updated
+    return requireTask(await this.doStub.transitionAttempt(taskId, 'retry'))
   }
 
   /**
@@ -833,24 +619,7 @@ export class TaskServiceCore extends RpcTarget {
    * Enqueue a task for background processing
    */
   async enqueue(taskId: string, options?: EnqueueOptions): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
-    }
-
-    const metadata = { ...task.metadata }
-    if (options?.delaySeconds) {
-      metadata['queueDelay'] = options.delaySeconds
-    }
-
-    await this.doStub.updateTask(taskId, {
-      status: 'queued',
-      metadata,
-    })
-
-    await this.doStub.enqueue(taskId)
-
-    return (await this.doStub.getTask(taskId))!
+    return requireTask(await this.doStub.planTask(taskId, { ...options, action: 'enqueue' }))
   }
 
   /**
@@ -864,57 +633,33 @@ export class TaskServiceCore extends RpcTarget {
    * Execute a task with AI
    */
   async executeWithAI(taskId: string): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
+    const task = await this.execute(taskId)
+    const outcome = await this.#runAI(task)
+    return requireTask(await this.doStub.finishTask(taskId, outcome, retryCount(task)))
+  }
+
+  async #runAI(task: TaskData): Promise<TaskOutcome> {
+    if (!this.env.AI) return { status: 'failed', error: 'AI binding unavailable' }
+
+    const input = task.input as { text?: string; prompt?: string } | undefined
+    const prompt = input?.text || input?.prompt || task.description
+    let response: unknown
+    try {
+      response = await this.env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+        prompt,
+        max_tokens: 256,
+      })
+    } catch {
+      // The provider error may include the prompt or private account details.
+      return { status: 'failed', error: 'AI request failed' }
     }
-
-    // Start execution
-    await this.doStub.updateTask(taskId, {
-      status: 'in_progress',
-      startedAt: new Date(),
-    })
-
-    // Execute with AI if available
-    if (this.env.AI) {
-      try {
-        const input = task.input as { text?: string; prompt?: string } | undefined
-        const prompt = input?.text || input?.prompt || task.description
-
-        const response = await this.env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-          prompt,
-          max_tokens: 256,
-        })
-
-        const output = (response as { response?: string })?.response || response
-
-        const updated = await this.doStub.updateTask(taskId, {
-          status: 'completed',
-          output,
-          completedAt: new Date(),
-        })
-
-        return updated!
-      } catch (_error) {
-        // AI call failed, complete with placeholder output
-        // This is expected behavior in test environments
-        const updated = await this.doStub.updateTask(taskId, {
-          status: 'completed',
-          output: { message: 'AI execution completed (fallback)' },
-          completedAt: new Date(),
-        })
-        return updated!
-      }
-    }
-
-    // No AI available, just complete with placeholder
-    const updated = await this.doStub.updateTask(taskId, {
-      status: 'completed',
-      output: { message: 'AI execution completed' },
-      completedAt: new Date(),
-    })
-
-    return updated!
+    const output =
+      typeof response === 'string'
+        ? response
+        : (response as { response?: unknown } | null)?.response
+    if (typeof output !== 'string' || !output.trim())
+      return { status: 'failed', error: 'AI returned no text' }
+    return { status: 'completed', output }
   }
 }
 
@@ -932,24 +677,9 @@ export class TaskServiceCore extends RpcTarget {
  *   await tasks.complete(task.id, { result: 'done' })
  */
 export class TaskService extends WorkerEntrypoint<Env> {
-  declare ctx: ExecutionContext
-  declare env: Env
-
-  /**
-   * Get a task service instance - returns an RpcTarget that can be used directly
-   */
   connect(): TaskServiceCore {
-    // Handle test pattern where env is passed in ctx as { env }
-    const ctxEnv = (this.ctx as unknown as { env?: Env })?.env
-    const env = this.env?.TASK_STATE ? this.env : ctxEnv ?? this.env
-    return new TaskServiceCore(env)
+    return new TaskServiceCore(this.env)
   }
-}
-
-// Cloudflare ExecutionContext type
-declare interface ExecutionContext {
-  waitUntil(promise: Promise<unknown>): void
-  passThroughOnException(): void
 }
 
 // Export as default for WorkerEntrypoint pattern

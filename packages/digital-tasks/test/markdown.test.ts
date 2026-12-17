@@ -98,7 +98,7 @@ describe('Markdown Parser', () => {
 `
       const project = parseMarkdown(markdown)
 
-      const parent = ((project.tasks[0] as ParallelGroup).tasks[0]) as TaskDefinition
+      const parent = (project.tasks[0] as ParallelGroup).tasks[0] as TaskDefinition
       expect(parent.title).toBe('Parent task')
       expect(parent.subtasks).toHaveLength(2)
     })
@@ -116,49 +116,51 @@ describe('Markdown Parser', () => {
 `
       const project = parseMarkdown(markdown)
 
-      // Parser creates groups based on task types, sections affect mode detection
-      expect(project.tasks.length).toBeGreaterThanOrEqual(1)
-      // First section tasks should be parsed
-      let foundDesign = false
-      let foundBackend = false
-
-      function findTasks(tasks: any[]): void {
-        for (const t of tasks) {
-          if (t.__type === 'task') {
-            if (t.title === 'Design') foundDesign = true
-            if (t.title === 'Backend') foundBackend = true
-          } else if (t.tasks) {
-            findTasks(t.tasks)
-          }
-        }
-      }
-      findTasks(project.tasks)
-
-      expect(foundDesign).toBe(true)
-      expect(foundBackend).toBe(true)
+      expect(project.tasks).toMatchObject([
+        { __type: 'parallel', tasks: [{ title: 'Design' }, { title: 'Spec' }] },
+        { __type: 'sequential', tasks: [{ title: 'Backend' }, { title: 'Frontend' }] },
+      ])
     })
 
-    it('should detect execution mode from section name', () => {
-      const markdown = `# Project
+    it('preserves section names and boundaries unless headings are disabled', () => {
+      const project = parseMarkdown('# Plan\n## Prep\n- [ ] Test\n## Release (sequential)\n- [ ] Ship')
+      const markdown = toMarkdown(project)
+      expect(markdown).toContain('## Prep')
+      expect(markdown).toContain('## Release (sequential)')
+      expect(parseMarkdown(markdown).tasks).toMatchObject([
+        { __type: 'parallel', section: 'Prep', tasks: [{ title: 'Test' }] },
+        { __type: 'sequential', section: 'Release (sequential)', tasks: [{ title: 'Ship' }] },
+      ])
+      expect(toMarkdown(project, { includeSections: false })).toBe(
+        '# Plan\n\n- [ ] Test\n\n1. [ ] Ship\n'
+      )
+    })
 
-## Tasks (parallel)
-- [ ] Task 1
-- [ ] Task 2
-`
-      const project = parseMarkdown(markdown)
+    it('uses the explicit mode even when list markers disagree and resets at each heading', () => {
+      const project = parseMarkdown(`# Project
+- [ ] Setup
 
-      // Section name with (parallel) should create parallel group
-      expect(project.tasks.length).toBeGreaterThanOrEqual(1)
-      // Find the tasks
-      let foundTask1 = false
-      function findTasks(tasks: any[]): void {
-        for (const t of tasks) {
-          if (t.__type === 'task' && t.title === 'Task 1') foundTask1 = true
-          else if (t.tasks) findTasks(t.tasks)
-        }
-      }
-      findTasks(project.tasks)
-      expect(foundTask1).toBe(true)
+## Steps (sequential)
+- [ ] First
+  - [x] Nested
+
+## Empty
+
+## Planning (PARALLEL)
+1. [ ] Plan
+2. [ ] Review
+
+## Release
+1. [ ] Ship`)
+      expect(project.tasks).toMatchObject([
+        { __type: 'parallel', tasks: [{ title: 'Setup' }] },
+        {
+          __type: 'sequential',
+          tasks: [{ title: 'First', subtasks: [{ title: 'Nested' }] }],
+        },
+        { __type: 'parallel', tasks: [{ title: 'Plan' }, { title: 'Review' }] },
+        { __type: 'sequential', tasks: [{ title: 'Ship' }] },
+      ])
     })
 
     it('should handle empty markdown', () => {
@@ -205,12 +207,7 @@ describe('Markdown Parser', () => {
     it('should serialize parallel tasks as unordered list', () => {
       const project = createProject({
         name: 'Test',
-        tasks: [
-          parallel(
-            task('Task A'),
-            task('Task B'),
-          ),
-        ],
+        tasks: [parallel(task('Task A'), task('Task B'))],
       })
 
       const markdown = toMarkdown(project)
@@ -221,17 +218,24 @@ describe('Markdown Parser', () => {
     it('should serialize sequential tasks as ordered list', () => {
       const project = createProject({
         name: 'Test',
-        tasks: [
-          sequential(
-            task('Step 1'),
-            task('Step 2'),
-          ),
-        ],
+        tasks: [sequential(task('Step 1'), task('Step 2'))],
       })
 
       const markdown = toMarkdown(project)
       expect(markdown).toContain('1. [ ] Step 1')
       expect(markdown).toContain('2. [ ] Step 2')
+    })
+
+    it('numbers tasks without writing sequence data into the project', () => {
+      const shared = task('Shared', { metadata: { note: 'Keep this' } })
+      const project = createProject({
+        name: 'Schedule',
+        tasks: [sequential(task('First'), shared), parallel(shared)],
+      })
+      const before = structuredClone(project)
+      const expected = '# Schedule\n\n1. [ ] First\n2. [ ] Shared\n\n- [ ] Shared\n'
+      expect(toMarkdown(project)).toBe(expected)
+      expect(project).toEqual(before)
     })
 
     it('should serialize task status', () => {
@@ -241,7 +245,7 @@ describe('Markdown Parser', () => {
           parallel(
             task('Pending', { metadata: { _originalStatus: 'pending' } }),
             task('Completed', { metadata: { _originalStatus: 'completed' } }),
-            task('In Progress', { metadata: { _originalStatus: 'in_progress' } }),
+            task('In Progress', { metadata: { _originalStatus: 'in_progress' } })
           ),
         ],
       })
@@ -261,7 +265,7 @@ describe('Markdown Parser', () => {
             task('Urgent', { priority: 'urgent' }),
             task('High', { priority: 'high' }),
             task('Normal', { priority: 'normal' }),
-            task('Low', { priority: 'low' }),
+            task('Low', { priority: 'low' })
           ),
         ],
       })
@@ -280,11 +284,8 @@ describe('Markdown Parser', () => {
         tasks: [
           parallel(
             task('Parent', {
-              subtasks: [
-                task('Child 1'),
-                task('Child 2'),
-              ],
-            }),
+              subtasks: [task('Child 1'), task('Child 2')],
+            })
           ),
         ],
       })
@@ -298,15 +299,7 @@ describe('Markdown Parser', () => {
     it('should handle nested parallel and sequential groups', () => {
       const project = createProject({
         name: 'Test',
-        tasks: [
-          sequential(
-            parallel(
-              task('A'),
-              task('B'),
-            ),
-            task('C'),
-          ),
-        ],
+        tasks: [sequential(parallel(task('A'), task('B')), task('C'))],
       })
 
       const markdown = toMarkdown(project)
@@ -324,7 +317,7 @@ describe('Markdown Parser', () => {
           parallel(
             task('Parent', {
               subtasks: [task('Child')],
-            }),
+            })
           ),
         ],
       })
@@ -366,6 +359,22 @@ describe('Markdown Parser', () => {
       expect(regenerated).toContain('3. [ ] Step 3')
     })
 
+    it('keeps ordinary v words and the low-priority marker distinct in numbered lists', () => {
+      const original = '# Project\n\n1. [x] verify\n2. [?] v verify\n3. [/] vLow\n'
+      const project = parseMarkdown(original)
+      expect(project.tasks).toMatchObject([
+        {
+          __type: 'sequential',
+          tasks: [
+            { title: 'verify', priority: 'normal' },
+            { title: 'verify', priority: 'low' },
+            { title: 'Low', priority: 'low' },
+          ],
+        },
+      ])
+      expect(toMarkdown(project, { includePriority: true })).toBe(original)
+    })
+
     it('should preserve task status through round-trip', () => {
       const original = `# Status Project
 
@@ -380,6 +389,18 @@ describe('Markdown Parser', () => {
       expect(regenerated).toContain('[-] In progress')
       expect(regenerated).toContain('[ ] Pending')
     })
+
+    it('renders the explicit group modes with independent numbering and optional status', () => {
+      const project = parseMarkdown(
+        '# Release\n## First (sequential)\n* [X] Test\n* [ ] Ship\n## Next (parallel)\n1. [~] Wait'
+      )
+      expect(toMarkdown(project)).toBe(
+        '# Release\n\n## First (sequential)\n\n1. [x] Test\n2. [ ] Ship\n\n## Next (parallel)\n\n- [~] Wait\n'
+      )
+      expect(toMarkdown(project, { includeStatus: false, includeSections: false })).toBe(
+        '# Release\n\n1. [ ] Test\n2. [ ] Ship\n\n- [ ] Wait\n'
+      )
+    })
   })
 
   describe('syncStatusFromMarkdown()', () => {
@@ -389,7 +410,7 @@ describe('Markdown Parser', () => {
         tasks: [
           parallel(
             task('Task A', { metadata: { _originalStatus: 'pending' } }),
-            task('Task B', { metadata: { _originalStatus: 'pending' } }),
+            task('Task B', { metadata: { _originalStatus: 'pending' } })
           ),
         ],
       })
@@ -409,11 +430,7 @@ describe('Markdown Parser', () => {
     it('should preserve existing status if task not in markdown', () => {
       const project = createProject({
         name: 'Test',
-        tasks: [
-          parallel(
-            task('Existing Task', { metadata: { _originalStatus: 'in_progress' } }),
-          ),
-        ],
+        tasks: [parallel(task('Existing Task', { metadata: { _originalStatus: 'in_progress' } }))],
       })
 
       const markdown = `# Test
@@ -433,10 +450,8 @@ describe('Markdown Parser', () => {
           parallel(
             task('Parent', {
               metadata: { _originalStatus: 'pending' },
-              subtasks: [
-                task('Child', { metadata: { _originalStatus: 'pending' } }),
-              ],
-            }),
+              subtasks: [task('Child', { metadata: { _originalStatus: 'pending' } })],
+            })
           ),
         ],
       })
@@ -513,8 +528,12 @@ describe('Markdown Parser', () => {
 - [ ] Unordered again
 `
       const project = parseMarkdown(markdown)
-      // Should treat first set as parallel based on first task
-      expect(project.tasks.length).toBeGreaterThan(0)
+      expect(project.tasks).toMatchObject([
+        {
+          __type: 'parallel',
+          tasks: [{ title: 'Unordered' }, { title: 'Ordered' }, { title: 'Unordered again' }],
+        },
+      ])
     })
 
     it('should handle empty lines between tasks', () => {
@@ -527,18 +546,12 @@ describe('Markdown Parser', () => {
 - [ ] Task 3
 `
       const project = parseMarkdown(markdown)
-      // Should still parse all tasks
-      const allTasks: string[] = []
-      function collectTasks(tasks: any[]) {
-        for (const t of tasks) {
-          if (t.__type === 'task') allTasks.push(t.title)
-          else if (t.tasks) collectTasks(t.tasks)
-        }
-      }
-      collectTasks(project.tasks)
-      expect(allTasks).toContain('Task 1')
-      expect(allTasks).toContain('Task 2')
-      expect(allTasks).toContain('Task 3')
+      expect(project.tasks).toMatchObject([
+        {
+          __type: 'parallel',
+          tasks: [{ title: 'Task 1' }, { title: 'Task 2' }, { title: 'Task 3' }],
+        },
+      ])
     })
 
     it('should handle Windows-style line endings', () => {

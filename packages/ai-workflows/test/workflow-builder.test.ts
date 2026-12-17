@@ -1108,151 +1108,33 @@ describe('Retry Configuration', () => {
   })
 
   describe('.retry({ backoff }) strategies', () => {
-    it('supports constant backoff', async () => {
-      const attemptTimes: number[] = []
-
-      const built = workflow('constant-backoff')
-        .step('failing', async () => {
-          attemptTimes.push(Date.now())
-          if (attemptTimes.length < 3) {
-            throw new Error('Retry me')
-          }
-          return { done: true }
-        })
-        .retry({
-          attempts: 5,
-          backoff: 'constant',
-          delay: 50,
-        })
-        .build()
-
-      await built.execute({})
-
-      // Check delays are approximately constant
-      const delay1 = attemptTimes[1] - attemptTimes[0]
-      const delay2 = attemptTimes[2] - attemptTimes[1]
-
-      expect(delay1).toBeGreaterThanOrEqual(45)
-      expect(delay1).toBeLessThan(100)
-      expect(delay2).toBeGreaterThanOrEqual(45)
-      expect(delay2).toBeLessThan(100)
-    })
-
-    it('supports linear backoff', async () => {
-      const attemptTimes: number[] = []
-
-      const built = workflow('linear-backoff')
-        .step('failing', async () => {
-          attemptTimes.push(Date.now())
-          if (attemptTimes.length < 4) {
-            throw new Error('Retry me')
-          }
-          return { done: true }
-        })
-        .retry({
-          attempts: 5,
-          backoff: 'linear',
-          delay: 20, // Base delay
-        })
-        .build()
-
-      await built.execute({})
-
-      // Linear: delay, delay*2, delay*3, ...
-      const delay1 = attemptTimes[1] - attemptTimes[0]
-      const delay2 = attemptTimes[2] - attemptTimes[1]
-      const delay3 = attemptTimes[3] - attemptTimes[2]
-
-      expect(delay2).toBeGreaterThan(delay1)
-      expect(delay3).toBeGreaterThan(delay2)
-    })
-
-    it('supports exponential backoff', async () => {
-      const attemptTimes: number[] = []
-
-      const built = workflow('exponential-backoff')
-        .step('failing', async () => {
-          attemptTimes.push(Date.now())
-          if (attemptTimes.length < 4) {
-            throw new Error('Retry me')
-          }
-          return { done: true }
-        })
-        .retry({
-          attempts: 5,
-          backoff: 'exponential',
-          delay: 10, // Base delay
-        })
-        .build()
-
-      await built.execute({})
-
-      // Exponential: delay, delay*2, delay*4, delay*8, ...
-      const delay1 = attemptTimes[1] - attemptTimes[0]
-      const delay2 = attemptTimes[2] - attemptTimes[1]
-      const delay3 = attemptTimes[3] - attemptTimes[2]
-
-      // Each delay should be roughly double the previous
-      expect(delay2).toBeGreaterThan(delay1 * 1.5)
-      expect(delay3).toBeGreaterThan(delay2 * 1.5)
-    })
-
-    it('supports jitter option for backoff', async () => {
-      const attemptTimes1: number[] = []
-      const attemptTimes2: number[] = []
-
-      const createWorkflow = () =>
-        workflow('jitter-backoff')
-          .step('failing', async () => {
-            throw new Error('Always fails')
+    it.each([
+      { backoff: 'constant', delays: [20, 20, 20] },
+      { backoff: 'linear', delays: [20, 40, 60] },
+      { backoff: 'exponential', delays: [20, 40, 80] },
+      { backoff: 'exponential', maxDelay: 50, delays: [20, 40, 50] },
+      { backoff: 'exponential', jitter: true, delays: [25, 50, 100] },
+    ] as const)('schedules $backoff retries at $delays', async ({ delays, ...options }) => {
+      // Measure the requested delays without adding scheduler latency under load.
+      vi.useFakeTimers()
+      const random = vi.spyOn(Math, 'random').mockReturnValue(0.75)
+      try {
+        const times: number[] = []
+        const built = workflow('backoff')
+          .step('retry', async () => {
+            times.push(Date.now())
+            if (times.length <= delays.length) throw Error('Retry me')
+            return { done: true }
           })
-          .retry({
-            attempts: 3,
-            backoff: 'exponential',
-            delay: 50,
-            jitter: true,
-          })
-          .onError(async () => ({ failed: true }))
+          .retry({ attempts: 5, delay: 20, ...options })
           .build()
-
-      // Run twice and collect timing - with jitter, times should vary
-      const built1 = createWorkflow()
-      const built2 = createWorkflow()
-
-      // Execute and track (simplified - in practice would need to capture)
-      await built1.execute({})
-      await built2.execute({})
-
-      // Jitter should introduce randomness (hard to test deterministically)
-      // Just verify the option is accepted
-      expect(true).toBe(true)
-    })
-
-    it('supports maxDelay cap', async () => {
-      const attemptTimes: number[] = []
-
-      const built = workflow('capped-backoff')
-        .step('failing', async () => {
-          attemptTimes.push(Date.now())
-          if (attemptTimes.length < 5) {
-            throw new Error('Retry me')
-          }
-          return { done: true }
-        })
-        .retry({
-          attempts: 6,
-          backoff: 'exponential',
-          delay: 20,
-          maxDelay: 50, // Cap at 50ms
-        })
-        .build()
-
-      await built.execute({})
-
-      // Later delays should not exceed maxDelay
-      for (let i = 2; i < attemptTimes.length; i++) {
-        const delay = attemptTimes[i] - attemptTimes[i - 1]
-        expect(delay).toBeLessThanOrEqual(100) // Allow some tolerance
+        const execution = built.execute({})
+        await vi.runAllTimersAsync()
+        await execution
+        expect(times.slice(1).map((time, i) => time - times[i]!)).toEqual(delays)
+      } finally {
+        random.mockRestore()
+        vi.useRealTimers()
       }
     })
   })

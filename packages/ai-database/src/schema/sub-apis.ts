@@ -23,6 +23,7 @@ import type {
   DBEvent,
   DBAction,
 } from './types.js'
+import type { ForEachActionsAPI } from '../ai-promise-db.js'
 import type { Noun, Verb } from '../types.js'
 import type { DBProvider } from './provider.js'
 import { hasEventsAPI, hasActionsAPI, hasArtifactsAPI } from './provider.js'
@@ -94,6 +95,40 @@ export function createEventsAPI(resolveProvider: () => Promise<DBProvider>): Eve
       if (hasEventsAPI(provider)) {
         await provider.replayEvents(options)
       }
+    },
+  }
+}
+
+// Providers keep the original action input immutable. Store checkpoints in
+// the writable result field, while accepting previous data-only checkpoints.
+export function forEachActions(actions: ActionsAPI): ForEachActionsAPI {
+  return {
+    create: (input) => actions.create(input),
+    retry: (id) => actions.retry(id),
+    async get(id) {
+      const action = await actions.get(id)
+      if (!action) return null
+      const ids =
+        action.result?.['processedIds'] ??
+        action.objectData?.['processedIds'] ??
+        (action.data as { processedIds?: unknown } | undefined)?.processedIds ??
+        []
+      if (!Array.isArray(ids) || !ids.every((item) => typeof item === 'string'))
+        throw Error('Invalid forEach checkpoint')
+      return {
+        id: action.id,
+        type: action.action,
+        status: action.status,
+        data: { processedIds: ids },
+      }
+    },
+    update(id, { status, progress, data, result, error }) {
+      return actions.update(id, {
+        ...(status !== undefined && { status }),
+        ...(progress !== undefined && { progress }),
+        ...(error !== undefined && { error }),
+        ...((data || result) && { result: { ...result, ...data } }),
+      })
     },
   }
 }

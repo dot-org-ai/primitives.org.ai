@@ -74,6 +74,18 @@
  * @packageDocumentation
  */
 
+export {
+  defineOperations,
+  evaluateOperations,
+  type OperatingModel,
+  type OperatingPart,
+  type OperatingPartKind,
+  type OperatingPartResult,
+  type OperationCheckResult,
+  type OperationsReport,
+  type OperationStatus,
+} from './operations.js'
+
 // Export all types
 export type {
   Currency,

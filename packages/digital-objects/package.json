@@ -18,9 +18,21 @@
       "types": "./dist/worker-exports.d.ts",
       "import": "./dist/worker-exports.js"
     },
+    "./durable-contract": {
+      "types": "./dist/durable-contract.d.ts",
+      "import": "./dist/durable-contract.js"
+    },
+    "./durable-worker": {
+      "types": "./dist/durable-worker.d.ts",
+      "import": "./dist/durable-worker.js"
+    },
     "./client": {
       "import": "./dist/client.js",
       "types": "./dist/client.d.ts"
+    },
+    "./durable-pipeline": {
+      "types": "./dist/durable-pipeline.d.ts",
+      "import": "./dist/durable-pipeline.js"
     }
   },
   "files": [
@@ -58,6 +70,7 @@
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json --watch",
     "test": "vitest run",
+    "test:owner": "vitest run --config vitest.owner.config.ts",
     "typecheck": "tsc --noEmit",
     "deploy": "wrangler deploy"
   },

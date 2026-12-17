@@ -633,7 +633,7 @@ export interface ApprovalChain {
  * Approval level within a chain
  */
 export interface ApprovalLevel {
-  /** Threshold amount (requests above this need this level) */
+  /** Inclusive upper limit for this level. Omit for a request without an amount. */
   threshold?: number
 
   /** Approvers at this level */
@@ -870,17 +870,12 @@ export function getApprovalChainForRequest(
   const chain = org.approvalChains?.find((c) => c.type === requestType && c.active !== false)
   if (!chain) return []
 
-  // Find the appropriate level based on amount
-  const levels = [...chain.levels].sort((a, b) => (a.threshold || 0) - (b.threshold || 0))
-
-  for (const level of levels.reverse()) {
-    if (amount === undefined || (level.threshold && amount <= level.threshold)) {
-      return level.approvers
-    }
-  }
-
-  // Return highest level if amount exceeds all thresholds
-  return levels[levels.length - 1]?.approvers || []
+  const levels = [...chain.levels].sort((a, b) => (a.threshold ?? 0) - (b.threshold ?? 0))
+  const covering = levels.find(
+    (level) => amount !== undefined && level.threshold !== undefined && amount <= level.threshold
+  )
+  // Unknown or over-limit amounts stay with the highest authority.
+  return (covering ?? levels.at(-1))?.approvers ?? []
 }
 
 /**

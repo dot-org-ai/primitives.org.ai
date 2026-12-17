@@ -6,14 +6,13 @@
  * {@link configureMarketplaceRepo} / {@link configureRuntimeUnitRepo} from
  * `./persistence.ts`.
  *
- * Round-4 behavior is preserved: every async method resolves synchronously
- * with the same filter semantics + `byService` "latest by timestamp"
- * convention as the original `marketplaceStore` / `runtimeUnitStore`.
+ * Isolate persisted data from callers, retaining executable handlers and validators.
  *
  * @packageDocumentation
  */
 
-import type { MarketplaceListing } from './listing.js'
+import { snapshot } from '../service/reverify-policy.js'
+import { matchesVisibility, type MarketplaceListing } from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
 import type {
   MarketplaceListingFilter,
@@ -47,18 +46,18 @@ export class InMemoryMarketplaceRepo implements MarketplaceRepo {
   private readonly listings = new Map<string, MarketplaceListing>()
 
   async put(listing: MarketplaceListing): Promise<void> {
-    this.listings.set(listing.$id, listing)
+    this.listings.set(listing.$id, snapshot(listing))
   }
 
   async get(id: string): Promise<MarketplaceListing | undefined> {
-    return this.listings.get(id)
+    return snapshot(this.listings.get(id))
   }
 
   async list(filter?: MarketplaceListingFilter): Promise<MarketplaceListing[]> {
     const needle = filter?.query?.toLowerCase()
     const out: MarketplaceListing[] = []
     for (const listing of this.listings.values()) {
-      if (filter?.visibility !== undefined && listing.visibility !== filter.visibility) continue
+      if (!matchesVisibility(listing.visibility, filter?.visibility)) continue
       if (filter?.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) continue
       if (filter?.serviceRef !== undefined && listing.serviceRef !== filter.serviceRef) continue
       if (filter?.archetype !== undefined && listing.archetype !== filter.archetype) continue
@@ -71,7 +70,7 @@ export class InMemoryMarketplaceRepo implements MarketplaceRepo {
       }
       out.push(listing)
     }
-    return out
+    return snapshot(out)
   }
 
   async byService(serviceRef: string): Promise<MarketplaceListing | undefined> {
@@ -80,7 +79,7 @@ export class InMemoryMarketplaceRepo implements MarketplaceRepo {
       if (listing.serviceRef !== serviceRef) continue
       if (!latest || listing.publishedAt > latest.publishedAt) latest = listing
     }
-    return latest
+    return snapshot(latest)
   }
 
   /** Test seam — clear all in-memory state. Production never calls this. */
@@ -100,11 +99,11 @@ export class InMemoryRuntimeUnitRepo implements RuntimeUnitRepo {
   private readonly units = new Map<string, RuntimeUnit>()
 
   async put(unit: RuntimeUnit): Promise<void> {
-    this.units.set(unit.$id, unit)
+    this.units.set(unit.$id, snapshot(unit))
   }
 
   async get(id: string): Promise<RuntimeUnit | undefined> {
-    return this.units.get(id)
+    return snapshot(this.units.get(id))
   }
 
   async list(filter?: RuntimeUnitFilter): Promise<RuntimeUnit[]> {
@@ -114,7 +113,7 @@ export class InMemoryRuntimeUnitRepo implements RuntimeUnitRepo {
       if (filter?.tenantRef !== undefined && unit.tenantRef !== filter.tenantRef) continue
       out.push(unit)
     }
-    return out
+    return snapshot(out)
   }
 
   async byService(serviceRef: string): Promise<RuntimeUnit | undefined> {
@@ -123,12 +122,12 @@ export class InMemoryRuntimeUnitRepo implements RuntimeUnitRepo {
       if (unit.serviceRef !== serviceRef) continue
       if (!latest || unit.emittedAt > latest.emittedAt) latest = unit
     }
-    return latest
+    return snapshot(latest)
   }
 
   async byVersionVector(vv: VersionVector): Promise<RuntimeUnit | undefined> {
     for (const unit of this.units.values()) {
-      if (versionVectorEquals(unit.versionVector, vv)) return unit
+      if (versionVectorEquals(unit.versionVector, vv)) return snapshot(unit)
     }
     return undefined
   }

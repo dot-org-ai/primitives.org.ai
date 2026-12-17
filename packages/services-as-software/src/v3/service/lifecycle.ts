@@ -1,34 +1,20 @@
 /**
- * ServiceLifecycle — mint-side FSM for the Service primitive (v3 §10).
+ * Service registration and publication lifecycle (v3 §10).
  *
- * One of two FSMs locked in v3 §3 decision (9): `ServiceLifecycle` (mint side,
- * here) and `InvocationLifecycle` (deliver side, lands in `./invoke/*`).
- *
- * The lifecycle tracks a Service through five states:
- *
- *   `draft`      → registered by `Service.define()` (this round, round 3)
- *   `verified`   → set by `Service.verify()`     (round 5)
- *   `published`  → set by `Service.publish()`    (round 5)
- *   `retired`    → set by `Service.retire()`     (this round)
- *   `discarded`  → terminal failure / explicit drop (round 5+)
- *
- * Transitions follow the diagram in v3 §10:
- *
- *   draft --verify--> verified --publish--> published --retire--> retired
- *     \                  \                                          ^
- *      \                  \--------(skipReverify=false fails)-------/
- *       \--discard--> discarded   (any state may discard)
- *
- * **Persistence is in-process only** for this round. Real persistence
- * (Cloudflare KV / D1 / Iceberg per ADR-0005) lands in round 5+ alongside
- * `Service.publish()` real wiring. The in-process Map is intentionally
- * module-local — multi-tenant runtimes constructing per-request registries
- * land later as part of the production hardening work.
+ * The registry tracks drafts, verification, publication, retirement and
+ * discard within one process. Repository adapters persist the runtime unit
+ * and listing. A publication reserves its verified entry across both writes.
  *
  * @packageDocumentation
  */
 
-import type { ServiceInstance, MarketplaceListing, VerificationReport } from '../service.js'
+import type {
+  ServiceInstance,
+  MarketplaceListing,
+  VerificationReport,
+  VerifyOpts,
+} from '../service.js'
+import { behaviorChanged, snapshot, snapshotBehavior } from './reverify-policy.js'
 
 // ============================================================================
 // State enum
@@ -71,12 +57,14 @@ export class ServicePublishError extends Error {
 /**
  * Per-service registry entry. Holds the current state, the materialised
  * `ServiceInstance`, and (when relevant) the latest `VerificationReport` and
- * `MarketplaceListing` once those rounds wire through.
+ * `MarketplaceListing`.
  */
 interface ServiceLifecycleEntry {
   state: ServiceLifecycleState
   service: ServiceInstance<unknown, unknown>
   verificationReport?: VerificationReport
+  verifiedBehavior?: readonly unknown[]
+  publishing?: boolean
   marketplaceListing?: MarketplaceListing
   retiredAt?: string
   retiredReason?: string
@@ -86,13 +74,119 @@ interface ServiceLifecycleEntry {
 
 const registry = new Map<string, ServiceLifecycleEntry>()
 
+// Every lifecycle writer uses this guard, including re-registration on load.
+function mutableEntry(serviceId: string): ServiceLifecycleEntry | undefined {
+  const entry = registry.get(serviceId)
+  if (entry?.publishing) {
+    throw new ServicePublishError({
+      code: 'UNVERIFIED',
+      serviceId,
+      message: `Service is already publishing (${serviceId}).`,
+    })
+  }
+  return entry
+}
+
+// Each registration binds fresh methods. A copy with edited listing text
+// retains those methods, while an older revision with the same ID does not.
+function registeredEntry(service: Pick<ServiceInstance<unknown, unknown>, '$id' | 'verify'>) {
+  const entry = mutableEntry(service.$id)
+  if (!entry || entry.service.verify !== service.verify) {
+    throw new ServicePublishError({ code: 'NOT_FOUND', serviceId: service.$id })
+  }
+  return entry
+}
+
+/**
+ * Revoke any previous success before running a fixture. Only the latest
+ * attempt on this registration may certify it. A late result cannot revive
+ * a retired service or supersede a newer failed attempt.
+ */
+export function beginVerification<TIn, TOut>(
+  service: ServiceInstance<TIn, TOut>,
+  options?: VerifyOpts
+) {
+  const serviceId = service.$id
+  const entry = registeredEntry(service)
+  if (entry.state !== 'draft' && entry.state !== 'verified') {
+    throw new ServicePublishError({
+      code: 'UNVERIFIED',
+      serviceId,
+      message: `Cannot verify a ${entry.state} service (${serviceId}).`,
+    })
+  }
+  entry.state = 'draft'
+  delete entry.verificationReport
+  delete entry.verifiedBehavior
+
+  // Invalidate the previous attempt before reading any fixtures, which can
+  // throw. Copy both together so shared predicates still run only once.
+  const attempt = snapshot({ service, options })
+  const behavior = snapshotBehavior(attempt.service as ServiceInstance<unknown, unknown>)
+  entry.verifiedBehavior = behavior
+
+  const finishVerification = (report: VerificationReport) => {
+    if (
+      registry.get(serviceId) === entry &&
+      entry.state === 'draft' &&
+      entry.verifiedBehavior === behavior
+    ) {
+      // Only the attempt which owns this behavior can supply its report.
+      entry.verificationReport = snapshot(report)
+      ServiceLifecycle.markVerified(serviceId, report)
+    }
+  }
+  return { ...attempt, finishVerification }
+}
+
+/** Rehydrate a matched listing and runtime unit without certifying a draft. */
+export function restorePublished(
+  service: ServiceInstance<unknown, unknown>,
+  listing: MarketplaceListing,
+  report: VerificationReport
+): void {
+  mutableEntry(service.$id)
+  registry.set(service.$id, {
+    state: 'published',
+    service,
+    marketplaceListing: snapshot(listing),
+    verificationReport: snapshot(report),
+  })
+}
+
+/**
+ * Reserve the verified registration across both repository writes. Release
+ * in a finally block so a failed write leaves the service eligible for retry.
+ */
+export function beginPublication(service: ServiceInstance<unknown, unknown>, force = false) {
+  const serviceId = service.$id
+  const entry = registeredEntry(service)
+  if (entry.state !== 'verified' || !entry.verificationReport?.passed || !entry.verifiedBehavior) {
+    throw new ServicePublishError({ code: 'UNVERIFIED', serviceId })
+  }
+  if (!force && behaviorChanged(entry.verifiedBehavior, service)) {
+    throw new ServicePublishError({
+      code: 'UNVERIFIED',
+      serviceId,
+      message: `Service behavior changed. Re-run Service.verify() (${serviceId}).`,
+    })
+  }
+  entry.publishing = true
+  return {
+    report: entry.verificationReport,
+    release() {
+      delete entry.publishing
+    },
+  }
+}
+
 // ============================================================================
 // FSM API — `ServiceLifecycle` namespace
 // ============================================================================
 
 /**
- * Mint-side lifecycle FSM. All mutations route through this namespace so the
- * registry stays consistent and round-5 persistence has a single seam.
+ * Mint-side lifecycle FSM. Verification records belong to the attempt that
+ * ran the fixtures. A loaded listing restores its own published registration.
  */
 export const ServiceLifecycle = {
   /**
@@ -100,32 +194,41 @@ export const ServiceLifecycle = {
    * `Service.define()` immediately after the spec is normalised.
    *
    * Re-registering the same `$id` is treated as an idempotent overwrite — the
-   * common case is hot-reload during development. Production callers should
-   * not rely on this and round-5 persistence may make it an error.
+   * common case is hot-reload during development. An active publication
+   * blocks re-registration until its writes finish.
    */
   draft(svc: ServiceInstance<unknown, unknown>): void {
+    mutableEntry(svc.$id)
     registry.set(svc.$id, { state: 'draft', service: svc })
   },
 
   /**
-   * Mark a Service as `verified`, attaching the {@link VerificationReport}
-   * for downstream `publish()` to consult. Round-5 work.
+   * Confirm the report recorded by this registration's latest successful
+   * verification. Repeating the call cannot replace the stored evidence.
    */
   markVerified(serviceId: string, report: VerificationReport): void {
-    const entry = registry.get(serviceId)
+    const entry = mutableEntry(serviceId)
     if (!entry) throw new ServicePublishError({ code: 'NOT_FOUND', serviceId })
+    if (
+      !report.passed ||
+      report.serviceRef !== serviceId ||
+      !entry.verificationReport?.passed ||
+      entry.verificationReport.$id !== report.$id ||
+      (entry.state !== 'draft' && entry.state !== 'verified')
+    ) {
+      throw new ServicePublishError({ code: 'UNVERIFIED', serviceId })
+    }
     entry.state = 'verified'
-    entry.verificationReport = report
   },
 
   /**
    * Mark a Service as `published`, attaching the resulting
    * {@link MarketplaceListing}. Throws `ServicePublishError({code:'UNVERIFIED'})`
    * unless the Service is currently in `verified` state — see
-   * {@link canPublish}. Round-5 work.
+   * {@link canPublish}.
    */
   markPublished(serviceId: string, listing: MarketplaceListing): void {
-    const entry = registry.get(serviceId)
+    const entry = mutableEntry(serviceId)
     if (!entry) throw new ServicePublishError({ code: 'NOT_FOUND', serviceId })
     if (entry.state !== 'verified') {
       throw new ServicePublishError({ code: 'UNVERIFIED', serviceId })
@@ -136,14 +239,14 @@ export const ServiceLifecycle = {
 
   /**
    * Mark a Service as `retired`. Pending invocations drain per the existing
-   * SLA (round-4 invoke FSM enforcement); no new invocations are accepted.
+   * SLA; no new invocations are accepted.
    *
    * Calling `markRetired` on an unknown serviceId is a no-op — retirement is
    * eventually-consistent and the registry entry may already have been
    * evicted by other paths.
    */
   markRetired(serviceId: string, reason?: string): void {
-    const entry = registry.get(serviceId)
+    const entry = mutableEntry(serviceId)
     if (!entry) return
     entry.state = 'retired'
     entry.retiredAt = new Date().toISOString()
@@ -156,7 +259,7 @@ export const ServiceLifecycle = {
    * explicitly dropped before any invocations occurred.
    */
   markDiscarded(serviceId: string, reason?: string): void {
-    const entry = registry.get(serviceId)
+    const entry = mutableEntry(serviceId)
     if (!entry) return
     entry.state = 'discarded'
     entry.discardedAt = new Date().toISOString()
@@ -172,32 +275,31 @@ export const ServiceLifecycle = {
   },
 
   /**
-   * True iff the Service is currently in `verified` state and may be
-   * published. `Service.publish()` consults this before mutating state.
+   * Reports lifecycle eligibility. Publication also checks for behavioral drift.
    */
   canPublish(serviceId: string): boolean {
-    return registry.get(serviceId)?.state === 'verified'
+    const entry = registry.get(serviceId)
+    return entry?.state === 'verified' && !entry.publishing
   },
 
   /**
    * Retrieve the latest {@link VerificationReport} for a Service, if one has
-   * been produced. Round-5 publish gates use this.
+   * been produced.
    */
   getVerificationReport(serviceId: string): VerificationReport | undefined {
-    return registry.get(serviceId)?.verificationReport
+    return snapshot(registry.get(serviceId)?.verificationReport)
   },
 
   /**
    * Retrieve the latest {@link MarketplaceListing} for a Service, if one has
-   * been produced. Round-5 publish gates use this.
+   * been produced.
    */
   getMarketplaceListing(serviceId: string): MarketplaceListing | undefined {
-    return registry.get(serviceId)?.marketplaceListing
+    return snapshot(registry.get(serviceId)?.marketplaceListing)
   },
 
   /**
-   * Retrieve the registered ServiceInstance (e.g. for `Service.load()` once
-   * round-5 persistence wires through). Returns `undefined` for unknown ids.
+   * Retrieve the registered ServiceInstance, or `undefined` for unknown IDs.
    */
   getService(serviceId: string): ServiceInstance<unknown, unknown> | undefined {
     return registry.get(serviceId)?.service

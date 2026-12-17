@@ -41,13 +41,19 @@ const users = await ai.list('Generate 5 realistic user personas for a fitness ap
 
 ## Packages
 
+For stateful applications, start with [the durable owner and assembly example](./docs/adr/0013-durable-primitives.md).
+Every package under `packages/` has an [executable contract](./verification/README.md) checked by `pnpm verify:primitives`.
+
 ### Core Primitives
 
 | Package | Description |
 |---------|-------------|
+| [`ai-primitives/assembly`](./packages/ai-primitives/src/assembly.ts) | Bind versioned operations and check current grants at discovery and invocation |
+| [`digital-objects`](./packages/digital-objects) | SQLite Durable Object owner, command receipts, private journal delivery and replay |
 | [`ai-functions`](./packages/ai-functions) | Type-safe AI function calls with `ai.do()`, `ai.is()`, `ai.list()`, and more |
 | [`ai-database`](./packages/ai-database) | AI-powered database operations with semantic search and CRUD |
 | [`ai-workflows`](./packages/ai-workflows) | Event-driven workflows and state machine orchestration |
+| [`digital-specs`](./packages/digital-specs) | Compile readable specifications and replay evidence locally. Workspace preview. |
 
 ### Workers and Tasks
 

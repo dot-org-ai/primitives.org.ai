@@ -1,163 +1,95 @@
 /**
- * Re-verify policy — ADR-0006 field-diff classifier.
- *
- * `Service.publish()` consults {@link requiresReverify} to decide whether the
- * latest {@link VerificationReport} is still valid for the current spec. Per
- * ADR-0006:
- *
- *   - Behavioral fields (cascade, tool perms, schemas, evaluators, predicate,
- *     per-cascade-Function oversight) → re-verify required when changed.
- *   - Cosmetic fields (pricing, UI shape overrides, name/promise/description,
- *     lineage, tags, category) → no re-verify required.
- *
- * Implementation is a path walker: paths in {@link BEHAVIORAL_FIELDS} are
- * resolved on both prev + current; the first mismatch (deep-equal) triggers
- * re-verify. Cascade-step `oversight.mode` is checked across every Function
- * in `binding.cascade`.
+ * ADR-0006 classifies the fields that affect execution. Both the public
+ * classifier and the publish gate compare the same projection. Copy, pricing,
+ * presentation hints and lineage stay outside it.
  *
  * @packageDocumentation
  */
 
 import type { ServiceInstance } from '../service.js'
 
-// ============================================================================
-// Behavioral field paths (ADR-0006 table)
-// ============================================================================
-
-/**
- * Dot-path list of fields that, when changed, invalidate a prior
- * {@link VerificationReport}. Per ADR-0006.
- *
- * `binding.cascade[*].oversight.mode` is handled explicitly in
- * {@link requiresReverify} (not via this list) because dot-path notation
- * doesn't capture the array iteration cleanly.
- */
-export const BEHAVIORAL_FIELDS: readonly string[] = [
+export const BEHAVIORAL_FIELDS: readonly string[] = Object.freeze([
   'binding.cascade',
   'binding.toolPermissions',
   'schema.input',
   'schema.output',
+  'outputContract.input.schema',
+  'outputContract.output.schema',
   'evaluators.personas',
   'outcomeContract.predicate',
-]
+])
 
-// ============================================================================
-// Path walk + deep equality
-// ============================================================================
+function behavioralFields(service: ServiceInstance<unknown, unknown>): unknown[] {
+  return BEHAVIORAL_FIELDS.map((path) => {
+    let value: unknown = service
+    for (const part of path.split('.')) {
+      if (value === null || typeof value !== 'object') return undefined
+      value = (value as Record<string, unknown>)[part]
+    }
+    return value
+  })
+}
 
-/**
- * Resolve a dot-path into a value. Returns `undefined` for any missing
- * segment. Arrays are walked as object property lookups.
- */
-function getByPath(root: unknown, path: string): unknown {
-  if (root === null || root === undefined) return undefined
-  let cur: unknown = root
-  const parts = path.split('.')
-  for (const part of parts) {
-    if (cur === null || cur === undefined) return undefined
-    if (typeof cur !== 'object') return undefined
-    cur = (cur as Record<string, unknown>)[part]
-  }
-  return cur
+function isRecord(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') return false
+  const prototype = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
 }
 
 /**
- * Conservative structural equality. Catches:
- *   - primitives via `===`
- *   - arrays of equal length with element-wise deep equality
- *   - plain objects (constructor === Object) with key-set equality
- *
- * Anything else (functions, class instances) falls back to `===`. That is
- * deliberate for the re-verify path — a class-instance change is treated as
- * "different" by reference identity, which is what we want for round 4.
- *
- * Standard-Schema validators are functions internally and so will compare by
- * reference; round-5 work may swap this for a content-hash comparator.
+ * Copy mutable data, including each cascade step's oversight. Executable
+ * handlers and class-based validators are opaque and compared by identity.
+ * Preserve aliases, e.g. a fixture that repeats the contract's predicate.
  */
+export function snapshot<T>(value: T): T {
+  const seen = new WeakMap<object, unknown>()
+  function copy(item: unknown): unknown {
+    if (!Array.isArray(item) && !isRecord(item)) return item
+    if (seen.has(item)) return seen.get(item)
+    if (Array.isArray(item)) {
+      const result: unknown[] = []
+      seen.set(item, result)
+      for (const element of item) result.push(copy(element))
+      return result
+    }
+    const result = { ...item }
+    seen.set(item, result)
+    for (const key of Object.keys(result)) result[key] = copy(result[key])
+    return result
+  }
+  return copy(value) as T
+}
+
 function deepEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true
-  if (a === null || b === null) return false
-  if (typeof a !== typeof b) return false
-  if (typeof a !== 'object') return false
-
+  if (Object.is(a, b)) return true
   if (Array.isArray(a)) {
-    if (!Array.isArray(b)) return false
-    if (a.length !== b.length) return false
-    for (let i = 0; i < a.length; i++) {
-      if (!deepEqual(a[i], b[i])) return false
-    }
-    return true
+    return Array.isArray(b) && a.length === b.length && a.every((v, i) => deepEqual(v, b[i]))
   }
-  if (Array.isArray(b)) return false
+  if (!isRecord(a) || !isRecord(b)) return false
 
-  // Plain-object compare. For class instances + exotic objects we fall through
-  // to the ref check at top, which already returned false above.
-  const aKeys = Object.keys(a as object)
-  const bKeys = Object.keys(b as object)
-  if (aKeys.length !== bKeys.length) return false
-  for (const k of aKeys) {
-    if (!Object.prototype.hasOwnProperty.call(b, k)) return false
-    if (!deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) {
-      return false
-    }
-  }
-  return true
+  const keys = Object.keys(a)
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.hasOwn(b, key) && deepEqual(a[key], b[key]))
+  )
 }
 
-// ============================================================================
-// Cascade-Function oversight comparison
-// ============================================================================
-
-interface CascadeStepLite {
-  $id?: string
-  name?: string
-  oversight?: { mode?: unknown }
+/** Capture the behavioral fields before invoking any user code. */
+export function snapshotBehavior(service: ServiceInstance<unknown, unknown>): readonly unknown[] {
+  return snapshot(behavioralFields(service))
 }
 
-/**
- * Compare per-cascade-Function `oversight.mode` between prev + current.
- * Returns `true` if any Function in the cascade has a different oversight
- * mode (added, removed, or changed).
- */
-function cascadeOversightChanged(
-  prev: ServiceInstance<unknown, unknown>,
+export function behaviorChanged(
+  verified: readonly unknown[],
   current: ServiceInstance<unknown, unknown>
 ): boolean {
-  const prevSteps = (prev.binding?.cascade ?? []) as unknown as CascadeStepLite[]
-  const currentSteps = (current.binding?.cascade ?? []) as unknown as CascadeStepLite[]
-
-  if (prevSteps.length !== currentSteps.length) return true
-
-  for (let i = 0; i < prevSteps.length; i++) {
-    const p = prevSteps[i]
-    const c = currentSteps[i]
-    const pMode = p?.oversight?.mode
-    const cMode = c?.oversight?.mode
-    if (pMode !== cMode) return true
-  }
-  return false
+  return !deepEqual(verified, behavioralFields(current))
 }
 
-// ============================================================================
-// Public API
-// ============================================================================
-
-/**
- * Return `true` iff the spec changed in a way that invalidates the prior
- * {@link VerificationReport} per ADR-0006.
- *
- * Compares each {@link BEHAVIORAL_FIELDS} path with {@link deepEqual}, then
- * walks the cascade for per-Function `oversight.mode` differences.
- */
+/** Return true when a change invalidates the prior verification under ADR-0006. */
 export function requiresReverify(
   prevVerifiedSpec: ServiceInstance<unknown, unknown>,
   currentSpec: ServiceInstance<unknown, unknown>
 ): boolean {
-  for (const path of BEHAVIORAL_FIELDS) {
-    const prev = getByPath(prevVerifiedSpec, path)
-    const curr = getByPath(currentSpec, path)
-    if (!deepEqual(prev, curr)) return true
-  }
-  if (cascadeOversightChanged(prevVerifiedSpec, currentSpec)) return true
-  return false
+  return behaviorChanged(behavioralFields(prevVerifiedSpec), currentSpec)
 }

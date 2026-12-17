@@ -12,11 +12,23 @@
 
 import type { DBProvider } from './schema.js'
 
-/** Key for cache entries: "type:id" */
+/** Unambiguous even if a type or ID contains a colon. */
 type CacheKey = string
 
-function makeCacheKey(type: string, id: string): CacheKey {
-  return `${type}:${id}`
+export function makeCacheKey(type: string, id: string): CacheKey {
+  return JSON.stringify([type, id])
+}
+
+// A union relation can point to different entity types with the same local ID.
+export function matchedType(
+  row: Record<string, unknown>,
+  field: string,
+  index?: number
+): string | undefined {
+  const types = row[`${field}$matchedTypes`]
+  const type =
+    index === undefined ? row[`${field}$matchedType`] : Array.isArray(types) && types[index]
+  return typeof type === 'string' && type ? type : undefined
 }
 
 /** A queued request waiting to be batched */
@@ -55,6 +67,10 @@ export class DataLoader {
     this._queue = []
     this._scheduled = false
     this._cacheEnabled = options?.cache !== false
+  }
+
+  serves(provider: DBProvider): boolean {
+    return this._provider === provider
   }
 
   /**
@@ -242,7 +258,7 @@ export function clearRequestLoader(): void {
  * will be batched within each microtask tick.
  */
 export async function withDataLoader<T>(provider: DBProvider, fn: () => Promise<T>): Promise<T> {
-  const loader = createRequestLoader(provider)
+  createRequestLoader(provider)
   try {
     return await fn()
   } finally {
@@ -262,7 +278,7 @@ export async function loadEntity(
   type: string,
   id: string
 ): Promise<Record<string, unknown> | null> {
-  if (activeLoader) {
+  if (activeLoader?.serves(provider)) {
     return activeLoader.load(type, id)
   }
   // Fallback: direct provider call (no batching)

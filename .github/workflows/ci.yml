@@ -24,3 +24,44 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+
+  verification:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [contracts, workflow-workers]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v2
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - name: Check primitive contracts and replay the approved tables
+        if: matrix.suite == 'contracts'
+        run: |
+          pnpm --filter @graphdl/core --filter digital-objects --filter @org.ai/types build
+          pnpm --filter digital-specs test
+          pnpm --silent verify:primitives --json > "$RUNNER_TEMP/primitives.json"
+          node packages/digital-specs/bin/replay.mjs "$RUNNER_TEMP/primitives.json" --profile verification/primitives.feature
+          pnpm verify:business
+          pnpm --filter digital-objects test:owner
+          pnpm verify:workerd
+      - name: Verify autonomous organizations across process and agent replacements
+        if: matrix.suite == 'contracts'
+        run: |
+          pnpm exec turbo build --filter=autonomous-startups...
+          pnpm --filter autonomous-startups --filter business-as-code test
+          pnpm verify:franchise
+      - name: Run workflow tests that require Cloudflare bindings
+        if: matrix.suite == 'workflow-workers'
+        run: |
+          pnpm exec turbo build --filter=ai-workflows...
+          pnpm --filter ai-workflows test:sm-workers
+          pnpm --filter ai-workflows exec vitest run --config vitest.workers.config.ts

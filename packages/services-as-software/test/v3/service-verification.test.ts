@@ -1,0 +1,480 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { createMemoryProvider, DB } from 'ai-database'
+import {
+  AND,
+  EvaluatorPass,
+  External,
+  HumanSign,
+  SchemaMatch,
+  type ProofPredicate,
+} from 'business-as-code/finance'
+import { Code } from 'digital-tools'
+import {
+  AiDatabaseMarketplaceRepo,
+  EvaluatorPanel,
+  InMemoryMarketplaceRepo,
+  InMemoryServiceCollection,
+  Service,
+  ServiceLifecycle,
+  __resetMarketplaceReposForTests,
+  __resetVerifiersForTests,
+  getMarketplaceRepo,
+  getRuntimeUnitRepo,
+  publishService,
+  registerVerifier,
+  verifyService,
+  type PanelVerdict,
+} from '../../src/v3/index.js'
+
+const signed = { humanSignatures: [{ signerRole: 'reviewer' }] }
+const reviewer = HumanSign({ signerRoles: ['reviewer'] })
+const evidence = External({ verifier: 'auditor', spec: {} })
+
+function defineService(predicate: ProofPredicate = HumanSign({ signerRoles: ['reviewer'] })) {
+  const schema = { input: z.string(), output: z.string() }
+  return Service.define({
+    $id: 'svc:receipt',
+    name: 'Receipt',
+    promise: 'Issue a receipt',
+    audience: 'business',
+    archetype: 'transactional-workflow',
+    schema,
+    outputContract: {
+      input: { schema: schema.input },
+      output: { schema: schema.output },
+      sensitivityTier: 'internal',
+    },
+    binding: {
+      cascade: [
+        Code({
+          name: 'deliver',
+          handler: (input) => 'receipt-' + String(input),
+          oversight: { mode: 'autonomous' },
+        }),
+      ],
+      toolPermissions: ['receipts.read'],
+      clarificationPolicy: { enabled: false },
+    },
+    evaluators: EvaluatorPanel.define({
+      $id: 'panel:receipt',
+      personas: [{ name: 'automatic', persona: 'Review', signOff: 'advisory', config: {} }],
+      signOffPolicy: 'all-approve',
+      iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'auto-fail' },
+    }),
+    outcomeContract: {
+      $id: 'contract:receipt',
+      $type: 'OutcomeContract',
+      serviceRef: 'svc:receipt',
+      buyer: 'buyer',
+      seller: 'seller',
+      timeoutDays: 1,
+      amount: { amount: 1n, currency: 'USD' },
+      predicate,
+    },
+  })
+}
+
+beforeEach(() => {
+  ServiceLifecycle.__resetForTests()
+  __resetMarketplaceReposForTests()
+  __resetVerifiersForTests()
+})
+
+describe('Service.verify', () => {
+  it('cannot verify the reviewer contract by temporarily accepting seller evidence', async () => {
+    const service = defineService()
+    const contract = service.outcomeContract!
+    const original = contract.predicate
+    const context = { humanSignatures: [{ signerRole: 'seller' }] }
+    const pending = service.verify({ fixtures: [{ input: '42', context }] })
+    contract.predicate = HumanSign({ signerRoles: ['seller'] })
+    const report = await pending
+    contract.predicate = original
+
+    expect(report.passed).toBe(false)
+    expect(report.failures[0]?.detail).toContain('reviewer')
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('uses the original cascade, inputs and expectations throughout verification', async () => {
+    const service = defineService()
+    const fixtures = [
+      { input: '42', context: signed, expect: { predicate: SchemaMatch(z.literal('receipt-42')) } },
+      { input: '43', context: signed, expect: { predicate: SchemaMatch(z.literal('receipt-43')) } },
+    ]
+    const pending = service.verify({ fixtures })
+    service.binding.cascade[0] = Code({ name: 'replacement', handler: () => 'changed' })
+    fixtures[1]!.input = 'changed'
+    fixtures[1]!.expect.predicate = SchemaMatch(z.literal('wrong'))
+
+    const report = await pending
+    expect(report.passed).toBe(true)
+    expect(report.passingFixtures).toHaveLength(2)
+    await expectRejectedWithoutWrites(service.publish())
+  })
+
+  it('runs a predicate shared by the outcome and fixture exactly once', async () => {
+    const verify = vi.fn(async () => ({ passed: true }))
+    registerVerifier({ name: 'auditor', verify })
+    const service = defineService(evidence)
+    const report = await service.verify({
+      fixtures: [{ input: '42', expect: { predicate: evidence } }],
+    })
+    expect(report.passed).toBe(true)
+    expect(verify).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires every explicit fixture to prove the contract, even with a passing expectation', async () => {
+    const service = defineService(AND(reviewer, evidence))
+    const complete = { ...signed, externalResults: { auditor: { passed: true } } }
+    const report = await service.verify({
+      fixtures: [
+        { input: 'first', context: complete },
+        { input: 'second', context: signed, expect: { predicate: reviewer } },
+        { input: 'third', context: { externalResults: complete.externalResults } },
+      ],
+    })
+    expect(report.passed).toBe(false)
+    expect(report.passingFixtures).toEqual([`${report.$id}#fixture-0`])
+    expect(report.failures).toMatchObject([
+      { reason: 'predicate-failed', detail: expect.stringContaining('auditor') },
+      { reason: 'predicate-failed', detail: expect.stringContaining('human-sign') },
+    ])
+    expect(ServiceLifecycle.canPublish(service.$id)).toBe(false)
+
+    const verified = await service.verify({ fixtures: [{ input: 'first', context: complete }] })
+    expect(verified.passed).toBe(true)
+    await expect(service.publish()).resolves.toMatchObject({
+      provenance: { verificationReportRef: verified.$id },
+    })
+  })
+
+  it('checks additional expectations against the delivered payload and honors an explicit output', async () => {
+    const service = defineService()
+    const expectReceipt = { predicate: SchemaMatch(z.literal('receipt-42')) }
+    const result = await service.verify({
+      fixtures: [
+        { input: '42', context: signed, expect: expectReceipt },
+        { input: '41', context: { ...signed, output: 'receipt-42' }, expect: expectReceipt },
+      ],
+    })
+    expect(result.passed).toBe(true)
+    const failed = await service.verify({
+      fixtures: [{ input: '41', context: signed, expect: expectReceipt }],
+    })
+    expect(failed.failures[0]?.detail).toContain('schema-match')
+  })
+
+  it.each(['standalone', 'nested'])(
+    'requires real panel evidence for a %s evaluator-pass',
+    async (kind) => {
+      const rule = EvaluatorPass({ panelRef: 'self', minScore: 'all-approved' })
+      const service = defineService(kind === 'standalone' ? rule : AND(rule))
+      for (const report of [
+        await service.verify(),
+        await service.verify({ fixtures: [{ input: '42' }] }),
+      ]) {
+        expect(report.passed).toBe(false)
+        expect(report.failures[0]?.detail).toContain('no PanelVerdict')
+        expect(report.evaluatorPasses).toEqual([])
+      }
+    }
+  )
+
+  const partial: PanelVerdict = {
+    verdict: 'partial',
+    approvals: [
+      { reviewer: 'a', rationale: 'OK' },
+      { reviewer: 'b', rationale: 'OK' },
+    ],
+    rejections: [{ reviewer: 'c', rationale: 'Incomplete' }],
+    rounds: 1,
+    costUsd: 0,
+  }
+  it.each([
+    ['all-approved', false],
+    ['majority', true],
+    [2 / 3, true],
+    [0.7, false],
+  ] as const)(
+    'honors %s with a supplied verdict, standalone and nested',
+    async (minScore, passed) => {
+      const rule = EvaluatorPass({ panelRef: 'self', minScore })
+      for (const predicate of [rule, AND(reviewer, rule)]) {
+        const report = await defineService(predicate).verify({
+          fixtures: [{ input: '42', context: { ...signed, panelVerdict: partial } }],
+        })
+        expect(report.passed).toBe(passed)
+        expect(report.evaluatorPasses).toEqual(partial.approvals)
+      }
+    }
+  )
+})
+
+async function verifiedService() {
+  const service = defineService()
+  const report = await service.verify({ fixtures: [{ input: '42', context: signed }] })
+  expect(report.passed).toBe(true)
+  return service
+}
+
+async function expectRejectedWithoutWrites(attempt: Promise<unknown>) {
+  await expect(attempt).rejects.toMatchObject({ code: 'UNVERIFIED' })
+  expect(await getRuntimeUnitRepo().list()).toEqual([])
+  expect(await getMarketplaceRepo().list()).toEqual([])
+}
+
+describe('Service.publish', () => {
+  it('requires a tenant before either write and uses one tenant reference on retry', async () => {
+    const service = await verifiedService()
+    for (const options of [{}, { tenantRef: '' }, { tenantRef: '  ' }]) {
+      await expect(service.publish({ visibility: 'tenant', ...options })).rejects.toThrow(
+        'tenantRef'
+      )
+      expect(await getRuntimeUnitRepo().list()).toEqual([])
+      expect(await getMarketplaceRepo().list()).toEqual([])
+      expect(ServiceLifecycle.canPublish(service.$id)).toBe(true)
+    }
+
+    let reads = 0
+    const listing = await service.publish({
+      visibility: 'tenant',
+      get tenantRef() {
+        return `tenant:${++reads}`
+      },
+    })
+    expect(await getMarketplaceRepo().get(listing.$id)).toMatchObject({
+      visibility: 'tenant',
+      tenantRef: 'tenant:1',
+    })
+    expect(await getRuntimeUnitRepo().get(listing.runtimeUnitRef)).toMatchObject({
+      tenantRef: 'tenant:1',
+    })
+  })
+
+  it('rejects stale registrations through the public helpers without disturbing the current draft', async () => {
+    const previous = defineService()
+    const current = defineService()
+    current.binding.cascade[0] = Code({ name: 'replacement', handler: () => 'new' })
+    const options = { fixtures: [{ input: '42', context: signed }] }
+    const stale = { code: 'NOT_FOUND' }
+    await expect(previous.verify(options)).rejects.toMatchObject(stale)
+    await expect(verifyService(previous, options)).rejects.toMatchObject(stale)
+    expect(ServiceLifecycle.canPublish(current.$id)).toBe(false)
+
+    const report = await verifyService({ ...current, description: 'New copy' }, options)
+    await expect(verifyService(previous, options)).rejects.toMatchObject(stale)
+    await expect(publishService(previous)).rejects.toMatchObject(stale)
+    await expect(publishService(previous, { force: true })).rejects.toMatchObject(stale)
+    await expect(previous.publish({ force: true })).rejects.toMatchObject(stale)
+    expect(ServiceLifecycle.getVerificationReport(current.$id)).toEqual(report)
+    expect(await getRuntimeUnitRepo().list()).toEqual([])
+    expect(await getMarketplaceRepo().list()).toEqual([])
+    await expect(current.publish()).resolves.toMatchObject({
+      provenance: { verificationReportRef: report.$id },
+    })
+  })
+
+  it('publishes a reference per passing fixture, independent of the number of reviewers', async () => {
+    const service = defineService()
+    const report = await service.verify({
+      fixtures: [
+        { input: 'first', context: signed },
+        { input: 'second', context: signed },
+      ],
+    })
+    const refs = [`${report.$id}#fixture-0`, `${report.$id}#fixture-1`]
+    expect(report.evaluatorPasses).toEqual([])
+    expect(report.passingFixtures).toEqual(refs)
+    report.passingFixtures!.push('fake-from-verify')
+    ServiceLifecycle.getVerificationReport(service.$id)!.passingFixtures!.push(
+      'fake-from-lifecycle'
+    )
+    expect(ServiceLifecycle.getVerificationReport(service.$id)?.passingFixtures).toEqual(refs)
+    const listing = await service.publish()
+    const unit = await getRuntimeUnitRepo().get(listing.runtimeUnitRef)
+    expect(unit?.runtimeContract.passingFixtures).toEqual(refs)
+    expect(unit?.runtimeContract.passingFixtures).not.toBe(report.passingFixtures)
+    await Service.load(service.$id)
+    expect(ServiceLifecycle.getVerificationReport(service.$id)?.passingFixtures).toEqual(refs)
+  })
+
+  it.each(['in-memory', 'ai-database'])(
+    'filters copied tenant allow-lists with %s',
+    async (adapter) => {
+      const service = await verifiedService()
+      const published = await service.publish({ visibility: ['buyer', 'partner'] })
+      const listing = { ...published, $id: 'listing-1' }
+      const repo =
+        adapter === 'in-memory'
+          ? new InMemoryMarketplaceRepo()
+          : new AiDatabaseMarketplaceRepo(
+              DB(
+                { MarketplaceListing: { visibility: 'json' } },
+                { provider: createMemoryProvider() }
+              )
+            )
+      await repo.put(listing)
+      const catalog = new InMemoryServiceCollection(repo)
+      const filter = { visibility: ['partner', 'buyer'] }
+      expect((await repo.list(filter)).map((row) => row.$id)).toEqual([listing.$id])
+      expect((await catalog.page(filter)).items.map((row) => row.$id)).toEqual([listing.$id])
+      for (const visibility of [['buyer'], ['buyer', 'seller'], ['buyer', 'partner', 'seller']]) {
+        expect(await repo.list({ visibility })).toEqual([])
+      }
+      expect(await repo.list({ visibility: 'public' })).toEqual([])
+    }
+  )
+
+  it('keeps publication evidence and visibility private when callers edit returned listings', async () => {
+    const service = await verifiedService()
+    const listing = await service.publish({ visibility: ['buyer'] })
+    const report = listing.provenance.verificationReportRef
+    const lifecycle = () => ServiceLifecycle.getMarketplaceListing(service.$id)!
+    for (const copy of [listing, lifecycle(), (await getMarketplaceRepo().get(listing.$id))!]) {
+      copy.provenance.verificationReportRef = 'other'
+      if (Array.isArray(copy.visibility)) copy.visibility.push('seller')
+    }
+    const published = { visibility: ['buyer'], provenance: { verificationReportRef: report } }
+    expect(lifecycle()).toMatchObject(published)
+    await Service.load(listing.$id)
+    expect(lifecycle()).toMatchObject(published)
+  })
+
+  it('keeps the published contract independent of both the original and reloaded services', async () => {
+    const service = await verifiedService()
+    const output = service.schema.output
+    const [step] = service.binding.cascade
+    const listing = await service.publish()
+    const loaded = await Service.load(service.$id)
+    for (const editable of [service, loaded]) {
+      editable.binding.toolPermissions.push('receipts.write')
+      editable.binding.cascade[0]!.oversight!.mode = 'supervised'
+      editable.outcomeContract!.predicate = HumanSign({ signerRoles: ['seller'] })
+      editable.evaluators!.personas[0]!.signOff = 'must-approve'
+      editable.schema.output = z.string().min(4)
+    }
+    const unit = await getRuntimeUnitRepo().get(listing.runtimeUnitRef)
+    expect(unit?.commitment.binding.toolPermissions).toEqual(['receipts.read'])
+    expect(unit?.commitment.binding.cascade[0]?.oversight?.mode).toBe('autonomous')
+    expect(unit?.fulfillment.outcomeContract?.predicate).toEqual(reviewer)
+    expect(unit?.fulfillment.evaluators?.personas[0]?.signOff).toBe('advisory')
+    expect(unit?.commitment.schema.output).toBe(output)
+    if (step?.kind !== 'code') throw new Error('expected code step')
+    expect(unit?.commitment.binding.cascade[0]).toMatchObject({ handler: step.handler })
+  })
+
+  it('rejects in-place permission edits until the modified service verifies', async () => {
+    const service = await verifiedService()
+    service.binding.toolPermissions.push('receipts.write')
+    await expectRejectedWithoutWrites(service.publish())
+    const report = await service.verify({ fixtures: [{ input: '42', context: signed }] })
+    await expect(service.publish()).resolves.toMatchObject({
+      provenance: { verificationReportRef: report.$id },
+    })
+  })
+
+  it('detects edits inside predicates, steps, validators and personas', async () => {
+    const service = await verifiedService()
+    const predicate = service.outcomeContract!.predicate
+    if (predicate.kind !== 'human-sign') throw new Error('expected human-sign')
+    predicate.signerRoles[0] = 'seller'
+    await expectRejectedWithoutWrites(service.publish())
+    predicate.signerRoles[0] = 'reviewer'
+
+    const step = service.binding.cascade[0]!
+    step.oversight!.mode = 'supervised'
+    await expectRejectedWithoutWrites(service.publish())
+    step.oversight!.mode = 'autonomous'
+
+    const original = service.schema.output
+    service.schema.output = z.string().min(4)
+    await expectRejectedWithoutWrites(service.publish())
+    service.schema.output = original
+    service.outputContract!.output.schema = z.string().min(4)
+    await expectRejectedWithoutWrites(service.publish())
+    service.outputContract!.output.schema = original
+
+    service.evaluators!.personas[0]!.signOff = 'must-approve'
+    await expectRejectedWithoutWrites(service.publish())
+  })
+
+  it('permits cosmetic edits and unchanged executable references', async () => {
+    const service = await verifiedService()
+    service.outputContract!.output.examples = ['receipt-42']
+    const listing = await publishService({ ...service, description: 'New copy' })
+    expect(listing.description).toBe('New copy')
+  })
+
+  it('allows force for drift only', async () => {
+    const service = await verifiedService()
+    service.binding.toolPermissions.length = 0
+    await expectRejectedWithoutWrites(service.publish())
+    await expect(service.publish({ force: true })).resolves.toMatchObject({
+      serviceRef: service.$id,
+    })
+  })
+
+  it('revokes a previous success after failed verification, even with force', async () => {
+    const service = await verifiedService()
+    const report = await service.verify({ fixtures: [{ input: '42' }] })
+    expect(report.passed).toBe(false)
+    expect(ServiceLifecycle.canPublish(service.$id)).toBe(false)
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('revokes a pending success even if reading the next fixture throws', async () => {
+    const service = defineService()
+    const pending = service.verify({ fixtures: [{ input: '42', context: signed }] })
+    const broken = {
+      get input(): string {
+        throw new Error('fixture unavailable')
+      },
+    }
+    await expect(service.verify({ fixtures: [broken] })).rejects.toThrow('fixture unavailable')
+    expect((await pending).passed).toBe(true)
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('rejects a retired service before either write, even with force', async () => {
+    const service = await verifiedService()
+    await service.retire()
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('reserves the lifecycle across both writes', async () => {
+    const service = await verifiedService()
+    const publishing = service.publish()
+    expect(ServiceLifecycle.canPublish(service.$id)).toBe(false)
+    const retirement = service.retire()
+    const reverification = service.verify({ fixtures: [{ input: 'unsigned' }] })
+    expect(() => defineService()).toThrow(/publishing/)
+    await expect(retirement).rejects.toMatchObject({ code: 'UNVERIFIED' })
+    await expect(reverification).rejects.toMatchObject({ code: 'UNVERIFIED' })
+    const listing = await publishing
+    expect(ServiceLifecycle.getState(service.$id)).toBe('published')
+    expect(await getMarketplaceRepo().list()).toEqual([listing])
+    expect(await getRuntimeUnitRepo().list()).toMatchObject([{ $id: listing.runtimeUnitRef }])
+    await service.retire()
+    expect(ServiceLifecycle.getState(service.$id)).toBe('retired')
+  })
+
+  it('releases the reservation on a repository failure so the caller can retry', async () => {
+    const service = await verifiedService()
+    vi.spyOn(getRuntimeUnitRepo(), 'put').mockRejectedValueOnce(new Error('write failed'))
+    await expect(service.publish()).rejects.toThrow('write failed')
+    expect(ServiceLifecycle.canPublish(service.$id)).toBe(true)
+    await expect(service.publish()).resolves.toMatchObject({ serviceRef: service.$id })
+  })
+
+  it('writes just one pair for simultaneous or repeated publish attempts', async () => {
+    const service = await verifiedService()
+    const publishing = service.publish()
+    await expect(service.publish()).rejects.toMatchObject({ code: 'UNVERIFIED' })
+    const listing = await publishing
+    await expect(service.publish({ force: true })).rejects.toMatchObject({ code: 'UNVERIFIED' })
+    expect(await getMarketplaceRepo().list()).toEqual([listing])
+    expect(await getRuntimeUnitRepo().list()).toMatchObject([{ $id: listing.runtimeUnitRef }])
+  })
+})

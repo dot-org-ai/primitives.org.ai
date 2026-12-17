@@ -4,16 +4,10 @@
  * @packageDocumentation
  */
 
-import type {
-  Task,
-  AnyTask,
-  CreateTaskOptions,
-  WorkerRef,
-  TaskResult,
-  TaskDependency,
-  TaskProgress,
-} from './types.js'
+import type { Task, AnyTask, CreateTaskOptions, WorkerRef, TaskResult, TaskEvent } from './types.js'
+import { blockers, isTerminal } from './eligibility.js'
 import { taskQueue } from './queue.js'
+export { startTask } from './queue.js'
 
 /**
  * Generate a unique task ID
@@ -43,6 +37,14 @@ function generateTaskId(): string {
 export async function createTask<TInput = unknown, TOutput = unknown>(
   options: CreateTaskOptions<TInput, TOutput>
 ): Promise<Task<TInput, TOutput>> {
+  return createTaskWithId(generateTaskId(), options)
+}
+
+/** @internal Project tasks have stable IDs before they enter the queue. */
+export async function createTaskWithId<TInput = unknown, TOutput = unknown>(
+  id: string,
+  options: CreateTaskOptions<TInput, TOutput>
+): Promise<Task<TInput, TOutput>> {
   const now = new Date()
 
   // Resolve the underlying Tool from either `tool` (preferred) or
@@ -51,16 +53,6 @@ export async function createTask<TInput = unknown, TOutput = unknown>(
   const tool = options.tool ?? options.function
   if (!tool) {
     throw new Error("createTask requires a 'tool' (preferred) or legacy 'function' option")
-  }
-
-  // Convert string dependencies to TaskDependency array
-  let dependencies: TaskDependency[] | undefined
-  if (options.dependencies && options.dependencies.length > 0) {
-    dependencies = options.dependencies.map((taskId) => ({
-      type: 'blocked_by' as const,
-      taskId,
-      satisfied: false,
-    }))
   }
 
   // Determine allowed workers from the Tool's function type
@@ -77,7 +69,7 @@ export async function createTask<TInput = unknown, TOutput = unknown>(
   }
 
   const task: Task<TInput, TOutput> = {
-    id: generateTaskId(),
+    id,
     $type: 'Task',
     // Action supertype: every Task is an Action of some Verb. Default
     // the verb to the underlying Tool's name when not supplied.
@@ -96,8 +88,8 @@ export async function createTask<TInput = unknown, TOutput = unknown>(
   if (options.input !== undefined) {
     task.input = options.input
   }
-  if (dependencies !== undefined) {
-    task.dependencies = dependencies
+  if (options.dependencies?.length) {
+    task.dependencies = blockers(options.dependencies)
   }
   if (options.scheduledFor !== undefined) {
     task.scheduledFor = options.scheduledFor
@@ -147,18 +139,11 @@ export async function createTask<TInput = unknown, TOutput = unknown>(
     task.status = 'assigned'
   }
 
-  // Check if blocked by dependencies
-  if (dependencies && dependencies.length > 0) {
-    const hasPendingDeps = dependencies.some((d) => d.type === 'blocked_by' && !d.satisfied)
-    if (hasPendingDeps) {
-      task.status = 'blocked'
-    }
-  }
-
-  // Add to queue
-  await taskQueue.add(task as AnyTask)
-
-  return task
+  if (task.dependencies?.length) task.status = 'blocked'
+  await taskQueue.add(task)
+  const stored = await taskQueue.get(id)
+  if (!stored) throw new Error(`Task "${id}" removed during creation`)
+  return stored
 }
 
 /**
@@ -169,30 +154,6 @@ export async function getTask(id: string): Promise<AnyTask | undefined> {
 }
 
 /**
- * Start working on a task
- */
-export async function startTask(taskId: string, worker: WorkerRef): Promise<AnyTask | undefined> {
-  const task = await taskQueue.get(taskId)
-  if (!task) return undefined
-
-  // Claim the task if not already assigned
-  if (!task.assignment) {
-    const claimed = await taskQueue.claim(taskId, worker)
-    if (!claimed) return undefined
-  }
-
-  // Update status to in_progress
-  return taskQueue.update(taskId, {
-    status: 'in_progress',
-    event: {
-      type: 'started',
-      actor: worker,
-      message: `Started by ${worker.name || worker.id}`,
-    },
-  })
-}
-
-/**
  * Update task progress
  */
 export async function updateProgress(
@@ -200,15 +161,8 @@ export async function updateProgress(
   percent: number,
   step?: string
 ): Promise<AnyTask | undefined> {
-  const progressUpdate: Partial<TaskProgress> = {
-    percent,
-    updatedAt: new Date(),
-  }
-  if (step !== undefined) {
-    progressUpdate.step = step
-  }
   return taskQueue.update(taskId, {
-    progress: progressUpdate,
+    progress: { percent, ...(step !== undefined && { step }) },
     event: {
       type: 'progress',
       message: step || `Progress: ${percent}%`,
@@ -217,93 +171,73 @@ export async function updateProgress(
   })
 }
 
-/**
- * Complete a task with output
- */
+function taskResult<TOutput>(
+  taskId: string,
+  task: AnyTask | undefined,
+  outputFormat: 'value' | 'stored' = 'value'
+): TaskResult<TOutput> {
+  if (!task) {
+    return {
+      taskId,
+      success: false,
+      error: { code: 'TASK_NOT_FOUND', message: `Task "${taskId}" not found` },
+    }
+  }
+  if (task.status === 'cancelled') {
+    return {
+      taskId,
+      success: false,
+      error: { code: 'TASK_CANCELLED', message: 'Task was cancelled' },
+    }
+  }
+  const completedAt = task.completedAt ?? task.createdAt
+  const startedAt = task.startedAt ?? completedAt
+  const metadata = {
+    duration: completedAt.getTime() - startedAt.getTime(),
+    startedAt,
+    completedAt,
+    ...(task.assignment && { worker: task.assignment.worker }),
+  }
+  if (task.status === 'failed') {
+    return {
+      taskId,
+      success: false,
+      error: {
+        code: 'TASK_FAILED',
+        message: task.error ?? 'Task failed',
+        ...(task.errorDetails && { details: task.errorDetails }),
+      },
+      metadata,
+    }
+  }
+  // waitForTask exposes the queue's envelope. Imported tasks may already have raw output.
+  const output =
+    outputFormat === 'value' && task.output?.producedAt instanceof Date && 'value' in task.output
+      ? task.output.value
+      : task.output
+  return { taskId, success: true, output, metadata }
+}
+
+/** Complete a task with output. */
 export async function completeTask<TOutput>(
   taskId: string,
   output: TOutput
 ): Promise<TaskResult<TOutput>> {
-  const task = await taskQueue.get(taskId)
-  if (!task) {
-    return {
-      taskId,
-      success: false,
-      error: {
-        code: 'TASK_NOT_FOUND',
-        message: `Task "${taskId}" not found`,
-      },
-    }
-  }
-
   await taskQueue.complete(taskId, output)
-
-  const metadata: TaskResult<TOutput>['metadata'] = {
-    duration: task.startedAt ? Date.now() - task.startedAt.getTime() : 0,
-    startedAt: task.startedAt || new Date(),
-    completedAt: new Date(),
-  }
-  if (task.assignment?.worker !== undefined) {
-    metadata.worker = task.assignment.worker
-  }
-
-  return {
-    taskId,
-    success: true,
-    output,
-    metadata,
-  }
+  return taskResult(taskId, await taskQueue.get(taskId))
 }
 
-/**
- * Fail a task with error
- */
+/** Fail a task with error. */
 export async function failTask(taskId: string, error: string | Error): Promise<TaskResult> {
-  const task = await taskQueue.get(taskId)
-  if (!task) {
-    return {
-      taskId,
-      success: false,
-      error: {
-        code: 'TASK_NOT_FOUND',
-        message: `Task "${taskId}" not found`,
-      },
-    }
-  }
-
-  const errorMessage = error instanceof Error ? error.message : error
-
-  await taskQueue.fail(taskId, errorMessage)
-
-  const failMetadata: TaskResult['metadata'] = {
-    duration: task.startedAt ? Date.now() - task.startedAt.getTime() : 0,
-    startedAt: task.startedAt || new Date(),
-    completedAt: new Date(),
-  }
-  if (task.assignment?.worker !== undefined) {
-    failMetadata.worker = task.assignment.worker
-  }
-
-  return {
-    taskId,
-    success: false,
-    error: {
-      code: 'TASK_FAILED',
-      message: errorMessage,
-      details: error instanceof Error ? { stack: error.stack } : undefined,
-    },
-    metadata: failMetadata,
-  }
+  await taskQueue.fail(taskId, error)
+  return taskResult(taskId, await taskQueue.get(taskId))
 }
 
 /**
  * Cancel a task
  */
 export async function cancelTask(taskId: string, reason?: string): Promise<boolean> {
-  const task = await taskQueue.get(taskId)
-  if (!task) return false
-
-  await taskQueue.update(taskId, {
+  const task = await taskQueue.update(taskId, {
     status: 'cancelled',
     event: {
       type: 'cancelled',
@@ -311,7 +245,7 @@ export async function cancelTask(taskId: string, reason?: string): Promise<boole
     },
   })
 
-  return true
+  return task?.status === 'cancelled'
 }
 
 /**
@@ -322,7 +256,7 @@ export async function addComment(
   comment: string,
   author?: WorkerRef
 ): Promise<AnyTask | undefined> {
-  const event: Omit<import('./types.js').TaskEvent, 'id' | 'timestamp'> = {
+  const event: Omit<TaskEvent, 'id' | 'timestamp'> = {
     type: 'comment',
     message: comment,
   }
@@ -366,70 +300,7 @@ export async function waitForTask(
 
   while (Date.now() - startTime < timeout) {
     const task = await taskQueue.get(taskId)
-    if (!task) {
-      return {
-        taskId,
-        success: false,
-        error: {
-          code: 'TASK_NOT_FOUND',
-          message: `Task "${taskId}" not found`,
-        },
-      }
-    }
-
-    if (task.status === 'completed') {
-      const completedMeta: TaskResult['metadata'] = {
-        duration:
-          task.completedAt && task.startedAt
-            ? task.completedAt.getTime() - task.startedAt.getTime()
-            : 0,
-        startedAt: task.startedAt || task.createdAt,
-        completedAt: task.completedAt || new Date(),
-      }
-      if (task.assignment?.worker !== undefined) {
-        completedMeta.worker = task.assignment.worker
-      }
-      return {
-        taskId,
-        success: true,
-        output: task.output,
-        metadata: completedMeta,
-      }
-    }
-
-    if (task.status === 'failed') {
-      const failedMeta: TaskResult['metadata'] = {
-        duration:
-          task.completedAt && task.startedAt
-            ? task.completedAt.getTime() - task.startedAt.getTime()
-            : 0,
-        startedAt: task.startedAt || task.createdAt,
-        completedAt: task.completedAt || new Date(),
-      }
-      if (task.assignment?.worker !== undefined) {
-        failedMeta.worker = task.assignment.worker
-      }
-      return {
-        taskId,
-        success: false,
-        error: {
-          code: 'TASK_FAILED',
-          message: task.error || 'Task failed',
-        },
-        metadata: failedMeta,
-      }
-    }
-
-    if (task.status === 'cancelled') {
-      return {
-        taskId,
-        success: false,
-        error: {
-          code: 'TASK_CANCELLED',
-          message: 'Task was cancelled',
-        },
-      }
-    }
+    if (!task || isTerminal(task.status)) return taskResult(taskId, task, 'stored')
 
     // Wait before polling again
     await new Promise((resolve) => setTimeout(resolve, pollInterval))

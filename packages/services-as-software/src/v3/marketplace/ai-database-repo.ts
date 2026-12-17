@@ -18,7 +18,7 @@
 
 import { defineNoun, type DBResult, type DatabaseSchema } from 'ai-database'
 
-import type { MarketplaceListing } from './listing.js'
+import { matchesVisibility, type MarketplaceListing } from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
 import type {
   MarketplaceListingFilter,
@@ -223,7 +223,7 @@ export class AiDatabaseMarketplaceRepo implements MarketplaceRepo {
     const out: MarketplaceListing[] = []
     for (const r of raw) {
       const listing = stripPersistenceMeta(r) as unknown as MarketplaceListing
-      if (filter?.visibility !== undefined && listing.visibility !== filter.visibility) continue
+      if (!matchesVisibility(listing.visibility, filter?.visibility)) continue
       if (filter?.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) continue
       if (filter?.serviceRef !== undefined && listing.serviceRef !== filter.serviceRef) continue
       if (filter?.archetype !== undefined && listing.archetype !== filter.archetype) continue
