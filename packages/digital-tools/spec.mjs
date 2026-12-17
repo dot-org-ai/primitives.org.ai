@@ -12,6 +12,85 @@ const catalog = [
 
 export default [
   {
+    id: 'purchase-preflight',
+    given: 'an agent calls a paid tool whose broker may need the original request bytes',
+    when: 'a purchase needs approval, lacks payment or is authorized with an optional JSON body',
+    then: 'approval gates parsing, malformed JSON stops settlement and challenges reach the caller intact',
+    domains: {
+      decision: ['approval', 'challenge', 'authorized'],
+      body: ['valid', 'empty', 'malformed'],
+    },
+    model({ decision, body }) {
+      if (decision === 'approval') return [403, ['gate'], 'review/1', null, 'approval_required']
+      if (body === 'malformed') return [400, ['gate'], null, null, 'invalid_request']
+      const calls = ['gate', 'settle']
+      if (decision === 'challenge') {
+        return [402, calls, null, 'Payment id="quote-1"', 'payment_required']
+      }
+      return [200, [...calls, 'run'], null, null, body === 'empty' ? 'default' : 'sample']
+    },
+    async observe({ decision, body }) {
+      const raw = { valid: '{ "item": "sample" }', empty: '', malformed: '{"item":' }[body]
+      const calls = []
+      const invoke = wrapTool(
+        {
+          async gate() {
+            calls.push('gate')
+            if (decision !== 'approval') return { ok: true, identity: { id: 'buyer' } }
+            return {
+              ok: false,
+              reason: 'forbidden',
+              identity: null,
+              response: Response.json(
+                { error: 'approval_required' },
+                { status: 403, headers: { Location: 'review/1' } }
+              ),
+            }
+          },
+        },
+        {
+          async settle(request) {
+            calls.push('settle')
+            if ((await request.text()) !== raw)
+              throw Error('Broker received different purchase input')
+            if (decision === 'authorized') return { ok: true, txRef: 'purchase-1' }
+            return {
+              ok: false,
+              response: Response.json(
+                { error: 'payment_required' },
+                { status: 402, headers: { 'WWW-Authenticate': 'Payment id="quote-1"' } }
+              ),
+            }
+          },
+        },
+        {
+          id: 'buy',
+          auth: { required: 'apiKey', scopes: ['purchase'] },
+          pricing: { amount: '1', currency: 'USDC', accepts: ['x402'], recipient: 'seller' },
+          handler(input) {
+            calls.push('run')
+            return { item: input === undefined ? 'default' : input.item }
+          },
+        }
+      )
+      const response = await invoke(
+        new globalThis.Request('https://example.test/buy', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json; charset=utf-8' },
+          body: raw,
+        })
+      )
+      const result = await response.json()
+      return [
+        response.status,
+        calls,
+        response.headers.get('location'),
+        response.headers.get('www-authenticate'),
+        result.error ?? result.item,
+      ]
+    },
+  },
+  {
     id: 'paid-dispatch',
     given: 'a paid tool requires a scoped identity and a settlement receipt',
     when: 'the caller supplies an untrusted identity in the body and a broker may deny or be missing',

@@ -9,6 +9,63 @@ import {
 const empty = { committed: 0, delivered: 0, audited: 0, published: 0, pending: 0, fenced: false }
 const events = ['save', 'delivered', 'audit', 'publish', 'ack', 'fence']
 export const retries = { limit: [0, 1, 2, null], prior: [0, 1], callers: [1, 2] }
+export const purchases = {
+  env: ['test', 'live'],
+  attempt: [
+    { first: 'stale', retry: 'rotated' },
+    { first: 'abort', retry: 'rotated' },
+    ...['lost', 'advanced'].flatMap((first) =>
+      ['rotated', 'actor', 'payload', 'revoked', 'tenant', 'environment', 'generation'].map(
+        (retry) => ({ first, retry })
+      )
+    ),
+  ],
+}
+
+function purchaseModel({ env, attempt: { first, retry } }) {
+  const rolledBack = first === 'stale' || first === 'abort'
+  const session = rolledBack ? 'renewed' : 'first'
+  const submitted = {
+    current: [
+      { state: 'submitted' },
+      { event: 'submitted', order: 'A' },
+      { units: 1, order: 'A' },
+      { actor: 'buyer', order: 'A' },
+    ],
+    history: [
+      ['1', env, 'Order', 'run', session],
+      ['2', env, 'Event', 'run', session],
+      ['3', env, 'Meter', 'run', session],
+      ['4', env, 'Audit', 'run', session],
+    ],
+    receipts: 4,
+  }
+  const after = structuredClone(submitted)
+  if (first === 'advanced') {
+    after.current[0].state = 'approved'
+    after.history.push(['5', env, 'Order', 'review', 'later'])
+    after.receipts = 5
+  }
+  const replay = {
+    rotated: 'same',
+    actor: 'idempotency_conflict',
+    payload: 'idempotency_conflict',
+    revoked: 'forbidden',
+    tenant: 'fenced',
+    environment: 'fenced',
+    generation: 'fenced',
+  }
+  return {
+    first: { stale: 'version_conflict', abort: 'aborted' }[first] ?? 'lost_reply',
+    before: rolledBack
+      ? { current: [null, null, null, null], history: [], receipts: 0 }
+      : submitted,
+    restored: true,
+    retry: rolledBack ? ['1', '2', '3', '4'] : replay[retry],
+    after,
+  }
+}
+
 function step(state, event) {
   if (state.fenced) return { state, allowed: event === 'fence' }
   if (event === 'fence') {
@@ -136,6 +193,21 @@ export function ownerProperties(observe) {
             retired: audited === 3 && published === 3,
           }),
           observe: (input) => observe(input, '/backlog'),
+        },
+      ],
+    },
+    {
+      name: 'ai-primitives',
+      contracts: [
+        {
+          id: 'lost-owner-reply',
+          given:
+            'one workflow step writes an order, event, meter and audit entry in one SQLite owner',
+          when: 'the process restarts after rollback or a lost reply and the workflow retries with fresh authority',
+          then: 'all four records commit once, only the same authorized intent recovers its receipts and later writes survive',
+          domains: purchases,
+          model: purchaseModel,
+          observe: (input) => observe(input, '/purchase'),
         },
       ],
     },

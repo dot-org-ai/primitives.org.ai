@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import workerd from 'workerd'
 import { once } from 'node:events'
 import { spawn } from 'node:child_process'
-import { ownerProperties, retries } from './progress.mjs'
+import { isDeepStrictEqual } from 'node:util'
+import { ownerProperties, purchases, retries } from './progress.mjs'
 import { assignments, checkFeature } from '../../packages/digital-specs/src/finite.mjs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -70,7 +71,12 @@ try {
       const key = JSON.stringify(input)
       attempts.set(key, await request('/retry-task', 'POST', 200, key))
     }
-    return { receipt, committed, attempts }
+    const orders = new Map()
+    for (const input of assignments(purchases)) {
+      const result = await request('/purchase', 'POST', 200, JSON.stringify({ input }))
+      orders.set(JSON.stringify(input), result)
+    }
+    return { receipt, committed, attempts, orders }
   })
   await run(directory, async (request) => {
     const retry = await request('/save', 'POST')
@@ -99,6 +105,22 @@ try {
     assert.equal(report.passed, true)
     const model = await ownerProperties(async (input, path = '/progress') => {
       const key = JSON.stringify(input)
+      if (path === '/purchase') {
+        const { payload, originals, outcome, state } = before.orders.get(key)
+        const retry = await request(path, 'POST', 200, JSON.stringify({ input, payload }))
+        let result = retry.outcome
+        if (Array.isArray(result)) {
+          if (originals.length === 0) result = result.map((receipt) => receipt.seq)
+          else result = isDeepStrictEqual(originals, result) ? 'same' : 'changed'
+        }
+        return {
+          first: outcome,
+          before: state,
+          restored: isDeepStrictEqual(state, retry.reloaded),
+          retry: result,
+          after: retry.state,
+        }
+      }
       if (path !== '/retry-state') return request(path, 'POST', 200, key)
       const { id, accepted, refused } = before.attempts.get(key)
       return { accepted, refused, ...(await request(path, 'POST', 200, id)) }

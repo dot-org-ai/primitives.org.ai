@@ -213,6 +213,30 @@ describe('predicate-eval: external + verifier registry', () => {
     const r = await evaluatePredicate(External({ verifier: 'github', spec: {} }), ctx)
     expect(r.passed).toBe(true)
   })
+
+  it.each(['false', 'true', 1])('rejects non-boolean verifier evidence %j', async (passed) => {
+    const proof = External({ verifier: 'auditor', spec: {} })
+    const cached = await evaluatePredicate(proof, { externalResults: { auditor: { passed } } })
+    registerVerifier({
+      name: 'auditor',
+      async verify() {
+        // Simulate a verifier returning an unchecked response at the runtime boundary.
+        return { passed: passed as unknown as boolean }
+      },
+    })
+    const live = await evaluatePredicate(proof, {})
+    for (const result of [cached, live]) {
+      expect(result.passed).toBe(false)
+      expect(result.failures[0]).toContain('auditor')
+    }
+  })
+
+  it.each([false, true])('honors a cached legacy boolean %j', async (passed) => {
+    const result = await evaluatePredicate(External({ verifier: 'auditor', spec: {} }), {
+      externalResults: { auditor: passed },
+    })
+    expect(result.passed).toBe(passed)
+  })
 })
 
 // ----------------------------------------------------------------------------

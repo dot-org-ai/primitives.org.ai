@@ -283,13 +283,14 @@ async function evalExternal(
       }
     }
     if (cached !== null && typeof cached === 'object' && 'passed' in cached) {
-      const r = cached as { passed: boolean; detail?: string }
-      if (r.passed) return { passed: true, failures: [] }
+      if (cached.passed === true) return { passed: true, failures: [] }
+      const detail =
+        'detail' in cached && typeof cached.detail === 'string'
+          ? cached.detail
+          : 'cached result reported failure'
       return {
         passed: false,
-        failures: [
-          `external[${predicate.verifier}]: ${r.detail ?? 'cached result reported failure'}`,
-        ],
+        failures: [`external[${predicate.verifier}]: ${detail}`],
       }
     }
     // Unrecognised cached shape — fall through to the registry path.
@@ -305,7 +306,7 @@ async function evalExternal(
   }
   try {
     const result = await verifier.verify(predicate.spec, ctx)
-    if (result.passed) return { passed: true, failures: [] }
+    if (result.passed === true) return { passed: true, failures: [] }
     return {
       passed: false,
       failures: [

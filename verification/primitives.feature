@@ -67,6 +67,12 @@ Feature: Primitive contracts
     When a fresh worker resumes after the provider, its terms or the approver grant may have changed
     Then only the approved version with current authority can publish and a replay reuses the completed step
 
+  @model(a216b14ee59cc02136e76f931aaac6cfb70e2f3179c4b2d718059cd608750544)
+  Scenario: ai-primitives/selective-effect-pause
+    Given Test and Live expose the same operations with separately selected releases and destinations
+    When one effect is paused after discovery and the caller requests every effect with conflicting routing input
+    Then only the paused binding stops, grants still apply and Test never reaches a live destination
+
   @model(143f57e574ec39dd63031c9394ef371e9a30ec30e8df74c0a37903ce4c51ecf0)
   Scenario: ai-primitives/scoped-offer-read
     Given a versioned offer visible through a direct call, an HTTP tool or an MCP tool catalog
@@ -145,6 +151,12 @@ Feature: Primitive contracts
     When the Cloudflare workflow entrypoint runs twice against recorded events
     Then each review has a stable distinct wait and a timeout cannot become a decision
 
+  @model(f56ae6fba1830af378634565d98692950e2009022daee36aec333e4fad43d839)
+  Scenario: ai-workflows/durable-review-deadline
+    Given a submitted purchase has one minute for review and its Durable Object is reconstructed
+    When a decision, cancellation or deadline is followed by late events and repeated alarms
+    Then reconstruction preserves the original deadline and the first terminal outcome clears the alarm permanently
+
   @model(20d6ca6d8bd0de86cd5e459fe0ca87df4b5187bc333c046998dc0ef65015f0a2)
   Scenario: @org.ai/authority/independent-approval
     Given an agent submitting a payment and one candidate checker seat
@@ -186,6 +198,12 @@ Feature: Primitive contracts
     Given a startup at any stage including dissolution
     When a founder proposes a lifecycle change
     Then each legal change names its destination and authority and only pivots carry lineage
+
+  @model(f65e5c5f4a0befc17253f3f81adf779a2044f7a305710a9a952f1a14a02a341d)
+  Scenario: business-as-code/approval-limits
+    Given an expense policy names the complete approver list at each limit and may have an unlimited final level
+    When the business routes a request around each threshold in different declaration orders
+    Then the smallest covering limit applies and an unknown or excessive amount stays with the highest authority
 
   @model(53e69445b78faa4e5c28029c1f3696bfad8a386ed9f9175b2af3576678469ed0)
   Scenario: business-as-code/founder-approvals
@@ -319,6 +337,12 @@ Feature: Primitive contracts
     When a worker requests the next task after a sequence of completion notices
     Then only a human can take the review and only after both prerequisites finish
 
+  @model(428651a84ff0b84b345d09d49791fc2bd187f62b7af83c3797ae75e20771d4b1)
+  Scenario: digital-tools/purchase-preflight
+    Given an agent calls a paid tool whose broker may need the original request bytes
+    When a purchase needs approval, lacks payment or is authorized with an optional JSON body
+    Then approval gates parsing, malformed JSON stops settlement and challenges reach the caller intact
+
   @model(9fc2c58a81f318ac6affdaa48256e70a9d578d4eeaf810eda577d171f430d299)
   Scenario: digital-tools/paid-dispatch
     Given a paid tool requires a scoped identity and a settlement receipt
@@ -444,6 +468,12 @@ Feature: Primitive contracts
     Given a verified service requires reviewer signoff and read access only
     When a publisher edits its description, permissions or signoff requirement
     Then changing permissions or signoff invalidates verification even alongside a copy edit
+
+  @model(ab2d65156917ca040aeb9250136767753f8871b27bf1553b8fe9f170bb0f2fcb)
+  Scenario: services-as-software/independent-delivery-evidence
+    Given a delivery requires controller and reviewer signoff plus evidence from the named verifier
+    When a seller submits signatures and verification results for acceptance
+    Then duplicate roles and seller evidence cannot replace a missing approval or independent proof
 
   @model(bb2b54022451a36189c934cf02cf17ded0126aa00949257438257040d52f9384)
   Scenario: @org.ai/types/integration-binding

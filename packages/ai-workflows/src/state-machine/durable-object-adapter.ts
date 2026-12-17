@@ -309,12 +309,8 @@ export abstract class StateMachineDurableObject {
    * is no longer pending (the state was left before it fired).
    *
    * A durable timer's id is its real delay-event type — stable across resume —
-   * so re-running this is idempotent: the same pending transition maps to the
-   * same timer id. `nowMs` (default wall-clock) anchors `fireAt`; on resume we
-   * cannot recover the original arm time, so the remaining delay is measured
-   * from now (an `after X` survives as "X from when the machine came back up",
-   * which is the correct durable-resume semantics — a hibernated DO that wakes
-   * re-arms its outstanding deadline).
+   * so the same pending transition keeps its stored `fireAt` across resume.
+   * Only transitions without a stored timer use `nowMs` to set a deadline.
    */
   private async syncTimers(handle: MachineHandle, nowMs: number = Date.now()): Promise<void> {
     const machineId = handle.machineId

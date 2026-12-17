@@ -25,6 +25,12 @@ Feature: Primitive contracts
     When both proofs arrive in either order followed by stale acknowledgements and a fence request
     Then the slower proof determines outstanding work and only an empty backlog permits retirement
 
+  @model(3bef3c6cbfa4fb5ee18747e20478e0360d045010a5cc2fda6e05a12d2ff7a6e7)
+  Scenario: ai-primitives/lost-owner-reply
+    Given one workflow step writes an order, event, meter and audit entry in one SQLite owner
+    When the process restarts after rollback or a lost reply and the workflow retries with fresh authority
+    Then all four records commit once, only the same authorized intent recovers its receipts and later writes survive
+
   @model(5ca278f25f7141e3e5f030389a8db372ed1e170a19b990f4d58a77fe16ee6623)
   Scenario: digital-tasks/provider-outcome
     Given a generated result is required before automated work can proceed

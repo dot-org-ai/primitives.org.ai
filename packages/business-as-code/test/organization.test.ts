@@ -11,7 +11,6 @@ import type {
   Position,
   ApprovalChain,
 } from '../src/organization.js'
-import type { BusinessRole } from '../src/roles.js'
 
 describe('Organization', () => {
   // Helper function to create a test organization
@@ -278,30 +277,43 @@ describe('Organization', () => {
   })
 
   describe('getApprovalChainForRequest()', () => {
-    it('should return approvers for expense requests', () => {
+    const manager = { type: 'direct-manager' }
+    const director = { type: 'role', roleId: 'director' }
+    const cfo = { type: 'role', roleId: 'cfo' }
+
+    it.each([
+      { amount: 0, expected: [manager] },
+      { amount: 1000, expected: [manager] },
+      { amount: 1001, expected: [manager, director] },
+      { amount: 5000, expected: [manager, director] },
+      { amount: 5001, expected: [manager, cfo] },
+      { amount: 25000, expected: [manager, cfo] },
+      { amount: 50000, expected: [manager, cfo] },
+      { amount: undefined, expected: [manager, cfo] },
+    ])(
+      'routes $amount to the complete approval level without changing the policy',
+      ({ amount, expected }) => {
+        const org = createTestOrganization()
+        const levels = org.approvalChains![0]!.levels
+        levels.reverse()
+        expect(getApprovalChainForRequest(org, 'expense', amount)).toEqual(expected)
+        expect(levels.map((level) => level.threshold)).toEqual([25000, 5000, 1000])
+      }
+    )
+
+    it('honors both a zero limit and an explicit unlimited level', () => {
       const org = createTestOrganization()
-      const approvers = getApprovalChainForRequest(org, 'expense', 500)
-
-      // The function returns approvers - check that we get some
-      expect(approvers.length).toBeGreaterThan(0)
-      expect(approvers[0]?.type).toBe('direct-manager')
-    })
-
-    it('should return approvers based on amount thresholds', () => {
-      const org = createTestOrganization()
-      const approvers = getApprovalChainForRequest(org, 'expense', 3000)
-
-      // Should return approvers for the appropriate level
-      expect(approvers.length).toBeGreaterThan(0)
-      expect(approvers[0]?.type).toBe('direct-manager')
-    })
-
-    it('should return approvers for high amounts', () => {
-      const org = createTestOrganization()
-      const approvers = getApprovalChainForRequest(org, 'expense', 50000)
-
-      // Should return some approvers
-      expect(approvers.length).toBeGreaterThan(0)
+      org.approvalChains![0]!.levels.push(
+        { threshold: 0, approvers: [{ type: 'role', roleId: 'operator' }] },
+        { threshold: Infinity, approvers: [{ type: 'role', roleId: 'owner' }] }
+      )
+      expect(getApprovalChainForRequest(org, 'expense', 0)).toEqual([
+        { type: 'role', roleId: 'operator' },
+      ])
+      expect(getApprovalChainForRequest(org, 'expense', 1)).toEqual([manager])
+      expect(getApprovalChainForRequest(org, 'expense', 25001)).toEqual([
+        { type: 'role', roleId: 'owner' },
+      ])
     })
 
     it('should return empty array for non-existent request type', () => {

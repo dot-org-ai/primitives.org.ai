@@ -1,8 +1,10 @@
 import { assemble } from './src/assembly.ts'
 import { isolatedApproval, resume, scopedRead } from './assembly-contracts.mjs'
+import { effects } from './effects-contract.mjs'
 
 export default [
   resume,
+  effects,
   scopedRead,
   isolatedApproval,
   {

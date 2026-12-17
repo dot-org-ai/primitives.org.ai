@@ -1,4 +1,5 @@
 import { requiresReverify } from './src/v3/service/reverify-policy.ts'
+import { evaluatePredicate } from './src/v3/service/predicate-eval.ts'
 import { ServiceDefineError, validateTriggers } from './src/v3/binding.ts'
 import { canTransition, isWaitingOnCustomer } from './src/v3/invoke/invocation-state.ts'
 
@@ -100,6 +101,54 @@ export default [
       if (permission === 'extend') proposed.binding.toolPermissions.push('listings.write')
       proposed.outcomeContract.predicate.signerRoles = [signer]
       return requiresReverify(verified, proposed)
+    },
+  },
+  {
+    id: 'independent-delivery-evidence',
+    given:
+      'a delivery requires controller and reviewer signoff plus evidence from the named verifier',
+    when: 'a seller submits signatures and verification results for acceptance',
+    then: 'duplicate roles and seller evidence cannot replace a missing approval or independent proof',
+    domains: {
+      roles: [
+        [],
+        ['controller'],
+        ['reviewer'],
+        ['controller', 'controller'],
+        ['reviewer', 'seller'],
+        ['reviewer', 'controller'],
+        ['controller', 'seller', 'reviewer'],
+      ],
+      proof: ['missing', 'seller-only', 'failed', 'malformed', 'verified'],
+    },
+    model: ({ roles, proof }) => {
+      const approved = roles.includes('controller') && roles.includes('reviewer')
+      const verified = proof === 'verified'
+      return { approved, verified, accepted: approved && verified }
+    },
+    observe: async ({ roles, proof }) => {
+      const signatures = { kind: 'human-sign', signerRoles: ['controller', 'reviewer'] }
+      const evidence = {
+        kind: 'external',
+        verifier: 'independent-auditor',
+        spec: { delivered: true },
+      }
+      const externalResults = {}
+      if (proof !== 'missing') externalResults.seller = { passed: true }
+      if (proof === 'malformed') externalResults['independent-auditor'] = { passed: 'false' }
+      if (proof === 'failed' || proof === 'verified') {
+        externalResults['independent-auditor'] = { passed: proof === 'verified' }
+      }
+      const context = {
+        humanSignatures: roles.map((signerRole) => ({ signerRole })),
+        externalResults,
+      }
+      const passes = async (predicate) => (await evaluatePredicate(predicate, context)).passed
+      return {
+        approved: await passes(signatures),
+        verified: await passes(evidence),
+        accepted: await passes({ kind: 'and', predicates: [signatures, evidence] }),
+      }
     },
   },
 ]

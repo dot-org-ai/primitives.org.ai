@@ -1,3 +1,4 @@
+import { mock } from 'node:test'
 import {
   CircularDependencyError,
   DependencyGraph,
@@ -9,8 +10,52 @@ import {
   DurableStepError,
   WaitForEventTimeoutError,
 } from './src/durable-execution.ts'
+import { StateMachineDurableObject } from './src/state-machine/durable-object-adapter.ts'
 
 const steps = ['build', 'verify', 'publish']
+
+class PurchaseReview extends StateMachineDurableObject {
+  describeMachine() {
+    return {
+      machineId: 'purchase-1',
+      machine: {
+        id: 'review',
+        initial: 'draft',
+        states: {
+          draft: { on: { submit: 'pending' } },
+          pending: {
+            on: { approve: 'approved', reject: 'rejected', cancel: 'cancelled' },
+            after: { 60000: 'expired' },
+          },
+          approved: { type: 'final' },
+          rejected: { type: 'final' },
+          cancelled: { type: 'final' },
+          expired: { type: 'final' },
+        },
+      },
+    }
+  }
+}
+
+// Every request gets a fresh actor. Only the serialized rows and alarm survive.
+function reviewStorage() {
+  const rows = new Map()
+  let alarm = null
+  return {
+    get: async (key) => structuredClone(rows.get(key)),
+    put: async (key, value) => {
+      rows.set(key, structuredClone(value))
+    },
+    delete: async (key) => rows.delete(key),
+    getAlarm: async () => alarm,
+    setAlarm: async (time) => {
+      alarm = Number(time)
+    },
+    deleteAlarm: async () => {
+      alarm = null
+    },
+  }
+}
 
 export default [
   {
@@ -152,6 +197,66 @@ export default [
         distinct: history.size,
         stable: names[0] === names[2] && names[1] === names[3],
         waits,
+      }
+    },
+  },
+  {
+    id: 'durable-review-deadline',
+    given: 'a submitted purchase has one minute for review and its Durable Object is reconstructed',
+    when: 'a decision, cancellation or deadline is followed by late events and repeated alarms',
+    then: 'reconstruction preserves the original deadline and the first terminal outcome clears the alarm permanently',
+    domains: {
+      resumeAfter: [1000, 59999],
+      first: ['approve', 'reject', 'cancel', 'deadline'],
+      late: ['approve', 'reject', 'cancel'],
+    },
+    model: ({ first }) => {
+      const outcome = {
+        approve: 'approved',
+        reject: 'rejected',
+        cancel: 'cancelled',
+        deadline: 'expired',
+      }[first]
+      return {
+        pending: 'pending',
+        deadlines: [60000, 60000, null, null],
+        outcomes: [outcome, outcome],
+      }
+    },
+    observe: async ({ resumeAfter, first, late }) => {
+      const storage = reviewStorage()
+      const host = () => new PurchaseReview({ storage }, {})
+      const request = async (type) => {
+        const init = type ? { method: 'POST', body: JSON.stringify({ type }) } : {}
+        const response = await host().fetch(new globalThis.Request('https://review.test/', init))
+        if (!response.ok) throw Error('Unexpected review status ' + response.status)
+        return (await response.json()).state
+      }
+      let now = 0
+      const clock = mock.method(Date, 'now', () => now)
+      try {
+        await request('submit')
+        const deadlines = [await storage.getAlarm()]
+        now = resumeAfter
+        const pending = await request()
+        deadlines.push(await storage.getAlarm())
+        if (first === 'deadline') {
+          now = 60000
+          await host().alarm()
+        } else {
+          await request(first)
+        }
+        deadlines.push(await storage.getAlarm())
+        const outcomes = [await request()]
+        now = 61000
+        await request(late)
+        await host().alarm()
+        await host().alarm()
+        outcomes.push(await request())
+        deadlines.push(await storage.getAlarm())
+        return { pending, deadlines, outcomes }
+      } finally {
+        clock.mock.restore()
       }
     },
   },

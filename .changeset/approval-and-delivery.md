@@ -1,0 +1,14 @@
+---
+"business-as-code": patch
+"digital-tools": patch
+"services-as-software": patch
+---
+
+Route expenses to the smallest inclusive approval limit that covers them.
+An omitted amount or one above every limit goes to the highest authority.
+
+Reject malformed JSON with HTTP 400 after authorization and before payment.
+Keep the original request available to payment brokers that read the body.
+
+Require boolean `true` for a successful external verification, including
+cached results. Strings and numbers cannot satisfy the proof requirement.

@@ -1,4 +1,5 @@
 import { resolveOutcomeAmount } from './src/finance/outcome-contract.ts'
+import { getApprovalChainForRequest } from './src/organization.ts'
 import {
   canApproveRequest,
   canDelegateTask,
@@ -16,6 +17,46 @@ const seats = {
 }
 
 export default [
+  {
+    id: 'approval-limits',
+    given:
+      'an expense policy names the complete approver list at each limit and may have an unlimited final level',
+    when: 'the business routes a request around each threshold in different declaration orders',
+    then: 'the smallest covering limit applies and an unknown or excessive amount stays with the highest authority',
+    domains: {
+      amount: [null, 0, 1, 99, 100, 101, 499, 500, 501],
+      order: ['ascending', 'descending', 'interleaved'],
+      unlimited: [true, false],
+      active: [true, false],
+    },
+    model({ amount, unlimited, active }) {
+      if (!active) return []
+      if (amount === 0) return ['operator']
+      if ([1, 99, 100].includes(amount)) return ['lead']
+      if (unlimited && (amount === 501 || amount === null)) return ['finance', 'owner']
+      return ['lead', 'finance']
+    },
+    async observe({ amount, order, unlimited, active }) {
+      const level = (threshold, ...roles) => ({
+        threshold,
+        approvers: roles.map((roleId) => ({ type: 'role', roleId })),
+      })
+      const levels = [level(0, 'operator'), level(100, 'lead'), level(500, 'lead', 'finance')]
+      if (unlimited) levels.push(level(Infinity, 'finance', 'owner'))
+      if (order === 'descending') levels.reverse()
+      if (order === 'interleaved') levels.unshift(levels.splice(1, 1)[0])
+      const org = {
+        approvalChains: [
+          { type: 'expense', active: false, levels: [level(Infinity, 'former-owner')] },
+          { type: 'refund', levels: [level(Infinity, 'support')] },
+          { type: 'expense', active, levels },
+        ],
+      }
+      return getApprovalChainForRequest(org, 'expense', amount ?? undefined).map(
+        (approver) => approver.roleId
+      )
+    },
+  },
   {
     id: 'founder-approvals',
     given: 'a founder retains approvals while an operator and editor staff the startup',

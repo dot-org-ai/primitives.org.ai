@@ -68,6 +68,17 @@ Another 16 cases exercise execution against a local model binding. Blocked
 tasks must never call it, and a missing or failed response cannot count as
 completed work. The task test configuration omits the production AI binding.
 
+The [purchase fixture](./workerd/purchase.mjs) adds 32 cases across two
+workerd processes. A workflow writes an order, event, usage record and audit
+entry in one owner transaction. A stale write or an injected exception must
+leave all four absent. After commit the caller loses the reply. The test
+driver retains the workflow input and independent observations, restarts the
+process and compares the persisted records **before retrying**. A renewed
+session can recover the original receipts even after a later approval.
+Changing the buyer, units, scope, generation or current grant prevents replay.
+The driver simulates the Workflows binding and step acknowledgement. SQLite
+and process restarts are real. No outside payment occurs in this transaction.
+
 These are exhaustive checks over the named finite models. They cover selected
 behavior per package. They leave arbitrary payloads, longer histories, hidden
 state, scheduling, production infrastructure and scale outside the claim.
@@ -90,6 +101,18 @@ supply for the property to hold.
 | Can a paused build publish different terms? | The worker must resolve the approved definition and check the current grant. Replaying a completed step reuses its result. | A fresh workflow adapter reads a serialized input. A local step store and publisher stand in for outside services. |
 | Can a portfolio agent combine grants from two businesses? | A direct invocation, HTTP request and catalog tool call all require the same scoped permission. A revoked grant stops the database read. A stale or foreign projection cannot supply the offer. | The host binds a single permission to the business, environment and operation. The test exercises MCP discovery and a local handler invocation. |
 | Can an approval release a different build with the same local ID? | Only the assigned, authorized human can release work in the selected scope. Rejection keeps automation blocked. | The host partitions queues and review stores by the full scope key. Both stores address items by local ID. Project filters alone provide no isolation. |
+
+### Checks informed by the builder references
+
+The reference sites describe intended capabilities. Their examples help
+choose failure cases. Their interfaces, providers and prices can change
+without changing these contracts.
+
+| Reference | What the primitive checks | What the host still supplies |
+| --- | --- | --- |
+| startupbuilder.dev | [Selective pauses](../packages/ai-primitives/effects-contract.mjs) stop the affected operation after discovery. Caller input cannot change the environment, release or destination. [Review deadlines](../packages/ai-workflows/spec.mjs) survive actor reconstruction. | Trusted release selection, current grants, simulated Test destinations and durable scheduling. The deadline probe uses cloned storage and a controlled clock. |
+| apis.dev | [Purchase preflight](../packages/digital-tools/spec.mjs) preserves approval and payment challenges. Malformed declared JSON cannot trigger settlement. The [restart check](./workerd/progress.feature) covers atomic local recording and receipt recovery. | Input schema validation, a payment provider, authorization bound to quoted terms, and reconciliation of uncertain outside results. |
+| salesbuilder.dev | [Expense routing](../packages/business-as-code/spec.mjs) selects the smallest covering limit. [Delivery acceptance](../packages/services-as-software/spec.mjs) requires both named roles and an affirmative result from the required verifier. | A total budget across composed purchases, verified signer identities and authenticated evidence. Two role labels alone cannot establish two distinct people. |
 
 The [per-package scenarios](./primitives.feature) cover additional decisions,
 including startup lineage and launch readiness, worker handoffs, metering,

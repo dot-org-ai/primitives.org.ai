@@ -6,6 +6,7 @@ import { sendJournal } from '../../packages/digital-objects/src/durable-pipeline
 import { TaskServiceCore, TaskStateDO } from '../../packages/digital-tasks/src/worker.ts'
 
 export { TaskStateDO }
+export { PurchaseOwner } from './purchase.mjs'
 
 const scope = {
   tenant: 'one',
@@ -276,6 +277,11 @@ export default {
       })
     }
     if (request.method !== 'POST') return new Response(null, { status: 405 })
+    if (path === '/purchase') {
+      const { input, payload } = await request.json()
+      const key = env.PURCHASES.idFromName(JSON.stringify(input))
+      return Response.json(await env.PURCHASES.get(key).probe(input, payload))
+    }
     if (path === '/task-result') {
       const { provider, callers, ready } = await request.json()
       if (![1, 2].includes(callers)) return new Response(null, { status: 400 })
