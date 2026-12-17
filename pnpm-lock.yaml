@@ -510,6 +510,18 @@ importers:
         specifier: ^5.7.0
         version: 5.9.3
 
+  packages/digital-specs:
+    dependencies:
+      '@cucumber/gherkin':
+        specifier: 43.1.1
+        version: 43.1.1
+      '@cucumber/messages':
+        specifier: 35.0.0
+        version: 35.0.0
+      '@graphdl/core':
+        specifier: workspace:*
+        version: link:../graphdl
+
   packages/digital-tasks:
     dependencies:
       '@org.ai/types':
@@ -1601,6 +1613,12 @@ packages:
   '@cspotcode/source-map-support@0.8.1':
     resolution: {integrity: sha512-IchNf6dN4tHoMFIn/7OE8LWZ19Y6q/67Bmf6vnGREv8RSbBVb9LPJxEcnwrcwX6ixSvaiGoomAUvu4YSxXrVgw==}
     engines: {node: '>=12'}
+
+  '@cucumber/gherkin@43.1.1':
+    resolution: {integrity: sha512-kGVUDx9jAkp7f2kCJ24+tRdudTn/OVbfsRX5ejQdRfU2dkfzyZ109ZkQgU/KDTswmtJ58dEKWal/Jjbi2Y9cIA==}
+
+  '@cucumber/messages@35.0.0':
+    resolution: {integrity: sha512-lubB5srgXxXwz9uVIJXdk4dm+CdKj7qfrGNHqFvlBtt4wrUb9413KBOJUpdUWTasJmQe9pYAa2rYNIl3yfW4Ag==}
 
   '@digitalbazaar/http-client@3.4.1':
     resolution: {integrity: sha512-Ahk1N+s7urkgj7WvvUND5f8GiWEPfUw0D41hdElaqLgu8wZScI8gdI0q+qWw5N1d35x7GCRH2uk9mi+Uzo9M3g==}
@@ -9355,6 +9373,12 @@ snapshots:
   '@cspotcode/source-map-support@0.8.1':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.9
+
+  '@cucumber/gherkin@43.1.1':
+    dependencies:
+      '@cucumber/messages': 35.0.0
+
+  '@cucumber/messages@35.0.0': {}
 
   '@digitalbazaar/http-client@3.4.1(web-streams-polyfill@4.0.0-beta.3)':
     dependencies:

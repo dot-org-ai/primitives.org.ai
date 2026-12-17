@@ -48,6 +48,7 @@ const users = await ai.list('Generate 5 realistic user personas for a fitness ap
 | [`ai-functions`](./packages/ai-functions) | Type-safe AI function calls with `ai.do()`, `ai.is()`, `ai.list()`, and more |
 | [`ai-database`](./packages/ai-database) | AI-powered database operations with semantic search and CRUD |
 | [`ai-workflows`](./packages/ai-workflows) | Event-driven workflows and state machine orchestration |
+| [`digital-specs`](./packages/digital-specs) | Compile readable specifications and replay evidence locally. Workspace preview. |
 
 ### Workers and Tasks
 
