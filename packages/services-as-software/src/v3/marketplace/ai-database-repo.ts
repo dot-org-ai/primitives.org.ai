@@ -18,10 +18,11 @@
 
 import { defineNoun, ValidationError, type DBResult, type DatabaseSchema } from 'ai-database'
 
-import { matchesVisibility, type MarketplaceListing } from './listing.js'
+import type { MarketplaceListing } from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
 import {
   latestForService,
+  listingPredicate,
   versionVectorEquals,
   type MarketplaceListingFilter,
   type MarketplaceRepo,
@@ -245,22 +246,11 @@ export class AiDatabaseMarketplaceRepo implements MarketplaceRepo {
     const ops = this.db['MarketplaceListing']
     if (!ops) return []
     const raw = await ops.list()
-    const needle = filter?.query?.toLowerCase()
+    const matches = listingPredicate(filter)
     const out: MarketplaceListing[] = []
     for (const r of raw) {
       const listing = stripPersistenceMeta(r) as unknown as MarketplaceListing
-      if (!matchesVisibility(listing.visibility, filter?.visibility)) continue
-      if (filter?.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) continue
-      if (filter?.serviceRef !== undefined && listing.serviceRef !== filter.serviceRef) continue
-      if (filter?.archetype !== undefined && listing.archetype !== filter.archetype) continue
-      if (filter?.audience !== undefined && listing.audience !== filter.audience) continue
-      if (needle !== undefined && needle.length > 0) {
-        const haystack = `${listing.name} ${listing.promise} ${
-          listing.description ?? ''
-        }`.toLowerCase()
-        if (!haystack.includes(needle)) continue
-      }
-      out.push(listing)
+      if (matches(listing)) out.push(listing)
     }
     return out
   }

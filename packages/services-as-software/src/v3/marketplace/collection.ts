@@ -36,22 +36,15 @@ import type { MarketplaceListing, MarketplaceVisibility } from './listing.js'
 // ============================================================================
 
 /**
- * Filter accepted by {@link ServiceCollection.page}. All fields are AND-ed; an
- * absent field matches anything. Mirrors {@link MarketplaceListingFilter} but
- * adds the catalog-only `audience` + `query` axes per ADR-0005.
- *
- * - `query` is a free-text search matched against the listing's name + promise
- *   (+ description, when round-14 lands the description carrier on
- *   {@link MarketplaceListing}). The in-memory adapter does case-insensitive
- *   substring; the CH adapter delegates to the Vectorize sidecar per
- *   ADR-0005.
+ * {@link ServiceCollection.page} includes listings that match every supplied field.
  */
 export interface ServiceCollectionFilter {
   visibility?: MarketplaceVisibility
   tenantRef?: string
   archetype?: ServiceArchetypeRef
+  /** Primary audience recorded at publication. */
   audience?: Audience
-  /** Free-text search; case-insensitive substring on `name + promise`. */
+  /** Case-insensitive substring of the listing's name, promise and description. */
   query?: string
 }
 
@@ -117,7 +110,7 @@ export interface ServiceCollectionOpts {
  * - `nextCursor` — keyset cursor for the next page; `undefined` when this page
  *   is the last.
  * - `totalEstimate` — approximate total count when cheap to compute (the
- *   in-memory adapter sets it from `Map.size`); `undefined` when not cheap.
+ *   in-memory adapter counts all matching listings before paging).
  *   The CH adapter intentionally returns `undefined` to avoid a `COUNT(*)`
  *   scan on every page request — callers that need an exact count should
  *   issue a separate aggregate query.

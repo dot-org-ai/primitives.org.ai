@@ -13,13 +13,12 @@ import { Code } from 'digital-tools'
 import {
   AiDatabaseMarketplaceRepo,
   EvaluatorPanel,
-  InMemoryMarketplaceRepo,
-  InMemoryServiceCollection,
   MarketplaceRepoSchema,
   Service,
   ServiceLifecycle,
   __resetMarketplaceReposForTests,
   __resetVerifiersForTests,
+  configureMarketplaceRepo,
   getMarketplaceRepo,
   getRuntimeUnitRepo,
   publishService,
@@ -301,29 +300,57 @@ describe('Service.publish', () => {
     expect(ServiceLifecycle.getVerificationReport(service.$id)?.passingFixtures).toEqual(refs)
   })
 
-  it.each(['in-memory', 'ai-database'])(
-    'filters copied tenant allow-lists with %s',
-    async (adapter) => {
+  describe.each(['in-memory', 'ai-database'])('%s catalog', (adapter) => {
+    beforeEach(() => {
+      if (adapter === 'ai-database') {
+        const db = DB(MarketplaceRepoSchema, { provider: createMemoryProvider() })
+        configureMarketplaceRepo(new AiDatabaseMarketplaceRepo(db))
+      }
+    })
+
+    it('filters copied tenant allow-lists', async () => {
       const service = await verifiedService()
-      const published = await service.publish({ visibility: ['buyer', 'partner'] })
-      const listing = { ...published, $id: 'listing-1' }
-      const repo =
-        adapter === 'in-memory'
-          ? new InMemoryMarketplaceRepo()
-          : new AiDatabaseMarketplaceRepo(
-              DB(MarketplaceRepoSchema, { provider: createMemoryProvider() })
-            )
-      await repo.put(listing)
-      const catalog = new InMemoryServiceCollection(repo)
+      const listing = await service.publish({ visibility: ['buyer', 'partner'] })
+      const repo = getMarketplaceRepo()
       const filter = { visibility: ['partner', 'buyer'] }
       expect((await repo.list(filter)).map((row) => row.$id)).toEqual([listing.$id])
-      expect((await catalog.page(filter)).items.map((row) => row.$id)).toEqual([listing.$id])
+      expect((await Service.collection(filter)).items.map((row) => row.$id)).toEqual([listing.$id])
       for (const visibility of [['buyer'], ['buyer', 'seller'], ['buyer', 'partner', 'seller']]) {
         expect(await repo.list({ visibility })).toEqual([])
       }
       expect(await repo.list({ visibility: 'public' })).toEqual([])
-    }
-  )
+    })
+
+    it('combines primary audience and search on published fields before paging', async () => {
+      const service = await verifiedService()
+      const listing = await publishService({ ...service, description: 'Reconcile expenses' })
+      const repo = getMarketplaceRepo()
+      await repo.put({ ...listing, $id: 'other-audience', audience: 'human' })
+      await repo.put({ ...listing, $id: 'other-description', description: 'Archive invoices' })
+
+      const filter = { audience: 'business', query: 'EXPENSE' } as const
+      expect((await repo.list(filter)).map((row) => row.$id)).toEqual([listing.$id])
+      const page = await Service.collection(filter, { pageSize: 1 })
+      expect(page.items.map((row) => row.$id)).toEqual([listing.$id])
+      expect(page.totalEstimate).toBe(1)
+      expect(page.nextCursor).toBeUndefined()
+      expect((await Service.collection({ audience: 'agent' })).items).toEqual([])
+    })
+
+    it('searches the published name and promise independently of the rendered hero', async () => {
+      const service = await verifiedService()
+      const listing = await service.publish()
+      await getMarketplaceRepo().put({ ...listing, name: 'Billing', promise: 'Send invoices' })
+
+      for (const query of ['BILL', 'invoice']) {
+        const page = await Service.collection({ query })
+        expect(page.items.map((row) => row.$id)).toEqual([listing.$id])
+      }
+      for (const query of [listing.name, listing.serviceRef, listing.archetype]) {
+        expect((await Service.collection({ query })).items).toEqual([])
+      }
+    })
+  })
 
   it('keeps publication evidence and visibility private when callers edit returned listings', async () => {
     const service = await verifiedService()

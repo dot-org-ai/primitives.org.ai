@@ -12,10 +12,11 @@
  */
 
 import { snapshot } from '../service/reverify-policy.js'
-import { matchesVisibility, type MarketplaceListing } from './listing.js'
+import type { MarketplaceListing } from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
 import {
   latestForService,
+  listingPredicate,
   versionVectorEquals,
   type MarketplaceListingFilter,
   type MarketplaceRepo,
@@ -44,21 +45,10 @@ export class InMemoryMarketplaceRepo implements MarketplaceRepo {
   }
 
   async list(filter?: MarketplaceListingFilter): Promise<MarketplaceListing[]> {
-    const needle = filter?.query?.toLowerCase()
+    const matches = listingPredicate(filter)
     const out: MarketplaceListing[] = []
     for (const listing of this.listings.values()) {
-      if (!matchesVisibility(listing.visibility, filter?.visibility)) continue
-      if (filter?.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) continue
-      if (filter?.serviceRef !== undefined && listing.serviceRef !== filter.serviceRef) continue
-      if (filter?.archetype !== undefined && listing.archetype !== filter.archetype) continue
-      if (filter?.audience !== undefined && listing.audience !== filter.audience) continue
-      if (needle !== undefined && needle.length > 0) {
-        const haystack = `${listing.name} ${listing.promise} ${
-          listing.description ?? ''
-        }`.toLowerCase()
-        if (!haystack.includes(needle)) continue
-      }
-      out.push(listing)
+      if (matches(listing)) out.push(listing)
     }
     return snapshot(out)
   }

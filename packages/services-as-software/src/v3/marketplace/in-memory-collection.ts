@@ -1,35 +1,14 @@
 /**
  * In-memory adapter for {@link ServiceCollection}.
  *
- * Wraps an {@link InMemoryMarketplaceRepo} (or any other {@link MarketplaceRepo}
- * for that matter) and implements filter + sort + keyset pagination over
- * `repo.list()`. This is the **default** until a caller wires
- * {@link CHServiceCollection} at boot via
- * {@link configureServiceCollection}.
- *
- * Sort + cursor semantics match ADR-0005 so test fixtures written against this
- * adapter port cleanly to the CH-backed adapter:
- *   - default order: `(popularity_score DESC, service_id ASC)`
- *   - `'recent'`:    `(publishedAt DESC, service_id ASC)`
- *   - `'name'`:      `(name ASC, service_id ASC)`
- *
- * Note on `popularity_score`: round-13 doesn't yet carry a popularity field on
- * {@link MarketplaceListing} — every listing scores `0` by default, which means
- * the in-memory order degenerates to `serviceId ASC` until round-14 wires
- * usage telemetry. The `nextCursor` shape is still emitted correctly so
- * consumer code is exercised end-to-end.
- *
- * Free-text `query` filtering uses case-insensitive substring matching on the
- * listing's rendered hero (`headline + subheadline`), which is the only
- * carrier of name/promise on a {@link MarketplaceListing} today. Round-14 may
- * add a denormalised `name`/`promise`/`description` carrier for richer search
- * — at which point this method updates without touching the surface.
+ * The repository filters listings. This adapter sorts and paginates the
+ * results in memory.
  *
  * @packageDocumentation
  */
 
-import { matchesVisibility, type MarketplaceListing } from './listing.js'
-import type { MarketplaceRepo, MarketplaceListingFilter } from './repo.js'
+import type { MarketplaceListing } from './listing.js'
+import type { MarketplaceRepo } from './repo.js'
 import {
   clampPageSize,
   type ServiceCollection,
@@ -43,33 +22,9 @@ import {
 // Helpers
 // ============================================================================
 
-/**
- * Pull a popularity score off a listing. Round-13 has no carrier for this on
- * {@link MarketplaceListing}, so every listing scores `0` until round-14 wires
- * invocation-count telemetry. The accessor is centralised here so the
- * upgrade path is a single edit.
- */
+// Listings have no popularity score, so the default order falls back to ID.
 function popularityOf(_listing: MarketplaceListing): number {
-  // TODO(round-14): wire from usage telemetry (invocation count over a sliding
-  // window). Until then every listing scores 0; sort falls through to
-  // `serviceId ASC`.
   return 0
-}
-
-/**
- * Lower-case haystack assembled from the listing's rendered hero. Used by
- * `query` filtering — see file-level note on round-14 description-carrier.
- */
-function searchHaystack(listing: MarketplaceListing): string {
-  const hero = listing.rendered?.catalog?.hero
-  const parts: string[] = []
-  if (hero?.headline) parts.push(hero.headline)
-  if (hero?.subheadline) parts.push(hero.subheadline)
-  // serviceRef + archetype are always present and are useful for matching
-  // archetype-keyworded queries like 'summarization'.
-  parts.push(listing.serviceRef)
-  parts.push(listing.archetype)
-  return parts.join(' ').toLowerCase()
 }
 
 function compareForOrder(
@@ -119,46 +74,6 @@ function isAfterCursor(
   return listing.$id > cursor.serviceId
 }
 
-function audienceMatches(
-  listing: MarketplaceListing,
-  audience: ServiceCollectionFilter['audience']
-): boolean {
-  if (audience === undefined) return true
-  // Audience is not denormalised onto MarketplaceListing today; the only
-  // surface that hints at it is the OrderShape's identity flow. Round-14 will
-  // add an explicit `audience` carrier per ADR-0005's MV schema. For now we
-  // accept the row when audience is unspecified on the listing — the in-memory
-  // adapter is permissive so callers that pass `audience` don't get an empty
-  // page during the round-13/14 transition.
-  void listing
-  return true
-}
-
-function passesFilter(
-  listing: MarketplaceListing,
-  filter: ServiceCollectionFilter | undefined
-): boolean {
-  if (!filter) return true
-  if (!matchesVisibility(listing.visibility, filter.visibility)) return false
-  if (filter.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) return false
-  if (filter.archetype !== undefined && listing.archetype !== filter.archetype) return false
-  if (!audienceMatches(listing, filter.audience)) return false
-  if (filter.query !== undefined && filter.query.length > 0) {
-    const needle = filter.query.toLowerCase()
-    if (!searchHaystack(listing).includes(needle)) return false
-  }
-  return true
-}
-
-// ============================================================================
-// InMemoryServiceCollection
-// ============================================================================
-
-/**
- * In-memory {@link ServiceCollection}. Wraps any {@link MarketplaceRepo} (the
- * default in `./persistence.ts` is {@link InMemoryMarketplaceRepo}) and serves
- * `page()` requests by listing + filtering + sorting + paginating in-process.
- */
 export class InMemoryServiceCollection implements ServiceCollection {
   constructor(private readonly repo: MarketplaceRepo) {}
 
@@ -169,17 +84,8 @@ export class InMemoryServiceCollection implements ServiceCollection {
     const order = opts?.orderBy ?? 'popularity'
     const pageSize = clampPageSize(opts?.pageSize)
 
-    // Push the cheap filters down to the repo so an `ai-database` adapter
-    // can use its own indexes; everything else (audience / query / order /
-    // cursor) is handled in-memory.
-    const repoFilter: MarketplaceListingFilter = {
-      ...(filter?.visibility !== undefined && { visibility: filter.visibility }),
-      ...(filter?.tenantRef !== undefined && { tenantRef: filter.tenantRef }),
-      ...(filter?.archetype !== undefined && { archetype: filter.archetype }),
-    }
-
-    const all = await this.repo.list(repoFilter)
-    const matched = all.filter((l) => passesFilter(l, filter))
+    // Sort a copy to preserve the repository's order.
+    const matched = [...(await this.repo.list(filter))]
     matched.sort((a, b) => compareForOrder(order, a, b))
 
     let startIdx = 0

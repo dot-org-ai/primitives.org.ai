@@ -19,7 +19,11 @@
  * @packageDocumentation
  */
 
-import type { MarketplaceListing, MarketplaceVisibility } from './listing.js'
+import {
+  matchesVisibility,
+  type MarketplaceListing,
+  type MarketplaceVisibility,
+} from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
 import type { VersionVector } from '../lineage.js'
 
@@ -54,26 +58,31 @@ export function latestForService<T extends MarketplaceListing | RuntimeUnit>(
 // ============================================================================
 
 /**
- * Filter accepted by {@link MarketplaceRepo.list}. All fields are AND-ed; an
- * absent field matches anything.
- *
- * `archetype` filters by the originating Service's archetype ref (now a
- * first-class field on {@link MarketplaceListing}). Both the in-memory and
- * `ai-database` adapters honour it.
- *
- * `audience` filters by the round-14 denormalized primary audience column
- * on {@link MarketplaceListing}. `query` is a free-text substring match
- * against `name + promise + description` (case-insensitive); the in-memory
- * `ai-database` adapter performs it client-side, the CH adapter delegates
- * to the Vectorize sidecar per ADR-0005.
+ * {@link MarketplaceRepo.list} returns listings that match every supplied field.
  */
 export interface MarketplaceListingFilter {
   visibility?: MarketplaceVisibility
   tenantRef?: string
   serviceRef?: string
   archetype?: string
+  /** Primary audience recorded at publication. */
   audience?: string
+  /** Case-insensitive substring of the listing's name, promise and description. */
   query?: string
+}
+
+export function listingPredicate(filter: MarketplaceListingFilter = {}) {
+  const query = filter.query?.toLowerCase()
+  return (listing: MarketplaceListing): boolean => {
+    if (!matchesVisibility(listing.visibility, filter.visibility)) return false
+    if (filter.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) return false
+    if (filter.serviceRef !== undefined && listing.serviceRef !== filter.serviceRef) return false
+    if (filter.archetype !== undefined && listing.archetype !== filter.archetype) return false
+    if (filter.audience !== undefined && listing.audience !== filter.audience) return false
+    if (!query) return true
+    const text = `${listing.name} ${listing.promise} ${listing.description ?? ''}`
+    return text.toLowerCase().includes(query)
+  }
 }
 
 /**
