@@ -7,8 +7,6 @@
  */
 
 import type {
-  ListOptions,
-  SearchOptions,
   SemanticSearchOptions,
   HybridSearchOptions,
   DBEvent,
@@ -18,52 +16,11 @@ import type {
   CreateActionOptions,
   EmbeddingsConfig,
 } from './types.js'
+import type { DBProvider, Transaction } from './provider-contract.js'
 import { setProviderResolver } from '../ai-promise-db.js'
 import { logWarn } from '../logger.js'
 
-// =============================================================================
-// Transaction Types
-// =============================================================================
-
-/**
- * A transaction wraps get/put/delete operations and applies them atomically.
- *
- * Writes are buffered until commit() is called. On rollback(), all buffered
- * writes are discarded. Reading within a transaction sees buffered writes.
- */
-export interface Transaction {
-  /** Get an entity (reads buffered writes first, then falls through to provider) */
-  get(type: string, id: string): Promise<Record<string, unknown> | null>
-
-  /** Create an entity (buffered until commit) */
-  create(
-    type: string,
-    id: string | undefined,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown>>
-
-  /** Update an entity (buffered until commit) */
-  update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
-
-  /** Delete an entity (buffered until commit) */
-  delete(type: string, id: string): Promise<boolean>
-
-  /** Create a relationship (buffered until commit) */
-  relate(
-    fromType: string,
-    fromId: string,
-    relation: string,
-    toType: string,
-    toId: string,
-    metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
-  ): Promise<void>
-
-  /** Apply all buffered writes atomically */
-  commit(): Promise<void>
-
-  /** Discard all buffered writes */
-  rollback(): Promise<void>
-}
+export type { DBProvider, Transaction } from './provider-contract.js'
 
 // =============================================================================
 // Provider Interfaces
@@ -86,58 +43,6 @@ export interface HybridSearchResult extends SemanticSearchResult {
   $rrfScore: number
   $ftsRank: number
   $semanticRank: number
-}
-
-/**
- * Database provider interface that adapters must implement
- */
-export interface DBProvider {
-  /** Get an entity */
-  get(type: string, id: string): Promise<Record<string, unknown> | null>
-
-  /** List entities */
-  list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]>
-
-  /** Search entities */
-  search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
-
-  /** Create an entity */
-  create(
-    type: string,
-    id: string | undefined,
-    data: Record<string, unknown>
-  ): Promise<Record<string, unknown>>
-
-  /** Update an entity */
-  update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
-
-  /** Delete an entity */
-  delete(type: string, id: string): Promise<boolean>
-
-  /** Get related entities */
-  related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]>
-
-  /** Create a relationship */
-  relate(
-    fromType: string,
-    fromId: string,
-    relation: string,
-    toType: string,
-    toId: string,
-    metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
-  ): Promise<void>
-
-  /** Remove a relationship */
-  unrelate(
-    fromType: string,
-    fromId: string,
-    relation: string,
-    toType: string,
-    toId: string
-  ): Promise<void>
-
-  /** Begin a transaction (optional - not all providers support this) */
-  beginTransaction?(): Promise<Transaction>
 }
 
 /**

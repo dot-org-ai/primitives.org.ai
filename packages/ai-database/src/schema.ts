@@ -29,7 +29,6 @@
  * ```
  */
 
-import type { MDXLD } from 'mdxld'
 import {
   DBPromise,
   wrapEntityOperations,
