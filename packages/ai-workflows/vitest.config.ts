@@ -11,10 +11,9 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['test/**/*.test.ts', 'src/**/*.test.ts'],
-    // The state-machine Durable Object integration test needs the real Workers
-    // runtime (`cloudflare:test` + Miniflare DO/alarms); it runs under
-    // vitest.sm-workers.config.ts, not this Node pool.
-    exclude: [...defaultExclude, 'test/worker/state-machine-durable-object.test.ts'],
+    // cloudflare:test bindings live in the Workflows and state-machine Workers pools.
+    // The RPC and service-core unit tests in test/*.test.ts still run in Node.
+    exclude: [...defaultExclude, 'test/worker/**/*.test.ts'],
     testTimeout: 30000,
     hookTimeout: 15000,
 

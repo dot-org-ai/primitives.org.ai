@@ -53,6 +53,9 @@ export class WorkerEntrypoint<Env = unknown> {
   }
 }
 
+/** Allows Workflow subclasses to load in Node. Step execution uses the Workers pool. */
+export class WorkflowEntrypoint<Env = unknown> extends WorkerEntrypoint<Env> {}
+
 /**
  * Mock DurableObject base class
  *
@@ -71,6 +74,7 @@ export class DurableObject<Env = unknown> {
 export default {
   RpcStub,
   WorkerEntrypoint,
+  WorkflowEntrypoint,
   DurableObject,
   RpcTarget,
 }

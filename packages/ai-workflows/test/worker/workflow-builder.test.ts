@@ -1,12 +1,9 @@
 /**
- * WorkflowBuilder DSL Tests (RED Phase)
+ * WorkflowBuilder DSL Tests
  *
  * Tests for WorkflowBuilder - a declarative DSL for building durable workflows
  * using a fluent builder pattern with step dependencies, event triggers,
  * and scheduled execution.
- *
- * These tests define the expected behavior for WorkflowBuilder DSL before implementation.
- * All tests SHOULD FAIL because WorkflowBuilder does not exist yet.
  *
  * Uses @cloudflare/vitest-pool-workers - NO MOCKS.
  * Tests run against real Cloudflare Workflows bindings.
@@ -17,35 +14,9 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
-
-// ============================================================================
-// These imports will FAIL because WorkflowBuilder does not exist yet.
-// This is the RED phase of TDD.
-// ============================================================================
-import {
-  WorkflowBuilder,
-  type WorkflowBuilderConfig,
-  type StepDefinition,
-  type StepChain,
-  type TriggerConfig,
-  type ScheduleConfig,
-  type BuiltWorkflow,
-} from '../../src/worker/workflow-builder.js'
-
-// Import DurableStep for use in step definitions
-import { DurableStep, type StepConfig } from '../../src/worker/durable-step.js'
-
-// Import WorkflowService for integration tests
+import { WorkflowBuilder } from '../../src/worker/workflow-builder.js'
+import { DurableStep } from '../../src/worker/durable-step.js'
 import { WorkflowServiceCore } from '../../src/worker.js'
-
-// ============================================================================
-// Type Definitions for Test Environment
-// ============================================================================
-
-interface TestEnv {
-  WORKFLOW: Workflow
-}
 
 // ============================================================================
 // Test Data - Sample Step Functions
@@ -63,7 +34,7 @@ const fulfillOrder = async (input: { orderId: string; transactionId: string }) =
   return { fulfilled: true, trackingNumber: `track_${input.orderId}` }
 }
 
-const sendNotification = async (input: { to: string; message: string }) => {
+const sendNotification = async (_input: { to: string; message: string }) => {
   return { sent: true }
 }
 
@@ -398,7 +369,7 @@ describe('WorkflowBuilder.on()', () => {
   })
 
   it('on() creates implicit step when given inline function', () => {
-    builder.on('Order.placed').do(async (event: { orderId: string }) => {
+    builder.on('Order.placed').do(async (_event: { orderId: string }) => {
       return { processed: true }
     })
 
@@ -754,7 +725,7 @@ describe('BuiltWorkflow.execute()', () => {
       .step('risky', async () => {
         throw new Error('Oops')
       })
-      .onError((error, ctx) => {
+      .onError((error, _ctx) => {
         return { recovered: true, error: error.message }
       })
       .build()
@@ -801,12 +772,13 @@ describe('WorkflowBuilder with WorkflowService', () => {
     const registration = service.registerWorkflow(workflow)
 
     // Emit an event
-    await service.emit(registration.id, 'Order.placed', { orderId: 'order-123' })
+    const eventId = service.emit(registration.id, 'Order.placed', { orderId: 'order-123' })
 
     // Wait for processing
     await new Promise((r) => setTimeout(r, 100))
 
-    expect(receivedEvent).toEqual({ orderId: 'order-123' })
+    expect(eventId).toEqual(expect.any(String))
+    expect(receivedEvent).toEqual({ orderId: 'order-123', _eventId: eventId })
   })
 
   it('registered workflow executes on schedule', async () => {

@@ -14,20 +14,24 @@ describe('context - workflow context', () => {
       expect(ctx).toHaveProperty('log')
     })
 
-    it('should emit events through the event bus', async () => {
-      const eventBus = { emit: vi.fn() }
+    it('should emit events through the event bus', () => {
+      const eventBus = { emit: vi.fn().mockResolvedValue(undefined) }
       const ctx = createWorkflowContext(eventBus)
 
-      await ctx.send('Customer.created', { id: '123' })
+      const eventId = ctx.send('Customer.created', { id: '123' })
 
-      expect(eventBus.emit).toHaveBeenCalledWith('Customer.created', { id: '123' })
+      expect(eventId).toEqual(expect.any(String))
+      expect(eventBus.emit).toHaveBeenCalledWith('Customer.created', {
+        id: '123',
+        _eventId: eventId,
+      })
     })
 
-    it('should track events in history', async () => {
-      const eventBus = { emit: vi.fn() }
+    it('should track events in history', () => {
+      const eventBus = { emit: vi.fn().mockResolvedValue(undefined) }
       const ctx = createWorkflowContext(eventBus)
 
-      await ctx.send('Customer.created', { id: '123' })
+      ctx.send('Customer.created', { id: '123' })
 
       const state = ctx.getState()
       expect(state.history).toHaveLength(1)
@@ -112,30 +116,37 @@ describe('context - workflow context', () => {
   })
 
   describe('createIsolatedContext', () => {
-    it('should create a context not connected to real event bus', async () => {
+    it('should create a context not connected to real event bus', () => {
       const ctx = createIsolatedContext()
 
-      // Should not throw
-      await ctx.send('Test.event', { data: 'test' })
+      const eventId = ctx.send('Test.event', { data: 'test' })
 
       // Should track the event
-      const emittedEvents = (ctx as any).getEmittedEvents()
+      const emittedEvents = ctx.getEmittedEvents()
       expect(emittedEvents).toHaveLength(1)
       expect(emittedEvents[0]).toEqual({
         event: 'Test.event',
-        data: { data: 'test' },
+        data: { data: 'test', _eventId: eventId },
       })
     })
 
-    it('should track multiple emitted events', async () => {
+    it('should track multiple emitted events', () => {
       const ctx = createIsolatedContext()
 
-      await ctx.send('Event1', { a: 1 })
-      await ctx.send('Event2', { b: 2 })
-      await ctx.send('Event3', { c: 3 })
+      const ids = [
+        ctx.send('Event1', { a: 1 }),
+        ctx.send('Event2', { b: 2 }),
+        ctx.send('Event3', { c: 3 }),
+      ]
 
-      const emittedEvents = (ctx as any).getEmittedEvents()
+      const emittedEvents = ctx.getEmittedEvents()
       expect(emittedEvents).toHaveLength(3)
+      expect(new Set(ids).size).toBe(3)
+      expect(emittedEvents.map(({ data }) => data)).toEqual([
+        { a: 1, _eventId: ids[0] },
+        { b: 2, _eventId: ids[1] },
+        { c: 3, _eventId: ids[2] },
+      ])
     })
 
     it('should have all standard context methods', () => {

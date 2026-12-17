@@ -11,12 +11,14 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
+        main: './test/worker/fixtures/workflow-worker.ts',
         wrangler: { configPath: './wrangler.jsonc' },
         // Disable isolated storage for Workflows tests
         // Workflows require non-isolated mode due to how miniflare handles them
         isolatedStorage: false,
         singleWorker: true,
         miniflare: {
+          kvNamespaces: ['CASCADE_FAILURES'],
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
         },

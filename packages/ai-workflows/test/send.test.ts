@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { send, parseEvent } from '../src/send.js'
+import { send } from '../src/send.js'
+import { parseEvent } from '../src/workflow.js'
 import { on, clearEventHandlers } from '../src/on.js'
 
 describe('send - event emission', () => {
