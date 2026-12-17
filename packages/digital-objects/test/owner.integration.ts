@@ -192,6 +192,27 @@ test('a sweep recovers a durable suffix after the bounded alarm retry budget', a
   expect((await owner.inspect(route)).pending).toBe(1)
 })
 
+test.each(['ack', 'audit', 'delivered'] as const)('%s advances delivery with a fresh retry budget', async proof => {
+  const { owner, route, directory } = await setup()
+  await directory.failThrough(8)
+  const initial = await owner.mutate(route, create)
+  for (let i = 0; i < 7; i++) expect(await runDurableObjectAlarm(owner)).toBe(true)
+  expect(await runDurableObjectAlarm(owner)).toBe(false)
+  await owner.publish(route, initial)
+  expect((await owner.telemetry(route)).deliveryFailures).toBe(7)
+
+  await owner[proof](route, initial)
+  await owner.sweep(route)
+  expect((await owner.telemetry(route)).deliveryFailures).toBe(0)
+  const sale = await owner.mutate(route, reserve)
+  expect(await runDurableObjectAlarm(owner)).toBe(true)
+  await owner[proof](route, initial)
+  expect((await owner.telemetry(route)).deliveryFailures).toBe(1)
+  expect(await runDurableObjectAlarm(owner)).toBe(true)
+  expect((await owner.inspect(route)).delivered.seq).toBe(sale.seq)
+  expect((await directory.sends()).slice(-2)).toEqual([sale.seq, sale.seq])
+})
+
 test('a second action cannot reserve another print for the same order', async () => {
   const { owner, route } = await setup()
   const initial = await owner.mutate(route, { ...create, data: '{"remaining":2,"next":10}' })

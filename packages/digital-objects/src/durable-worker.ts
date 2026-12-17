@@ -760,8 +760,12 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       }
       if (!state) return
       for (const column of columns) {
+        if (pos <= state[column]) continue
+        // Retry budgets apply to the undelivered suffix. Any proof of new
+        // delivery progress starts the next suffix with a fresh budget.
+        const reset = column === 'delivered' ? ',failures=0' : ''
         // Internal enum only. Never accept a column name from the wire.
-        if (pos > state[column]) this.#sql.exec('UPDATE owner_state SET ' + column + '=? WHERE singleton=1', pos)
+        this.#sql.exec('UPDATE owner_state SET ' + column + '=?' + reset + ' WHERE singleton=1', pos)
       }
     })
   }
@@ -808,7 +812,6 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       throw error
     }
     await this.delivered(route, last)
-    this.#sql.exec('UPDATE owner_state SET failures=0 WHERE singleton=1 AND failures>0')
     if (BigInt(this.#head(route).seq) > BigInt(last.seq)) {
       await this.ctx.storage.setAlarm(Date.now() + this.alarmDelayMs)
     }
