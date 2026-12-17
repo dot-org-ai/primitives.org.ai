@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Buffer } from 'node:buffer'
 import {
-  canonical, routeKey, sealVersion, sha256, validateRoute, ZERO,
+  canonical, routeKey, sealVersion, sha256, validateHead, validateRoute, ZERO,
   type Command, type Delta, type Head, type Receipt, type Route, type Version,
 } from './durable-contract.js'
 
@@ -169,6 +169,26 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   /** Resolve an external route and policy. An old local SQLite image alone cannot grant authority. */
   protected async authorize(_route: Route, _op: OwnerOperation): Promise<void> {
     throw Error('forbidden')
+  }
+
+  /**
+   * Check the independent registry's acknowledged prefix after each external
+   * grant. A reverted SQLite image can have the right route and epoch while
+   * lacking a previously accepted receipt. Match the exact historical row,
+   * even when the local log has advanced beyond it. This check cannot grant
+   * access or unfreeze a writer. A lost fence response may be retried.
+   */
+  protected checkCommittedFloor(route: Route, floor: Head | null): void {
+    try {
+      validateRoute(route)
+      const state = this.#check(route, true)
+      if (floor === null) return
+      validateHead(floor)
+      if (routeKey(route) !== routeKey(floor) || (floor.seq !== '0' && !state) ||
+          this.#position(route, position(floor.seq)).digest !== floor.digest) throw Error('invalid_head')
+    } catch {
+      throw Error('owner_rollback')
+    }
   }
 
   /** Optional binding. A successful send advances delivery only. */

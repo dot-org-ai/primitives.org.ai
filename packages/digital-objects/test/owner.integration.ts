@@ -418,3 +418,65 @@ test('small patches that inherit excessive journal payloads abort the entire bat
   expect(await owner.inspect(route)).toMatchObject({receipts:1,committed:{digest:initial.digest}})
   expect((await owner.get(route,create.type,create.id))!.digest).toBe(initial.digest)
 })
+
+test('external floor rejects a missing, stale or divergent prefix before reads, writes, retries and delivery', async () => {
+  const {owner,route,directory} = await setup('trial')
+  const zero = await owner.head(route)
+  await directory.grant(route,null)
+  expect(await owner.head(route)).toEqual(zero)
+  await directory.grant(route,zero)
+  expect(await owner.head(route)).toEqual(zero)
+  await directory.grant(route,{...zero,seq:'1',digest:sha256('missing')})
+  await expect(owner.head(route)).rejects.toThrow('owner_rollback')
+  await expect(owner.mutate(route,create)).rejects.toThrow('owner_rollback')
+  await directory.grant(route,zero)
+  const first = await owner.mutate(route,create)
+  await directory.grant(route,first)
+  const sale = await owner.mutate(route,reserve)
+  const later = await owner.mutate(route,command('later',{content:'later'}))
+  // An older matching floor is valid. Never recurse through authorization
+  // to check an indexed digest.
+  const before = await owner.telemetry(route)
+  expect((await owner.head(route)).digest).toBe(later.digest)
+  const after = await owner.telemetry(route)
+  expect(after.usage.grants-before.usage.grants).toBe(2)
+  for (const invalid of [
+    {...sale,digest:sha256('other sale')},
+    {...later,digest:sha256('other tip')},
+    {...later,seq:'4'},
+    {...first,epoch:2},{...first,gen:2},{...first,owner:'other'},
+    {...first,branch:'other'},{...first,obj:'other'},{...first,seq:'01'},
+    {...zero,digest:first.digest},
+  ]) {
+    await directory.grant(route,invalid)
+    await expect(owner.get(route,create.type,create.id)).rejects.toThrow('owner_rollback')
+  }
+  await directory.grant(route,{...sale,digest:sha256('alternate history')})
+  await expect(owner.history(route)).rejects.toThrow('owner_rollback')
+  await expect(owner.mutate(route,reserve)).rejects.toThrow('owner_rollback')
+  await expect(owner.mutateBatch(route,[create,reserve],1)).rejects.toThrow('owner_rollback')
+  await expect(owner.ack(route,later)).rejects.toThrow('owner_rollback')
+  await expect(owner.sweep(route)).rejects.toThrow('owner_rollback')
+  await runDurableObjectAlarm(owner)
+  expect(await directory.sends()).toEqual([])
+  await directory.grant(route,sale)
+  expect((await owner.inspect(route)).receipts).toBe(3)
+  await owner.ack(route,later)
+  await directory.grant(route,later)
+  const fenced = await owner.fence(route,later)
+  expect(await owner.fence(route,later)).toEqual(fenced)
+  await directory.grant(route,{...later,digest:sha256('divergent fence')})
+  await expect(owner.fence(route,later)).rejects.toThrow('owner_rollback')
+  await expect(owner.get(route,create.type,create.id)).rejects.toThrow('fenced')
+})
+
+test('a longer journal with a missing checkpoint position cannot satisfy the registry floor', async () => {
+  const {owner,route,directory} = await setup('batch')
+  const [first,second] = await owner.mutateBatch(route,[create,reserve],route.gen)
+  await directory.grant(route,first!)
+  expect((await owner.head(route)).digest).toBe(second!.digest)
+  await runInDurableObject(owner, async (_owner,state)=>{
+    state.storage.sql.exec('DELETE FROM owner_versions WHERE pos=?',first!.seq.padStart(20,'0'))
+  })
+  await expect(owner.head(route)).rejects.toThrow('owner_rollback')
+})

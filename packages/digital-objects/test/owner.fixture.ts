@@ -1,10 +1,16 @@
 import { DurableObject } from 'cloudflare:workers'
 import { DurableOwner } from '../src/durable-worker.js'
-import { routeKey, type Route, type Version } from '../src/durable-contract.js'
+import { routeKey, type Head, type Route, type Version } from '../src/durable-contract.js'
 
 export class Directory extends DurableObject {
-  async grant(route: Route) { await this.ctx.storage.put('grant', routeKey(route)) }
-  async allowed(route: Route) { return routeKey(route) === await this.ctx.storage.get('grant') }
+  async grant(route: Route, floor?: Head | null) {
+    await this.ctx.storage.put('grant', { key: routeKey(route), floor })
+  }
+  async authorize(route: Route) {
+    const entry = await this.ctx.storage.get<{ key: string, floor?: Head | null }>('grant')
+    if (entry?.key !== routeKey(route)) throw Error('forbidden')
+    return entry.floor
+  }
   async sends() { return await this.ctx.storage.get<string[]>('sent') ?? [] }
   async failThrough(limit: number) { await this.ctx.storage.put('fail', limit) }
   async send(seq: string) {
@@ -26,7 +32,8 @@ export class TestOwner extends DurableOwner<{ DIRECTORY: DurableObjectNamespace<
   protected override get alarmDelayMs() { return 60_000 }
   protected override get deliveryBatchSize() { return 1 }
   protected override async authorize(route: Route) {
-    if (!await this.env.DIRECTORY.getByName(route.obj).allowed(route)) throw Error('forbidden')
+    const floor = await this.env.DIRECTORY.getByName(route.obj).authorize(route)
+    if (floor !== undefined) this.checkCommittedFloor(route, floor)
   }
   protected override async deliver(_route: Route, rows: Version[]) {
     for (const row of rows) await this.env.DIRECTORY.getByName(row.obj).send(row.seq)
