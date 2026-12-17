@@ -20,7 +20,7 @@
 
 import { afterEach, describe, it, expect, vi } from 'vitest'
 import { env, runInDurableObject, runDurableObjectAlarm } from 'cloudflare:test'
-import type { ScheduledTimer } from '../../src/state-machine/storage.js'
+import type { MachineEventLogEntry, ScheduledTimer } from '../../src/state-machine/storage.js'
 import type { StateMachineTestDO } from './fixtures/state-machine-worker.js'
 
 interface TestEnv {
@@ -60,9 +60,11 @@ const machineKey = 'sm:sm-do-test-instance:'
 
 function checkpoint(stub: DurableObjectStub) {
   return runInDurableObject(stub, (_, state) =>
-    state.storage.get<{ snapshot: { value: string }; timers: ScheduledTimer[] }>(
-      machineKey + 'snapshot'
-    )
+    state.storage.get<{
+      snapshot: { value: string }
+      timers: ScheduledTimer[]
+      events: MachineEventLogEntry[]
+    }>(machineKey + 'snapshot')
   )
 }
 
@@ -174,12 +176,8 @@ describe('StateMachineDurableObject (Miniflare)', () => {
     const stub = stubFor('event-log')
     await arm(stub)
     await sendEvent(stub, { type: 'CANCEL' })
-    await runInDurableObject(stub, async (_, state) => {
-      const log = await state.storage.get<Array<{ seq: number; type: string }>>(
-        machineKey + 'events'
-      )
-      expect(log?.map((e) => e.type)).toEqual(['PING', 'ARM', 'CANCEL'])
-      expect(log?.map((e) => e.seq)).toEqual([0, 1, 2])
-    })
+    const log = (await checkpoint(stub))?.events
+    expect(log?.map((e) => e.type)).toEqual(['PING', 'ARM', 'CANCEL'])
+    expect(log?.map((e) => e.seq)).toEqual([0, 1, 2])
   })
 })

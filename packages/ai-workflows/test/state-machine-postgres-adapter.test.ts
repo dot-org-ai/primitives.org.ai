@@ -22,10 +22,9 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { createMachine } from 'xstate'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMachine, setup } from 'xstate'
 import { runMachine } from '../src/state-machine/runtime.js'
-import type { ActorClock } from '../src/state-machine/runtime.js'
 import {
   createPostgresStateMachineStorage,
   createPostgresStateMachineScheduler,
@@ -177,135 +176,149 @@ describe('PostgresStateMachineStorage - event-log append + replay reproduces sta
 })
 
 describe('PostgresStateMachineScheduler - a due timer fires an `after` transition', () => {
-  /**
-   * A deterministic clock: `setTimeout` records the delay callback against a
-   * stable timer id (so a durable timer row is scheduled with `fireAt = base +
-   * delay`); it never fires on its own. The test drives firing via the
-   * scheduler's `pollDueTimers(now)` — no real wall-clock waiting.
-   */
-  function deterministicClock(base: number) {
-    const callbacks = new Map<string, () => void>()
-    let seq = 0
-    const delays = new Map<string, number>()
-    const clock: ActorClock = {
-      setTimeout(fn, timeoutMs) {
-        const id = `after:${++seq}`
-        callbacks.set(id, () => fn())
-        delays.set(id, timeoutMs)
-        return id
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('arms named delays on entry, preserves deadlines on resume and resets only on reentry', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
+    const machineId = 'review'
+    const machine = setup({ delays: { short: () => 50 } }).createMachine({
+      id: 'review',
+      initial: 'idle',
+      states: {
+        idle: { on: { GO: 'armed' } },
+        armed: {
+          after: { short: 'done' },
+          on: { KEEP: 'armed', RESET: { target: 'armed', reenter: true }, CANCEL: 'idle' },
+        },
+        done: { type: 'final' },
       },
-      clearTimeout(handle) {
-        callbacks.delete(String(handle))
-      },
-    }
-    return { clock, callbacks, delays, base }
-  }
-
-  it('schedules an after-transition timer, resolves it as due, and firing advances the state', async () => {
-    const storage = freshStorage()
-    const scheduler = createPostgresStateMachineScheduler(storage)
-    const machineId = 'esc-1'
-    const base = 10_000
-
-    const { clock, callbacks, delays } = deterministicClock(base)
-    const handle = await runMachine(escalationMachine(), storage, { machineId, clock })
-
-    // The actor entered `idle` and armed its `after: { 1000 }` delay via our
-    // clock. Mirror that into a durable timer row (this is the wiring a pg host
-    // does: clock.setTimeout -> storage.scheduleTimer with fireAt = now + delay).
-    expect(callbacks.size).toBe(1)
-    const [timerId] = [...callbacks.keys()]
-    const delayMs = delays.get(timerId!)!
-    await storage.scheduleTimer(machineId, {
-      id: timerId!,
-      fireAt: base + delayMs,
-      event: { type: `xstate.after.${timerId}` },
     })
-    expect(handle.getState()).toBe('idle')
-
-    // Not yet due at base — nothing fires.
-    expect(await scheduler.pollDueTimers(base + 500)).toEqual([])
-
-    // Due at base + 1000 — the scheduler resolves it (deterministically, no wait).
-    const due = await scheduler.pollDueTimers(base + 1000)
-    expect(due).toHaveLength(1)
-    expect(due[0]?.machineId).toBe(machineId)
-    expect(due[0]?.timer.id).toBe(timerId)
-
-    // Firing the timer's recorded callback delivers the delay event into the
-    // actor, which takes the `after` transition to `escalated`. Then the host
-    // removes the timer row (at-least-once: removed only after delivery).
-    callbacks.get(timerId!)!()
-    await storage.cancelTimer(machineId, timerId!)
-
-    expect(handle.getState()).toBe('escalated')
+    const storage = freshStorage()
+    const first = await runStoredMachine(machine, storage, { machineId })
     expect(await storage.getTimers(machineId)).toEqual([])
+    first.send('GO')
+    await first.whenWritesSettled()
+    const id = 'xstate.after.short.review.armed'
+    expect(await storage.getTimers(machineId)).toEqual([{ id, fireAt: 1050, event: { type: id } }])
+    first.stop()
+
+    now.mockReturnValue(1030)
+    const resumed = await runStoredMachine(machine, freshStorage(), { machineId })
+    resumed.send('KEEP')
+    await resumed.whenWritesSettled()
+    expect(await storage.getTimers(machineId)).toMatchObject([{ fireAt: 1050 }])
+    resumed.send('RESET')
+    await resumed.whenWritesSettled()
+    expect(await storage.getTimers(machineId)).toMatchObject([{ fireAt: 1080 }])
+    resumed.send('CANCEL')
+    await resumed.whenWritesSettled()
+    expect(await storage.getTimers(machineId)).toEqual([])
+    resumed.stop()
+  })
+
+  it('delivers a stored timer after reconstruction and removes it with the resulting snapshot', async () => {
+    const machineId = 'esc-resume'
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
+    const first = await runStoredMachine(escalationMachine(), freshStorage(), { machineId })
+    first.stop()
+
+    now.mockReturnValue(1800)
+    const storage = freshStorage()
+    const resumed = await runStoredMachine(escalationMachine(), storage, { machineId })
+    const scheduler = createPostgresStateMachineScheduler(storage)
+    expect(await scheduler.pollDueTimers(1999)).toEqual([])
+    const due = await scheduler.pollDueTimers(2000)
+    const id = 'xstate.after.1000.escalation.idle'
+    expect(due).toEqual([{ machineId, timer: { id, fireAt: 2000, event: { type: id } } }])
+    resumed.send(due[0]!.timer.event as { type: string })
+    await resumed.whenWritesSettled()
+    expect(await storage.getSnapshot(machineId)).toMatchObject({ value: 'escalated' })
+    expect(await storage.getTimers(machineId)).toEqual([])
+    expect(await storage.getEvents(machineId)).toMatchObject([{ type: id }])
+    resumed.stop()
+  })
+
+  it('keeps the deadline and log intact when a checkpoint fails, then records one retry', async () => {
+    const executor = vi.fn(makeFakeStateMachineExecutor(store))
+    const storage = createPostgresStateMachineStorage({ executor })
+    const machineId = 'retry'
+    const first = await runStoredMachine(escalationMachine(), storage, { machineId })
+    const [timer] = await storage.getTimers(machineId)
+    const event = timer!.event as { type: string }
+    executor.mockRejectedValueOnce(new Error('checkpoint failed'))
+    first.send(event)
+    await expect(first.whenWritesSettled()).rejects.toThrow('checkpoint failed')
+    expect(await storage.getTimers(machineId)).toEqual([timer])
+    expect(await storage.getSnapshot(machineId)).toMatchObject({ value: 'idle' })
+    expect(await storage.getEvents(machineId)).toEqual([])
+
+    const resumed = await runStoredMachine(escalationMachine(), freshStorage(), { machineId })
+    resumed.send(event)
+    await resumed.whenWritesSettled()
+    expect(await storage.getEvents(machineId)).toMatchObject([{ seq: 0, event }])
+    expect(await storage.getTimers(machineId)).toEqual([])
+    expect(await storage.getSnapshot(machineId)).toMatchObject({ value: 'escalated' })
+    resumed.stop()
+  })
+
+  it('does not rearm a consumed targetless delay on resume', async () => {
+    const storage = freshStorage()
+    const machineId = 'once'
+    const machine = createMachine({
+      initial: 'waiting',
+      states: { waiting: { after: { 10: { actions: () => undefined } } } },
+    })
+    const first = await runStoredMachine(machine, storage, { machineId })
+    const [timer] = await storage.getTimers(machineId)
+    first.send(timer!.event as { type: string })
+    await first.whenWritesSettled()
+    expect(await storage.getTimers(machineId)).toEqual([])
+    first.stop()
+    const resumed = await runStoredMachine(machine, freshStorage(), { machineId })
+    expect(await storage.getTimers(machineId)).toEqual([])
+    resumed.stop()
+  })
+
+  it('recovers a numeric delay from a legacy snapshot without timer rows', async () => {
+    const storage = freshStorage()
+    const machineId = 'legacy'
+    const first = await runMachine(escalationMachine(), storage, { machineId })
+    first.stop()
+    vi.spyOn(Date, 'now').mockReturnValue(1000)
+    const resumed = await runStoredMachine(escalationMachine(), storage, { machineId })
+    expect(await storage.getTimers(machineId)).toMatchObject([{ fireAt: 2000 }])
+    resumed.stop()
+  })
+
+  it('leaves timer ownership to a supplied clock', async () => {
+    const storage = freshStorage()
+    const machineId = 'custom'
+    const clock = { setTimeout: vi.fn(), clearTimeout: vi.fn() }
+    const handle = await runStoredMachine(escalationMachine(), storage, { machineId, clock })
+    expect(clock.setTimeout).toHaveBeenCalledWith(expect.any(Function), 1000)
+    expect(await storage.getTimers(machineId)).toEqual([])
+    clock.setTimeout.mock.calls[0]![0]()
+    await handle.whenWritesSettled()
+    expect(handle.getState()).toBe('escalated')
     handle.stop()
   })
 
-  /**
-   * REGRESSION (durable `after` survives resume): a machine in an `after`-armed
-   * state is reconstructed from ONLY its durable rows — a brand-new storage
-   * adapter, a brand-new actor, and NO surviving in-memory clock callback
-   * (simulating a process restart / hibernation). The still-pending `after`
-   * timer must fire via the scheduler path against the *resumed* actor.
-   *
-   * This is the gate for MUST-FIX #1 on the pg adapter: before the fix the
-   * stored timer carried a synthetic event type that a resumed actor ignored,
-   * and `runStoredMachine` did not re-arm timers — so the `after` transition was
-   * permanently lost after a restart.
-   */
-  it('reconstruct → resume → still-pending after-timer fires via the scheduler', async () => {
-    const machineId = 'esc-resume'
-
-    // --- Run #1: enter the `after`-armed state, then "crash" (stop the actor,
-    //     drop the storage adapter + its in-memory write tail). The durable rows
-    //     in `store` survive. runStoredMachine arms the durable timer from the
-    //     actor's pending after-transition with xstate's REAL delay-event type.
-    {
-      const storage = freshStorage()
-      const handle = await runStoredMachine(escalationMachine(), storage, { machineId })
-      expect(handle.getState()).toBe('idle') // armed: after 1000ms → escalated
-
-      const timers = await storage.getTimers(machineId)
-      expect(timers).toHaveLength(1)
-      // The durable timer carries xstate's real delay-event type, not a synthetic.
-      expect(timers[0]!.id).toBe('xstate.after.1000.escalation.idle')
-      expect(timers[0]!.event).toEqual({ type: 'xstate.after.1000.escalation.idle' })
-
-      await handle.whenWritesSettled() // ensure the armed snapshot has landed.
-      handle.stop() // drop the in-memory actor + any clock state.
-    }
-
-    // --- Reconstruct: a FRESH storage adapter (new executor) over the SAME
-    //     durable store, and a FRESH actor via runStoredMachine. There is NO
-    //     surviving in-memory callback — only the durable snapshot + timer rows.
-    const storage2 = freshStorage()
-    const handle2 = await runStoredMachine(escalationMachine(), storage2, { machineId })
-    expect(handle2.getState()).toBe('idle') // resumed to the armed state.
-
-    // The timer is still durably pending after reconstruction (NOT deleted).
-    const pending = await storage2.getTimers(machineId)
-    expect(pending).toHaveLength(1)
-    expect(pending[0]!.id).toBe('xstate.after.1000.escalation.idle')
-
-    // --- Fire it via the scheduler path: poll due timers and deliver each
-    //     timer's stored event into the RESUMED actor. The actor responds to the
-    //     real delay-event type and takes the `after` transition to `escalated`.
-    const scheduler = createPostgresStateMachineScheduler(storage2)
-    const due = await scheduler.pollDueTimers(Date.now() + 10_000)
-    expect(due).toHaveLength(1)
-
-    for (const { machineId: mId, timer } of due) {
-      expect(mId).toBe(machineId)
-      handle2.send(timer.event as { type: string }) // deliver the real after-event
-      await storage2.cancelTimer(mId, timer.id)
-    }
-
-    // The reconstructed actor transitioned via the durable timer alone.
-    expect(handle2.getState()).toBe('escalated')
-    expect(await storage2.getTimers(machineId)).toEqual([])
-    handle2.stop()
+  it('replays only recorded delays and waits for the replay checkpoint', async () => {
+    vi.useFakeTimers()
+    const storage = freshStorage()
+    const machine = createMachine({
+      initial: 'idle',
+      states: { idle: { on: { GO: 'waiting' } }, waiting: { after: { 10: 'done' } }, done: {} },
+    })
+    await storage.appendEvent('source', { type: 'GO' })
+    const replay = await replayMachine(machine, storage, 'source', { replayStorage: storage })
+    expect(await storage.getSnapshot('source:replay')).toMatchObject({ value: 'waiting' })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(replay.getState()).toBe('waiting')
+    replay.stop()
   })
 
   it('pollDueTimers spans machines; pollDueTimersFor scopes to one', async () => {

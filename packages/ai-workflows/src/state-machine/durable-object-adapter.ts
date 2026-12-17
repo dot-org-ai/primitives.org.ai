@@ -8,10 +8,9 @@
  * latency-sensitive workflows. It maps the port's three concerns onto DO
  * primitives:
  *
- *   - **Snapshot and timers** → one checkpoint under `sm:<machineId>:snapshot`.
- *     The actor state and pending timers change together on every transition.
- *   - **Event log** → an append-only array under `sm:<machineId>:events`, with a
- *     0-based monotonic `seq` matching the in-memory adapter's behaviour.
+ *   - **Checkpoint** → one write under `sm:<machineId>:snapshot` for the
+ *     snapshot, pending timers and zero-based event log. A failed transition
+ *     cannot leave its event in the history of the previous state.
  *   - **Alarm** → the earliest pending `fireAt`, repaired from the checkpoint
  *     on startup if the last alarm write was interrupted.
  *
@@ -37,8 +36,8 @@
  * @packageDocumentation
  */
 
-import { activeAfterTransitions, runMachine } from './runtime.js'
-import type { ActorClock, MachineHandle, RunnableMachine } from './runtime.js'
+import { runActor } from './runtime.js'
+import type { MachineHandle, RunnableMachine } from './runtime.js'
 import type {
   MachineEventLogEntry,
   PersistedMachineSnapshot,
@@ -74,12 +73,6 @@ export interface DurableObjectStateLike {
   blockConcurrencyWhile?<T>(callback: () => Promise<T>): Promise<T>
 }
 
-// Only the durable timers drive delayed transitions, including after eviction.
-const noopClock: ActorClock = {
-  setTimeout: () => undefined,
-  clearTimeout: () => undefined,
-}
-
 /** Report each result to its caller and let the queue continue after a failure. */
 function createSerialQueue() {
   let tail = Promise.resolve()
@@ -98,10 +91,10 @@ function createSerialQueue() {
 // =============================================================================
 
 const snapshotKey = (machineId: string): string => `sm:${machineId}:snapshot`
-const eventsKey = (machineId: string): string => `sm:${machineId}:events`
 interface MachineCheckpoint {
   snapshot: PersistedMachineSnapshot | undefined
   timers: ScheduledTimer[] | undefined
+  events: MachineEventLogEntry[]
 }
 
 async function readCheckpoint(
@@ -111,10 +104,24 @@ async function readCheckpoint(
   const stored = await storage.get<MachineCheckpoint | PersistedMachineSnapshot>(
     snapshotKey(machineId)
   )
-  if (stored && !('status' in stored)) return stored
-  // Older hosts wrote the XState snapshot and its timers under separate keys.
-  const timers = await storage.get<ScheduledTimer[]>(`sm:${machineId}:timers`)
-  return { snapshot: stored, timers }
+  // Older hosts stored events separately, and the earliest also split out timers.
+  const checkpoint =
+    stored && !('status' in stored)
+      ? stored
+      : {
+          snapshot: stored,
+          timers: await storage.get<ScheduledTimer[]>(`sm:${machineId}:timers`),
+          events: undefined,
+        }
+  const events =
+    checkpoint.events ?? (await storage.get<MachineEventLogEntry[]>(`sm:${machineId}:events`)) ?? []
+  return { ...checkpoint, events }
+}
+
+function append(events: MachineEventLogEntry[], event: { type: string } & Record<string, unknown>) {
+  const entry = { seq: events.length, timestamp: Date.now(), type: event.type, event: { ...event } }
+  events.push(entry)
+  return entry
 }
 
 async function saveCheckpoint(
@@ -170,17 +177,13 @@ export function createDurableObjectStateMachineStorage(
   // Checkpoint and event mutations each read, modify and replace a shared row.
   const mutate = createSerialQueue()
 
-  async function readEvents(machineId: string): Promise<MachineEventLogEntry[]> {
-    return (await storage.get<MachineEventLogEntry[]>(eventsKey(machineId))) ?? []
-  }
-
   return {
     kind: 'durable-object',
 
     setSnapshot(machineId, snapshot) {
       return mutate(async () => {
-        const { timers } = await readCheckpoint(storage, machineId)
-        await storage.put(snapshotKey(machineId), { snapshot, timers })
+        const checkpoint = await readCheckpoint(storage, machineId)
+        await storage.put(snapshotKey(machineId), { ...checkpoint, snapshot })
       })
     },
 
@@ -190,40 +193,34 @@ export function createDurableObjectStateMachineStorage(
 
     appendEvent(machineId, event) {
       return mutate(async () => {
-        const events = await readEvents(machineId)
-        const entry: MachineEventLogEntry = {
-          seq: events.length,
-          timestamp: Date.now(),
-          type: event.type,
-          event: { ...event },
-        }
-        events.push(entry)
-        await storage.put(eventsKey(machineId), events)
+        const checkpoint = await readCheckpoint(storage, machineId)
+        const entry = append(checkpoint.events, event)
+        await storage.put(snapshotKey(machineId), checkpoint)
         return entry
       })
     },
 
     async getEvents(machineId) {
-      return readEvents(machineId)
+      return (await readCheckpoint(storage, machineId)).events
     },
 
     scheduleTimer(machineId, timer) {
       return mutate(async () => {
-        const { snapshot, timers = [] } = await readCheckpoint(storage, machineId)
+        const { snapshot, timers = [], events } = await readCheckpoint(storage, machineId)
         const idx = timers.findIndex((t) => t.id === timer.id)
         if (idx >= 0) timers[idx] = timer
         else timers.push(timer)
-        await saveCheckpoint(storage, machineId, { snapshot, timers })
+        await saveCheckpoint(storage, machineId, { snapshot, timers, events })
       })
     },
 
     cancelTimer(machineId, timerId) {
       return mutate(async () => {
-        const { snapshot, timers = [] } = await readCheckpoint(storage, machineId)
+        const { snapshot, timers = [], events } = await readCheckpoint(storage, machineId)
         const idx = timers.findIndex((t) => t.id === timerId)
         if (idx < 0) return false
         timers.splice(idx, 1)
-        await saveCheckpoint(storage, machineId, { snapshot, timers })
+        await saveCheckpoint(storage, machineId, { snapshot, timers, events })
         return true
       })
     },
@@ -313,26 +310,6 @@ export abstract class StateMachineDurableObject {
    */
   protected abstract describeMachine(): StateMachineBootOptions
 
-  /** Reentry creates a fresh XState schedule. Resumed states have only durable rows. */
-  private pendingTimers(handle: MachineHandle): ScheduledTimer[] {
-    const { actor } = handle
-    const deadlines = new Map(this.timers.map(({ id, fireAt }) => [id, fireAt]))
-    for (const entry of Object.values(actor.system.getSnapshot()._scheduledEvents)) {
-      if (entry.source === actor && entry.target === actor) {
-        deadlines.set(entry.event.type, entry.startedAt + entry.delay)
-      }
-    }
-
-    // An active state still declares its delays after a guard fails or an
-    // action runs without leaving the state. Keep only unconsumed deadlines.
-    const active = new Set(activeAfterTransitions(handle.getSnapshot()).map((t) => t.eventType))
-    const timers: ScheduledTimer[] = []
-    for (const [id, fireAt] of deadlines) {
-      if (active.has(id)) timers.push({ id, fireAt, event: { type: id } })
-    }
-    return timers
-  }
-
   /**
    * Boot (or return the already-booted) actor. Resumes from the stored snapshot
    * if one exists. Idempotent — safe to call from `fetch()` and `alarm()`.
@@ -341,34 +318,20 @@ export abstract class StateMachineDurableObject {
     if (this.handle) return this.handle
     const boot = (this.boot ??= this.describeMachine())
     const checkpoint = await readCheckpoint(this.state.storage, boot.machineId)
-    const handle: MachineHandle = await runMachine(
+    const handle = await runActor(
       boot.machine,
+      this.storage,
+      { machineId: boot.machineId, resume: checkpoint.snapshot ?? false },
       {
-        ...this.storage,
-        setSnapshot: async (machineId, snapshot) => {
-          const timers = this.pendingTimers(handle)
-          await saveCheckpoint(this.state.storage, machineId, { snapshot, timers })
+        initial: checkpoint.timers,
+        save: async (snapshot, timers, event) => {
+          const { events } = checkpoint
+          if (event) append(events, event)
+          await saveCheckpoint(this.state.storage, boot.machineId, { snapshot, timers, events })
           this.timers = timers
         },
-      },
-      {
-        machineId: boot.machineId,
-        resume: checkpoint.snapshot ?? false,
-        clock: noopClock,
-        autoStart: false,
       }
     )
-    // Legacy snapshots may predate timer storage. An explicit empty list means
-    // every delay for this entry has already fired.
-    this.timers =
-      checkpoint.timers ??
-      handle.pendingAfterTransitions().map(({ eventType, delay }) => ({
-        id: eventType,
-        fireAt: Date.now() + delay,
-        event: { type: eventType },
-      }))
-    handle.start()
-    await this.flush(handle)
     this.handle = handle
     return handle
   }
@@ -412,10 +375,6 @@ export abstract class StateMachineDurableObject {
       // A preceding transition may have cancelled or reset another due timer.
       if (!this.timers.some((t) => t.id === timer.id && t.fireAt === timer.fireAt)) continue
       if (!isEventLike(timer.event)) throw new Error(`Invalid timer event: ${timer.id}`)
-      // Consume XState's schedule now, but keep the durable deadline until
-      // the resulting snapshot has been written successfully.
-      this.timers = this.timers.filter((t) => t.id !== timer.id)
-      handle.actor.system.scheduler.cancel(handle.actor, timer.id)
       handle.send(timer.event)
       await this.flush(handle)
     }

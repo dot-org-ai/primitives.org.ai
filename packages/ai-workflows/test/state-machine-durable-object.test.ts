@@ -125,13 +125,10 @@ describe('StateMachineDurableObject recovery', () => {
         await state()
       }
       const deadline = Date.now() + 10
-      const put = storage.put
-      const writes = vi.spyOn(storage, 'put').mockImplementation(async (key, value) => {
-        if (key === 'sm:test:timers') throw new Error('split write')
-        await put(key, value)
-      })
+      const writes = vi.spyOn(storage, 'put')
       await send('GO')
-      expect(writes.mock.calls.map(([key]) => key)).toEqual(['sm:test:events', 'sm:test:snapshot'])
+      expect(writes.mock.calls.map(([key]) => key)).toEqual(['sm:test:snapshot'])
+      expect((await adapter.getEvents('test')).at(-1)?.type).toBe('GO')
       expect(await adapter.getSnapshot('test')).toMatchObject({ value: 'B' })
       expect(await adapter.getTimers('test')).toMatchObject([{ fireAt: deadline }])
       restart()
@@ -149,15 +146,19 @@ describe('StateMachineDurableObject recovery', () => {
     const timers = await adapter.getTimers('test')
     await storage.put('sm:test:snapshot', await adapter.getSnapshot('test'))
     await storage.put('sm:test:timers', timers)
+    const legacy = { seq: 0, type: 'KEEP', timestamp: 1000, event: { type: 'KEEP' } }
+    await storage.put('sm:test:events', [legacy])
     await storage.deleteAlarm()
     restart()
     clock.mockReturnValue(1040)
     expect(await state()).toBe('armed')
     expect(await storage.getAlarm()).toBe(1050)
     await storage.put('sm:test:timers', [])
+    await storage.put('sm:test:events', [])
     restart()
     clock.mockReturnValue(1050)
     expect(await state()).toBe('fired')
+    expect(await adapter.getEvents('test')).toEqual([legacy, expect.objectContaining({ seq: 1 })])
   })
 
   it.each(['same', 'new'])('repairs interrupted alarm setup on the %s host', async (mode) => {
@@ -200,15 +201,15 @@ describe('StateMachineDurableObject recovery', () => {
   })
 
   it.each(['same', 'new'])(
-    'retries a failed event append on the %s host without advancing twice',
+    'retries a failed checkpoint on the %s host without advancing twice',
     async (mode) => {
       const { storage, state, send, restart, adapter } = setup({
         initial: 'a',
         states: { a: { on: { GO: 'b' } }, b: { on: { GO: 'c' } }, c: {} },
       })
       expect(await state()).toBe('a')
-      vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('append failed'))
-      await expect(send('GO')).rejects.toThrow('append failed')
+      vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('checkpoint failed'))
+      await expect(send('GO')).rejects.toThrow('checkpoint failed')
       if (mode === 'new') restart()
       expect(await state()).toBe('a')
       expect(await adapter.getEvents('test')).toEqual([])
@@ -218,41 +219,36 @@ describe('StateMachineDurableObject recovery', () => {
     }
   )
 
-  it('retains an overdue timer when logging its event fails', async () => {
-    const { clock, storage, state, alarm, restart, adapter } = setup()
-    await state()
-    clock.mockReturnValue(1050)
-    vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('append failed'))
-    await expect(alarm()).rejects.toThrow('append failed')
-    expect(await adapter.getTimers('test')).toMatchObject([{ fireAt: 1050 }])
-    expect(await adapter.getEvents('test')).toEqual([])
-    restart()
-    await alarm()
-    expect(await state()).toBe('fired')
-    expect(await adapter.getTimers('test')).toEqual([])
-    expect(await adapter.getEvents('test')).toHaveLength(1)
-  })
+  it.each(['alarm', 'late cancellation'])(
+    'retries a failed checkpoint exactly once on the next %s',
+    async (retry) => {
+      const { clock, storage, state, send, alarm, adapter, restart } = setup()
+      await state()
+      clock.mockReturnValue(1050)
+      vi.spyOn(storage, 'put').mockRejectedValueOnce(new Error('checkpoint failed'))
+      await expect(alarm()).rejects.toThrow('checkpoint failed')
+      expect(await adapter.getEvents('test')).toEqual([])
+      expect(await adapter.getTimers('test')).toMatchObject([{ fireAt: 1050 }])
 
-  it('retries the original deadline before a late cancellation after a failed snapshot', async () => {
-    const { clock, storage, state, send, alarm, adapter } = setup()
-    await state()
-    clock.mockReturnValue(1050)
-    const put = storage.put
-    const fault = vi.spyOn(storage, 'put').mockImplementation(async (key, value) => {
-      if (key === 'sm:test:snapshot') throw new Error('snapshot failed')
-      await put(key, value)
-    })
-    await expect(alarm()).rejects.toThrow('snapshot failed')
-    fault.mockRestore()
-    expect(await adapter.getTimers('test')).toMatchObject([{ fireAt: 1050 }])
-    clock.mockReturnValue(1051)
-    await send('CANCEL')
-    expect(await state()).toBe('fired')
-    expect(await storage.getAlarm()).toBeNull()
-  })
+      clock.mockReturnValue(1051)
+      if (retry === 'alarm') {
+        restart()
+        await alarm()
+      } else {
+        await send('CANCEL')
+      }
+      expect(await state()).toBe('fired')
+      expect(await adapter.getTimers('test')).toEqual([])
+      expect(await storage.getAlarm()).toBeNull()
+      expect((await adapter.getEvents('test')).map(({ type }) => type)).toEqual([
+        expect.stringContaining('xstate.after.50.'),
+        ...(retry === 'alarm' ? [] : ['CANCEL']),
+      ])
+    }
+  )
 
   it('consumes guarded and targetless delays once per entry, including across restarts', async () => {
-    const { clock, storage, state, send, alarm, restart } = setup()
+    const { clock, storage, state, send, alarm, restart, adapter } = setup()
     await send('WATCH')
     clock.mockReturnValue(1010)
     await alarm()
@@ -268,8 +264,8 @@ describe('StateMachineDurableObject recovery', () => {
     clock.mockReturnValue(1100)
     expect(await state()).toBe('watching')
     expect(await storage.getAlarm()).toBeNull()
-    const events = await storage.get<{ type: string }[]>('sm:test:events')
-    expect(events?.map((e) => e.type)).toEqual([
+    const events = await adapter.getEvents('test')
+    expect(events.map((e) => e.type)).toEqual([
       'WATCH',
       expect.stringContaining('xstate.after.10.'),
       expect.stringContaining('xstate.after.20.'),
