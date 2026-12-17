@@ -1,0 +1,29 @@
+---
+$context: https://schema.org.ai
+$type: Feature
+$id: https://example.com/specs/payment-retries
+feature: Payment retries
+vocabulary:
+  - orders@1
+scenarios:
+  - scenario: Deliver the receipt twice for order <order>
+    given: order <order> is paid
+    when: the receipt arrives again
+    then: the charge count is 1
+    examples:
+      - order: '001'
+      - order: '002'
+  - scenario: Deliver the same receipt a third time
+    steps:
+      - Given order A is paid
+      - When the receipt arrives again
+      - Then the charge count is 1
+      - When the receipt arrives again
+      - Then the charge count is 1
+---
+
+# One charge per order
+
+A payment provider may deliver a receipt more than once. Compare the charge
+count after each delivery. Checking only the final state could miss a second
+charge that the system later reversed.

@@ -60,6 +60,84 @@ console.log(result.status, result.attested) // pass false
 
 Change `actual` to `2` for a failure. Try `observations: []` for an inconclusive result. Change a verb in the feature and the compiler reports the unrecognized step and its line. Run `node --test test/*.test.mjs` for the local suite.
 
+## Write the same feature as structured data
+
+[Payment retries](./examples/payment-retries.mdx) describes three cases using
+MDXLD frontmatter. In a host with `mdxld` installed, use flat mode to keep the
+three identity fields alongside the feature. The MDX body explains the policy
+to readers. Compiling the frontmatter requires no MDX evaluation.
+
+```js
+import { readFileSync } from 'node:fs'
+import { parse } from 'mdxld'
+import { compileStructuredFeature, fromGherkin } from 'digital-specs'
+import { toGherkin } from 'digital-specs/feature'
+
+const manual = readFileSync('examples/payment-retries.mdx', 'utf8')
+const { data } = parse(manual, { mode: 'flat' })
+const text = toGherkin(data)
+const compact = fromGherkin(text)
+const compiled = compileStructuredFeature(data, { vocabulary }) // orders@1 above
+console.log(data.$id, compact.scenarios.length, compiled.cases.length) // … 2 3
+```
+
+Use `Feature` for plain objects or `LinkedFeature` to require an absolute `$id`,
+`$type: Feature` and `$context: https://schema.org.ai` together. A linked
+document's identity stays with the host. Gherkin carries behavior, vocabulary
+selectors and expanded assertion text. Source lines in the plan refer to the
+rendered Gherkin. Keep the original document for identity, comments and layout.
+
+```ts
+import type { Feature, Assertions } from 'digital-specs'
+import { toGherkin } from 'digital-specs/feature'
+
+// Supplied by the host independently of the submitted feature.
+const assertions = {
+  'orders/charge-count@1': {
+    inputs: { count: 'number' },
+    then: 'the charge count is <count>',
+  },
+} as const satisfies Assertions
+
+const retry = {
+  feature: 'Payment retries',
+  vocabulary: ['orders@1'],
+  scenarios: [{
+    scenario: 'Repeat delivery',
+    given: 'order A is paid',
+    when: 'the receipt arrives again',
+    then: { use: 'orders/charge-count@1', with: { count: 1 } },
+  }],
+} as const satisfies Feature
+
+const rendered = toGherkin(retry, { assertions })
+```
+
+Pass the same `assertions` record alongside `vocabulary` to
+`compileStructuredFeature`. A versioned `use` key selects a template in this
+record. Templates accept named `string`, `number` or `boolean` inputs and
+produce one or more lines of assertion text. Every input must be supplied
+and used. Nested references, unknown fields, arbitrary predicate maps and
+candidate-defined operations are rejected. No URLs are fetched. Compile
+against approved vocabulary data and pin the required behavior independently.
+Never import submitted TypeScript into the verifier.
+
+### Supported shape
+
+- A scenario groups `given`, `when` and `then` in that order. Only `then` is
+  required. Each phase accepts a string or nonempty array. Extra lines render
+  as `And`. Only `then` accepts assertion references.
+- Alternatively use `steps`, a nonempty array of English steps including
+  keywords. This preserves repeated action and assertion cycles and `But`.
+- `examples` supplies one table of string records. Quote values such as
+  `'001'` in YAML. Columns must match the `<placeholders>` in the scenario
+  name and steps. Decode JSON or YAML with duplicate-key rejection.
+- `digital-specs/feature` has no runtime dependencies. `fromDocument` accepts
+  a Cucumber GherkinDocument before expansion. `fromGherkin` in the main
+  package parses source first. Both reject constructs outside this subset,
+  including policy tags, backgrounds, rules and step arguments. Keep using
+  `compileFeature` for the full supported Gherkin profile.
+
 ## Compile a manual
 
 `compileFeature` uses Cucumber to expand backgrounds and scenario outlines. Each case selects at least one host-supplied vocabulary. The tag `@vocabulary(orders:1)` selects `orders@1`. Patterns match literal text and capture strings. A domain adapter validates and converts arguments, runs operations and projects the relevant evidence. Compilation alone performs no business actions.
