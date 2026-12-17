@@ -479,19 +479,15 @@ export function createCloudflareWorkflowsDurableExecution(
       input,
       instanceId,
       name,
-      step: ((
-        stepName: string,
-        configOrFn: StepConfig | (() => Promise<unknown>),
-        maybeFn?: () => Promise<unknown>
-      ) => {
-        if (typeof configOrFn === 'function') {
-          return step.do(stepName, configOrFn) as Promise<unknown>
-        }
-        return step.do(stepName, configOrFn as WorkflowStepConfigLike, maybeFn!) as Promise<unknown>
-      }) as WorkflowContext<TInput>['step'],
+      step<T>(name: string, ...args: [() => Promise<T>] | [StepConfig, () => Promise<T>]) {
+        if (args.length === 1) return step.do(name, args[0])
+        const [{ retries, ...config }, run] = args
+        if (!retries) return step.do(name, config, run)
+        return step.do(name, { ...config, retries: { ...retries, delay: retries.delay ?? 0 } }, run)
+      },
       async sleep(duration) {
         const stepName = `__sleep__${++sleepCounter}`
-        await step.sleep(stepName, duration as string | number)
+        await step.sleep(stepName, duration)
       },
       async sleepUntil(date) {
         const stepName = `__sleepUntil__${++sleepUntilCounter}`

@@ -63,12 +63,10 @@ function makeFakeBinding(
       const id = opts?.id ?? `fake-${++seq}`
       created.push({ id, params: opts?.params as WorkflowEnvelope | undefined })
       let i = 0
-      const statusCalls: number[] = []
       const inst: WorkflowInstanceLike = {
         id,
         async status() {
           const idx = Math.min(i++, baseStatuses.length - 1)
-          statusCalls.push(idx)
           return baseStatuses[idx]! as Awaited<ReturnType<WorkflowInstanceLike['status']>>
         },
       }
@@ -361,26 +359,23 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       expect(fn).toHaveBeenCalledOnce()
     })
 
-    it('forwards step config to step.do(name, config, fn)', async () => {
+    it.each([
+      [{ retries: { limit: 2 } }, { retries: { limit: 2, delay: 0 } }],
+      [
+        { retries: { limit: 3, delay: '1 second', backoff: 'exponential' }, timeout: 5000 },
+        { retries: { limit: 3, delay: '1 second', backoff: 'exponential' }, timeout: 5000 },
+      ],
+      [{ timeout: '2 seconds' }, { timeout: '2 seconds' }],
+    ] as const)('maps %j to the native step configuration', async (config, expected) => {
       const { binding } = makeFakeBinding()
       const dx = createCloudflareWorkflowsDurableExecution({ binding })
-      dx.register('cfg-step', async (ctx) =>
-        ctx.step(
-          'flaky',
-          { retries: { limit: 3, delay: '1 second', backoff: 'exponential' } },
-          async () => 'ok'
-        )
-      )
+      dx.register('cfg-step', async (ctx) => ctx.step('flaky', config, async () => 'ok'))
       const { step, doCalls } = makeFakeStep()
       await dx.entrypointHandler(
         { payload: { __wfName: 'cfg-step', __wfInput: null } } as WorkflowEventLike,
         step
       )
-      expect(doCalls).toHaveLength(1)
-      expect(doCalls[0]!.name).toBe('flaky')
-      expect(doCalls[0]!.config).toEqual({
-        retries: { limit: 3, delay: '1 second', backoff: 'exponential' },
-      })
+      expect(doCalls).toEqual([{ name: 'flaky', config: expected }])
     })
   })
 

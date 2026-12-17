@@ -24,11 +24,9 @@
  *     or self-hosted). Apache-2.0; pluggable "Worlds"; per-step billing;
  *     event-sourced replay; unlimited sleep.
  *
- * Plus an in-process stub (this file's {@link createInMemoryDurableExecution})
- * for tests and local development that does not need durability across
- * process restarts. Phase 1 (bead `aip-fgq5`) will land a richer in-process
- * adapter that bridges this port to the existing
- * {@link createWorkflowRuntime}.
+ * For tests and local development, {@link createInMemoryDurableExecution}
+ * keeps state in memory. {@link createInProcessDurableExecution} also
+ * connects handlers to {@link createWorkflowRuntime}.
  *
  * The port is modeled after WDK's "Worlds" abstraction — the prior art for
  * exactly this pattern: a small, backend-portable surface for `step`,
@@ -105,7 +103,7 @@
  * }, { customerId: 'c-1', amount: 1000 })
  * ```
  *
- * @example Wiring a real adapter (future Phase 1; bead aip-fgq5/aip-i456)
+ * @example Supplying an adapter to a workflow
  * ```ts
  * import type { DurableExecutionAdapter } from 'ai-workflows/durable-execution'
  *
