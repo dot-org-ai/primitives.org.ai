@@ -7,7 +7,7 @@ import type { WorkflowContextType } from '@org.ai/types'
 /**
  * Handler function with source code for remote execution
  */
-export interface HandlerFunction<T = unknown> {
+export interface HandlerFunction<_T = unknown> {
   /** The actual function */
   fn: (...args: unknown[]) => void | Promise<void>
   /** Source code string for remote execution */
@@ -116,12 +116,12 @@ export interface WorkflowContext extends WorkflowContextType {
 /**
  * Database context for workflows
  */
-export interface DatabaseContext {
+export interface DatabaseContext<ActionId extends string | void = string | void> {
   /** Record an event (immutable) */
   recordEvent: (event: string, data: unknown) => Promise<void>
 
-  /** Create an action (pending work) */
-  createAction: (action: ActionData) => Promise<void>
+  /** Return the ID for completeAction. Legacy adapters may resolve without an ID. */
+  createAction: (action: ActionData) => Promise<ActionId>
 
   /** Complete an action */
   completeAction: (id: string, result: unknown) => Promise<void>

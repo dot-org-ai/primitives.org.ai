@@ -12,6 +12,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
+import { createInProcessDurableExecution } from '../src/durable-execution.js'
+import { createWorkflowRuntime } from '../src/runtime.js'
 import {
   createDatabaseContext,
   createMemoryDatabaseContext,
@@ -391,15 +393,26 @@ describe('DatabaseContext', () => {
   })
 
   describe('completeAction() - action completion', () => {
+    it('completes the correct action when concurrent runs share a step name', async () => {
+      const runtime = createWorkflowRuntime({ db: ctx })
+      const dx = createInProcessDurableExecution({ runtime })
+      const run = (value: number) =>
+        dx.run('save', (ctx) => ctx.step('write', async () => ctx.input), value)
+
+      await Promise.all([run(1), run(2)])
+
+      expect(await db.list('WorkflowAction')).toMatchObject([
+        { object: 'write', status: 'completed', result: '1' },
+        { object: 'write', status: 'completed', result: '2' },
+      ])
+    })
+
     it('marks action as completed', async () => {
-      await ctx.createAction({
+      const actionId = await ctx.createAction({
         actor: 'user:john',
         object: 'Order/order-123',
         action: 'approve',
       })
-
-      const actions = await db.list('WorkflowAction')
-      const actionId = actions[0].$id as string
 
       await ctx.completeAction(actionId, { approved: true })
 
@@ -408,14 +421,11 @@ describe('DatabaseContext', () => {
     })
 
     it('stores action result', async () => {
-      await ctx.createAction({
+      const actionId = await ctx.createAction({
         actor: 'system',
         object: 'Task/task-1',
         action: 'process',
       })
-
-      const actions = await db.list('WorkflowAction')
-      const actionId = actions[0].$id as string
 
       await ctx.completeAction(actionId, { output: 'processed', items: 42 })
 
@@ -430,14 +440,11 @@ describe('DatabaseContext', () => {
     })
 
     it('emits action completed event', async () => {
-      await ctx.createAction({
+      const actionId = await ctx.createAction({
         actor: 'user:bob',
         object: 'Request/req-1',
         action: 'approve',
       })
-
-      const actions = await db.list('WorkflowAction')
-      const actionId = actions[0].$id as string
 
       await ctx.completeAction(actionId, { approved: true })
 
@@ -538,8 +545,7 @@ describe('DatabaseContext', () => {
 
       const snapshotId = await ctx.createSnapshot({ step: 2 })
 
-      // Verify sequence is tracked
-      expect(ctx.getEventSequence()).toBe(2)
+      expect(await db.get('WorkflowSnapshot', snapshotId)).toMatchObject({ eventSequence: 2 })
     })
 
     it('emits snapshot created event', async () => {
@@ -670,15 +676,15 @@ describe('createMemoryDatabaseContext', () => {
       expect(data.value).toBe(42)
     })
 
-    it('manages actions', async () => {
-      await ctx.createAction({
+    it('completes the action by its returned id', async () => {
+      const actionId = await ctx.createAction({
         actor: 'test',
         object: 'Test/1',
         action: 'process',
       })
 
-      // Action was created (no direct query, but completeAction would fail if not)
-      await expect(ctx.completeAction('non-existent', {})).rejects.toThrow()
+      await expect(ctx.completeAction(actionId, {})).resolves.toBeUndefined()
+      await expect(ctx.completeAction('non-existent', {})).rejects.toThrow('Action not found')
     })
 
     it('stores and retrieves artifacts', async () => {

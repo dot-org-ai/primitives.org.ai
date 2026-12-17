@@ -1,140 +1,60 @@
-/**
- * Tests for the in-process production DurableExecutionAdapter
- * (`createInProcessDurableExecution`). Covers two modes:
- *
- *   1. Standalone — no runtime supplied. Behaves like the in-memory stub for
- *      callers that want the port without WorkflowRuntime integration.
- *
- *   2. Wrapped — a {@link WorkflowRuntime} supplied at construction time.
- *      Each run/step is reflected in the runtime's history, cascade context,
- *      and (when wired) database.
- *
- * The existing `durable-execution.test.ts` exercises the in-memory stub's port
- * semantics in detail; these tests focus on the integration surface unique to
- * the in-process adapter.
- */
-
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
   createInProcessDurableExecution,
   DurableStepError,
-  WaitForEventTimeoutError,
-  type DurableExecutionAdapter,
   type InProcessWorkflowContext,
 } from '../src/durable-execution.js'
+import { createMemoryDatabaseContext } from '../src/database-context.js'
+import { getLogger } from '../src/logger.js'
 import { createWorkflowRuntime } from '../src/runtime.js'
-import type { ActionData, DatabaseContext } from '../src/types.js'
+import type { DatabaseContext } from '../src/types.js'
 
-describe('createInProcessDurableExecution — standalone (no runtime)', () => {
-  it('exposes the in-process kind discriminant', () => {
-    const dx = createInProcessDurableExecution()
-    expect(dx.kind).toBe('in-process')
+describe('createInProcessDurableExecution', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
   })
 
-  it('satisfies the DurableExecutionAdapter port', () => {
-    const adapter: DurableExecutionAdapter = createInProcessDurableExecution()
-    expect(adapter.kind).toBe('in-process')
-  })
-
-  it('runs a workflow body and returns the result', async () => {
+  it('omits the runtime from the adapter and run context by default', async () => {
     const dx = createInProcessDurableExecution()
-    const result = await dx.run<number, { x: number; y: number }>(
-      'sum',
-      async (ctx) => ctx.input.x + ctx.input.y,
-      { x: 7, y: 8 }
-    )
-    expect(result).toBe(15)
-  })
-
-  it('runtime field is undefined when no runtime is supplied', () => {
-    const dx = createInProcessDurableExecution()
+    const ctx = await dx.run('capture', async (ctx) => ctx, undefined)
     expect(dx.runtime).toBeUndefined()
+    expect(ctx.runtime).toBeUndefined()
   })
 
-  it('ctx.runtime is undefined inside a body when no runtime is supplied', async () => {
-    const dx = createInProcessDurableExecution()
-    let captured: InProcessWorkflowContext<undefined> | null = null
-    await dx.run(
-      'capture',
-      async (ctx) => {
-        captured = ctx
-      },
-      undefined
-    )
-    expect(captured).not.toBeNull()
-    expect(captured!.runtime).toBeUndefined()
-  })
-
-  it('memoizes step results within a run (delegates to inner mechanics)', async () => {
-    const dx = createInProcessDurableExecution()
-    const fn = vi.fn(async () => Math.random())
-    const result = await dx.run(
-      'memo',
-      async (ctx) => {
-        const a = await ctx.step('once', fn)
-        const b = await ctx.step('once', fn)
-        return [a, b]
-      },
-      undefined
-    )
-    expect(fn).toHaveBeenCalledTimes(1)
-    expect(result[0]).toBe(result[1])
-  })
-
-  it('retries failing steps and throws DurableStepError when exhausted', async () => {
-    const dx = createInProcessDurableExecution({ delay: async () => {} })
-    await expect(
-      dx.run(
-        'exhaust',
-        async (ctx) =>
-          ctx.step('boom', { retries: { limit: 2 } }, async () => {
-            throw new Error('persistent')
-          }),
-        undefined
-      )
-    ).rejects.toBeInstanceOf(DurableStepError)
-  })
-
-  it('sleep, sleepUntil, waitForEvent, emit are forwarded from the inner adapter', async () => {
-    const sleeps: number[] = []
-    const dx = createInProcessDurableExecution({
-      delay: async (ms) => {
-        sleeps.push(ms)
-      },
-    })
-    await dx.sleep('100ms')
-    await dx.sleepUntil(new Date(Date.now() + 50))
-    expect(sleeps[0]).toBe(100)
-    expect(sleeps.length).toBeGreaterThanOrEqual(1)
-
-    const promise = dx.waitForEvent<string>('go')
-    expect(dx.emit('go', 'value')).toBe(true)
-    await expect(promise).resolves.toBe('value')
-
-    await expect(dx.waitForEvent('never', 5)).rejects.toBeInstanceOf(WaitForEventTimeoutError)
-  })
-})
-
-describe('createInProcessDurableExecution — wrapped (runtime integration)', () => {
-  it('exposes the runtime through the adapter', () => {
+  it('exposes the supplied runtime on the adapter and run context', async () => {
     const runtime = createWorkflowRuntime()
     const dx = createInProcessDurableExecution({ runtime })
+    const ctx = await dx.run('capture', async (ctx) => ctx, undefined)
     expect(dx.runtime).toBe(runtime)
+    expect(ctx.runtime).toBe(runtime)
   })
 
-  it('exposes the runtime on the workflow context inside a run', async () => {
+  it('runs scheduled work with the runtime and records failed and successful ticks', async () => {
+    vi.useFakeTimers()
+    const log = vi.spyOn(getLogger(), 'error').mockImplementation(() => {})
     const runtime = createWorkflowRuntime()
     const dx = createInProcessDurableExecution({ runtime })
-    let captured: InProcessWorkflowContext<undefined> | null = null
-    await dx.run(
-      'capture',
-      async (ctx) => {
-        captured = ctx
-      },
-      undefined
-    )
-    expect(captured!.runtime).toBe(runtime)
+    const failure = new Error('offline')
+    const task = vi
+      .fn(async (_ctx: InProcessWorkflowContext<undefined>) => 'ok')
+      .mockRejectedValueOnce(failure)
+    const sub = dx.schedule('sync', '* * * * *', task)
+    await vi.advanceTimersByTimeAsync(2000)
+    sub.unsubscribe()
+    await vi.advanceTimersByTimeAsync(1000)
+
+    expect(task).toHaveBeenCalledTimes(2)
+    expect(task.mock.calls[0]?.[0].runtime).toBe(runtime)
+    expect(task.mock.calls[1]?.[0].runtime).toBe(runtime)
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('Scheduled run "sync"'), failure)
+    expect(runtime.state.history).toMatchObject([
+      { name: 'durable-run:start:sync' },
+      { name: 'durable-run:error:sync', data: { error: 'offline' } },
+      { name: 'durable-run:start:sync' },
+      { name: 'durable-run:finish:sync', data: { result: 'ok' } },
+    ])
   })
 
   it('records run start/finish in runtime history', async () => {
@@ -181,7 +101,8 @@ describe('createInProcessDurableExecution — wrapped (runtime integration)', ()
 
   it('marks cascade step as failed when step throws', async () => {
     const runtime = createWorkflowRuntime()
-    const dx = createInProcessDurableExecution({ runtime, delay: async () => {} })
+    const dx = createInProcessDurableExecution({ runtime })
+    const log = vi.spyOn(getLogger(), 'error').mockImplementation(() => {})
     await expect(
       dx.run(
         'fail-step',
@@ -192,24 +113,20 @@ describe('createInProcessDurableExecution — wrapped (runtime integration)', ()
         undefined
       )
     ).rejects.toBeInstanceOf(DurableStepError)
-    expect(runtime.cascade.steps).toHaveLength(1)
-    expect(runtime.cascade.steps[0]!.status).toBe('failed')
-    expect(runtime.cascade.steps[0]!.error).toBeInstanceOf(Error)
+    expect(runtime.cascade.steps).toMatchObject([
+      { status: 'failed', error: expect.any(DurableStepError) },
+    ])
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('Step "boom" failed'),
+      expect.any(DurableStepError)
+    )
   })
 
-  it('records step actions through runtime.$.db when configured', async () => {
-    const created: ActionData[] = []
-    const completed: Array<{ id: string; result: unknown }> = []
+  it('completes a shared step once by name for legacy databases returning void', async () => {
     const db: DatabaseContext = {
-      recordEvent: async () => {},
-      createAction: async (action) => {
-        created.push(action)
-      },
-      completeAction: async (id, result) => {
-        completed.push({ id, result })
-      },
-      storeArtifact: async () => {},
-      getArtifact: async () => null,
+      ...createMemoryDatabaseContext(),
+      createAction: vi.fn(async () => {}),
+      completeAction: vi.fn(async () => {}),
     }
     const runtime = createWorkflowRuntime({ db })
     const dx = createInProcessDurableExecution({ runtime })
@@ -225,36 +142,32 @@ describe('createInProcessDurableExecution — wrapped (runtime integration)', ()
       undefined
     )
 
-    expect(created).toHaveLength(1)
-    expect(created[0]).toMatchObject({
+    expect(db.createAction).toHaveBeenCalledTimes(1)
+    expect(db.createAction).toHaveBeenCalledWith({
       actor: 'workflow',
       object: 'write',
       action: 'step',
       status: 'active',
     })
-    expect(completed).toEqual([{ id: 'write', result: 'ok' }])
+    expect(db.completeAction).toHaveBeenCalledTimes(1)
+    expect(db.completeAction).toHaveBeenCalledWith('write', 'ok')
   })
 
-  it('does not fail the step when db.createAction itself throws', async () => {
-    const db: DatabaseContext = {
-      recordEvent: async () => {},
-      createAction: async () => {
-        throw new Error('db down')
-      },
-      completeAction: async () => {},
-      storeArtifact: async () => {},
-      getArtifact: async () => null,
+  it.each(['createAction', 'completeAction'] as const)(
+    'logs a failed %s without losing the step result',
+    async (method) => {
+      const db = createMemoryDatabaseContext()
+      const runtime = createWorkflowRuntime({ db })
+      const dx = createInProcessDurableExecution({ runtime })
+      const log = vi.spyOn(getLogger(), 'error').mockImplementation(() => {})
+      const failure = new Error('db down')
+      vi.spyOn(db, method).mockRejectedValue(failure)
+
+      await expect(dx.step('write', async () => 'ok')).resolves.toBe('ok')
+      expect(log).toHaveBeenCalledTimes(1)
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('write'), failure)
     }
-    const runtime = createWorkflowRuntime({ db })
-    const dx = createInProcessDurableExecution({ runtime })
-
-    const result = await dx.run(
-      'tolerant',
-      async (ctx) => ctx.step('write', async () => 'still-ok'),
-      undefined
-    )
-    expect(result).toBe('still-ok')
-  })
+  )
 
   it('integrates with $.send: durable workflow can dispatch to runtime handlers', async () => {
     const runtime = createWorkflowRuntime()

@@ -150,6 +150,7 @@
  * @packageDocumentation
  */
 
+import { parseDuration } from './durable-duration.js'
 import {
   DurableStepError,
   WaitForEventTimeoutError,
@@ -647,7 +648,7 @@ export function createCloudflareWorkflowsDurableExecution(
   async function sleep(duration: string | number): Promise<void> {
     // Outside a body, sleep is just a delay — there's no CF step context to
     // suspend. This matches the in-memory stub.
-    const ms = typeof duration === 'number' ? duration : parseDurationLoose(duration)
+    const ms = parseDuration(duration, 'cloudflare')
     if (ms > 0) await delay(ms)
   }
 
@@ -786,59 +787,4 @@ export function createWorkflowEntrypoint<_Env = unknown, T = unknown>(
       return adapter.entrypointHandler(event, step)
     }
   } as unknown as WorkflowEntrypointConstructor
-}
-
-// =============================================================================
-// Internal: minimal duration parser (top-level sleep outside a body)
-// =============================================================================
-
-/**
- * Tolerant duration parser used only by the top-level `sleep()` outside a
- * body. Inside a body, durations are passed verbatim to CF's `step.sleep`,
- * which has its own grammar. We do not constrain string forms here as
- * tightly as the in-memory stub since CF accepts a richer grammar
- * (`'10 seconds'`, `'1 day'`, etc.).
- */
-function parseDurationLoose(input: string): number {
-  const trimmed = input.trim().toLowerCase()
-  const match = trimmed.match(
-    /^(\d+(?:\.\d+)?)\s*(ms|millisecond|milliseconds|s|sec|second|seconds|m|min|minute|minutes|h|hr|hour|hours|d|day|days|w|week|weeks)$/
-  )
-  if (!match) {
-    throw new Error(`Cloudflare Workflows adapter: unrecognised duration "${input}"`)
-  }
-  const value = parseFloat(match[1]!)
-  const unit = match[2]!
-  switch (unit) {
-    case 'ms':
-    case 'millisecond':
-    case 'milliseconds':
-      return value
-    case 's':
-    case 'sec':
-    case 'second':
-    case 'seconds':
-      return value * 1000
-    case 'm':
-    case 'min':
-    case 'minute':
-    case 'minutes':
-      return value * 60_000
-    case 'h':
-    case 'hr':
-    case 'hour':
-    case 'hours':
-      return value * 3_600_000
-    case 'd':
-    case 'day':
-    case 'days':
-      return value * 86_400_000
-    case 'w':
-    case 'week':
-    case 'weeks':
-      return value * 604_800_000
-    /* istanbul ignore next */
-    default:
-      throw new Error(`Cloudflare Workflows adapter: unrecognised duration unit "${unit}"`)
-  }
 }
