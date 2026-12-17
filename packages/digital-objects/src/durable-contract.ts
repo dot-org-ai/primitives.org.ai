@@ -47,6 +47,17 @@ export interface Receipt extends Head {
   inputHash: string
   result: unknown
 }
+/** Serializable SQLite owner result, portable to Node and Workers. */
+export interface OwnerReceipt extends Receipt {
+  result: { order: string, print: number } | { type: string, id: string }
+}
+export interface ReceiptPage {
+  pin: Head
+  after: string
+  next: string | null
+  receipts: OwnerReceipt[]
+  evidenceHash: string
+}
 export interface Version extends Head {
   schema: 1
   prev: string
@@ -147,6 +158,55 @@ export function verifyVersion(row: Version): void {
   validateVersion(row)
   const {digest,...payload} = row
   if (row.h !== contentHash(row.data,row.content) || digest !== sha256(canonical(payload))) throw Error('digest_mismatch')
+}
+
+function evidenceHead(head: Head): Head {
+  const { tenant, env, ns, branch, variant, owner, obj, gen, epoch, seq, digest } = head
+  return { tenant, env, ns, branch, variant, owner, obj, gen, epoch, seq, digest }
+}
+
+function checked(ok: unknown): asserts ok {
+  if (!ok) throw Error('invalid_receipt_evidence')
+}
+
+/**
+ * Verify a bounded page against a trusted source pin and contiguous journal.
+ * The first previous head is (0,ZERO) on that route. Continue until next is
+ * null. An unkeyed checksum alone cannot authenticate a receipt or its input.
+ */
+export function verifyReceiptPage(page: ReceiptPage, pin: Head, previous: Head, rows: Version[]): void {
+  validateHead(pin)
+  validateHead(previous)
+  checked(Object.keys(page).sort().join(',') === 'after,evidenceHash,next,pin,receipts' &&
+    canonical(page.pin) === canonical(evidenceHead(pin)) && routeKey(previous) === routeKey(pin) &&
+    previous.seq === page.after && BigInt(previous.seq) <= BigInt(pin.seq) &&
+    Array.isArray(rows) && Array.isArray(page.receipts) && rows.length === page.receipts.length &&
+    rows.length <= 1000 && (rows.length > 0 || previous.seq === pin.seq))
+  let prior = previous
+  for (const [i, row] of rows.entries()) {
+    verifyVersion(row)
+    checked(routeKey(row) === routeKey(pin) && BigInt(row.seq) === BigInt(prior.seq) + 1n &&
+      BigInt(row.seq) <= BigInt(pin.seq) && row.prev === prior.digest)
+    const receipt = page.receipts[i]!
+    checked(receipt && validText(receipt.key) && receipt.key.length && !receipt.key.includes('\0') &&
+      typeof receipt.inputHash === 'string' && /^[a-f0-9]{64}$/.test(receipt.inputHash) &&
+      receipt.result && typeof receipt.result === 'object')
+    let result: OwnerReceipt['result'] = { type: row.type, id: row.id }
+    if ('print' in receipt.result) {
+      const { order, print } = receipt.result
+      checked(!row.deleted && uint(print, Number.MAX_SAFE_INTEGER - 1) && row.rels.length === 1 &&
+        row.rels[0]!.verb === 'reservedBy' && !row.rels[0]!.deleted && row.rels[0]!.ref === order &&
+        JSON.parse(row.data).next === print + 1)
+      result = { order, print }
+    }
+    const expected: OwnerReceipt = { ...evidenceHead(row), act: row.act, step: row.step,
+      key: receipt.key, inputHash: receipt.inputHash, result }
+    checked(canonical(receipt) === canonical(expected))
+    prior = row
+  }
+  checked(prior.seq === pin.seq ? page.next === null && prior.digest === pin.digest : page.next === prior.seq)
+  const { evidenceHash, ...payload } = page
+  checked(evidenceHash === sha256(canonical(payload)))
 }
 
 /** For a single isolated scope with IDs unique across types, as required by frozen v1 rels. Its views pack gen:24 + seq:40. */

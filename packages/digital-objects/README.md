@@ -58,6 +58,65 @@ granted. Automatic relocation and production migration remain disabled.
 Run `pnpm --filter digital-objects build` and `pnpm --filter digital-objects
 test:owner` to exercise SQLite transactions and alarms in local workerd.
 
+### Exporting receipt evidence before a fence
+
+Use a trusted, authenticated service binding. The gateway must check the
+operator's scoped write and operations permissions and resolve the current
+physical route through the independent registry. Keep the binding private.
+Every `receiptPage(route, pin, after, limit)` call repeats the owner's read
+grant. A revoked or permanently fenced route cannot export. The call performs
+no migration, mutation, acknowledgement or delivery.
+
+For a recovery copy, pause writes, drain the sink and confirm matching
+committed, delivered, audited and published heads against independent evidence.
+Persist that exact head for each owner. Later writes do not change an export
+pinned to an earlier position on the same route. A generation change requires
+a fresh export. Collect the original evidence **before** the route changes.
+
+```ts
+import { ZERO, verifyReceiptPage, type Head, type Route } from 'digital-objects/durable-contract'
+import type { DurableOwner } from 'digital-objects/durable-worker'
+
+async function* exportEvidence(stub: DurableObjectStub<DurableOwner>, route: Route, pin: Head) {
+  let prior: Head = { ...route, seq: '0', digest: ZERO }
+  for (;;) {
+    const page = await stub.receiptPage(route, pin, prior.seq, 100)
+    const rows = page.receipts.length
+      ? await stub.history(route, prior.seq, page.receipts.length)
+      : []
+    verifyReceiptPage(page, pin, prior, rows)
+    yield { page, rows }
+    if (page.next === null) return
+    prior = page.receipts.at(-1)!
+  }
+}
+```
+
+The cursor is an exclusive decimal UInt64. A page admits 1–1,000 requested
+receipts and at most 2 MiB of combined version, receipt and key fields before
+materialization. A short page can have a continuation. Stop on a missing
+position, `receipt_page_budget`, `invalid_receipt_evidence`, a changed
+authority or any verification failure. Accept the copy only after reaching
+the terminal pin. On interruption resume with the same pin and the last
+verified sequence and digest. A response retry at that pin is read-only.
+
+The verifier checks the ordered version chain, scope and route, action,
+step, result, sequence and version digest. Each page carries
+`sha256(canonical({pin, after, next, receipts}))`. This checksum is unkeyed.
+An independent trusted copy of the final head authenticates the journal.
+The version digest does **not** bind the original idempotency key or full
+command. Compare each receipt to its independently retained original.
+For an original authenticated command, omit only `session` and compute
+`sha256(canonical(intent))` including the actor to check `inputHash`. Early
+preview receipts used the whole original command including its original
+session. Export preserves their exact hash.
+
+Keep the export private, encrypt it and authenticate its manifest separately.
+Business keys and order references can be sensitive. Never use a credential
+as a business identifier. Exclude tokens and binding configuration. Journal
+rows include private content and session metadata. The evidence API exposes
+no command import or mechanism to create, unfreeze or reroute a writer.
+
 ### Reservations and SQLite upgrade
 
 Reserve against integer `remaining` and `next` fields. An accepted sale records the

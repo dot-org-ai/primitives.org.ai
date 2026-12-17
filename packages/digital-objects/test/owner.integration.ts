@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { expect, test } from 'vitest'
 import type { Command, Route } from '../src/durable-contract.js'
 import type { OwnerReceipt } from '../src/durable-worker.js'
-import { canonical, sha256, verifyVersion } from '../src/durable-contract.js'
+import { canonical, sha256, verifyReceiptPage, verifyVersion, ZERO } from '../src/durable-contract.js'
 import { type Directory, TestOwner } from './owner.fixture.js'
 
 declare module 'cloudflare:test' {
@@ -85,6 +85,7 @@ test('renewed sessions also recover old preview receipts, without changing the a
     state.storage.sql.exec('UPDATE owner_versions SET receipt=?', JSON.stringify(legacy))
   })
   expect(await owner.mutate(route, { ...create, session: 'renewed' })).toEqual(legacy)
+  expect((await owner.receiptPage(route,original)).receipts).toEqual([legacy])
   await expect(owner.mutate(route, { ...create, actor: 'another' })).rejects.toThrow('idempotency_conflict')
   expect((await owner.history(route))[0]!.session).toBe(create.session)
 })
@@ -594,15 +595,23 @@ test('history and delivery page on serialized UTF-8 bytes before decoding the re
     return prior.version
   })
   const tail=await replaceTail(content)
+  const pin=await owner.head(route)
+  const evidence=await owner.receiptPage(route,pin,'0',1000)
+  expect(evidence.next).toBe('4')
+  await expect(owner.receiptPage(route,pin,'4')).rejects.toThrow('invalid_receipt_evidence')
   const first=await owner.history(route,'0',1000)
   expect(first.map(r=>r.seq)).toEqual(['1','2','3','4'])
   first.forEach(verifyVersion)
+  verifyReceiptPage(evidence,pin,{...route,seq:'0',digest:ZERO},first)
   const bytes=(obj:unknown)=>new TextEncoder().encode(JSON.stringify(obj)).byteLength
   expect(bytes(first)).toBeLessThanOrEqual(2<<20)
   expect(bytes([...first,JSON.parse(tail)])).toBeGreaterThan(2<<20)
   await replaceTail(tail)
   const last=await owner.history(route,first.at(-1)!.seq,1000)
   last.forEach(verifyVersion)
+  const finalPage=await owner.receiptPage(route,pin,evidence.next!)
+  verifyReceiptPage(finalPage,pin,first.at(-1)!,last)
+  expect(finalPage.next).toBeNull()
   expect(last.map(r=>r.seq)).toEqual(['5','6'])
   expect(await owner.history(route,'6',1000)).toEqual([])
   expect(await runDurableObjectAlarm(owner)).toBe(true)
@@ -611,4 +620,102 @@ test('history and delivery page on serialized UTF-8 bytes before decoding the re
   await owner.sweep(route)
   expect(await directory.sends()).toEqual(['1','2','3','4','5','6'])
   expect((await owner.inspect(route)).delivered.seq).toBe('6')
+})
+
+test('receipt export pins a read-only prefix across appends and a lost-response retry',async()=>{
+  const {owner,route}=await setup('trial')
+  const zero=await owner.head(route)
+  const empty=await owner.receiptPage(route,zero)
+  verifyReceiptPage(empty,zero,zero,[])
+  expect(empty).toMatchObject({after:'0',next:null,receipts:[]})
+  const first=await owner.mutate(route,create)
+  const sold=await owner.mutate(route,reserve)
+  const pin=await owner.head(route)
+  const before=await owner.telemetry(route)
+  const page=await owner.receiptPage(route,sold,'0',1)
+  // Strip fields from a richer pin argument. The export has no session,
+  // actor, document, payload or gateway credential fields.
+  expect(page.pin).toEqual(pin)
+  expect(page.receipts).toEqual([first])
+  expect(page.next).toBe('1')
+  expect(JSON.stringify(page)).not.toMatch(/buyer|remaining|web|gallery-token/)
+  expect(page).toEqual(await owner.receiptPage(route,pin,'0',1))
+  verifyReceiptPage(page,pin,zero,await owner.history(route,'0',1))
+  expect((await owner.telemetry(route)).sql.rowsWritten).toBe(before.sql.rowsWritten)
+  expect((await owner.inspect(route)).pending).toBe(2)
+  const tail=await owner.mutate(route,command('remove',{event:'delete',deleted:1}))
+  expect(await owner.mutate(route,{...reserve,session:'renewed'})).toEqual(sold)
+  const last=await owner.receiptPage(route,pin,page.next!)
+  expect(last.receipts).toEqual([sold])
+  expect(last.next).toBeNull()
+  const rows=await owner.history(route,last.after,last.receipts.length)
+  verifyReceiptPage(last,pin,first,rows)
+  expect(await owner.receiptPage(route,pin,pin.seq)).toMatchObject({receipts:[],next:null})
+  const all=await owner.receiptPage(route,tail)
+  expect(all.receipts).toEqual([first,sold,tail])
+  verifyReceiptPage(all,tail,zero,await owner.history(route))
+  expect(()=>verifyReceiptPage(last,tail,first,rows)).toThrow()
+  expect(()=>verifyReceiptPage(last,pin,zero,rows)).toThrow()
+  expect(()=>verifyReceiptPage(last,pin,first,[])).toThrow()
+  expect(()=>verifyReceiptPage({...last,evidenceHash:ZERO},pin,first,rows)).toThrow()
+  const {evidenceHash:_,...payload}=last
+  const changed={...payload,receipts:[{...sold,result:{order:'order:42',print:39}}]}
+  expect(()=>verifyReceiptPage({...changed,evidenceHash:sha256(canonical(changed))},pin,first,rows)).toThrow()
+  expect(()=>verifyReceiptPage({...last,next:pin.seq},pin,first,rows)).toThrow()
+})
+
+test('receipt pages reject invalid pins, cursors, revocation, stale images and retirement',async()=>{
+  const {owner,route,directory}=await setup()
+  const pin=await owner.mutate(route,create)
+  for(const after of ['01','-1','18446744073709551616','2'])
+    await expect(owner.receiptPage(route,pin,after)).rejects.toThrow('invalid_cursor')
+  for(const n of [0,-1,1.5,1001])
+    await expect(owner.receiptPage(route,pin,'0',n)).rejects.toThrow('invalid_cursor')
+  for(const change of [{tenant:'other'},{obj:'other'},{gen:2},{epoch:2},{digest:sha256('bad')},{seq:'2'}])
+    await expect(owner.receiptPage(route,{...pin,...change})).rejects.toThrow('invalid_head')
+  await directory.grant({...route,gen:2})
+  await expect(owner.receiptPage(route,pin)).rejects.toThrow('forbidden')
+  await directory.grant(route,{...pin,digest:sha256('different')})
+  await expect(owner.receiptPage(route,pin)).rejects.toThrow('owner_rollback')
+  await directory.grant(route,pin)
+  await owner.ack(route,pin)
+  await owner.fence(route,pin)
+  await expect(owner.receiptPage(route,pin)).rejects.toThrow('fenced')
+})
+
+test('corrupt receipt evidence and holes never produce partial or unfiltered replies',async()=>{
+  const {owner,route}=await setup()
+  await owner.mutate(route,create)
+  const sale=await owner.mutate(route,reserve)
+  const replace=async(value:string)=>runInDurableObject(owner,(_,state)=>{
+    state.storage.sql.exec("UPDATE owner_versions SET receipt=? WHERE act='sale'",value)
+  })
+  for(const value of ['unparseable',...[
+    {key:'alias'},{act:'alias'},{step:3},{inputHash:'bad'},{digest:sha256('substitute')},
+    {result:{print:22,order:'order:42'}},{session:'unexpected-private-value'},
+    {result:{...sale.result,credential:'unexpected-private-value'}},
+  ].map(patch=>JSON.stringify({...sale,...patch}))]) {
+    await replace(value)
+    await expect(owner.receiptPage(route,sale)).rejects.toThrow('invalid_receipt_evidence')
+  }
+  await replace(JSON.stringify(sale))
+  await runInDurableObject(owner,(_,state)=>{
+    state.storage.sql.exec("DELETE FROM owner_versions WHERE act='setup'")
+  })
+  await expect(owner.receiptPage(route,sale)).rejects.toThrow('invalid_receipt_evidence')
+})
+
+test('large UTF-8 idempotency keys shorten a receipt page even for tiny documents',async()=>{
+  const {owner,route}=await setup('trial')
+  const key='é'.repeat(205_000)
+  for(let i=0;i<3;i++) await owner.mutate(route,command('large-'+i,{key:key+i,data:'{}'}))
+  const pin=await owner.head(route)
+  const rows=await owner.history(route,'0',3)
+  expect(rows).toHaveLength(3)
+  const page=await owner.receiptPage(route,pin,'0',1000)
+  expect(page.next).toBe('2')
+  verifyReceiptPage(page,pin,{...route,seq:'0',digest:ZERO},rows.slice(0,2))
+  const last=await owner.receiptPage(route,pin,page.next!,1000)
+  expect(last.next).toBeNull()
+  verifyReceiptPage(last,pin,page.receipts[1]!,rows.slice(2))
 })

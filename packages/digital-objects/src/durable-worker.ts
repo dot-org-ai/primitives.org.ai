@@ -1,17 +1,13 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Buffer } from 'node:buffer'
 import {
-  canonical, routeKey, scopeKey, sealVersion, sha256, validateHead, validateRoute, ZERO,
-  type Command, type Delta, type Head, type Receipt, type Route, type Version,
+  canonical, routeKey, scopeKey, sealVersion, sha256, validateHead, validateRoute, verifyReceiptPage, ZERO,
+  type Command, type Delta, type Head, type OwnerReceipt, type ReceiptPage, type Route, type Version,
 } from './durable-contract.js'
 
 export type OwnerOperation = 'read' | 'write' | 'ack' | 'deliver'
 
-// Worker RPC requires a serializable result shape. The portable Receipt
-// contract also accommodates other owner implementations.
-export interface OwnerReceipt extends Receipt {
-  result: { order: string, print: number } | { type: string, id: string }
-}
+export type { OwnerReceipt, ReceiptPage } from './durable-contract.js'
 
 /** Decimal text preserves UInt64 positions through SQLite and Worker RPC. */
 function position(seq: string): string {
@@ -322,6 +318,70 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   async history(route: Route, after = '0', limit = 100): Promise<Version[]> {
     await this.#grant(route, 'read')
     return this.#history(after, limit)
+  }
+
+  /**
+   * Read-only evidence for a trusted operator. Pin each page to an exact
+   * committed position even as later writes arrive. A retired route cannot
+   * use this method. Export before permanently fencing the physical owner.
+   */
+  async receiptPage(route: Route, pin: Head, after = '0', limit = 100): Promise<ReceiptPage> {
+    await this.#grant(route, 'read')
+    if (!pin) throw Error('invalid_head')
+    validateHead(pin)
+    if (routeKey(pin) !== routeKey(route)) throw Error('invalid_head')
+    const start = position(after)
+    const stop = position(pin.seq)
+    if (start > stop || !Number.isInteger(limit) || limit < 1 || limit > 1000) throw Error('invalid_cursor')
+    const target = this.#position(route, stop)
+    if (target.digest !== pin.digest) throw Error('invalid_head')
+    const previous = this.#position(route, start)
+    // Probe only lengths before loading any journal or receipt bodies. Bound
+    // the independent history range too, so it fits a single history() page.
+    let cursor = start, count = 0, bytes = 2
+    pages: while (cursor < stop && count < limit) {
+      const take = Math.min(limit - count, 32)
+      const sizes = this.#sql.exec<{ pos: string, bytes: number }>(
+        `SELECT pos,length(CAST(version AS BLOB))+length(CAST(receipt AS BLOB))+
+            length(CAST(act AS BLOB))+length(CAST(idem AS BLOB))+length(CAST(digest AS BLOB)) AS bytes
+         FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos LIMIT ?`, cursor, stop, take
+      ).toArray()
+      if (!sizes.length) throw Error('invalid_receipt_evidence')
+      for (const entry of sizes) {
+        if (entry.pos !== position(String(BigInt(cursor) + 1n))) throw Error('invalid_receipt_evidence')
+        bytes += entry.bytes + 1
+        if (bytes > 2 << 20) {
+          if (!count) throw Error('receipt_page_budget')
+          break pages
+        }
+        cursor = entry.pos
+        count++
+      }
+    }
+    const rows = count ? this.#sql.exec<{
+      digest: string, version: string, receipt: string, act: string, step: number, idem: string
+    }>(
+      'SELECT digest,version,receipt,act,step,idem FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos',
+      start, cursor
+    ).toArray() : []
+    const receipts: OwnerReceipt[] = []
+    const versions: Version[] = []
+    try {
+      for (const row of rows) {
+        const receipt: OwnerReceipt = JSON.parse(row.receipt)
+        if (receipt.digest !== row.digest || receipt.act !== row.act || receipt.step !== row.step ||
+            receipt.key !== row.idem) throw Error('invalid_receipt_evidence')
+        receipts.push(receipt)
+        versions.push(JSON.parse(row.version))
+      }
+      const payload = { pin: target, after, next: cursor === stop ? null : seqOf(cursor), receipts }
+      const page = { ...payload, evidenceHash: sha256(canonical(payload)) }
+      verifyReceiptPage(page, target, previous, versions)
+      return page
+    } catch {
+      // Neither malformed bodies nor parse errors may escape into diagnostics.
+      throw Error('invalid_receipt_evidence')
+    }
   }
 
   async inspect(route: Route) {
