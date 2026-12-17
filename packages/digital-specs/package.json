@@ -1,0 +1,24 @@
+{
+  "name": "digital-specs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Compile readable specifications and replay claims against supplied evidence.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "digital-specs-replay": "./bin/replay.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs",
+    "./verify": "./src/verify.mjs",
+    "./finite": "./src/finite.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@cucumber/gherkin": "43.1.1",
+    "@cucumber/messages": "35.0.0",
+    "@graphdl/core": "workspace:*"
+  }
+}

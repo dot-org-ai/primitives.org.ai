@@ -37,3 +37,4 @@
 
 export { DigitalObjectsWorker, DigitalObjectsService, default } from './worker.js'
 export type { Env } from './worker.js'
+export { DurableOwner } from './durable-worker.js'

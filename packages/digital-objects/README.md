@@ -10,6 +10,151 @@ Unified storage primitive for AI primitives - a linguistically-aware entity and 
 
 `digital-objects` provides a coherent model for defining and managing entities (nouns/things) and relationships (verbs/actions). It automatically derives linguistic forms (pluralization, verb conjugation) and unifies events, graph edges, and audit trails into a single "action" concept.
 
+## SQLite Durable Object owner
+
+`digital-objects/durable-worker` exports `DurableOwner` for Workers with SQLite
+DOs and `nodejs_compat`. The portable wire types and validators live in
+`digital-objects/durable-contract`. Existing memory, service and NS exports
+keep their 1.x behavior. Allocate a fresh DO namespace for this implementation.
+It cannot recover receipts from a legacy memory store or infer unlink history
+from previously deleted actions.
+
+Only bind owners to trusted application and reconciliation Workers. Override
+`authorize(route, operation)` to consult a separate authority on every request.
+The default denies access. Resolve the physical ID, generation and epoch there.
+Derive the actor and session at the gateway. Each physical owner accepts one
+route, stores records by type and ID and orders **its own** commits by sequence.
+Use one writer for a strict namespace order.
+
+`mutate(route, command)` atomically saves the new record, explicit link deltas,
+immutable version, action step and receipt. Use a unique action invocation ID
+and idempotency key. Retry the exact same command for a lost response. A new
+session for the same authenticated actor recovers the original receipt.
+`expected` checks the prior record sequence, including tombstones, with
+`'0'` for an absent record. `expectedHead` additionally guards against changes
+to any record owned by the same writer. A retry returns its original receipt
+before either comparison. `get` returns the latest record version. Use `links`
+for live edges and `history` for replay. The version journal retains tombstones.
+
+History and delivery stop at the largest requested prefix fitting 2 MiB of
+serialized UTF-8 rows, including array punctuation. Continue from the last
+returned sequence up to the pinned head, even after a short page. Empty
+results before that head mean incomplete history. A single over-budget row
+raises `journal_page_budget` without advancing delivery. Keep it fenced while
+investigating. The bound applies before loading version bodies into JavaScript.
+
+Implement `deliver` for alarm-driven batch sending. After six alarm retries,
+wake a pending owner through an external `sweep`. Independently compare
+`inspect().committed` with actual sink bytes, including absent suffixes. Replay
+missing intervals from `history`. Only trusted reconcilers should advance
+`audit` or `publish` with a verified contiguous head. `ack` asserts both.
+Backlog credit returns through the lower of these two cursors. The default cap
+is 10,000 changes. No acknowledgement deletes history.
+
+Use `sendJournal(stream, route, batch)` from `digital-objects/durable-pipeline`
+in `deliver`. It writes one canonical string column called `payload`. Use
+`auditJournal(pin, files, prior)` in a separate reconciler with decompressed
+private JSON lines for one route in the interval `(prior, pin]`. An absent
+`prior` starts at sequence zero. A missing suffix returns `complete: false`.
+Malformed, conflicting and out-of-range records throw. See the
+[delivery and reconciliation example](../../docs/adr/0013-durable-primitives.md).
+
+Before changing routes, drain and permanently `fence` the old writer at a
+verified head. Quarantine restorations until a new generation is externally
+granted. Automatic relocation and production migration remain disabled.
+
+Run `pnpm --filter digital-objects build` and `pnpm --filter digital-objects
+test:owner` to exercise SQLite transactions and alarms in local workerd.
+
+### Exporting receipt evidence before a fence
+
+Use a trusted, authenticated service binding. The gateway must check the
+operator's scoped write and operations permissions and resolve the current
+physical route through the independent registry. Keep the binding private.
+Every `receiptPage(route, pin, after, limit)` call repeats the owner's read
+grant. A revoked or permanently fenced route cannot export. The call performs
+no migration, mutation, acknowledgement or delivery.
+
+For a recovery copy, pause writes, drain the sink and confirm matching
+committed, delivered, audited and published heads against independent evidence.
+Persist that exact head for each owner. Later writes do not change an export
+pinned to an earlier position on the same route. A generation change requires
+a fresh export. Collect the original evidence **before** the route changes.
+
+```ts
+import { ZERO, verifyReceiptPage, type Head, type Route } from 'digital-objects/durable-contract'
+import type { DurableOwner } from 'digital-objects/durable-worker'
+
+async function* exportEvidence(stub: DurableObjectStub<DurableOwner>, route: Route, pin: Head) {
+  let prior: Head = { ...route, seq: '0', digest: ZERO }
+  for (;;) {
+    const page = await stub.receiptPage(route, pin, prior.seq, 100)
+    const rows = page.receipts.length
+      ? await stub.history(route, prior.seq, page.receipts.length)
+      : []
+    verifyReceiptPage(page, pin, prior, rows)
+    yield { page, rows }
+    if (page.next === null) return
+    prior = page.receipts.at(-1)!
+  }
+}
+```
+
+The cursor is an exclusive decimal UInt64. A page admits 1–1,000 requested
+receipts and at most 2 MiB of combined version, receipt and key fields before
+materialization. A short page can have a continuation. Stop on a missing
+position, `receipt_page_budget`, `invalid_receipt_evidence`, a changed
+authority or any verification failure. Accept the copy only after reaching
+the terminal pin. On interruption resume with the same pin and the last
+verified sequence and digest. A response retry at that pin is read-only.
+
+The verifier checks the ordered version chain, scope and route, action,
+step, result, sequence and version digest. Each page carries
+`sha256(canonical({pin, after, next, receipts}))`. This checksum is unkeyed.
+An independent trusted copy of the final head authenticates the journal.
+The version digest does **not** bind the original idempotency key or full
+command. Compare each receipt to its independently retained original.
+For an original authenticated command, omit only `session` and compute
+`sha256(canonical(intent))` including the actor to check `inputHash`. Early
+preview receipts used the whole original command including its original
+session. Export preserves their exact hash.
+
+Keep the export private, encrypt it and authenticate its manifest separately.
+Business keys and order references can be sensitive. Never use a credential
+as a business identifier. Exclude tokens and binding configuration. Journal
+rows include private content and session metadata. The evidence API exposes
+no command import or mechanism to create, unfreeze or reroute a writer.
+
+### Reservations and SQLite upgrade
+
+Reserve against integer `remaining` and `next` fields. An accepted sale records the
+print in its receipt, claims the order and advances the lowest safe next print
+for that type and ID. These changes share the journal transaction. Removing a
+`reservedBy` link, deleting a record or restoring data at the same key cannot
+release either claim. Replenish inventory with a next value at least as high as
+all prior post-sale values. Keep an original sale key and command for retries.
+A manual import of `reservedBy` requires safe post-sale counters and enough new
+print numbers for all newly claimed orders. Copy complete claim history when
+restoring a generation. A snapshot can omit sales whose links were removed.
+
+For prior SQLite owners, the first authorized mutation after the upgrade
+backfills `owner_print_floors` and missing order IDs from immutable history.
+Each attempt scans at most 64 positions and processes at most 1 MiB of version
+and receipt bodies, except that a larger first record is processed alone.
+The progress row in `owner_claim_migration` commits with the claims. Retry the
+same command on `reservation_migration_pending` until the final page completes.
+No business write takes effect while progress is incomplete. Historical reads
+stay available. Completed owners check one migration row on the first write of
+a new wake and perform indexed lookups thereafter.
+
+Stop on `reservation_history_gap`. Compare the journal with the externally
+acknowledged head and restore the full verified prefix before reopening writes.
+Malformed imported counters or contradictory historical sales quarantine that
+record with a floor of -1. Reconcile against the original receipts under an
+external fence. Never clear that floor, truncate history or roll back to a
+writer that does not maintain the claims. Keep affected writes disabled during
+application rollback until a compatible owner is in place.
+
 ## Core Concepts
 
 ### Nouns and Things

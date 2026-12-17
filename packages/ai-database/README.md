@@ -38,6 +38,51 @@ const occupation = await icp.as
 
 ---
 
+## Durable preview provider
+
+With a configured dotdo client, bind a single namespace and its owner routing
+function to an instance. This example assumes one owner named `posters`.
+For several owners use the same writer selection function as the runtime.
+
+```typescript
+import { DB } from 'ai-database'
+import { createDurableProvider } from 'ai-database/durable'
+
+const scope = { tenant: 'shop', env: 'dev', ns: 'prints.example/gallery', branch: 'main', variant: 'control' }
+const provider = createDurableProvider({ client, scope, route: () => 'posters' })
+const schema = { Edition: { remaining: 'number', next: 'number' } } as const
+const { db } = DB(schema, { provider })
+await db.Edition.create('last', { remaining: 1, next: 40 })
+const receipt = await provider.reserve('Edition', 'last', {
+  act: 'purchase-8', step: 1, key: 'web-8', order: 'order:8',
+})
+const fresh = await db.Edition.get('last')
+
+// After projection, pin the first successful answer and all subsequent reads.
+const snapshot = provider.snapshot({ atLeast: [receipt] })
+const history = DB(schema, { provider: snapshot }).db
+const sold = await history.Edition.find({ remaining: 0 })
+const links = await snapshot.query({ kind: 'incoming', target: 'order:8' })
+const previous = provider.snapshot({ asOf: [links.pins[0]!.commit] })
+```
+
+Owner reads and commands use fresh state. A stale predicate or graph read
+fails until the requested cut is available. Use a new `snapshot()` for the
+latest published cut, and `snapshot({ asOf: [commit] })` for time travel.
+Snapshots are read-only. No local ClickHouse service is required.
+
+Ordinary writes allocate distinct action IDs. Use `reserve` or `mutate` with
+an explicit action, step and key for retries after a lost response. Each
+owner command is atomic. Multi-command cascades can be interrupted. Use one
+`mutate` with data and link deltas when they must commit together.
+
+`relate` and `unrelate` encode typed IDs, and `snapshot.related` loads those
+outgoing entities at the same cut. Use `link(type,id,verb,url)` for external
+references and `snapshot.query` for raw incoming and outgoing edges.
+Predicates support typed scalar equality. Fuzzy metadata, score thresholds
+and integers outside the JavaScript safe range are rejected. The wire API
+preserves raw document text and decimal strings for large values.
+
 ## The Core Insight
 
 Traditional databases require foreign keys at schema time. When generating with AI, this fragments context: the model must juggle content creation and referential integrity simultaneously.

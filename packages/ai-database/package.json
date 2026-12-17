@@ -18,6 +18,10 @@
       "types": "./dist/client/index.d.ts",
       "import": "./dist/client/index.js"
     },
+    "./durable": {
+      "types": "./dist/durable.d.ts",
+      "import": "./dist/durable.js"
+    },
     "./tests": {
       "types": "./dist/tests.d.ts",
       "import": "./dist/tests.js"
