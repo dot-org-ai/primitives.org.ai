@@ -1,19 +1,8 @@
 /**
- * `Service.verify()` — round-4 implementation per v3 §10 + §11.
- *
- * Walks the cascade against synthetic / supplied fixtures using the round-3
- * mock invocation runtime, collects evaluator sign-offs from the event stream,
- * and produces a typed {@link VerificationReport}. On success the FSM
- * transitions `draft → verified` (via {@link ServiceLifecycle.markVerified}).
- *
- * **Mock cascade walker is the substrate today** — the round-3
- * `createInvocationHandle` emits a synthetic `evaluator-signoff` burst per
- * persona. The predicate evaluator now delegates to the real
- * `predicate-eval` module (cluster-1 sb-v3-migration gap-fix) which covers
- * all 9 leaf predicate kinds + AND/OR composition. The legacy
- * `evaluator-pass`-without-`panelVerdict` shortcut is preserved so callers
- * that never wired an `EvaluationContext` see the same pass/fail surface.
- * Real ai-functions / ai-workflows cascade wiring lands in round 5/6.
+ * Verify every fixture against the service's outcome contract and any
+ * additional fixture expectation. Only supplied panel evidence can prove
+ * evaluator-pass. The invocation runtime's synthetic approvals remain
+ * observable in the event stream but supply no proof.
  *
  * @packageDocumentation
  */
@@ -24,12 +13,9 @@ import type { ProofPredicate } from 'business-as-code/finance'
 
 import type { ServiceInstance } from '../service.js'
 import type { VersionVector } from '../lineage.js'
-import { ServiceLifecycle } from './lifecycle.js'
+import { beginVerification } from './lifecycle.js'
 import { getMarketplaceRepo } from '../marketplace/persistence.js'
-import {
-  evaluatePredicate as evaluatePredicateFull,
-  type EvaluationContext,
-} from './predicate-eval.js'
+import { evaluatePredicate, type EvaluationContext } from './predicate-eval.js'
 
 // ============================================================================
 // Public option + report types
@@ -62,15 +48,9 @@ export interface VerifyOpts {
 }
 
 /**
- * One fixture run by `verifyService`. `expect` knobs let a caller assert
- * against ProofPredicate-style outcomes + load-bearing / overall-floor
- * thresholds (per the extended `ProofPredicate` union in v3 §8).
- *
- * `context` (optional) supplies the verify-time {@link EvaluationContext}
- * slots the full predicate evaluator reads when a fixture's predicate is
- * not pure `evaluator-pass` (cluster-1 sb-v3-migration gap-fix). When
- * omitted, only `evaluator-pass` predicates can be evaluated (and `output`
- * is auto-populated from the fixture's `delivered` event when present).
+ * Additional fixture expectations can strengthen the outcome contract.
+ * Supply evidence for both predicates via `context`. An `evaluator-pass`
+ * predicate requires a `panelVerdict`, including when used on its own.
  */
 export interface VerifyFixture {
   input: unknown
@@ -104,10 +84,8 @@ export interface VerificationEvaluatorPass {
 }
 
 /**
- * Result of `service.verify()`. Replaces the placeholder shape on
- * `service.ts`. Carries a `versionVector` snapshot so the publish-side
- * field-diff (per ADR-0006) can compare exactly the verified version, not a
- * heuristic.
+ * Result of `service.verify()`. The lifecycle stores a separate snapshot
+ * of the behavioral fields with a successful report for the publish gate.
  */
 export interface VerificationReport {
   readonly $id: string
@@ -116,6 +94,8 @@ export interface VerificationReport {
   readonly passed: boolean
   readonly failures: VerificationFailure[]
   readonly evaluatorPasses: VerificationEvaluatorPass[]
+  /** Report-scoped references to the fixtures that passed, by zero-based input index. */
+  readonly passingFixtures?: string[]
   readonly versionVector: VersionVector
   readonly verifiedAt: string
   /**
@@ -146,7 +126,7 @@ function mintReportId(): string {
  * cascade engine + ontology snapshot.
  */
 function snapshotVersionVector(svc: ServiceInstance<unknown, unknown>): VersionVector {
-  if (svc.lineage?.versionVector) return svc.lineage.versionVector
+  if (svc.lineage?.versionVector) return { ...svc.lineage.versionVector }
   return {
     ontology: 'verify-fallback',
     engine: 'verify-fallback',
@@ -156,54 +136,7 @@ function snapshotVersionVector(svc: ServiceInstance<unknown, unknown>): VersionV
 }
 
 /**
- * Verify-time predicate evaluator entrypoint. Cluster-1 (sb-v3-migration)
- * gap-fix: delegates to the real `predicate-eval` evaluator that covers all
- * 9 leaf kinds + AND/OR composition.
- *
- * **Back-compat shortcut.** The previous implementation special-cased
- * `evaluator-pass` against the `passes` count emitted by the synthetic
- * cascade walker. To keep that surface intact (so existing callers that
- * never wire a verify-time `EvaluationContext` keep observing the same
- * pass/fail behaviour), we still apply the old rule when the predicate is
- * a bare `evaluator-pass` AND the caller did not supply `panelVerdict` in
- * the context. Any other predicate (or any predicate composed via AND/OR)
- * goes straight through the full evaluator.
- *
- * Returns `{ ok, reason }` shaped like the old API so the rest of
- * `runFixture` is unchanged.
- */
-async function evaluatePredicate(
-  predicate: ProofPredicate | undefined,
-  passes: VerificationEvaluatorPass[],
-  context: EvaluationContext
-): Promise<{ ok: boolean; reason?: string }> {
-  if (!predicate) return { ok: true }
-
-  // Legacy `evaluator-pass`-only path: when the caller did not wire a real
-  // PanelVerdict in `context`, infer one from the cascade walker's
-  // `passes` so existing callers continue to observe the round-3 behaviour
-  // (predicate passes when at least one approve sign-off was emitted).
-  if (predicate.kind === 'evaluator-pass' && context.panelVerdict === undefined) {
-    if (passes.length === 0) {
-      return {
-        ok: false,
-        reason: 'predicate evaluator-pass requires at least one approve sign-off',
-      }
-    }
-    return { ok: true }
-  }
-
-  const result = await evaluatePredicateFull(predicate, context)
-  if (result.passed) return { ok: true }
-  return { ok: false, reason: result.failures.join('; ') || 'predicate failed' }
-}
-
-/**
- * Walk a single fixture's invocation through the mock cascade and collect
- * verdicts. When `collectEvents` is true, every {@link InvocationEvent} the
- * cascade emits is buffered into the returned `events` array so the caller
- * (`verifyService`) can fan them out to the SVO Action log when
- * `opts.emitToCascadeEventLog === true`.
+ * Run one fixture, retaining the events only when requested for logging.
  */
 async function runFixture<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
@@ -218,16 +151,17 @@ async function runFixture<TIn, TOut>(
     tenantRef: '__verify__',
   })
 
-  const passes: VerificationEvaluatorPass[] = []
+  // The terminal failure is handled below via the event stream. Observe
+  // the same rejection on the one-shot result to avoid an unhandled error.
+  void handle.result.catch(() => {})
+  const passes = fixture.context?.panelVerdict?.approvals ?? []
   const events: InvocationEvent<TOut>[] = []
   let failure: VerificationFailure | undefined
   let deliveredOutput: unknown
 
-  for await (const ev of handle.events as AsyncIterable<InvocationEvent<TOut>>) {
+  for await (const ev of handle.events) {
     if (collectEvents) events.push(ev)
-    if (ev.kind === 'evaluator-signoff' && ev.verdict === 'approve') {
-      passes.push({ reviewer: ev.reviewer, rationale: ev.rationale })
-    } else if (ev.kind === 'evaluator-signoff' && ev.verdict === 'reject') {
+    if (ev.kind === 'evaluator-signoff' && ev.verdict === 'reject') {
       failure = {
         reason: 'evaluator-rejected',
         detail: `${ev.reviewer}: ${ev.rationale}`,
@@ -235,32 +169,27 @@ async function runFixture<TIn, TOut>(
     } else if (ev.kind === 'failed') {
       failure = { reason: ev.reason, detail: ev.detail }
     } else if (ev.kind === 'delivered') {
-      // Capture the cascade's terminal output so `schema-match` predicates
-      // can validate it without the caller having to plumb context.output
-      // explicitly. Fixture-supplied `context.output` still wins below.
-      deliveredOutput = (ev as unknown as { output?: unknown }).output
+      deliveredOutput = ev.payload
       break
     }
   }
 
-  // Build the verify-time EvaluationContext. The caller's `fixture.context`
-  // wins on every slot — verify auto-populates only `output` (from the
-  // delivered event) when the caller didn't supply one.
-  const context: EvaluationContext = {
-    ...(deliveredOutput !== undefined && { output: deliveredOutput }),
-    ...fixture.context,
-  }
+  if (failure) return { passes, failure, events }
 
-  // Apply the fixture's predicate expectation, if any.
-  const predicateResult = await evaluatePredicate(fixture.expect?.predicate, passes, context)
-  if (!predicateResult.ok && !failure) {
-    failure = {
-      reason: 'predicate-failed',
-      ...(predicateResult.reason !== undefined && { detail: predicateResult.reason }),
+  const context: EvaluationContext = { output: deliveredOutput, ...fixture.context }
+  // An explicit fixture can repeat the contract. Run a shared predicate
+  // only once, especially when it calls an external verifier.
+  for (const predicate of new Set([svc.outcomeContract?.predicate, fixture.expect?.predicate])) {
+    if (!predicate) continue
+    const result = await evaluatePredicate(predicate, context)
+    if (!result.passed) {
+      failure = {
+        reason: 'predicate-failed',
+        detail: result.failures.join('; ') || 'predicate failed',
+      }
+      return { passes, failure, events }
     }
   }
-
-  if (failure) return { passes, failure, events }
   return { passes, events }
 }
 
@@ -322,45 +251,28 @@ async function emitVerifyEventAction(
 // ============================================================================
 
 /**
- * Run `service.verify()` per v3 §10.
- *
- * Pipeline:
- *   1. Materialise fixtures (synthetic empty input when none provided).
- *   2. Run each fixture through the mock cascade walker; collect approvals
- *      and failures.
- *   3. Apply the outcomeContract.predicate (when present) as a smoke test
- *      via {@link evaluatePredicate}.
- *   4. Build a typed {@link VerificationReport}.
- *   5. On success, transition `draft → verified` via
- *      {@link ServiceLifecycle.markVerified}.
- *
- * Returns the report regardless of pass/fail; the lifecycle transition only
- * fires when `passed === true`.
+ * Run the supplied fixtures or one synthetic empty input. A new attempt
+ * invalidates the prior verification even if it fails or throws.
  */
 export async function verifyService<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   opts?: VerifyOpts
 ): Promise<VerificationReport> {
-  // 1. Synthesise a fixture when none provided. Round 5/6 will use the real
-  //    LLM-driven input synthesis from `svc.schema.input`.
-  const syntheticFixture: VerifyFixture = {
-    input: {} as unknown,
-    ...(svc.outcomeContract?.predicate !== undefined && {
-      expect: { predicate: svc.outcomeContract.predicate },
-    }),
-  }
-  const fixtures: VerifyFixture[] =
-    opts?.fixtures && opts.fixtures.length > 0 ? opts.fixtures : [syntheticFixture]
+  const finishVerification = beginVerification(svc as ServiceInstance<unknown, unknown>)
+  const fixtures = opts?.fixtures?.length ? opts.fixtures : [{ input: {} }]
 
+  const reportId = mintReportId()
+  const passingFixtures: string[] = []
   const evaluatorPasses: VerificationEvaluatorPass[] = []
   const failures: VerificationFailure[] = []
   const collectedEvents: InvocationEvent<unknown>[] = []
 
   const collectEvents = opts?.emitToCascadeEventLog === true
-  for (const fixture of fixtures) {
+  for (const [index, fixture] of fixtures.entries()) {
     const { passes, failure, events } = await runFixture(svc, fixture, collectEvents)
     evaluatorPasses.push(...passes)
     if (failure) failures.push(failure)
+    else passingFixtures.push(`${reportId}#fixture-${index}`)
     if (collectEvents) collectedEvents.push(...(events as InvocationEvent<unknown>[]))
   }
 
@@ -387,20 +299,19 @@ export async function verifyService<TIn, TOut>(
   // Build the report. The optional `emittedEvents` field is included only
   // when the caller asked for cascade-event-log emission.
   const report: VerificationReport = {
-    $id: mintReportId(),
+    $id: reportId,
     $type: 'VerificationReport',
     serviceRef: svc.$id,
     passed,
     failures,
     evaluatorPasses,
+    passingFixtures,
     versionVector: snapshotVersionVector(svc as ServiceInstance<unknown, unknown>),
     verifiedAt: new Date().toISOString(),
     ...(emittedEvents !== undefined && { emittedEvents }),
   }
 
-  if (passed) {
-    ServiceLifecycle.markVerified(svc.$id, report)
-  }
+  if (passed) finishVerification(report)
 
   return report
 }

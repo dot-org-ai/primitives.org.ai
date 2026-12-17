@@ -27,7 +27,6 @@ import {
   __resetMarketplaceReposForTests,
   configureRuntimeUnitRepo,
   getMarketplaceRepo,
-  getRuntimeUnitRepo,
   InMemoryRuntimeUnitRepo,
   verifyService,
   publishService,

@@ -200,9 +200,22 @@ function evalEvaluatorPass(
       failures: ['evaluator-pass: no PanelVerdict captured during verify run'],
     }
   }
+  const total = verdict.approvals.length + verdict.rejections.length
+  if (total === 0) {
+    return { passed: false, failures: ['evaluator-pass: no panel votes recorded'] }
+  }
+  // A mandatory reviewer can veto a panel even when a majority approves.
+  if (verdict.verdict === 'rejected') {
+    return { passed: false, failures: ['evaluator-pass: panel rejected'] }
+  }
+
+  // A majority-policy panel can label its result 'all-approved' despite
+  // dissent. Measure the predicate's threshold against the actual votes.
   const { minScore } = predicate
   if (minScore === 'all-approved') {
-    if (verdict.verdict === 'all-approved') return { passed: true, failures: [] }
+    if (verdict.verdict === 'all-approved' && verdict.rejections.length === 0) {
+      return { passed: true, failures: [] }
+    }
     return {
       passed: false,
       failures: [
@@ -212,10 +225,7 @@ function evalEvaluatorPass(
     }
   }
   if (minScore === 'majority') {
-    if (verdict.verdict === 'all-approved') return { passed: true, failures: [] }
-    // 'partial' with > 50% approvals also satisfies majority.
-    const total = verdict.approvals.length + verdict.rejections.length
-    if (total > 0 && verdict.approvals.length > total / 2) {
+    if (verdict.approvals.length > total / 2) {
       return { passed: true, failures: [] }
     }
     return {
@@ -226,8 +236,7 @@ function evalEvaluatorPass(
     }
   }
   // Numeric threshold — count approvals against personas.
-  const total = verdict.approvals.length + verdict.rejections.length
-  const ratio = total === 0 ? 0 : verdict.approvals.length / total
+  const ratio = verdict.approvals.length / total
   if (ratio >= minScore) return { passed: true, failures: [] }
   return {
     passed: false,

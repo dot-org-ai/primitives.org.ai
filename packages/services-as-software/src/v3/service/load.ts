@@ -63,6 +63,7 @@ import type { Schema } from '../types.js'
 import type { ServiceRef } from '../types.js'
 
 import { ServiceLifecycle } from './lifecycle.js'
+import { snapshot } from './reverify-policy.js'
 import { verifyService } from './verify.js'
 import { publishService } from './publish.js'
 
@@ -158,9 +159,8 @@ function buildBoundMethods<TIn, TOut>(
       return publishService<TIn, TOut>(service, opts)
     },
 
-    retire(reason?: string): Promise<void> {
+    async retire(reason?: string): Promise<void> {
       ServiceLifecycle.markRetired(serviceId, reason)
-      return Promise.resolve()
     },
   }
 }
@@ -248,7 +248,7 @@ function hydrateServiceInstance<TIn, TOut>(
     retire: methods.retire,
   }
 
-  return Object.freeze(instance)
+  return Object.freeze(snapshot(instance))
 }
 
 // ============================================================================
@@ -323,7 +323,8 @@ export async function load<TIn = unknown, TOut = unknown>(
     passed: true,
     failures: [],
     evaluatorPasses: [],
-    versionVector: runtimeUnit.versionVector,
+    passingFixtures: [...runtimeUnit.runtimeContract.passingFixtures],
+    versionVector: { ...runtimeUnit.versionVector },
     verifiedAt: runtimeUnit.emittedAt,
   })
   ServiceLifecycle.markPublished(listing.serviceRef, listing)

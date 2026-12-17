@@ -219,7 +219,6 @@ export type RegulatoryFramework =
   | 'ccpa'
   | 'sox'
   | 'pci-dss'
-  // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {})
 
 /**
@@ -404,7 +403,6 @@ export type BrandToneRange =
   | 'conversational'
   | 'technical'
   | 'irreverent'
-  // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {})
 
 /**
@@ -516,7 +514,6 @@ export type ScopeArtifactType =
   | 'sow'
   | 'project-brief'
   | 'epic'
-  // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {})
 
 /**
@@ -599,7 +596,6 @@ export type RegressionChangeType =
   | 'schema'
   | 'policy'
   | 'process'
-  // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {})
 
 /**
@@ -682,7 +678,6 @@ export type EmpathyAudienceType =
   | 'patient'
   | 'student'
   | 'public'
-  // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {})
 
 /**
@@ -984,7 +979,6 @@ export type HandoffSurface =
   | 'finance'
   | 'legal'
   | 'ops'
-  // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {})
 
 /**
@@ -1032,7 +1026,6 @@ export type ContractType =
   | 'nda'
   | 'employment'
   | 'sales-order'
-  // eslint-disable-next-line @typescript-eslint/ban-types
   | (string & {})
 
 /**

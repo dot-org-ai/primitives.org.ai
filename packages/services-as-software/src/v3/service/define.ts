@@ -208,10 +208,9 @@ function buildBoundMethods<TIn, TOut>(
       return publishService<TIn, TOut>(service, opts)
     },
 
-    retire(reason?: string): Promise<void> {
+    async retire(reason?: string): Promise<void> {
       // Wired today — the lifecycle FSM is the entirety of retire's impl.
       ServiceLifecycle.markRetired(serviceId, reason)
-      return Promise.resolve()
     },
   }
 }

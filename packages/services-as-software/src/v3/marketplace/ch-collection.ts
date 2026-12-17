@@ -115,7 +115,6 @@ export interface CHServiceCollectionOpts {
 export class CHServiceCollection implements ServiceCollection {
   // `opts` is captured for the round-14+ body fill — kept private so we don't
   // promise a public surface we haven't validated yet.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   constructor(private readonly opts: CHServiceCollectionOpts) {}
 
   // TODO(round-14+): replace with real implementation against

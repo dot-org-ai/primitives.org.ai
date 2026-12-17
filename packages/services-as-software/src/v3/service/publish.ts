@@ -1,22 +1,6 @@
 /**
- * `Service.publish()` — round-4 implementation per v3 §11 + ADR-0006.
- *
- * Pipeline:
- *   1. Fetch the latest {@link VerificationReport} via
- *      {@link ServiceLifecycle.getVerificationReport}; throw `VerifyRequired`
- *      (`ServicePublishError({ code: 'UNVERIFIED' })`) if absent.
- *   2. Apply ADR-0006 field-diff via {@link requiresReverify} between the
- *      currently-registered service and the verified version (today: same
- *      reference; future: a snapshotted spec on the report). Throw
- *      `VerifyRequired` if behavioral fields differ — overridable with
- *      `opts.force`.
- *   3. Mint a {@link RuntimeUnit} from svc + report.
- *   4. Mint a {@link MarketplaceListing} from svc + RuntimeUnit + the
- *      auto-derived UI shapes (via {@link deriveAll}).
- *   5. Persist both via the configured `MarketplaceRepo` / `RuntimeUnitRepo`
- *      (in-memory by default; `ai-database`-backed in production).
- *   6. Transition `verified → published` via
- *      {@link ServiceLifecycle.markPublished}.
+ * Publish a verified service. Check lifecycle and ADR-0006 drift before
+ * writing either the runtime unit or the listing.
  *
  * @packageDocumentation
  */
@@ -32,8 +16,8 @@ import {
 import type { ServiceInstance } from '../service.js'
 import type { Audience, Schema } from '../types.js'
 
-import { ServiceLifecycle, ServicePublishError } from './lifecycle.js'
-import { requiresReverify } from './reverify-policy.js'
+import { beginPublication, ServiceLifecycle } from './lifecycle.js'
+import { snapshot } from './reverify-policy.js'
 import type { VerificationReport } from './verify.js'
 
 // ============================================================================
@@ -45,7 +29,7 @@ import type { VerificationReport } from './verify.js'
  *
  * `visibility` defaults to `'public'`; `tenantRef` is required when
  * `visibility === 'tenant'`. `force` overrides the ADR-0006 re-verify gate
- * (use sparingly — every behavioral edit should re-verify).
+ * only for behavioral edits. It still requires a verified service.
  *
  * `publishedBy` identifies the actor (a `digital-objects` ThingRef-shaped
  * id, e.g. `'role:service-operator'` or `'user:alice'`) that becomes the
@@ -91,8 +75,6 @@ function buildRuntimeUnit(
   listingId: string,
   tenantRef: string | undefined
 ): RuntimeUnit {
-  const passingFixtures = report.evaluatorPasses.map((p) => p.reviewer)
-
   return {
     $id: mintRuntimeUnitId(),
     $type: 'RuntimeUnit',
@@ -116,7 +98,7 @@ function buildRuntimeUnit(
     marketplace: { listingRef: listingId },
     runtimeContract: {
       syntheticInvocationRef: report.$id,
-      passingFixtures,
+      passingFixtures: report.passingFixtures ?? [],
     },
     emittedAt: new Date().toISOString(),
   }
@@ -246,68 +228,31 @@ export async function publishService<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   opts?: PublishOpts
 ): Promise<MarketplaceListing> {
-  // 1. Fetch the latest report; absent → UNVERIFIED.
-  const report = ServiceLifecycle.getVerificationReport(svc.$id)
-  if (!report) {
-    throw new ServicePublishError({
-      code: 'UNVERIFIED',
-      serviceId: svc.$id,
-      message: `Service.publish requires a VerificationReport — call Service.verify() first (${svc.$id}).`,
-    })
-  }
-
-  // 2. ADR-0006 field-diff. The verified spec is the currently-registered
-  //    service today (round 4); round 5 will snapshot the spec onto the
-  //    report so the comparison is exact across in-place mutations.
-  const verifiedSvc = ServiceLifecycle.getService(svc.$id)
-  if (verifiedSvc && !opts?.force) {
-    if (
-      requiresReverify(
-        verifiedSvc as ServiceInstance<unknown, unknown>,
-        svc as ServiceInstance<unknown, unknown>
+  const service = svc as ServiceInstance<unknown, unknown>
+  const { report, release } = beginPublication(service, opts?.force)
+  let listing: MarketplaceListing
+  try {
+    const listingId = mintListingId()
+    const runtimeUnit = snapshot(buildRuntimeUnit(service, report, listingId, opts?.tenantRef))
+    listing = snapshot(
+      buildListing(
+        service,
+        report.$id,
+        runtimeUnit.$id,
+        listingId,
+        opts?.visibility ?? 'public',
+        opts?.tenantRef
       )
-    ) {
-      throw new ServicePublishError({
-        code: 'UNVERIFIED',
-        serviceId: svc.$id,
-        message: `Service.publish detected behavioral-field drift (ADR-0006); re-run Service.verify() (${svc.$id}).`,
-      })
-    }
+    )
+
+    // Persist the unit first so readers can resolve a listing as soon as it appears.
+    await getRuntimeUnitRepo().put(runtimeUnit)
+    await getMarketplaceRepo().put(listing)
+  } finally {
+    release()
   }
+  ServiceLifecycle.markPublished(service.$id, listing)
 
-  // 3. Build the RuntimeUnit + Listing (cross-referenced by id).
-  const visibility: MarketplaceVisibility = opts?.visibility ?? 'public'
-  const tenantRef = opts?.tenantRef
-  const listingId = mintListingId()
-
-  const runtimeUnit = buildRuntimeUnit(
-    svc as ServiceInstance<unknown, unknown>,
-    report,
-    listingId,
-    tenantRef
-  )
-
-  const listing = buildListing(
-    svc as ServiceInstance<unknown, unknown>,
-    report.$id,
-    runtimeUnit.$id,
-    listingId,
-    visibility,
-    tenantRef
-  )
-
-  // 4. Persist both. Order matters only insofar as a concurrent reader
-  //    should never see a listing whose runtimeUnit isn't yet present.
-  await getRuntimeUnitRepo().put(runtimeUnit)
-  await getMarketplaceRepo().put(listing)
-
-  // 5. Transition `verified → published`.
-  ServiceLifecycle.markPublished(svc.$id, listing)
-
-  // 6. Emit SVO `publish` Action — best-effort, swallowed on failure
-  //    (ai-database backend only; in-memory backend is a no-op).
-  const publishedBy = opts?.publishedBy ?? DEFAULT_PUBLISHER
-  await emitPublishAction(svc as ServiceInstance<unknown, unknown>, listing, publishedBy)
-
+  await emitPublishAction(service, listing, opts?.publishedBy ?? DEFAULT_PUBLISHER)
   return listing
 }

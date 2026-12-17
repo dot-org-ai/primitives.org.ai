@@ -169,8 +169,7 @@ function loadLanguageModelsOverlay(): {
     // module-load error (when the dep is missing) is catchable. Parsing
     // the JSON file directly avoids importing any of language-models'
     // module-load side effects.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { createRequire } = require('module') as typeof import('module')
+    const { createRequire } = process.getBuiltinModule('node:module')
     const req = createRequire(import.meta.url)
     const entries = req('language-models/data/models.json') as CatalogEntry[]
     for (const entry of entries) {
@@ -255,7 +254,6 @@ function isKnownModel(model: string): boolean {
 function warnUnknownModelOnce(model: string): void {
   if (_warnedUnknownModels.has(model)) return
   _warnedUnknownModels.add(model)
-  // eslint-disable-next-line no-console
   console.warn(
     `[services-as-software/cost-estimate] Unknown model '${model}' — falling back to ` +
       `Sonnet pricing ($3/M input, $15/M output). Round-12 work will load full ` +

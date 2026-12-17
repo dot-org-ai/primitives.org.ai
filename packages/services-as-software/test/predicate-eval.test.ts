@@ -123,10 +123,22 @@ describe('predicate-eval: evaluator-pass', () => {
     expect(r.passed).toBe(true)
   })
 
+  it.each([
+    ['all-approved', 'all-approved', 0, 0],
+    ['all-approved', 'all-approved', 2, 1],
+    ['majority', 'all-approved', 1, 1],
+    [0.6, 'rejected', 2, 1],
+  ] as const)(
+    'enforces %s on a %s verdict with %i approvals and %i rejections',
+    async (minScore, verdict, approvals, rejections) => {
+      const result = await evaluatePredicate(EvaluatorPass({ panelRef: 'self', minScore }), {
+        panelVerdict: panelVerdict({ verdict, approvals, rejections }),
+      })
+      expect(result.passed).toBe(false)
+    }
+  )
+
   it('fails when no panelVerdict is wired and predicate is composed inside AND', async () => {
-    // Composed predicates always go through the full evaluator (the legacy
-    // shortcut only applies to bare evaluator-pass at the top level via
-    // verifyService).
     const composed = AND(EvaluatorPass({ panelRef: 'self', minScore: 'all-approved' }))
     const r = await evaluatePredicate(composed, {})
     expect(r.passed).toBe(false)
