@@ -1,62 +1,11 @@
 /**
- * StateMachineStorage - Port for durable state machine persistence backends.
+ * StateMachineStorage persists XState actor snapshots, event logs, and
+ * scheduled transitions. The in-memory, Durable Object and Postgres adapters
+ * run the same storage contract tests. See ADR-0011.
  *
- * Defines a small, backend-agnostic interface that the state machine
- * {@link import('./runtime.js').runMachine | runtime} programs against without
- * knowing which durability backend is wired underneath. It is the durability
- * seam from ADR-0011: a `MachineConfig` runs through `xstate.createActor`, and
- * every transition's snapshot is written through this port; resume reads the
- * snapshot back and rehydrates a fresh actor from it.
- *
- * ## Why this port exists
- *
- * The state machine runtime is a **peer** to {@link import('./runtime.js')}'s
- * sibling, the DAG {@link import('../workflow-builder.js').WorkflowBuilder}.
- * Both run in-process and live only as long as the host process. Long-lived,
- * event-driven, hierarchical workflows (PR-as-a-Service is the canonical
- * example) must survive restarts, respond to outside-world events, and fire
- * timer-driven (`after X`) transitions. That requires an external durable
- * backend.
- *
- * Two production adapters justify the seam from day one (per ADR-0011, both
- * land in later slices):
- *
- *   - **DurableObjectAdapter** (default) — snapshot in DO `state.storage`;
- *     `alarm()` drives `after X` scheduled transitions; `fetch()` receives
- *     external events. For tenant-scoped, latency-sensitive workflows.
- *
- *   - **PostgresAdapter** (via `ai-database`) — snapshot in a
- *     `state_machine_instances` row; event log in an append-only table; the
- *     scheduler against a `state_machine_timers` table. Inherits ADR-0003's
- *     transactional/analytical split — pg-backed machines are queryable and
- *     replayable.
- *
- * Plus the in-process {@link InMemoryStateMachineStorage} in this file — for
- * tests and local development that do not need durability across process
- * restarts. It is the canonical reference for the port's observable
- * behaviour; the contract test runs against it and (later) against both real
- * adapters.
- *
- * ## Shape, mirrored on `DurableExecutionAdapter`
- *
- * This port is modelled on the house style of
- * {@link import('../durable-execution.js').DurableExecutionAdapter}: a small,
- * backend-portable surface where each adapter translates the operations to its
- * native primitive (DO storage + alarms, pg tables + scheduler, in-memory
- * maps). It is intentionally minimal but complete:
- *
- *   - **Snapshot read/write** — the active-state configuration, serialised by
- *     xstate's `actor.getPersistedSnapshot()`. Captures every parallel-region
- *     state and history slot, so resume restores the full configuration.
- *   - **Event-log append/read** — an append-only record of the events the
- *     actor processed, for replay-based root-causing (`getEvents`).
- *   - **Timer schedule/cancel** — backs xstate `after X` transitions. The DO
- *     adapter maps a timer to `state.storage.setAlarm`; the pg adapter to a
- *     row in the timers table. The in-memory adapter just records them.
- *
- * Snapshots and event payloads must be structurally serialisable (JSON-safe)
- * for adapters that persist to storage; the in-memory adapter does not enforce
- * this, matching the in-memory durable-execution stub.
+ * Snapshots and event payloads must be serializable by the selected adapter.
+ * A host restores the active state from the snapshot and delivers delayed
+ * events using the saved timer deadlines.
  *
  * @packageDocumentation
  */

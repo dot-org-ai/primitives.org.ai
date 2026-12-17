@@ -58,8 +58,18 @@ async function getState(stub: DurableObjectStub): Promise<{ state: unknown; snap
 
 const machineKey = 'sm:sm-do-test-instance:'
 
+function checkpoint(stub: DurableObjectStub) {
+  return runInDurableObject(stub, (_, state) =>
+    state.storage.get<{ snapshot: { value: string }; timers: ScheduledTimer[] }>(
+      machineKey + 'snapshot'
+    )
+  )
+}
+
 async function arm(stub: DurableObjectStub) {
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+  // Miniflare schedules real alarms independently of the worker's mocked clock.
+  // Keep them in the future until the test explicitly delivers the wakeup.
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000)
   await sendEvent(stub, { type: 'PING' })
   const { state } = await sendEvent(stub, { type: 'ARM' })
   expect(state).toBe('armed')
@@ -108,10 +118,7 @@ describe('StateMachineDurableObject (Miniflare)', () => {
   it('resumes from the stored snapshot and preserves the original deadline', async () => {
     const stub = stubFor('resume')
     const { clock, deadline } = await arm(stub)
-    await runInDurableObject(stub, async (_, state) => {
-      const snapshot = await state.storage.get<{ value: string }>(machineKey + 'snapshot')
-      expect(snapshot?.value).toBe('armed')
-    })
+    expect((await checkpoint(stub))?.snapshot.value).toBe('armed')
     await hibernate(stub)
     clock.mockReturnValue(deadline - 1)
     expect((await getState(stub)).state).toBe('armed')
@@ -124,10 +131,9 @@ describe('StateMachineDurableObject (Miniflare)', () => {
     const stub = stubFor('timer-' + mode)
     const { clock, deadline } = await arm(stub)
     const eventType = 'xstate.after.50.sm-do-test.armed'
-    await runInDurableObject(stub, async (_, state) => {
-      expect(await state.storage.get<ScheduledTimer[]>(machineKey + 'timers')).toEqual([
-        { id: eventType, fireAt: deadline, event: { type: eventType } },
-      ])
+    expect(await checkpoint(stub)).toMatchObject({
+      snapshot: { value: 'armed' },
+      timers: [{ id: eventType, fireAt: deadline, event: { type: eventType } }],
     })
 
     // A stale wakeup must leave the future timer armed at its original deadline.
@@ -141,12 +147,11 @@ describe('StateMachineDurableObject (Miniflare)', () => {
     expect(await runDurableObjectAlarm(stub)).toBe(true)
 
     // Verify persisted state before a GET can process an overdue timer.
-    await runInDurableObject(stub, async (_, state) => {
-      const snapshot = await state.storage.get<{ value: string }>(machineKey + 'snapshot')
-      expect(snapshot?.value).toBe('firedByTimer')
-      expect(await state.storage.get(machineKey + 'timers')).toBeUndefined()
-      expect(await state.storage.getAlarm()).toBeNull()
+    expect(await checkpoint(stub)).toMatchObject({
+      snapshot: { value: 'firedByTimer' },
+      timers: [],
     })
+    expect(await runInDurableObject(stub, (_, state) => state.storage.getAlarm())).toBeNull()
     expect((await getState(stub)).state).toBe('firedByTimer')
   })
 
