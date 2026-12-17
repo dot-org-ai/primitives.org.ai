@@ -181,6 +181,12 @@ Feature: Primitive contracts
     When the assigned roles are composed and a permission is requested
     Then only explicit grants apply and neither skills nor duplicate assignments expand authority
 
+  @model(69c2f2699499ee8f2c453b481294f0272ba4cd6654bf57846e0997cea5cd7d37)
+  Scenario: autonomous-startups/commitment-recovery
+    Given a buyer orders a support answer and the organization loses the collection reply
+    When assignments, release, provider certainty, payment evidence and delivery time change across restart
+    Then recover the original terms with one charge or keep the obligation open and unearned
+
   @model(415afbfa7046226ad1b4e7a21afb5969516908ade10842371004a9a1ac39959b)
   Scenario: autonomous-startups/autonomy-provenance
     Given a delivery can involve agents, human operators, required external acts or incomplete records

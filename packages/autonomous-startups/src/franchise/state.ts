@@ -241,7 +241,7 @@ export function dispatch(state: State, order: Order, at: number) {
       order.done.find((d) => d.instruction.job.step.id === id)!.receipt.output,
     ])
   )
-  const due = (order.done.at(-1)?.at ?? order.start) + step.withinMs
+  const due = (order.done.at(-1)?.receipt.occurredAt ?? order.start) + step.withinMs
   const job: Job = {
     owner: state.owner,
     order: order.accepted,
@@ -321,7 +321,7 @@ function confirm(state: State, event: Extract<Change, { kind: 'confirm' }>) {
   const next = changed(state, order, {
     done,
     pending: null,
-    missed: order.missed || state.at > job.due,
+    missed: order.missed || r.occurredAt > job.due,
   })
   // Until fulfillment the business still owes the buyer the service.
   const post = (cause: string, debit: string, credit: string) => {

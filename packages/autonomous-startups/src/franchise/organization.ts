@@ -138,7 +138,7 @@ export function openOrganization(journal: FranchiseJournal, scope: BookScope, ho
         check(sameTerms(previous.accepted, order), 'Changed commitment')
         return previous.due
       }
-      const checks = host.readiness(base.scope, order, base.facts)
+      const checks = host.readiness(base.scope, order, base.facts, base.plan)
       fence(base)
       return findOrder(commit({ kind: 'accept', order, checks }), order.id).due
     },
@@ -195,7 +195,7 @@ export function openOrganization(journal: FranchiseJournal, scope: BookScope, ho
           .map((o) => ({
             id: o.accepted.id,
             due: o.due,
-            completed: o.done.length === o.steps.length ? o.done.at(-1)!.at : null,
+            completed: o.done.length === o.steps.length ? o.done.at(-1)!.receipt.occurredAt : null,
             missed: o.missed,
             work: o.done.flatMap((d) => [{ mode: 'agent' as const, minutes: 0 }, d.receipt.work]),
           })),

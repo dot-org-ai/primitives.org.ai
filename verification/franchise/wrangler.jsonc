@@ -1,0 +1,12 @@
+{
+  "name": "franchise-restart-test",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-03",
+  "durable_objects": {
+    "bindings": [
+      { "name": "DESKS", "class_name": "Desk" },
+      { "name": "PROVIDER", "class_name": "Provider" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Desk", "Provider"] }]
+}

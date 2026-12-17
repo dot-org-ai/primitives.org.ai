@@ -1,62 +1,20 @@
 import assert from 'node:assert/strict'
-import workerd from 'workerd'
-import { once } from 'node:events'
-import { spawn } from 'node:child_process'
 import { isDeepStrictEqual } from 'node:util'
 import { ownerProperties, purchases, retries } from './progress.mjs'
 import { assignments, checkFeature } from '../../packages/digital-specs/src/finite.mjs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { createInterface } from 'node:readline'
 import { ZERO, verifyReceiptPage } from '../../packages/digital-objects/src/durable-contract.ts'
 import { auditJournal } from '../../packages/digital-objects/src/durable-pipeline.ts'
 import { verify } from '../../packages/digital-specs/src/verify.mjs'
+import { runWorkerd } from './run.mjs'
 
-async function run(directory, test) {
-  const config = fileURLToPath(new URL('./wrangler.jsonc', import.meta.url))
-  // The npm CLI shim can discard the listener pipe when lifecycle scripts are disabled.
-  const worker = spawn(
-    workerd.default,
-    [
-      'serve',
-      config,
-      '--experimental',
-      '--data-dir',
-      directory,
-      '-s',
-      'http=127.0.0.1:0',
-      '--control-fd',
-      '3',
-    ],
-    { stdio: ['ignore', 'ignore', 'inherit', 'pipe'] }
-  )
-  const exit = once(worker, 'close')
-  const timer = setTimeout(() => worker.kill('SIGKILL'), 30000)
-  try {
-    const events = createInterface({ input: worker.stdio[3] })
-    for await (const line of events) {
-      const event = JSON.parse(line)
-      if (event.event !== 'listen' || !event.port) continue
-      const request = async (path, method = 'GET', status = 200, body) => {
-        const r = await fetch('http://127.0.0.1:' + event.port + path, { method, body })
-        assert.equal(r.status, status, path)
-        if (status === 200) return r.json()
-      }
-      return await test(request)
-    }
-    throw Error('No workerd listener')
-  } finally {
-    worker.kill('SIGTERM')
-    await exit
-    clearTimeout(timer)
-  }
-}
+const config = new URL('./wrangler.jsonc', import.meta.url)
 
 const directory = await mkdtemp(join(tmpdir(), 'primitive-restart-'))
 try {
-  const before = await run(directory, async (request) => {
+  const before = await runWorkerd(config, directory, async (request) => {
     await request('/denied', 'POST', 403)
     assert.equal((await request('/inspect')).receipts, 0)
     const receipt = await request('/save', 'POST')
@@ -78,7 +36,7 @@ try {
     }
     return { receipt, committed, attempts, orders }
   })
-  await run(directory, async (request) => {
+  await runWorkerd(config, directory, async (request) => {
     const retry = await request('/save', 'POST')
     await request('/sweep', 'POST', 204)
     const { page, history, saved, files } = await request('/evidence')

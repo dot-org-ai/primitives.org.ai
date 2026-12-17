@@ -77,7 +77,8 @@ export interface FranchiseHost {
   readiness(
     scope: AssignmentScope,
     order: Acceptance,
-    facts: readonly Knowledge[]
+    facts: readonly Knowledge[],
+    plan: Deployment
   ): readonly OperationCheckResult[]
   propose(agent: AgentProfile, job: Job): Promise<string>
   approve(instruction: Instruction): boolean

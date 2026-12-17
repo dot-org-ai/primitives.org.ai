@@ -207,7 +207,25 @@ export function fulfill({ key, job, proposal, charge, preparedAt }, occurredAt =
 export function deskHost(clock, provider) {
   return {
     now: clock,
-    readiness(scope, order, facts) {
+    readiness(scope, order, facts, plan) {
+      const steps = plan.definition.workflows[order.terms.workflow]
+      const predicates = route.flatMap(([id, role, , evidence, after], i) => {
+        const step = steps?.[i]
+        const qualified = plan.definition.roles.some(
+          (r) =>
+            r.id === role && r.team === 'desk' && r.skills.includes(id) && r.actions.includes(id)
+        )
+        const routed =
+          step?.id === id &&
+          step.role === role &&
+          step.operation === id &&
+          step.evidence === evidence &&
+          after.every((input) => step.after?.includes(input))
+        return [
+          [role + '-qualified', qualified],
+          [evidence, routed],
+        ]
+      })
       const policy = facts.find((f) => f.name === 'shippingPolicy')
       // Baseline observations are supplied by this trusted fixture, independent
       // of the model under evaluation. Buyer-specific checks run at acceptance.
@@ -216,18 +234,12 @@ export function deskHost(clock, provider) {
           policy?.source === scope.startup + '/shipping-manual' &&
           !!policy.value.trim() &&
           route.every(([, role]) => policy.roles.includes(role)),
-        staffed: true,
-        'independent-review': true,
-        'intake-qualified': true,
-        'reviewer-qualified': true,
-        'cashier-qualified': true,
-        'advisor-qualified': true,
-        'advocate-qualified': true,
-        inquiry: true,
-        policyMatch: true,
-        payment: true,
-        answerSent: true,
-        trackingSent: true,
+        staffed: plan.definition.roles.every((r) => plan.staff.some((seat) => seat.role === r.id)),
+        'independent-review':
+          steps?.length === route.length &&
+          steps[1].independentOf?.includes('acquire') &&
+          plan.collection.help === 'collect',
+        ...Object.fromEntries(predicates),
         'shipping-question': order.request === question,
         'published-price': priced(order.terms.price),
         'buyer-permission':

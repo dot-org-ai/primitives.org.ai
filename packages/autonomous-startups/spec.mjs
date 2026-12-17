@@ -1,3 +1,4 @@
+import franchise from './franchise.spec.mjs'
 import score from './score.spec.mjs'
 import { registerHooks } from 'node:module'
 import { edgeFor } from './src/lifecycle.ts'
@@ -22,6 +23,7 @@ const stages = ['idea', 'named', 'sited', 'sellable', 'running']
 const approvals = ['growth', 'product', 'money', 'delivery']
 
 export default [
+  ...franchise,
   ...score,
   {
     id: 'offer-coverage',
