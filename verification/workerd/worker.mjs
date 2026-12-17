@@ -141,6 +141,7 @@ export class TestOwner extends DurableOwner {
     const changes = {
       environment: { env: 'live' },
       tenant: { tenant: 'two' },
+      namespace: { ns: 'other' },
       branch: { branch: 'preview' },
       variant: { variant: 'B' },
       owner: { owner: 'other' },
