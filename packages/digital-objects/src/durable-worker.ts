@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers'
+import { Buffer } from 'node:buffer'
 import {
   canonical, routeKey, sealVersion, sha256, validateRoute, ZERO,
   type Command, type Delta, type Head, type Receipt, type Route, type Version,
@@ -71,15 +72,65 @@ type StateRow = {
 type Progress = 'delivered' | 'audited' | 'published'
 
 /**
+ * Wake-local counts from real cursors, including failed transaction attempts.
+ * These operations already materialize bounded results. Drain each cursor
+ * before sampling, including RETURNING and the last row of a range scan.
+ */
+export class MeteredSql {
+  #storage: SqlStorage
+  #counts = { statements: 0, errors: 0, rowsRead: 0, rowsWritten: 0 }
+  readonly since = Date.now()
+  readonly instance = crypto.randomUUID()
+
+  constructor(storage: SqlStorage) { this.#storage = storage }
+
+  exec<T extends Record<string, SqlStorageValue>>(query: string, ...bindings: SqlStorageValue[]) {
+    this.#counts.statements++
+    let cursor: SqlStorageCursor<T> | undefined
+    try {
+      cursor = this.#storage.exec<T>(query, ...bindings)
+      const rows = cursor.toArray()
+      return {
+        toArray: () => rows,
+        one() {
+          if (rows.length !== 1) throw Error('expected_one_row')
+          return rows[0]!
+        },
+      }
+    } catch (error) {
+      this.#counts.errors++
+      throw error
+    } finally {
+      if (cursor) {
+        this.#counts.rowsRead += cursor.rowsRead
+        this.#counts.rowsWritten += cursor.rowsWritten
+      }
+    }
+  }
+
+  snapshot() {
+    return { since: this.since, instance: this.instance, ...this.#counts, databaseBytes: this.#storage.databaseSize }
+  }
+}
+
+/**
  * One deliberately immutable route per physical SQLite DO. Bind only to trusted
  * gateway and reconciler Workers. Each operation needs a current external grant,
  * including retries, reads and alarms. The journal doubles as the durable outbox:
  * only its suffix beyond min(audited, published) consumes backlog credit.
  */
 export class DurableOwner<Env = unknown> extends DurableObject<Env> {
+  #sql: MeteredSql
+  #usage = {
+    sample: 0, grants: 0, attempts: 0, failures: 0, commits: 0, replays: 0, peakPending: 0,
+    intentBytes: 0, versionBytes: 0, receiptBytes: 0, linkChanges: 0,
+    historyReads: 0, historyRows: 0, alarms: 0, sends: 0, sendRows: 0, sendErrors: 0,
+  }
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    ctx.storage.sql.exec(`
+    this.#sql = new MeteredSql(ctx.storage.sql)
+    this.#sql.exec(`
       CREATE TABLE IF NOT EXISTS owner_state (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), route TEXT NOT NULL,
         fenced INTEGER NOT NULL DEFAULT 0, failures INTEGER NOT NULL DEFAULT 0,
@@ -118,8 +169,6 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   /** Synchronous transaction extension point. Throwing here aborts all changes. */
   protected beforeCommit(_row: Version): void {}
 
-  get #sql() { return this.ctx.storage.sql }
-
   #state(): StateRow | undefined {
     return this.#sql.exec<StateRow>('SELECT * FROM owner_state WHERE singleton=1').toArray()[0]
   }
@@ -145,6 +194,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       throw Error('invalid_route')
     }
     this.#check(route)
+    this.#usage.grants++
     await this.authorize(route, op)
     this.#check(route)
   }
@@ -188,9 +238,12 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
 
   #history(after: string, limit: number): Version[] {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw Error('invalid_cursor')
-    return this.#sql.exec<{ version: string }>(
+    const rows = this.#sql.exec<{ version: string }>(
       'SELECT version FROM owner_versions WHERE pos>? ORDER BY pos LIMIT ?', position(after), limit
-    ).toArray().map(({ version }) => JSON.parse(version))
+    ).toArray()
+    this.#usage.historyReads++
+    this.#usage.historyRows += rows.length
+    return rows.map(({ version }) => JSON.parse(version))
   }
 
   async head(route: Route): Promise<Head> {
@@ -217,6 +270,10 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   async inspect(route: Route) {
     await this.#grant(route, 'read')
     const state = this.#state()
+    return this.#inspect(route, state)
+  }
+
+  #inspect(route: Route, state?: StateRow) {
     const committed = this.#head(route)
     return {
       committed,
@@ -225,6 +282,28 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       published: this.#position(route, state?.published),
       receipts: this.#sql.exec<{ n: number }>('SELECT count(*) AS n FROM owner_versions').one().n,
       pending: this.#pending(committed, state),
+    }
+  }
+
+  /** Private operator sample. No alarm, SQL write, or document data in the response. */
+  async telemetry(route: Route) {
+    await this.#grant(route, 'read')
+    const state = this.#state()
+    const status = this.#inspect(route, state)
+    const { pending, committed } = status
+    // Sequence order identifies the oldest unreleased change. A successful
+    // send without both contiguous proofs must not reset its age.
+    const first = BigInt(committed.seq) - BigInt(pending) + 1n
+    const oldestPendingAt = pending ? this.#sql.exec<{ ts: number }>(
+      "SELECT json_extract(version,'$.ts') AS ts FROM owner_versions WHERE pos=?", position(first.toString())
+    ).one().ts : null
+    const seen = Date.now()
+    this.#usage.sample++
+    this.#usage.peakPending = Math.max(this.#usage.peakPending, pending)
+    return {
+      seen, ...status, backlogCap: this.backlogCap, oldestPendingAt,
+      oldestPendingMs: oldestPendingAt === null ? 0 : Math.max(0, seen - oldestPendingAt),
+      deliveryFailures: state?.failures ?? 0, sql: this.#sql.snapshot(), usage: { ...this.#usage },
     }
   }
 
@@ -258,18 +337,31 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   }
 
   async mutate(route: Route, cmd: Command): Promise<Receipt> {
+    this.#usage.attempts++
+    try {
+      return await this.#mutate(route, cmd)
+    } catch (error) {
+      this.#usage.failures++
+      throw error
+    }
+  }
+
+  async #mutate(route: Route, cmd: Command): Promise<Receipt> {
     await this.#grant(route, 'write')
     validateCommand(cmd)
     // Sessions rotate while retries are outstanding. The authenticated actor
     // remains part of the input and the original session stays in history.
     const { session: _session, ...intent } = cmd
-    const inputHash = sha256(canonical(intent))
+    const encoded = canonical(intent)
+    this.#usage.intentBytes += Buffer.byteLength(encoded)
+    const inputHash = sha256(encoded)
     // Arm before the write. A rollback may cause an idle wakeup. A committed
     // row cannot be stranded between the SQLite commit and alarm registration.
     if (this.deliver && await this.ctx.storage.getAlarm() === null) {
       await this.ctx.storage.setAlarm(Date.now() + this.alarmDelayMs)
     }
-    return this.ctx.storage.transactionSync(() => {
+    let recorded: { versionBytes: number, receiptBytes: number, links: number, pending: number } | undefined
+    const result = this.ctx.storage.transactionSync(() => {
       const state = this.#check(route)
       const { act, step, key, type, id, event, actor, session } = cmd
       const prior = this.#sql.exec<{ receipt: string, version: string }>(
@@ -290,7 +382,8 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       const expected = cmd.expectedHead
       if (expected !== undefined && (!expected || routeKey(expected) !== routeKey(route) ||
           expected.seq !== head.seq || expected.digest !== head.digest)) throw Error('head_conflict')
-      if (this.#pending(head, state) >= this.backlogCap) throw Error('backlog_full')
+      const pending = this.#pending(head, state)
+      if (pending >= this.backlogCap) throw Error('backlog_full')
       const prev = this.#get(type, id)
       if (cmd.expected !== undefined && cmd.expected !== (prev?.seq ?? '0')) throw Error('version_conflict')
       const live = prev && !prev.deleted ? prev : null
@@ -311,9 +404,11 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         ...at(route, seq, row.digest), act, step, key, inputHash, result: sale?.result ?? { type, id },
       }
       if (!state) this.#init(route)
+      const versionText = JSON.stringify(row)
+      const receiptText = JSON.stringify(receipt)
       this.#sql.exec(
         'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
-        position(seq), row.digest, JSON.stringify(row), act, step, key, JSON.stringify(receipt)
+        position(seq), row.digest, versionText, act, step, key, receiptText
       )
       this.#sql.exec(
         'INSERT INTO owner_docs(type,id,pos) VALUES(?,?,?) ON CONFLICT(type,id) DO UPDATE SET pos=excluded.pos',
@@ -333,8 +428,18 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
           type, id, link.verb, link.ref)
       }
       this.beforeCommit(row)
+      recorded = { versionBytes: Buffer.byteLength(versionText), receiptBytes: Buffer.byteLength(receiptText),
+        links: rels.length, pending: pending + 1 }
       return receipt
     })
+    if (recorded) {
+      this.#usage.commits++
+      this.#usage.versionBytes += recorded.versionBytes
+      this.#usage.receiptBytes += recorded.receiptBytes
+      this.#usage.linkChanges += recorded.links
+      this.#usage.peakPending = Math.max(this.#usage.peakPending, recorded.pending)
+    } else this.#usage.replays++
+    return result
   }
 
   async #advance(route: Route, head: Head, columns: Progress[]): Promise<void> {
@@ -365,6 +470,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     // writer. Only the still-authorized route can recover its exact fence.
     validateRoute(route)
     this.#check(route, true)
+    this.#usage.grants++
     await this.authorize(route, 'write')
     return this.ctx.storage.transactionSync(() => {
       const state = this.#check(route, true)
@@ -385,7 +491,14 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     const batch = this.#history(seqOf(state.delivered), this.deliveryBatchSize)
     const last = batch.at(-1)
     if (!last) return
-    await this.deliver(route, batch)
+    this.#usage.sends++
+    this.#usage.sendRows += batch.length
+    try {
+      await this.deliver(route, batch)
+    } catch (error) {
+      this.#usage.sendErrors++
+      throw error
+    }
     await this.delivered(route, last)
     this.#sql.exec('UPDATE owner_state SET failures=0 WHERE singleton=1 AND failures>0')
     if (BigInt(this.#head(route).seq) > BigInt(last.seq)) {
@@ -394,6 +507,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    this.#usage.alarms++
     const state = this.#state()
     if (!state || state.fenced || !this.deliver) return
     try {

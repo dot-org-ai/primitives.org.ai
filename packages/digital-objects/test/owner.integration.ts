@@ -220,3 +220,42 @@ test('no malformed UTF-16 aliases at SQL boundaries and an empty route can be fr
   await owner.fence(route, await owner.head(route))
   await expect(owner.mutate(route, create)).rejects.toThrow('fenced')
 })
+
+test('wake counters include attempted SQL and retries while only audited and published heads release backlog age', async () => {
+  const { owner, route, directory } = await setup()
+  const initial = await owner.telemetry(route)
+  const first = await owner.mutate(route, create)
+  const committed = await owner.telemetry(route)
+  expect(committed.sql.instance).toBe(initial.sql.instance)
+  expect(committed.sql.rowsWritten).toBeGreaterThan(initial.sql.rowsWritten)
+  expect(committed.sql.rowsRead).toBeGreaterThan(initial.sql.rowsRead)
+  expect(committed.sql.databaseBytes).toBeGreaterThan(0)
+  expect(await owner.mutate(route, create)).toEqual(first)
+  const retry = await owner.telemetry(route)
+  expect(retry.sql.rowsWritten).toBe(committed.sql.rowsWritten)
+  await expect(owner.mutate(route, command('rollback',{event:'abort'}))).rejects.toThrow('injected_rollback')
+  const rolledBack = await owner.telemetry(route)
+  expect(rolledBack.sql.rowsWritten).toBeGreaterThan(retry.sql.rowsWritten)
+  expect(rolledBack.receipts).toBe(1)
+  const second = await owner.mutate(route, reserve)
+  const history = await owner.history(route)
+  const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength
+  await runDurableObjectAlarm(owner)
+  const failure = await owner.telemetry(route)
+  expect(failure).toMatchObject({
+    receipts:2, pending:2, backlogCap:2, oldestPendingAt:history[0]!.ts, deliveryFailures:1,
+    usage:{ attempts:4, commits:2, failures:1, replays:1, alarms:1, sends:1, sendErrors:1, sendRows:1,
+      linkChanges:2, peakPending:2, historyReads:2, historyRows:3,
+      receiptBytes:bytes(first)+bytes(second), versionBytes:bytes(history[0])+bytes(history[1]) },
+  })
+  expect(failure.oldestPendingMs).toBe(failure.seen-history[0]!.ts)
+  expect(failure.usage.intentBytes).toBeGreaterThan(0)
+  await owner.audit(route, second)
+  expect((await owner.telemetry(route)).oldestPendingAt).toBe(history[0]!.ts)
+  await owner.publish(route, first)
+  expect((await owner.telemetry(route)).oldestPendingAt).toBe(history[1]!.ts)
+  await owner.publish(route, second)
+  expect(await owner.telemetry(route)).toMatchObject({pending:0, oldestPendingAt:null, oldestPendingMs:0})
+  await directory.grant({...route,epoch:2})
+  await expect(owner.telemetry(route)).rejects.toThrow('forbidden')
+})
