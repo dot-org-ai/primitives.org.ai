@@ -13,7 +13,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { createInMemoryStateMachineStorage } from '../src/state-machine/index.js'
 import { createDurableObjectStateMachineStorage } from '../src/state-machine/durable-object-adapter.js'
 import { createPostgresStateMachineStorage } from '../src/state-machine/postgres-adapter.js'
@@ -54,6 +54,38 @@ describe('DurableObjectStateMachineStorage - alarm arming', () => {
   it('reports the durable-object kind', () => {
     const storage = createDurableObjectStateMachineStorage(createFakeDurableObjectStorage())
     expect(storage.kind).toBe('durable-object')
+  })
+
+  it.each(['snapshot', 'timer'])('preserves concurrent writes with the %s first', async (first) => {
+    const doStorage = createFakeDurableObjectStorage()
+    const storage = createDurableObjectStateMachineStorage(doStorage)
+    const snapshot = { status: 'active', output: undefined, error: undefined } as const
+    const timer = { id: 'a', fireAt: 5_000, event: { type: 'A' } }
+    const save = () => storage.setSnapshot('m', snapshot)
+    const schedule = () => storage.scheduleTimer('m', timer)
+
+    await Promise.all(first === 'snapshot' ? [save(), schedule()] : [schedule(), save()])
+    expect(await storage.getSnapshot('m')).toEqual(snapshot)
+    expect(await storage.getTimers('m')).toEqual([timer])
+    expect(await doStorage.getAlarm()).toBe(timer.fireAt)
+
+    await Promise.all([storage.cancelTimer('m', timer.id), save()])
+    expect(await storage.getTimers('m')).toEqual([])
+    expect(await doStorage.getAlarm()).toBeNull()
+  })
+
+  it('continues queued appends in order after reporting a failed write', async () => {
+    const doStorage = createFakeDurableObjectStorage()
+    const storage = createDurableObjectStateMachineStorage(doStorage)
+    vi.spyOn(doStorage, 'put').mockRejectedValueOnce(new Error('append failed'))
+    const failed = storage.appendEvent('m', { type: 'A' })
+    const remaining = ['B', 'C'].map((type) => storage.appendEvent('m', { type }))
+    await expect(failed).rejects.toThrow('append failed')
+    expect(await Promise.all(remaining)).toMatchObject([
+      { seq: 0, type: 'B' },
+      { seq: 1, type: 'C' },
+    ])
+    expect(await storage.getEvents('m')).toHaveLength(2)
   })
 
   it('arms the DO alarm at the earliest pending timer fireAt', async () => {

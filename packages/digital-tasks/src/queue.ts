@@ -88,6 +88,8 @@ class InMemoryTaskQueue implements TaskQueue {
     this.applyUpdate(task, {
       event: { type: 'created', message: `Task created: ${tool?.name ?? task.id}` },
     })
+    // Imported results are already terminal and never transition through complete().
+    if (task.status === 'completed') this.releaseDependants(task.id)
   }
 
   async get(id: string): Promise<AnyTask | undefined> {

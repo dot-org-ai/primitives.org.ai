@@ -17,6 +17,37 @@ describe('TaskQueue', () => {
   })
 
   describe('add() and get()', () => {
+    it.each(['before', 'after'])(
+      'queues a dependant added %s its completed prerequisite',
+      async (order) => {
+        const prerequisite: AnyTask = {
+          id: 'imported',
+          verb: 'import',
+          status: 'completed',
+          priority: 'normal',
+          createdAt: new Date(),
+          output: 'saved',
+        }
+        const child: AnyTask = {
+          id: 'child',
+          verb: 'process',
+          status: 'blocked',
+          priority: 'normal',
+          createdAt: new Date(),
+          dependencies: [{ type: 'blocked_by', taskId: prerequisite.id }],
+        }
+        if (order === 'before') await queue.add(child)
+        await queue.add(prerequisite)
+        if (order === 'after') await queue.add(child)
+
+        const released = await queue.get(child.id)
+        expect(released).toMatchObject({ status: 'queued', dependencies: [{ satisfied: true }] })
+        await queue.complete(prerequisite.id, 'replacement')
+        expect(await queue.get(child.id)).toEqual(released)
+        expect((await queue.get(prerequisite.id))?.output).toBe('saved')
+      }
+    )
+
     it('resolves completed prerequisites in this queue and preserves remaining links', async () => {
       const step: AnyTask = {
         id: 'first',

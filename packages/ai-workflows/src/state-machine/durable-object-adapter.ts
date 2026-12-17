@@ -80,6 +80,19 @@ const noopClock: ActorClock = {
   clearTimeout: () => undefined,
 }
 
+/** Report each result to its caller and let the queue continue after a failure. */
+function createSerialQueue() {
+  let tail = Promise.resolve()
+  return function enqueue<T>(run: () => Promise<T>): Promise<T> {
+    const result = tail.then(run)
+    tail = result.then(
+      () => undefined,
+      () => undefined
+    )
+    return result
+  }
+}
+
 // =============================================================================
 // Storage-key layout
 // =============================================================================
@@ -154,6 +167,9 @@ export interface DurableObjectStateMachineStorage extends StateMachineStorage {
 export function createDurableObjectStateMachineStorage(
   storage: DurableObjectStorageLike
 ): DurableObjectStateMachineStorage {
+  // Checkpoint and event mutations each read, modify and replace a shared row.
+  const mutate = createSerialQueue()
+
   async function readEvents(machineId: string): Promise<MachineEventLogEntry[]> {
     return (await storage.get<MachineEventLogEntry[]>(eventsKey(machineId))) ?? []
   }
@@ -161,47 +177,55 @@ export function createDurableObjectStateMachineStorage(
   return {
     kind: 'durable-object',
 
-    async setSnapshot(machineId, snapshot) {
-      const { timers } = await readCheckpoint(storage, machineId)
-      await storage.put(snapshotKey(machineId), { snapshot, timers })
+    setSnapshot(machineId, snapshot) {
+      return mutate(async () => {
+        const { timers } = await readCheckpoint(storage, machineId)
+        await storage.put(snapshotKey(machineId), { snapshot, timers })
+      })
     },
 
     async getSnapshot(machineId) {
       return (await readCheckpoint(storage, machineId)).snapshot
     },
 
-    async appendEvent(machineId, event) {
-      const events = await readEvents(machineId)
-      const entry: MachineEventLogEntry = {
-        seq: events.length,
-        timestamp: Date.now(),
-        type: event.type,
-        event: { ...event },
-      }
-      events.push(entry)
-      await storage.put(eventsKey(machineId), events)
-      return entry
+    appendEvent(machineId, event) {
+      return mutate(async () => {
+        const events = await readEvents(machineId)
+        const entry: MachineEventLogEntry = {
+          seq: events.length,
+          timestamp: Date.now(),
+          type: event.type,
+          event: { ...event },
+        }
+        events.push(entry)
+        await storage.put(eventsKey(machineId), events)
+        return entry
+      })
     },
 
     async getEvents(machineId) {
       return readEvents(machineId)
     },
 
-    async scheduleTimer(machineId, timer) {
-      const { snapshot, timers = [] } = await readCheckpoint(storage, machineId)
-      const idx = timers.findIndex((t) => t.id === timer.id)
-      if (idx >= 0) timers[idx] = timer
-      else timers.push(timer)
-      await saveCheckpoint(storage, machineId, { snapshot, timers })
+    scheduleTimer(machineId, timer) {
+      return mutate(async () => {
+        const { snapshot, timers = [] } = await readCheckpoint(storage, machineId)
+        const idx = timers.findIndex((t) => t.id === timer.id)
+        if (idx >= 0) timers[idx] = timer
+        else timers.push(timer)
+        await saveCheckpoint(storage, machineId, { snapshot, timers })
+      })
     },
 
-    async cancelTimer(machineId, timerId) {
-      const { snapshot, timers = [] } = await readCheckpoint(storage, machineId)
-      const idx = timers.findIndex((t) => t.id === timerId)
-      if (idx < 0) return false
-      timers.splice(idx, 1)
-      await saveCheckpoint(storage, machineId, { snapshot, timers })
-      return true
+    cancelTimer(machineId, timerId) {
+      return mutate(async () => {
+        const { snapshot, timers = [] } = await readCheckpoint(storage, machineId)
+        const idx = timers.findIndex((t) => t.id === timerId)
+        if (idx < 0) return false
+        timers.splice(idx, 1)
+        await saveCheckpoint(storage, machineId, { snapshot, timers })
+        return true
+      })
     },
 
     async getTimers(machineId) {
@@ -399,12 +423,10 @@ export abstract class StateMachineDurableObject {
 
   // A request owns the actor until its checkpoint is durable. Concurrent
   // cold starts and alarms must not boot or advance a second actor.
-  private requests: Promise<unknown> = Promise.resolve()
+  private readonly enqueueRequest = createSerialQueue()
 
   private withActor<T>(run: (handle: MachineHandle) => Promise<T>): Promise<T> {
-    const next = this.requests.then(() => this.ensureStarted()).then(run)
-    this.requests = next.catch(() => undefined)
-    return next
+    return this.enqueueRequest(async () => run(await this.ensureStarted()))
   }
 
   alarm(): Promise<void> {
