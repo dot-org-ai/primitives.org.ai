@@ -19,7 +19,14 @@ import type {
   TaskEvent,
 } from './types.js'
 
-import { isBlocking, isDue, priorityOrder, satisfy } from './eligibility.js'
+import {
+  isBlocking,
+  isDue,
+  isTerminal,
+  priorityOrder,
+  reconcile,
+  validProgress,
+} from './eligibility.js'
 
 const statusEvent: Record<TaskStatus, TaskEvent['type']> = {
   pending: 'progress',
@@ -31,6 +38,10 @@ const statusEvent: Record<TaskStatus, TaskEvent['type']> = {
   completed: 'completed',
   failed: 'failed',
   cancelled: 'cancelled',
+}
+
+function awaitingStart(status: TaskStatus): boolean {
+  return status === 'pending' || status === 'queued' || status === 'assigned'
 }
 
 function eligible(task: AnyTask, worker: WorkerRef): boolean {
@@ -61,6 +72,18 @@ class InMemoryTaskQueue implements TaskQueue {
   private readonly tasks = new Map<string, AnyTask>()
 
   async add(task: AnyTask): Promise<void> {
+    if (this.tasks.has(task.id)) return
+
+    // A prerequisite can finish before its dependant is added.
+    if (task.dependencies?.some(isBlocking)) {
+      const dependencies = reconcile(
+        task.dependencies,
+        (dep) => dep.satisfied || this.tasks.get(dep.taskId)?.status === 'completed'
+      )
+      const released = task.status === 'blocked' && !dependencies.some(isBlocking)
+      const status = released ? 'queued' : task.status
+      task = { ...task, dependencies, status }
+    }
     const tool = task.tool ?? task.function
     this.applyUpdate(task, {
       event: { type: 'created', message: `Task created: ${tool?.name ?? task.id}` },
@@ -73,6 +96,14 @@ class InMemoryTaskQueue implements TaskQueue {
 
   async update(id: string, options: UpdateTaskOptions): Promise<AnyTask | undefined> {
     const task = this.tasks.get(id)
+    if (
+      task &&
+      isTerminal(task.status) &&
+      (options.status || options.assignment || options.progress)
+    )
+      return task
+    if (options.progress?.percent !== undefined && !validProgress(options.progress.percent))
+      throw new RangeError('Progress percent must be between 0 and 100')
     return task && this.applyUpdate(task, options)
   }
 
@@ -104,6 +135,7 @@ class InMemoryTaskQueue implements TaskQueue {
       ...task,
       ...(starter && { startedAt: timestamp }),
       ...(status && { status }),
+      ...(status && isTerminal(status) && { completedAt: task.completedAt ?? timestamp }),
       ...(priority && { priority }),
       ...(assignment && { assignment }),
       ...(progress && {
@@ -113,6 +145,7 @@ class InMemoryTaskQueue implements TaskQueue {
       events,
     }
     this.tasks.set(task.id, updated)
+    if (status === 'completed') this.releaseDependants(task.id)
     return updated
   }
 
@@ -250,14 +283,13 @@ class InMemoryTaskQueue implements TaskQueue {
       return undefined
     if (task.status === 'in_progress') return task
     // Completing the final dependency requeues a task while retaining its owner.
-    if (task.status !== 'assigned' && task.status !== 'queued' && task.status !== 'pending')
-      return undefined
+    if (!awaitingStart(task.status)) return undefined
     return this.applyUpdate(task, { status: 'in_progress' }, owner)
   }
 
   async complete(taskId: string, output: unknown): Promise<void> {
     const task = this.tasks.get(taskId)
-    if (!task || task.status === 'completed') return
+    if (!task || isTerminal(task.status)) return
     const completedAt = new Date()
     this.applyUpdate(
       { ...task, output: { value: output, producedAt: completedAt }, completedAt },
@@ -271,10 +303,16 @@ class InMemoryTaskQueue implements TaskQueue {
         },
       }
     )
+  }
 
+  private releaseDependants(taskId: string): void {
     for (const other of this.tasks.values()) {
-      const dependencies = satisfy(other.dependencies, taskId)
-      if (!dependencies) continue
+      if (!other.dependencies) continue
+      const dependencies = reconcile(
+        other.dependencies,
+        (dep) => dep.satisfied || dep.taskId === taskId
+      )
+      if (dependencies === other.dependencies) continue
       const released = other.status === 'blocked' && !dependencies.some(isBlocking)
       const updated = { ...other, dependencies }
       if (released) {
@@ -288,11 +326,16 @@ class InMemoryTaskQueue implements TaskQueue {
     }
   }
 
-  async fail(taskId: string, error: string): Promise<void> {
+  async fail(taskId: string, cause: string | Error): Promise<void> {
     const task = this.tasks.get(taskId)
-    if (!task || task.status === 'failed') return
+    if (!task || isTerminal(task.status)) return
+    const error = cause instanceof Error ? cause.message : cause
     this.applyUpdate(
-      { ...task, error, completedAt: new Date() },
+      {
+        ...task,
+        error,
+        ...(cause instanceof Error && { errorDetails: { stack: cause.stack } }),
+      },
       {
         status: 'failed',
         event: {

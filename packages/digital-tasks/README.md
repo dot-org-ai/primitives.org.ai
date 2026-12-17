@@ -252,19 +252,21 @@ For the separate Worker service, `TaskServiceCore.retry(id)` checks the
 current failure inside the task Durable Object. At most one request can
 consume that failure. Set `metadata.maxRetries` to zero to disable retries.
 An accepted retry increments `metadata.retryCount`, keeps the input and
-clears the previous attempt's progress, output, error and timestamps.
+clears the previous attempt's assignment, progress, output, error and timestamps.
 
 `TaskServiceCore.executeWithAI(id)` reserves one execution attempt before
 calling the provider. A missing binding, provider error or empty text result
 leaves the task failed. Successful text output completes the task and
 satisfies its dependants. Use `retry(id)` to reopen a failed attempt.
+Late AI replies cannot finish a cancelled task or a newer attempt.
+Manual operations take a task ID and apply to the current attempt.
 
 The Worker service checks the same schedule and dependencies when listing
 ready tasks, starting a task directly or dequeuing it. A delay passed to
 `enqueue` can postpone a scheduled start. It cannot bring that start forward.
 Scheduling and enqueueing are limited to waiting tasks. The Durable Object
-persists queue membership and task status together. Deploy the service and
-its Durable Object together so both use the same scheduling RPC.
+persists the outcome, dependent tasks and queue membership together.
+Deploy the service and its Durable Object together so both use the same RPCs.
 
 ### Project DSL
 
@@ -347,7 +349,10 @@ const project = workflow('Feature Launch')
 
 #### `materializeProject(project)`
 
-Converts a project's task definitions into actual Task objects with dependencies.
+Each project task enters the queue with its final ID. Reusing a project ID
+and task index returns the existing task, including any saved outcome. Use a
+new project ID to run a changed definition. A parallel group waits for all
+incoming prerequisites and releases its successor after every branch finishes.
 
 ```typescript
 const { project, tasks } = await materializeProject(project)

@@ -116,6 +116,23 @@ describe('Task Management', () => {
       expect(task2.dependencies![0].satisfied).toBe(false)
     })
 
+    it('recognizes a prerequisite completed before the child was created', async () => {
+      const tool: FunctionDefinition = {
+        type: 'generative',
+        name: 'step',
+        args: {},
+        output: 'string',
+      }
+      const parent = await createTask({ tool })
+      await completeTask(parent.id, 'done')
+      const child = await createTask({ tool, dependencies: [parent.id] })
+      expect(child.status).toBe('queued')
+      expect(child.dependencies?.[0]?.satisfied).toBe(true)
+      expect((await startTask(child.id, { type: 'agent', id: 'worker' }))?.status).toBe(
+        'in_progress'
+      )
+    })
+
     it('should create a task with assignment', async () => {
       const func: FunctionDefinition = {
         type: 'generative',
@@ -355,10 +372,60 @@ describe('Task Management', () => {
       expect(updated).toBeDefined()
       expect(updated!.progress?.percent).toBe(50)
       expect(updated!.progress?.step).toBe('Processing data')
+
+      for (const invalid of [NaN, Infinity, -1, 101]) {
+        await expect(updateProgress(task.id, invalid)).rejects.toThrow(/between 0 and 100/)
+      }
+      await completeTask(task.id, 'done')
+      const done = await getTask(task.id)
+      await updateProgress(task.id, 25, 'late update')
+      expect(await getTask(task.id)).toEqual(done)
     })
   })
 
   describe('completeTask()', () => {
+    it('preserves raw output on tasks added already complete', async () => {
+      const id = 'imported-result'
+      await taskQueue.add({
+        id,
+        verb: 'import',
+        createdAt: new Date(),
+        status: 'completed',
+        priority: 'normal',
+        output: 'saved',
+      })
+      expect((await completeTask(id, 'replacement')).output).toBe('saved')
+    })
+
+    it('returns the stored output and timestamps on retries and conflicting outcomes', async () => {
+      const { id } = await createTask({
+        tool: { type: 'generative', name: 'retry', args: {}, output: 'string' },
+      })
+      const worker = { type: 'agent', id: 'worker' } as const
+      const started = await startTask(id, worker)
+      const [result, retry, failure, cancelled] = await Promise.all([
+        completeTask(id, 'ok'),
+        completeTask(id, 'different'),
+        failTask(id, 'too late'),
+        cancelTask(id),
+      ])
+      expect(result.output).toBe('ok')
+      expect(retry).toEqual(result)
+      expect(failure).toEqual(result)
+      expect(cancelled).toBe(false)
+      const stored = await getTask(id)
+      expect(result.metadata?.startedAt).toBe(started?.startedAt)
+      expect(result.metadata?.completedAt).toBe(stored?.completedAt)
+      expect(result.metadata?.worker).toEqual(worker)
+      expect(await waitForTask(id)).toEqual({ ...result, output: stored?.output })
+      expect(stored?.events?.map((event) => event.type)).toEqual([
+        'created',
+        'assigned',
+        'started',
+        'completed',
+      ])
+    })
+
     it('should complete a task with output', async () => {
       const func: FunctionDefinition = {
         type: 'generative',
@@ -417,6 +484,11 @@ describe('Task Management', () => {
 
       expect(result.success).toBe(false)
       expect(result.error?.message).toBe('Error object message')
+      expect(result.error?.details).toEqual({ stack: error.stack })
+      expect(await failTask(task.id, 'different')).toEqual(result)
+      expect(await completeTask(task.id, 'too late')).toEqual(result)
+      expect(await waitForTask(task.id)).toEqual(result)
+      expect(await cancelTask(task.id)).toBe(false)
     })
   })
 
@@ -436,6 +508,11 @@ describe('Task Management', () => {
 
       const updated = await getTask(task.id)
       expect(updated?.status).toBe('cancelled')
+      const result = await waitForTask(task.id)
+      expect(await completeTask(task.id, 'too late')).toEqual(result)
+      expect(await failTask(task.id, 'too late')).toEqual(result)
+      await cancelTask(task.id)
+      expect(await getTask(task.id)).toEqual(updated)
     })
 
     it('should return false for non-existent task', async () => {

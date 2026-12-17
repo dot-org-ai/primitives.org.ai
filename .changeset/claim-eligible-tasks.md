@@ -20,3 +20,8 @@ enqueueing check the current task in the owner. Queue selection respects
 delays and dependencies. In-memory completion and failure each record one
 outcome event. Markdown task sections retain their headings and execution
 mode. Use a space after the low-priority marker for lowercase titles (`v verify`).
+
+Materialized IDs now address the stored tasks, including prerequisites
+across parallel groups. In-memory results preserve the first terminal outcome.
+The task owner commits outcomes, dependency changes and queue state together.
+Duplicate IDs and stale AI results are rejected. Retry clears the prior assignment.

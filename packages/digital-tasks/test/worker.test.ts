@@ -62,6 +62,17 @@ describe('TaskServiceCore (RpcTarget)', () => {
       expect(task.id).toBe('custom-task-id')
     })
 
+    it('refuses to replace an existing task or its place in the queue', async () => {
+      const options = { id: 'shared', name: 'Original', description: 'Enqueued' }
+      await service.create(options)
+      const queued = await service.enqueue(options.id)
+      await expect(service.create({ ...options, name: 'Replacement' })).rejects.toThrow(
+        /already exists/
+      )
+      expect(await service.getStatus(options.id)).toEqual(queued)
+      expect((await service.dequeue())?.name).toBe('Original')
+    })
+
     it('creates a task with priority', async () => {
       const task = await service.create({
         name: 'High Priority Task',
@@ -299,6 +310,39 @@ describe('TaskServiceCore (RpcTarget)', () => {
   })
 
   describe('complete()', () => {
+    it('accepts one completion when two callers submit different outputs', async () => {
+      const { id } = await service.create({ name: 'Draft', description: 'Choose one output' })
+      await service.execute(id)
+      const attempts = await Promise.allSettled([
+        service.complete(id, 'first'),
+        new TaskServiceCore(env).complete(id, 'second'),
+      ])
+      const winners = attempts.filter((attempt) => attempt.status === 'fulfilled')
+      expect(winners).toHaveLength(1)
+      expect(await service.getStatus(id)).toEqual(winners[0]?.value)
+    })
+
+    it('releases dependants only if completion wins a race with cancellation', async () => {
+      const { id } = await service.create({ name: 'Draft', description: 'Contested' })
+      const review = await service.create({
+        name: 'Review',
+        description: 'Needs a completed draft',
+        dependencies: [id],
+      })
+      await service.execute(id)
+      const [result, cancelled] = await Promise.allSettled([
+        service.complete(id, 'draft'),
+        new TaskServiceCore(env).cancel(id),
+      ])
+      const completed = result.status === 'fulfilled'
+      expect(cancelled).toEqual({ status: 'fulfilled', value: !completed })
+      expect((await service.getStatus(id))?.status).toBe(completed ? 'completed' : 'cancelled')
+      expect(await service.getStatus(review.id)).toMatchObject({
+        status: completed ? 'pending' : 'blocked',
+        dependencies: [{ satisfied: completed }],
+      })
+    })
+
     it('marks task as completed with output', async () => {
       const task = await service.create({
         name: 'Task to Complete',
@@ -483,13 +527,28 @@ describe('TaskServiceCore (RpcTarget)', () => {
       })
       await service.execute(task.id)
 
-      await expect(service.updateProgress(task.id, 150)).rejects.toThrow()
-
-      await expect(service.updateProgress(task.id, -10)).rejects.toThrow()
+      for (const percent of [150, -10, NaN, Infinity, -Infinity]) {
+        await expect(service.updateProgress(task.id, percent)).rejects.toThrow(/percent/)
+      }
+      expect((await service.getStatus(task.id))?.progress).toBeUndefined()
     })
   })
 
   describe('cancel()', () => {
+    it.each(['completed', 'failed', 'cancelled'])('preserves a %s outcome', async (status) => {
+      const { id } = await service.create({ name: 'Once', description: 'Final outcome' })
+      await service.execute(id)
+      if (status === 'completed') await service.complete(id, 'accepted')
+      if (status === 'failed') await service.fail(id, 'original')
+      if (status === 'cancelled') await service.cancel(id, 'stop')
+      const outcome = await service.getStatus(id)
+      expect(await service.cancel(id, 'again')).toBe(false)
+      await expect(service.fail(id, 'late failure')).rejects.toThrow(status)
+      await expect(service.complete(id, 'late output')).rejects.toThrow(status)
+      await expect(service.updateProgress(id, 90)).rejects.toThrow()
+      expect(await service.getStatus(id)).toEqual(outcome)
+    })
+
     it('cancels a pending task', async () => {
       const task = await service.create({
         name: 'Task to Cancel',
@@ -679,7 +738,7 @@ describe('TaskServiceCore (RpcTarget)', () => {
         metadata: { maxRetries: 2, ticket: 'request-1' },
         input: { document: 'source' },
       })
-      await service.execute(task.id)
+      await service.execute(task.id, { worker: { type: 'agent', id: 'first' } })
       await service.updateProgress(task.id, 50, 'Halfway')
       await service.fail(task.id, 'Initial failure')
 
@@ -690,6 +749,7 @@ describe('TaskServiceCore (RpcTarget)', () => {
       expect(retried.startedAt).toBeUndefined()
       expect(retried.completedAt).toBeUndefined()
       expect(retried.progress).toBeUndefined()
+      expect(retried.assignment).toBeUndefined()
       expect(retried.metadata).toEqual({ ...task.metadata, retryCount: 1 })
       expect(retried.input).toEqual(task.input)
       expect(await reload(task.id)).toEqual(retried)
@@ -793,6 +853,32 @@ describe('Task Dependencies and Workflows', () => {
   })
 
   describe('dependency resolution', () => {
+    it('uses existing parent outcomes when a dependant is created', async () => {
+      const { id } = await service.create({ name: 'Draft', description: 'Already done' })
+      await service.execute(id)
+      await service.complete(id, 'draft')
+      const options = { name: 'Review', description: 'Needs a draft', dependencies: [id] }
+      expect(await service.create(options)).toMatchObject({
+        status: 'pending',
+        dependencies: [{ taskId: id, satisfied: true }],
+      })
+      const scheduledFor = new Date(Date.now() + 60_000)
+      const scheduled = await service.create({ ...options, scheduledFor })
+      expect(scheduled.status).toBe('scheduled')
+      await expect(service.execute(scheduled.id)).rejects.toThrow(/later/)
+
+      const failed = await service.create({ name: 'Proofread', description: 'Unavailable' })
+      await service.fail(failed.id, 'offline')
+      const both = { ...options, dependencies: [id, failed.id] }
+      expect(await service.create(both)).toMatchObject({
+        status: 'blocked',
+        dependencies: [{ satisfied: true }, { satisfied: false }],
+      })
+      const strict = await service.create({ ...both, metadata: { failOnDependencyFailure: true } })
+      expect(strict.status).toBe('failed')
+      expect(strict.error).toContain(failed.id)
+    })
+
     it('blocks tasks with unsatisfied dependencies', async () => {
       const task1 = await service.create({ name: 'First', description: 'Runs first' })
       const task2 = await service.create({
@@ -845,6 +931,35 @@ describe('Task Dependencies and Workflows', () => {
       const status = await service.getStatus(main.id)
       expect(status?.status).toBe('failed')
       expect(status?.error).toContain('dependency')
+    })
+
+    it('propagates opted-in failures without spending retries while the cause persists', async () => {
+      const { id } = await service.create({ name: 'Draft', description: 'Unavailable' })
+      const options = {
+        name: 'Review',
+        description: 'Needs a draft',
+        metadata: { failOnDependencyFailure: true, maxRetries: 1 },
+      }
+      const review = await service.create({ ...options, dependencies: [id] })
+      const publish = await service.create({ ...options, dependencies: [review.id] })
+      await service.enqueue(publish.id)
+      await service.fail(id, 'offline')
+      expect(await service.getStatus(publish.id)).toMatchObject({
+        status: 'failed',
+        error: `dependency ${review.id} failed`,
+      })
+      const failed = await service.getStatus(review.id)
+      await expect(service.retry(review.id)).rejects.toThrow(/dependency/)
+      expect(await service.getStatus(review.id)).toEqual(failed)
+
+      await service.retry(id)
+      await service.execute(id)
+      await service.complete(id, 'ready')
+      expect(await service.retry(review.id)).toMatchObject({
+        status: 'pending',
+        dependencies: [{ satisfied: true }],
+        metadata: { retryCount: 1 },
+      })
     })
   })
 
@@ -1179,6 +1294,63 @@ describe('Queue Integration', () => {
 })
 
 describe('Persistence and Durability', () => {
+  it('persists a parent and more dependants than fit in a single storage put', async () => {
+    const service = new TaskServiceCore(env)
+    const { id } = await service.create({ name: 'Draft', description: 'Large review' })
+    for (let i = 0; i < 128; i++) {
+      await service.create({ name: 'Review', description: String(i), dependencies: [id] })
+    }
+    await service.execute(id)
+    await service.complete(id, 'ready')
+    const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+    const stored = await runInDurableObject(stub, async (_, state) =>
+      state.storage.list<TaskData>({ prefix: 'task:' })
+    )
+    expect(stored.get(`task:${id}`)?.status).toBe('completed')
+    const ready = [...stored.values()].filter(
+      (task) => task.status === 'pending' && task.dependencies?.[0]?.satisfied
+    )
+    expect(ready).toHaveLength(128)
+  })
+
+  it('repairs missed dependency updates and queue membership when the owner restarts', async () => {
+    const service = new TaskServiceCore(env)
+    const draft = await service.create({ name: 'Draft', description: 'Done' })
+    const proof = await service.create({ name: 'Proof', description: 'Failed' })
+    const review = await service.create({
+      name: 'Review',
+      description: 'Needs draft',
+      dependencies: [draft.id],
+    })
+    const publish = await service.create({
+      name: 'Publish',
+      description: 'Requires proof',
+      dependencies: [proof.id],
+      metadata: { failOnDependencyFailure: true },
+    })
+    await service.enqueue(publish.id)
+    await service.enqueue(review.id)
+    const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+    const restored = await runInDurableObject(stub, async (_, state) => {
+      // Old owners could stop after recording outcomes, before notifying dependants.
+      await state.storage.put({
+        [`task:${draft.id}`]: { ...draft, status: 'completed', completedAt: new Date() },
+        [`task:${proof.id}`]: { ...proof, status: 'failed', completedAt: new Date() },
+      })
+      const owner = new TaskStateDO(state, env)
+      return {
+        published: await owner.getTask(publish.id),
+        review: await state.storage.get<TaskData>(`task:${review.id}`),
+        queue: await state.storage.get<string[]>('queue'),
+        next: await owner.dequeue(),
+      }
+    })
+    expect(restored.published?.status).toBe('failed')
+    expect(restored.review?.dependencies?.[0]?.satisfied).toBe(true)
+    expect(restored.queue).toEqual([review.id])
+    expect(restored.next?.id).toBe(review.id)
+  })
+
   it('persists tasks across service instances', async () => {
     const service1 = new TaskServiceCore(env)
     const task = await service1.create({
@@ -1287,6 +1459,40 @@ describe('AI-Powered Task Execution', () => {
     await expect(service.executeWithAI(review.id)).rejects.toThrow()
     expect(run).not.toHaveBeenCalled()
     expect(await service.getStatus(review.id)).toEqual(review)
+  })
+
+  it('rejects a provider failure that arrives after cancellation', async () => {
+    const operator = localService()
+    const { task, review } = await workflow(operator, { text: 'Draft a reply' })
+    const service = localService(async () => {
+      await operator.cancel(task.id, 'withdrawn')
+      throw new Error('late provider error')
+    })
+    await expect(service.executeWithAI(task.id)).rejects.toThrow(/cancelled|attempt/)
+    expect(await operator.getStatus(task.id)).toMatchObject({
+      status: 'cancelled',
+      metadata: { cancellationReason: 'withdrawn' },
+    })
+    expect(await operator.getStatus(review.id)).toEqual(review)
+  })
+
+  it.each(['success', 'failure'])('rejects late AI %s during a new attempt', async (result) => {
+    const operator = localService()
+    const { task, review } = await workflow(operator, { text: 'Draft a reply' })
+    const service = localService(async () => {
+      await operator.fail(task.id, 'timed out')
+      await operator.retry(task.id)
+      await operator.execute(task.id)
+      if (result === 'failure') throw new Error('late provider error')
+      return 'obsolete draft'
+    })
+    await expect(service.executeWithAI(task.id)).rejects.toThrow(/attempt/)
+    expect(await operator.getStatus(task.id)).toMatchObject({
+      status: 'in_progress',
+      metadata: { retryCount: 1 },
+    })
+    expect(await operator.getStatus(review.id)).toEqual(review)
+    expect((await operator.complete(task.id, 'new draft')).output).toBe('new draft')
   })
 
   it('executeWithAI invokes the provider once when two callers race', async () => {

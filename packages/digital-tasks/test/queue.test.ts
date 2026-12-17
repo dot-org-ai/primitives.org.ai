@@ -17,6 +17,37 @@ describe('TaskQueue', () => {
   })
 
   describe('add() and get()', () => {
+    it('resolves completed prerequisites in this queue and preserves remaining links', async () => {
+      const step: AnyTask = {
+        id: 'first',
+        verb: 'build',
+        status: 'queued',
+        priority: 'normal',
+        createdAt: new Date(),
+      }
+      await queue.add(step)
+      await queue.complete('first', 'ok')
+      await queue.add({ ...step, id: 'second' })
+      await queue.add({
+        ...step,
+        id: 'last',
+        status: 'blocked',
+        dependencies: [
+          { type: 'blocked_by', taskId: 'first' },
+          { type: 'related_to', taskId: 'first' },
+          { type: 'blocked_by', taskId: 'second' },
+        ],
+      })
+      expect((await queue.get('last'))?.dependencies).toEqual([
+        { type: 'blocked_by', taskId: 'first', satisfied: true },
+        { type: 'related_to', taskId: 'first' },
+        { type: 'blocked_by', taskId: 'second' },
+      ])
+      expect((await queue.get('last'))?.status).toBe('blocked')
+      await queue.update('second', { status: 'completed' })
+      expect((await queue.get('last'))?.status).toBe('queued')
+    })
+
     it('should add and retrieve a task', async () => {
       const task: AnyTask = {
         id: 'test_task_1',
@@ -42,6 +73,23 @@ describe('TaskQueue', () => {
   })
 
   describe('update()', () => {
+    it('keeps terminal outcomes when updating or re-adding the same ID', async () => {
+      const task: AnyTask = {
+        id: 'stop',
+        verb: 'stop',
+        status: 'queued',
+        priority: 'normal',
+        createdAt: new Date(),
+      }
+      await queue.add(task)
+      const cancelled = await queue.update(task.id, { status: 'cancelled' })
+      await queue.update(task.id, { status: 'queued' })
+      await queue.add(task)
+      await queue.complete(task.id, 'too late')
+      await queue.fail(task.id, 'too late')
+      expect(await queue.get(task.id)).toEqual(cancelled)
+    })
+
     it('should update task status', async () => {
       const task: AnyTask = {
         id: 'update_test',
@@ -341,6 +389,8 @@ describe('TaskQueue', () => {
       const worker: WorkerRef = { type: 'agent', id: 'agent_1' }
       const next = await queue.getNextForWorker(worker)
       expect(next).toBeUndefined()
+      expect(await queue.claim(task.id, worker)).toBe(false)
+      expect((await queue.get(task.id))?.status).toBe('queued')
     })
   })
 

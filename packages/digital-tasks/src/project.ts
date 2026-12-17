@@ -36,15 +36,9 @@
  * @packageDocumentation
  */
 
-import type {
-  AnyTask,
-  TaskPriority,
-  WorkerRef,
-  CreateTaskOptions,
-  FunctionDefinition,
-} from './types.js'
+import type { AnyTask, TaskPriority, WorkerRef, FunctionDefinition } from './types.js'
 import { isBlocking, isDue } from './eligibility.js'
-import { createTask as createBaseTask } from './task.js'
+import { createTaskWithId } from './task.js'
 
 // ============================================================================
 // Execution Mode Types
@@ -375,109 +369,53 @@ export async function materializeProject(
   project: Project
 ): Promise<{ project: Project; tasks: AnyTask[] }> {
   const tasks: AnyTask[] = []
-  let taskIndex = 0
 
-  async function processNode(
-    node: TaskNode,
-    parentId?: string,
-    previousIds: string[] = [],
-    mode: ExecutionMode = 'sequential'
-  ): Promise<string[]> {
-    if (node.__type === 'task') {
-      const taskDef = node as TaskDefinition
-      const taskId = `${project.id}_task_${taskIndex++}`
-
-      // Create dependencies based on mode (as string array for CreateTaskOptions)
-      const dependencies = mode === 'sequential' && previousIds.length > 0 ? previousIds : undefined
-
-      // Create a FunctionDefinition from the task definition
-      // Default to generative function type for DSL tasks
-      const functionDef = {
-        type: taskDef.functionType || 'generative',
-        name: taskDef.title,
-        description: taskDef.description,
-        args: {},
-        output: 'string',
-      } as FunctionDefinition
-
-      const createTaskOptions: CreateTaskOptions = {
-        tool: functionDef,
-        priority: taskDef.priority || 'normal',
-        projectId: project.id,
-        metadata: {
-          ...taskDef.metadata,
-          _taskNodeIndex: taskIndex - 1,
-        },
-      }
-      if (taskDef.assignTo !== undefined) {
-        createTaskOptions.assignTo = taskDef.assignTo
-      }
-      if (taskDef.tags !== undefined) {
-        createTaskOptions.tags = taskDef.tags
-      }
-      if (parentId !== undefined) {
-        createTaskOptions.parentId = parentId
-      }
-      if (dependencies !== undefined) {
-        createTaskOptions.dependencies = dependencies
-      }
-      const newTask = await createBaseTask(createTaskOptions)
-
-      // Override the generated ID with our predictable one
-      ;(newTask as AnyTask).id = taskId
-      tasks.push(newTask as AnyTask)
-
-      // Process subtasks
-      if (taskDef.subtasks && taskDef.subtasks.length > 0) {
-        let subtaskPrevIds: string[] = []
-        for (const subtask of taskDef.subtasks) {
-          subtaskPrevIds = await processNode(subtask, taskId, subtaskPrevIds, 'sequential')
-        }
-      }
-
-      return [taskId]
-    }
-
+  // Each branch receives its prerequisites and returns the IDs its successor needs.
+  async function visit(node: TaskNode, incoming: string[], parentId?: string): Promise<string[]> {
     if (node.__type === 'parallel') {
-      const group = node as ParallelGroup
-      const allIds: string[] = []
-
-      // All tasks in parallel group can start simultaneously
-      // They don't depend on each other, only on previousIds
-      for (const child of group.tasks) {
-        const childIds = await processNode(child, parentId, previousIds, 'parallel')
-        allIds.push(...childIds)
+      const ends: string[] = []
+      for (const child of node.tasks) {
+        ends.push(...(await visit(child, incoming, parentId)))
       }
-
-      return allIds
+      return ends
     }
 
     if (node.__type === 'sequential') {
-      const group = node as SequentialGroup
-      let currentPrevIds = previousIds
-
-      // Each task depends on the previous one
-      for (const child of group.tasks) {
-        currentPrevIds = await processNode(child, parentId, currentPrevIds, 'sequential')
+      let ends: string[] = []
+      for (const child of node.tasks) {
+        const next = await visit(child, ends.length ? ends : incoming, parentId)
+        if (next.length) ends = next
       }
-
-      return currentPrevIds
+      return ends
     }
 
-    return []
+    const index = tasks.length
+    const id = `${project.id}_task_${index}`
+    const created = await createTaskWithId(id, {
+      tool: {
+        type: node.functionType ?? 'generative',
+        name: node.title,
+        description: node.description,
+        args: {},
+        output: 'string',
+      } as FunctionDefinition,
+      projectId: project.id,
+      dependencies: incoming,
+      metadata: { ...node.metadata, _taskNodeIndex: index },
+      ...(parentId !== undefined && { parentId }),
+      ...(node.priority && { priority: node.priority }),
+      ...(node.assignTo && { assignTo: node.assignTo }),
+      ...(node.tags && { tags: node.tags }),
+    })
+    tasks.push(created)
+
+    if (node.subtasks?.length) {
+      await visit({ __type: 'sequential', tasks: node.subtasks }, [], id)
+    }
+    return [id]
   }
 
-  // Process all root-level tasks
-  let previousIds: string[] = []
-  for (const node of project.tasks) {
-    previousIds = await processNode(
-      node,
-      undefined,
-      previousIds,
-      project.defaultMode || 'sequential'
-    )
-  }
-
+  await visit({ __type: project.defaultMode ?? 'sequential', tasks: project.tasks }, [])
   return { project, tasks }
 }
 
