@@ -114,19 +114,74 @@ const rendered = toGherkin(retry, { assertions })
 ```
 
 Pass the same `assertions` record alongside `vocabulary` to
-`compileStructuredFeature`. A versioned `use` key selects a template in this
-record. Templates accept named `string`, `number` or `boolean` inputs and
-produce one or more lines of assertion text. Every input must be supplied
-and used. Nested references, unknown fields, arbitrary predicate maps and
-candidate-defined operations are rejected. No URLs are fetched. Compile
-against approved vocabulary data and pin the required behavior independently.
-Never import submitted TypeScript into the verifier.
+`compileStructuredFeature`. A versioned `use` key selects a template from
+this record. Inputs are `string`, `number` or `boolean` and every declared
+input must be supplied and used. A template may call another template with
+a whole placeholder such as `<count>` to forward its typed value. Standard
+string assertions can interpolate inputs within a sentence.
+
+### Host-defined predicate maps
+
+A host can map structured fields to the existing vocabulary. For example,
+these predicates and nested assertions describe the same retry case as above.
+
+```ts
+import type { Assertions, FeatureFor, Predicates } from 'digital-specs'
+import { toGherkin } from 'digital-specs/feature'
+
+const predicates = {
+  'orders@1': {
+    given: { paid: 'order <value> is paid' },
+    then: { charges: { type: 'number', pattern: 'the charge count is <value>' } },
+  },
+} as const satisfies Predicates
+
+const assertions = {
+  'orders/charge-count@1': {
+    inputs: { count: 'number' },
+    then: { charges: '<count>' },
+  },
+  'orders/retry@1': {
+    inputs: { expected: 'number' },
+    then: { use: 'orders/charge-count@1', with: { count: '<expected>' } },
+  },
+} as const satisfies Assertions
+
+const retry = {
+  feature: 'Payment retries',
+  vocabulary: ['orders@1'],
+  scenarios: [{
+    scenario: 'Repeat delivery',
+    given: { paid: 'A' },
+    when: 'the receipt arrives again',
+    then: { use: 'orders/retry@1', with: { expected: 1 } },
+  }],
+} as const satisfies FeatureFor<typeof predicates>
+
+const rendered = toGherkin(retry, { predicates, assertions })
+```
+
+A plain pattern takes a string. Use `{ type, pattern }` to require a finite
+number or boolean. The single `<value>` placeholder receives the supplied
+scalar. Several fields in a `given` or `then` map produce separate steps in
+field order. Use an array for ordered actions, one field per `when` map.
+Unknown fields, collisions within a phase across selected vocabularies,
+nested data values and reference cycles fail compilation. Hosts still bind
+every rendered phrase to an approved vocabulary operation.
+
+Keep registries independent of candidate data. No URLs are fetched and
+no author code is evaluated. Pin required behavior independently. Never
+import submitted TypeScript into the verifier. The compact renderer limits
+nested references to 32 levels, and each feature to 4,096 reference visits,
+4,096 steps after outline expansion, 16,384 characters per input line and
+1,048,576 characters of generated Gherkin (UTF-16 code units). The same
+size bound applies to names and steps after substituting example rows.
 
 ### Supported shape
 
 - A scenario groups `given`, `when` and `then` in that order. Only `then` is
-  required. Each phase accepts a string or nonempty array. Extra lines render
-  as `And`. Only `then` accepts assertion references.
+  required. Each phase accepts a string, a predicate map or a nonempty
+  array. Extra lines render as `And`. Only `then` accepts assertion references.
 - Alternatively use `steps`, a nonempty array of English steps including
   keywords. This preserves repeated action and assertion cycles and `But`.
 - `examples` supplies one table of string records. Quote values such as

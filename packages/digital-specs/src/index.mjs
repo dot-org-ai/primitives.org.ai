@@ -132,8 +132,8 @@ export function fromGherkin(source, { uri = 'spec.feature' } = {}) {
 }
 
 /** Reuse the existing compiler. Locations refer to the generated Gherkin. */
-export function compileStructuredFeature(data, { uri, vocabulary, assertions }) {
-  return compileFeature(toGherkin(data, { assertions }), { uri, vocabulary })
+export function compileStructuredFeature(data, { uri, vocabulary, assertions, predicates }) {
+  return compileFeature(toGherkin(data, { assertions, predicates }), { uri, vocabulary })
 }
 
 /** Compile standalone Gherkin. This profile rejects unhandled declaration text. */
