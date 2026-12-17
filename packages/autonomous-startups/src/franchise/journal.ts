@@ -1,6 +1,8 @@
 /** A stream belongs to one business, across all releases and changes of staff. */
 export interface FranchiseJournal {
   read(stream: string): readonly string[]
+  /** Indexed read of the current revision for append-only stores. */
+  head?(stream: string): number
   /** Compare and append in one storage operation. Never retry against a newer head. */
   append(stream: string, revision: number, event: string): void
 }
@@ -16,6 +18,16 @@ export function sqliteJournal(sql: FranchiseSql): FranchiseJournal {
     PRIMARY KEY (stream, revision)
   )`)
   return {
+    head(stream) {
+      const [row] = sql.exec(
+        'SELECT COALESCE(MAX(revision), 0) AS head FROM franchise_events WHERE stream = ?',
+        stream
+      )
+      const revision = row?.['head']
+      if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0)
+        throw Error('Invalid franchise head')
+      return revision
+    },
     read(stream) {
       const history: string[] = []
       for (const row of sql.exec(

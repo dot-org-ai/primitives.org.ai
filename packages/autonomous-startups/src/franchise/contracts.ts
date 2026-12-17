@@ -3,6 +3,7 @@ import type {
   AgentProfile,
   Appointment,
   AssignmentScope,
+  Assignment,
   FranchiseDefinition,
   FranchiseOffer,
   FranchiseStep,
@@ -78,7 +79,7 @@ export interface FranchiseHost {
     scope: AssignmentScope,
     order: Acceptance,
     facts: readonly Knowledge[],
-    plan: Deployment
+    plan: Omit<Deployment, 'staff'> & { readonly staff: readonly Assignment[] }
   ): readonly OperationCheckResult[]
   propose(agent: AgentProfile, job: Job): Promise<string>
   approve(instruction: Instruction): boolean

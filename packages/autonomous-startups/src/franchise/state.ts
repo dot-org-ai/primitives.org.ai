@@ -83,6 +83,39 @@ export function streamKey(owner: BookScope) {
   return JSON.stringify([owner.tenant, owner.company, owner.startup, owner.environment])
 }
 
+// Validate the entire JSON body before any host callback sees customer input.
+export function validateAcceptance(order: Acceptance) {
+  function exact(record: object, fields: string[]) {
+    check(
+      record &&
+        typeof record === 'object' &&
+        !Array.isArray(record) &&
+        Object.keys(record).length === fields.length &&
+        fields.every((key) => Object.hasOwn(record, key)),
+      'Invalid acceptance fields'
+    )
+  }
+  exact(order, ['id', 'customer', 'request', 'release', 'terms', 'offer'])
+  exact(order.terms, ['price', 'promise', 'workflow', 'deadlineMs'])
+  exact(order.terms.price, ['currency', 'amount'])
+  for (const value of [
+    order.id,
+    order.customer,
+    order.request,
+    order.release,
+    order.offer,
+    order.terms.promise,
+    order.terms.workflow,
+    order.terms.price.currency,
+    order.terms.price.amount,
+  ])
+    ref(value)
+  check(
+    order.id === order.id.trim() && Number.isSafeInteger(order.terms.deadlineMs),
+    'Invalid acceptance'
+  )
+}
+
 export function sameTerms(a: Acceptance, b: Acceptance) {
   const x = a.terms,
     y = b.terms
@@ -307,8 +340,7 @@ function confirm(state: State, event: Extract<Change, { kind: 'confirm' }>) {
   check(
     ['agent', 'human', 'external', 'unknown'].includes(r.work.mode) &&
       Number.isFinite(r.work.minutes) &&
-      r.work.minutes >= 0 &&
-      (r.work.mode === 'human' || r.work.minutes === 0),
+      r.work.minutes >= 0,
     'Invalid participation'
   )
   check(
@@ -325,15 +357,15 @@ function confirm(state: State, event: Extract<Change, { kind: 'confirm' }>) {
   })
   // Until fulfillment the business still owes the buyer the service.
   const post = (cause: string, debit: string, credit: string) => {
-    const price = order.accepted.terms.price
+    const { currency, amount } = order.accepted.terms.price
     next.books = book(next.books, {
       scope: state.owner,
       period: month(r.occurredAt),
       cause,
       kind: 'post',
       lines: [
-        { ...price, account: debit, direction: 'debit' },
-        { ...price, account: credit, direction: 'credit' },
+        { currency, amount, account: debit, direction: 'debit' },
+        { currency, amount, account: credit, direction: 'credit' },
       ],
     })
   }
@@ -382,10 +414,7 @@ export function transition(
     }
     case 'accept': {
       const order = event.order
-      ref(order.id)
-      ref(order.customer)
-      ref(order.request)
-      check(order.id === order.id.trim(), 'Invalid order ID')
+      validateAcceptance(order)
       const def = state.plan.definition
       check(!state.orders.some((o) => o.accepted.id === order.id), 'Repeated commitment')
       check(

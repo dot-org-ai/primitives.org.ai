@@ -44,10 +44,77 @@ function desk() {
     org.remember(knowledge(n))
     return org
   }
-  return { host, perform, clock, receipts, open, start }
+  return { host, perform, clock, receipts, open, start, journal }
 }
 
 describe('franchise runtime', () => {
+  it('reads the journal once per open and fences callbacks against its indexed head', async () => {
+    const { start, journal, open } = desk()
+    const history = vi.spyOn(journal, 'read')
+    const org = start()
+    for (const id of ['a', 'b', 'c']) {
+      org.accept(acceptance(id))
+      await org.run(id)
+    }
+    expect(history).toHaveBeenCalledTimes(1)
+    expect(open().inspect().orders).toHaveLength(3)
+    expect(history).toHaveBeenCalledTimes(2)
+  })
+
+  it('checks the actual occupants after replacement and reopening', () => {
+    const { start, open, host } = desk()
+    const org = start()
+    org.appoint(appointments(1, 2))
+    const readiness = vi.spyOn(host, 'readiness')
+    open().accept(acceptance('order'))
+    expect(readiness.mock.calls[0]![3].staff.map((s) => s.agent.model)).toEqual(
+      Array(5).fill('writer-v2')
+    )
+  })
+
+  it('rejects a trial that would prevent independent review before sharing the job', async () => {
+    const { start, host } = desk()
+    const org = start()
+    org.accept(acceptance('order'))
+    const candidate = appointments(1, 2)[0]
+    candidate.agent.identity = appointments(1)[1].agent.identity
+    const propose = vi.spyOn(host, 'propose')
+    await expect(org.improve('order', candidate, () => true)).rejects.toThrow(/independent/)
+    expect(propose).not.toHaveBeenCalled()
+  })
+
+  it('accepts agent time on a payment without recording human work', async () => {
+    const { start, open, host, perform, clock } = desk()
+    const org = start()
+    const due = org.accept(acceptance('order'))
+    host.perform = async (instruction) => ({
+      ...(await perform(instruction)),
+      work: { mode: 'agent', minutes: 1 },
+    })
+    expect(await org.run('order')).toBe('complete')
+    clock.now = due
+    const restored = open()
+    expect(restored.inspect().books.events).toHaveLength(2)
+    expect(restored.score('v1').total).toMatchObject({ humanMinutes: 0, agentOnly: 'pass' })
+  })
+
+  it('rejects undeclared buyer fields before they can change an effect or poison a posting', async () => {
+    const { start, open, perform, host } = desk()
+    const org = start()
+    const readiness = vi.spyOn(host, 'readiness')
+    for (const field of ['order', 'terms', 'price']) {
+      const buyer = acceptance('a')
+      const value = field === 'price' ? buyer.terms.price : field === 'terms' ? buyer.terms : buyer
+      value.label = 'USD 2.50'
+      expect(() => org.accept(buyer)).toThrow(/acceptance/)
+    }
+    expect(readiness).not.toHaveBeenCalled()
+    expect(perform).not.toHaveBeenCalled()
+    org.accept(acceptance('a'))
+    await open().run('a')
+    expect(open().inspect().books.events).toHaveLength(2)
+  })
+
   it('admits a buyer only with the right manual, eligible audience and readiness evidence', () => {
     const { open, host, perform } = desk()
     const org = open()

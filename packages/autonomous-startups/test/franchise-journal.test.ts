@@ -1,11 +1,10 @@
+import type * as SQLite from 'node:sqlite'
 import { createRequire } from 'node:module'
 import { expect, it } from 'vitest'
 import { sqliteJournal } from '../src/franchise/journal.js'
 
 it('fences concurrent writers and refuses to replay a gap in one business', () => {
-  const { DatabaseSync } = createRequire(import.meta.url)(
-    'node:sqlite'
-  ) as typeof import('node:sqlite')
+  const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof SQLite
   const db = new DatabaseSync(':memory:')
   try {
     const open = () => sqliteJournal({ exec: (sql, ...args) => db.prepare(sql).all(...args) })

@@ -12,6 +12,7 @@ import {
   stamp,
   streamKey,
   transition,
+  validateAcceptance,
   type State,
   type Change,
 } from './state.js'
@@ -66,7 +67,8 @@ export function openOrganization(journal: FranchiseJournal, scope: BookScope, ho
   // A handle is a snapshot. Fence both reentrant callbacks and concurrent owners.
   function fence(expected: State) {
     check(
-      current() === expected && journal.read(stream).length === revision,
+      current() === expected &&
+        (journal.head?.(stream) ?? journal.read(stream).length) === revision,
       'Stale franchise revision'
     )
     const at = stamp(host.now())
@@ -131,6 +133,7 @@ export function openOrganization(journal: FranchiseJournal, scope: BookScope, ho
     },
     accept(input: Acceptance) {
       const order = snapshot(input)
+      validateAcceptance(order)
       const base = current()
       fence(base)
       const previous = base.orders.find((o) => o.accepted.id === order.id)
@@ -138,7 +141,12 @@ export function openOrganization(journal: FranchiseJournal, scope: BookScope, ho
         check(sameTerms(previous.accepted, order), 'Changed commitment')
         return previous.due
       }
-      const checks = host.readiness(base.scope, order, base.facts, base.plan)
+      const checks = host.readiness(
+        base.scope,
+        order,
+        base.facts,
+        Object.freeze({ ...base.plan, staff: base.staff })
+      )
       fence(base)
       return findOrder(commit({ kind: 'accept', order, checks }), order.id).due
     },
@@ -168,13 +176,16 @@ export function openOrganization(journal: FranchiseJournal, scope: BookScope, ho
       const at = fence(base)
       authorizeTrial(order, replacement, at)
       check(replacement.until <= seat.until, 'Trial extends lease')
+      const change: Change = { kind: 'appoint', appointments: [trial] }
+      // Disallow a trial that would compromise any outstanding separation of duties.
+      transition(owner, base, at, change)
       const [a, b] = await Promise.all([
         host.propose(seat.agent, freeze(job)),
         host.propose(replacement.agent, job),
       ])
       if (prefer(job, a, b) !== true) return false
-      fence(base)
-      commit({ kind: 'appoint', appointments: [trial] })
+      authorizeTrial(order, replacement, fence(base))
+      commit(change)
       return true
     },
     close(statement: BookStatement) {

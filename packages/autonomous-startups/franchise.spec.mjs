@@ -1,3 +1,4 @@
+import { URL } from 'node:url'
 import { registerHooks } from 'node:module'
 import {
   acceptance,

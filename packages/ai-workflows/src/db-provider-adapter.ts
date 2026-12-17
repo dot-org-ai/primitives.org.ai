@@ -33,7 +33,7 @@ interface WorkflowProvider
 }
 
 /** Adapt DBProvider's (type, id, data) call order to the shared workflow storage format. */
-export class DBProviderAdapter<P extends WorkflowProvider> implements DatabaseContext {
+export class DBProviderAdapter<P extends WorkflowProvider> implements DatabaseContext<string> {
   private readonly context: EventSourcingContext
 
   constructor(readonly provider: P, options: Options = {}) {
@@ -65,12 +65,9 @@ export class DBProviderAdapter<P extends WorkflowProvider> implements DatabaseCo
     return this.context.replay(handler)
   }
 
-  async createAction(input: ActionData): Promise<void> {
+  async createAction(input: ActionData): Promise<string> {
     const { provider } = this
-    if (!provider.createAction || !provider.updateAction) {
-      await this.context.createAction(input)
-      return
-    }
+    if (!provider.createAction || !provider.updateAction) return this.context.createAction(input)
     const { actor, object, action, metadata, status } = input
     const { id } = await provider.createAction({
       actor,
@@ -80,6 +77,7 @@ export class DBProviderAdapter<P extends WorkflowProvider> implements DatabaseCo
       ...(metadata && { meta: metadata }),
     })
     if (status && status !== 'pending') await provider.updateAction(id, { status })
+    return id
   }
 
   async completeAction(id: string, result: unknown) {

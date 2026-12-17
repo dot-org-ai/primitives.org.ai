@@ -234,7 +234,9 @@ export function deskHost(clock, provider) {
           policy?.source === scope.startup + '/shipping-manual' &&
           !!policy.value.trim() &&
           route.every(([, role]) => policy.roles.includes(role)),
-        staffed: plan.definition.roles.every((r) => plan.staff.some((seat) => seat.role === r.id)),
+        staffed: plan.definition.roles.every((r) =>
+          plan.staff.some((seat) => seat.role.id === r.id)
+        ),
         'independent-review':
           steps?.length === route.length &&
           steps[1].independentOf?.includes('acquire') &&

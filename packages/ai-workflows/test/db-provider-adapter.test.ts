@@ -375,6 +375,26 @@ describe('DBProviderAdapter', () => {
   })
 
   describe('createAction()', () => {
+    it.each(['native', 'fallback'])(
+      'returns the persisted %s action ID for completion',
+      async (mode) => {
+        const native = mode === 'native' ? createMockDBProviderExtended() : undefined
+        const provider = native ?? createMockDBProvider()
+        const adapter: DatabaseContext<string> = createDBProviderAdapter(provider)
+        const id = await adapter.createAction({
+          actor: 'agent:desk',
+          object: 'Order/order-1',
+          action: 'review',
+          status: 'active',
+        })
+        const read = () => (native ? native.getAction(id) : provider.get('WorkflowAction', id))
+        expect(id).toBeTypeOf('string')
+        expect(await read()).toMatchObject({ status: 'active' })
+        await adapter.completeAction(id, { approved: true })
+        expect(await read()).toMatchObject({ status: 'completed' })
+      }
+    )
+
     it('should create an action in the DBProvider', async () => {
       const mockProvider = createMockDBProvider()
       const adapter = createDBProviderAdapter(mockProvider)
