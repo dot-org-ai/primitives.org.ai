@@ -1808,16 +1808,21 @@ async function resolveForwardExact(
         if (!Array.isArray(ids)) continue
         const matches: string[] = []
         for (const [index, targetId] of ids.entries()) {
-          const recorded = matchedType(resolved, fieldName, field.isArray ? index : undefined)
-          const found = field.unionTypes
-            ? await lookupReference(
+          let targetType = field.relatedType!
+          if (field.unionTypes) {
+            const recorded = matchedType(resolved, fieldName, field.isArray ? index : undefined)
+            if (recorded && possibleTypes.includes(recorded)) {
+              targetType = recorded
+            } else {
+              const found = await lookupReference(
                 targetId,
                 possibleTypes,
-                recorded && possibleTypes.includes(recorded) ? recorded : undefined,
+                undefined,
                 provider.get.bind(provider)
               )
-            : undefined
-          const targetType = found?.type ?? field.relatedType!
+              if (found) targetType = found.type
+            }
+          }
           if (field.isArray) pendingRelations.push({ fieldName, targetType, targetId })
           matches.push(targetType)
         }

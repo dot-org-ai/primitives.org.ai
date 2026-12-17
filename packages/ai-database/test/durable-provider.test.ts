@@ -244,27 +244,34 @@ describe('scoped provider', () => {
     expect(await db.Book.list().map((b) => b.owner.name)).toEqual(['Alice'])
   })
 
-  test('respects recorded union members on create when multiple types contain the ID', async () => {
-    const provider = createMemoryProvider()
-    await provider.create('Agent', 'same', { name: 'Rover' })
-    await provider.create('User', 'same', { name: 'Alice' })
-    const db = DB(
-      {
-        User: { name: 'string' },
-        Agent: { name: 'string' },
-        Book: { owner: '->User|Agent', authors: ['->User|Agent'] },
-      },
-      { provider }
-    )
-    const data = {
-      owner: 'same',
-      owner$matchedType: 'Agent',
-      authors: ['same'],
-      authors$matchedTypes: ['Agent'],
+  test.each([true, false])(
+    'retains the recorded union member on create when the target exists: %s',
+    async (exists) => {
+      const provider = createMemoryProvider()
+      if (exists) await provider.create('Agent', 'same', { name: 'Rover' })
+      await provider.create('User', 'same', { name: 'Alice' })
+      const db = DB(
+        {
+          User: { name: 'string' },
+          Agent: { name: 'string' },
+          Book: { owner: '->User|Agent', authors: ['->User|Agent'] },
+        },
+        { provider }
+      )
+      const data = {
+        owner: 'same',
+        owner$matchedType: 'Agent',
+        authors: ['same'],
+        authors$matchedTypes: ['Agent'],
+      }
+      await db.Book.create('b', data)
+      expect(await provider.get('Book', 'b')).toMatchObject(data)
+      const book = await db.Book.get('b')
+      const rover = expect.objectContaining({ name: 'Rover' })
+      expect(await book!.owner).toEqual(exists ? rover : null)
+      expect(await book!.authors).toEqual(exists ? [rover] : [])
     }
-    await db.Book.create('b', data)
-    expect(await provider.get('Book', 'b')).toMatchObject(data)
-  })
+  )
 
   test('retains matched types on nested batch loads for single and array fields', async () => {
     const provider = createMemoryProvider()
