@@ -1,12 +1,4 @@
-/**
- * Tests for the DurableExecutionAdapter port and its in-memory stub.
- *
- * The in-memory stub is the only adapter shipped in this bead (Phase 0). The
- * goal of these tests is twofold: (1) prove the port shape compiles and is
- * exercisable end-to-end without leaning on a real backend; (2) document the
- * port semantics callers can rely on across all adapters (run, step memo,
- * retries, sleep, waitForEvent timeouts, schedule subscription).
- */
+/** Exercise durable execution semantics without a backend. */
 
 import { describe, expect, it, vi } from 'vitest'
 
@@ -48,6 +40,50 @@ describe('DurableExecutionAdapter port', () => {
     expect(captured!.name).toBe('named')
     expect(typeof captured!.instanceId).toBe('string')
     expect(captured!.instanceId.length).toBeGreaterThan(0)
+  })
+
+  it('keeps overlapping runs and standalone calls independent', async () => {
+    const dx = createInMemoryDurableExecution()
+    const run = (name: string) =>
+      dx.run(
+        name,
+        async (ctx) => {
+          await ctx.waitForEvent('start-' + name)
+          const value = await ctx.step('reserve', async () => name)
+          dx.emit('ready-' + name, true)
+          await ctx.waitForEvent('end-' + name)
+          return value
+        },
+        undefined
+      )
+    const a = run('A')
+    const b = run('B')
+    const readyB = dx.waitForEvent('ready-B')
+    dx.emit('start-B', true)
+    await readyB
+    const readyA = dx.waitForEvent('ready-A')
+    dx.emit('start-A', true)
+    await readyA
+    expect(dx.emit('end-A', true)).toBe(true)
+    expect(dx.emit('end-B', true)).toBe(true)
+    expect(await Promise.all([a, b])).toEqual(['A', 'B'])
+    expect(await dx.step('reserve', async () => 'outside')).toBe('outside')
+    expect(await dx.step('reserve', async () => 'again')).toBe('again')
+  })
+
+  it('shares an in-flight step but lets a later call retry after failure', async () => {
+    const dx = createInMemoryDurableExecution()
+    await dx.run(
+      'charge',
+      async (ctx) => {
+        const fn = vi.fn(async () => 'paid').mockRejectedValueOnce(Error('offline'))
+        const attempts = await Promise.allSettled([ctx.step('pay', fn), ctx.step('pay', fn)])
+        expect(attempts.map((step) => step.status)).toEqual(['rejected', 'rejected'])
+        expect(await ctx.step('pay', fn)).toBe('paid')
+        expect(fn).toHaveBeenCalledTimes(2)
+      },
+      undefined
+    )
   })
 
   it('memoizes step results within a run', async () => {
@@ -194,6 +230,21 @@ describe('DurableExecutionAdapter port', () => {
     const promise = dx.waitForEvent<number>('Order.placed')
     expect(dx.emit('Order.placed', 42)).toBe(true)
     await expect(promise).resolves.toBe(42)
+  })
+
+  it('removes the timeout after delivery and rejects invalid durations before queuing', async () => {
+    vi.useFakeTimers()
+    try {
+      const dx = createInMemoryDurableExecution()
+      const timers = vi.getTimerCount()
+      await expect(dx.waitForEvent('decision', 'invalid')).rejects.toThrow(/duration/)
+      const pending = dx.waitForEvent('decision', 500)
+      expect(dx.emit('decision', 'approve')).toBe(true)
+      await expect(pending).resolves.toBe('approve')
+      expect(vi.getTimerCount()).toBe(timers)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('waitForEvent times out with WaitForEventTimeoutError', async () => {

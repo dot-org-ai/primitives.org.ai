@@ -496,6 +496,26 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       expect(result).toBe('ok')
     })
 
+    it('dispatches a fired schedule through the current registry even after unsubscribe', async () => {
+      const { binding, created } = makeFakeBinding()
+      const dx = createCloudflareWorkflowsDurableExecution({ binding, delay: async () => {} })
+      const sub = dx.defineSchedule('daily', '* * * * *', async () => 'old')
+      dx.register('daily', async () => 'current')
+      await dx.runSchedule('daily')
+      sub.unsubscribe()
+      const { step } = makeFakeStep()
+      await expect(
+        dx.entrypointHandler(
+          {
+            payload: created[0]!.params,
+            instanceId: 'triggered',
+          },
+          step
+        )
+      ).resolves.toBe('current')
+      await expect(dx.runSchedule('daily')).rejects.toThrow(/no schedule registered/)
+    })
+
     it('runSchedule throws when the schedule is not registered', async () => {
       const { binding } = makeFakeBinding()
       const dx = createCloudflareWorkflowsDurableExecution({ binding })

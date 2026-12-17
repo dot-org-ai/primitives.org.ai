@@ -217,7 +217,10 @@ describe('createInProcessDurableExecution — wrapped (runtime integration)', ()
     await dx.run(
       'with-db',
       async (ctx) => {
-        await ctx.step('write', async () => 'ok')
+        await Promise.all([
+          ctx.step('write', async () => 'ok'),
+          ctx.step('write', async () => 'unexpected duplicate'),
+        ])
       },
       undefined
     )

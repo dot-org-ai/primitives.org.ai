@@ -252,7 +252,7 @@ export interface WorkflowsBindingLike<PARAMS = unknown> {
  * `cloudflare:workers`. Real callers receive an actual `WorkflowEntrypoint`
  * subclass; tests can stub it.
  */
-export interface WorkflowEntrypointLike<Env = unknown, T = unknown> {
+export interface WorkflowEntrypointLike<_Env = unknown, T = unknown> {
   run(event: Readonly<WorkflowEventLike<T>>, step: WorkflowStepLike): Promise<unknown>
 }
 
@@ -452,7 +452,7 @@ export function createCloudflareWorkflowsDurableExecution(
     options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
   const registry = new Map<string, WorkflowFn>()
-  const schedules = new Map<string, { cron: string; fn: WorkflowFn<unknown, undefined> }>()
+  const schedules = new Set<string>()
 
   function resolveBinding(): WorkflowsBindingLike {
     const b = options.binding
@@ -613,13 +613,11 @@ export function createCloudflareWorkflowsDurableExecution(
     fn: WorkflowFn<TResult, TInput>,
     input: TInput
   ): Promise<TResult> {
-    // Implicitly register if the caller supplied a body. Allows the
-    // canonical port shape `dx.run(name, fn, input)` without a separate
-    // register() step. If the same name is later run() with no body, the
-    // most recent registration wins — matching the in-process adapter.
-    if (typeof fn === 'function') {
-      registry.set(name, fn as WorkflowFn)
-    }
+    register(name, fn)
+    return start<TResult, TInput>(name, input)
+  }
+
+  async function start<TResult, TInput>(name: string, input: TInput): Promise<TResult> {
     const binding = resolveBinding()
     const envelope: WorkflowEnvelope<TInput> = { __wfName: name, __wfInput: input }
     const instance = await binding.create({ params: envelope })
@@ -675,11 +673,11 @@ export function createCloudflareWorkflowsDurableExecution(
 
   function schedule<TResult = unknown>(
     name: string,
-    cron: string,
+    _cron: string,
     fn: WorkflowFn<TResult, undefined>
   ): Subscription {
-    schedules.set(name, { cron, fn: fn as WorkflowFn<unknown, undefined> })
-    registry.set(name, fn as WorkflowFn)
+    schedules.add(name)
+    register(name, fn)
     return {
       id: name,
       unsubscribe(): void {
@@ -689,23 +687,14 @@ export function createCloudflareWorkflowsDurableExecution(
     }
   }
 
-  function defineSchedule<TResult = unknown>(
-    name: string,
-    cron: string,
-    fn: WorkflowFn<TResult, undefined>
-  ): Subscription {
-    return schedule(name, cron, fn)
-  }
-
   async function runSchedule(name: string): Promise<unknown> {
-    const entry = schedules.get(name)
-    if (!entry) {
+    if (!schedules.has(name)) {
       throw new Error(
         `Cloudflare Workflows adapter: no schedule registered for "${name}". ` +
           'Call adapter.defineSchedule(name, cron, fn) before invoking runSchedule.'
       )
     }
-    return run(name, entry.fn, undefined)
+    return start(name, undefined)
   }
 
   const adapter: CloudflareWorkflowsDurableExecution = {
@@ -718,7 +707,7 @@ export function createCloudflareWorkflowsDurableExecution(
     sleepUntil,
     waitForEvent,
     schedule,
-    defineSchedule,
+    defineSchedule: schedule,
     runSchedule,
     entrypointHandler,
   }
@@ -773,7 +762,7 @@ export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => 
  * call without `Base` and the adapter's dispatch logic is exercised against
  * the structural fake.
  */
-export function createWorkflowEntrypoint<Env = unknown, T = unknown>(
+export function createWorkflowEntrypoint<_Env = unknown, T = unknown>(
   adapter: CloudflareWorkflowsDurableExecution,
   Base?: WorkflowEntrypointConstructor
 ): WorkflowEntrypointConstructor {
