@@ -51,6 +51,36 @@ granted. Automatic relocation and production migration remain disabled.
 Run `pnpm --filter digital-objects build` and `pnpm --filter digital-objects
 test:owner` to exercise SQLite transactions and alarms in local workerd.
 
+### Reservations and SQLite upgrade
+
+Reserve against integer `remaining` and `next` fields. An accepted sale records the
+print in its receipt, claims the order and advances the lowest safe next print
+for that type and ID. These changes share the journal transaction. Removing a
+`reservedBy` link, deleting a record or restoring data at the same key cannot
+release either claim. Replenish inventory with a next value at least as high as
+all prior post-sale values. Keep an original sale key and command for retries.
+A manual import of `reservedBy` requires safe post-sale counters and enough new
+print numbers for all newly claimed orders. Copy complete claim history when
+restoring a generation. A snapshot can omit sales whose links were removed.
+
+For prior SQLite owners, the first authorized mutation after the upgrade
+backfills `owner_print_floors` and missing order IDs from immutable history.
+Each attempt scans at most 64 positions and processes at most 1 MiB of version
+and receipt bodies, except that a larger first record is processed alone.
+The progress row in `owner_claim_migration` commits with the claims. Retry the
+same command on `reservation_migration_pending` until the final page completes.
+No business write takes effect while progress is incomplete. Historical reads
+stay available. Completed owners check one migration row on the first write of
+a new wake and perform indexed lookups thereafter.
+
+Stop on `reservation_history_gap`. Compare the journal with the externally
+acknowledged head and restore the full verified prefix before reopening writes.
+Malformed imported counters or contradictory historical sales quarantine that
+record with a floor of -1. Reconcile against the original receipts under an
+external fence. Never clear that floor, truncate history or roll back to a
+writer that does not maintain the claims. Keep affected writes disabled during
+application rollback until a compatible owner is in place.
+
 ## Core Concepts
 
 ### Nouns and Things

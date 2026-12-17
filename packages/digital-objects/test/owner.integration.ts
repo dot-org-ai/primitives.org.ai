@@ -3,7 +3,7 @@ import { expect, test } from 'vitest'
 import type { Command, Route } from '../src/durable-contract.js'
 import type { OwnerReceipt } from '../src/durable-worker.js'
 import { canonical, sha256, verifyVersion } from '../src/durable-contract.js'
-import type { Directory, TestOwner } from './owner.fixture.js'
+import { type Directory, TestOwner } from './owner.fixture.js'
 
 declare module 'cloudflare:test' {
   interface ProvidedEnv {
@@ -479,4 +479,104 @@ test('a longer journal with a missing checkpoint position cannot satisfy the reg
     state.storage.sql.exec('DELETE FROM owner_versions WHERE pos=?',first!.seq.padStart(20,'0'))
   })
   await expect(owner.head(route)).rejects.toThrow('owner_rollback')
+})
+
+test('a print stays sold through data reset, unlink and recreation, also within a batch', async () => {
+  const {route,owner} = await setup('trial')
+  const reset = command('reset',{data:create.data!})
+  const deletion = command('delete',{deleted:1})
+  const orderB = command('saleB',{reserve:{order:'B'}})
+  await expect(owner.mutateBatch(route,[create,reserve,reset,orderB],1)).rejects.toThrow('reservation_conflict')
+  expect(await owner.history(route)).toEqual([])
+  const [seed,sale] = await owner.mutateBatch(route,[create,reserve],1)
+  expect(sale!.result).toEqual({order:'order:42',print:40})
+  await expect(owner.mutate(route,reset)).rejects.toThrow('reservation_conflict')
+  await expect(owner.mutate(route,command('strip',{data:'{}'}))).rejects.toThrow('invalid_reservation')
+  await expect(owner.mutate(route,command('duplicate',{data:'{"remaining":1,"next":40,"next":41}'})))
+    .rejects.toThrow('invalid_reservation')
+  await owner.mutate(route,command('unlink',{rels:[{verb:'reservedBy',ref:'order:42',deleted:1}]}))
+  await owner.mutate(route,deletion)
+  await expect(owner.mutate(route,reset)).rejects.toThrow('reservation_conflict')
+  expect(await owner.mutate(route,reserve)).toEqual(sale)
+  expect(await owner.mutate(route,create)).toEqual(seed)
+  await owner.mutate(route,command('refill',{data:'{"remaining":1,"next":41}'}))
+  await expect(owner.mutate(route,{...orderB,event:'abort'})).rejects.toThrow('injected_rollback')
+  expect((await owner.mutate(route,orderB)).result).toEqual({order:'B',print:41})
+  expect(await owner.history(route)).toHaveLength(6)
+  for (const change of [{id:'other'},{type:'Other'}]) {
+    const key=JSON.stringify(change)
+    await owner.mutate(route,command('seed'+key,{...change,data:create.data!}))
+    const other=command('sale'+key,{...change,reserve:reserve.reserve!})
+    expect((await owner.mutate(route,other)).result).toEqual({order:'order:42',print:40})
+  }
+})
+
+test('imported claims require safe counters and cannot be reused after later unlink', async () => {
+  const {route,owner} = await setup('trial')
+  const edge={verb:'reservedBy',ref:'A',deleted:0 as const}
+  const claim=command('copy',{event:'restore',data:'{"remaining":1,"next":41}',rels:[edge]})
+  await expect(owner.mutate(route,{...claim,data:'{}'})).rejects.toThrow('invalid_reservation')
+  await owner.mutate(route,claim)
+  await owner.mutate(route,command('unlink',{rels:[{...edge,deleted:1}]}))
+  await expect(owner.mutate(route,command('reset',{data:create.data!}))).rejects.toThrow('reservation_conflict')
+  await expect(owner.mutate(route,command('claimB',{rels:[{...edge,ref:'B'}]}))).rejects.toThrow('reservation_conflict')
+  await owner.mutate(route,command('relink',{rels:[edge]}))
+  await expect(owner.mutate(route,command('repeat',{reserve:{order:'A'}}))).rejects.toThrow('order_conflict')
+  expect((await owner.mutate(route,command('B',{reserve:{order:'B'}}))).result).toEqual({order:'B',print:41})
+})
+
+// Run a new owner over the same durable storage without reusing wake-local
+// state. Simulate a pre-upgrade SQLite image by retaining all prior tables.
+async function reopenLegacy(owner:DurableObjectStub<TestOwner>, route:Route, cmd:Command) {
+  return runInDurableObject(owner,async (_,state)=>{
+    const fresh=new TestOwner(state,env)
+    fresh.enableBatch(true)
+    return await fresh.mutate(route,cmd)
+  })
+}
+
+test('an interrupted upgrade resumes at the committed prefix before any new write', async () => {
+  const {route,owner} = await setup('trial')
+  const imported=command('import',{event:'restore',id:'other',data:'{"remaining":1,"next":80}',
+    rels:[{verb:'reservedBy',ref:'remote',deleted:0}]})
+  await owner.mutateBatch(route,[create,reserve,command('delete',{deleted:1}),
+    ...Array.from({length:61},(_,i)=>command('edit'+i,{id:'pad',data:'{}'}))],1)
+  await owner.mutateBatch(route,[imported,command('delete2',{id:'other',deleted:1})],1)
+  const before = await owner.history(route)
+  await runInDurableObject(owner,(_,state)=>{
+    state.storage.sql.exec('DROP TABLE owner_print_floors; DROP TABLE owner_claim_migration; DELETE FROM owner_orders;')
+  })
+  const reset=command('reset',{data:create.data!})
+  await expect(reopenLegacy(owner,route,reset)).rejects.toThrow('reservation_migration_pending')
+  expect(await owner.history(route)).toEqual(before)
+  await runInDurableObject(owner,(_,state)=>{
+    expect(state.storage.sql.exec('SELECT pos,done FROM owner_claim_migration').one())
+      .toEqual({pos:'64'.padStart(20,'0'),done:0})
+    expect(state.storage.sql.exec('SELECT id,next FROM owner_print_floors').toArray())
+      .toEqual([{id:create.id,next:41}])
+  })
+  await expect(reopenLegacy(owner,route,reset)).rejects.toThrow('reservation_conflict')
+  await expect(reopenLegacy(owner,route,{...reset,id:'other'})).rejects.toThrow('reservation_conflict')
+  expect(await owner.history(route)).toEqual(before)
+  const ok=command('safe',{data:'{"remaining":1,"next":41}'})
+  expect((await reopenLegacy(owner,route,ok)).seq).toBe('67')
+  await expect(reopenLegacy(owner,route,command('again',{reserve:reserve.reserve!}))).rejects.toThrow('order_conflict')
+  expect((await reopenLegacy(owner,route,command('new',{reserve:{order:'B'}}))).result).toEqual({order:'B',print:41})
+  await runInDurableObject(owner,(_,state)=>{
+    expect(state.storage.sql.exec('SELECT pos,done FROM owner_claim_migration').one())
+      .toEqual({pos:'66'.padStart(20,'0'),done:1})
+  })
+})
+
+test('legacy unsafe imports are quarantined while unrelated records still work', async () => {
+  const {route,owner} = await setup('trial')
+  await owner.mutateBatch(route,[create,reserve],1)
+  await runInDurableObject(owner,(_,state)=>{
+    // A contradictory pre-upgrade receipt has no safe lower bound.
+    state.storage.sql.exec(`UPDATE owner_versions SET receipt=json_set(receipt,'$.result.print',22)
+      WHERE act='sale'; DROP TABLE owner_print_floors; DROP TABLE owner_claim_migration;`)
+  })
+  await expect(reopenLegacy(owner,route,command('refill',{data:'{"remaining":2,"next":41}'})))
+    .rejects.toThrow('reservation_conflict')
+  expect((await reopenLegacy(owner,route,command('other',{id:'another',data:'{}'}))).seq).toBe('3')
 })

@@ -127,6 +127,7 @@ export class MeteredSql {
  */
 export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   #sql: MeteredSql
+  #claimsReady = false
   #usage = {
     sample: 0, grants: 0, attempts: 0, failures: 0, commits: 0, replays: 0, peakPending: 0,
     intentBytes: 0, versionBytes: 0, receiptBytes: 0, linkChanges: 0,
@@ -154,6 +155,12 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         type TEXT NOT NULL, id TEXT NOT NULL, verb TEXT NOT NULL, ref TEXT NOT NULL,
         PRIMARY KEY(type,id,verb,ref)
       ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS owner_print_floors (
+        type TEXT NOT NULL, id TEXT NOT NULL, next INTEGER NOT NULL, PRIMARY KEY(type,id)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS owner_claim_migration (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), pos TEXT NOT NULL, done INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS owner_orders (
         type TEXT NOT NULL, id TEXT NOT NULL, order_id TEXT NOT NULL, PRIMARY KEY(type,id,order_id)
       ) WITHOUT ROWID;
@@ -335,28 +342,102 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     }
   }
 
-  #reservation(previous: Version, order: string) {
-    const { remaining, next } = JSON.parse(previous.data)
+  #counters(data: string) {
+    const { remaining, next } = JSON.parse(data)
     if (!Number.isSafeInteger(remaining) || remaining < 0 || !Number.isSafeInteger(next) ||
-        next < 0 || next === Number.MAX_SAFE_INTEGER) throw Error('invalid_reservation')
-    if (!remaining) throw Error('sold_out')
+        next < 0) throw Error('invalid_reservation')
     // SQLite updates only these fields without rounding unrelated large numbers.
     // Reject duplicate or non-canonical counter keys that SQLite would update ambiguously.
     const counters = this.#sql.exec<{ key: string, value: number }>(
-      "SELECT key,value FROM json_each(?) WHERE key IN ('remaining','next')", previous.data
+      "SELECT key,value FROM json_each(?) WHERE key IN ('remaining','next')", data
     ).toArray()
     if (counters.length !== 2 || !counters.some(c => c.key === 'remaining' && c.value === remaining) ||
         !counters.some(c => c.key === 'next' && c.value === next)) throw Error('invalid_reservation')
+    return { remaining: remaining as number, next: next as number }
+  }
+
+  #floor(type: string, id: string) {
+    return this.#sql.exec<{ next: number }>(
+      'SELECT next FROM owner_print_floors WHERE type=? AND id=?', type, id
+    ).toArray()[0]?.next
+  }
+
+  #setFloor(type: string, id: string, next: number) {
+    this.#sql.exec(
+      'INSERT OR REPLACE INTO owner_print_floors(type,id,next) VALUES(?,?,?)', type, id, next
+    )
+  }
+
+  // Upgrade prior SQLite owners a bounded page at a time. Only an authorized
+  // mutation can drive this cursor. Reads of historical versions stay available.
+  // The progress row and all its claims commit together, before any new write.
+  #migrateClaims() {
+    const done = this.ctx.storage.transactionSync(() => {
+      const progress = this.#sql.exec<{ pos: string, done: number }>(
+        'SELECT pos,done FROM owner_claim_migration WHERE singleton=1'
+      ).toArray()[0]
+      if (progress?.done) return true
+      let pos = progress?.pos ?? position('0')
+      const rows = this.#sql.exec<{ pos: string, bytes: number }>(
+        `SELECT pos,length(CAST(version AS BLOB))+length(CAST(receipt AS BLOB)) AS bytes
+         FROM owner_versions WHERE pos>? ORDER BY pos LIMIT 64`, pos
+      ).toArray()
+      let bytes = 0
+      for (const row of rows) {
+        if (bytes && bytes + row.bytes > 1 << 20) break
+        if (BigInt(row.pos) !== BigInt(pos) + 1n) throw Error('reservation_history_gap')
+        bytes += row.bytes
+        pos = row.pos
+        const body = this.#sql.exec<{ version: string, receipt: string }>(
+          'SELECT version,receipt FROM owner_versions WHERE pos=?', pos
+        ).one()
+        const version: Version = JSON.parse(body.version)
+        const receipt: OwnerReceipt = JSON.parse(body.receipt)
+        const links = version.rels.filter(link => !link.deleted && link.verb === 'reservedBy')
+        const sale = 'print' in receipt.result ? receipt.result : undefined
+        if (!links.length && !sale) continue
+        const { type, id } = version
+        for (const link of links) this.#claimOrder(type, id, link.ref)
+        const prior = this.#floor(type, id) ?? 0
+        let next: number
+        try { next = this.#counters(version.data).next }
+        catch (error) {
+          if (!(error instanceof Error) || error.message !== 'invalid_reservation') throw error
+          next = -1
+        }
+        // Prior versions allowed inconsistent imports and even duplicate sales.
+        // Quarantine affected records while allowing unrelated records to progress.
+        if (prior < 0 || next < links.length || next < prior ||
+            (sale && (next <= prior || next !== sale.print + 1 || links.length !== 1 ||
+             links[0]!.ref !== sale.order))) next = -1
+        this.#setFloor(type, id, next)
+      }
+      const more = this.#sql.exec('SELECT 1 FROM owner_versions WHERE pos>? LIMIT 1', pos).toArray().length
+      this.#sql.exec('INSERT OR REPLACE INTO owner_claim_migration(singleton,pos,done) VALUES(1,?,?)',
+        pos, more ? 0 : 1)
+      return !more
+    })
+    if (!done) throw Error('reservation_migration_pending')
+    this.#claimsReady = true
+  }
+
+  #claimOrder(type: string, id: string, order: string): number {
+    return this.#sql.exec(
+      'INSERT OR IGNORE INTO owner_orders(type,id,order_id) VALUES(?,?,?) RETURNING order_id',
+      type, id, order
+    ).toArray().length
+  }
+
+  #reservation(previous: Version, order: string) {
+    const { remaining, next } = this.#counters(previous.data)
+    if (next === Number.MAX_SAFE_INTEGER) throw Error('invalid_reservation')
+    if (!remaining) throw Error('sold_out')
     const { data } = this.#sql.exec<{ data: string }>(
       "SELECT json_set(?, '$.remaining', ?, '$.next', ?) AS data", previous.data, remaining - 1, next + 1
     ).one()
     const changed = JSON.parse(data)
     if (changed.remaining !== remaining - 1 || changed.next !== next + 1) throw Error('invalid_reservation')
-    const purchase = this.#sql.exec(
-      'INSERT OR IGNORE INTO owner_orders(type,id,order_id) VALUES(?,?,?) RETURNING order_id',
-      previous.type, previous.id, order
-    )
-    if (!purchase.toArray().length) throw Error('order_conflict')
+    if (!this.#claimOrder(previous.type, previous.id, order)) throw Error('order_conflict')
     return {
       data,
       rels: [{ verb: 'reservedBy', ref: order, deleted: 0 as const }],
@@ -406,6 +487,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       this.#usage.intentBytes += Buffer.byteLength(encoded)
       return { cmd, intent, inputHash: sha256(encoded) }
     })
+    if (!this.#claimsReady) this.#migrateClaims()
     // Arm before the write. A rollback may cause an idle wakeup. A committed
     // row cannot be stranded between the SQLite commit and alarm registration.
     if (this.deliver && await this.ctx.storage.getAlarm() === null) {
@@ -476,17 +558,26 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
           'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
           position(seq), row.digest, versionText, act, step, key, receiptText
         )
+        let claims = sale ? 1 : 0
         for (const link of rels) {
           // Imported reserved orders retain their claims after unlinking.
           if (!sale && !link.deleted && link.verb === 'reservedBy') {
-            this.#sql.exec(
-              'INSERT OR IGNORE INTO owner_orders(type,id,order_id) VALUES(?,?,?)', type, id, link.ref
-            )
+            claims += this.#claimOrder(type, id, link.ref)
           }
           this.#sql.exec(link.deleted
             ? 'DELETE FROM owner_links WHERE type=? AND id=? AND verb=? AND ref=?'
             : 'INSERT OR IGNORE INTO owner_links(type,id,verb,ref) VALUES(?,?,?,?)',
             type, id, link.verb, link.ref)
+        }
+        // An unlink, tombstone or recreate must never release an issued print.
+        // Replaying a known receipt already returned above without a new claim.
+        if (claims || (prev && !deleted && cmd.data !== undefined)) {
+          const floor = this.#floor(type, id)
+          if (floor !== undefined || claims) {
+            const next = sale ? sale.result.print + 1 : this.#counters(row.data).next
+            if (floor === -1 || next < (floor ?? 0) + claims) throw Error('reservation_conflict')
+            if (claims) this.#setFloor(type, id, next)
+          }
         }
         changes.push(row)
         links += rels.length
