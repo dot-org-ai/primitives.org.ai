@@ -1396,7 +1396,6 @@ export function DB<TSchema extends DatabaseSchema>(
       wrappedOps.resolve = resolveFn
 
       // Update create to support draftOnly option and wire through draft/resolve
-      const originalCreate = wrappedOps.create
       wrappedOps.create = async (...args: unknown[]): Promise<unknown> => {
         // Parse arguments - can be (data, options?) or (id, data, options?)
         // Type assertions here are necessary because variadic args are typed as unknown[]
@@ -1453,15 +1452,7 @@ export function DB<TSchema extends DatabaseSchema>(
         delete finalData['$errors']
         delete finalData['$type']
 
-        // Call originalCreate with the resolved data using the pre-generated ID
-        // Pass _preResolved flag to skip internal draft/resolve in entity-operations.create()
-        // Type assertion to Function is necessary for dynamic method call with spread args
-        return (originalCreate as (...a: unknown[]) => Promise<unknown>).call(
-          wrappedOps,
-          preGeneratedId,
-          finalData,
-          { ...options, _preResolved: true }
-        )
+        return baseOps.create(preGeneratedId, finalData, options)
       }
 
       // Add seed method if entity has seed configuration
@@ -1750,7 +1741,7 @@ async function generateEntity(
     } else if (field.operator === '->' && field.direction === 'forward') {
       // Recursively generate nested forward exact relations
       // This handles cases like Person.bio -> Bio (single relations, not arrays)
-      // Array relations are handled by resolveForwardExact or cascadeGenerate
+      // Array generation is handled by cascadeGenerate.
       if (!field.isOptional && !field.isArray) {
         const nestedGenerated = await generateEntity(
           field.relatedType!,
@@ -1769,13 +1760,8 @@ async function generateEntity(
 }
 
 /**
- * Resolve forward exact (->) fields by auto-generating related entities
- *
- * When creating an entity with a -> field, if no value is provided,
- * we auto-generate the related entity and link it.
- *
- * Returns resolved data and pending relationships that need to be created
- * after the parent entity is created (for array fields).
+ * Resolve supplied forward IDs, queue array links and generate missing
+ * required single references. Only cascadeGenerate creates array entries.
  *
  * @param parentId - Pre-generated ID of the parent entity, so generated children
  *                   can set backward references to it
@@ -1786,8 +1772,7 @@ async function resolveForwardExact(
   entity: ParsedEntity,
   schema: ParsedSchema,
   provider: DBProvider,
-  parentId: string,
-  resolveOptions?: { skipArrayGeneration?: boolean }
+  parentId: string
 ): Promise<{
   data: Record<string, unknown>
   pendingRelations: Array<{ fieldName: string; targetType: string; targetId: string }>
@@ -1833,64 +1818,21 @@ async function resolveForwardExact(
         continue
       }
 
-      // Skip optional fields - they shouldn't auto-generate
-      if (field.isOptional) continue
+      if (field.isOptional || field.isArray) continue
 
-      if (field.isArray) {
-        // When cascade is enabled, skip array generation - cascadeGenerate will handle it
-        // with proper depth control
-        if (resolveOptions?.skipArrayGeneration) continue
+      // Single non-optional forward relation - generate the related entity
+      // For union types, use first type for generation
+      const generateType = field.relatedType!
+      const generated = await generateEntity(
+        generateType,
+        field.prompt,
+        { parent: typeName, parentData: data, parentId },
+        schema
+      )
 
-        // Forward array relation - check if we should auto-generate
-        const relatedEntity = schema.entities.get(field.relatedType!)
-        if (!relatedEntity) continue
-
-        // Check if related entity has a backward ref to this type (symmetric relationship)
-        let hasBackwardRef = false
-        for (const [, relField] of relatedEntity.fields) {
-          if (
-            relField.isRelation &&
-            relField.relatedType === typeName &&
-            relField.direction === 'backward'
-          ) {
-            hasBackwardRef = true
-            break
-          }
-        }
-
-        // Check if related entity has required non-relation fields
-        let hasRequiredScalarFields = false
-        for (const [, relField] of relatedEntity.fields) {
-          if (!relField.isRelation && !relField.isOptional) {
-            hasRequiredScalarFields = true
-            break
-          }
-        }
-
-        // Decide whether to auto-generate:
-        // - If there's a symmetric backward ref AND required scalars, skip (prevents duplicates)
-        // - Otherwise, generate if the related entity can be meaningfully generated
-        // - For union types, be more lenient to allow polymorphic generation
-        const shouldSkip = hasBackwardRef && hasRequiredScalarFields
-        const canGenerate =
-          !shouldSkip &&
-          (hasBackwardRef || // Symmetric ref without required scalars
-            field.prompt || // Has a generation prompt
-            field.unionTypes || // Union types should generate from first type
-            !hasRequiredScalarFields) // No required fields to worry about
-
-        if (!canGenerate) continue
-
-        // For union types, use first type for generation
-        const generateType = field.relatedType!
-        const generated = await generateEntity(
-          generateType,
-          field.prompt,
-          { parent: typeName, parentData: data, parentId },
-          schema
-        )
-
-        // Resolve any pending nested relations in the generated data
+      // Resolve any pending nested relations in the generated data
+      const relatedEntity = schema.entities.get(generateType)
+      if (relatedEntity) {
         const resolvedGenerated = await resolveNestedPending(
           generated,
           relatedEntity,
@@ -1898,48 +1840,12 @@ async function resolveForwardExact(
           provider
         )
         const created = await provider.create(generateType, undefined, resolvedGenerated)
-        resolved[fieldName] = [created['$id']]
+        resolved[fieldName] = created['$id']
+        resolved[`${fieldName}$autoGenerated`] = true
 
         // Store matched type for union types
         if (field.unionTypes) {
-          resolved[`${fieldName}$matchedTypes`] = [generateType]
-        }
-
-        // Queue relationship creation for after parent entity is created
-        pendingRelations.push({
-          fieldName,
-          targetType: generateType,
-          targetId: created['$id'] as string,
-        })
-      } else {
-        // Single non-optional forward relation - generate the related entity
-        // For union types, use first type for generation
-        const generateType = field.relatedType!
-        const generated = await generateEntity(
-          generateType,
-          field.prompt,
-          { parent: typeName, parentData: data, parentId },
-          schema
-        )
-
-        // Resolve any pending nested relations in the generated data
-        const relatedEntity = schema.entities.get(generateType)
-        if (relatedEntity) {
-          const resolvedGenerated = await resolveNestedPending(
-            generated,
-            relatedEntity,
-            schema,
-            provider
-          )
-          const created = await provider.create(generateType, undefined, resolvedGenerated)
-          resolved[fieldName] = created['$id']
-          // Mark this forward ref as auto-generated so hydrateEntity knows to create a proxy
-          resolved[`${fieldName}$autoGenerated`] = true
-
-          // Store matched type for union types
-          if (field.unionTypes) {
-            resolved[`${fieldName}$matchedType`] = generateType
-          }
+          resolved[`${fieldName}$matchedType`] = generateType
         }
       }
     }
@@ -2704,11 +2610,7 @@ async function resolveReferenceSpec(
 /**
  * Create operations for a single entity type
  */
-function createEntityOperations<T>(
-  typeName: string,
-  entity: ParsedEntity,
-  schema: ParsedSchema
-): EntityOperations<T> {
+function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schema: ParsedSchema) {
   const resolveProvider = providerFor(schema)
   const hydrate = (row: Record<string, unknown>) =>
     hydrateEntity(row, entity, schema, resolveProvider, 'references')
@@ -2758,17 +2660,13 @@ function createEntityOperations<T>(
       // Pre-generate entity ID so child entities can reference us
       const entityId = providedId || crypto.randomUUID()
 
-      // Resolve forward exact (->) fields by auto-generating related entities
-      // Pass the entityId so generated children can set backward references
-      // When cascade is enabled, skip auto-generation for array fields - cascadeGenerate will handle them
       const { data: resolvedData, pendingRelations } = await resolveForwardExact(
         typeName,
         data,
         entity,
         schema,
         provider,
-        entityId,
-        { skipArrayGeneration: true }
+        entityId
       )
 
       // Resolve forward fuzzy (~>) fields by semantic search then generation
@@ -3055,7 +2953,6 @@ function createEntityOperations<T>(
             const resolvedId = await resolveReferenceSpec(refSpec, resolved, schema, provider)
             if (resolvedId) {
               resolved[fieldName] = resolvedId
-              // Mark as auto-generated so hydrateEntity creates a thenable proxy
               resolved[`${fieldName}$autoGenerated`] = true
               options?.onResolved?.(fieldName, resolvedId)
             }
@@ -3078,7 +2975,7 @@ function createEntityOperations<T>(
 
       return resolved as Resolved<T>
     },
-  }
+  } satisfies EntityOperations<T>
 }
 
 export { parseSchema as parse }

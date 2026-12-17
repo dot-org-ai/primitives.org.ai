@@ -591,16 +591,19 @@ export function hydrateEntity(
     const stored = data[name]
     const targetType = (index?: number) => matchedType(data, name, index) ?? related.name
 
+    const hydrateRelated = (row: Row, target: ParsedEntity) => {
+      const result = hydrate(row, target)
+      if (union || arrayItems === 'ids') result['$matchedType'] = target.name
+      return result
+    }
+
     const lookup = async (provider: DBProvider, key: string, index?: number) => {
       const found = await lookupReference(key, types, matchedType(data, name, index), (type, id) =>
         loadEntity(provider, type, id)
       )
       if (!found) return null
       const target = schema.entities.get(found.type)
-      if (!target) return null
-      const result = hydrate(found.row, target)
-      if (union || arrayItems === 'ids') result['$matchedType'] = found.type
-      return result
+      return target ? hydrateRelated(found.row, target) : null
     }
 
     if (!field.isArray && stored && typeof stored === 'string') {
@@ -644,7 +647,14 @@ export function hydrateEntity(
         if (!backward) {
           if (!field.isArray) return null
           const rows = await (await resolveProvider()).related(entity.name, id, name)
-          return rows.map((row) => hydrate(row, related))
+          return rows.map((row) => {
+            const type = row['$type']
+            const target =
+              typeof type === 'string' && union?.includes(type)
+                ? schema.entities.get(type)
+                : related
+            return hydrateRelated(row, target ?? related)
+          })
         }
         if (union && field.operator === '<~') return field.isArray ? [] : null
         const provider = await resolveProvider()
@@ -662,11 +672,7 @@ export function hydrateEntity(
           if (field.isArray) {
             const backref = field.backref || inverse[0]?.[0] || entity.name.toLowerCase()
             const rows = await provider.list(type, { where: { [backref]: id } })
-            for (const row of rows) {
-              const result = hydrate(row, target)
-              if (union || arrayItems === 'ids') result['$matchedType'] = type
-              results.push(result)
-            }
+            for (const row of rows) results.push(hydrateRelated(row, target))
           } else {
             for (const [link] of inverse) {
               for (const candidate of await provider.list(type)) {

@@ -1,4 +1,4 @@
-import { describe, expect, test, vi } from 'vitest'
+import { assert, describe, expect, test, vi } from 'vitest'
 import { DB, createEntityOperations, createMemoryProvider, setProvider } from '../src/index.js'
 import { createRequestLoader, clearRequestLoader, loadEntity } from '../src/dataloader.js'
 import {
@@ -330,6 +330,34 @@ describe('scoped provider', () => {
     expect(related).not.toHaveBeenCalled()
     expect(await (await db.Team.get('absent'))!.members).toEqual([])
     expect(related).toHaveBeenCalledWith('Team', 'absent', 'members')
+  })
+
+  test('hydrates an edge-only union member and its nested reference at the same commit', async () => {
+    const { provider, client } = fixture()
+    const pins = [{ scope, commit: 'v1', heads: [initial] }]
+    const edge = { ...about, verb: 'members', ref: entityRef('Agent', 'agent') }
+    const agent = { ...initial, type: 'Agent', id: 'agent', data: '{"edition":"last"}' }
+    const query = vi
+      .spyOn(client, 'query')
+      .mockResolvedValueOnce({ pins, rows: [initial] })
+      .mockResolvedValueOnce({ pins, rows: [edge] })
+      .mockResolvedValueOnce({ pins, rows: [agent] })
+    const db = DB(
+      {
+        Edition: { members: ['->User|Agent'], remaining: 'number' },
+        User: { name: 'string' },
+        Agent: { edition: '->Edition' },
+      } as const,
+      { provider: provider.snapshot() }
+    )
+    const edition = await db.Edition.get('last')
+    const [member] = await edition!.members
+    assert(member?.$type === 'Agent')
+    expect(await member.edition).toMatchObject({ $id: 'last', remaining: 1 })
+    expect(member).toMatchObject({ $matchedType: 'Agent' })
+    expect(query.mock.calls.slice(1).map(([, , options]) => options)).toEqual(
+      Array.from({ length: 3 }, () => ({ asOf: ['v1'] }))
+    )
   })
 
   test('pins caller generations per owner across retries and rejects stale mutations or receipts', async () => {
