@@ -173,6 +173,17 @@ test('a second action cannot reserve another print for the same order', async ()
   expect((await owner.inspect(route)).receipts).toBe(2)
 })
 
+test('imported reservations keep their order claim even after unlink', async () => {
+  const { owner, route } = await setup()
+  const edge = { verb: 'reservedBy', ref: 'order:42', deleted: 0 as const }
+  const initial = await owner.mutate(route, { ...create, rels: [edge] })
+  await owner.ack(route, initial)
+  await owner.mutate(route, command('unlink', { rels: [{ ...edge, deleted: 1 }] }))
+  await expect(owner.mutate(route, reserve)).rejects.toThrow('order_conflict')
+  expect(await owner.links(route, create.type, create.id)).toEqual([])
+  expect(JSON.parse((await owner.get(route, create.type, create.id))!.data).remaining).toBe(1)
+})
+
 test('a lost response retries before checking the prior owner head, intervening edits conflict', async () => {
   const { owner, route } = await setup()
   const empty = await owner.head(route)

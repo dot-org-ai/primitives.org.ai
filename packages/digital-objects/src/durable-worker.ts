@@ -312,6 +312,13 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         type, id, position(seq)
       )
       for (const link of rels) {
+        // Authorized fork/promotion commands copy already reserved orders as
+        // explicit edges. Retain the claim even if its display edge is unlinked.
+        if (!sale && !link.deleted && link.verb === 'reservedBy') {
+          this.#sql.exec(
+            'INSERT OR IGNORE INTO owner_orders(type,id,order_id) VALUES(?,?,?)', type, id, link.ref
+          )
+        }
         this.#sql.exec(link.deleted
           ? 'DELETE FROM owner_links WHERE type=? AND id=? AND verb=? AND ref=?'
           : 'INSERT OR IGNORE INTO owner_links(type,id,verb,ref) VALUES(?,?,?,?)',
