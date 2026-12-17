@@ -178,6 +178,39 @@ const priorityOrder: Record<TaskPriority, number> = {
   low: 1,
 }
 
+type AttemptDenied = { denied: string }
+
+function retryFailedTask(task: TaskData): TaskData | AttemptDenied {
+  if (task.status !== 'failed') return { denied: 'Cannot retry task that is not failed' }
+  const previous = task.metadata?.['retryCount'] ?? 0
+  const maximum = task.metadata?.['maxRetries'] ?? Infinity
+  if (
+    typeof previous !== 'number' ||
+    !Number.isSafeInteger(previous) ||
+    previous < 0 ||
+    typeof maximum !== 'number' ||
+    (maximum !== Infinity && !Number.isSafeInteger(maximum)) ||
+    maximum < 0
+  ) {
+    return { denied: 'Invalid retry metadata' }
+  }
+  if (previous >= maximum || previous === Number.MAX_SAFE_INTEGER)
+    return { denied: `Task ${task.id} has exceeded max retries (${maximum})` }
+
+  // Omit the previous attempt's fields from both the cache and the persisted value.
+  const next: TaskData = {
+    ...task,
+    status: 'pending',
+    metadata: { ...task.metadata, retryCount: previous + 1 },
+  }
+  delete next.error
+  delete next.startedAt
+  delete next.completedAt
+  delete next.progress
+  delete next.output
+  return next
+}
+
 // ============================================================================
 // TaskStateDO - Durable Object for task persistence
 // ============================================================================
@@ -323,16 +356,47 @@ export class TaskStateDO extends DurableObject {
     return task ? this.serializeTask(task) : null
   }
 
+  async #persist(task: TaskData): Promise<TaskData> {
+    this.tasks.set(task.id, task)
+    await this.ctx.storage.put(`task:${task.id}`, task)
+    return this.serializeTask(task)
+  }
+
   async updateTask(id: string, updates: Partial<TaskData>): Promise<TaskData | null> {
     await this.ensureInitialized()
     const task = this.tasks.get(id)
-    if (!task) return null
+    return task ? this.#persist({ ...task, ...updates, id }) : null
+  }
 
-    const updated = { ...task, ...updates }
-    this.tasks.set(id, updated)
-    await this.ctx.storage.put(`task:${id}`, updated)
-
-    return this.serializeTask(updated)
+  // Check and reserve the attempt in the owner turn, before returning to
+  // the caller that runs the supplier. Competing clients see the new status.
+  async transitionAttempt(
+    id: string,
+    action: 'execute' | 'retry',
+    worker?: WorkerRef
+  ): Promise<TaskData | AttemptDenied> {
+    await this.ensureInitialized()
+    const task = this.tasks.get(id)
+    if (!task) return { denied: `Task ${id} not found` }
+    if (action === 'retry') {
+      const next = retryFailedTask(task)
+      return 'denied' in next ? next : this.#persist(next)
+    }
+    if (action !== 'execute') return { denied: 'Unknown task action' }
+    if (task.status === 'in_progress') return { denied: `Task ${id} is already in progress` }
+    if (task.status === 'blocked' || task.dependencies?.some((d) => !d.satisfied))
+      return { denied: `Task ${id} is blocked by dependencies` }
+    if (!['pending', 'scheduled', 'queued'].includes(task.status))
+      return { denied: `Cannot execute ${task.status} task` }
+    const now = new Date()
+    if (task.scheduledFor && task.scheduledFor > now)
+      return { denied: 'Task is scheduled for later' }
+    return this.#persist({
+      ...task,
+      status: 'in_progress',
+      startedAt: now,
+      ...(worker && { assignment: { worker, assignedAt: now } }),
+    })
   }
 
   async listTasks(options: ListOptions = {}): Promise<TaskData[]> {
@@ -600,41 +664,9 @@ export class TaskServiceCore extends RpcTarget {
    * Start task execution
    */
   async execute(taskId: string, options?: ExecuteOptions): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
-    }
-
-    if (task.status === 'in_progress') {
-      throw new Error(`Task ${taskId} is already in progress`)
-    }
-
-    if (task.status === 'completed' || task.status === 'failed' || task.status === 'cancelled') {
-      throw new Error(`Cannot execute ${task.status} task`)
-    }
-
-    if (task.status === 'blocked') {
-      throw new Error(`Task ${taskId} is blocked by dependencies`)
-    }
-
-    const updates: Partial<TaskData> = {
-      status: 'in_progress',
-      startedAt: new Date(),
-    }
-
-    if (options?.worker) {
-      updates.assignment = {
-        worker: options.worker,
-        assignedAt: new Date(),
-      }
-    }
-
-    const updated = await this.doStub.updateTask(taskId, updates)
-    if (!updated) {
-      throw new Error(`Failed to update task ${taskId}`)
-    }
-
-    return updated
+    const result = await this.doStub.transitionAttempt(taskId, 'execute', options?.worker)
+    if ('denied' in result) throw new Error(result.denied)
+    return result
   }
 
   /**
@@ -780,39 +812,9 @@ export class TaskServiceCore extends RpcTarget {
    * Retry a failed task
    */
   async retry(taskId: string): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
-    }
-
-    if (task.status !== 'failed') {
-      throw new Error(`Cannot retry task that is not failed`)
-    }
-
-    const retryCount = ((task.metadata?.['retryCount'] as number) || 0) + 1
-    const maxRetries = (task.metadata?.['maxRetries'] as number) || Infinity
-
-    if (retryCount > maxRetries) {
-      throw new Error(`Task ${taskId} has exceeded max retries (${maxRetries})`)
-    }
-
-    // Build update object without setting undefined values
-    const updateObj: Partial<TaskData> = {
-      status: 'pending',
-      metadata: {
-        ...task.metadata,
-        retryCount,
-      },
-    }
-    // We need to unset these fields - but can't use undefined with exactOptionalPropertyTypes
-    // The Durable Object will need to handle this via spreading
-    const updated = await this.doStub.updateTask(taskId, updateObj)
-
-    if (!updated) {
-      throw new Error(`Failed to update task ${taskId}`)
-    }
-
-    return updated
+    const result = await this.doStub.transitionAttempt(taskId, 'retry')
+    if ('denied' in result) throw new Error(result.denied)
+    return result
   }
 
   /**
@@ -864,57 +866,28 @@ export class TaskServiceCore extends RpcTarget {
    * Execute a task with AI
    */
   async executeWithAI(taskId: string): Promise<TaskData> {
-    const task = await this.doStub.getTask(taskId)
-    if (!task) {
-      throw new Error(`Task ${taskId} not found`)
+    const task = await this.execute(taskId)
+    if (!this.env.AI) return this.fail(taskId, 'AI binding unavailable')
+
+    const input = task.input as { text?: string; prompt?: string } | undefined
+    const prompt = input?.text || input?.prompt || task.description
+    let response: unknown
+    try {
+      response = await this.env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
+        prompt,
+        max_tokens: 256,
+      })
+    } catch {
+      // The provider error may include the prompt or private account details.
+      return this.fail(taskId, 'AI request failed')
     }
-
-    // Start execution
-    await this.doStub.updateTask(taskId, {
-      status: 'in_progress',
-      startedAt: new Date(),
-    })
-
-    // Execute with AI if available
-    if (this.env.AI) {
-      try {
-        const input = task.input as { text?: string; prompt?: string } | undefined
-        const prompt = input?.text || input?.prompt || task.description
-
-        const response = await this.env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-          prompt,
-          max_tokens: 256,
-        })
-
-        const output = (response as { response?: string })?.response || response
-
-        const updated = await this.doStub.updateTask(taskId, {
-          status: 'completed',
-          output,
-          completedAt: new Date(),
-        })
-
-        return updated!
-      } catch (_error) {
-        // AI call failed, complete with placeholder output
-        // This is expected behavior in test environments
-        const updated = await this.doStub.updateTask(taskId, {
-          status: 'completed',
-          output: { message: 'AI execution completed (fallback)' },
-          completedAt: new Date(),
-        })
-        return updated!
-      }
-    }
-
-    // No AI available, just complete with placeholder
-    const updated = await this.doStub.updateTask(taskId, {
-      status: 'completed',
-      output: { message: 'AI execution completed' },
-      completedAt: new Date(),
-    })
-
-    return updated!
+    const output =
+      typeof response === 'string'
+        ? response
+        : (response as { response?: unknown } | null)?.response
+    if (typeof output !== 'string' || !output.trim())
+      return this.fail(taskId, 'AI returned no text')
+    return this.complete(taskId, output)
   }
 }
 

@@ -11,9 +11,11 @@ import type {
   WorkerRef,
   TaskResult,
   TaskDependency,
+  TaskEvent,
   TaskProgress,
 } from './types.js'
 import { taskQueue } from './queue.js'
+export { startTask } from './queue.js'
 
 /**
  * Generate a unique task ID
@@ -169,30 +171,6 @@ export async function getTask(id: string): Promise<AnyTask | undefined> {
 }
 
 /**
- * Start working on a task
- */
-export async function startTask(taskId: string, worker: WorkerRef): Promise<AnyTask | undefined> {
-  const task = await taskQueue.get(taskId)
-  if (!task) return undefined
-
-  // Claim the task if not already assigned
-  if (!task.assignment) {
-    const claimed = await taskQueue.claim(taskId, worker)
-    if (!claimed) return undefined
-  }
-
-  // Update status to in_progress
-  return taskQueue.update(taskId, {
-    status: 'in_progress',
-    event: {
-      type: 'started',
-      actor: worker,
-      message: `Started by ${worker.name || worker.id}`,
-    },
-  })
-}
-
-/**
  * Update task progress
  */
 export async function updateProgress(
@@ -322,7 +300,7 @@ export async function addComment(
   comment: string,
   author?: WorkerRef
 ): Promise<AnyTask | undefined> {
-  const event: Omit<import('./types.js').TaskEvent, 'id' | 'timestamp'> = {
+  const event: Omit<TaskEvent, 'id' | 'timestamp'> = {
     type: 'comment',
     message: comment,
   }

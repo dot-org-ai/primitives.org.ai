@@ -1,22 +1,20 @@
 /**
- * Worker Export Tests for digital-tasks (RED phase)
+ * Worker export tests for digital-tasks
  *
  * Tests for the /worker export that provides TaskService (WorkerEntrypoint)
  * with a connect() method that returns TaskServiceCore (RpcTarget).
  *
  * Uses @cloudflare/vitest-pool-workers for real Cloudflare Workers execution.
- * NO MOCKS - tests use real Durable Objects for task persistence and Queues.
- *
- * These tests should FAIL initially because src/worker.ts doesn't exist yet.
+ * Task persistence and queues use the local runtime. An injected provider
+ * supplies deterministic AI results without contacting a model service.
  *
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { env } from 'cloudflare:test'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { env, runInDurableObject } from 'cloudflare:test'
 
-// These imports will FAIL because worker.ts doesn't exist yet
-import { TaskService, TaskServiceCore } from '../src/worker.js'
+import { TaskService, TaskServiceCore, TaskStateDO } from '../src/worker.js'
 
 // Types for test assertions
 interface TaskData<TInput = unknown, TOutput = unknown> {
@@ -598,9 +596,9 @@ describe('TaskServiceCore (RpcTarget)', () => {
       const tasks = await service.list()
 
       expect(tasks.length).toBeGreaterThanOrEqual(3)
-      expect(
-        tasks.some((t) => t.id.includes('Task A') || (t.metadata as any)?.name === 'Task A')
-      ).toBe(true)
+      expect(tasks.some((t) => t.id.includes('Task A') || t.metadata?.['name'] === 'Task A')).toBe(
+        true
+      )
     })
 
     it('filters by status', async () => {
@@ -621,7 +619,7 @@ describe('TaskServiceCore (RpcTarget)', () => {
     })
 
     it('filters by multiple statuses', async () => {
-      const task1 = await service.create({ name: 'Pending', description: 'Pending' })
+      await service.create({ name: 'Pending', description: 'Pending' })
       const task2 = await service.create({ name: 'Running', description: 'Running' })
       await service.execute(task2.id)
 
@@ -694,7 +692,7 @@ describe('TaskServiceCore (RpcTarget)', () => {
       const running = await service.create({ name: 'Running', description: 'Test' })
       await service.execute(running.id)
 
-      const stats = await service.getStats()
+      const stats: TaskStats = await service.getStats()
 
       expect(stats.total).toBeGreaterThanOrEqual(3)
       expect(stats.byStatus).toHaveProperty('pending')
@@ -705,19 +703,70 @@ describe('TaskServiceCore (RpcTarget)', () => {
   })
 
   describe('retry()', () => {
+    function reload(taskId: string): Promise<TaskData | null> {
+      const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+      return runInDurableObject(stub, (_, state) => new TaskStateDO(state, env).getTask(taskId))
+    }
+
     it('retries a failed task', async () => {
       const task = await service.create({
         name: 'Retry Task',
         description: 'Will fail then retry',
+        metadata: { maxRetries: 2, ticket: 'request-1' },
+        input: { document: 'source' },
       })
       await service.execute(task.id)
+      await service.updateProgress(task.id, 50, 'Halfway')
       await service.fail(task.id, 'Initial failure')
 
       const retried = await service.retry(task.id)
 
       expect(retried.status).toBe('pending')
       expect(retried.error).toBeUndefined()
-      expect(retried.metadata?.retryCount).toBe(1)
+      expect(retried.startedAt).toBeUndefined()
+      expect(retried.completedAt).toBeUndefined()
+      expect(retried.progress).toBeUndefined()
+      expect(retried.metadata).toEqual({ ...task.metadata, retryCount: 1 })
+      expect(retried.input).toEqual(task.input)
+      expect(await reload(task.id)).toEqual(retried)
+    })
+
+    it('leaves the failed task unchanged when retries are disabled', async () => {
+      const task = await service.create({
+        name: 'Do once',
+        description: 'No retries',
+        metadata: { maxRetries: 0 },
+      })
+      await service.execute(task.id)
+      const failed = await service.fail(task.id, 'Cannot repeat')
+      await expect(service.retry(task.id)).rejects.toThrow(/max retries/)
+      expect(await service.getStatus(task.id)).toEqual(failed)
+      expect(await reload(task.id)).toEqual(failed)
+    })
+
+    it('allows only one retry to consume the current failure', async () => {
+      const task = await service.create({ name: 'Contested retry', description: 'One failure' })
+      await service.execute(task.id)
+      await service.fail(task.id, 'Transient')
+      const attempts = await Promise.allSettled([service.retry(task.id), service.retry(task.id)])
+      expect(attempts.filter((attempt) => attempt.status === 'fulfilled')).toHaveLength(1)
+      expect(await reload(task.id)).toMatchObject({
+        status: 'pending',
+        metadata: { retryCount: 1 },
+      })
+    })
+
+    it('rejects invalid retry metadata without overwriting the failure', async () => {
+      for (const metadata of [{ maxRetries: '0' }, { retryCount: -1 }, { maxRetries: 1.5 }]) {
+        const task = await service.create({
+          name: 'Invalid policy',
+          description: 'Keep failure',
+          metadata,
+        })
+        const failed = await service.fail(task.id, 'Unavailable')
+        await expect(service.retry(task.id)).rejects.toThrow(/Invalid retry metadata/)
+        expect(await reload(task.id)).toEqual(failed)
+      }
     })
 
     it('increments retry count on each retry', async () => {
@@ -964,14 +1013,14 @@ describe('TaskService (WorkerEntrypoint)', () => {
 
   describe('connect()', () => {
     it('returns a TaskServiceCore instance', () => {
-      const service = new TaskService({ env } as any, {} as any)
+      const service = new TaskService({ env }, {})
       const core = service.connect()
 
       expect(core).toBeInstanceOf(TaskServiceCore)
     })
 
     it('returns RpcTarget for RPC communication', () => {
-      const service = new TaskService({ env } as any, {} as any)
+      const service = new TaskService({ env }, {})
       const core = service.connect()
 
       expect(core).toBeDefined()
@@ -1103,56 +1152,93 @@ describe('Persistence and Durability', () => {
 })
 
 describe('AI-Powered Task Execution', () => {
-  let service: TaskServiceCore
+  // Use real task storage, with only an explicitly supplied local provider.
+  function localService(run?: (model: string, input: unknown) => Promise<unknown>) {
+    return new TaskServiceCore({ TASK_STATE: env.TASK_STATE, ...(run && { AI: { run } }) })
+  }
 
-  beforeEach(() => {
-    service = new TaskServiceCore(env)
+  async function workflow(service: TaskServiceCore, input: { text?: string; prompt?: string }) {
+    const task = await service.create({
+      name: 'Draft',
+      description: 'Draft a response',
+      input,
+      metadata: { functionType: 'generative' },
+    })
+    const review = await service.create({
+      name: 'Review',
+      description: 'Review the draft',
+      dependencies: [task.id],
+    })
+    return { task, review }
+  }
+
+  it.each([
+    { input: { text: 'Summarize the report' }, prompt: 'Summarize the report', output: 'Summary' },
+    { input: { prompt: 'Say hello' }, prompt: 'Say hello', output: 'Hello' },
+  ])(
+    'executeWithAI delivers the response to "$prompt" and releases review',
+    async ({ input, prompt, output }) => {
+      const run = vi.fn(async () => ({ response: output }))
+      const service = localService(run)
+      const { task, review } = await workflow(service, input)
+      const result = await service.executeWithAI(task.id)
+      expect(run).toHaveBeenCalledTimes(1)
+      expect(run).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ prompt }))
+      expect(result).toMatchObject({ status: 'completed', output })
+      expect(await service.getStatus(task.id)).toEqual(result)
+      expect(await service.getStatus(review.id)).toMatchObject({
+        status: 'pending',
+        dependencies: [{ taskId: task.id, satisfied: true }],
+      })
+    }
+  )
+
+  it.each(['missing', 'throw', 'empty'])(
+    'executeWithAI fails on a %s provider result and keeps review blocked',
+    async (failure) => {
+      const service = localService(
+        failure === 'missing'
+          ? undefined
+          : async () => {
+              if (failure === 'throw') throw new Error('Provider unavailable')
+              return { response: '' }
+            }
+      )
+      const { task, review } = await workflow(service, { text: 'Draft a reply' })
+      const result = await service.executeWithAI(task.id)
+      expect(result.status).toBe('failed')
+      expect(result.error).toMatch(/\S/)
+      expect(result.output).toBeUndefined()
+      expect(await service.getStatus(task.id)).toEqual(result)
+      expect(await service.getStatus(review.id)).toMatchObject({
+        status: 'blocked',
+        dependencies: [{ taskId: task.id, satisfied: false }],
+      })
+    }
+  )
+
+  it('executeWithAI rejects blocked work before calling the provider', async () => {
+    const run = vi.fn(async () => ({ response: 'Unexpected' }))
+    const service = localService(run)
+    const { review } = await workflow(service, { text: 'Draft a reply' })
+    await expect(service.executeWithAI(review.id)).rejects.toThrow()
+    expect(run).not.toHaveBeenCalled()
+    expect(await service.getStatus(review.id)).toEqual(review)
   })
 
-  describe('executeWithAI()', () => {
-    it('executes a generative task with AI', async () => {
-      const task = await service.create({
-        name: 'Summarize Text',
-        description: 'Use AI to summarize input text',
-        input: { text: 'The quick brown fox jumps over the lazy dog.' },
-        metadata: { functionType: 'generative' },
-      })
-
-      const result = await service.executeWithAI(task.id)
-
-      expect(result.status).toBe('completed')
-      expect(result.output).toBeDefined()
-    })
-
-    it('uses AI gateway with caching', async () => {
-      const task = await service.create({
-        name: 'Cached AI Task',
-        description: 'Should use cached response',
-        input: { prompt: 'Say hello' },
-        metadata: {
-          functionType: 'generative',
-          aiOptions: { cache: true },
-        },
-      })
-
-      // First execution
-      const result1 = await service.executeWithAI(task.id)
-      expect(result1.status).toBe('completed')
-
-      // Create same task again
-      const task2 = await service.create({
-        name: 'Same Cached AI Task',
-        description: 'Should use cached response',
-        input: { prompt: 'Say hello' },
-        metadata: {
-          functionType: 'generative',
-          aiOptions: { cache: true },
-        },
-      })
-
-      // Second execution should be faster (cached)
-      const result2 = await service.executeWithAI(task2.id)
-      expect(result2.status).toBe('completed')
+  it('executeWithAI invokes the provider once when two callers race', async () => {
+    const run = vi.fn(async () => ({ response: 'One draft' }))
+    const service = localService(run)
+    const { task } = await workflow(service, { prompt: 'Draft a reply' })
+    const attempts = await Promise.allSettled([
+      service.executeWithAI(task.id),
+      localService(run).executeWithAI(task.id),
+    ])
+    expect(attempts.map((attempt) => attempt.status).sort()).toEqual(['fulfilled', 'rejected'])
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(await service.getStatus(task.id)).toMatchObject({
+      status: 'completed',
+      output: 'One draft',
     })
   })
 })

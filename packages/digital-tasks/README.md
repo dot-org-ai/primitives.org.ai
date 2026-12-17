@@ -127,7 +127,12 @@ const task = await createTask({
 
 #### `startTask(taskId, worker)`
 
-Assigns a worker to a task and starts execution.
+Starts work in the default in-memory queue. An unassigned task must be
+eligible for a claim. For an assigned task the worker ID and type must match
+the assignment. Worker restrictions, schedule and prerequisites still apply.
+The call returns `undefined` on refusal. An active owner's retry returns the
+current task without recording another start. Check the result before running
+any work.
 
 ```typescript
 const worker: WorkerRef = { type: 'agent', id: 'agent_1', name: 'Worker' }
@@ -232,7 +237,25 @@ const stats = await taskQueue.stats()
 
 #### `createTaskQueue(options?)`
 
-Creates a new task queue instance.
+Creates a new in-memory queue. Within this instance, discovery and direct
+`queue.claim(id, worker)` use the same eligibility rules. Concurrent claims
+have at most one winner. A claim returning `false` leaves the task unchanged.
+
+IDs and dependencies are local to a queue. A project filter only narrows
+queries. Hosts serving multiple businesses must choose a separate queue per
+trusted scope and authenticate workers before accepting their references.
+Independent processes require coordination through shared durable storage.
+
+For the separate Worker service, `TaskServiceCore.retry(id)` checks the
+current failure inside the task Durable Object. At most one request can
+consume that failure. Set `metadata.maxRetries` to zero to disable retries.
+An accepted retry increments `metadata.retryCount`, keeps the input and
+clears the previous attempt's progress, output, error and timestamps.
+
+`TaskServiceCore.executeWithAI(id)` reserves one execution attempt before
+calling the provider. A missing binding, provider error or empty text result
+leaves the task failed. Successful text output completes the task and
+satisfies its dependants. Use `retry(id)` to reopen a failed attempt.
 
 ```typescript
 const queue = createTaskQueue({

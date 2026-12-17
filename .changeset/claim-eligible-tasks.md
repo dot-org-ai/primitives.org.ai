@@ -1,0 +1,16 @@
+---
+"digital-tasks": minor
+---
+
+Apply the same eligibility rules to direct task claims and queue discovery.
+Concurrent claims on a task in one in-memory queue now have at most one winner.
+Starting assigned work requires the eligible owner. Repeated starts by that
+owner keep one start event.
+
+The task Durable Object now checks retry limits and consumes the failed
+attempt in one operation. A successful retry clears stale progress, timestamps,
+output and error while preserving the input. A zero limit disables retries.
+
+Worker execution now reserves the task in the Durable Object. Callers of
+`executeWithAI` must handle a failed result when a provider is unavailable
+or returns no text. Only a successful result releases dependent work.

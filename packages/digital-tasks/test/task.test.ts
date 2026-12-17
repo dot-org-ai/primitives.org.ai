@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   createTask,
   getTask,
@@ -12,18 +12,10 @@ import {
   getSubtasks,
   waitForTask,
   taskQueue,
-  createTaskQueue,
 } from '../src/index.js'
 import type { FunctionDefinition, WorkerRef } from '../src/index.js'
 
 describe('Task Management', () => {
-  let queue: ReturnType<typeof createTaskQueue>
-
-  beforeEach(() => {
-    // Create a fresh queue for each test
-    queue = createTaskQueue({ name: 'test' })
-  })
-
   describe('createTask()', () => {
     it('should create a task with a generative function', async () => {
       const func: FunctionDefinition = {
@@ -260,6 +252,69 @@ describe('Task Management', () => {
   })
 
   describe('startTask()', () => {
+    const tool: FunctionDefinition = {
+      type: 'generative',
+      name: 'review',
+      args: {},
+      output: 'string',
+    }
+    const owner: WorkerRef = { type: 'human', id: 'reviewer' }
+    const other: WorkerRef = { type: 'human', id: 'other' }
+
+    it('keeps a preassigned task with its original worker and checks both identity fields', async () => {
+      const task = await createTask({ tool, assignTo: owner })
+      expect(await startTask(task.id, other)).toBeUndefined()
+      expect(await startTask(task.id, { ...owner, type: 'agent' })).toBeUndefined()
+      expect((await getTask(task.id))?.status).toBe('assigned')
+      const started = await startTask(task.id, { ...owner, name: 'Updated display name' })
+      expect(started?.assignment).toEqual(task.assignment)
+      expect(started?.events?.filter((event) => event.type === 'started')).toHaveLength(1)
+    })
+
+    it('enforces worker type, schedule and outstanding prerequisites even after preassignment', async () => {
+      const restricted = await createTask({ tool, assignTo: owner, allowedWorkers: ['agent'] })
+      const future = await createTask({
+        tool,
+        assignTo: owner,
+        scheduledFor: new Date('9999-01-01'),
+      })
+      const prerequisite = await createTask({ tool, projectId: 'source' })
+      const waiting = await createTask({
+        tool,
+        assignTo: owner,
+        projectId: 'delivery',
+        dependencies: [prerequisite.id],
+      })
+      for (const entry of [restricted, future, waiting]) {
+        expect(await startTask(entry.id, owner)).toBeUndefined()
+        expect((await getTask(entry.id))?.status).toBe(entry.status)
+      }
+      await taskQueue.complete(prerequisite.id, 'done')
+      expect(await startTask(waiting.id, other)).toBeUndefined()
+      expect((await startTask(waiting.id, owner))?.status).toBe('in_progress')
+    })
+
+    it('starts once when workers race, returns the current task on owner retry and refuses reopening', async () => {
+      const task = await createTask({ tool })
+      const [started, denied, retried] = await Promise.all([
+        startTask(task.id, owner),
+        startTask(task.id, other),
+        startTask(task.id, owner),
+      ])
+      expect(denied).toBeUndefined()
+      expect(started?.status).toBe('in_progress')
+      expect(started?.startedAt).toBeInstanceOf(Date)
+      expect(retried).toEqual(started)
+      const history = (await getTask(task.id))?.events
+      expect(history?.filter((event) => event.type === 'assigned')).toHaveLength(1)
+      expect(
+        history?.filter((event) => event.type === 'started').map((event) => event.actor)
+      ).toEqual([owner])
+      await completeTask(task.id, 'done')
+      expect(await startTask(task.id, owner)).toBeUndefined()
+      expect((await getTask(task.id))?.status).toBe('completed')
+    })
+
     it('should start a task and update status', async () => {
       const func: FunctionDefinition = {
         type: 'generative',

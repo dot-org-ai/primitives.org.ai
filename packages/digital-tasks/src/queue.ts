@@ -17,7 +17,6 @@ import type {
   WorkerRef,
   TaskQueueStats,
   TaskEvent,
-  FunctionDefinition,
 } from './types.js'
 
 /**
@@ -29,6 +28,30 @@ const priorityOrder: Record<TaskPriority, number> = {
   high: 3,
   normal: 2,
   low: 1,
+}
+
+function eligible(task: AnyTask, worker: WorkerRef): boolean {
+  const allowed = task.allowedWorkers
+  if (allowed && !allowed.includes('any') && !allowed.includes(worker.type)) return false
+  if (task.scheduledFor && task.scheduledFor > new Date()) return false
+  return !task.dependencies?.some(
+    (dependency) => dependency.type === 'blocked_by' && !dependency.satisfied
+  )
+}
+
+function canClaim(task: AnyTask, worker: WorkerRef): boolean {
+  return (
+    !task.assignment &&
+    (task.status === 'pending' || task.status === 'queued') &&
+    eligible(task, worker)
+  )
+}
+
+function assign(worker: WorkerRef): UpdateTaskOptions {
+  return {
+    assignment: { worker, assignedAt: new Date() },
+    event: { type: 'assigned', actor: worker, message: `Assigned to ${worker.name || worker.id}` },
+  }
 }
 
 /**
@@ -72,6 +95,14 @@ class InMemoryTaskQueue implements TaskQueue {
   }
 
   async update(id: string, options: UpdateTaskOptions): Promise<AnyTask | undefined> {
+    return this.applyUpdate(id, options)
+  }
+
+  private applyUpdate(
+    id: string,
+    options: UpdateTaskOptions,
+    starter?: WorkerRef
+  ): AnyTask | undefined {
     const task = this.tasks.get(id)
     if (!task) return undefined
 
@@ -86,7 +117,8 @@ class InMemoryTaskQueue implements TaskQueue {
       })
     }
 
-    // Add status change event
+    // Attribute a start on the status event itself, so it is recorded exactly once.
+    const startedAt = starter ? new Date() : undefined
     if (options.status && options.status !== task.status) {
       events.push({
         id: `evt_${Date.now()}_status`,
@@ -100,8 +132,11 @@ class InMemoryTaskQueue implements TaskQueue {
             : options.status === 'blocked'
             ? 'blocked'
             : 'progress',
-        timestamp: new Date(),
-        message: `Status changed from ${task.status} to ${options.status}`,
+        timestamp: startedAt ?? new Date(),
+        ...(starter && { actor: starter }),
+        message: starter
+          ? `Started by ${starter.name || starter.id}`
+          : `Status changed from ${task.status} to ${options.status}`,
       })
     }
 
@@ -133,6 +168,7 @@ class InMemoryTaskQueue implements TaskQueue {
 
     const updated: AnyTask = {
       ...task,
+      ...(startedAt && { startedAt }),
       ...(options.status && { status: options.status }),
       ...(options.priority && { priority: options.priority }),
       ...(options.assignment && { assignment: options.assignment }),
@@ -244,71 +280,46 @@ class InMemoryTaskQueue implements TaskQueue {
   }
 
   async getNextForWorker(worker: WorkerRef): Promise<AnyTask | undefined> {
-    // Get queued tasks sorted by priority, then by deadline
     const queuedTasks = await this.query({
       status: ['pending', 'queued'],
       sortBy: 'priority',
       sortOrder: 'desc',
     })
 
-    // Find first task the worker can handle
-    for (const task of queuedTasks) {
-      // Check if worker type is allowed
-      if (
-        task.allowedWorkers &&
-        !task.allowedWorkers.includes(worker.type) &&
-        !task.allowedWorkers.includes('any')
-      ) {
-        continue
-      }
-
-      // Note: Could check worker skills against task requirements in the future
-
-      // Check if task is scheduled for later
-      if (task.scheduledFor && task.scheduledFor > new Date()) {
-        continue
-      }
-
-      // Check dependencies
-      if (task.dependencies && task.dependencies.length > 0) {
-        const unblockedDeps = task.dependencies.filter(
-          (d) => d.type === 'blocked_by' && !d.satisfied
-        )
-        if (unblockedDeps.length > 0) {
-          continue
-        }
-      }
-
-      return task
+    // A concurrent claim can invalidate a candidate while the query is pending.
+    for (const { id } of queuedTasks) {
+      const task = this.tasks.get(id)
+      if (task && canClaim(task, worker)) return task
     }
 
     return undefined
   }
 
   async claim(taskId: string, worker: WorkerRef): Promise<boolean> {
-    const task = await this.get(taskId)
-    if (!task) return false
-
-    // Check if already assigned
-    if (task.assignment) {
-      return false
-    }
-
-    // Update task with assignment
-    await this.update(taskId, {
-      status: 'assigned',
-      assignment: {
-        worker,
-        assignedAt: new Date(),
-      },
-      event: {
-        type: 'assigned',
-        actor: worker,
-        message: `Assigned to ${worker.name || worker.id}`,
-      },
-    })
+    // Keep the eligibility check and assignment in one synchronous turn of this queue.
+    const task = this.tasks.get(taskId)
+    if (!task || !canClaim(task, worker)) return false
+    this.applyUpdate(taskId, { ...assign(worker), status: 'assigned' })
 
     return true
+  }
+
+  start(taskId: string, worker: WorkerRef): AnyTask | undefined {
+    const task = this.tasks.get(taskId)
+    if (!task) return undefined
+    if (!task.assignment) {
+      if (!canClaim(task, worker)) return undefined
+      return this.applyUpdate(taskId, { ...assign(worker), status: 'in_progress' }, worker)
+    }
+
+    const owner = task.assignment.worker
+    if (owner.id !== worker.id || owner.type !== worker.type || !eligible(task, worker))
+      return undefined
+    if (task.status === 'in_progress') return task
+    // Completing the final dependency requeues a task while retaining its owner.
+    if (task.status !== 'assigned' && task.status !== 'queued' && task.status !== 'pending')
+      return undefined
+    return this.applyUpdate(taskId, { status: 'in_progress' }, owner)
   }
 
   async complete(taskId: string, output: unknown): Promise<void> {
@@ -453,7 +464,13 @@ class InMemoryTaskQueue implements TaskQueue {
 /**
  * Global task queue instance
  */
-export const taskQueue: TaskQueue = new InMemoryTaskQueue()
+const defaultQueue = new InMemoryTaskQueue()
+export const taskQueue: TaskQueue = defaultQueue
+
+/** Claim and start in one turn. An active owner's retry returns the same task. */
+export async function startTask(taskId: string, worker: WorkerRef): Promise<AnyTask | undefined> {
+  return defaultQueue.start(taskId, worker)
+}
 
 /**
  * Create a new task queue instance

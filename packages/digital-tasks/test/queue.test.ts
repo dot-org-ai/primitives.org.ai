@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { createTaskQueue, createTask } from '../src/index.js'
+import { createTaskQueue } from '../src/index.js'
 import type { FunctionDefinition, WorkerRef, AnyTask, TaskQueue } from '../src/index.js'
 
 describe('TaskQueue', () => {
@@ -345,6 +345,52 @@ describe('TaskQueue', () => {
   })
 
   describe('claim()', () => {
+    it('enforces worker eligibility on direct claims without changing the task on denial', async () => {
+      await queue.add({
+        id: 'release',
+        verb: 'release',
+        tool: createTestFunc('release'),
+        status: 'queued',
+        priority: 'normal',
+        allowedWorkers: ['human'],
+        createdAt: new Date(),
+        events: [],
+      })
+      const agent: WorkerRef = { type: 'agent', id: 'agent' }
+      expect(await queue.getNextForWorker(agent)).toBeUndefined()
+      expect(await queue.claim('release', agent)).toBe(false)
+      const after = await queue.get('release')
+      expect(after?.status).toBe('queued')
+      expect(after?.assignment).toBeUndefined()
+      expect(after?.events?.map((event) => event.type)).toEqual(['created'])
+      expect(await queue.claim('release', { type: 'human', id: 'owner' })).toBe(true)
+    })
+
+    it('assigns a contested task exactly once and exposes no stale offer', async () => {
+      await queue.add({
+        id: 'review',
+        verb: 'review',
+        tool: createTestFunc('review'),
+        status: 'queued',
+        priority: 'normal',
+        createdAt: new Date(),
+        events: [],
+      })
+      const workers: WorkerRef[] = [
+        { type: 'human', id: 'a' },
+        { type: 'human', id: 'b' },
+      ]
+      const discovery = queue.getNextForWorker(workers[1]!)
+      const claims = await Promise.all(workers.map((worker) => queue.claim('review', worker)))
+      expect(claims).toEqual([true, false])
+      expect(await discovery).toBeUndefined()
+      const after = await queue.get('review')
+      expect(after?.assignment?.worker).toEqual(workers[0])
+      expect(
+        after?.events?.filter((event) => event.type === 'assigned').map((event) => event.actor)
+      ).toEqual([workers[0]])
+    })
+
     it('should claim a task and assign it to worker', async () => {
       const task: AnyTask = {
         id: 'claim_test',
