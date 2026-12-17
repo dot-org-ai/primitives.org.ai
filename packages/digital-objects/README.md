@@ -36,6 +36,13 @@ to any record owned by the same writer. A retry returns its original receipt
 before either comparison. `get` returns the latest record version. Use `links`
 for live edges and `history` for replay. The version journal retains tombstones.
 
+History and delivery stop at the largest requested prefix fitting 2 MiB of
+serialized UTF-8 rows, including array punctuation. Continue from the last
+returned sequence up to the pinned head, even after a short page. Empty
+results before that head mean incomplete history. A single over-budget row
+raises `journal_page_budget` without advancing delivery. Keep it fenced while
+investigating. The bound applies before loading version bodies into JavaScript.
+
 Implement `deliver` for alarm-driven batch sending. After six alarm retries,
 wake a pending owner through an external `sweep`. Independently compare
 `inspect().committed` with actual sink bytes, including absent suffixes. Replay

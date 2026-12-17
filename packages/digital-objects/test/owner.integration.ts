@@ -580,3 +580,35 @@ test('legacy unsafe imports are quarantined while unrelated records still work',
     .rejects.toThrow('reservation_conflict')
   expect((await reopenLegacy(owner,route,command('other',{id:'another',data:'{}'}))).seq).toBe('3')
 })
+
+test('history and delivery page on serialized UTF-8 bytes before decoding the remaining journal',async()=>{
+  const {owner,route,directory}=await setup('trial')
+  await owner.enableWideDelivery()
+  await directory.failThrough(0)
+  const content='🧶'.repeat(115_000)
+  for(let i=0;i<6;i++) await owner.mutate(route,command('wide'+i,{data:'{}',content}))
+  // An unreadable tail in the next page must not be materialized by the first page.
+  const replaceTail=(value:string)=>runInDurableObject(owner,(_,state)=>{
+    const prior=state.storage.sql.exec<{version:string}>("SELECT version FROM owner_versions WHERE act='wide4'").one()
+    state.storage.sql.exec("UPDATE owner_versions SET version=? WHERE act='wide4'",value)
+    return prior.version
+  })
+  const tail=await replaceTail(content)
+  const first=await owner.history(route,'0',1000)
+  expect(first.map(r=>r.seq)).toEqual(['1','2','3','4'])
+  first.forEach(verifyVersion)
+  const bytes=(obj:unknown)=>new TextEncoder().encode(JSON.stringify(obj)).byteLength
+  expect(bytes(first)).toBeLessThanOrEqual(2<<20)
+  expect(bytes([...first,JSON.parse(tail)])).toBeGreaterThan(2<<20)
+  await replaceTail(tail)
+  const last=await owner.history(route,first.at(-1)!.seq,1000)
+  last.forEach(verifyVersion)
+  expect(last.map(r=>r.seq)).toEqual(['5','6'])
+  expect(await owner.history(route,'6',1000)).toEqual([])
+  expect(await runDurableObjectAlarm(owner)).toBe(true)
+  expect(await directory.sends()).toEqual(['1','2','3','4'])
+  expect((await owner.inspect(route)).delivered.seq).toBe('4')
+  await owner.sweep(route)
+  expect(await directory.sends()).toEqual(['1','2','3','4','5','6'])
+  expect((await owner.inspect(route)).delivered.seq).toBe('6')
+})

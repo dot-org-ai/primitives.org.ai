@@ -30,7 +30,9 @@ export class TestOwner extends DurableOwner<{ DIRECTORY: DurableObjectNamespace<
   protected override get maxBatchSize() { return this.#batch }
   protected override get backlogCap() { return this.#cap }
   protected override get alarmDelayMs() { return 60_000 }
-  protected override get deliveryBatchSize() { return 1 }
+  #deliveryRows = 1
+  enableWideDelivery() { this.#deliveryRows = 100 }
+  protected override get deliveryBatchSize() { return this.#deliveryRows }
   protected override async authorize(route: Route) {
     const floor = await this.env.DIRECTORY.getByName(route.obj).authorize(route)
     if (floor !== undefined) this.checkCommittedFloor(route, floor)

@@ -273,9 +273,31 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
 
   #history(after: string, limit: number): Version[] {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw Error('invalid_cursor')
-    const rows = this.#sql.exec<{ version: string }>(
-      'SELECT version FROM owner_versions WHERE pos>? ORDER BY pos LIMIT ?', position(after), limit
-    ).toArray()
+    // Bound bytes before retrieving any version bodies into the isolate.
+    // Probe small runs to stop early on a large suffix. BLOB length counts
+    // serialized UTF-8 bytes, unlike SQLite text length or JS string length.
+    const start = position(after)
+    let cursor = start, count = 0, bytes = 2 // JSON array brackets
+    pages: while (count < limit) {
+      const take = Math.min(32, limit - count)
+      const sizes = this.#sql.exec<{ pos: string, bytes: number }>(
+        'SELECT pos,length(CAST(version AS BLOB)) AS bytes FROM owner_versions WHERE pos>? ORDER BY pos LIMIT ?',
+        cursor, take
+      ).toArray()
+      for (const row of sizes) {
+        bytes += row.bytes + (count ? 1 : 0)
+        if (bytes > 2 << 20) {
+          if (!count) throw Error('journal_page_budget')
+          break pages
+        }
+        count++
+        cursor = row.pos
+      }
+      if (sizes.length < take) break
+    }
+    const rows = count ? this.#sql.exec<{ version: string }>(
+      'SELECT version FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos', start, cursor
+    ).toArray() : []
     this.#usage.historyReads++
     this.#usage.historyRows += rows.length
     return rows.map(({ version }) => JSON.parse(version))
