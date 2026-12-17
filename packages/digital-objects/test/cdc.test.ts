@@ -40,6 +40,15 @@ test('wide sequence and document integers remain exact outside the legacy range'
   expect(() => frozenV1(row, fixture.route)).toThrow('legacy_version_overflow')
 })
 
+test('a previous digest cannot become part of the next sealed payload', () => {
+  const row = readVersion(JSON.parse(first))
+  const { digest, h: _h, schema: _schema, ...fields } = row
+  expect(() => sealVersion(row)).toThrow('invalid_version')
+  const withDigest = { ...fields, digest }
+  expect(() => sealVersion(withDigest)).toThrow('invalid_version')
+  expect(readVersion(sealVersion(fields))).toEqual(row)
+})
+
 test('an old writer cannot reseal or dispatch another schema as v1', async () => {
   const row = JSON.parse(first)
   const future = { ...row, schema: 2 }

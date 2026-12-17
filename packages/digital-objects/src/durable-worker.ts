@@ -675,9 +675,12 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         const rels = deleted
           ? this.#links(type, id).map(link => ({ ...link, deleted: 1 as const }))
           : sale?.rels ?? cmd.rels ?? []
-        const seq = (BigInt(head.seq) + 1n).toString()
+        // A caller may supply a Head or Receipt as a Route. Use the owner's
+        // projected head so only route fields enter the next journal payload.
+        const { seq: priorSeq, digest: previousDigest, ...versionRoute } = head
+        const seq = (BigInt(priorSeq) + 1n).toString()
         const row = sealVersion({
-          ...route, seq, prev: head.digest, ts: Date.now(), actor, session, act, step,
+          ...versionRoute, seq, prev: previousDigest, ts: Date.now(), actor, session, act, step,
           source: 'digital-objects', type, id, event, deleted, rels,
           data: deleted ? '' : sale?.data ?? cmd.data ?? live?.data ?? '',
           content: deleted ? '' : cmd.content ?? live?.content ?? '',
@@ -691,7 +694,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         receiptBytes += Buffer.byteLength(receiptText)
         // A small patch can inherit a large value or tombstone many links.
         if (bounded && versionBytes + receiptBytes > 1 << 20) throw Error('batch_too_large')
-        if (!state && !changes.length) this.#init(route)
+        if (!state && !changes.length) this.#init(versionRoute)
         this.#sql.exec(
           'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
           position(seq), row.digest, versionText, act, step, key, receiptText

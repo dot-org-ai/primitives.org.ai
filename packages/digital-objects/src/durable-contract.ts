@@ -136,8 +136,8 @@ function contentHash(data: string, content: string): string {
   return BigInt('0x' + sha256(JSON.stringify([data,content])).slice(0,16)).toString()
 }
 export function sealVersion(fields: Omit<Version,'digest'|'h'|'schema'>): Version {
-  // A foreign wire record must never be silently rewritten as v1.
-  if ('schema' in fields && fields.schema !== 1) throw Error('invalid_version')
+  // A previous digest must never enter the hash preimage of a new version.
+  if ('digest' in fields || ('schema' in fields && fields.schema !== 1)) throw Error('invalid_version')
   const row = {...fields,schema:1 as const,h:contentHash(fields.data,fields.content)}
   const sealed = {...row,digest:sha256(canonical(row))}
   validateV1(sealed)

@@ -64,6 +64,18 @@ test('one immutable receipt across races, preserving raw payloads and wide numbe
   ])
 })
 
+test('using a head or receipt as the route still produces a replayable chain', async () => {
+  const { owner, route } = await setup()
+  const start = await owner.head(route)
+  const initial = await owner.mutate(start, create)
+  const sale = await owner.mutate(initial, reserve)
+  const rows = await owner.history(route)
+  expect(rows.map(row => row.digest)).toEqual([initial.digest, sale.digest])
+  expect(rows.map(row => row.prev)).toEqual([ZERO, initial.digest])
+  expect(await owner.get(route, create.type, create.id)).toEqual(rows[1])
+  verifyReceiptPage(await owner.receiptPage(route, sale), sale, start, rows)
+})
+
 test('fault after state, receipt, edges and journal insert aborts everything', async () => {
   const { owner, route } = await setup()
   const before = await owner.inspect(route)
