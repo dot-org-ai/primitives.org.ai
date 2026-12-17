@@ -14,9 +14,12 @@ import {
   Service,
   ServiceLifecycle,
   __resetMarketplaceReposForTests,
+  __resetVerifiersForTests,
   getMarketplaceRepo,
   getRuntimeUnitRepo,
   publishService,
+  registerVerifier,
+  verifyService,
   type PanelVerdict,
 } from '../../src/v3/index.js'
 
@@ -71,9 +74,53 @@ function defineService(predicate: ProofPredicate = HumanSign({ signerRoles: ['re
 beforeEach(() => {
   ServiceLifecycle.__resetForTests()
   __resetMarketplaceReposForTests()
+  __resetVerifiersForTests()
 })
 
 describe('Service.verify', () => {
+  it('cannot verify the reviewer contract by temporarily accepting seller evidence', async () => {
+    const service = defineService()
+    const contract = service.outcomeContract!
+    const original = contract.predicate
+    const context = { humanSignatures: [{ signerRole: 'seller' }] }
+    const pending = service.verify({ fixtures: [{ input: '42', context }] })
+    contract.predicate = HumanSign({ signerRoles: ['seller'] })
+    const report = await pending
+    contract.predicate = original
+
+    expect(report.passed).toBe(false)
+    expect(report.failures[0]?.detail).toContain('reviewer')
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('uses the original cascade, inputs and expectations throughout verification', async () => {
+    const service = defineService()
+    const fixtures = [
+      { input: '42', context: signed, expect: { predicate: SchemaMatch(z.literal('receipt-42')) } },
+      { input: '43', context: signed, expect: { predicate: SchemaMatch(z.literal('receipt-43')) } },
+    ]
+    const pending = service.verify({ fixtures })
+    service.binding.cascade[0] = Code({ name: 'replacement', handler: () => 'changed' })
+    fixtures[1]!.input = 'changed'
+    fixtures[1]!.expect.predicate = SchemaMatch(z.literal('wrong'))
+
+    const report = await pending
+    expect(report.passed).toBe(true)
+    expect(report.passingFixtures).toHaveLength(2)
+    await expectRejectedWithoutWrites(service.publish())
+  })
+
+  it('runs a predicate shared by the outcome and fixture exactly once', async () => {
+    const verify = vi.fn(async () => ({ passed: true }))
+    registerVerifier({ name: 'auditor', verify })
+    const service = defineService(evidence)
+    const report = await service.verify({
+      fixtures: [{ input: '42', expect: { predicate: evidence } }],
+    })
+    expect(report.passed).toBe(true)
+    expect(verify).toHaveBeenCalledTimes(1)
+  })
+
   it('requires every explicit fixture to prove the contract, even with a passing expectation', async () => {
     const service = defineService(AND(reviewer, evidence))
     const complete = { ...signed, externalResults: { auditor: { passed: true } } }
@@ -175,6 +222,29 @@ async function expectRejectedWithoutWrites(attempt: Promise<unknown>) {
 }
 
 describe('Service.publish', () => {
+  it('rejects stale registrations through the public helpers without disturbing the current draft', async () => {
+    const previous = defineService()
+    const current = defineService()
+    current.binding.cascade[0] = Code({ name: 'replacement', handler: () => 'new' })
+    const options = { fixtures: [{ input: '42', context: signed }] }
+    const stale = { code: 'NOT_FOUND' }
+    await expect(previous.verify(options)).rejects.toMatchObject(stale)
+    await expect(verifyService(previous, options)).rejects.toMatchObject(stale)
+    expect(ServiceLifecycle.canPublish(current.$id)).toBe(false)
+
+    const report = await verifyService({ ...current, description: 'New copy' }, options)
+    await expect(verifyService(previous, options)).rejects.toMatchObject(stale)
+    await expect(publishService(previous)).rejects.toMatchObject(stale)
+    await expect(publishService(previous, { force: true })).rejects.toMatchObject(stale)
+    await expect(previous.publish({ force: true })).rejects.toMatchObject(stale)
+    expect(ServiceLifecycle.getVerificationReport(current.$id)).toEqual(report)
+    expect(await getRuntimeUnitRepo().list()).toEqual([])
+    expect(await getMarketplaceRepo().list()).toEqual([])
+    await expect(current.publish()).resolves.toMatchObject({
+      provenance: { verificationReportRef: report.$id },
+    })
+  })
+
   it('publishes a reference per passing fixture, independent of the number of reviewers', async () => {
     const service = defineService()
     const report = await service.verify({
@@ -186,6 +256,11 @@ describe('Service.publish', () => {
     const refs = [`${report.$id}#fixture-0`, `${report.$id}#fixture-1`]
     expect(report.evaluatorPasses).toEqual([])
     expect(report.passingFixtures).toEqual(refs)
+    report.passingFixtures!.push('fake-from-verify')
+    ServiceLifecycle.getVerificationReport(service.$id)!.passingFixtures!.push(
+      'fake-from-lifecycle'
+    )
+    expect(ServiceLifecycle.getVerificationReport(service.$id)?.passingFixtures).toEqual(refs)
     const listing = await service.publish()
     const unit = await getRuntimeUnitRepo().get(listing.runtimeUnitRef)
     expect(unit?.runtimeContract.passingFixtures).toEqual(refs)
@@ -273,6 +348,19 @@ describe('Service.publish', () => {
     const report = await service.verify({ fixtures: [{ input: '42' }] })
     expect(report.passed).toBe(false)
     expect(ServiceLifecycle.canPublish(service.$id)).toBe(false)
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('revokes a pending success even if reading the next fixture throws', async () => {
+    const service = defineService()
+    const pending = service.verify({ fixtures: [{ input: '42', context: signed }] })
+    const broken = {
+      get input(): string {
+        throw new Error('fixture unavailable')
+      },
+    }
+    await expect(service.verify({ fixtures: [broken] })).rejects.toThrow('fixture unavailable')
+    expect((await pending).passed).toBe(true)
     await expectRejectedWithoutWrites(service.publish({ force: true }))
   })
 

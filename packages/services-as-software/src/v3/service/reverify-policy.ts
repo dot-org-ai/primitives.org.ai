@@ -39,12 +39,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * Copy mutable data, including each cascade step's oversight. Executable
  * handlers and class-based validators are opaque and compared by identity.
- * Cloning or serializing the whole service would lose those references.
+ * Preserve aliases, e.g. a fixture that repeats the contract's predicate.
  */
 export function snapshot<T>(value: T): T {
-  if (Array.isArray(value)) return value.map(snapshot) as T
-  if (!isRecord(value)) return value
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, snapshot(item)])) as T
+  const seen = new WeakMap<object, unknown>()
+  function copy(item: unknown): unknown {
+    if (!Array.isArray(item) && !isRecord(item)) return item
+    if (seen.has(item)) return seen.get(item)
+    if (Array.isArray(item)) {
+      const result: unknown[] = []
+      seen.set(item, result)
+      for (const element of item) result.push(copy(element))
+      return result
+    }
+    const result = { ...item }
+    seen.set(item, result)
+    for (const key of Object.keys(result)) result[key] = copy(result[key])
+    return result
+  }
+  return copy(value) as T
 }
 
 function deepEqual(a: unknown, b: unknown): boolean {
@@ -63,7 +76,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
 
 /** Capture the behavioral fields before invoking any user code. */
 export function snapshotBehavior(service: ServiceInstance<unknown, unknown>): readonly unknown[] {
-  return behavioralFields(service).map(snapshot)
+  return snapshot(behavioralFields(service))
 }
 
 export function behaviorChanged(

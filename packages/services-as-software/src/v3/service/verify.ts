@@ -255,10 +255,10 @@ async function emitVerifyEventAction(
  * invalidates the prior verification even if it fails or throws.
  */
 export async function verifyService<TIn, TOut>(
-  svc: ServiceInstance<TIn, TOut>,
-  opts?: VerifyOpts
+  service: ServiceInstance<TIn, TOut>,
+  options?: VerifyOpts
 ): Promise<VerificationReport> {
-  const finishVerification = beginVerification(svc as ServiceInstance<unknown, unknown>)
+  const { service: svc, options: opts, finishVerification } = beginVerification(service, options)
   const fixtures = opts?.fixtures?.length ? opts.fixtures : [{ input: {} }]
 
   const reportId = mintReportId()

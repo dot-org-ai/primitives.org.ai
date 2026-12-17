@@ -1,20 +1,6 @@
 /**
  * `Service.define()` — the primary mint factory (v3 §5).
  *
- * Round 3 deliverable: factory body that validates the spec, applies
- * archetype defaults, mints `$id`, registers the result in the lifecycle
- * FSM as `'draft'`, and returns a fully-typed {@link ServiceInstance}.
- *
- * The runtime methods (`invoke`, `verify`, `publish`) are bound to stub
- * implementations that throw with pointers to the rounds where they land:
- *
- *   - `invoke`  — round 4 (Service.invoke FSM)
- *   - `verify`  — round 5 (Service.verify cascade-event hook per v3 §10)
- *   - `publish` — round 5 (Service.publish + MarketplaceListing per v3 §11)
- *
- * `retire` is wired today (calls `ServiceLifecycle.markRetired`) since the
- * lifecycle FSM is the entirety of its implementation.
- *
  * @packageDocumentation
  */
 
@@ -23,19 +9,11 @@ import type { FunctionRef, HumanFunctionRef } from 'digital-tools'
 import { validateTriggers } from '../binding.js'
 import { createInvocationHandle } from '../invoke/runtime.js'
 import type { ServiceSpec } from '../service-spec.js'
-import type {
-  InvocationHandle,
-  InvokeOpts,
-  MarketplaceListing,
-  PublishOpts,
-  ServiceInstance,
-  VerificationReport,
-  VerifyOpts,
-} from '../service.js'
+import type { ServiceInstance } from '../service.js'
 import { archetypes } from '../archetype/registry.js'
 import type { ServiceArchetype } from '../archetype/registry.js'
 
-import { ServiceLifecycle } from './lifecycle.js'
+import { ServiceLifecycle, ServicePublishError } from './lifecycle.js'
 import { mintServiceId } from './mint-id.js'
 import { expandDoSugar, type ServiceSpecWithDoSugar } from './expand-do-sugar.js'
 import { verifyService } from './verify.js'
@@ -133,104 +111,17 @@ function applyArchetypeDefaults<TIn, TOut>(
 }
 
 // ============================================================================
-// Stub method bindings (round 4 / round 5 work replaces these)
-// ============================================================================
-
-/**
- * Build the bound runtime methods for a Service.
- *
- * - `invoke`  — round 4 stub. Throws on call with a pointer to the FSM work.
- * - `verify`  — round 5 stub. Throws on call.
- * - `publish` — round 5 stub. Throws on call.
- * - `retire`  — wired today (delegates to {@link ServiceLifecycle.markRetired}).
- *
- * The function captures `serviceId` so the bound methods retain identity
- * even if the consuming code stores them detached from the Service value.
- */
-function buildBoundMethods<TIn, TOut>(
-  serviceId: string
-): {
-  invoke: (input: TIn, opts?: InvokeOpts) => InvocationHandle<TOut>
-  verify: (opts?: VerifyOpts) => Promise<VerificationReport>
-  publish: (opts?: PublishOpts) => Promise<MarketplaceListing>
-  retire: (reason?: string) => Promise<void>
-} {
-  return {
-    invoke(input: TIn, opts?: InvokeOpts): InvocationHandle<TOut> {
-      // Wired round-3 close: look up the registered service in the lifecycle
-      // FSM and dispatch to the Service.invoke FSM runtime. The cascade walker
-      // is currently a mock (in-memory; emits typed events end-to-end). Real
-      // ai-workflows DurableExecutionAdapter wiring lands in round 4/5.
-      const service = ServiceLifecycle.getService(serviceId) as
-        | ServiceInstance<TIn, TOut>
-        | undefined
-      if (!service) {
-        throw new Error(
-          `Service ${serviceId} not registered in lifecycle — was it created via Service.define()?`
-        )
-      }
-      return createInvocationHandle<TIn, TOut>(service, input, opts)
-    },
-
-    verify(opts?: VerifyOpts): Promise<VerificationReport> {
-      // Wired round-4: dispatch through the registered service so the bound
-      // method retains identity even when stored detached. Mock cascade walker
-      // is used end-to-end (round 3 substrate); real ai-functions wiring
-      // lands in round 5/6.
-      const service = ServiceLifecycle.getService(serviceId) as
-        | ServiceInstance<TIn, TOut>
-        | undefined
-      if (!service) {
-        return Promise.reject(
-          new Error(
-            `Service ${serviceId} not registered in lifecycle — was it created via Service.define()?`
-          )
-        )
-      }
-      return verifyService<TIn, TOut>(service, opts)
-    },
-
-    publish(opts?: PublishOpts): Promise<MarketplaceListing> {
-      // Wired round-4: dispatch through the registered service. The publish
-      // gate enforces ADR-0006 re-verify rules + emits a typed
-      // MarketplaceListing + RuntimeUnit, persisted in-memory pending the
-      // round-5 ai-database Repo writes.
-      const service = ServiceLifecycle.getService(serviceId) as
-        | ServiceInstance<TIn, TOut>
-        | undefined
-      if (!service) {
-        return Promise.reject(
-          new Error(
-            `Service ${serviceId} not registered in lifecycle — was it created via Service.define()?`
-          )
-        )
-      }
-      return publishService<TIn, TOut>(service, opts)
-    },
-
-    async retire(reason?: string): Promise<void> {
-      // Wired today — the lifecycle FSM is the entirety of retire's impl.
-      ServiceLifecycle.markRetired(serviceId, reason)
-    },
-  }
-}
-
-// ============================================================================
 // Build the readonly ServiceInstance value
 // ============================================================================
 
 /**
- * Materialise the read-only {@link ServiceInstance} from a normalised spec
- * and a pre-minted `$id`. The result is `Object.freeze`d so consumers can't
- * mutate it after the fact (republishing changes goes through `Service.define`
- * with a new revision).
+ * Bind invocation to this revision even when another listing for the same
+ * service is loaded. Only the current registration may change lifecycle state.
  */
-function buildServiceInstance<TIn, TOut>(
+export function buildServiceInstance<TIn, TOut>(
   spec: ServiceSpec<TIn, TOut>,
   id: string
 ): ServiceInstance<TIn, TOut> {
-  const methods = buildBoundMethods<TIn, TOut>(id)
-
   // Object literal carries `exactOptionalPropertyTypes` semantics — only set
   // optional fields that are actually present on the spec, never `undefined`.
   const instance: ServiceInstance<TIn, TOut> = {
@@ -258,10 +149,21 @@ function buildServiceInstance<TIn, TOut>(
     ...(spec.onboarding !== undefined && { onboarding: spec.onboarding }),
     ...(spec.delivery !== undefined && { delivery: spec.delivery }),
     ...(spec.portal !== undefined && { portal: spec.portal }),
-    invoke: methods.invoke,
-    verify: methods.verify,
-    publish: methods.publish,
-    retire: methods.retire,
+    invoke(input, opts) {
+      return createInvocationHandle(instance, input, opts)
+    },
+    verify(opts) {
+      return verifyService(instance, opts)
+    },
+    publish(opts) {
+      return publishService(instance, opts)
+    },
+    async retire(reason) {
+      if (ServiceLifecycle.getService(id) !== instance) {
+        throw new ServicePublishError({ code: 'NOT_FOUND', serviceId: id })
+      }
+      ServiceLifecycle.markRetired(id, reason)
+    },
   }
 
   return Object.freeze(instance)
@@ -279,12 +181,8 @@ function buildServiceInstance<TIn, TOut>(
  *   2. validate the cascade (kinds + Human rationale/expirationPolicy)
  *   3. resolve archetype + merge defaults (defaults lose to explicit fields)
  *   4. {@link mintServiceId} — derive deterministic `$id`
- *   5. construct the readonly {@link ServiceInstance} with stub-bound methods
+ *   5. construct the readonly {@link ServiceInstance} with bound methods
  *   6. {@link ServiceLifecycle.draft} — register in mint FSM
- *
- * The bound methods (`invoke`, `verify`, `publish`) are round-4 / round-5
- * stubs that throw with pointers to the rounds that wire the real impls.
- * `retire` is wired today.
  */
 export function define<TIn, TOut>(
   spec: ServiceSpecWithDoSugar<TIn, TOut> | ServiceSpec<TIn, TOut>

@@ -8,8 +8,13 @@
  * @packageDocumentation
  */
 
-import type { ServiceInstance, MarketplaceListing, VerificationReport } from '../service.js'
-import { behaviorChanged, snapshotBehavior } from './reverify-policy.js'
+import type {
+  ServiceInstance,
+  MarketplaceListing,
+  VerificationReport,
+  VerifyOpts,
+} from '../service.js'
+import { behaviorChanged, snapshot, snapshotBehavior } from './reverify-policy.js'
 
 // ============================================================================
 // State enum
@@ -82,15 +87,27 @@ function mutableEntry(serviceId: string): ServiceLifecycleEntry | undefined {
   return entry
 }
 
+// Each registration binds fresh methods. A copy with edited listing text
+// retains those methods, while an older revision with the same ID does not.
+function registeredEntry(service: Pick<ServiceInstance<unknown, unknown>, '$id' | 'verify'>) {
+  const entry = mutableEntry(service.$id)
+  if (!entry || entry.service.verify !== service.verify) {
+    throw new ServicePublishError({ code: 'NOT_FOUND', serviceId: service.$id })
+  }
+  return entry
+}
+
 /**
  * Revoke any previous success before running a fixture. Only the latest
  * attempt on this registration may certify it. A late result cannot revive
  * a retired service or supersede a newer failed attempt.
  */
-export function beginVerification(service: ServiceInstance<unknown, unknown>) {
+export function beginVerification<TIn, TOut>(
+  service: ServiceInstance<TIn, TOut>,
+  options?: VerifyOpts
+) {
   const serviceId = service.$id
-  const entry = mutableEntry(serviceId)
-  if (!entry) throw new ServicePublishError({ code: 'NOT_FOUND', serviceId })
+  const entry = registeredEntry(service)
   if (entry.state !== 'draft' && entry.state !== 'verified') {
     throw new ServicePublishError({
       code: 'UNVERIFIED',
@@ -100,10 +117,15 @@ export function beginVerification(service: ServiceInstance<unknown, unknown>) {
   }
   entry.state = 'draft'
   delete entry.verificationReport
-  const behavior = snapshotBehavior(service)
+  delete entry.verifiedBehavior
+
+  // Invalidate the previous attempt before reading any fixtures, which can
+  // throw. Copy both together so shared predicates still run only once.
+  const attempt = snapshot({ service, options })
+  const behavior = snapshotBehavior(attempt.service as ServiceInstance<unknown, unknown>)
   entry.verifiedBehavior = behavior
 
-  return (report: VerificationReport) => {
+  const finishVerification = (report: VerificationReport) => {
     if (
       registry.get(serviceId) === entry &&
       entry.state === 'draft' &&
@@ -112,6 +134,7 @@ export function beginVerification(service: ServiceInstance<unknown, unknown>) {
       ServiceLifecycle.markVerified(serviceId, report)
     }
   }
+  return { ...attempt, finishVerification }
 }
 
 /**
@@ -120,8 +143,8 @@ export function beginVerification(service: ServiceInstance<unknown, unknown>) {
  */
 export function beginPublication(service: ServiceInstance<unknown, unknown>, force = false) {
   const serviceId = service.$id
-  const entry = mutableEntry(serviceId)
-  if (entry?.state !== 'verified' || !entry.verificationReport?.passed || !entry.verifiedBehavior) {
+  const entry = registeredEntry(service)
+  if (entry.state !== 'verified' || !entry.verificationReport?.passed || !entry.verifiedBehavior) {
     throw new ServicePublishError({ code: 'UNVERIFIED', serviceId })
   }
   if (!force && behaviorChanged(entry.verifiedBehavior, service)) {
@@ -179,7 +202,7 @@ export const ServiceLifecycle = {
     // The loader can also restore a report directly from a persisted runtime unit.
     entry.verifiedBehavior ??= snapshotBehavior(entry.service)
     entry.state = 'verified'
-    entry.verificationReport = report
+    entry.verificationReport = snapshot(report)
   },
 
   /**
@@ -248,7 +271,7 @@ export const ServiceLifecycle = {
    * been produced.
    */
   getVerificationReport(serviceId: string): VerificationReport | undefined {
-    return registry.get(serviceId)?.verificationReport
+    return snapshot(registry.get(serviceId)?.verificationReport)
   },
 
   /**

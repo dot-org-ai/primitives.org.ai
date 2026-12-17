@@ -12,7 +12,7 @@
  *   - load registers the hydrated service in the lifecycle as `published`
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { Code } from 'digital-tools'
@@ -27,6 +27,7 @@ import {
   __resetMarketplaceReposForTests,
   configureRuntimeUnitRepo,
   getMarketplaceRepo,
+  getRuntimeUnitRepo,
   InMemoryRuntimeUnitRepo,
   verifyService,
   publishService,
@@ -49,9 +50,9 @@ interface SummarizeOut {
  * Keeps the spec minimal but exercises the optional fields the loader is
  * supposed to hydrate (description, pricing, oversight, lineage).
  */
-function defineSummarizeService(): ServiceInstance<SummarizeIn, SummarizeOut> {
+function defineSummarizeService(prefix = 'summary'): ServiceInstance<SummarizeIn, SummarizeOut> {
   const handler = async (input: SummarizeIn): Promise<SummarizeOut> => ({
-    summary: `summary of ${input.text.slice(0, 16)}`,
+    summary: `${prefix} of ${input.text.slice(0, 16)}`,
   })
 
   const codeStep = Code<SummarizeIn, SummarizeOut>({
@@ -98,12 +99,12 @@ function defineSummarizeService(): ServiceInstance<SummarizeIn, SummarizeOut> {
  * verify + publish so a listing+runtime-unit pair exists in the configured
  * repos).
  */
-async function publishViaPipeline(svc: ServiceInstance<SummarizeIn, SummarizeOut>): Promise<void> {
+async function publishViaPipeline(svc: ServiceInstance<SummarizeIn, SummarizeOut>) {
   const report = await verifyService(svc, {
     fixtures: [{ input: { text: 'hello world' } }],
   })
   expect(report.passed).toBe(true)
-  await publishService(svc)
+  return publishService(svc)
 }
 
 // ----------------------------------------------------------------------------
@@ -178,6 +179,50 @@ describe('Service.load — round-trip', () => {
   })
 })
 
+describe('Service.load — repeated publication of the same service', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
+  afterEach(() => vi.useRealTimers())
+
+  it('keeps each listing paired with its own runtime and report', async () => {
+    const original = await publishViaPipeline(defineSummarizeService())
+    vi.advanceTimersByTime(1)
+    const revised = defineSummarizeService('abstract')
+    revised.binding.toolPermissions.push('text.write')
+    const latest = await publishViaPipeline(revised)
+    expect(latest.serviceRef).toBe(original.serviceRef)
+
+    const old = await Service.load<SummarizeIn, SummarizeOut>(original.$id)
+    expect(old.binding.toolPermissions).toEqual([])
+    expect(ServiceLifecycle.getVerificationReport(old.$id)?.$id).toBe(
+      original.provenance.verificationReportRef
+    )
+    const current = await Service.load<SummarizeIn, SummarizeOut>(original.serviceRef)
+    expect(current.binding.toolPermissions).toEqual(['text.write'])
+    await expect(old.invoke({ text: 'x' }).result).resolves.toEqual({ summary: 'summary of x' })
+    await expect(current.invoke({ text: 'x' }).result).resolves.toEqual({
+      summary: 'abstract of x',
+    })
+    await expect(old.retire()).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    expect(ServiceLifecycle.getState(current.$id)).toBe('published')
+  })
+
+  it('ignores a newer runtime unit whose listing write failed', async () => {
+    const original = await publishViaPipeline(defineSummarizeService())
+    vi.advanceTimersByTime(1)
+    const revised = defineSummarizeService()
+    revised.binding.toolPermissions.push('text.write')
+    vi.spyOn(getMarketplaceRepo(), 'put').mockRejectedValueOnce(new Error('listing write failed'))
+    await expect(publishViaPipeline(revised)).rejects.toThrow('listing write failed')
+
+    expect(await getRuntimeUnitRepo().list()).toHaveLength(2)
+    const loaded = await Service.load(original.serviceRef)
+    expect(loaded.binding.toolPermissions).toEqual([])
+    expect(ServiceLifecycle.getVerificationReport(loaded.$id)?.$id).toBe(
+      original.provenance.verificationReportRef
+    )
+  })
+})
+
 // ----------------------------------------------------------------------------
 // Bound methods
 // ----------------------------------------------------------------------------
@@ -213,6 +258,25 @@ describe('Service.load — bound methods', () => {
 // ----------------------------------------------------------------------------
 
 describe('Service.load — errors', () => {
+  it.each([
+    { serviceRef: 'svc:other' },
+    { marketplace: { listingRef: 'lst:other' } },
+    { tenantRef: 'tenant:other' },
+    { runtimeContract: { syntheticInvocationRef: 'vrep:other', passingFixtures: [] } },
+  ])(
+    'rejects mismatched publication references %o before registering the service',
+    async (patch) => {
+      const listing = await publishViaPipeline(defineSummarizeService())
+      const repo = getRuntimeUnitRepo()
+      const unit = await repo.get(listing.runtimeUnitRef)
+      await repo.put({ ...unit!, ...patch })
+      ServiceLifecycle.__resetForTests()
+
+      await expect(Service.load(listing.$id)).rejects.toMatchObject({ code: 'CORRUPT_STATE' })
+      expect(ServiceLifecycle.getState(listing.serviceRef)).toBeUndefined()
+    }
+  )
+
   it('throws INVALID_REF for an empty string', async () => {
     await expect(Service.load('' as ServiceRef)).rejects.toMatchObject({
       name: 'ServiceLoadError',
