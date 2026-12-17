@@ -16,15 +16,17 @@
  * @packageDocumentation
  */
 
-import { defineNoun, type DBResult, type DatabaseSchema } from 'ai-database'
+import { defineNoun, ValidationError, type DBResult, type DatabaseSchema } from 'ai-database'
 
 import { matchesVisibility, type MarketplaceListing } from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
-import type {
-  MarketplaceListingFilter,
-  MarketplaceRepo,
-  RuntimeUnitFilter,
-  RuntimeUnitRepo,
+import {
+  latestForService,
+  versionVectorEquals,
+  type MarketplaceListingFilter,
+  type MarketplaceRepo,
+  type RuntimeUnitFilter,
+  type RuntimeUnitRepo,
 } from './repo.js'
 import type { VersionVector } from '../lineage.js'
 
@@ -123,18 +125,18 @@ export const MarketplaceRepoSchema = {
     serviceRef: 'string',
     name: 'string',
     promise: 'string',
-    'description?': 'string',
+    description: 'string?',
     audience: 'string',
     archetype: 'string',
     visibility: 'string',
-    'tenantRef?': 'string',
+    tenantRef: 'string?',
     publishedAt: 'string',
-    'retiredAt?': 'string',
+    retiredAt: 'string?',
     runtimeUnitRef: 'string',
   },
   RuntimeUnit: {
     serviceRef: 'string',
-    'tenantRef?': 'string',
+    tenantRef: 'string?',
     listingRef: 'string',
     emittedAt: 'string',
     syntheticInvocationRef: 'string',
@@ -145,33 +147,64 @@ export const MarketplaceRepoSchema = {
 // Internal helpers
 // ============================================================================
 
-type AnyDB = DBResult<DatabaseSchema>
+type AnyDB = DBResult<DatabaseSchema> | DBResult<typeof MarketplaceRepoSchema>['db']
 
-interface PersistedListing extends MarketplaceListing {
-  // `ai-database` augments stored entities with createdAt/updatedAt; the
-  // shape we receive back is a superset of MarketplaceListing.
+interface PersistenceMeta {
+  readonly $id: string
+  readonly marketplaceId?: string
   readonly createdAt?: string
   readonly updatedAt?: string
 }
 
-interface PersistedUnit extends RuntimeUnit {
-  readonly createdAt?: string
-  readonly updatedAt?: string
-}
+type Lookup = { get(key: string): PromiseLike<PersistenceMeta | null> }
 
-function versionVectorEquals(a: VersionVector, b: VersionVector): boolean {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof VersionVector>
-  for (const k of keys) {
-    if (a[k] !== b[k]) return false
+// Prefer existing literal keys. Providers such as MemoryProvider reject
+// colons, so store the public ID alongside a provider-safe key in that case.
+const keyPrefix = 'marketplace_id_'
+
+async function locate(ops: Lookup, id: string) {
+  try {
+    const row = await ops.get(id)
+    // Keep legacy plain keys, including any already using the reserved prefix.
+    if (row ? row.marketplaceId === undefined : !id.startsWith(keyPrefix)) return { key: id, row }
+  } catch (error) {
+    const cause =
+      error instanceof Error && error.cause instanceof ValidationError ? error.cause : error
+    if (
+      !(cause instanceof ValidationError) ||
+      cause.field !== 'id' ||
+      cause.value !== id ||
+      !id.includes(':')
+    ) {
+      throw error
+    }
   }
-  return true
+
+  let key = keyPrefix + id.replaceAll('_', '__').replaceAll(':', '_c')
+  // A literal key from an older adapter can occupy the first candidate.
+  let row = await ops.get(key)
+  while (row && row.marketplaceId !== id) {
+    key = keyPrefix + key
+    row = await ops.get(key)
+  }
+  return { key, row }
 }
 
-function stripPersistenceMeta<T extends { createdAt?: string; updatedAt?: string }>(
-  raw: T
-): Omit<T, 'createdAt' | 'updatedAt'> {
-  const { createdAt: _c, updatedAt: _u, ...rest } = raw
-  return rest
+type WriteOps = Lookup & {
+  upsert(key: string, data: Record<string, unknown>): Promise<unknown>
+}
+
+async function putRecord(
+  ops: WriteOps,
+  { $id, $type: _t, ...data }: MarketplaceListing | RuntimeUnit
+) {
+  const key = $id.includes(':') || $id.startsWith(keyPrefix) ? (await locate(ops, $id)).key : $id
+  await ops.upsert(key, key === $id ? data : { ...data, marketplaceId: $id })
+}
+
+function stripPersistenceMeta<T extends PersistenceMeta>(raw: T) {
+  const { createdAt: _c, updatedAt: _u, marketplaceId, ...rest } = raw
+  return { ...rest, $id: marketplaceId ?? raw.$id }
 }
 
 // ============================================================================
@@ -190,33 +223,26 @@ export class AiDatabaseMarketplaceRepo implements MarketplaceRepo {
   async put(listing: MarketplaceListing): Promise<void> {
     // Use upsert so re-publish of the same listing id (rare; usually a new
     // id per publish) is idempotent rather than throwing EntityAlreadyExists.
-    const ops = this.db['MarketplaceListing'] as
-      | { upsert(id: string, data: Record<string, unknown>): Promise<unknown> }
-      | undefined
+    const ops = this.db['MarketplaceListing'] as WriteOps | undefined
     if (!ops) {
       throw new Error(
         "AiDatabaseMarketplaceRepo: DB instance has no 'MarketplaceListing' entity. " +
           'Did you spread `MarketplaceRepoSchema` into your DB() schema?'
       )
     }
-    const { $id, $type: _t, ...data } = listing
-    await ops.upsert($id, data as Record<string, unknown>)
+    await putRecord(ops, listing)
   }
 
   async get(id: string): Promise<MarketplaceListing | undefined> {
-    const ops = this.db['MarketplaceListing'] as
-      | { get(id: string): PromiseLike<PersistedListing | null> }
-      | undefined
+    const ops = this.db['MarketplaceListing']
     if (!ops) return undefined
-    const raw = await ops.get(id)
+    const { row: raw } = await locate(ops, id)
     if (!raw) return undefined
     return stripPersistenceMeta(raw) as unknown as MarketplaceListing
   }
 
   async list(filter?: MarketplaceListingFilter): Promise<MarketplaceListing[]> {
-    const ops = this.db['MarketplaceListing'] as
-      | { list(): PromiseLike<PersistedListing[]> }
-      | undefined
+    const ops = this.db['MarketplaceListing']
     if (!ops) return []
     const raw = await ops.list()
     const needle = filter?.query?.toLowerCase()
@@ -240,12 +266,7 @@ export class AiDatabaseMarketplaceRepo implements MarketplaceRepo {
   }
 
   async byService(serviceRef: string): Promise<MarketplaceListing | undefined> {
-    const all = await this.list({ serviceRef })
-    let latest: MarketplaceListing | undefined
-    for (const listing of all) {
-      if (!latest || listing.publishedAt > latest.publishedAt) latest = listing
-    }
-    return latest
+    return latestForService(await this.list({ serviceRef }), serviceRef)
   }
 }
 
@@ -260,31 +281,26 @@ export class AiDatabaseRuntimeUnitRepo implements RuntimeUnitRepo {
   constructor(private readonly db: AnyDB) {}
 
   async put(unit: RuntimeUnit): Promise<void> {
-    const ops = this.db['RuntimeUnit'] as
-      | { upsert(id: string, data: Record<string, unknown>): Promise<unknown> }
-      | undefined
+    const ops = this.db['RuntimeUnit'] as WriteOps | undefined
     if (!ops) {
       throw new Error(
         "AiDatabaseRuntimeUnitRepo: DB instance has no 'RuntimeUnit' entity. " +
           'Did you spread `MarketplaceRepoSchema` into your DB() schema?'
       )
     }
-    const { $id, $type: _t, ...data } = unit
-    await ops.upsert($id, data as Record<string, unknown>)
+    await putRecord(ops, unit)
   }
 
   async get(id: string): Promise<RuntimeUnit | undefined> {
-    const ops = this.db['RuntimeUnit'] as
-      | { get(id: string): PromiseLike<PersistedUnit | null> }
-      | undefined
+    const ops = this.db['RuntimeUnit']
     if (!ops) return undefined
-    const raw = await ops.get(id)
+    const { row: raw } = await locate(ops, id)
     if (!raw) return undefined
     return stripPersistenceMeta(raw) as unknown as RuntimeUnit
   }
 
   async list(filter?: RuntimeUnitFilter): Promise<RuntimeUnit[]> {
-    const ops = this.db['RuntimeUnit'] as { list(): PromiseLike<PersistedUnit[]> } | undefined
+    const ops = this.db['RuntimeUnit']
     if (!ops) return []
     const raw = await ops.list()
     const out: RuntimeUnit[] = []
@@ -298,12 +314,7 @@ export class AiDatabaseRuntimeUnitRepo implements RuntimeUnitRepo {
   }
 
   async byService(serviceRef: string): Promise<RuntimeUnit | undefined> {
-    const all = await this.list({ serviceRef })
-    let latest: RuntimeUnit | undefined
-    for (const unit of all) {
-      if (!latest || unit.emittedAt > latest.emittedAt) latest = unit
-    }
-    return latest
+    return latestForService(await this.list({ serviceRef }), serviceRef)
   }
 
   async byVersionVector(vv: VersionVector): Promise<RuntimeUnit | undefined> {

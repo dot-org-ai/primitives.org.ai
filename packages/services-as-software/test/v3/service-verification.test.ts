@@ -15,6 +15,7 @@ import {
   EvaluatorPanel,
   InMemoryMarketplaceRepo,
   InMemoryServiceCollection,
+  MarketplaceRepoSchema,
   Service,
   ServiceLifecycle,
   __resetMarketplaceReposForTests,
@@ -310,10 +311,7 @@ describe('Service.publish', () => {
         adapter === 'in-memory'
           ? new InMemoryMarketplaceRepo()
           : new AiDatabaseMarketplaceRepo(
-              DB(
-                { MarketplaceListing: { visibility: 'json' } },
-                { provider: createMemoryProvider() }
-              )
+              DB(MarketplaceRepoSchema, { provider: createMemoryProvider() })
             )
       await repo.put(listing)
       const catalog = new InMemoryServiceCollection(repo)

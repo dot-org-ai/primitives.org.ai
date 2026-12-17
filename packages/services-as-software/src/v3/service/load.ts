@@ -18,22 +18,10 @@
  * to that state. Bound runtime methods are fresh closures (function identity
  * is not preserved across persistence; only readable spec fields are).
  *
- * **Round-trip limitations.** The persistence layer is intentionally narrower
- * than the in-memory {@link ServiceInstance} surface. Three fields cannot
- * round-trip and are therefore absent on the loaded instance:
- *
- *   - `outputContract` — function-valued (`derive`, `validate`); not stored
- *     anywhere on listing/runtime-unit.
- *   - `costModel`     — typically lambda-valued (`compute(input) → cost`);
- *     not stored.
- *   - `reward`        — function-valued ({@link RewardSignal} carries
- *     callbacks); not stored.
- *
- * Callers that need these fields must reconstruct them in-process from the
- * Service module they originally defined. The catalog persistence is the
- * source of truth for everything the marketplace cares about — the
- * function-valued fields are runtime concerns that live with the original
- * code module.
+ * **Round-trip limitations.** The listing and runtime unit omit three fields.
+ * Use the original service definition for the technical `outputContract`
+ * (schema metadata and sensitivity tier), `costModel` (unit costs), and
+ * `reward` (the key result reference).
  *
  * **Type inference.** `Service.load<TIn, TOut>(ref)` returns
  * `ServiceInstance<TIn, TOut>` — but the persisted shape can't preserve

@@ -23,6 +23,32 @@ import type { MarketplaceListing, MarketplaceVisibility } from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
 import type { VersionVector } from '../lineage.js'
 
+export function versionVectorEquals(a: VersionVector, b: VersionVector): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof VersionVector>
+  for (const k of keys) {
+    if (a[k] !== b[k]) return false
+  }
+  return true
+}
+
+/** Ties go to the last row in adapter order (insertion order for a Map). */
+export function latestForService<T extends MarketplaceListing | RuntimeUnit>(
+  rows: Iterable<T>,
+  serviceRef: string
+): T | undefined {
+  let latest: T | undefined
+  let latestTime = ''
+  for (const row of rows) {
+    if (row.serviceRef !== serviceRef) continue
+    const time = 'publishedAt' in row ? row.publishedAt : row.emittedAt
+    if (time >= latestTime) {
+      latest = row
+      latestTime = time
+    }
+  }
+  return latest
+}
+
 // ============================================================================
 // MarketplaceListing repo port
 // ============================================================================

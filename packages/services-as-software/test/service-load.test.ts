@@ -14,6 +14,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { createMemoryProvider, DB, ValidationError, wrapDatabaseError } from 'ai-database'
 
 import { Code } from 'digital-tools'
 import type { FunctionRef } from 'digital-tools'
@@ -21,10 +22,14 @@ import type { FunctionRef } from 'digital-tools'
 import { Pricing } from 'business-as-code/finance'
 
 import {
+  AiDatabaseMarketplaceRepo,
+  AiDatabaseRuntimeUnitRepo,
+  MarketplaceRepoSchema,
   Service,
   ServiceLifecycle,
   ServiceLoadError,
   __resetMarketplaceReposForTests,
+  configureMarketplaceRepo,
   configureRuntimeUnitRepo,
   getMarketplaceRepo,
   getRuntimeUnitRepo,
@@ -59,6 +64,10 @@ function defineSummarizeService(prefix = 'summary'): ServiceInstance<SummarizeIn
     name: 'summarize-step',
     handler,
   })
+  const schema = {
+    input: z.object({ text: z.string() }),
+    output: z.object({ summary: z.string() }),
+  }
 
   return Service.define<SummarizeIn, SummarizeOut>({
     name: 'Summarize',
@@ -66,10 +75,14 @@ function defineSummarizeService(prefix = 'summary'): ServiceInstance<SummarizeIn
     description: 'Distil a passage to its single most important sentence.',
     audience: 'human',
     archetype: 'transactional-workflow',
-    schema: {
-      input: z.object({ text: z.string() }),
-      output: z.object({ summary: z.string() }),
+    schema,
+    outputContract: {
+      input: { schema: schema.input },
+      output: { schema: schema.output },
+      sensitivityTier: 'internal',
     },
+    costModel: { perInvocation: 4n },
+    reward: { keyResultRef: 'kr:summaries' },
     binding: {
       cascade: [codeStep as unknown as FunctionRef],
       toolPermissions: [],
@@ -202,32 +215,42 @@ describe('Service.load — repeated publication of the same service', () => {
     expect((await revised.publish()).provenance.verificationReportRef).toBe(current.$id)
   })
 
-  it('keeps each listing paired with its own runtime and report', async () => {
-    const original = await publishViaPipeline(defineSummarizeService())
-    vi.advanceTimersByTime(1)
-    const revised = defineSummarizeService('abstract')
-    revised.binding.toolPermissions.push('text.write')
-    const latest = await publishViaPipeline(revised)
-    expect(latest.serviceRef).toBe(original.serviceRef)
+  it.each(['in-memory', 'ai-database'])(
+    'loads the last publication on a timestamp tie with %s',
+    async (adapter) => {
+      if (adapter === 'ai-database') {
+        const db = DB(MarketplaceRepoSchema, { provider: createMemoryProvider() })
+        configureMarketplaceRepo(new AiDatabaseMarketplaceRepo(db))
+        configureRuntimeUnitRepo(new AiDatabaseRuntimeUnitRepo(db))
+      }
+      const original = await publishViaPipeline(defineSummarizeService())
+      const revised = defineSummarizeService('abstract')
+      revised.binding.toolPermissions.push('text.write')
+      const latest = await publishViaPipeline(revised)
+      expect(latest.serviceRef).toBe(original.serviceRef)
+      expect(latest.publishedAt).toBe(original.publishedAt)
+      expect((await getRuntimeUnitRepo().byService(latest.serviceRef))?.$id).toBe(
+        latest.runtimeUnitRef
+      )
 
-    const old = await Service.load<SummarizeIn, SummarizeOut>(original.$id)
-    expect(old.binding.toolPermissions).toEqual([])
-    expect(ServiceLifecycle.getVerificationReport(old.$id)?.$id).toBe(
-      original.provenance.verificationReportRef
-    )
-    const current = await Service.load<SummarizeIn, SummarizeOut>(original.serviceRef)
-    expect(current.binding.toolPermissions).toEqual(['text.write'])
-    await expect(old.invoke({ text: 'x' }).result).resolves.toEqual({ summary: 'summary of x' })
-    await expect(current.invoke({ text: 'x' }).result).resolves.toEqual({
-      summary: 'abstract of x',
-    })
-    await expect(old.retire()).rejects.toMatchObject({ code: 'NOT_FOUND' })
-    expect(ServiceLifecycle.getState(current.$id)).toBe('published')
-  })
+      const old = await Service.load<SummarizeIn, SummarizeOut>(original.$id)
+      expect(old.binding.toolPermissions).toEqual([])
+      expect(ServiceLifecycle.getVerificationReport(old.$id)?.$id).toBe(
+        original.provenance.verificationReportRef
+      )
+      const current = await Service.load<SummarizeIn, SummarizeOut>(original.serviceRef)
+      expect(current.binding.toolPermissions).toEqual(['text.write'])
+      await expect(old.invoke({ text: 'x' }).result).resolves.toEqual({ summary: 'summary of x' })
+      await expect(current.invoke({ text: 'x' }).result).resolves.toEqual({
+        summary: 'abstract of x',
+      })
+      await expect(old.retire()).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      expect(ServiceLifecycle.getState(current.$id)).toBe('published')
+    }
+  )
 
   it('ignores a newer runtime unit whose listing write failed', async () => {
     const original = await publishViaPipeline(defineSummarizeService())
-    vi.advanceTimersByTime(1)
     const revised = defineSummarizeService()
     revised.binding.toolPermissions.push('text.write')
     vi.spyOn(getMarketplaceRepo(), 'put').mockRejectedValueOnce(new Error('listing write failed'))
@@ -239,6 +262,47 @@ describe('Service.load — repeated publication of the same service', () => {
     expect(ServiceLifecycle.getVerificationReport(loaded.$id)?.$id).toBe(
       original.provenance.verificationReportRef
     )
+  })
+})
+
+describe('ai-database marketplace keys', () => {
+  it('preserves literal IDs on providers that already support them', async () => {
+    const listing = await publishViaPipeline(defineSummarizeService())
+    const provider = createMemoryProvider()
+    const repo = new AiDatabaseMarketplaceRepo(DB(MarketplaceRepoSchema, { provider }))
+    const get = vi.spyOn(provider, 'get').mockResolvedValueOnce({ ...listing })
+    expect(await repo.get(listing.$id)).toEqual(listing)
+    expect(get.mock.calls).toEqual([['MarketplaceListing', listing.$id]])
+  })
+
+  it('keeps colliding plain, legacy and encoded keys distinct on read and update', async () => {
+    const listing = await publishViaPipeline(defineSummarizeService())
+    const provider = createMemoryProvider()
+    const repo = new AiDatabaseMarketplaceRepo(DB(MarketplaceRepoSchema, { provider }))
+    const legacy = 'marketplace_id_lst_clegacy'
+    await provider.create('MarketplaceListing', legacy, { ...listing, name: 'original' })
+    for (const id of ['lst:legacy', 'lst:new', 'marketplace_id_lst_cnew']) {
+      await repo.put({ ...listing, $id: id, name: 'first' })
+      await repo.put({ ...listing, $id: id, name: id })
+    }
+    const ids = [legacy, 'lst:legacy', 'lst:new', 'marketplace_id_lst_cnew']
+    expect((await repo.list()).map((row) => row.$id)).toEqual(ids)
+    for (const id of ids) {
+      expect(await repo.get(id)).toMatchObject({ $id: id, name: id === legacy ? 'original' : id })
+    }
+  })
+
+  it('handles wrapped ID validation errors and propagates unrelated database errors', async () => {
+    const listing = await publishViaPipeline(defineSummarizeService())
+    const provider = createMemoryProvider()
+    const repo = new AiDatabaseMarketplaceRepo(DB(MarketplaceRepoSchema, { provider }))
+    const invalid = new ValidationError('Invalid id', 'Input', 'id', listing.$id)
+    const get = vi.spyOn(provider, 'get')
+    get.mockRejectedValueOnce(wrapDatabaseError(invalid, 'get', 'MarketplaceListing', listing.$id))
+    await repo.put(listing)
+    expect(await repo.get(listing.$id)).toEqual(listing)
+    get.mockRejectedValueOnce(new Error('provider offline'))
+    await expect(repo.get(listing.$id)).rejects.toThrow('provider offline')
   })
 })
 
@@ -354,11 +418,11 @@ describe('Service.load — errors', () => {
 // ----------------------------------------------------------------------------
 
 describe('Service.load — round-trip limitations', () => {
-  it('does not preserve outputContract / costModel / reward (function-valued, not persisted)', async () => {
-    // The reduced spec does not set any of these fields, so the load should
-    // come back with them all undefined regardless. This codifies the
-    // documented limitation.
+  it('omits the output contract, cost model and reward from a loaded service', async () => {
     const svc = defineSummarizeService()
+    expect(svc.outputContract).toBeDefined()
+    expect(svc.costModel).toBeDefined()
+    expect(svc.reward).toBeDefined()
     await publishViaPipeline(svc)
 
     const loaded = await Service.load<SummarizeIn, SummarizeOut>(svc.$id as ServiceRef)
