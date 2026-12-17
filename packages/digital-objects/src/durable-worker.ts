@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Buffer } from 'node:buffer'
 import {
-  canonical, routeKey, sealVersion, sha256, validateHead, validateRoute, ZERO,
+  canonical, routeKey, scopeKey, sealVersion, sha256, validateHead, validateRoute, ZERO,
   type Command, type Delta, type Head, type Receipt, type Route, type Version,
 } from './durable-contract.js'
 
@@ -378,6 +378,55 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     return { remaining: remaining as number, next: next as number }
   }
 
+  #checkFloor(next: number, floor: number | undefined, claims: number) {
+    if (floor === -1 || next < (floor ?? 0) + claims) throw Error('reservation_conflict')
+  }
+
+  /**
+   * Before fencing for a logical restore, check the selected journal against
+   * an empty replacement's claim ledger. The caller authenticates the archived
+   * versions and chain. This read-only RPC never consults or changes local
+   * claims. Reuse SQLite's duplicate-key handling from the real write path.
+   */
+  async assertClaimReplay(route: Route, rows: Version[]): Promise<void> {
+    await this.#grant(route, 'read')
+    if (!Array.isArray(rows) || rows.length > 1000 || Buffer.byteLength(JSON.stringify(rows)) > 2 << 20) {
+      throw Error('restore_budget')
+    }
+    const claims = new Map<string, { orders: Set<string>, floor?: number }>()
+    for (const row of rows) {
+      if (scopeKey(row) !== scopeKey(route) || row.owner !== route.owner) throw Error('invalid_recovery_journal')
+      // All nondeleted versions are staged as explicit imports, even a
+      // metadata edit inheriting the same counters. Tombstones retain claims.
+      if (row.deleted) continue
+      const record = JSON.stringify([row.type, row.id])
+      let ledger = claims.get(record)
+      let added = 0
+      for (const link of row.rels) {
+        if (link.deleted || link.verb !== 'reservedBy') continue
+        if (!ledger) {
+          ledger = { orders: new Set() }
+          claims.set(record, ledger)
+        }
+        if (!ledger.orders.has(link.ref)) {
+          ledger.orders.add(link.ref)
+          added++
+        }
+      }
+      if (!ledger) continue
+      try {
+        const { next } = this.#counters(row.data)
+        this.#checkFloor(next, ledger.floor, added)
+        if (added) ledger.floor = next
+      } catch (error) {
+        if (error instanceof Error && ['invalid_reservation', 'reservation_conflict'].includes(error.message)) {
+          throw Error('reservation_requires_reconciliation')
+        }
+        throw error
+      }
+    }
+  }
+
   #floor(type: string, id: string) {
     return this.#sql.exec<{ next: number }>(
       'SELECT next FROM owner_print_floors WHERE type=? AND id=?', type, id
@@ -597,7 +646,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
           const floor = this.#floor(type, id)
           if (floor !== undefined || claims) {
             const next = sale ? sale.result.print + 1 : this.#counters(row.data).next
-            if (floor === -1 || next < (floor ?? 0) + claims) throw Error('reservation_conflict')
+            this.#checkFloor(next, floor, claims)
             if (claims) this.#setFloor(type, id, next)
           }
         }
