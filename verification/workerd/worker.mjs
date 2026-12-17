@@ -257,6 +257,18 @@ export class TestOwner extends DurableOwner {
   }
 }
 
+async function raceTaskAttempts(callers, attempt, allowedRefusals) {
+  const results = await Promise.allSettled(Array.from({ length: callers }, () => attempt()))
+  let refused = 0
+  for (const result of results) {
+    if (result.status === 'fulfilled') continue
+    const error = result.reason
+    if (error?.constructor !== Error || !allowedRefusals.includes(error.message)) throw error
+    refused++
+  }
+  return { accepted: callers - refused, refused }
+}
+
 export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname
@@ -307,13 +319,21 @@ export default {
         description: 'Send result',
         dependencies: [id],
       })
-      const attempts = await Promise.allSettled(
-        Array.from({ length: callers }, () => service.executeWithAI(id))
+      const { refused } = await raceTaskAttempts(
+        callers,
+        () => service.executeWithAI(id),
+        ready
+          ? [
+              `Task ${id} is already in progress`,
+              'Cannot execute completed task',
+              'Cannot execute failed task',
+            ]
+          : [`Task ${id} is blocked by dependencies`]
       )
       const task = await service.getStatus(id)
       return Response.json({
         calls,
-        refused: attempts.filter((a) => a.status === 'rejected').length,
+        refused,
         status: task.status,
         error: Boolean(task.error),
         output: task.output ?? null,
@@ -333,15 +353,11 @@ export default {
       await service.execute(id)
       await service.updateProgress(id, 50)
       await service.fail(id, 'supplier unavailable')
-      const attempts = await Promise.allSettled(
-        Array.from({ length: callers }, () => service.retry(id))
-      )
-      let accepted = 0
-      for (const attempt of attempts) {
-        if (attempt.status === 'fulfilled') accepted++
-        else if (!/max retries|not failed/.test(attempt.reason.message)) throw attempt.reason
-      }
-      return Response.json({ id, accepted, refused: callers - accepted })
+      const result = await raceTaskAttempts(callers, () => service.retry(id), [
+        'Cannot retry task that is not failed',
+        `Task ${id} has exceeded max retries (${limit})`,
+      ])
+      return Response.json({ id, ...result })
     }
     if (path === '/retry-state') {
       const task = await new TaskServiceCore(env).getStatus(await request.text())

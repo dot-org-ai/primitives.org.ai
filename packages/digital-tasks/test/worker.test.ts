@@ -13,29 +13,24 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createExecutionContext, env, runInDurableObject } from 'cloudflare:test'
+import { RpcTarget, WorkerEntrypoint } from 'cloudflare:workers'
+import DefaultTaskService, {
+  TaskService,
+  TaskServiceCore,
+  TaskStateDO,
+  type TaskData,
+} from '../src/worker.js'
 
-import { TaskService, TaskServiceCore, TaskStateDO, type TaskData } from '../src/worker.js'
+function reload(taskId: string): Promise<TaskData | null> {
+  const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+  return runInDurableObject(stub, (_, state) => new TaskStateDO(state, env).getTask(taskId))
+}
 
 describe('TaskServiceCore (RpcTarget)', () => {
   let service: TaskServiceCore
 
   beforeEach(() => {
     service = new TaskServiceCore(env)
-  })
-
-  describe('constructor', () => {
-    it('creates a new TaskServiceCore instance', () => {
-      expect(service).toBeInstanceOf(TaskServiceCore)
-    })
-
-    it('accepts env with required bindings', () => {
-      const serviceWithEnv = new TaskServiceCore(env)
-      expect(serviceWithEnv).toBeDefined()
-    })
-
-    it('extends RpcTarget for RPC communication', () => {
-      expect(service.constructor.name).toBe('TaskServiceCore')
-    })
   })
 
   describe('create()', () => {
@@ -726,11 +721,6 @@ describe('TaskServiceCore (RpcTarget)', () => {
   })
 
   describe('retry()', () => {
-    function reload(taskId: string): Promise<TaskData | null> {
-      const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
-      return runInDurableObject(stub, (_, state) => new TaskStateDO(state, env).getTask(taskId))
-    }
-
     it('retries a failed task', async () => {
       const task = await service.create({
         name: 'Retry Task',
@@ -1073,53 +1063,16 @@ describe('Task Dependencies and Workflows', () => {
   })
 })
 
-describe('TaskService (WorkerEntrypoint)', () => {
-  describe('class definition', () => {
-    it('exports TaskService class', async () => {
-      const { default: TaskServiceClass } = await import('../src/worker.js')
-      expect(TaskServiceClass).toBeDefined()
-      expect(typeof TaskServiceClass).toBe('function')
-    })
+it('exposes a working task RPC target from the default worker entrypoint', async () => {
+  expect(DefaultTaskService).toBe(TaskService)
+  const worker = new DefaultTaskService(createExecutionContext(), env)
+  expect(worker).toBeInstanceOf(WorkerEntrypoint)
 
-    it('TaskService has connect method in prototype', () => {
-      expect(typeof TaskService.prototype.connect).toBe('function')
-    })
-
-    it('extends WorkerEntrypoint', () => {
-      expect(TaskService.name).toBe('TaskService')
-    })
-  })
-
-  describe('connect()', () => {
-    it('returns a TaskServiceCore instance', () => {
-      const service = new TaskService(createExecutionContext(), env)
-      const core = service.connect()
-
-      expect(core).toBeInstanceOf(TaskServiceCore)
-    })
-
-    it('returns RpcTarget for RPC communication', () => {
-      const service = new TaskService(createExecutionContext(), env)
-      const core = service.connect()
-
-      expect(core).toBeDefined()
-      expect(typeof core.create).toBe('function')
-      expect(typeof core.schedule).toBe('function')
-      expect(typeof core.execute).toBe('function')
-      expect(typeof core.complete).toBe('function')
-      expect(typeof core.fail).toBe('function')
-      expect(typeof core.getStatus).toBe('function')
-      expect(typeof core.cancel).toBe('function')
-      expect(typeof core.list).toBe('function')
-    })
-  })
-})
-
-describe('Default export', () => {
-  it('exports TaskService as default', async () => {
-    const { default: DefaultExport } = await import('../src/worker.js')
-    expect(DefaultExport).toBe(TaskService)
-  })
+  const service = worker.connect()
+  expect(service).toBeInstanceOf(TaskServiceCore)
+  expect(service).toBeInstanceOf(RpcTarget)
+  const task = await service.create({ name: 'Review', description: 'Review the draft' })
+  expect(await service.getStatus(task.id)).toEqual(task)
 })
 
 describe('Queue Integration', () => {
@@ -1351,38 +1304,18 @@ describe('Persistence and Durability', () => {
     expect(restored.next?.id).toBe(review.id)
   })
 
-  it('persists tasks across service instances', async () => {
-    const service1 = new TaskServiceCore(env)
-    const task = await service1.create({
-      name: 'Persistent Task',
-      description: 'Survives restart',
-    })
-    const taskId = task.id
-
-    // Simulate new service instance
-    const service2 = new TaskServiceCore(env)
-    const retrieved = await service2.getStatus(taskId)
-
-    expect(retrieved).not.toBeNull()
-    expect(retrieved?.id).toBe(taskId)
-  })
-
-  it('maintains task state across operations', async () => {
+  it('restores the running task and its progress when the owner restarts', async () => {
     const service = new TaskServiceCore(env)
-    const task = await service.create({
-      name: 'Stateful Task',
-      description: 'Track state changes',
+    const { id } = await service.create({ name: 'Review', description: 'Review the draft' })
+    await service.execute(id)
+    await service.updateProgress(id, 50, 'Halfway')
+
+    expect(await reload(id)).toMatchObject({
+      id,
+      status: 'in_progress',
+      startedAt: expect.any(Date),
+      progress: { percent: 50, step: 'Halfway', updatedAt: expect.any(Date) },
     })
-
-    await service.execute(task.id)
-    await service.updateProgress(task.id, 50, 'Halfway')
-
-    // Get fresh service
-    const freshService = new TaskServiceCore(env)
-    const status = await freshService.getStatus(task.id)
-
-    expect(status?.status).toBe('in_progress')
-    expect(status?.progress?.percent).toBe(50)
   })
 })
 

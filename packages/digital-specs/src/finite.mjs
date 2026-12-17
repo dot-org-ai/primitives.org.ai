@@ -108,20 +108,21 @@ function requiredPlan(source, uri) {
 /** Reconstruct the model tables from data only, without loading any candidate code. */
 export function replayFeature(source, replay, uri = 'primitives.feature') {
   const plan = requiredPlan(source, uri)
+  const data = canonical(replay)
   const tables = new Map(plan.cases.map((c) => [c.name, []]))
-  for (const { id, input, expected } of replay.claims) {
+  for (const { id, input, expected } of data.claims) {
     const name = id.slice(0, id.lastIndexOf('/'))
     const rows = tables.get(name)
     if (!rows || id !== name + '/' + rows.length || rows.length >= 100000)
       throw Error('Unknown or out-of-order claim ' + id)
-    rows.push({ input: canonical(input), expected: canonical(expected) })
+    rows.push({ input, expected })
   }
   for (const c of plan.cases) {
     const rows = tables.get(c.name)
     if (!rows.length || !c.tags.includes(modelTag(rows)))
       throw Error(uri + ':' + c.line + ': unapproved model table ' + c.name)
   }
-  return verify(replay)
+  return verify(data)
 }
 
 export async function checkFeature(source, properties, uri = 'primitives.feature') {

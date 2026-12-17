@@ -6,6 +6,7 @@ import {
   checkFeature,
   prepareProperties,
   proposeFeature,
+  replayFeature,
   MISSING,
 } from 'digital-specs/finite'
 import { verify } from 'digital-specs/verify'
@@ -41,6 +42,25 @@ test('all assignments, independent inputs, a concrete counterexample and unsigne
   assert.equal(result.attested, false)
   const missing = await prepare({ observe: () => MISSING })
   assert.equal((await checkFeature(source, missing)).status, 'inconclusive')
+})
+
+test('replay compares the same expected value that the approved model contained', async () => {
+  const properties = await prepare()
+  const source = proposeFeature(properties)
+  const { replay } = await checkFeature(source, properties)
+  let reads = 0
+  replay.claims[0] = {
+    ...replay.claims[0],
+    get expected() {
+      return reads++ > 0
+    },
+  }
+  replay.observations[0].actual = true
+
+  const result = replayFeature(source, replay)
+  assert.equal(result.status, 'fail')
+  assert.equal(result.checks[0].expected, false)
+  assert.equal(reads, 1)
 })
 
 test('rejects weakened policy, changed laws, smaller bounds, missing and duplicate scenarios before running', async () => {
