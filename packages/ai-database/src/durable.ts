@@ -158,12 +158,12 @@ export class DurableProvider implements DBProvider {
   readonly #route: DurableOptions['route']
   readonly #generations: ReadonlyMap<string, number>
   readonly #snapshot?: SnapshotOptions
-  #commit?: string
+  #pin?: DurableAnswer['pins'][number]
   #first: Promise<CheckedAnswer> | undefined
 
   constructor(options: DurableOptions, snapshot?: SnapshotOptions) {
-    validateScope(options.scope)
     this.#scope = structuredClone(options.scope)
+    validateScope(this.#scope)
     this.#client = options.client
     this.#route = options.route
     this.#generations = new Map(Object.entries(options.generations ?? {}))
@@ -201,11 +201,9 @@ export class DurableProvider implements DBProvider {
   }
 
   #coverage(pins: DurableAnswer['pins'], options: SnapshotOptions) {
-    const pin = pins[0]
+    const pin = Array.isArray(pins) && pins.length === 1 ? pins[0] : undefined
     if (
-      !Array.isArray(pins) ||
-      pins.length !== 1 ||
-      !pin ||
+      !pin?.scope ||
       !Array.isArray(pin.heads) ||
       !nonempty(pin.commit) ||
       scopeKey(pin.scope) !== scopeKey(this.#scope) ||
@@ -219,24 +217,38 @@ export class DurableProvider implements DBProvider {
       if (heads.has(head.owner)) throw Error('duplicate_owner')
       heads.set(head.owner, head)
     }
-    const covered = (row: Head) => {
+    const covered = (row: Head, exact = false) => {
       const head = heads.get(row.owner)
       if (
         !head ||
         routeKey(row) !== routeKey(head) ||
+        (exact && row.seq !== head.seq) ||
         BigInt(row.seq) > BigInt(head.seq) ||
         (row.seq === head.seq && row.digest !== head.digest)
       )
         throw Error('incomplete_snapshot')
     }
-    for (const receipt of options.atLeast ?? []) covered(receipt)
+    // Later requests send only asOf, but the original receipt still applies.
+    for (const receipt of this.#snapshot?.atLeast ?? []) covered(receipt)
+    // A commit names one set of owner heads, regardless of query or row order.
+    if (this.#pin) {
+      if (heads.size !== this.#pin.heads.length) throw Error('incomplete_snapshot')
+      for (const head of this.#pin.heads) covered(head, true)
+    }
     return covered
   }
 
   async #read(query: DurableQuery, options: SnapshotOptions): Promise<CheckedAnswer> {
     // Never send a foreign scope's receipt to this projection.
     for (const receipt of options.atLeast ?? []) this.#check(receipt)
-    const answer = await this.#client.query([this.#scope], query, options)
+    const predicates = query.kind === 'where' ? Object.entries(query.where) : []
+    // An in-process client can echo any of these objects in the raw answer.
+    // Keep the provider's scope and the values used for validation private.
+    const answer = await this.#client.query(
+      [{ ...this.#scope }],
+      structuredClone(query),
+      structuredClone(options)
+    )
     const covered = this.#coverage(answer.pins, options)
     if (!Array.isArray(answer.rows)) throw Error('unexpected_row')
     if (query.kind === 'point' && query.type !== undefined && answer.rows.length > 1) {
@@ -261,8 +273,10 @@ export class DurableProvider implements DBProvider {
       if (query.kind === 'point' || query.kind === 'where') {
         if (!('data' in row) || typeof row.data !== 'string' || 'ref' in row || 'verb' in row)
           throw Error('unexpected_row')
-        if (row.deleted && row.data === '') continue
-        documents.push(entity(row))
+        const empty = row.deleted && row.data === ''
+        const doc: Data = empty ? { $id: row.id, $type: row.type } : entity(row)
+        if (predicates.some(([key, value]) => doc[key] !== value)) throw Error('unexpected_row')
+        if (!empty) documents.push(doc)
       } else {
         if (
           !('ref' in row) ||
@@ -278,15 +292,18 @@ export class DurableProvider implements DBProvider {
     return { answer, documents, refs }
   }
 
-  async #query(query: Query<unknown>): Promise<CheckedAnswer> {
+  async #query(request: Query<unknown>): Promise<CheckedAnswer> {
     if (!this.#snapshot) throw Error('snapshot_required')
+    // Capture scalar fields before a concurrent read can suspend this one.
+    const query = { ...request }
+    if (query.kind === 'where' && record(query.where)) query.where = { ...query.where }
     validateQuery(query)
     if (this.#first) await this.#first
-    if (this.#commit) return this.#read(query, { asOf: [this.#commit] })
+    if (this.#pin) return this.#read(query, { asOf: [this.#pin.commit] })
     this.#first = this.#read(query, this.#snapshot)
     try {
       const result = await this.#first
-      this.#commit = result.answer.pins[0]!.commit
+      this.#pin = structuredClone(result.answer.pins[0]!)
       return result
     } finally {
       this.#first = undefined
@@ -300,7 +317,7 @@ export class DurableProvider implements DBProvider {
   async #current(type: string, id: string, writing = false): Promise<Version | null> {
     if (this.#snapshot) throw Error('read_only_snapshot')
     const owner = this.#route(type, id)
-    const row = await this.#client.owner(this.#scope, owner).get(type, id)
+    const row = await this.#client.owner({ ...this.#scope }, owner).get(type, id)
     if (!row) return null
     verifyVersion(row)
     this.#check(row, owner)
@@ -322,15 +339,16 @@ export class DurableProvider implements DBProvider {
     return (await this.#query({ kind: 'where', type, where })).documents
   }
 
-  async list(type: string, options: ListOptions = {}) {
+  async list(type: string, { ...options }: ListOptions = {}) {
     return windowed(await this.#matching(type, options), options)
   }
 
-  async search(type: string, query: string, options: SearchOptions = {}) {
+  async search(type: string, query: string, { fields, ...options }: SearchOptions = {}) {
     if (options.minScore !== undefined) throw Error('unsupported_score')
     const lower = query.toLowerCase()
+    const searchFields = fields?.slice()
     const rows = (await this.#matching(type, options)).filter((row) =>
-      (options.fields ?? Object.keys(row)).some((field) => {
+      (searchFields ?? Object.keys(row)).some((field) => {
         const value = row[field]
         return typeof value === 'string' && value.toLowerCase().includes(lower)
       })
@@ -351,8 +369,10 @@ export class DurableProvider implements DBProvider {
   }
 
   /** Use an explicit action ID, key and step when callers may retry after losing a response. */
-  async mutate(input: Input) {
+  async mutate(request: Input) {
     if (this.#snapshot) throw Error('read_only_snapshot')
+    const input = structuredClone(request)
+    const { key, act, step } = input
     const owner = this.#route(input.type, input.id)
     // Never advance a retry to a generation discovered by a fresh read.
     // An explicit expected head can also fence a one-off conditional command.
@@ -361,10 +381,10 @@ export class DurableProvider implements DBProvider {
       this.#check(input.expectedHead, owner)
       if (input.expectedHead.gen !== generation) throw Error('stale_generation')
     }
-    const receipt = await this.#client.owner(this.#scope, owner).mutate(input, generation)
+    const receipt = await this.#client.owner({ ...this.#scope }, owner).mutate(input, generation)
     this.#check(receipt, owner)
     if (receipt.gen !== generation) throw Error('stale_generation')
-    if (receipt.key !== input.key || receipt.act !== input.act || receipt.step !== input.step) {
+    if (receipt.key !== key || receipt.act !== act || receipt.step !== step) {
       throw Error('unexpected_receipt')
     }
     return receipt
@@ -389,9 +409,10 @@ export class DurableProvider implements DBProvider {
   }
 
   async update(type: string, id: string, patch: Data) {
+    const changes = structuredClone(patch)
     const prior = await this.#current(type, id, true)
     if (!prior) throw new EntityNotFoundError(type, id, 'update')
-    const data = payload({ ...entity(prior), ...patch })
+    const data = payload({ ...entity(prior), ...changes })
     await this.mutate({ type, id, event: 'update', expected: prior.seq, data, ...action() })
     return entity({ type, id, data })
   }

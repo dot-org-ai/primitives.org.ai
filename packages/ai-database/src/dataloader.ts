@@ -19,6 +19,18 @@ export function makeCacheKey(type: string, id: string): CacheKey {
   return JSON.stringify([type, id])
 }
 
+// A union relation can point to different entity types with the same local ID.
+export function matchedType(
+  row: Record<string, unknown>,
+  field: string,
+  index?: number
+): string | undefined {
+  const types = row[`${field}$matchedTypes`]
+  const type =
+    index === undefined ? row[`${field}$matchedType`] : Array.isArray(types) && types[index]
+  return typeof type === 'string' && type ? type : undefined
+}
+
 /** A queued request waiting to be batched */
 interface QueuedRequest {
   type: string

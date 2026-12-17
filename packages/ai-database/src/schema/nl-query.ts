@@ -13,16 +13,10 @@
 
 import type { ParsedSchema } from '../types.js'
 
-import type {
-  NLQueryResult,
-  NLQueryFn,
-  NLQueryContext,
-  NLQueryPlan,
-  NLQueryGenerator,
-} from './types.js'
+import type { NLQueryResult, NLQueryFn, NLQueryContext, NLQueryGenerator } from './types.js'
 
 import { getTypeMeta } from '../linguistic.js'
-import { resolveProvider } from './provider.js'
+import { providerFor } from './provider.js'
 
 // =============================================================================
 // NL Query Generator State
@@ -118,21 +112,6 @@ function isListAllQuery(question: string): boolean {
 }
 
 /**
- * Fetch results from provider for a single type
- */
-async function fetchTypeResults<T>(
-  provider: Awaited<ReturnType<typeof resolveProvider>>,
-  typeName: string,
-  question: string,
-  listAll: boolean
-): Promise<T[]> {
-  if (listAll) {
-    return (await provider.list(typeName)) as T[]
-  }
-  return (await provider.search(typeName, question)) as T[]
-}
-
-/**
  * Execute a natural language query against the database
  *
  * This function takes a natural language question and converts it to database
@@ -149,7 +128,7 @@ export async function executeNLQuery<T>(
   schema: ParsedSchema,
   targetType?: string
 ): Promise<NLQueryResult<T>> {
-  const { applyFilters } = await import('./nl-query-generator.js')
+  const resolveProvider = providerFor(schema)
 
   // Fallback mode when no AI generator is configured
   if (!nlQueryGenerator) {
@@ -160,8 +139,10 @@ export async function executeNLQuery<T>(
     const typesToQuery = targetType ? [targetType] : [...schema.entities.keys()]
 
     for (const typeName of typesToQuery) {
-      const typeResults = await fetchTypeResults<T>(provider, typeName, question, listAll)
-      results.push(...typeResults)
+      const rows = listAll
+        ? await provider.list(typeName)
+        : await provider.search(typeName, question)
+      results.push(...(rows as T[]))
     }
 
     return {
@@ -178,14 +159,14 @@ export async function executeNLQuery<T>(
 
   const provider = await resolveProvider()
   const results: T[] = []
-  const hasFilters = plan.filters && Object.keys(plan.filters).length > 0
+  const { applyFilters } = await import('./nl-query-generator.js')
 
   for (const typeName of plan.types) {
     let typeResults = plan.search
       ? await provider.search(typeName, plan.search)
       : await provider.list(typeName)
 
-    if (hasFilters) {
+    if (plan.filters && Object.keys(plan.filters).length > 0) {
       typeResults = applyFilters(typeResults, plan.filters)
     }
 

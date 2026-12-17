@@ -37,18 +37,11 @@ import {
   type ForEachResult,
 } from './ai-promise-db.js'
 import type { EmbeddingsConfig } from './semantic.js'
-import {
-  isDraft,
-  extractRefs,
-  hasFactoryFunction,
-  isPlainObject,
-  getSchemaMetadata,
-} from './type-guards.js'
+import { isDraft, extractRefs, isPlainObject, getSchemaMetadata } from './type-guards.js'
 
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
 
-import { loadEntity } from './dataloader.js'
 import { logWarn } from './logger.js'
 
 // =============================================================================
@@ -104,18 +97,20 @@ export { toExpanded, toFlat, Verbs, resolveUrl, resolveShortUrl, parseUrl } from
 // Re-export semantic types
 export type { EmbeddingsConfig } from './semantic.js'
 
-// Re-export from schema/ modules (only items not defined locally in this file)
 export {
-  // AI Generation configuration
   configureAIGeneration,
   getAIGenerationConfig,
-  // Cascade functions
   setValueGenerator,
   getValueGenerator,
-  // Entity operations
+  type AIGenerationConfig,
+  type GenerationDetails,
+} from './schema/cascade.js'
+export {
   createEntityOperations,
   createEdgeEntityOperations,
-  // Verb derivation
+  type EntityOperationsConfig,
+} from './schema/entity-operations.js'
+export {
   FORWARD_TO_REVERSE,
   BIDIRECTIONAL_PAIRS,
   deriveReverseVerb,
@@ -124,35 +119,61 @@ export {
   registerVerbPair,
   registerBidirectionalPair,
   registerFieldVerb,
-  // Provider type guards
+} from './schema/verb-derivation.js'
+export {
+  setProvider,
   hasSemanticSearch,
   hasHybridSearch,
   hasEventsAPI,
   hasActionsAPI,
   hasArtifactsAPI,
   hasEmbeddingsConfig,
-  // Schema versioning
+  type DBProvider,
+} from './schema/provider.js'
+export {
   computeSchemaHash,
   getSchemaVersion,
   setSchemaVersion,
   hasSchemaChanged,
-  // Schema diff
+  type SchemaVersionInfo,
+} from './schema/version.js'
+export {
   diffSchemas,
   describeDiff,
-  // Migrations
+  type FieldChange,
+  type PossibleRename,
+  type EntityDiff,
+  type SchemaDiff,
+} from './schema/diff.js'
+export {
   defineMigration,
   runMigrations,
   getPendingMigrations,
   rollbackLastMigration,
-  // Parse functions - delegated to schema/parse.ts
-  parseOperator,
-  parseField,
-  parseSchema,
-  isPrimitiveType,
-} from './schema/index.js'
+  type MigrationOperationType,
+  type AddEntityOperation,
+  type RemoveEntityOperation,
+  type AddFieldOperation,
+  type RemoveFieldOperation,
+  type RenameFieldOperation,
+  type ChangeTypeOperation,
+  type TransformDataOperation,
+  type MigrationOperation,
+  type Migration,
+  type MigrationResult,
+} from './schema/migration.js'
+export { parseOperator, parseField, parseSchema, isPrimitiveType } from './schema/parse.js'
+export type { SeedResult } from './schema/seed.js'
+export {
+  setNLQueryGenerator,
+  getNLQueryGenerator,
+  buildNLQueryContext,
+  executeNLQuery,
+  createNLQueryFn,
+} from './schema/nl-query.js'
 
-// Import generateAIFields and generateEntity directly from cascade.js to avoid potential circular dependency
 import {
+  type AIGenerationConfig,
   generateAIFields,
   generateEntity as cascadeGenerateEntity,
   generateContextAwareValue,
@@ -167,64 +188,25 @@ import {
   createVerbEntityOperations,
 } from './schema/entity-operations.js'
 
-// Import AIGenerationConfig type for local use (then re-exported below)
-import type { AIGenerationConfig } from './schema/cascade.js'
-
-export type {
-  AIGenerationConfig,
-  EntityOperationsConfig,
-  GenerationDetails,
-  SeedResult,
-  // Schema versioning types
-  SchemaVersionInfo,
-  // Schema diff types
-  FieldChange,
-  PossibleRename,
-  EntityDiff,
-  SchemaDiff,
-  // Migration types
-  MigrationOperationType,
-  AddEntityOperation,
-  RemoveEntityOperation,
-  AddFieldOperation,
-  RemoveFieldOperation,
-  RenameFieldOperation,
-  ChangeTypeOperation,
-  TransformDataOperation,
-  MigrationOperation,
-  Migration,
-  MigrationResult,
-  // Parse types - delegated to schema/types.ts
-  OperatorParseResult,
-  // Provider types - delegated to schema/provider.ts
-  DBProvider,
-  // NL query types - delegated to schema/types.ts
-  NLQueryGenerator,
-  NLQueryContext,
-  NLQueryPlan,
-  NLQueryResult,
-  NLQueryFn,
-} from './schema/index.js'
-
-// Import type guards for internal use
 import {
-  createNounRecord,
+  providerFor,
+  bindProvider,
   hasActionsAPI,
   hasSemanticSearch,
   hasHybridSearch,
   hasEmbeddingsConfig,
-  isPromptField,
-} from './schema/index.js'
-
-// Import extended provider types for type assertions
-import type { SemanticSearchResult } from './schema/index.js'
+  type DBProvider,
+  type SemanticSearchResult,
+} from './schema/provider.js'
+import { hydrateEntity, isPromptField } from './schema/resolve.js'
+import { createNLQueryFn } from './schema/nl-query.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
 import { parseSchema } from './schema/parse.js'
 
 // Import extracted DB() helper modules
 import { addSystemEntities, SYSTEM_ENTITY_NAMES } from './schema/system-entities.js'
-import { buildDefinitionCaches } from './schema/definition-caches.js'
+import { buildDefinitionCaches, createNounRecord } from './schema/definition-caches.js'
 import {
   createEventsAPI,
   createActionsPublicAPI,
@@ -234,12 +216,48 @@ import {
   createVerbsAPI,
 } from './schema/sub-apis.js'
 
-// Import module-level state setters for bridging state between schema.ts and schema/ modules
-import { setProvider as setModuleProvider, type DBProvider } from './schema/provider.js'
-import { setNLQueryGenerator as setModuleNLQueryGenerator } from './schema/nl-query.js'
-
-// Import NL query types for internal use (re-exported via ./schema/index.js for public API)
-import type { NLQueryGenerator, NLQueryContext, NLQueryResult, NLQueryFn } from './schema/types.js'
+export type {
+  OperatorParseResult,
+  NLQueryGenerator,
+  NLQueryContext,
+  NLQueryPlan,
+  NLQueryResult,
+  NLQueryFn,
+  ReferenceSpec,
+  ResolveOptions,
+  ListOptions,
+  SearchOptions,
+  SemanticSearchOptions,
+  HybridSearchOptions,
+  EmbeddingTypeConfig,
+  ActorData,
+  DBEvent,
+  CreateEventOptions,
+  DBAction,
+  CreateActionOptions,
+  DBArtifact,
+  EventsAPI,
+  ActionsAPI,
+  ArtifactsAPI,
+  NounsAPI,
+  VerbsAPI,
+  GenerateOptions,
+} from './schema/types.js'
+import type {
+  NLQueryFn,
+  ReferenceSpec,
+  ResolveOptions,
+  ListOptions,
+  SearchOptions,
+  SemanticSearchOptions,
+  HybridSearchOptions,
+  EventsAPI,
+  ActionsAPI,
+  ArtifactsAPI,
+  NounsAPI,
+  VerbsAPI,
+  GenerateOptions,
+} from './schema/types.js'
 
 // Import error handling utilities
 import {
@@ -273,8 +291,6 @@ import type {
 
 import { Verbs } from './types.js'
 
-import { getTypeMeta } from './linguistic.js'
-
 // =============================================================================
 // Internal Type Definitions for Type Safety
 // =============================================================================
@@ -298,15 +314,6 @@ interface SemanticMatchResult {
 interface SchemaMetadata {
   $fuzzyThreshold?: number
   $instructions?: string
-}
-
-/**
- * Hydrated entity with optional matched type info for union type tracking
- * @internal
- */
-interface HydratedEntityWithMatchedType extends Record<string, unknown> {
-  $matchedType?: string
-  $matchedTypes?: string[]
 }
 
 /**
@@ -599,32 +606,6 @@ export { createNounRecord }
 // =============================================================================
 
 /**
- * Reference specification for unresolved relationships in a draft
- */
-export interface ReferenceSpec {
-  /** Field name on the entity */
-  field: string
-  /** The relationship operator: ->, ~>, <-, <~ */
-  operator: '->' | '~>' | '<-' | '<~'
-  /** Target entity type */
-  type: string
-  /** Match mode for resolving */
-  matchMode: 'exact' | 'fuzzy'
-  /** Whether this reference is resolved */
-  resolved: boolean
-  /** Natural language prompt for generation */
-  prompt?: string
-  /** Generated natural language text (before resolution) */
-  generatedText?: string
-  /** Instructions from the source entity's $instructions metadata */
-  sourceInstructions?: string
-  /** Fuzzy match threshold */
-  threshold?: number
-  /** Union types for polymorphic references */
-  unionTypes?: string[]
-}
-
-/**
  * Draft entity with unresolved references
  *
  * A draft is an entity that has been generated but whose relationships
@@ -662,16 +643,6 @@ export interface DraftOptions {
   stream?: boolean
   /** Callback for streaming chunks */
   onChunk?: (chunk: string) => void
-}
-
-/**
- * Options for the resolve() method
- */
-export interface ResolveOptions {
-  /** How to handle resolution errors */
-  onError?: 'throw' | 'skip'
-  /** Callback when a reference is resolved */
-  onResolved?: (fieldName: string, entityId: string) => void
 }
 
 /**
@@ -719,13 +690,6 @@ export interface CreateEntityOptions extends CascadeOptions {
 }
 
 // =============================================================================
-// Parse Functions - Delegated to schema/parse.ts
-// =============================================================================
-// NOTE: OperatorParseResult interface is imported from ./schema/types.js via the re-exports
-// NOTE: parseOperator, parseField, isPrimitiveType, parseSchema are imported from ./schema/parse.js
-// These are re-exported via ./schema/index.js for the public API
-
-// =============================================================================
 // Type Generation (for TypeScript inference)
 // =============================================================================
 
@@ -753,48 +717,42 @@ type FieldToTS<T extends string> = T extends 'string'
  */
 type ParseUnion<T extends string> = T extends `${infer A} | ${infer B}` ? A | ParseUnion<B> : T
 
+type InferReference<
+  S extends DatabaseSchema,
+  T extends string
+> = T extends `${infer First}|${infer Rest}`
+  ? InferReference<S, First> | InferReference<S, Rest>
+  : T extends keyof S
+  ? InferEntity<S, T>
+  : string
+
 /**
  * Infer the TypeScript type for a single field string value, given the full schema
  */
-type InferFieldValue<TSchema extends DatabaseSchema, V extends string> =
-  // Forward exact ref: '->Entity'
-  V extends `->${infer Target}`
-    ? Target extends keyof TSchema
-      ? InferEntity<TSchema, Target>
-      : string
-    : // Backward exact ref: '<-Entity'
-    V extends `<-${infer Target}`
-    ? Target extends keyof TSchema
-      ? InferEntity<TSchema, Target>
-      : string
-    : // Forward fuzzy ref: '~>Entity'
-    V extends `~>${infer Target}`
-    ? Target extends keyof TSchema
-      ? InferEntity<TSchema, Target>
-      : string
-    : // Backward fuzzy ref: '<~Entity'
-    V extends `<~${infer Target}`
-    ? Target extends keyof TSchema
-      ? InferEntity<TSchema, Target>
-      : string
-    : // Dotted relation: 'Entity.field'
-    V extends `${infer Type}.${string}`
-    ? Type extends keyof TSchema
-      ? InferEntity<TSchema, Type>
-      : unknown
-    : // Array suffix: 'Type[]'
-    V extends `${infer Type}[]`
-    ? Type extends keyof TSchema
-      ? InferEntity<TSchema, Type>[]
-      : FieldToTS<Type>[]
-    : // Optional suffix: 'Type?'
-    V extends `${infer Type}?`
-    ? FieldToTS<Type> | undefined
-    : // Union string: 'A | B | C'
-    V extends `${string} | ${string}`
-    ? ParseUnion<V>
-    : // Plain field type
-      FieldToTS<V>
+type InferFieldValue<TSchema extends DatabaseSchema, V extends string> = V extends `${
+  | '->'
+  | '<-'
+  | '~>'
+  | '<~'}${infer Target}`
+  ? InferReference<TSchema, Target>
+  : // Dotted relation: 'Entity.field'
+  V extends `${infer Type}.${string}`
+  ? Type extends keyof TSchema
+    ? InferEntity<TSchema, Type>
+    : unknown
+  : // Array suffix: 'Type[]'
+  V extends `${infer Type}[]`
+  ? Type extends keyof TSchema
+    ? InferEntity<TSchema, Type>[]
+    : FieldToTS<Type>[]
+  : // Optional suffix: 'Type?'
+  V extends `${infer Type}?`
+  ? FieldToTS<Type> | undefined
+  : // Union string: 'A | B | C'
+  V extends `${string} | ${string}`
+  ? ParseUnion<V>
+  : // Plain field type
+    FieldToTS<V>
 
 /**
  * Infer entity type from schema definition
@@ -803,14 +761,8 @@ export type InferEntity<TSchema extends DatabaseSchema, TEntity extends keyof TS
   $id: string
   $type: TEntity
 } & {
-  [K in keyof TSchema[TEntity]]: TSchema[TEntity][K] extends readonly [infer Inner extends string] // Tuple types like ['string'] or ['->Entity']
-    ? InferFieldValue<TSchema, Inner> extends infer R
-      ? R[]
-      : never
-    : TSchema[TEntity][K] extends [infer Inner extends string]
-    ? InferFieldValue<TSchema, Inner> extends infer R
-      ? R[]
-      : never
+  [K in keyof TSchema[TEntity]]: TSchema[TEntity][K] extends readonly [infer Inner extends string]
+    ? InferFieldValue<TSchema, Inner>[]
     : // String field definitions
     TSchema[TEntity][K] extends string
     ? InferFieldValue<TSchema, TSchema[TEntity][K]>
@@ -1025,67 +977,6 @@ export interface PipelineEntityOperations<T> {
   >
 }
 
-export interface ListOptions {
-  where?: Record<string, unknown>
-  orderBy?: string
-  order?: 'asc' | 'desc'
-  limit?: number
-  offset?: number
-  /**
-   * Suppress errors and return empty array instead of throwing.
-   * Useful for graceful degradation when the database is unavailable.
-   */
-  suppressErrors?: boolean
-  /**
-   * Error handler callback. If provided, errors are passed to this callback
-   * instead of being thrown. The callback can return a fallback value.
-   */
-  onError?: (error: Error) => unknown[] | void
-}
-
-export interface SearchOptions extends ListOptions {
-  fields?: string[]
-  minScore?: number
-}
-
-/**
- * Options for semantic search
- */
-export interface SemanticSearchOptions {
-  /** Minimum similarity score (0-1) */
-  minScore?: number
-  /** Maximum number of results */
-  limit?: number
-}
-
-/**
- * Options for hybrid search (FTS + semantic)
- */
-export interface HybridSearchOptions {
-  /** Minimum similarity score for semantic results */
-  minScore?: number
-  /** Maximum number of results */
-  limit?: number
-  /** Offset for pagination */
-  offset?: number
-  /** RRF k parameter (default: 60) */
-  rrfK?: number
-  /** Weight for FTS results (default: 0.5) */
-  ftsWeight?: number
-  /** Weight for semantic results (default: 0.5) */
-  semanticWeight?: number
-}
-
-/**
- * Embedding configuration for a specific entity type
- */
-export interface EmbeddingTypeConfig {
-  /** Fields to embed (defaults to text/markdown fields) */
-  fields?: string[]
-}
-
-// EmbeddingsConfig is imported from semantic.ts
-
 /**
  * DB Options for configuring embeddings and other settings
  */
@@ -1129,8 +1020,6 @@ export interface DBOptions {
 // =============================================================================
 // Database Client Type
 // =============================================================================
-// NOTE: NLQueryResult and NLQueryFn types are imported from ./schema/types.js
-// and re-exported via ./schema/index.js for the public API
 
 /**
  * Typed database client based on schema
@@ -1217,410 +1106,6 @@ export type TypedDB<TSchema extends DatabaseSchema> = {
   on(event: string, handler: (data: unknown) => void): () => void
 }
 
-/**
- * Options for AI-powered entity generation
- */
-export interface GenerateOptions {
-  type: string
-  count?: number
-  data?: Record<string, unknown>
-  mode?: 'sync' | 'background'
-}
-
-// =============================================================================
-// Events API (Actor-Event-Object-Result pattern)
-// =============================================================================
-
-/**
- * Actor data - who performed the action
- *
- * @example
- * ```ts
- * const actorData: ActorData = {
- *   name: 'John Doe',
- *   email: 'john@example.com',
- *   org: 'Acme Corp',
- *   role: 'admin',
- * }
- * ```
- */
-export interface ActorData {
-  /** Actor's display name */
-  name?: string
-  /** Actor's email */
-  email?: string
-  /** Actor's organization */
-  org?: string
-  /** Actor's role or access level */
-  role?: string
-  /** Additional actor metadata */
-  [key: string]: unknown
-}
-
-/**
- * Event data structure - Actor-Event-Object-Result pattern
- *
- * Following ActivityStreams semantics:
- * - Actor: Who did it (user, system, agent)
- * - Event: What happened (created, updated, published)
- * - Object: What it was done to (the entity)
- * - Result: What was the outcome (optional)
- *
- * @example
- * ```ts
- * const event: DBEvent = {
- *   id: '01HGXYZ...',
- *   actor: 'user:john',
- *   actorData: { name: 'John Doe', email: 'john@example.com' },
- *   event: 'Post.published',
- *   object: 'https://example.com/Post/hello-world',
- *   objectData: { title: 'Hello World' },
- *   result: 'https://example.com/Publication/123',
- *   resultData: { url: 'https://blog.example.com/hello-world' },
- *   timestamp: new Date(),
- * }
- * ```
- */
-export interface DBEvent {
-  /** Unique event ID (ULID recommended) */
-  id: string
-  /** Actor identifier (user:id, system, agent:name) */
-  actor: string
-  /** Actor metadata */
-  actorData?: ActorData
-  /** Event type (Entity.action format, e.g., Post.created) */
-  event: string
-  /** Object URL/identifier that was acted upon */
-  object?: string
-  /** Object data snapshot at time of event */
-  objectData?: Record<string, unknown>
-  /** Result URL/identifier (outcome of the action) */
-  result?: string
-  /** Result data */
-  resultData?: Record<string, unknown>
-  /** Additional metadata */
-  meta?: Record<string, unknown>
-  /** When the event occurred */
-  timestamp: Date
-
-  // Legacy compatibility (deprecated)
-  /** @deprecated Use 'event' instead */
-  type?: string
-  /** @deprecated Use 'objectData' instead */
-  data?: unknown
-  /** @deprecated Use 'object' instead */
-  url?: string
-}
-
-/**
- * Options for creating an event
- */
-export interface CreateEventOptions {
-  /** Actor identifier */
-  actor: string
-  /** Actor metadata */
-  actorData?: ActorData
-  /** Event type */
-  event: string
-  /** Object URL/identifier */
-  object?: string
-  /** Object data */
-  objectData?: Record<string, unknown>
-  /** Result URL/identifier */
-  result?: string
-  /** Result data */
-  resultData?: Record<string, unknown>
-  /** Additional metadata */
-  meta?: Record<string, unknown>
-}
-
-/**
- * Events API for subscribing to and emitting events
- */
-export interface EventsAPI {
-  /** Subscribe to events matching a pattern */
-  on(pattern: string, handler: (event: DBEvent) => void | Promise<void>): () => void
-
-  /** Emit an event using Actor-Event-Object-Result pattern */
-  emit(options: CreateEventOptions): Promise<DBEvent>
-
-  /** Emit a simple event (legacy compatibility) */
-  emit(type: string, data: unknown): Promise<DBEvent>
-
-  /** List events with optional filters */
-  list(options?: {
-    event?: string
-    actor?: string
-    object?: string
-    since?: Date
-    until?: Date
-    limit?: number
-    /** @deprecated Use 'event' instead */
-    type?: string
-  }): Promise<DBEvent[]>
-
-  /** Replay events through a handler */
-  replay(options: {
-    event?: string
-    actor?: string
-    since?: Date
-    handler: (event: DBEvent) => void | Promise<void>
-    /** @deprecated Use 'event' instead */
-    type?: string
-  }): Promise<void>
-}
-
-// =============================================================================
-// Actions API (Linguistic Verb Pattern)
-// =============================================================================
-
-/**
- * Action data structure for durable execution
- *
- * Uses linguistic verb conjugations for semantic clarity:
- * - act: Present tense 3rd person (creates, publishes)
- * - action: Base verb form (create, publish)
- * - activity: Gerund/progressive (creating, publishing)
- *
- * @example
- * ```ts
- * const action: DBAction = {
- *   id: '01HGXYZ...',
- *   actor: 'user:john',
- *   actorData: { name: 'John Doe' },
- *   // Verb conjugations
- *   act: 'generates',        // Present tense: "system generates posts"
- *   action: 'generate',      // Base form for lookups
- *   activity: 'generating',  // Progressive: "currently generating posts"
- *   // Target
- *   object: 'Post',
- *   objectData: { count: 100 },
- *   // Status
- *   status: 'active',
- *   progress: 50,
- *   total: 100,
- *   // Result
- *   result: { created: 50 },
- *   timestamp: new Date(),
- * }
- * ```
- */
-export interface DBAction {
-  /** Unique action ID (ULID recommended) */
-  id: string
-
-  /** Actor identifier (user:id, system, agent:name) */
-  actor: string
-  /** Actor metadata */
-  actorData?: ActorData
-
-  /** Present tense 3rd person verb (creates, publishes, generates) */
-  act: string
-  /** Base verb form - imperative (create, publish, generate) */
-  action: string
-  /** Gerund/progressive form (creating, publishing, generating) */
-  activity: string
-
-  /** Object being acted upon (type name or URL) */
-  object?: string
-  /** Object data/parameters for the action */
-  objectData?: Record<string, unknown>
-
-  /** Action status */
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
-
-  /** Current progress count */
-  progress?: number
-  /** Total items to process */
-  total?: number
-
-  /** Result data on completion */
-  result?: Record<string, unknown>
-  /** Error message on failure */
-  error?: string
-
-  /** Additional metadata */
-  meta?: Record<string, unknown>
-
-  /** When the action was created */
-  createdAt: Date
-  /** When the action started executing */
-  startedAt?: Date
-  /** When the action completed/failed */
-  completedAt?: Date
-
-  // Legacy compatibility (deprecated)
-  /** @deprecated Use 'action' instead */
-  type?: string
-  /** @deprecated Use 'objectData' instead */
-  data?: unknown
-}
-
-/**
- * Options for creating an action
- */
-export interface CreateActionOptions {
-  /** Actor identifier */
-  actor: string
-  /** Actor metadata */
-  actorData?: ActorData
-  /** Base verb (will auto-conjugate to act/activity) */
-  action: string
-  /** Object being acted upon */
-  object?: string
-  /** Object data/parameters */
-  objectData?: Record<string, unknown>
-  /** Total items for progress tracking */
-  total?: number
-  /** Additional metadata */
-  meta?: Record<string, unknown>
-
-  // Legacy compatibility
-  /** @deprecated Use 'action' instead */
-  type?: string
-  /** @deprecated Use 'objectData' instead */
-  data?: unknown
-}
-
-/**
- * Actions API for durable execution tracking
- *
- * @example
- * ```ts
- * // Create an action with verb conjugation
- * const action = await actions.create({
- *   actor: 'system',
- *   action: 'generate',  // auto-conjugates to act='generates', activity='generating'
- *   object: 'Post',
- *   objectData: { count: 100 },
- *   total: 100,
- * })
- *
- * // Update progress
- * await actions.update(action.id, { progress: 50 })
- *
- * // Complete with result
- * await actions.update(action.id, {
- *   status: 'completed',
- *   result: { created: 100 },
- * })
- * ```
- */
-export interface ActionsAPI {
-  /** Create a new action (auto-conjugates verb forms) */
-  create(options: CreateActionOptions): Promise<DBAction>
-
-  /** Create with legacy format (deprecated) */
-  create(data: { type: string; data: unknown; total?: number }): Promise<DBAction>
-
-  /** Get an action by ID */
-  get(id: string): Promise<DBAction | null>
-
-  /** Update action progress/status */
-  update(
-    id: string,
-    updates: Partial<Pick<DBAction, 'status' | 'progress' | 'result' | 'error'>>
-  ): Promise<DBAction>
-
-  /** List actions with optional filters */
-  list(options?: {
-    status?: DBAction['status']
-    action?: string
-    actor?: string
-    object?: string
-    since?: Date
-    until?: Date
-    limit?: number
-    /** @deprecated Use 'action' instead */
-    type?: string
-  }): Promise<DBAction[]>
-
-  /** Retry a failed action */
-  retry(id: string): Promise<DBAction>
-
-  /** Cancel a pending/active action */
-  cancel(id: string): Promise<void>
-
-  /** Conjugate a verb to get all forms */
-  conjugate(action: string): Verb
-}
-
-// =============================================================================
-// Artifacts API
-// =============================================================================
-
-/**
- * Artifact data structure for cached content
- */
-export interface DBArtifact {
-  url: string
-  type: string
-  sourceHash: string
-  content: unknown
-  metadata?: Record<string, unknown>
-  createdAt: Date
-}
-
-/**
- * Artifacts API for cached embeddings and computed content
- */
-export interface ArtifactsAPI {
-  /** Get an artifact by URL and type */
-  get(url: string, type: string): Promise<DBArtifact | null>
-
-  /** Set an artifact */
-  set(
-    url: string,
-    type: string,
-    data: { content: unknown; sourceHash: string; metadata?: Record<string, unknown> }
-  ): Promise<void>
-
-  /** Delete an artifact */
-  delete(url: string, type?: string): Promise<void>
-
-  /** List artifacts for a URL */
-  list(url: string): Promise<DBArtifact[]>
-}
-
-// =============================================================================
-// Nouns API
-// =============================================================================
-
-/**
- * Nouns API for type introspection
- */
-export interface NounsAPI {
-  /** Get a noun definition by type name */
-  get(name: string): Promise<Noun | null>
-
-  /** List all noun definitions */
-  list(): Promise<Noun[]>
-
-  /** Define a new noun */
-  define(noun: Noun): Promise<void>
-}
-
-// =============================================================================
-// Verbs API
-// =============================================================================
-
-/**
- * Verbs API for action introspection
- */
-export interface VerbsAPI {
-  /** Get a verb definition by action name */
-  get(action: string): Verb | null
-
-  /** List all verb definitions */
-  list(): Verb[]
-
-  /** Define a new verb */
-  define(verb: Verb): void
-
-  /** Conjugate a verb from base form */
-  conjugate(action: string): Verb
-}
-
 // =============================================================================
 // DB Result Type
 // =============================================================================
@@ -1663,440 +1148,6 @@ export type DBResult<TSchema extends DatabaseSchema> = TypedDB<TSchema> & {
 
   /** EventBridge for Cloudflare Queues integration */
   eventBridge: EventBridgeAPI
-}
-
-// =============================================================================
-// Natural Language Query Implementation
-// =============================================================================
-// NOTE: NLQueryGenerator, NLQueryContext, NLQueryPlan types are imported from ./schema/types.js
-// and re-exported via ./schema/index.js for the public API
-// The functions below maintain local state and bridge to the module state in schema/nl-query.ts
-
-let nlQueryGenerator: NLQueryGenerator | null = null
-
-/**
- * Set the AI generator for natural language queries
- *
- * @example
- * ```ts
- * import { generate } from 'ai-functions'
- *
- * setNLQueryGenerator(async (prompt, context) => {
- *   return generate({
- *     prompt: `Given this schema: ${JSON.stringify(context.types)}
- *              Answer this question: ${prompt}
- *              Return a query plan as JSON.`,
- *     schema: NLQueryPlanSchema
- *   })
- * })
- * ```
- */
-export function setNLQueryGenerator(generator: NLQueryGenerator): void {
-  nlQueryGenerator = generator
-  // Bridge to schema/nl-query.ts module state so extracted modules share the same generator
-  setModuleNLQueryGenerator(generator)
-}
-
-/**
- * Get the currently configured NL query generator
- */
-export function getNLQueryGenerator(): NLQueryGenerator | null {
-  return nlQueryGenerator
-}
-
-/**
- * Build schema context for NL queries
- */
-export function buildNLQueryContext(schema: ParsedSchema, targetType?: string): NLQueryContext {
-  const types: NLQueryContext['types'] = []
-
-  for (const [name, entity] of schema.entities) {
-    const fields: string[] = []
-    const relationships: NLQueryContext['types'][0]['relationships'] = []
-
-    for (const [fieldName, field] of entity.fields) {
-      if (field.isRelation && field.relatedType) {
-        relationships.push({
-          name: fieldName,
-          to: field.relatedType,
-          cardinality: field.isArray ? 'many' : 'one',
-        })
-      } else {
-        fields.push(fieldName)
-      }
-    }
-
-    const meta = getTypeMeta(name)
-    types.push({
-      name,
-      singular: meta.singular,
-      plural: meta.plural,
-      fields,
-      relationships,
-    })
-  }
-
-  return { types, ...(targetType !== undefined && { targetType }) }
-}
-
-/**
- * Execute a natural language query
- */
-export async function executeNLQuery<T>(
-  question: string,
-  schema: ParsedSchema,
-  targetType?: string
-): Promise<NLQueryResult<T>> {
-  const resolveProvider = providerFor(schema)
-  // Import applyFilters for MongoDB-style filter support
-  const { applyFilters } = await import('./schema/nl-query-generator.js')
-
-  // If no AI generator configured, fall back to search
-  if (!nlQueryGenerator) {
-    const provider = await resolveProvider()
-    const results: T[] = []
-
-    // Simple heuristic for common "list all" patterns in fallback mode
-    const lowerQuestion = question.toLowerCase().trim()
-    const isListAllQuery =
-      /^(show|list|get|find|display)\s+(all|every|the)?\s*/i.test(lowerQuestion) ||
-      lowerQuestion === '' ||
-      /\ball\b/i.test(lowerQuestion)
-
-    if (targetType) {
-      if (isListAllQuery) {
-        const listResults = await provider.list(targetType)
-        results.push(...(listResults as T[]))
-      } else {
-        const searchResults = await provider.search(targetType, question)
-        results.push(...(searchResults as T[]))
-      }
-    } else {
-      for (const [typeName] of schema.entities) {
-        if (isListAllQuery) {
-          const listResults = await provider.list(typeName)
-          results.push(...(listResults as T[]))
-        } else {
-          const searchResults = await provider.search(typeName, question)
-          results.push(...(searchResults as T[]))
-        }
-      }
-    }
-
-    return {
-      interpretation: `Search for "${question}"`,
-      confidence: 0.5,
-      results,
-      explanation: 'Fallback to keyword search (no AI generator configured)',
-    }
-  }
-
-  // Build context and get AI-generated query plan
-  const context = buildNLQueryContext(schema, targetType)
-  const plan = await nlQueryGenerator(question, context)
-
-  // Execute the plan
-  const provider = await resolveProvider()
-  const results: T[] = []
-
-  for (const typeName of plan.types) {
-    let typeResults: Record<string, unknown>[]
-
-    if (plan.search) {
-      typeResults = await provider.search(typeName, plan.search)
-    } else {
-      typeResults = await provider.list(typeName)
-    }
-
-    // Apply MongoDB-style filters in memory
-    if (plan.filters && Object.keys(plan.filters).length > 0) {
-      typeResults = applyFilters(typeResults, plan.filters)
-    }
-
-    results.push(...(typeResults as T[]))
-  }
-
-  return {
-    interpretation: plan.interpretation,
-    confidence: plan.confidence,
-    results,
-    query: JSON.stringify({ types: plan.types, filters: plan.filters, search: plan.search }),
-  }
-}
-
-/**
- * Create a natural language query function for a specific type
- */
-export function createNLQueryFn<T>(schema: ParsedSchema, typeName?: string): NLQueryFn<T> {
-  return async (strings: TemplateStringsArray, ...values: unknown[]) => {
-    // Interpolate the template
-    const question = strings.reduce((acc, str, i) => {
-      return acc + str + (values[i] !== undefined ? String(values[i]) : '')
-    }, '')
-
-    return executeNLQuery<T>(question, schema, typeName)
-  }
-}
-
-// =============================================================================
-// Provider Interface - Delegated to schema/provider.ts
-// =============================================================================
-// NOTE: DBProvider interface is imported from ./schema/provider.js for internal use
-// and re-exported via ./schema/index.js for the public API
-
-// =============================================================================
-// Provider Resolution
-// =============================================================================
-
-let globalProvider: DBProvider | null = null
-// A parsed schema is unique to one DB() instance. Lazy relationship getters
-// and tagged queries must use the same provider as the originating instance.
-const injected = new WeakMap<ParsedSchema, () => Promise<DBProvider>>()
-function providerFor(schema: ParsedSchema) {
-  return injected.get(schema) ?? resolveProvider
-}
-let providerPromise: Promise<DBProvider> | null = null
-
-/** File count threshold for suggesting ClickHouse upgrade */
-const FILE_COUNT_THRESHOLD = 10_000
-
-/**
- * Set the global database provider
- */
-export function setProvider(provider: DBProvider): void {
-  globalProvider = provider
-  providerPromise = null
-  // Bridge to schema/provider.ts module state so extracted modules share the same provider
-  setModuleProvider(provider)
-}
-
-/**
- * Parsed DATABASE_URL
- */
-interface ParsedDatabaseUrl {
-  provider: 'fs' | 'sqlite' | 'clickhouse' | 'memory'
-  /** Content root directory */
-  root: string
-  /** Remote URL for Turso/ClickHouse HTTP */
-  remoteUrl?: string
-}
-
-/**
- * Parse DATABASE_URL into provider type and paths
- *
- * Local storage (all use .db/ folder):
- * - `./content` → fs (default)
- * - `sqlite://./content` → sqlite stored in ./content/.db/index.sqlite
- * - `chdb://./content` → clickhouse stored in ./content/.db/clickhouse/
- *
- * Remote:
- * - `libsql://your-db.turso.io` → Turso SQLite
- * - `clickhouse://host:8123` → ClickHouse HTTP
- * - `:memory:` → in-memory
- */
-function parseDatabaseUrl(url: string): ParsedDatabaseUrl {
-  if (!url) return { provider: 'fs', root: './content' }
-
-  // In-memory
-  if (url === ':memory:') {
-    return { provider: 'memory', root: '' }
-  }
-
-  // Remote Turso
-  if (url.startsWith('libsql://') || url.includes('.turso.io')) {
-    return { provider: 'sqlite', root: '', remoteUrl: url }
-  }
-
-  // Remote ClickHouse
-  if (url.startsWith('clickhouse://') && url.includes(':')) {
-    // clickhouse://host:port/db
-    return { provider: 'clickhouse', root: '', remoteUrl: url.replace('clickhouse://', 'https://') }
-  }
-
-  // Local SQLite: sqlite://./content → ./content/.db/index.sqlite
-  if (url.startsWith('sqlite://')) {
-    const root = url.replace('sqlite://', '') || './content'
-    return { provider: 'sqlite', root }
-  }
-
-  // Local ClickHouse (chDB): chdb://./content → ./content/.db/clickhouse/
-  if (url.startsWith('chdb://')) {
-    const root = url.replace('chdb://', '') || './content'
-    return { provider: 'clickhouse', root }
-  }
-
-  // Default: filesystem
-  return { provider: 'fs', root: url }
-}
-
-/**
- * Resolve provider from DATABASE_URL environment variable
- *
- * @example
- * ```bash
- * # Filesystem (default) - stores in ./content with .db/ metadata
- * DATABASE_URL=./content
- *
- * # Local SQLite - stores in ./content/.db/index.sqlite
- * DATABASE_URL=sqlite://./content
- *
- * # Remote Turso
- * DATABASE_URL=libsql://your-db.turso.io
- *
- * # Local ClickHouse (chDB) - stores in ./content/.db/clickhouse/
- * DATABASE_URL=chdb://./content
- *
- * # Remote ClickHouse
- * DATABASE_URL=clickhouse://localhost:8123
- *
- * # In-memory (testing)
- * DATABASE_URL=:memory:
- * ```
- */
-async function resolveProvider(): Promise<DBProvider> {
-  if (globalProvider) return globalProvider
-
-  if (providerPromise) return providerPromise
-
-  providerPromise = (async () => {
-    const databaseUrl =
-      (typeof process !== 'undefined' && process.env?.['DATABASE_URL']) || './content'
-
-    const parsed = parseDatabaseUrl(databaseUrl)
-
-    switch (parsed.provider) {
-      case 'memory': {
-        const { createMemoryProvider } = await import('./memory-provider.js')
-        globalProvider = createMemoryProvider()
-        break
-      }
-
-      case 'fs': {
-        try {
-          // Dynamic import with runtime validation using type guard
-          const fsModule = await import('@mdxdb/fs')
-          if (!hasFactoryFunction(fsModule, 'createFsProvider')) {
-            throw new Error('@mdxdb/fs does not export createFsProvider')
-          }
-          globalProvider = fsModule.createFsProvider({ root: parsed.root }) as DBProvider
-
-          // Check file count and warn if approaching threshold
-          checkFileCountThreshold(parsed.root)
-        } catch {
-          console.warn('@mdxdb/fs not available, falling back to memory provider')
-          const { createMemoryProvider } = await import('./memory-provider.js')
-          globalProvider = createMemoryProvider()
-        }
-        break
-      }
-
-      case 'sqlite': {
-        try {
-          // Dynamic import with runtime validation using type guard
-          const sqliteModule = await import('@mdxdb/sqlite')
-          if (!hasFactoryFunction(sqliteModule, 'createSqliteProvider')) {
-            throw new Error('@mdxdb/sqlite does not export createSqliteProvider')
-          }
-
-          if (parsed.remoteUrl) {
-            // Remote Turso
-            globalProvider = (await sqliteModule.createSqliteProvider({
-              url: parsed.remoteUrl,
-            })) as DBProvider
-          } else {
-            // Local SQLite in .db folder
-            const dbPath = `${parsed.root}/.db/index.sqlite`
-            globalProvider = (await sqliteModule.createSqliteProvider({
-              url: `file:${dbPath}`,
-            })) as DBProvider
-          }
-        } catch {
-          console.warn('@mdxdb/sqlite not available, falling back to memory provider')
-          const { createMemoryProvider } = await import('./memory-provider.js')
-          globalProvider = createMemoryProvider()
-        }
-        break
-      }
-
-      case 'clickhouse': {
-        try {
-          // Dynamic import with runtime validation using type guard
-          const chModule = await import('@mdxdb/clickhouse')
-          if (!hasFactoryFunction(chModule, 'createClickhouseProvider')) {
-            throw new Error('@mdxdb/clickhouse does not export createClickhouseProvider')
-          }
-
-          if (parsed.remoteUrl) {
-            // Remote ClickHouse
-            globalProvider = (await chModule.createClickhouseProvider({
-              mode: 'http',
-              url: parsed.remoteUrl,
-            })) as DBProvider
-          } else {
-            // Local chDB in .db folder
-            const dbPath = `${parsed.root}/.db/clickhouse`
-            globalProvider = (await chModule.createClickhouseProvider({
-              mode: 'chdb',
-              url: dbPath,
-            })) as DBProvider
-          }
-        } catch {
-          console.warn('@mdxdb/clickhouse not available, falling back to memory provider')
-          const { createMemoryProvider } = await import('./memory-provider.js')
-          globalProvider = createMemoryProvider()
-        }
-        break
-      }
-
-      default: {
-        const { createMemoryProvider } = await import('./memory-provider.js')
-        globalProvider = createMemoryProvider()
-      }
-    }
-
-    return globalProvider!
-  })()
-
-  return providerPromise
-}
-
-/**
- * Check file count and warn if approaching threshold
- */
-async function checkFileCountThreshold(root: string): Promise<void> {
-  try {
-    const fs = await import('node:fs/promises')
-    const path = await import('node:path')
-
-    async function countFiles(dir: string): Promise<number> {
-      let count = 0
-      try {
-        const entries = await fs.readdir(dir, { withFileTypes: true })
-        for (const entry of entries) {
-          if (entry.name.startsWith('.')) continue
-          if (entry.isDirectory()) {
-            count += await countFiles(path.join(dir, entry.name))
-          } else if (entry.name.endsWith('.mdx') || entry.name.endsWith('.md')) {
-            count++
-          }
-        }
-      } catch {
-        // Directory doesn't exist yet
-      }
-      return count
-    }
-
-    const count = await countFiles(root)
-    if (count > FILE_COUNT_THRESHOLD) {
-      console.warn(
-        `\n⚠️  You have ${count.toLocaleString()} MDX files. ` +
-          `Consider upgrading to ClickHouse for better performance:\n` +
-          `   DATABASE_URL=chdb://./data/clickhouse\n`
-      )
-    }
-  } catch {
-    // Ignore errors in file counting
-  }
 }
 
 // =============================================================================
@@ -2184,45 +1235,7 @@ export function DB<TSchema extends DatabaseSchema>(
   // Add system entities to the parsed schema (Noun, Verb, Edge)
   addSystemEntities(parsedSchema)
 
-  // Create local getProvider function for dependency injection
-  // If options.provider is provided, use it; otherwise fall back to global resolveProvider()
-  let cachedProvider: DBProvider | null = null
-  let localProviderPromise: Promise<DBProvider> | null = null
-
-  async function getProvider(): Promise<DBProvider> {
-    // Return cached provider if available
-    if (cachedProvider) return cachedProvider
-
-    // Return pending promise if resolution is in progress
-    if (localProviderPromise) return localProviderPromise
-
-    // Check if options.provider is provided (dependency injection)
-    if (options?.provider) {
-      localProviderPromise = (async () => {
-        const providerOption = options.provider!
-        if (typeof providerOption === 'function') {
-          // It's a factory function - call it
-          const result = providerOption()
-          // Handle both sync and async factory functions
-          cachedProvider = result instanceof Promise ? await result : result
-        } else {
-          // It's a direct provider instance
-          cachedProvider = providerOption
-        }
-        return cachedProvider
-      })()
-      return localProviderPromise
-    }
-
-    // Fall back to global resolveProvider()
-    localProviderPromise = resolveProvider().then((p) => {
-      cachedProvider = p
-      return p
-    })
-    return localProviderPromise
-  }
-
-  if (options?.provider) injected.set(parsedSchema, getProvider)
+  const getProvider = bindProvider(parsedSchema, options?.provider)
   const readContext = options?.provider ? { getProvider, relationInfo } : undefined
 
   // Configure provider with embeddings settings if provided
@@ -2245,22 +1258,13 @@ export function DB<TSchema extends DatabaseSchema>(
       })
   }
 
-  // Collect all edge records from the schema (user-defined entities only)
+  // Collect system records from user-defined entities.
   const allEdgeRecords: Array<Record<string, unknown>> = []
-  for (const [entityName, entity] of parsedSchema.entities) {
-    if (!SYSTEM_ENTITY_NAMES.has(entityName)) {
-      const edgeRecords = createEdgeRecords(entityName, schema[entityName] ?? {}, entity)
-      allEdgeRecords.push(...edgeRecords)
-    }
-  }
-
-  // Collect all noun records from the schema (user-defined entities only)
   const allNounRecords: Array<Record<string, unknown>> = []
-  for (const [entityName] of parsedSchema.entities) {
-    if (!SYSTEM_ENTITY_NAMES.has(entityName)) {
-      const nounRecord = createNounRecord(entityName, schema[entityName])
-      allNounRecords.push(nounRecord)
-    }
+  for (const [name, entity] of parsedSchema.entities) {
+    if (SYSTEM_ENTITY_NAMES.has(name)) continue
+    allEdgeRecords.push(...createEdgeRecords(name, schema[name] ?? {}, entity))
+    allNounRecords.push(createNounRecord(name, schema[name]))
   }
 
   // Collect all verb records from the standard verbs
@@ -2317,30 +1321,36 @@ export function DB<TSchema extends DatabaseSchema>(
       // Special handling for Edge entity - query from in-memory edge records + runtime edges
       const edgeOps = createEdgeEntityOperations(allEdgeRecords, getProvider)
       entityOperations[entityName] = makeCallableEntityOps(
-        wrapEntityOperations(entityName, edgeOps, forEachActionsAPI, readContext) as unknown as Record<
-          string,
-          unknown
-        >,
+        wrapEntityOperations(
+          entityName,
+          edgeOps,
+          forEachActionsAPI,
+          readContext
+        ) as unknown as Record<string, unknown>,
         entityName
       )
     } else if (entityName === 'Noun') {
       // Noun entity - auto-generated from schema entity types
       const nounOps = createNounEntityOperations(allNounRecords)
       entityOperations[entityName] = makeCallableEntityOps(
-        wrapEntityOperations(entityName, nounOps, forEachActionsAPI, readContext) as unknown as Record<
-          string,
-          unknown
-        >,
+        wrapEntityOperations(
+          entityName,
+          nounOps,
+          forEachActionsAPI,
+          readContext
+        ) as unknown as Record<string, unknown>,
         entityName
       )
     } else if (entityName === 'Verb') {
       // Verb entity - standard verbs with conjugation forms
       const verbOps = createVerbEntityOperations(allVerbRecords)
       entityOperations[entityName] = makeCallableEntityOps(
-        wrapEntityOperations(entityName, verbOps, forEachActionsAPI, readContext) as unknown as Record<
-          string,
-          unknown
-        >,
+        wrapEntityOperations(
+          entityName,
+          verbOps,
+          forEachActionsAPI,
+          readContext
+        ) as unknown as Record<string, unknown>,
         entityName
       )
     } else {
@@ -3708,19 +2718,21 @@ function createEntityOperations<T>(
   schema: ParsedSchema
 ): EntityOperations<T> {
   const resolveProvider = providerFor(schema)
+  const hydrate = (row: Record<string, unknown>) =>
+    hydrateEntity(row, entity, schema, resolveProvider, 'references')
   return {
     async get(id: string): Promise<T | null> {
       const provider = await resolveProvider()
       const result = await provider.get(typeName, id)
       if (!result) return null
-      return hydrateEntity(result, entity, schema) as T
+      return hydrate(result) as T
     },
 
     async list(options?: ListOptions): Promise<T[]> {
       try {
         const provider = await resolveProvider()
         const results = await provider.list(typeName, options)
-        return Promise.all(results.map((r) => hydrateEntity(r, entity, schema) as T))
+        return Promise.all(results.map((r) => hydrate(r) as T))
       } catch (error) {
         // Handle error with callback if provided
         if (options?.onError) {
@@ -3743,13 +2755,13 @@ function createEntityOperations<T>(
         where: where as Record<string, unknown>,
       })
       // hydrateEntity returns Record<string, unknown>, cast to T for type-safe API
-      return Promise.all(results.map((r) => hydrateEntity(r, entity, schema) as T))
+      return Promise.all(results.map((r) => hydrate(r) as T))
     },
 
     async search(query: string, options?: SearchOptions): Promise<T[]> {
       const provider = await resolveProvider()
       const results = await provider.search(typeName, query, options)
-      return Promise.all(results.map((r) => hydrateEntity(r, entity, schema) as T))
+      return Promise.all(results.map((r) => hydrate(r) as T))
     },
 
     async create(
@@ -3906,7 +2918,7 @@ function createEntityOperations<T>(
         }
       }
 
-      return hydrateEntity(result, entity, schema) as T
+      return hydrate(result) as T
     },
 
     async update(id: string, data: Partial<Omit<T, '$id' | '$type'>>): Promise<T> {
@@ -3914,7 +2926,7 @@ function createEntityOperations<T>(
         const provider = await resolveProvider()
         // Partial<Omit<T, ...>> is a subset of Record<string, unknown> - safe cast for provider API
         const result = await provider.update(typeName, id, data as Record<string, unknown>)
-        return hydrateEntity(result, entity, schema) as T
+        return hydrate(result) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'update', typeName, id)
@@ -3928,10 +2940,10 @@ function createEntityOperations<T>(
         // Omit<T, ...> is a subset of Record<string, unknown> - safe cast for provider API
         if (existing) {
           const result = await provider.update(typeName, id, data as Record<string, unknown>)
-          return hydrateEntity(result, entity, schema) as T
+          return hydrate(result) as T
         }
         const result = await provider.create(typeName, id, data as Record<string, unknown>)
-        return hydrateEntity(result, entity, schema) as T
+        return hydrate(result) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -3980,7 +2992,7 @@ function createEntityOperations<T>(
         results.map(
           (r) =>
             ({
-              ...hydrateEntity(r, entity, schema),
+              ...hydrate(r),
               $score: r.$score,
             } as T & { $score: number })
         )
@@ -4007,7 +3019,7 @@ function createEntityOperations<T>(
         results.map(
           (r) =>
             ({
-              ...hydrateEntity(r, entity, schema),
+              ...hydrate(r),
               $rrfScore: r.$rrfScore,
               $ftsRank: r.$ftsRank,
               $semanticRank: r.$semanticRank,
@@ -4230,450 +3242,5 @@ function createEntityOperations<T>(
     },
   }
 }
-
-/**
- * Hydrate an entity with lazy-loaded relations
- *
- * For backward edges (direction === 'backward'), we query for entities
- * of the related type that have a reference pointing TO this entity.
- * This enables reverse lookups like "get all comments for a post".
- *
- * Backward reference resolution:
- * - Single backward ref with stored ID: resolve directly (e.g., member.team = teamId -> get Team by ID)
- * - Single backward ref without stored ID: find related entity that points to us via relations
- * - Array backward ref: find all entities of related type where their forward ref points to us
- */
-function hydrateEntity(
-  data: Record<string, unknown>,
-  entity: ParsedEntity,
-  schema: ParsedSchema
-): Record<string, unknown> {
-  const resolveProvider = providerFor(schema)
-  const hydrated: Record<string, unknown> = { ...data }
-  const id = (data['$id'] || data['id']) as string
-  const typeName = entity.name
-
-  // Add lazy getters for relations
-  for (const [fieldName, field] of entity.fields) {
-    if (field.isRelation && field.relatedType) {
-      const relatedEntity = schema.entities.get(field.relatedType)
-      if (!relatedEntity) continue
-
-      // Check if this is a backward edge
-      const isBackward = field.direction === 'backward'
-
-      // For backward single relations with stored IDs (user-provided backward refs),
-      // create a thenable proxy so `await entity.parent` resolves to the related entity.
-      if (isBackward && !field.isArray && data[fieldName] && typeof data[fieldName] === 'string') {
-        const storedId = data[fieldName] as string
-        const proxyTarget: Record<string, unknown> = {}
-        const thenableProxy = new Proxy(proxyTarget, {
-          get(target, prop) {
-            if (prop === 'then') {
-              return (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
-                return (async () => {
-                  const provider = await resolveProvider()
-                  const result = await provider.get(field.relatedType!, storedId)
-                  if (!result) return null
-                  return hydrateEntity(result, relatedEntity, schema)
-                })().then(resolve, reject)
-              }
-            }
-            if (prop === Symbol.toPrimitive || prop === 'valueOf') {
-              return () => storedId
-            }
-            if (prop === 'toString') {
-              return () => storedId
-            }
-            if (prop === 'match') {
-              return (regex: RegExp) => storedId.match(regex)
-            }
-            if (prop === '$id') {
-              return storedId
-            }
-            return undefined
-          },
-        })
-        hydrated[fieldName] = thenableProxy
-        continue
-      }
-
-      // For forward single relations with stored IDs, create a thenable proxy that:
-      // - Acts like a string (for .toMatch(), String(), etc.)
-      // - Can be awaited to get the related entity (thenable)
-      if (!isBackward && !field.isArray && data[fieldName]) {
-        const storedId = data[fieldName] as string
-        // For union types, get the actual matched type from stored metadata
-        const matchedType = (data[`${fieldName}$matchedType`] as string) || field.relatedType!
-        const actualRelatedEntity = schema.entities.get(matchedType) || relatedEntity
-
-        // Create a thenable proxy - the empty object target is just a placeholder for the Proxy
-        const proxyTarget: Record<string, unknown> = {}
-        const thenableProxy = new Proxy(proxyTarget, {
-          get(target, prop) {
-            if (prop === 'then') {
-              return (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
-                return (async () => {
-                  const provider = await resolveProvider()
-                  const result = await loadEntity(provider, matchedType, storedId)
-                  if (!result) return null
-                  const hydratedResult = hydrateEntity(
-                    result,
-                    actualRelatedEntity,
-                    schema
-                  ) as HydratedEntityWithMatchedType
-                  // Add $matchedType to the result for union type tracking
-                  if (field.unionTypes && field.unionTypes.length > 0) {
-                    hydratedResult.$matchedType = matchedType
-                  }
-                  return hydratedResult
-                })().then(resolve, reject)
-              }
-            }
-            if (prop === Symbol.toPrimitive || prop === 'valueOf') {
-              return () => storedId
-            }
-            if (prop === 'toString') {
-              return () => storedId
-            }
-            if (prop === 'match') {
-              return (regex: RegExp) => storedId.match(regex)
-            }
-            if (prop === '$type') {
-              return matchedType
-            }
-            return undefined
-          },
-        })
-        hydrated[fieldName] = thenableProxy
-        continue
-      }
-
-      // For forward array relations with stored IDs, create a real array proxy
-      // that passes Array.isArray() and supports synchronous .map()/.length
-      // while also being thenable for async hydration
-      if (!isBackward && field.isArray && data[fieldName]) {
-        const storedIds = data[fieldName] as string[]
-        if (Array.isArray(storedIds)) {
-          const matchedTypes = data[`${fieldName}$matchedTypes`] as string[] | undefined
-
-          // Create a real array so Array.isArray() returns true
-          // Each element is a thenable proxy for the related entity
-          const arrayResult: unknown[] = storedIds.map((targetId, index) => {
-            const targetType = (field.unionTypes && matchedTypes?.[index]) || field.relatedType!
-            const targetEntity = schema.entities.get(targetType) || relatedEntity
-            const proxyTarget: Record<string, unknown> = {}
-            return new Proxy(proxyTarget, {
-              get(_target, prop) {
-                if (prop === 'then') {
-                  return (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
-                    return (async () => {
-                      const prov = await resolveProvider()
-                      const result = await loadEntity(prov, targetType, targetId)
-                      if (!result) return null
-                      const hydratedResult = hydrateEntity(
-                        result,
-                        targetEntity,
-                        schema
-                      ) as HydratedEntityWithMatchedType
-                      if (field.unionTypes && field.unionTypes.length > 0) {
-                        hydratedResult.$matchedType = targetType
-                      }
-                      return hydratedResult
-                    })().then(resolve, reject)
-                  }
-                }
-                if (prop === Symbol.toPrimitive || prop === 'valueOf') {
-                  return () => targetId
-                }
-                if (prop === 'toString') {
-                  return () => targetId
-                }
-                if (prop === '$type') {
-                  return targetType
-                }
-                if (prop === '$id') {
-                  return targetId
-                }
-                return undefined
-              },
-            })
-          })
-
-          // Mark the array as an entity array
-          ;(arrayResult as unknown as Record<string, unknown>)['$type'] = field.relatedType
-          ;(arrayResult as unknown as Record<string, unknown>)['$isArrayRelation'] = true
-
-          // Add thenable behavior so `await team.members` resolves all elements
-          ;(arrayResult as unknown as Record<string, unknown>)['then'] = (
-            resolve: (value: unknown) => void,
-            reject: (reason: unknown) => void
-          ) => {
-            return (async () => {
-              const prov = await resolveProvider()
-              const results = await Promise.all(
-                storedIds.map(async (targetId, index) => {
-                  const targetType =
-                    (field.unionTypes && matchedTypes?.[index]) || field.relatedType!
-                  const targetEntity = schema.entities.get(targetType) || relatedEntity
-                  const result = await loadEntity(prov, targetType, targetId)
-                  if (!result) return null
-                  const hydratedResult = hydrateEntity(
-                    result,
-                    targetEntity,
-                    schema
-                  ) as HydratedEntityWithMatchedType
-                  if (field.unionTypes && field.unionTypes.length > 0) {
-                    hydratedResult.$matchedType = targetType
-                  }
-                  return hydratedResult
-                })
-              )
-              return results.filter((r) => r !== null)
-            })().then(resolve, reject)
-          }
-
-          hydrated[fieldName] = arrayResult
-          continue
-        }
-      }
-
-      // For forward array relations with explicitly empty array data, set to empty array
-      if (
-        !isBackward &&
-        field.isArray &&
-        Array.isArray(data[fieldName]) &&
-        (data[fieldName] as unknown[]).length === 0
-      ) {
-        const emptyArray: unknown[] = []
-        ;(emptyArray as unknown as Record<string, unknown>)['$type'] = field.relatedType
-        ;(emptyArray as unknown as Record<string, unknown>)['$isArrayRelation'] = true
-        // Add thenable behavior that resolves to empty array
-        ;(emptyArray as unknown as Record<string, unknown>)['then'] = (
-          resolve: (value: unknown) => void,
-          _reject: (reason: unknown) => void
-        ) => {
-          return Promise.resolve([]).then(resolve)
-        }
-        hydrated[fieldName] = emptyArray
-        continue
-      }
-
-      // Define lazy getter
-      Object.defineProperty(hydrated, fieldName, {
-        get: () => {
-          // Check if this is a backward edge
-          if (isBackward && !field.isArray) {
-            // Case 1: Single backward ref
-            // Returns a Promise that resolves to the related entity
-            const storedId = data[fieldName] as string | undefined
-
-            // For backward fuzzy with union types (single field, not array)
-            // storedId is a single ID and matchedType is the type that matched
-            if (field.unionTypes && field.operator === '<~') {
-              return (async () => {
-                const singleStoredId = data[fieldName] as string | undefined
-                const matchedType = data[`${fieldName}$matchedType`] as string | undefined
-                if (singleStoredId) {
-                  const provider = await resolveProvider()
-                  const targetType = matchedType || field.relatedType!
-                  const targetEntity = schema.entities.get(targetType)
-                  const result = await provider.get(targetType, singleStoredId)
-                  if (!result) return null
-                  const hydratedEntity = targetEntity
-                    ? hydrateEntity(result, targetEntity, schema)
-                    : result
-                  if (hydratedEntity) {
-                    ;(hydratedEntity as HydratedEntityWithMatchedType).$matchedType = targetType
-                  }
-                  return hydratedEntity
-                }
-                // No match found - return null for single fields (not empty array)
-                return null
-              })()
-            }
-
-            return (async () => {
-              const provider = await resolveProvider()
-
-              if (storedId) {
-                // Has stored ID - directly fetch the related entity
-                const result = await provider.get(field.relatedType!, storedId)
-                return result ? hydrateEntity(result, relatedEntity, schema) : null
-              }
-
-              // No stored ID - find via inverse relation lookup
-              // Find entities of relatedType that have this entity in their relations
-              for (const [relFieldName, relField] of relatedEntity.fields) {
-                if (
-                  relField.isRelation &&
-                  relField.relatedType === typeName &&
-                  relField.direction !== 'backward' &&
-                  relField.isArray
-                ) {
-                  // Found a forward array relation on related entity pointing to us
-                  // Check if any entity of relatedType has this entity in that relation
-                  const allRelated = await provider.list(field.relatedType!)
-                  for (const candidate of allRelated) {
-                    const candidateId = (candidate['$id'] || candidate['id']) as string
-                    const related = await provider.related(
-                      field.relatedType!,
-                      candidateId,
-                      relFieldName
-                    )
-                    if (related.some((r) => (r['$id'] || r['id']) === id)) {
-                      return hydrateEntity(candidate, relatedEntity, schema)
-                    }
-                  }
-                }
-              }
-              return null
-            })()
-          }
-
-          // For forward relations and backward arrays, return async resolver
-          return (async () => {
-            const provider = await resolveProvider()
-
-            if (isBackward) {
-              // Case 2: Array backward ref
-              // Check if we have stored IDs (e.g., from backward fuzzy resolution)
-              const storedIds = data[fieldName] as string[] | undefined
-              const matchedTypes = data[`${fieldName}$matchedTypes`] as string[] | undefined
-
-              if (Array.isArray(storedIds) && storedIds.length > 0) {
-                // Use stored IDs directly - this handles backward fuzzy (<~) array fields
-                // For union types, fetch from the correct type
-                if (field.unionTypes && matchedTypes) {
-                  const results = await Promise.all(
-                    storedIds.map(async (targetId, index) => {
-                      const targetType = matchedTypes[index] || field.relatedType!
-                      const targetEntity = schema.entities.get(targetType)
-                      const result = await provider.get(targetType, targetId)
-                      if (!result) return null
-                      const hydratedEntity = targetEntity
-                        ? hydrateEntity(result, targetEntity, schema)
-                        : result
-                      if (hydratedEntity) {
-                        ;(hydratedEntity as HydratedEntityWithMatchedType).$matchedType = targetType
-                      }
-                      return hydratedEntity
-                    })
-                  )
-                  return results.filter((r) => r !== null)
-                } else {
-                  const results = await Promise.all(
-                    storedIds.map((targetId) => provider.get(field.relatedType!, targetId))
-                  )
-                  return Promise.all(
-                    results
-                      .filter((r) => r !== null)
-                      .map((r) => hydrateEntity(r!, relatedEntity, schema))
-                  )
-                }
-              }
-
-              // For backward fuzzy union types without stored IDs, return empty array
-              // (the test expects at least an empty array, not null)
-              if (field.unionTypes && field.operator === '<~') {
-                return []
-              }
-
-              // No stored IDs - use backref lookup
-              // e.g., Blog.posts: ['<-Post'] - find Posts where post.blog === blog.$id
-              // The backref tells us which field on the related type stores our ID
-              // If no explicit backref, infer from schema relationships
-              let backrefField = field.backref
-
-              if (!backrefField) {
-                // Infer backref: look for a field on related entity that points to us
-                for (const [relFieldName, relField] of relatedEntity.fields) {
-                  if (
-                    relField.isRelation &&
-                    relField.relatedType === typeName &&
-                    relField.direction !== 'backward' &&
-                    !relField.isArray
-                  ) {
-                    // Found a forward single relation pointing to us - use its name
-                    backrefField = relFieldName
-                    break
-                  }
-                }
-
-                // Fallback to entity name lowercase if no explicit relation found
-                if (!backrefField) {
-                  backrefField = typeName.toLowerCase()
-                }
-              }
-
-              // Query the related type for entities that reference this entity
-              const results = await provider.list(field.relatedType!, {
-                where: { [backrefField]: id },
-              })
-
-              return Promise.all(results.map((r) => hydrateEntity(r, relatedEntity, schema)))
-            } else if (field.isArray) {
-              // Forward array relation - get related entities
-              // For union types, we need to look up each entity from its matched type
-              const storedIds = data[fieldName] as string[] | undefined
-              const matchedTypes = data[`${fieldName}$matchedTypes`] as string[] | undefined
-
-              if (storedIds && storedIds.length > 0) {
-                if (field.unionTypes && matchedTypes) {
-                  // Union type array - fetch each entity from its specific type
-                  const results = await Promise.all(
-                    storedIds.map(async (targetId, index) => {
-                      const targetType = matchedTypes[index] || field.relatedType!
-                      const targetEntity = schema.entities.get(targetType)
-                      const result = await provider.get(targetType, targetId)
-                      if (!result) return null
-                      const hydratedEntity = targetEntity
-                        ? hydrateEntity(result, targetEntity, schema)
-                        : result
-                      // Add $matchedType for union type tracking
-                      if (hydratedEntity) {
-                        ;(hydratedEntity as HydratedEntityWithMatchedType).$matchedType = targetType
-                      }
-                      return hydratedEntity
-                    })
-                  )
-                  return results.filter((r) => r !== null)
-                } else {
-                  // Non-union type array with stored IDs - fetch directly by ID
-                  const results = await Promise.all(
-                    storedIds.map((targetId) => provider.get(field.relatedType!, targetId))
-                  )
-                  return Promise.all(
-                    results
-                      .filter((r) => r !== null)
-                      .map((r) => hydrateEntity(r!, relatedEntity, schema))
-                  )
-                }
-              }
-
-              // No stored IDs - use standard relation lookup
-              const results = await provider.related(entity.name, id, fieldName)
-              return Promise.all(results.map((r) => hydrateEntity(r, relatedEntity, schema)))
-            } else {
-              // Forward single relation - get the stored ID and fetch
-              const relatedId = data[fieldName] as string | undefined
-              if (!relatedId) return null
-              const result = await provider.get(field.relatedType!, relatedId)
-              return result ? hydrateEntity(result, relatedEntity, schema) : null
-            }
-          })()
-        },
-        enumerable: true,
-        configurable: true,
-      })
-    }
-  }
-
-  return hydrated
-}
-
-// =============================================================================
-// Re-export for convenience
-// =============================================================================
 
 export { parseSchema as parse }

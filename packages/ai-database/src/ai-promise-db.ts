@@ -21,7 +21,7 @@
  * @packageDocumentation
  */
 
-import { makeCacheKey } from './dataloader.js'
+import { makeCacheKey, matchedType } from './dataloader.js'
 import type { DBProvider } from './schema.js'
 import {
   extractEntityId,
@@ -910,8 +910,12 @@ async function loadRelations(
       const target =
         extractMarkerType(value) ?? (parentType && relationInfo?.get(parentType)?.get(field))
       const keys: string[] = []
-      for (const entry of Array.isArray(value) ? value : [value]) {
-        const type = extractMarkerType(entry) ?? target
+      const entries = Array.isArray(value) ? value : [value]
+      for (const [index, entry] of entries.entries()) {
+        const type =
+          extractMarkerType(entry) ??
+          matchedType(item, field, Array.isArray(value) ? index : undefined) ??
+          target
         if (!type) continue
         const id = extractEntityId(entry)
         if (!id) continue

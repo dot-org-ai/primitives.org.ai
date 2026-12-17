@@ -25,20 +25,19 @@ import type {
 
 import type { DBProvider, SemanticSearchResult, HybridSearchResult } from './provider.js'
 import {
-  resolveProvider,
+  providerFor,
   hasSemanticSearch,
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
 import { hydrateEntity, resolveReferenceSpec, isPromptField } from './resolve.js'
 import {
-  resolveForwardExact,
   generateAIFields,
   generateContextAwareValue,
   generateNaturalLanguageContent,
   generateEntity,
 } from './cascade.js'
-import { resolveBackwardFuzzy, resolveForwardFuzzy, getFuzzyThreshold } from './semantic.js'
+import { resolveBackwardFuzzy, getFuzzyThreshold } from './semantic.js'
 import {
   isNotFoundError,
   isEntityExistsError,
@@ -170,21 +169,22 @@ export function createEntityOperations<T>(
   entity: ParsedEntity,
   schema: ParsedSchema
 ): EntityOperations<T> {
+  const resolveProvider = providerFor(schema)
+  const hydrate = (row: Record<string, unknown>) =>
+    hydrateEntity(row, entity, schema, resolveProvider)
   return {
     async get(id: string): Promise<T | null> {
       const provider = await resolveProvider()
       const result = await provider.get(typeName, id)
       if (!result) return null
-      return hydrateEntity(result, entity, schema, resolveProvider) as T
+      return hydrate(result) as T
     },
 
     async list(options?: ListOptions): Promise<T[]> {
       try {
         const provider = await resolveProvider()
         const results = await provider.list(typeName, options)
-        return Promise.all(
-          results.map((r) => hydrateEntity(r, entity, schema, resolveProvider) as T)
-        )
+        return Promise.all(results.map((r) => hydrate(r) as T))
       } catch (error) {
         // Handle error with callback if provided
         if (options?.onError) {
@@ -205,13 +205,13 @@ export function createEntityOperations<T>(
       const results = await provider.list(typeName, {
         where: where as Record<string, unknown>,
       })
-      return Promise.all(results.map((r) => hydrateEntity(r, entity, schema, resolveProvider) as T))
+      return Promise.all(results.map((r) => hydrate(r) as T))
     },
 
     async search(query: string, options?: SearchOptions): Promise<T[]> {
       const provider = await resolveProvider()
       const results = await provider.search(typeName, query, options)
-      return Promise.all(results.map((r) => hydrateEntity(r, entity, schema, resolveProvider) as T))
+      return Promise.all(results.map((r) => hydrate(r) as T))
     },
 
     async create(
@@ -241,12 +241,12 @@ export function createEntityOperations<T>(
 
         try {
           let finalData: Record<string, unknown>
-          let pendingRelations: Array<{
+          const pendingRelations: Array<{
             fieldName: string
             targetType: string
             targetId: string
           }> = []
-          let fuzzyPendingRelations: Array<{
+          const fuzzyPendingRelations: Array<{
             fieldName: string
             targetType: string
             targetId: string
@@ -479,7 +479,7 @@ export function createEntityOperations<T>(
           // Commit the transaction if we used one
           if (txn) await txn.commit()
 
-          return hydrateEntity(result, entity, schema, resolveProvider) as T
+          return hydrate(result) as T
         } catch (innerError) {
           // Rollback on any error if we have a transaction
           if (txn) {
@@ -502,7 +502,7 @@ export function createEntityOperations<T>(
       try {
         const provider = await resolveProvider()
         const result = await provider.update(typeName, id, data as Record<string, unknown>)
-        return hydrateEntity(result, entity, schema, resolveProvider) as T
+        return hydrate(result) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'update', typeName, id)
@@ -515,10 +515,10 @@ export function createEntityOperations<T>(
         const existing = await provider.get(typeName, id)
         if (existing) {
           const result = await provider.update(typeName, id, data as Record<string, unknown>)
-          return hydrateEntity(result, entity, schema, resolveProvider) as T
+          return hydrate(result) as T
         }
         const result = await provider.create(typeName, id, data as Record<string, unknown>)
-        return hydrateEntity(result, entity, schema, resolveProvider) as T
+        return hydrate(result) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -570,7 +570,7 @@ export function createEntityOperations<T>(
         results.map(
           (r: SemanticSearchResult) =>
             ({
-              ...hydrateEntity(r, entity, schema, resolveProvider),
+              ...hydrate(r),
               $score: r.$score,
             } as T & { $score: number })
         )
@@ -597,7 +597,7 @@ export function createEntityOperations<T>(
         results.map(
           (r: HybridSearchResult) =>
             ({
-              ...hydrateEntity(r, entity, schema, resolveProvider),
+              ...hydrate(r),
               $rrfScore: r.$rrfScore,
               $ftsRank: r.$ftsRank,
               $semanticRank: r.$semanticRank,
