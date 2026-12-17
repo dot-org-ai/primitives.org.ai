@@ -19,24 +19,24 @@ import type {
   TaskEvent,
 } from './types.js'
 
-/**
- * Priority values for sorting
- */
-const priorityOrder: Record<TaskPriority, number> = {
-  critical: 5,
-  urgent: 4,
-  high: 3,
-  normal: 2,
-  low: 1,
+import { isBlocking, isDue, priorityOrder, satisfy } from './eligibility.js'
+
+const statusEvent: Record<TaskStatus, TaskEvent['type']> = {
+  pending: 'progress',
+  queued: 'progress',
+  assigned: 'assigned',
+  in_progress: 'started',
+  blocked: 'blocked',
+  review: 'progress',
+  completed: 'completed',
+  failed: 'failed',
+  cancelled: 'cancelled',
 }
 
 function eligible(task: AnyTask, worker: WorkerRef): boolean {
   const allowed = task.allowedWorkers
   if (allowed && !allowed.includes('any') && !allowed.includes(worker.type)) return false
-  if (task.scheduledFor && task.scheduledFor > new Date()) return false
-  return !task.dependencies?.some(
-    (dependency) => dependency.type === 'blocked_by' && !dependency.satisfied
-  )
+  return isDue(task, new Date()) && !task.dependencies?.some(isBlocking)
 }
 
 function canClaim(task: AnyTask, worker: WorkerRef): boolean {
@@ -58,36 +58,13 @@ function assign(worker: WorkerRef): UpdateTaskOptions {
  * In-memory task queue implementation
  */
 class InMemoryTaskQueue implements TaskQueue {
-  private tasks: Map<string, AnyTask> = new Map()
-  private options: TaskQueueOptions
-
-  constructor(options: TaskQueueOptions = {}) {
-    this.options = {
-      name: 'default',
-      concurrency: 10,
-      defaultTimeout: 5 * 60 * 1000, // 5 minutes
-      persistent: false,
-      ...options,
-    }
-  }
+  private readonly tasks = new Map<string, AnyTask>()
 
   async add(task: AnyTask): Promise<void> {
-    // Read the underlying Tool, tolerating the legacy `function` alias.
     const tool = task.tool ?? task.function
-    // Add created event
-    const event: TaskEvent = {
-      id: `evt_${Date.now()}`,
-      type: 'created',
-      timestamp: new Date(),
-      message: `Task created: ${tool?.name ?? task.id}`,
-    }
-
-    const taskWithEvent = {
-      ...task,
-      events: [...(task.events || []), event],
-    }
-
-    this.tasks.set(task.id, taskWithEvent)
+    this.applyUpdate(task, {
+      event: { type: 'created', message: `Task created: ${tool?.name ?? task.id}` },
+    })
   }
 
   async get(id: string): Promise<AnyTask | undefined> {
@@ -95,91 +72,47 @@ class InMemoryTaskQueue implements TaskQueue {
   }
 
   async update(id: string, options: UpdateTaskOptions): Promise<AnyTask | undefined> {
-    return this.applyUpdate(id, options)
+    const task = this.tasks.get(id)
+    return task && this.applyUpdate(task, options)
   }
 
-  private applyUpdate(
-    id: string,
-    options: UpdateTaskOptions,
-    starter?: WorkerRef
-  ): AnyTask | undefined {
-    const task = this.tasks.get(id)
-    if (!task) return undefined
-
-    const events = [...(task.events || [])]
-
-    // Add event if provided
-    if (options.event) {
-      events.push({
-        ...options.event,
-        id: `evt_${Date.now()}`,
-        timestamp: new Date(),
-      })
+  private applyUpdate(task: AnyTask, options: UpdateTaskOptions, starter?: WorkerRef): AnyTask {
+    const { event, progress, metadata, status, assignment, priority } = options
+    const events = [...(task.events ?? [])]
+    const timestamp = new Date()
+    const record = (entry: Omit<TaskEvent, 'id' | 'timestamp'>) => {
+      events.push({ ...entry, id: `evt_${timestamp.getTime()}_${events.length}`, timestamp })
     }
-
-    // Attribute a start on the status event itself, so it is recorded exactly once.
-    const startedAt = starter ? new Date() : undefined
-    if (options.status && options.status !== task.status) {
-      events.push({
-        id: `evt_${Date.now()}_status`,
-        type:
-          options.status === 'completed'
-            ? 'completed'
-            : options.status === 'failed'
-            ? 'failed'
-            : options.status === 'in_progress'
-            ? 'started'
-            : options.status === 'blocked'
-            ? 'blocked'
-            : 'progress',
-        timestamp: startedAt ?? new Date(),
-        ...(starter && { actor: starter }),
-        message: starter
-          ? `Started by ${starter.name || starter.id}`
-          : `Status changed from ${task.status} to ${options.status}`,
-      })
-    }
-
-    // Build progress update if provided
-    let progressUpdate = task.progress
-    if (options.progress) {
-      progressUpdate = {
-        percent: options.progress.percent ?? task.progress?.percent ?? 0,
-        updatedAt: new Date(),
-      }
-      const step = options.progress.step ?? task.progress?.step
-      if (step !== undefined) {
-        progressUpdate.step = step
-      }
-      const totalSteps = options.progress.totalSteps ?? task.progress?.totalSteps
-      if (totalSteps !== undefined) {
-        progressUpdate.totalSteps = totalSteps
-      }
-      const currentStep = options.progress.currentStep ?? task.progress?.currentStep
-      if (currentStep !== undefined) {
-        progressUpdate.currentStep = currentStep
-      }
-      const estTime =
-        options.progress.estimatedTimeRemaining ?? task.progress?.estimatedTimeRemaining
-      if (estTime !== undefined) {
-        progressUpdate.estimatedTimeRemaining = estTime
+    if (event) record(event)
+    if (status && status !== task.status) {
+      // A direct start records an assignment and a start. A detailed outcome
+      // already describes its transition and must not generate a second event.
+      const type =
+        status === 'queued' && task.status === 'blocked' ? 'unblocked' : statusEvent[status]
+      if (type !== event?.type) {
+        record({
+          type,
+          ...(starter && { actor: starter }),
+          message: starter
+            ? `Started by ${starter.name || starter.id}`
+            : `Status changed from ${task.status} to ${status}`,
+        })
       }
     }
 
     const updated: AnyTask = {
       ...task,
-      ...(startedAt && { startedAt }),
-      ...(options.status && { status: options.status }),
-      ...(options.priority && { priority: options.priority }),
-      ...(options.assignment && { assignment: options.assignment }),
-      ...(progressUpdate && { progress: progressUpdate }),
-      ...(options.metadata && {
-        metadata: { ...task.metadata, ...options.metadata },
+      ...(starter && { startedAt: timestamp }),
+      ...(status && { status }),
+      ...(priority && { priority }),
+      ...(assignment && { assignment }),
+      ...(progress && {
+        progress: { percent: 0, ...task.progress, ...progress, updatedAt: timestamp },
       }),
+      ...(metadata && { metadata: { ...task.metadata, ...metadata } }),
       events,
     }
-
-    this.tasks.set(id, updated)
+    this.tasks.set(task.id, updated)
     return updated
   }
 
@@ -299,7 +232,7 @@ class InMemoryTaskQueue implements TaskQueue {
     // Keep the eligibility check and assignment in one synchronous turn of this queue.
     const task = this.tasks.get(taskId)
     if (!task || !canClaim(task, worker)) return false
-    this.applyUpdate(taskId, { ...assign(worker), status: 'assigned' })
+    this.applyUpdate(task, { ...assign(worker), status: 'assigned' })
 
     return true
   }
@@ -309,7 +242,7 @@ class InMemoryTaskQueue implements TaskQueue {
     if (!task) return undefined
     if (!task.assignment) {
       if (!canClaim(task, worker)) return undefined
-      return this.applyUpdate(taskId, { ...assign(worker), status: 'in_progress' }, worker)
+      return this.applyUpdate(task, { ...assign(worker), status: 'in_progress' }, worker)
     }
 
     const owner = task.assignment.worker
@@ -319,88 +252,57 @@ class InMemoryTaskQueue implements TaskQueue {
     // Completing the final dependency requeues a task while retaining its owner.
     if (task.status !== 'assigned' && task.status !== 'queued' && task.status !== 'pending')
       return undefined
-    return this.applyUpdate(taskId, { status: 'in_progress' }, owner)
+    return this.applyUpdate(task, { status: 'in_progress' }, owner)
   }
 
   async complete(taskId: string, output: unknown): Promise<void> {
-    const task = await this.get(taskId)
-    if (!task) return
-
-    const event: Omit<TaskEvent, 'id' | 'timestamp'> = {
-      type: 'completed',
-      message: 'Task completed successfully',
-      data: { output },
-    }
-    if (task.assignment?.worker !== undefined) {
-      event.actor = task.assignment.worker
-    }
-    await this.update(taskId, {
-      status: 'completed',
-      event,
-    })
-
-    // Update task output separately since it's not in UpdateTaskOptions
-    const updated = await this.get(taskId)
-    if (updated) {
-      this.tasks.set(taskId, {
-        ...updated,
-        output: {
-          value: output,
-          producedAt: new Date(),
+    const task = this.tasks.get(taskId)
+    if (!task || task.status === 'completed') return
+    const completedAt = new Date()
+    this.applyUpdate(
+      { ...task, output: { value: output, producedAt: completedAt }, completedAt },
+      {
+        status: 'completed',
+        event: {
+          type: 'completed',
+          message: 'Task completed successfully',
+          data: { output },
+          ...(task.assignment && { actor: task.assignment.worker }),
         },
-        completedAt: new Date(),
-      })
-    }
+      }
+    )
 
-    // Satisfy dependencies in other tasks
-    for (const [, otherTask] of this.tasks) {
-      if (otherTask.dependencies) {
-        const hasDep = otherTask.dependencies.find(
-          (d) => d.taskId === taskId && d.type === 'blocked_by'
-        )
-        if (hasDep) {
-          const updatedDeps = otherTask.dependencies.map((d) =>
-            d.taskId === taskId ? { ...d, satisfied: true } : d
-          )
-          this.tasks.set(otherTask.id, {
-            ...otherTask,
-            dependencies: updatedDeps,
-          })
-
-          // Unblock if all dependencies satisfied
-          const allSatisfied = updatedDeps
-            .filter((d) => d.type === 'blocked_by')
-            .every((d) => d.satisfied)
-          if (allSatisfied && otherTask.status === 'blocked') {
-            await this.update(otherTask.id, {
-              status: 'queued',
-              event: {
-                type: 'unblocked',
-                message: 'All dependencies satisfied',
-              },
-            })
-          }
-        }
+    for (const other of this.tasks.values()) {
+      const dependencies = satisfy(other.dependencies, taskId)
+      if (!dependencies) continue
+      const released = other.status === 'blocked' && !dependencies.some(isBlocking)
+      const updated = { ...other, dependencies }
+      if (released) {
+        this.applyUpdate(updated, {
+          status: 'queued',
+          event: { type: 'unblocked', message: 'All dependencies satisfied' },
+        })
+      } else {
+        this.tasks.set(other.id, updated)
       }
     }
   }
 
   async fail(taskId: string, error: string): Promise<void> {
-    const task = await this.get(taskId)
-    if (!task) return
-
-    const event: Omit<TaskEvent, 'id' | 'timestamp'> = {
-      type: 'failed',
-      message: `Task failed: ${error}`,
-      data: { error },
-    }
-    if (task.assignment?.worker !== undefined) {
-      event.actor = task.assignment.worker
-    }
-    await this.update(taskId, {
-      status: 'failed',
-      event,
-    })
+    const task = this.tasks.get(taskId)
+    if (!task || task.status === 'failed') return
+    this.applyUpdate(
+      { ...task, error, completedAt: new Date() },
+      {
+        status: 'failed',
+        event: {
+          type: 'failed',
+          message: `Task failed: ${error}`,
+          data: { error },
+          ...(task.assignment && { actor: task.assignment.worker }),
+        },
+      }
+    )
   }
 
   async stats(): Promise<TaskQueueStats> {
@@ -473,8 +375,9 @@ export async function startTask(taskId: string, worker: WorkerRef): Promise<AnyT
 }
 
 /**
- * Create a new task queue instance
+ * Create an independent in-memory queue. The options argument remains for
+ * compatibility. This queue has no executor or persistent backend.
  */
-export function createTaskQueue(options?: TaskQueueOptions): TaskQueue {
-  return new InMemoryTaskQueue(options)
+export function createTaskQueue(_options?: TaskQueueOptions): TaskQueue {
+  return new InMemoryTaskQueue()
 }

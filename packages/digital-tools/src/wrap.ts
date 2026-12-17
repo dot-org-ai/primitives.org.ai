@@ -110,12 +110,12 @@ function toIdPaymentRequired(pricing: PaymentRequired): IdPaymentRequired {
 }
 
 /**
- * Read the request body as JSON. Returns `undefined` for empty bodies
+ * Read application/json and structured +json bodies. Return `undefined` for empty bodies
  * and non-JSON content types so tools with no input still work.
  */
 async function readJsonBody(req: Request, preserveBody: boolean): Promise<unknown> {
-  const ct = req.headers.get('content-type') ?? ''
-  if (!ct.toLowerCase().includes('application/json')) return undefined
+  const mediaType = req.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase()
+  if (mediaType !== 'application/json' && !mediaType?.endsWith('+json')) return undefined
   // The payment broker may read the original bytes to verify a purchase.
   const text = await (preserveBody ? req.clone() : req).text()
   return text ? JSON.parse(text) : undefined

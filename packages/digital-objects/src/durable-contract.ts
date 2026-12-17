@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import { createHash } from 'node:crypto'
+import { headAt, validDocument, validKey, validSequence, validText } from './durable-values.js'
 import { versionReader } from './version-schema.js'
 
 export interface Scope {
@@ -102,9 +103,6 @@ export function routeKey(r: Route): string {
   return JSON.stringify([scopeKey(r),r.owner,r.gen,r.epoch,r.obj])
 }
 
-function validText(s: unknown): s is string {
-  return typeof s === 'string' && !/[\uD800-\uDFFF]/u.test(s)
-}
 function label(s: unknown): s is string {
   // eslint-disable-next-line no-control-regex -- labels exclude ASCII control codes
   return validText(s) && s.length > 0 && s.length <= 4096 && !/[\u0000-\u001f\u007f]/u.test(s)
@@ -122,7 +120,7 @@ export function validateRoute(r: Route): void {
 }
 export function validateHead(row: Head): void {
   validateRoute(row)
-  if (typeof row.seq !== 'string' || !/^(0|[1-9]\d{0,19})$/.test(row.seq) || BigInt(row.seq) >= 1n << 64n ||
+  if (!validSequence(row.seq) ||
       typeof row.digest !== 'string' || !/^[a-f0-9]{64}$/.test(row.digest) ||
       (row.seq === '0') !== (row.digest === ZERO)) throw Error('invalid_head')
 }
@@ -134,7 +132,7 @@ function validateV1(v: Version) {
       (v.seq === '1') !== (v.prev === ZERO) || !uint(v.ts,Number.MAX_SAFE_INTEGER) ||
       !uint(v.step,65535) || !uint(v.deleted,1) ||
       ![v.actor,v.act,v.type,v.id,v.event,v.source].every(label) || !validText(v.session) ||
-      !validText(v.data) || !validText(v.content) || !Array.isArray(v.rels)) throw Error('invalid_version')
+      !validText(v.content) || !Array.isArray(v.rels)) throw Error('invalid_version')
   const seen = new Set<string>()
   for (const rel of v.rels) {
     const key = JSON.stringify([rel.verb,rel.ref])
@@ -142,11 +140,7 @@ function validateV1(v: Version) {
         Object.keys(rel).sort().join(',') !== 'deleted,ref,verb' || seen.has(key)) throw Error('invalid_delta')
     seen.add(key)
   }
-  if (v.data || !v.deleted) {
-    let parsed: unknown
-    try { parsed = JSON.parse(v.data) } catch { throw Error('invalid_data') }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error('invalid_data')
-  }
+  if (!(v.deleted && v.data === '') && !validDocument(v.data)) throw Error('invalid_data')
 }
 function contentHash(data: string, content: string): string {
   return BigInt('0x' + sha256(JSON.stringify([data,content])).slice(0,16)).toString()
@@ -175,11 +169,6 @@ export function verifyVersion(row: Version): void {
   readVersion(row)
 }
 
-function evidenceHead(head: Head): Head {
-  const { tenant, env, ns, branch, variant, owner, obj, gen, epoch, seq, digest } = head
-  return { tenant, env, ns, branch, variant, owner, obj, gen, epoch, seq, digest }
-}
-
 function checked(ok: unknown): asserts ok {
   if (!ok) throw Error('invalid_receipt_evidence')
 }
@@ -193,7 +182,7 @@ export function verifyReceiptPage(page: ReceiptPage, pin: Head, previous: Head, 
   validateHead(pin)
   validateHead(previous)
   checked(Object.keys(page).sort().join(',') === 'after,evidenceHash,next,pin,receipts' &&
-    canonical(page.pin) === canonical(evidenceHead(pin)) && routeKey(previous) === routeKey(pin) &&
+    canonical(page.pin) === canonical(headAt(pin, pin.seq, pin.digest)) && routeKey(previous) === routeKey(pin) &&
     previous.seq === page.after && BigInt(previous.seq) <= BigInt(pin.seq) &&
     Array.isArray(rows) && Array.isArray(page.receipts) && rows.length === page.receipts.length &&
     rows.length <= 1000 && (rows.length > 0 || previous.seq === pin.seq))
@@ -203,7 +192,7 @@ export function verifyReceiptPage(page: ReceiptPage, pin: Head, previous: Head, 
     checked(routeKey(row) === routeKey(pin) && BigInt(row.seq) === BigInt(prior.seq) + 1n &&
       BigInt(row.seq) <= BigInt(pin.seq) && row.prev === prior.digest)
     const receipt = page.receipts[i]!
-    checked(receipt && validText(receipt.key) && receipt.key.length && !receipt.key.includes('\0') &&
+    checked(receipt && validKey(receipt.key) &&
       typeof receipt.inputHash === 'string' && /^[a-f0-9]{64}$/.test(receipt.inputHash) &&
       receipt.result && typeof receipt.result === 'object')
     let result: OwnerReceipt['result'] = { type: row.type, id: row.id }
@@ -214,7 +203,7 @@ export function verifyReceiptPage(page: ReceiptPage, pin: Head, previous: Head, 
         JSON.parse(row.data).next === print + 1)
       result = { order, print }
     }
-    const expected: OwnerReceipt = { ...evidenceHead(row), act: row.act, step: row.step,
+    const expected: OwnerReceipt = { ...headAt(row, row.seq, row.digest), act: row.act, step: row.step,
       key: receipt.key, inputHash: receipt.inputHash, result }
     checked(canonical(receipt) === canonical(expected))
     prior = row

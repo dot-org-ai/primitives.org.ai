@@ -2,7 +2,7 @@ import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { expect, test } from 'vitest'
 import type { Command, Route } from '../src/durable-contract.js'
 import type { OwnerReceipt } from '../src/durable-worker.js'
-import { canonical, sha256, verifyReceiptPage, verifyVersion, ZERO } from '../src/durable-contract.js'
+import { canonical, sealVersion, sha256, verifyReceiptPage, verifyVersion, ZERO } from '../src/durable-contract.js'
 import { type Directory, TestOwner } from './owner.fixture.js'
 
 declare module 'cloudflare:test' {
@@ -580,6 +580,27 @@ test('legacy unsafe imports are quarantined while unrelated records still work',
   await expect(reopenLegacy(owner,route,command('refill',{data:'{"remaining":2,"next":41}'})))
     .rejects.toThrow('reservation_conflict')
   expect((await reopenLegacy(owner,route,command('other',{id:'another',data:'{}'}))).seq).toBe('3')
+})
+
+test('upgrades enforce the same print floor as replay for a newly imported order', async () => {
+  const { owner, route } = await setup('trial')
+  const rels = [{ verb: 'reservedBy', ref: 'order:42', deleted: 0 as const }]
+  await owner.mutateBatch(route, [create, reserve, command('relink', { rels })], 1)
+  const [initial, sale, relink] = await owner.history(route)
+  // A legacy writer imported a different order without advancing the next print.
+  const { digest: _digest, h: _hash, schema: _schema, ...fields } = relink!
+  const imported = sealVersion({ ...fields, rels: [{ ...rels[0]!, ref: 'order:43' }] })
+  await expect(owner.assertClaimReplay(route, [initial!, sale!, imported]))
+    .rejects.toThrow('reservation_requires_reconciliation')
+  await runInDurableObject(owner, (_, state) => {
+    state.storage.sql.exec(
+      "UPDATE owner_versions SET version=?,digest=?,receipt=json_set(receipt,'$.digest',?) WHERE act='relink'",
+      JSON.stringify(imported), imported.digest, imported.digest
+    )
+    state.storage.sql.exec('DROP TABLE owner_print_floors; DROP TABLE owner_claim_migration;')
+  })
+  const refill = command('refill', { data: '{"remaining":1,"next":41}' })
+  await expect(reopenLegacy(owner, route, refill)).rejects.toThrow('reservation_conflict')
 })
 
 test('history and delivery page on serialized UTF-8 bytes before decoding the remaining journal',async()=>{

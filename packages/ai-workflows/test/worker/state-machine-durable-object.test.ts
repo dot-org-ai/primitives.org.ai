@@ -2,7 +2,7 @@
  * Miniflare integration tests for the state-machine Durable Object adapter.
  *
  * Runs the {@link StateMachineDurableObject} host against a real DO backed by
- * Miniflare's `state.storage` + alarms (no mocks). Exercises the three wiring
+ * Miniflare's `state.storage` and alarms. Only the clock is controlled. Tests the
  * paths the slice owns:
  *
  *   1. **fetch -> external event** — an event POSTed to the DO `fetch()` handler
@@ -18,8 +18,10 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect } from 'vitest'
+import { afterEach, describe, it, expect, vi } from 'vitest'
 import { env, runInDurableObject, runDurableObjectAlarm } from 'cloudflare:test'
+import type { ScheduledTimer } from '../../src/state-machine/storage.js'
+import type { StateMachineTestDO } from './fixtures/state-machine-worker.js'
 
 interface TestEnv {
   STATE_MACHINE_DO: DurableObjectNamespace
@@ -54,7 +56,28 @@ async function getState(stub: DurableObjectStub): Promise<{ state: unknown; snap
   return res.json()
 }
 
+const machineKey = 'sm:sm-do-test-instance:'
+
+async function arm(stub: DurableObjectStub) {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+  await sendEvent(stub, { type: 'PING' })
+  const { state } = await sendEvent(stub, { type: 'ARM' })
+  expect(state).toBe('armed')
+  const deadline = Date.now() + 50
+  expect(await runInDurableObject(stub, (_, state) => state.storage.getAlarm())).toBe(deadline)
+  return { clock, deadline }
+}
+
+async function hibernate(stub: DurableObjectStub) {
+  await runInDurableObject(stub, (instance) => {
+    const host = instance as StateMachineTestDO
+    host.simulateHibernation()
+  })
+}
+
 describe('StateMachineDurableObject (Miniflare)', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it('starts at the initial state on first fetch', async () => {
     const stub = stubFor('initial')
     const { state } = await getState(stub)
@@ -82,123 +105,76 @@ describe('StateMachineDurableObject (Miniflare)', () => {
     expect(res.status).toBe(400)
   })
 
-  it('persists its snapshot so a fresh actor resumes to the same state value', async () => {
+  it('resumes from the stored snapshot and preserves the original deadline', async () => {
     const stub = stubFor('resume')
-
-    // Drive it partway.
-    await sendEvent(stub, { type: 'PING' })
-    await sendEvent(stub, { type: 'ARM' })
-    expect((await getState(stub)).state).toBe('armed')
-
-    // Inside the DO: re-read the stored snapshot through the adapter and
-    // confirm it captured the active state. This is the durable record a fresh
-    // actor (post-restart) rehydrates from via runMachine(..., { resume: true }).
-    await runInDurableObject(stub, async (instance, state) => {
-      const stored = await state.storage.get('sm:sm-do-test-instance:snapshot')
-      expect((stored as { value: unknown }).value).toBe('armed')
-      // The instance also exposes the live handle state via fetch; assert the
-      // host is the StateMachineDurableObject under test.
-      expect(typeof (instance as { fetch: unknown }).fetch).toBe('function')
+    const { clock, deadline } = await arm(stub)
+    await runInDurableObject(stub, async (_, state) => {
+      const snapshot = await state.storage.get<{ value: string }>(machineKey + 'snapshot')
+      expect(snapshot?.value).toBe('armed')
     })
-
-    // A brand-new stub for the SAME id resumes (new actor instance) to 'armed'.
-    const resumed = stubFor('resume')
-    expect((await getState(resumed)).state).toBe('armed')
+    await hibernate(stub)
+    clock.mockReturnValue(deadline - 1)
+    expect((await getState(stub)).state).toBe('armed')
+    expect(await runInDurableObject(stub, (_, state) => state.storage.getAlarm())).toBe(deadline)
+    expect((await sendEvent(stub, { type: 'CANCEL' })).state).toBe('idle')
+    expect(await runDurableObjectAlarm(stub)).toBe(false)
   })
 
-  it('fires an after-X transition through the DO alarm() path', async () => {
-    const stub = stubFor('timer')
-
-    // Enter the `armed` state, which schedules an `after: { 50 }` transition.
-    await sendEvent(stub, { type: 'PING' })
-    await sendEvent(stub, { type: 'ARM' })
-    expect((await getState(stub)).state).toBe('armed')
-
-    // A timer should be durably scheduled and the DO alarm armed.
-    await runInDurableObject(stub, async (_instance, state) => {
-      const timers = (await state.storage.get('sm:sm-do-test-instance:timers')) as unknown[]
-      expect(Array.isArray(timers)).toBe(true)
-      expect(timers.length).toBeGreaterThan(0)
-      const alarm = await state.storage.getAlarm()
-      expect(alarm).not.toBeNull()
+  it.each(['active', 'resumed'])('only fires the alarm once due on a %s actor', async (mode) => {
+    const stub = stubFor('timer-' + mode)
+    const { clock, deadline } = await arm(stub)
+    const eventType = 'xstate.after.50.sm-do-test.armed'
+    await runInDurableObject(stub, async (_, state) => {
+      expect(await state.storage.get<ScheduledTimer[]>(machineKey + 'timers')).toEqual([
+        { id: eventType, fireAt: deadline, event: { type: eventType } },
+      ])
     })
 
-    // Run the alarm (the after-delay has elapsed in wall-clock terms for the
-    // 50ms timer; runDurableObjectAlarm executes whatever alarm is scheduled).
-    const ran = await runDurableObjectAlarm(stub)
-    expect(ran).toBe(true)
+    // A stale wakeup must leave the future timer armed at its original deadline.
+    clock.mockReturnValue(deadline - 1)
+    expect(await runDurableObjectAlarm(stub)).toBe(true)
+    expect((await getState(stub)).state).toBe('armed')
+    expect(await runInDurableObject(stub, (_, state) => state.storage.getAlarm())).toBe(deadline)
 
-    // The timer-driven transition has advanced the machine to its final state.
+    if (mode === 'resumed') await hibernate(stub)
+    clock.mockReturnValue(deadline)
+    expect(await runDurableObjectAlarm(stub)).toBe(true)
+
+    // Verify persisted state before a GET can process an overdue timer.
+    await runInDurableObject(stub, async (_, state) => {
+      const snapshot = await state.storage.get<{ value: string }>(machineKey + 'snapshot')
+      expect(snapshot?.value).toBe('firedByTimer')
+      expect(await state.storage.get(machineKey + 'timers')).toBeUndefined()
+      expect(await state.storage.getAlarm()).toBeNull()
+    })
     expect((await getState(stub)).state).toBe('firedByTimer')
-
-    // The fired timer was cleared from durable storage.
-    await runInDurableObject(stub, async (_instance, state) => {
-      const timers = (await state.storage.get('sm:sm-do-test-instance:timers')) as
-        | unknown[]
-        | undefined
-      expect(timers === undefined || timers.length === 0).toBe(true)
-    })
   })
 
-  it('reconstruct → resume → still-pending after-timer fires via alarm() (hibernation)', async () => {
-    const stub = stubFor('timer-hibernation')
-
-    // Enter `armed`, which arms an `after: { 50 }` transition. The DO schedules a
-    // durable timer whose stored event is xstate's REAL delay-event type.
-    await sendEvent(stub, { type: 'PING' })
-    await sendEvent(stub, { type: 'ARM' })
-    expect((await getState(stub)).state).toBe('armed')
-
-    // Inspect the durable timer: its id + event carry xstate's real
-    // `xstate.after.<delay>.<stateId>` type — NOT a synthetic `xstate.after:<n>`
-    // that a resumed actor would ignore. Then DROP all in-memory state to
-    // simulate hibernation/eviction (the actor + its closures are gone; only
-    // state.storage survives).
-    await runInDurableObject(stub, async (instance, state) => {
-      const timers = (await state.storage.get('sm:sm-do-test-instance:timers')) as Array<{
-        id: string
-        event: { type: string }
-      }>
-      expect(timers).toHaveLength(1)
-      expect(timers[0]!.id).toBe('xstate.after.50.sm-do-test.armed')
-      expect(timers[0]!.event).toEqual({ type: 'xstate.after.50.sm-do-test.armed' })
-
-      // Simulate hibernation: forget the running actor + any in-memory callbacks.
-      ;(instance as unknown as { simulateHibernation(): void }).simulateHibernation()
-    })
-
-    // After reconstruction there is NO surviving in-memory timer callback. The
-    // alarm() path must rebuild a FRESH actor from the durable snapshot and fire
-    // the still-pending `after` timer by sending its REAL delay-event into that
-    // reconstructed actor.
-    const ran = await runDurableObjectAlarm(stub)
-    expect(ran).toBe(true)
-
-    // The reconstructed actor transitioned via the durable timer alone — the
-    // core durability defect is fixed.
-    expect((await getState(stub)).state).toBe('firedByTimer')
-
-    // The fired timer was cleared from durable storage.
-    await runInDurableObject(stub, async (_instance, state) => {
-      const timers = (await state.storage.get('sm:sm-do-test-instance:timers')) as
-        | unknown[]
-        | undefined
-      expect(timers === undefined || timers.length === 0).toBe(true)
-    })
-  })
+  it.each(['read', 'cancel'])(
+    'processes an overdue timer before %s after resume',
+    async (action) => {
+      const stub = stubFor('timer-late-' + action)
+      const { clock, deadline } = await arm(stub)
+      await hibernate(stub)
+      clock.mockReturnValue(deadline + 1)
+      const result =
+        action === 'read' ? await getState(stub) : await sendEvent(stub, { type: 'CANCEL' })
+      expect(result.state).toBe('firedByTimer')
+      expect(await runDurableObjectAlarm(stub)).toBe(false)
+      expect((await getState(stub)).state).toBe('firedByTimer')
+    }
+  )
 
   it('logs external events to the durable event log', async () => {
     const stub = stubFor('event-log')
-    await sendEvent(stub, { type: 'PING' })
-    await sendEvent(stub, { type: 'ARM' })
-
-    await runInDurableObject(stub, async (_instance, state) => {
-      const log = (await state.storage.get('sm:sm-do-test-instance:events')) as Array<{
-        seq: number
-        type: string
-      }>
-      expect(log.map((e) => e.type)).toEqual(['PING', 'ARM'])
-      expect(log.map((e) => e.seq)).toEqual([0, 1])
+    await arm(stub)
+    await sendEvent(stub, { type: 'CANCEL' })
+    await runInDurableObject(stub, async (_, state) => {
+      const log = await state.storage.get<Array<{ seq: number; type: string }>>(
+        machineKey + 'events'
+      )
+      expect(log?.map((e) => e.type)).toEqual(['PING', 'ARM', 'CANCEL'])
+      expect(log?.map((e) => e.seq)).toEqual([0, 1, 2])
     })
   })
 })

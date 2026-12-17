@@ -237,7 +237,9 @@ const stats = await taskQueue.stats()
 
 #### `createTaskQueue(options?)`
 
-Creates a new in-memory queue. Within this instance, discovery and direct
+Creates an independent in-memory queue. The optional settings remain for
+compatibility. The caller controls concurrency and timeouts, and the queue
+lives only in the current process. Within this instance, discovery and direct
 `queue.claim(id, worker)` use the same eligibility rules. Concurrent claims
 have at most one winner. A claim returning `false` leaves the task unchanged.
 
@@ -257,14 +259,12 @@ calling the provider. A missing binding, provider error or empty text result
 leaves the task failed. Successful text output completes the task and
 satisfies its dependants. Use `retry(id)` to reopen a failed attempt.
 
-```typescript
-const queue = createTaskQueue({
-  name: 'my-queue',
-  concurrency: 10,
-  defaultTimeout: 300000,  // 5 minutes
-  persistent: false
-})
-```
+The Worker service checks the same schedule and dependencies when listing
+ready tasks, starting a task directly or dequeuing it. A delay passed to
+`enqueue` can postpone a scheduled start. It cannot bring that start forward.
+Scheduling and enqueueing are limited to waiting tasks. The Durable Object
+persists queue membership and task status together. Deploy the service and
+its Durable Object together so both use the same scheduling RPC.
 
 ### Project DSL
 
@@ -442,7 +442,7 @@ const project = parseMarkdown(markdown)
 - `!!` - Critical priority
 - `!` - Urgent priority
 - `^` - High priority
-- `v` - Low priority
+- `v` - Low priority. Write `v verify` or `vLow` to keep titles like `verify` unambiguous.
 
 #### `toMarkdown(project, options?)`
 

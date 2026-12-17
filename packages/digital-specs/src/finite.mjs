@@ -2,7 +2,7 @@
 // loads code. Feature documents and replay files are always data.
 import { createHash } from 'node:crypto'
 import { compileFeature } from './index.mjs'
-import { canonical, verify } from './verify.mjs'
+import { canonical, summarize, verify } from './verify.mjs'
 
 const vocabulary = {
   id: 'finite@1',
@@ -32,8 +32,9 @@ export function assignments(domains) {
   return inputs
 }
 
-function modelDigest(rows) {
-  return createHash('sha256').update(JSON.stringify(rows)).digest('hex')
+function modelTag(rows) {
+  const digest = createHash('sha256').update(JSON.stringify(rows)).digest('hex')
+  return '@model(' + digest + ')'
 }
 
 // Pin both the domain and the independent result for every input. A
@@ -62,8 +63,7 @@ export async function prepareProperties(packages) {
         const expected = canonical(await model(structuredClone(input)))
         rows.push({ input, expected })
       }
-      const digest = modelDigest(rows)
-      properties.set(key, { given, when, then, rows, digest, observe })
+      properties.set(key, { given, when, then, rows, observe })
     }
   }
   if (!properties.size) throw Error('No properties')
@@ -75,7 +75,7 @@ export function proposeFeature(properties) {
   for (const [key, p] of properties) {
     lines.push(
       '',
-      '  @model(' + p.digest + ')',
+      '  ' + modelTag(p.rows),
       '  Scenario: ' + key,
       '    Given ' + p.given,
       '    When ' + p.when,
@@ -118,7 +118,7 @@ export function replayFeature(source, replay, uri = 'primitives.feature') {
   }
   for (const c of plan.cases) {
     const rows = tables.get(c.name)
-    if (!rows.length || !c.tags.includes('@model(' + modelDigest(rows) + ')'))
+    if (!rows.length || !c.tags.includes(modelTag(rows)))
       throw Error(uri + ':' + c.line + ': unapproved model table ' + c.name)
   }
   return verify(replay)
@@ -127,31 +127,34 @@ export function replayFeature(source, replay, uri = 'primitives.feature') {
 export async function checkFeature(source, properties, uri = 'primitives.feature') {
   const plan = requiredPlan(source, uri)
   const unseen = new Set(properties.keys())
-  // Validate the entire approved plan before invoking even one implementation.
+  // Pin a private copy of every table before invoking even one implementation.
+  // Observers can retain references to the caller's properties.
+  const runs = []
   for (const c of plan.cases) {
     const p = properties.get(c.name)
     const [domain, action, law] = c.steps
+    const rows = structuredClone(p?.rows)
     if (
-      !p ||
-      !unseen.delete(c.name) ||
-      !c.tags.includes('@model(' + p.digest + ')') ||
+      !rows?.length ||
+      !c.tags.includes(modelTag(rows)) ||
       domain.args.domain !== p.given ||
       action.args.action !== p.when ||
       law.args.law !== p.then
     )
       throw Error(uri + ':' + c.line + ': unapproved or duplicate contract ' + c.name)
+    unseen.delete(c.name)
+    runs.push({ name: c.name, line: c.line, rows, observe: p.observe })
   }
   if (unseen.size) throw Error('Missing contracts: ' + [...unseen].join(', '))
 
   const replay = { claims: [], observations: [] }
   const coverage = []
   const counterexamples = []
-  for (const c of plan.cases) {
-    const { rows, observe } = properties.get(c.name)
+  for (const { name, line, rows, observe } of runs) {
     const claims = []
     const observations = []
     for (const [i, { input, expected }] of rows.entries()) {
-      const id = c.name + '/' + i
+      const id = name + '/' + i
       claims.push({ id, input, expected })
       try {
         const value = await observe(structuredClone(input))
@@ -168,16 +171,15 @@ export async function checkFeature(source, properties, uri = 'primitives.feature
       }
     }
     const result = verify({ claims, observations })
-    const i = result.checks.findIndex(
-      (check) => check.status !== 'pass' && check.status === result.status
-    )
-    if (i >= 0) counterexamples.push({ line: c.line, input: rows[i].input, ...result.checks[i] })
-    coverage.push({ id: c.name, assignments: rows.length, status: result.status })
+    if (!result.passed) {
+      const i = result.checks.findIndex((check) => check.status === result.status)
+      counterexamples.push({ line, input: rows[i].input, ...result.checks[i] })
+    }
+    coverage.push({ id: name, assignments: rows.length, status: result.status })
     for (const claim of claims) replay.claims.push(claim)
     for (const observation of observations) replay.observations.push(observation)
   }
-  const { status, passed, attested } = verify(replay)
-  return { status, passed, attested, coverage, counterexamples, replay }
+  return { ...summarize(coverage), coverage, counterexamples, replay }
 }
 
 /**

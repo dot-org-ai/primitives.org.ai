@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Buffer } from 'node:buffer'
+import { headAt, validDocument, validKey, validSequence, validText } from './durable-values.js'
 import {
   canonical, readVersion, routeKey, scopeKey, sealVersion, sha256, validateHead, validateRoute, verifyReceiptPage, ZERO,
   type Command, type Delta, type Head, type OwnerReceipt, type ReceiptPage, type Route, type Version,
@@ -11,8 +12,7 @@ export type { OwnerReceipt, ReceiptPage } from './durable-contract.js'
 
 /** Decimal text preserves UInt64 positions through SQLite and Worker RPC. */
 function position(seq: string): string {
-  if (typeof seq !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(seq) ||
-      BigInt(seq) > 0xffffffffffffffffn) throw Error('invalid_cursor')
+  if (!validSequence(seq)) throw Error('invalid_cursor')
   return seq.padStart(20, '0')
 }
 
@@ -20,39 +20,21 @@ function seqOf(position: string): string {
   return BigInt(position).toString()
 }
 
-function at(route: Route, seq: string, digest: string): Head {
-  const { tenant, env, ns, branch, variant, owner, gen, epoch, obj } = route
-  return { tenant, env, ns, branch, variant, owner, gen, epoch, obj, seq, digest }
-}
-
-// SQLite binds strings as UTF-8. An unpaired surrogate would alias U+FFFD.
-function text(value: unknown): value is string {
-  return typeof value === 'string' && !/[\ud800-\udfff]/u.test(value)
-}
-
-function present(value: unknown): value is string {
-  return text(value) && value.length > 0 && !value.includes('\0')
-}
-
 function validateCommand(cmd: Command): void {
-  if (!cmd || ![cmd.key, cmd.act, cmd.actor, cmd.type, cmd.id, cmd.event].every(present) ||
-      !text(cmd.session) || !Number.isInteger(cmd.step) || cmd.step < 0 || cmd.step > 65535 ||
-      (cmd.content !== undefined && !text(cmd.content)) ||
+  if (!cmd || ![cmd.key, cmd.act, cmd.actor, cmd.type, cmd.id, cmd.event].every(validKey) ||
+      !validText(cmd.session) || !Number.isInteger(cmd.step) || cmd.step < 0 || cmd.step > 65535 ||
+      (cmd.content !== undefined && !validText(cmd.content)) ||
       (cmd.deleted !== undefined && cmd.deleted !== 0 && cmd.deleted !== 1) ||
       (cmd.rels !== undefined && !Array.isArray(cmd.rels))) throw Error('invalid_command')
   if (cmd.expected !== undefined) position(cmd.expected)
-  if (cmd.data !== undefined) {
-    if (!text(cmd.data)) throw Error('invalid_command')
-    const data: unknown = JSON.parse(cmd.data)
-    if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('invalid_command')
-  }
-  if (cmd.reserve !== undefined && (!cmd.reserve || !present(cmd.reserve.order) ||
+  if (cmd.data !== undefined && !validDocument(cmd.data)) throw Error('invalid_command')
+  if (cmd.reserve !== undefined && (!cmd.reserve || !validKey(cmd.reserve.order) ||
       cmd.data !== undefined || cmd.rels !== undefined || cmd.content !== undefined || cmd.deleted)) {
     throw Error('invalid_reservation')
   }
   const seen = new Set<string>()
   for (const link of cmd.rels ?? []) {
-    if (!link || !present(link.verb) || !present(link.ref) ||
+    if (!link || !validKey(link.verb) || !validKey(link.ref) ||
         (link.deleted !== 0 && link.deleted !== 1) || (cmd.deleted && !link.deleted)) {
       throw Error('invalid_command')
     }
@@ -221,9 +203,6 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
 
   async #grant(route: Route, op: OwnerOperation): Promise<void> {
     validateRoute(route)
-    if (![route.tenant, route.env, route.ns, route.branch, route.variant, route.owner].every(text)) {
-      throw Error('invalid_route')
-    }
     this.#check(route)
     this.#usage.grants++
     await this.authorize(route, op)
@@ -234,16 +213,16 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     const row = this.#sql.exec<{ pos: string, digest: string }>(
       'SELECT pos,digest FROM owner_versions ORDER BY pos DESC LIMIT 1'
     ).toArray()[0]
-    return row ? at(route, seqOf(row.pos), row.digest) : at(route, '0', ZERO)
+    return row ? headAt(route, seqOf(row.pos), row.digest) : headAt(route, '0', ZERO)
   }
 
   #position(route: Route, pos = position('0')): Head {
-    if (pos === position('0')) return at(route, '0', ZERO)
+    if (pos === position('0')) return headAt(route, '0', ZERO)
     const row = this.#sql.exec<{ digest: string }>(
       'SELECT digest FROM owner_versions WHERE pos=?', pos
     ).toArray()[0]
     if (!row) throw Error('invalid_head')
-    return at(route, seqOf(pos), row.digest)
+    return headAt(route, seqOf(pos), row.digest)
   }
 
   #pending(head: Head, state?: StateRow): number {
@@ -253,7 +232,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   }
 
   #get(type: string, id: string): Version | null {
-    if (!present(type) || !present(id)) throw Error('invalid_command')
+    if (!validKey(type) || !validKey(id)) throw Error('invalid_command')
     const doc = this.#sql.exec<{ version: string }>(
       'SELECT version FROM owner_docs JOIN owner_versions USING(pos) WHERE type=? AND id=?', type, id
     ).toArray()[0]
@@ -261,37 +240,56 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   }
 
   #links(type: string, id: string): Delta[] {
-    if (!present(type) || !present(id)) throw Error('invalid_command')
+    if (!validKey(type) || !validKey(id)) throw Error('invalid_command')
     return this.#sql.exec<{ verb: string, ref: string }>(
       'SELECT verb,ref FROM owner_links WHERE type=? AND id=? ORDER BY verb,ref', type, id
     ).toArray().map(({ verb, ref }) => ({ verb, ref, deleted: 0 }))
   }
 
-  #history(route: Route, after: string, limit: number): Version[] {
+  // Probe UTF-8 lengths in short runs before loading any bodies. Receipt
+  // exports are pinned and must also fit their matching history in one page.
+  #pageEnd(start: string, limit: number, stop?: string): string {
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw Error('invalid_cursor')
-    // Bound bytes before retrieving any version bodies into the isolate.
-    // Probe small runs to stop early on a large suffix. BLOB length counts
-    // serialized UTF-8 bytes, unlike SQLite text length or JS string length.
-    const start = position(after)
-    let cursor = start, count = 0, bytes = 2 // JSON array brackets
-    pages: while (count < limit) {
+    let cursor = start
+    let count = 0
+    let bytes = 2 // JSON array brackets
+    while (count < limit && cursor !== stop) {
       const take = Math.min(32, limit - count)
-      const sizes = this.#sql.exec<{ pos: string, bytes: number }>(
-        'SELECT pos,length(CAST(version AS BLOB)) AS bytes FROM owner_versions WHERE pos>? ORDER BY pos LIMIT ?',
-        cursor, take
-      ).toArray()
+      type Size = { pos: string, bytes: number }
+      const sizes = stop === undefined
+        ? this.#sql.exec<Size>(
+            'SELECT pos,length(CAST(version AS BLOB)) AS bytes FROM owner_versions WHERE pos>? ORDER BY pos LIMIT ?',
+            cursor, take
+          ).toArray()
+        : this.#sql.exec<Size>(
+            `SELECT pos,length(CAST(version AS BLOB))+length(CAST(receipt AS BLOB))+
+                length(CAST(act AS BLOB))+length(CAST(idem AS BLOB))+length(CAST(digest AS BLOB)) AS bytes
+             FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos LIMIT ?`, cursor, stop, take
+          ).toArray()
       for (const row of sizes) {
-        bytes += row.bytes + (count ? 1 : 0)
-        if (bytes > 2 << 20) {
-          if (!count) throw Error('journal_page_budget')
-          break pages
+        if (BigInt(row.pos) !== BigInt(cursor) + 1n) {
+          throw Error(stop === undefined ? 'journal_history_gap' : 'invalid_receipt_evidence')
         }
-        count++
+        bytes += row.bytes + (count || stop !== undefined ? 1 : 0)
+        if (bytes > 2 << 20) {
+          if (!count) throw Error(stop === undefined ? 'journal_page_budget' : 'receipt_page_budget')
+          return cursor
+        }
         cursor = row.pos
+        count++
       }
-      if (sizes.length < take) break
+      if (sizes.length < take) {
+        if (stop !== undefined && cursor !== stop) throw Error('invalid_receipt_evidence')
+        break
+      }
     }
-    const rows = count ? this.#sql.exec<{ pos: string, digest: string, version: string }>(
+    return cursor
+  }
+
+  #history(route: Route, after: string, limit: number): Version[] {
+    const start = position(after)
+    const cursor = this.#pageEnd(start, limit)
+    const rows = cursor !== start ? this.#sql.exec<{ pos: string, digest: string, version: string }>(
       'SELECT pos,digest,version FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos', start, cursor
     ).toArray() : []
     this.#usage.historyReads++
@@ -302,7 +300,6 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     let previous = this.#position(route, start)
     const expectedRoute = routeKey(route)
     return rows.map(({ pos, digest, version }) => {
-      if (BigInt(pos) !== BigInt(previous.seq) + 1n) throw Error('journal_history_gap')
       const row = readVersion(JSON.parse(version))
       if (row.seq !== seqOf(pos) || row.digest !== digest || row.prev !== previous.digest ||
           routeKey(row) !== expectedRoute) throw Error('broken_chain')
@@ -344,33 +341,12 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     if (routeKey(pin) !== routeKey(route)) throw Error('invalid_head')
     const start = position(after)
     const stop = position(pin.seq)
-    if (start > stop || !Number.isInteger(limit) || limit < 1 || limit > 1000) throw Error('invalid_cursor')
+    if (start > stop) throw Error('invalid_cursor')
     const target = this.#position(route, stop)
     if (target.digest !== pin.digest) throw Error('invalid_head')
     const previous = this.#position(route, start)
-    // Probe only lengths before loading any journal or receipt bodies. Bound
-    // the independent history range too, so it fits a single history() page.
-    let cursor = start, count = 0, bytes = 2
-    pages: while (cursor < stop && count < limit) {
-      const take = Math.min(limit - count, 32)
-      const sizes = this.#sql.exec<{ pos: string, bytes: number }>(
-        `SELECT pos,length(CAST(version AS BLOB))+length(CAST(receipt AS BLOB))+
-            length(CAST(act AS BLOB))+length(CAST(idem AS BLOB))+length(CAST(digest AS BLOB)) AS bytes
-         FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos LIMIT ?`, cursor, stop, take
-      ).toArray()
-      if (!sizes.length) throw Error('invalid_receipt_evidence')
-      for (const entry of sizes) {
-        if (entry.pos !== position(String(BigInt(cursor) + 1n))) throw Error('invalid_receipt_evidence')
-        bytes += entry.bytes + 1
-        if (bytes > 2 << 20) {
-          if (!count) throw Error('receipt_page_budget')
-          break pages
-        }
-        cursor = entry.pos
-        count++
-      }
-    }
-    const rows = count ? this.#sql.exec<{
+    const cursor = this.#pageEnd(start, limit, stop)
+    const rows = cursor !== start ? this.#sql.exec<{
       digest: string, version: string, receipt: string, act: string, step: number, idem: string
     }>(
       'SELECT digest,version,receipt,act,step,idem FROM owner_versions WHERE pos>? AND pos<=? ORDER BY pos',
@@ -541,19 +517,23 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         const sale = 'print' in receipt.result ? receipt.result : undefined
         if (!links.length && !sale) continue
         const { type, id } = version
-        for (const link of links) this.#claimOrder(type, id, link.ref)
+        let added = 0
+        for (const link of links) added += this.#claimOrder(type, id, link.ref)
         const prior = this.#floor(type, id) ?? 0
+        // Old owners may already have the order for a sale. Its receipt
+        // still consumes a print. Re-linking a known order consumes none.
         let next: number
-        try { next = this.#counters(version.data).next }
-        catch (error) {
-          if (!(error instanceof Error) || error.message !== 'invalid_reservation') throw error
+        try {
+          next = this.#counters(version.data).next
+          this.#checkFloor(next, prior, sale ? 1 : added)
+          if (next < links.length || (sale && (next !== sale.print + 1 ||
+              links.length !== 1 || links[0]!.ref !== sale.order))) next = -1
+        } catch (error) {
+          // Quarantine inconsistent records without blocking unrelated writes.
+          if (!(error instanceof Error) ||
+              !['invalid_reservation', 'reservation_conflict'].includes(error.message)) throw error
           next = -1
         }
-        // Prior versions allowed inconsistent imports and even duplicate sales.
-        // Quarantine affected records while allowing unrelated records to progress.
-        if (prior < 0 || next < links.length || next < prior ||
-            (sale && (next <= prior || next !== sale.print + 1 || links.length !== 1 ||
-             links[0]!.ref !== sale.order))) next = -1
         this.#setFloor(type, id, next)
       }
       const more = this.#sql.exec('SELECT 1 FROM owner_versions WHERE pos>? LIMIT 1', pos).toArray().length
@@ -689,7 +669,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
           content: deleted ? '' : cmd.content ?? live?.content ?? '',
         })
         const receipt: OwnerReceipt = {
-          ...at(route, seq, row.digest), act, step, key, inputHash, result: sale?.result ?? { type, id },
+          ...headAt(route, seq, row.digest), act, step, key, inputHash, result: sale?.result ?? { type, id },
         }
         const versionText = JSON.stringify(row)
         const receiptText = JSON.stringify(receipt)

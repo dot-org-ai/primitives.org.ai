@@ -60,9 +60,7 @@ export class PurchaseOwner extends DurableOwner {
       },
     }
     const adapter = createCloudflareWorkflowsDurableExecution({ binding, waitForCompletion: false })
-    if (first) {
-      await adapter.run('submit', async () => {}, { id: 'A', units: 1 })
-    } else if (attempt.first === 'advanced') {
+    if (!first && attempt.first === 'advanced') {
       await this.mutate(route, {
         type: 'Order',
         id: 'A',
@@ -77,7 +75,7 @@ export class PurchaseOwner extends DurableOwner {
       })
     }
     this.revoked = change === 'revoked'
-    adapter.register('submit', (workflow) =>
+    const submit = (workflow) =>
       workflow.step('save', async () => {
         const { id, units } = workflow.input
         const data = [
@@ -101,7 +99,9 @@ export class PurchaseOwner extends DurableOwner {
         const requested = { ...route, ...alternate[change] }
         return this.mutateBatch(requested, commands, requested.gen)
       })
-    )
+    if (first) await adapter.run('submit', submit, { id: 'A', units: 1 })
+    else adapter.register('submit', submit)
+
     let outcome
     try {
       outcome = await adapter.entrypointHandler(

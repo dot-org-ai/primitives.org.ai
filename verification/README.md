@@ -45,10 +45,11 @@ For each property, `digital-specs/finite` enumerates the full Cartesian product
 of the declared domains. Every assignment must produce the model's exact
 canonical JSON value. Missing evidence is inconclusive. Empty, duplicate and
 oversized domains fail. Each scenario pins a SHA-256 digest of the ordered
-inputs and expected outputs. The runner compiles the feature and checks the
-entire plan before observation. Missing packages, missing or duplicate
-scenarios, changed model results and attempts to demote a check to a warning
-fail the gate. The digest covers the model's table. It excludes observer code.
+inputs and expected outputs. The runner checks a private copy of every model
+table against the reviewed feature before calling any observer. Missing
+packages, missing or duplicate scenarios, changed model results and attempts
+to demote a check to a warning fail the gate. The digest covers the model's
+table. It excludes observer code.
 Review both when changing a contract.
 
 [The owner model](./workerd/progress.mjs) enumerates reachable states by
@@ -110,7 +111,7 @@ without changing these contracts.
 
 | Reference | What the primitive checks | What the host still supplies |
 | --- | --- | --- |
-| startupbuilder.dev | [Selective pauses](../packages/ai-primitives/effects-contract.mjs) stop the affected operation after discovery. Caller input cannot change the environment, release or destination. [Review deadlines](../packages/ai-workflows/spec.mjs) survive actor reconstruction. | Trusted release selection, current grants, simulated Test destinations and durable scheduling. The deadline probe uses cloned storage and a controlled clock. |
+| startupbuilder.dev | [Selective pauses](../packages/ai-primitives/effects-contract.mjs) stop the affected operation after discovery. Caller input cannot change the environment, release or destination. [Review deadlines](../packages/ai-workflows/spec.mjs) survive actor reconstruction and delayed alarms. | Trusted release selection, current grants, simulated Test destinations and durable scheduling. The deadline probe uses cloned storage and a controlled clock. |
 | apis.dev | [Purchase preflight](../packages/digital-tools/spec.mjs) preserves approval and payment challenges. Malformed declared JSON cannot trigger settlement. The [restart check](./workerd/progress.feature) covers atomic local recording and receipt recovery. | Input schema validation, a payment provider, authorization bound to quoted terms, and reconciliation of uncertain outside results. |
 | salesbuilder.dev | [Expense routing](../packages/business-as-code/spec.mjs) selects the smallest covering limit. [Delivery acceptance](../packages/services-as-software/spec.mjs) requires both named roles and an affirmative result from the required verifier. | A total budget across composed purchases, verified signer identities and authenticated evidence. Two role labels alone cannot establish two distinct people. |
 

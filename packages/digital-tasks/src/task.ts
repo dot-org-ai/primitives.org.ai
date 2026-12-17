@@ -12,8 +12,8 @@ import type {
   TaskResult,
   TaskDependency,
   TaskEvent,
-  TaskProgress,
 } from './types.js'
+import { isBlocking } from './eligibility.js'
 import { taskQueue } from './queue.js'
 export { startTask } from './queue.js'
 
@@ -149,13 +149,7 @@ export async function createTask<TInput = unknown, TOutput = unknown>(
     task.status = 'assigned'
   }
 
-  // Check if blocked by dependencies
-  if (dependencies && dependencies.length > 0) {
-    const hasPendingDeps = dependencies.some((d) => d.type === 'blocked_by' && !d.satisfied)
-    if (hasPendingDeps) {
-      task.status = 'blocked'
-    }
-  }
+  if (dependencies?.some(isBlocking)) task.status = 'blocked'
 
   // Add to queue
   await taskQueue.add(task as AnyTask)
@@ -178,15 +172,8 @@ export async function updateProgress(
   percent: number,
   step?: string
 ): Promise<AnyTask | undefined> {
-  const progressUpdate: Partial<TaskProgress> = {
-    percent,
-    updatedAt: new Date(),
-  }
-  if (step !== undefined) {
-    progressUpdate.step = step
-  }
   return taskQueue.update(taskId, {
-    progress: progressUpdate,
+    progress: { percent, ...(step !== undefined && { step }) },
     event: {
       type: 'progress',
       message: step || `Progress: ${percent}%`,
@@ -195,82 +182,51 @@ export async function updateProgress(
   })
 }
 
-/**
- * Complete a task with output
- */
+function missingTask(taskId: string) {
+  return {
+    taskId,
+    success: false,
+    error: { code: 'TASK_NOT_FOUND', message: `Task "${taskId}" not found` },
+  }
+}
+
+function resultMetadata(task: AnyTask) {
+  const completedAt = new Date()
+  const startedAt = task.startedAt ?? completedAt
+  return {
+    duration: completedAt.getTime() - startedAt.getTime(),
+    startedAt,
+    completedAt,
+    ...(task.assignment && { worker: task.assignment.worker }),
+  }
+}
+
+/** Complete a task with output. */
 export async function completeTask<TOutput>(
   taskId: string,
   output: TOutput
 ): Promise<TaskResult<TOutput>> {
   const task = await taskQueue.get(taskId)
-  if (!task) {
-    return {
-      taskId,
-      success: false,
-      error: {
-        code: 'TASK_NOT_FOUND',
-        message: `Task "${taskId}" not found`,
-      },
-    }
-  }
-
+  if (!task) return missingTask(taskId)
   await taskQueue.complete(taskId, output)
-
-  const metadata: TaskResult<TOutput>['metadata'] = {
-    duration: task.startedAt ? Date.now() - task.startedAt.getTime() : 0,
-    startedAt: task.startedAt || new Date(),
-    completedAt: new Date(),
-  }
-  if (task.assignment?.worker !== undefined) {
-    metadata.worker = task.assignment.worker
-  }
-
-  return {
-    taskId,
-    success: true,
-    output,
-    metadata,
-  }
+  return { taskId, success: true, output, metadata: resultMetadata(task) }
 }
 
-/**
- * Fail a task with error
- */
+/** Fail a task with error. */
 export async function failTask(taskId: string, error: string | Error): Promise<TaskResult> {
   const task = await taskQueue.get(taskId)
-  if (!task) {
-    return {
-      taskId,
-      success: false,
-      error: {
-        code: 'TASK_NOT_FOUND',
-        message: `Task "${taskId}" not found`,
-      },
-    }
-  }
-
-  const errorMessage = error instanceof Error ? error.message : error
-
-  await taskQueue.fail(taskId, errorMessage)
-
-  const failMetadata: TaskResult['metadata'] = {
-    duration: task.startedAt ? Date.now() - task.startedAt.getTime() : 0,
-    startedAt: task.startedAt || new Date(),
-    completedAt: new Date(),
-  }
-  if (task.assignment?.worker !== undefined) {
-    failMetadata.worker = task.assignment.worker
-  }
-
+  if (!task) return missingTask(taskId)
+  const message = error instanceof Error ? error.message : error
+  await taskQueue.fail(taskId, message)
   return {
     taskId,
     success: false,
     error: {
       code: 'TASK_FAILED',
-      message: errorMessage,
+      message,
       details: error instanceof Error ? { stack: error.stack } : undefined,
     },
-    metadata: failMetadata,
+    metadata: resultMetadata(task),
   }
 }
 

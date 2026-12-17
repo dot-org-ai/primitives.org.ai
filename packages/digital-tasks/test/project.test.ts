@@ -362,6 +362,14 @@ describe('Project DSL', () => {
         expect(ready.map((t) => t.id)).toContain('task_2')
       })
 
+      it('excludes scheduled tasks until they are due', () => {
+        const tasks = createTestTasks()
+        tasks[0]!.scheduledFor = new Date(Date.now() + 60000)
+        expect(getReadyTasks(tasks)).toEqual([])
+        tasks[0]!.scheduledFor = new Date(0)
+        expect(getReadyTasks(tasks)).toEqual([tasks[0]])
+      })
+
       it('should exclude non-queued tasks', () => {
         const tasks = createTestTasks()
         tasks[0].status = 'in_progress'

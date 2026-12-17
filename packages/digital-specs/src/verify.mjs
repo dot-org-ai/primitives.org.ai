@@ -52,10 +52,15 @@ export function verify({ claims, observations }) {
       status: JSON.stringify(expected) === JSON.stringify(actual) ? 'pass' : 'fail',
     }
   })
+  return { ...summarize(checks), checks }
+}
+
+// The same precedence applies to individual claims and whole properties.
+export function summarize(checks) {
   const status = checks.some((c) => c.status === 'fail')
     ? 'fail'
     : checks.some((c) => c.status === 'inconclusive')
     ? 'inconclusive'
     : 'pass'
-  return { attested: false, status, passed: status === 'pass', checks }
+  return { attested: false, status, passed: status === 'pass' }
 }

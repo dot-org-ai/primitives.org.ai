@@ -20,7 +20,7 @@
 import { RPC, http } from 'rpc.do'
 
 // ============================================================================
-// Types (mirrored from worker.ts for client-side use)
+// Shared RPC types. The worker imports these as types only.
 // ============================================================================
 
 export type TaskStatus =
@@ -127,8 +127,7 @@ export interface TaskStats {
 /**
  * The RPC API surface exposed by the digital-tasks worker.
  *
- * This interface mirrors the methods on TaskServiceCore (worker.ts)
- * and is used to type the RPC client proxy.
+ * TaskServiceCore implements this contract and the RPC proxy exposes it to clients.
  */
 export interface TaskServiceAPI {
   /** Create a new task */

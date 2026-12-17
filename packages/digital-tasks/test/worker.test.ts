@@ -12,45 +12,9 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { env, runInDurableObject } from 'cloudflare:test'
+import { createExecutionContext, env, runInDurableObject } from 'cloudflare:test'
 
-import { TaskService, TaskServiceCore, TaskStateDO } from '../src/worker.js'
-
-// Types for test assertions
-interface TaskData<TInput = unknown, TOutput = unknown> {
-  id: string
-  status: string
-  priority: string
-  input?: TInput
-  output?: TOutput
-  error?: string
-  scheduledFor?: Date
-  deadline?: Date
-  createdAt: Date
-  startedAt?: Date
-  completedAt?: Date
-  progress?: {
-    percent: number
-    step?: string
-    updatedAt: Date
-  }
-  dependencies?: Array<{
-    type: string
-    taskId: string
-    satisfied: boolean
-  }>
-  assignment?: {
-    worker: { type: string; id: string; name?: string }
-    assignedAt: Date
-  }
-  metadata?: Record<string, unknown>
-}
-
-interface TaskStats {
-  total: number
-  byStatus: Record<string, number>
-  byPriority: Record<string, number>
-}
+import { TaskService, TaskServiceCore, TaskStateDO, type TaskData } from '../src/worker.js'
 
 describe('TaskServiceCore (RpcTarget)', () => {
   let service: TaskServiceCore
@@ -692,7 +656,7 @@ describe('TaskServiceCore (RpcTarget)', () => {
       const running = await service.create({ name: 'Running', description: 'Test' })
       await service.execute(running.id)
 
-      const stats: TaskStats = await service.getStats()
+      const stats = await service.getStats()
 
       expect(stats.total).toBeGreaterThanOrEqual(3)
       expect(stats.byStatus).toHaveProperty('pending')
@@ -1013,14 +977,14 @@ describe('TaskService (WorkerEntrypoint)', () => {
 
   describe('connect()', () => {
     it('returns a TaskServiceCore instance', () => {
-      const service = new TaskService({ env }, {})
+      const service = new TaskService(createExecutionContext(), env)
       const core = service.connect()
 
       expect(core).toBeInstanceOf(TaskServiceCore)
     })
 
     it('returns RpcTarget for RPC communication', () => {
-      const service = new TaskService({ env }, {})
+      const service = new TaskService(createExecutionContext(), env)
       const core = service.connect()
 
       expect(core).toBeDefined()
@@ -1062,20 +1026,119 @@ describe('Queue Integration', () => {
       expect(queued.status).toBe('queued')
     })
 
-    it('enqueues with delay', async () => {
+    it('enforces a queue delay for discovery, dequeue and direct execution', async () => {
       const task = await service.create({
         name: 'Delayed Task',
         description: 'Delayed by 30 seconds',
       })
 
+      const earliest = Date.now() + 30000
       const queued = await service.enqueue(task.id, { delaySeconds: 30 })
 
       expect(queued.status).toBe('queued')
       expect(queued.metadata?.queueDelay).toBe(30)
+      expect(queued.scheduledFor?.getTime()).toBeGreaterThanOrEqual(earliest)
+      expect(await service.getReadyTasks()).toEqual([])
+      expect(await service.dequeue()).toBeNull()
+      await expect(service.execute(task.id)).rejects.toThrow(/scheduled/)
+    })
+
+    it('keeps a later schedule and skips deferred work without losing ready work', async () => {
+      const scheduledFor = new Date(Date.now() + 3600000)
+      const deferred = await service.create({
+        name: 'Later',
+        description: 'Wait for the opening bell',
+        scheduledFor,
+        priority: 'critical',
+      })
+      const ready = await service.create({ name: 'Now', description: 'Ready' })
+      const queued = await service.enqueue(deferred.id, { delaySeconds: 1 })
+      await service.enqueue(ready.id)
+
+      expect(queued.scheduledFor).toEqual(scheduledFor)
+      expect((await service.getReadyTasks()).map((task) => task.id)).toEqual([ready.id])
+      expect((await service.dequeue())?.id).toBe(ready.id)
+      expect(await service.dequeue()).toBeNull()
+    })
+
+    it('keeps queued dependants waiting until the last prerequisite completes', async () => {
+      const first = await service.create({ name: 'Draft', description: 'Prepare' })
+      const next = await service.create({
+        name: 'Publish',
+        description: 'Release',
+        dependencies: [first.id],
+      })
+      await service.enqueue(next.id)
+      await service.execute(first.id)
+      expect(await service.getReadyTasks()).toEqual([])
+      expect(await service.dequeue()).toBeNull()
+      await expect(service.execute(next.id)).rejects.toThrow(/blocked/)
+
+      await service.complete(first.id, 'Ready')
+      expect((await service.dequeue())?.id).toBe(next.id)
+    })
+
+    it.each(['in_progress', 'completed', 'failed', 'cancelled'])(
+      'cannot reopen a %s task by enqueueing or scheduling it',
+      async (status) => {
+        const { id } = await service.create({
+          name: 'Once',
+          description: 'Do not repeat',
+          metadata: { maxRetries: 0 },
+        })
+        await service.execute(id)
+        if (status === 'completed') await service.complete(id, 'Done')
+        if (status === 'failed') await service.fail(id, 'Failed')
+        if (status === 'cancelled') await service.cancel(id)
+        await expect(service.enqueue(id)).rejects.toThrow(status)
+        await expect(service.schedule(id, new Date())).rejects.toThrow(status)
+        expect((await service.getStatus(id))?.status).toBe(status)
+        expect(await service.dequeue()).toBeNull()
+      }
+    )
+
+    it('rejects invalid delays without queueing the task', async () => {
+      const { id } = await service.create({ name: 'Later', description: 'Needs a valid delay' })
+      for (const delaySeconds of [-1, NaN, Infinity, Number.MAX_VALUE]) {
+        await expect(service.enqueue(id, { delaySeconds })).rejects.toThrow(/delay/)
+      }
+      expect((await service.getStatus(id))?.status).toBe('pending')
+      expect(await service.dequeue()).toBeNull()
     })
   })
 
   describe('dequeue()', () => {
+    it('restores enqueue order for ties and waits for the persisted delay', async () => {
+      for (const id of ['first', 'second', 'deferred']) {
+        await service.create({ id, name: id, description: id })
+      }
+      await service.enqueue('deferred', { delaySeconds: 60 })
+      await service.enqueue('second')
+      await service.enqueue('first')
+
+      const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+      const results = await runInDurableObject(stub, async (_, state) => {
+        const refreshed = new TaskStateDO(state, env)
+        return [await refreshed.dequeue(), await refreshed.dequeue(), await refreshed.dequeue()]
+      })
+      expect(results.map((task) => task?.id)).toEqual(['second', 'first', undefined])
+    })
+
+    it('reserves the attempt once when dequeue races direct execution', async () => {
+      const { id } = await service.create({ name: 'Contested', description: 'One start' })
+      await service.enqueue(id)
+      const attempts = await Promise.allSettled([service.dequeue(), service.execute(id)])
+      const starts = attempts.filter((a) => a.status === 'fulfilled' && a.value?.id === id)
+      expect(starts).toHaveLength(1)
+      const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
+      const stored = await runInDurableObject(stub, async (_, state) => ({
+        task: await state.storage.get<TaskData>(`task:${id}`),
+        queue: await state.storage.get<string[]>('queue'),
+      }))
+      expect(stored.task?.status).toBe('in_progress')
+      expect(stored.queue).toEqual([])
+    })
+
     it('retrieves next task from queue', async () => {
       await service.create({ name: 'Queued 1', description: 'First' })
       const task2 = await service.create({ name: 'Queued 2', description: 'Second' })

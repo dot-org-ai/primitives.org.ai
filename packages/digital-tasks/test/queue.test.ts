@@ -458,6 +458,8 @@ describe('TaskQueue', () => {
 
       const updated = await queue.get('complete_test')
       expect(updated!.status).toBe('completed')
+      expect(updated!.events?.map((event) => event.type)).toEqual(['created', 'completed'])
+      expect(updated!.output).toEqual({ value: 'Result data', producedAt: updated!.completedAt })
     })
 
     it('should satisfy dependencies in other tasks', async () => {
@@ -486,7 +488,8 @@ describe('TaskQueue', () => {
 
       const updated = await queue.get('dep_complete_2')
       expect(updated!.dependencies![0].satisfied).toBe(true)
-      expect(updated!.status).toBe('queued') // Unblocked
+      expect(updated!.status).toBe('queued')
+      expect(updated!.events?.map((event) => event.type)).toEqual(['created', 'unblocked'])
     })
   })
 
@@ -506,6 +509,9 @@ describe('TaskQueue', () => {
 
       const updated = await queue.get('fail_test')
       expect(updated!.status).toBe('failed')
+      expect(updated!.events?.map((event) => event.type)).toEqual(['created', 'failed'])
+      expect(updated!.error).toBe('Error message')
+      expect(updated!.completedAt).toBeInstanceOf(Date)
     })
   })
 

@@ -37,14 +37,13 @@
  */
 
 import type {
-  Task,
   AnyTask,
-  TaskStatus,
   TaskPriority,
   WorkerRef,
   CreateTaskOptions,
   FunctionDefinition,
 } from './types.js'
+import { isBlocking, isDue } from './eligibility.js'
 import { createTask as createBaseTask } from './task.js'
 
 // ============================================================================
@@ -86,6 +85,7 @@ export interface TaskDefinition {
  */
 export interface ParallelGroup {
   __type: 'parallel'
+  section?: string
   tasks: TaskNode[]
 }
 
@@ -94,6 +94,7 @@ export interface ParallelGroup {
  */
 export interface SequentialGroup {
   __type: 'sequential'
+  section?: string
   tasks: TaskNode[]
 }
 
@@ -508,13 +509,13 @@ export function getDependencies(task: AnyTask, allTasks: AnyTask[]): AnyTask[] {
  * Get tasks that are ready to execute (no unsatisfied dependencies)
  */
 export function getReadyTasks(allTasks: AnyTask[]): AnyTask[] {
-  return allTasks.filter((t) => {
-    if (t.status !== 'queued' && t.status !== 'pending') return false
-
-    if (!t.dependencies || t.dependencies.length === 0) return true
-
-    return t.dependencies.filter((d) => d.type === 'blocked_by').every((d) => d.satisfied)
-  })
+  const now = new Date()
+  return allTasks.filter(
+    (task) =>
+      (task.status === 'queued' || task.status === 'pending') &&
+      isDue(task, now) &&
+      !task.dependencies?.some(isBlocking)
+  )
 }
 
 /**

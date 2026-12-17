@@ -28,8 +28,6 @@ import {
   wrapEntityOperations,
   setProviderResolver,
   setSchemaRelationInfo,
-  type ForEachOptions,
-  type ForEachResult,
   type ForEachProgress,
   type ForEachActionsAPI,
 } from '../src/ai-promise-db.js'
@@ -154,8 +152,8 @@ describe('ai-promise-db', () => {
         })
 
         // Access properties through proxy
-        const namePromise = (promise as any).name
-        const agePromise = (promise as any).age
+        Reflect.get(promise, 'name')
+        Reflect.get(promise, 'age')
 
         expect(promise.accessedProps.has('name')).toBe(true)
         expect(promise.accessedProps.has('age')).toBe(true)
@@ -166,7 +164,7 @@ describe('ai-promise-db', () => {
           executor: async () => ({ value: 42 }),
         })
 
-        const valueProp = (promise as any).value
+        const valueProp = Reflect.get(promise, 'value')
         expect(isDBPromise(valueProp)).toBe(true)
       })
 
@@ -175,11 +173,33 @@ describe('ai-promise-db', () => {
           executor: async () => ({ nested: { deep: 'value' } }),
         })
 
-        // Nested property access returns a new DBPromise, but the deeply nested
-        // property path needs proper chaining. This tests the actual behavior.
-        const nestedPromise = (promise as any).nested
-        const nestedValue = await nestedPromise
-        expect(nestedValue).toEqual({ deep: 'value' })
+        const nestedPromise = Reflect.get(promise, 'nested')
+        expect(nestedPromise.deep.path).toEqual(['nested', 'deep'])
+        expect(await nestedPromise.deep).toBe('value')
+        expect(await nestedPromise).toEqual({ deep: 'value' })
+      })
+
+      it('shares one read between concurrent property projections', async () => {
+        const executor = vi.fn(async () => ({ name: 'Alice', age: 30 }))
+        const promise = new DBPromise({ executor })
+        const name = Reflect.get(promise, 'name')
+        const age = Reflect.get(promise, 'age')
+        expect(await Promise.all([name, age, promise])).toEqual([
+          'Alice',
+          30,
+          { name: 'Alice', age: 30 },
+        ])
+        expect(executor).toHaveBeenCalledTimes(1)
+      })
+
+      it('respects an explicit parent and relative path', async () => {
+        const parent = new DBPromise({ executor: async () => ({ nested: { value: 42 } }) })
+        const child = new DBPromise({
+          parent,
+          propertyPath: ['nested', 'value'],
+          executor: async () => 0,
+        })
+        expect(await child).toBe(42)
       })
 
       it('prevents setting properties', () => {
@@ -188,7 +208,7 @@ describe('ai-promise-db', () => {
         })
 
         expect(() => {
-          ;(promise as any).value = 2
+          Reflect.set(promise, 'value', 2)
         }).toThrow('DBPromise properties are read-only')
       })
 
@@ -198,7 +218,7 @@ describe('ai-promise-db', () => {
         })
 
         expect(() => {
-          delete (promise as any).value
+          Reflect.deleteProperty(promise, 'value')
         }).toThrow('DBPromise properties cannot be deleted')
       })
     })
@@ -209,7 +229,7 @@ describe('ai-promise-db', () => {
           executor: async () => 'test',
         })
 
-        expect((promise as any)[DB_PROMISE_SYMBOL]).toBe(true)
+        expect(promise[DB_PROMISE_SYMBOL]).toBe(true)
       })
 
       it('returns raw promise via RAW_DB_PROMISE_SYMBOL', () => {
@@ -217,10 +237,9 @@ describe('ai-promise-db', () => {
           executor: async () => 'test',
         })
 
-        // The RAW_DB_PROMISE_SYMBOL returns the target of the proxy (the actual DBPromise)
-        // We can verify this by checking it's a DBPromise via isDBPromise
-        const raw = getRawDBPromise(promise)
+        const raw = Reflect.get(promise, RAW_DB_PROMISE_SYMBOL)
         expect(isDBPromise(raw)).toBe(true)
+        expect(raw).not.toBe(promise)
       })
     })
 
@@ -260,15 +279,28 @@ describe('ai-promise-db', () => {
   describe('array methods', () => {
     describe('map()', () => {
       it('maps over array results with object items', async () => {
-        // DBPromise.map() is optimized for batch-loading relations.
-        // It uses recording proxies that track property access.
-        // For primitive arrays, use filter/sort/limit or async iteration.
         const promise = new DBPromise<{ value: number }[]>({
           executor: async () => [{ value: 1 }, { value: 2 }, { value: 3 }],
         })
 
         const doubled = await promise.map((item) => ({ doubled: item.value * 2 }))
         expect(doubled).toEqual([{ doubled: 2 }, { doubled: 4 }, { doubled: 6 }])
+      })
+
+      it('maps primitive projections once per value, including empty values', async () => {
+        const promise = createListPromise('Example', async () => [0, null, undefined, ''])
+        const identity = vi.fn((value) => value)
+        expect(await promise.map(identity)).toEqual([0, null, undefined, ''])
+        expect(identity).toHaveBeenCalledTimes(4)
+      })
+
+      it('runs ordinary object projections once on the original rows', async () => {
+        const rows = [{ value: 1 }, { value: 2 }]
+        const promise = createListPromise('Example', async () => rows)
+        const identity = vi.fn((item) => item)
+        const projected = await promise.map(identity)
+        expect(projected[0]).toBe(rows[0])
+        expect(identity).toHaveBeenCalledTimes(2)
       })
 
       it('throws when mapping non-array', async () => {
@@ -590,7 +622,7 @@ describe('ai-promise-db', () => {
         expect(result.failed).toBe(1)
         expect(result.completed).toBe(2)
         expect(result.errors).toHaveLength(1)
-        expect(result.errors[0].index).toBe(1)
+        expect(result.errors[0]?.index).toBe(1)
       })
 
       it('stops on error when onError returns stop', async () => {
@@ -682,9 +714,9 @@ describe('ai-promise-db', () => {
             if (n === 2) throw new Error('Test')
           },
           {
-            onError: async (error, item) => {
+            onError: async () => {
               await new Promise((resolve) => setTimeout(resolve, 10))
-              return 'skip'
+              return 'skip' as const
             },
           }
         )
@@ -709,7 +741,7 @@ describe('ai-promise-db', () => {
         )
 
         expect(result.failed).toBe(1)
-        expect(result.errors[0].error.message).toContain('Timeout')
+        expect(result.errors[0]?.error.message).toContain('Timeout')
       })
     })
 
@@ -744,16 +776,13 @@ describe('ai-promise-db', () => {
         })
 
         const progressUpdates: ForEachProgress[] = []
-        await promise.forEach((n) => {}, {
+        await promise.forEach(() => {}, {
           onProgress: (progress) => {
             progressUpdates.push({ ...progress })
           },
         })
 
-        expect(progressUpdates.length).toBe(3)
-        expect(progressUpdates[0].completed).toBe(1)
-        expect(progressUpdates[1].completed).toBe(2)
-        expect(progressUpdates[2].completed).toBe(3)
+        expect(progressUpdates.map((update) => update.completed)).toEqual([1, 2, 3])
       })
 
       it('includes rate and elapsed time in progress', async () => {
@@ -876,7 +905,6 @@ describe('ai-promise-db', () => {
           executor: async () => [1, 2, 3, 4, 5],
         })
 
-        const startTime = Date.now()
         const result = await promise.forEach(
           (n) => {
             if (n === 3) throw new Error('Failed')
@@ -940,7 +968,7 @@ describe('ai-promise-db', () => {
         })
 
         const raw = getRawDBPromise(promise)
-        expect(raw).toBe(promise)
+        expect(raw).toBe(Reflect.get(promise, RAW_DB_PROMISE_SYMBOL))
       })
 
       it('returns same instance if already raw', () => {
@@ -971,7 +999,7 @@ describe('ai-promise-db', () => {
 
         const result = await promise
         expect(result).toHaveLength(2)
-        expect(result[0].name).toBe('Alice')
+        expect(result[0]?.name).toBe('Alice')
       })
 
       it('returns empty array when executor returns empty', async () => {
@@ -1014,7 +1042,7 @@ describe('ai-promise-db', () => {
 
         const result = await promise
         expect(result).toHaveLength(1)
-        expect(result[0].title).toBe('Hello World')
+        expect(result[0]?.title).toBe('Hello World')
       })
     })
   })
@@ -1164,7 +1192,7 @@ describe('ai-promise-db', () => {
       const ops = createMockOperations()
       const wrapped = wrapEntityOperations('User', ops)
 
-      const result = await wrapped.forEach((item) => {}, { concurrency: 2 })
+      const result = await wrapped.forEach(() => {}, { concurrency: 2 })
 
       expect(result.total).toBe(2)
     })
@@ -1173,7 +1201,7 @@ describe('ai-promise-db', () => {
       const ops = createMockOperations()
       const wrapped = wrapEntityOperations('User', ops)
 
-      await wrapped.forEach({ where: { name: 'Alice' } }, (item) => {})
+      await wrapped.forEach({ where: { name: 'Alice' } }, () => {})
 
       expect(ops.list).toHaveBeenCalledWith({ where: { name: 'Alice' } })
     })
@@ -1299,16 +1327,16 @@ describe('ai-promise-db', () => {
     it('supports chaining on db.Entity.list()', async () => {
       const { db } = DB({
         User: { name: 'string', age: 'number' },
-      })
+      } as const)
 
       await db.User.create({ name: 'Alice', age: 30 })
       await db.User.create({ name: 'Bob', age: 25 })
       await db.User.create({ name: 'Charlie', age: 35 })
 
       const names = await db.User.list()
-        .filter((u: any) => u.age >= 30)
-        .sort((a: any, b: any) => a.age - b.age)
-        .map((u: any) => u.name)
+        .filter((u) => u.age >= 30)
+        .sort((a, b) => a.age - b.age)
+        .map((u) => u.name)
 
       expect(names).toEqual(['Alice', 'Charlie'])
     })
@@ -1329,13 +1357,13 @@ describe('ai-promise-db', () => {
     it('supports forEach() on db.Entity', async () => {
       const { db } = DB({
         User: { name: 'string' },
-      })
+      } as const)
 
       await db.User.create({ name: 'Alice' })
       await db.User.create({ name: 'Bob' })
 
       const names: string[] = []
-      const result = await db.User.forEach((user: any) => {
+      const result = await db.User.forEach((user) => {
         names.push(user.name)
       })
 
@@ -1427,7 +1455,6 @@ describe('ai-promise-db', () => {
         executor: async () => ['a', undefined, 'b'],
       })
 
-      // For primitive arrays, use filter instead of map for transformations
       const filtered = await promise.filter((x) => x !== undefined)
       expect(filtered).toEqual(['a', 'b'])
     })
@@ -1437,15 +1464,7 @@ describe('ai-promise-db', () => {
         executor: async () => ({ a: { b: { c: { d: 'deep' } } } }),
       })
 
-      // Each property access returns a new DBPromise for the nested value
-      // The property path is resolved when the final promise is awaited
-      const aPromise = (promise as any).a
-      const aValue = await aPromise
-      expect(aValue).toEqual({ b: { c: { d: 'deep' } } })
-
-      // We can also test deeper access step by step
-      const bValue = await (promise as any).a
-      expect(bValue.b.c.d).toBe('deep')
+      expect(await Reflect.get(promise, 'a').b.c.d).toBe('deep')
     })
 
     it('handles large arrays', async () => {

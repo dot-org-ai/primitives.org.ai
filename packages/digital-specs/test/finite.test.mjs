@@ -65,6 +65,40 @@ test('rejects weakened policy, changed laws, smaller bounds, missing and duplica
   assert.equal(called, false)
 })
 
+test('the approved table is checked at execution and isolated from observer changes', async () => {
+  let calls = 0
+  const properties = await prepare({
+    observe({ a, b }) {
+      calls++
+      properties.get('bool/and').rows.pop()
+      return a && b
+    },
+  })
+  const source = proposeFeature(properties)
+  const report = await checkFeature(source, properties)
+  assert.equal(calls, 4)
+  assert.equal(report.replay.claims.length, 4)
+  assert.equal(report.status, 'pass')
+  await assert.rejects(checkFeature(source, properties), /unapproved/)
+  assert.equal(calls, 4)
+})
+
+test('overall status reflects every property and agrees with standalone replay', async () => {
+  const missing = { ...contract, id: 'missing', observe: () => MISSING }
+  const wrong = { ...contract, id: 'wrong', observe: () => false }
+  for (const [contracts, status] of [
+    [[missing, contract], 'inconclusive'],
+    [[missing, wrong, contract], 'fail'],
+  ]) {
+    const properties = await prepareProperties([{ name: 'bool', contracts }])
+    const result = await checkFeature(proposeFeature(properties), properties)
+    assert.equal(result.status, status)
+    assert.equal(result.status, verify(result.replay).status)
+    assert.equal(result.counterexamples.length, contracts.length - 1)
+    assert.equal(result.passed, false)
+  }
+})
+
 test('bad data, unbounded work, missing models and implementation exceptions fail closed', async () => {
   for (const domains of [{}, { x: [] }, { x: [null, null] }, { x: [undefined] }, { x: [NaN] }])
     assert.throws(() => assignments(domains))

@@ -23,9 +23,9 @@ export interface BehaviorCase<Step = BehaviorStep> {
   steps: readonly Step[]
 }
 
-export interface BehaviorDocument {
+export interface BehaviorDocument<Step extends BehaviorStep = BehaviorStep> {
   uri: string
-  cases: readonly BehaviorCase[]
+  cases: readonly BehaviorCase<Step>[]
 }
 
 export interface BehaviorBinding {
@@ -46,10 +46,7 @@ export interface BoundStep extends Required<BehaviorBinding> {
   line: number
 }
 
-export interface BehaviorPlan {
-  uri: string
-  cases: readonly BehaviorCase<BoundStep>[]
-}
+export type BehaviorPlan = BehaviorDocument<BoundStep>
 
 export interface BehaviorObservation {
   expected: BehaviorValue
@@ -105,7 +102,16 @@ function validLine(line: number): boolean {
   return Number.isSafeInteger(line) && line > 0
 }
 
-function validate(document: BehaviorDocument): void {
+function namedArguments(value: unknown, at: string): Record<string, BehaviorValue> {
+  const args = snapshot(value, at)
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error(`${at}: expected named arguments`)
+  return args
+}
+
+function validate<Step extends BehaviorStep>(
+  document: BehaviorDocument<Step>,
+  checkStep?: (step: Step, at: string) => void
+): void {
   if (!document.uri.trim() || !document.cases.length) throw new Error('Expected a source URI and at least one case')
   for (const scenario of document.cases) {
     const at = `${document.uri}:${scenario.line}`
@@ -120,6 +126,7 @@ function validate(document: BehaviorDocument): void {
       if (step.table !== undefined && step.docString !== undefined) throw new Error(`${at}: conflicting step arguments`)
       if (step.phase === 'given' && started) throw new Error(`${at}: Given must precede actions and assertions`)
       if (step.phase !== 'given') started = true
+      checkStep?.(step, `${document.uri}:${step.line}`)
     }
     if (scenario.steps.at(-1)?.phase !== 'then') throw new Error(`${at}: each case must end with a Then assertion`)
   }
@@ -156,8 +163,7 @@ export function bindBehavior(document: BehaviorDocument, vocabularies: readonly 
         if (!binding || binding.phase !== step.phase || !binding.op?.trim()) {
           throw new Error(`${at}: invalid operation or phase mismatch for "${step.text}"`)
         }
-        const args = snapshot(binding.args === undefined ? {} : binding.args, at)
-        if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error(`${at}: expected named arguments`)
+        const args = namedArguments(binding.args === undefined ? {} : binding.args, at)
         result = { line: step.line, text: step.text, vocabulary: vocabulary.name, op: binding.op, phase: binding.phase, args }
       }
       if (!result) throw new Error(`${at}: unknown step "${step.text}"`)
@@ -170,7 +176,12 @@ export function bindBehavior(document: BehaviorDocument, vocabularies: readonly 
 
 /** Synchronous, advisory simulation. The runtime supplies observations, never pass/fail flags. */
 export function runBehavior<State>(plan: BehaviorPlan, runtime: BehaviorRuntime<State>): BehaviorReport {
-  validate(plan)
+  // A serialized plan may not have come directly from bindBehavior. Check
+  // every binding before creating state or invoking any host operation.
+  validate(plan, ({ op, vocabulary, args }, at) => {
+    if (!op?.trim() || !vocabulary?.trim()) throw new Error(`${at}: missing operation or vocabulary`)
+    namedArguments(args, at)
+  })
   const fixtures = new WeakSet<object>()
   const cases = plan.cases.map(({ steps, ...source }) => {
     const state = runtime.createState()

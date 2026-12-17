@@ -14,3 +14,9 @@ output and error while preserving the input. A zero limit disables retries.
 Worker execution now reserves the task in the Durable Object. Callers of
 `executeWithAI` must handle a failed result when a provider is unavailable
 or returns no text. Only a successful result releases dependent work.
+
+The Worker service and Durable Object must deploy together. Scheduling and
+enqueueing check the current task in the owner. Queue selection respects
+delays and dependencies. In-memory completion and failure each record one
+outcome event. Markdown task sections retain their headings and execution
+mode. Use a space after the low-priority marker for lowercase titles (`v verify`).

@@ -1,4 +1,5 @@
 import { mock } from 'node:test'
+import { createFakeDurableObjectStorage } from './test/helpers/fake-durable-object-storage.ts'
 import {
   CircularDependencyError,
   DependencyGraph,
@@ -34,26 +35,6 @@ class PurchaseReview extends StateMachineDurableObject {
         },
       },
     }
-  }
-}
-
-// Every request gets a fresh actor. Only the serialized rows and alarm survive.
-function reviewStorage() {
-  const rows = new Map()
-  let alarm = null
-  return {
-    get: async (key) => structuredClone(rows.get(key)),
-    put: async (key, value) => {
-      rows.set(key, structuredClone(value))
-    },
-    delete: async (key) => rows.delete(key),
-    getAlarm: async () => alarm,
-    setAlarm: async (time) => {
-      alarm = Number(time)
-    },
-    deleteAlarm: async () => {
-      alarm = null
-    },
   }
 }
 
@@ -204,27 +185,28 @@ export default [
     id: 'durable-review-deadline',
     given: 'a submitted purchase has one minute for review and its Durable Object is reconstructed',
     when: 'a decision, cancellation or deadline is followed by late events and repeated alarms',
-    then: 'reconstruction preserves the original deadline and the first terminal outcome clears the alarm permanently',
+    then: 'a delayed alarm cannot extend the deadline and the first terminal outcome clears the alarm permanently',
     domains: {
-      resumeAfter: [1000, 59999],
+      resumeAfter: [1000, 59999, 60000, 61000],
       first: ['approve', 'reject', 'cancel', 'deadline'],
       late: ['approve', 'reject', 'cancel'],
     },
-    model: ({ first }) => {
+    model: ({ resumeAfter, first }) => {
+      const expired = resumeAfter >= 60000
       const outcome = {
         approve: 'approved',
         reject: 'rejected',
         cancel: 'cancelled',
         deadline: 'expired',
-      }[first]
+      }[expired ? 'deadline' : first]
       return {
-        pending: 'pending',
-        deadlines: [60000, 60000, null, null],
+        resumed: expired ? 'expired' : 'pending',
+        deadlines: [60000, expired ? null : 60000, null, null],
         outcomes: [outcome, outcome],
       }
     },
     observe: async ({ resumeAfter, first, late }) => {
-      const storage = reviewStorage()
+      const storage = createFakeDurableObjectStorage()
       const host = () => new PurchaseReview({ storage }, {})
       const request = async (type) => {
         const init = type ? { method: 'POST', body: JSON.stringify({ type }) } : {}
@@ -238,23 +220,23 @@ export default [
         await request('submit')
         const deadlines = [await storage.getAlarm()]
         now = resumeAfter
-        const pending = await request()
+        const resumed = await request()
         deadlines.push(await storage.getAlarm())
         if (first === 'deadline') {
-          now = 60000
+          now = Math.max(now, 60000)
           await host().alarm()
         } else {
           await request(first)
         }
         deadlines.push(await storage.getAlarm())
         const outcomes = [await request()]
-        now = 61000
+        now = 62000
         await request(late)
         await host().alarm()
         await host().alarm()
         outcomes.push(await request())
         deadlines.push(await storage.getAlarm())
-        return { pending, deadlines, outcomes }
+        return { resumed, deadlines, outcomes }
       } finally {
         clock.mock.restore()
       }

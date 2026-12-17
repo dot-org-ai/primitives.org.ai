@@ -208,8 +208,8 @@ export default [
         owner: prepared.assignment.worker.id,
         status: prepared.status,
         actors: prepared.events
-          .filter((event) => event.type === prepared.status && event.actor)
-          .map((event) => event.actor.id),
+          .filter((event) => event.type === prepared.status)
+          .map((event) => event.actor?.id ?? null),
         release: (await queue.get('release')).status,
         assigned: assigned.map((entry) => entry.id),
       }

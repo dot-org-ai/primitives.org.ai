@@ -15,7 +15,7 @@ import type { DBProvider } from './schema.js'
 /** Unambiguous even if a type or ID contains a colon. */
 type CacheKey = string
 
-function makeCacheKey(type: string, id: string): CacheKey {
+export function makeCacheKey(type: string, id: string): CacheKey {
   return JSON.stringify([type, id])
 }
 
@@ -246,7 +246,7 @@ export function clearRequestLoader(): void {
  * will be batched within each microtask tick.
  */
 export async function withDataLoader<T>(provider: DBProvider, fn: () => Promise<T>): Promise<T> {
-  const loader = createRequestLoader(provider)
+  createRequestLoader(provider)
   try {
     return await fn()
   } finally {

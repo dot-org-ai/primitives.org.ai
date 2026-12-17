@@ -67,11 +67,11 @@ Feature: Primitive contracts
     When a fresh worker resumes after the provider, its terms or the approver grant may have changed
     Then only the approved version with current authority can publish and a replay reuses the completed step
 
-  @model(a216b14ee59cc02136e76f931aaac6cfb70e2f3179c4b2d718059cd608750544)
+  @model(cd0384bdc63bbfe64a56cf966d991e9b419bc7946bb0e308aed4f3b7e8aab526)
   Scenario: ai-primitives/selective-effect-pause
     Given Test and Live expose the same operations with separately selected releases and destinations
     When one effect is paused after discovery and the caller requests every effect with conflicting routing input
-    Then only the paused binding stops, grants still apply and Test never reaches a live destination
+    Then discovery and invocation respect grants, only the paused binding stops and Test never reaches a live destination
 
   @model(143f57e574ec39dd63031c9394ef371e9a30ec30e8df74c0a37903ce4c51ecf0)
   Scenario: ai-primitives/scoped-offer-read
@@ -151,11 +151,11 @@ Feature: Primitive contracts
     When the Cloudflare workflow entrypoint runs twice against recorded events
     Then each review has a stable distinct wait and a timeout cannot become a decision
 
-  @model(f56ae6fba1830af378634565d98692950e2009022daee36aec333e4fad43d839)
+  @model(7b1838f2d369e35f7dca2dedafcc0475ec10157973e22e379168ef64f727ed75)
   Scenario: ai-workflows/durable-review-deadline
     Given a submitted purchase has one minute for review and its Durable Object is reconstructed
     When a decision, cancellation or deadline is followed by late events and repeated alarms
-    Then reconstruction preserves the original deadline and the first terminal outcome clears the alarm permanently
+    Then a delayed alarm cannot extend the deadline and the first terminal outcome clears the alarm permanently
 
   @model(20d6ca6d8bd0de86cd5e459fe0ca87df4b5187bc333c046998dc0ef65015f0a2)
   Scenario: @org.ai/authority/independent-approval

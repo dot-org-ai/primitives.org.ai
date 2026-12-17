@@ -86,9 +86,9 @@ export interface EvaluationContext {
    * Pre-computed external-verifier results, keyed by verifier name. When a
    * predicate's verifier is present here, the evaluator skips the registry
    * lookup and uses the cached value (useful in tests + when verify-time
-   * already ran the verifier inline). The runtime value is matched
-   * structurally against the predicate's `spec` only when the cached value
-   * is an `{ passed, detail }`-shaped record.
+   * already ran the verifier inline). The caller must bind cached evidence
+   * to the relevant spec. Only a boolean or a record with a boolean
+   * `passed` field can establish success.
    */
   externalResults?: Record<string, unknown>
   /** Per-item rubric breakdown read by `load-bearing-pass` + `overall-floor`. */
@@ -118,9 +118,7 @@ export interface PredicateEvalResult {
  * as a pass; everything else is a fail (including missing/undefined).
  */
 function rubricItemPassed(item: RubricItemBreakdown): boolean {
-  if (item.passed === true) return true
-  if (item.score === 1) return true
-  return false
+  return item.passed === true || item.score === 1
 }
 
 /**
@@ -271,54 +269,27 @@ async function evalExternal(
   predicate: Extract<ProofPredicate, { kind: 'external' }>,
   ctx: EvaluationContext
 ): Promise<PredicateEvalResult> {
-  // Cached result short-circuit. Accept either `{ passed, detail }` or a raw
-  // `boolean` (legacy callers).
-  const cached = ctx.externalResults?.[predicate.verifier]
-  if (cached !== undefined) {
-    if (typeof cached === 'boolean') {
-      if (cached) return { passed: true, failures: [] }
-      return {
-        passed: false,
-        failures: [`external[${predicate.verifier}]: cached result was false`],
-      }
-    }
-    if (cached !== null && typeof cached === 'object' && 'passed' in cached) {
-      if (cached.passed === true) return { passed: true, failures: [] }
-      const detail =
-        'detail' in cached && typeof cached.detail === 'string'
-          ? cached.detail
-          : 'cached result reported failure'
-      return {
-        passed: false,
-        failures: [`external[${predicate.verifier}]: ${detail}`],
-      }
-    }
-    // Unrecognised cached shape — fall through to the registry path.
-  }
-  const verifier = getVerifier(predicate.verifier)
-  if (!verifier) {
-    return {
-      passed: false,
-      failures: [
-        `external[${predicate.verifier}]: no verifier registered for "${predicate.verifier}"`,
-      ],
-    }
-  }
-  try {
-    const result = await verifier.verify(predicate.spec, ctx)
+  const name = predicate.verifier
+  const fail = (reason: string): PredicateEvalResult => ({
+    passed: false,
+    failures: [`external[${name}]: ${reason}`],
+  })
+  function verdict(result: { passed: unknown }, fallback: string): PredicateEvalResult {
     if (result.passed === true) return { passed: true, failures: [] }
-    return {
-      passed: false,
-      failures: [
-        `external[${predicate.verifier}]: ${result.detail ?? 'verifier reported failure'}`,
-      ],
-    }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    return {
-      passed: false,
-      failures: [`external[${predicate.verifier}]: verifier threw — ${msg}`],
-    }
+    return fail('detail' in result && typeof result.detail === 'string' ? result.detail : fallback)
+  }
+
+  const cached = ctx.externalResults?.[name]
+  if (typeof cached === 'boolean') return verdict({ passed: cached }, 'cached result was false')
+  if (cached && typeof cached === 'object' && 'passed' in cached)
+    return verdict(cached, 'cached result reported failure')
+
+  const verifier = getVerifier(name)
+  if (!verifier) return fail(`no verifier registered for "${name}"`)
+  try {
+    return verdict(await verifier.verify(predicate.spec, ctx), 'verifier reported failure')
+  } catch (error) {
+    return fail(`verifier threw — ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 

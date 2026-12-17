@@ -113,6 +113,23 @@ describe('runBehavior', () => {
     ])
   })
 
+  it('validates every serialized operation before starting a case', () => {
+    let started = false
+    const runtime = {
+      ...simulate,
+      createState: () => {
+        started = true
+        return []
+      },
+    }
+    for (const change of [{ op: ' ' }, { vocabulary: undefined }, { args: [] }, { args: { n: NaN } }]) {
+      const restored = JSON.parse(JSON.stringify(plan))
+      Object.assign(restored.cases[0].steps.at(-1), change)
+      expect(() => runBehavior(restored, runtime)).toThrow(/support.mdx:6/)
+    }
+    expect(started).toBe(false)
+  })
+
   it('never treats missing observations, altered empty plans or invalid JSON as success', () => {
     expect(() => runBehavior(plan, { ...simulate, execute: () => {} })).toThrow(/expected and actual/)
     expect(() => runBehavior({ ...plan, cases: [] }, simulate)).toThrow(/at least one case/)

@@ -282,11 +282,11 @@ describe('wrapTool', () => {
         handler: async (input: { id: string }) => ({ record: input.id }),
       })
     )
-    const invoke = (body: string) =>
+    const invoke = (body: string, contentType = 'application/json; charset=utf-8') =>
       handler(
         new Request('https://example.com/tool', {
           method: 'POST',
-          headers: { 'content-type': 'application/json; charset=utf-8' },
+          headers: { 'content-type': contentType },
           body,
         })
       )
@@ -294,6 +294,7 @@ describe('wrapTool', () => {
     const invalid = await invoke('{"id":')
     expect(invalid.status).toBe(400)
     expect(await invalid.json()).toMatchObject({ error: 'invalid_request' })
+    expect((await invoke('{"id":', 'Application/Vnd.example+JSON; charset=utf-8')).status).toBe(400)
     expect(seen).toEqual([])
 
     const raw = '{ "id": "sample" }'

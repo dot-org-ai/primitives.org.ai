@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { DB, createMemoryProvider, setProvider } from '../src/index.js'
 import { createRequestLoader, clearRequestLoader, loadEntity } from '../src/dataloader.js'
 import {
@@ -154,7 +154,11 @@ describe('scoped provider', () => {
     const [bookA, bookB] = await Promise.all([a.Book.get('same'), b.Book.get('same')])
     expect(await bookA!.author).toMatchObject({ name: 'alice' })
     expect(await bookB!.author).toMatchObject({ name: 'bob' })
-    expect(await a.Book.list().map((book) => book.author.name)).toEqual(['alice'])
+    const book = a.Book.get('same')
+    expect(await Reflect.get(book, 'author').name).toBe('alice')
+    const names = a.Book.list().map((book) => book.author.name)
+    expect(await names).toEqual(['alice'])
+    expect(await names.map((name) => name + '!')).toEqual(['alice!'])
     const books = await a.Book.list()
     expect(await books.map((book) => book.author.name)).toEqual(['alice'])
     const reply = await a.User`show all`
@@ -172,6 +176,45 @@ describe('scoped provider', () => {
       step: 1,
       reserve: { order: 'o:8' },
     })
+  })
+
+  test('batch loading combines nested relation paths across records on the same provider', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('City', 'A', { name: 'Austin' })
+    await provider.create('City', 'B', { name: 'Boston' })
+    await provider.create('Route', 'trip', { origin: 'A', destination: 'B' })
+    await provider.create('Driver', 'd', { route: 'trip' })
+    for (const id of ['1', '2']) await provider.create('Ride', id, { driver: 'd' })
+    const { db } = DB(
+      {
+        City: { name: 'string' },
+        Route: { origin: '->City', destination: '->City' },
+        Driver: { route: '->Route' },
+        Ride: { driver: '->Driver' },
+      } as const,
+      { provider }
+    )
+    const cities = await db.Ride.list().map(({ driver }, index) =>
+      index ? driver.route.destination.name : driver.route.origin.name
+    )
+    expect(cities).toEqual(['Austin', 'Boston'])
+  })
+
+  test('batches each typed ID once when union targets share a local ID', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('User', 'same', { name: 'Alice' })
+    await provider.create('Agent', 'same', { name: 'Rover' })
+    for (const [id, owner$matchedType] of ['User', 'Agent', 'Agent'].entries()) {
+      await provider.create('Book', String(id), { owner: 'same', owner$matchedType })
+    }
+    const { db } = DB(
+      { User: { name: 'string' }, Agent: { name: 'string' }, Book: { owner: '->User|Agent' } },
+      { provider }
+    )
+    const get = vi.spyOn(provider, 'get')
+    const owners = await db.Book.list().map((book) => book.owner)
+    expect(owners).toMatchObject([{ name: 'Alice' }, { name: 'Rover' }, { name: 'Rover' }])
+    expect(get).toHaveBeenCalledTimes(2)
   })
 
   test('pins caller generations per owner across retries and rejects stale mutations or receipts', async () => {
