@@ -132,9 +132,9 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     )
   }
 
-  #check(route: Route): StateRow | undefined {
+  #check(route: Route, allowFenced = false): StateRow | undefined {
     const state = this.#state()
-    if (route.obj !== this.ctx.id.toString() || state?.fenced ||
+    if (route.obj !== this.ctx.id.toString() || (!allowFenced && state?.fenced) ||
         (state && routeKey(JSON.parse(state.route)) !== routeKey(route))) throw Error('fenced')
     return state
   }
@@ -361,14 +361,18 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
 
   /** Permanently quiesce the physical writer before changing external authority. */
   async fence(route: Route, expected: Head): Promise<Head> {
-    await this.#grant(route, 'write')
+    // A lost reply can leave the external registry waiting on a frozen
+    // writer. Only the still-authorized route can recover its exact fence.
+    validateRoute(route)
+    this.#check(route, true)
+    await this.authorize(route, 'write')
     return this.ctx.storage.transactionSync(() => {
-      const state = this.#check(route)
+      const state = this.#check(route, true)
       const head = this.#head(route)
       if (routeKey(expected) !== routeKey(route) || expected.digest !== head.digest ||
           expected.seq !== head.seq || this.#pending(head, state)) throw Error('invalid_head')
       if (!state) this.#init(route)
-      this.#sql.exec('UPDATE owner_state SET fenced=1 WHERE singleton=1')
+      if (!state?.fenced) this.#sql.exec('UPDATE owner_state SET fenced=1 WHERE singleton=1')
       return head
     })
   }
