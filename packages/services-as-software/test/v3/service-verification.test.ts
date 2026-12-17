@@ -12,6 +12,7 @@ import {
 import { Code } from 'digital-tools'
 import {
   AiDatabaseMarketplaceRepo,
+  AiDatabaseRuntimeUnitRepo,
   EvaluatorPanel,
   MarketplaceRepoSchema,
   Service,
@@ -19,6 +20,7 @@ import {
   __resetMarketplaceReposForTests,
   __resetVerifiersForTests,
   configureMarketplaceRepo,
+  configureRuntimeUnitRepo,
   getMarketplaceRepo,
   getRuntimeUnitRepo,
   publishService,
@@ -300,11 +302,12 @@ describe('Service.publish', () => {
     expect(ServiceLifecycle.getVerificationReport(service.$id)?.passingFixtures).toEqual(refs)
   })
 
-  describe.each(['in-memory', 'ai-database'])('%s catalog', (adapter) => {
+  describe.each(['in-memory', 'ai-database'])('%s repositories', (adapter) => {
     beforeEach(() => {
       if (adapter === 'ai-database') {
         const db = DB(MarketplaceRepoSchema, { provider: createMemoryProvider() })
         configureMarketplaceRepo(new AiDatabaseMarketplaceRepo(db))
+        configureRuntimeUnitRepo(new AiDatabaseRuntimeUnitRepo(db))
       }
     })
 
@@ -350,21 +353,42 @@ describe('Service.publish', () => {
         expect((await Service.collection({ query })).items).toEqual([])
       }
     })
-  })
 
-  it('keeps publication evidence and visibility private when callers edit returned listings', async () => {
-    const service = await verifiedService()
-    const listing = await service.publish({ visibility: ['buyer'] })
-    const report = listing.provenance.verificationReportRef
-    const lifecycle = () => ServiceLifecycle.getMarketplaceListing(service.$id)!
-    for (const copy of [listing, lifecycle(), (await getMarketplaceRepo().get(listing.$id))!]) {
-      copy.provenance.verificationReportRef = 'other'
-      if (Array.isArray(copy.visibility)) copy.visibility.push('seller')
-    }
-    const published = { visibility: ['buyer'], provenance: { verificationReportRef: report } }
-    expect(lifecycle()).toMatchObject(published)
-    await Service.load(listing.$id)
-    expect(lifecycle()).toMatchObject(published)
+    it('keeps publication evidence and visibility private when callers edit returned listings', async () => {
+      const service = await verifiedService()
+      const listing = await service.publish({ visibility: ['buyer'] })
+      const report = listing.provenance.verificationReportRef
+      const lifecycle = () => ServiceLifecycle.getMarketplaceListing(service.$id)!
+      const repo = getMarketplaceRepo()
+      for (const copy of [
+        listing,
+        lifecycle(),
+        (await repo.get(listing.$id))!,
+        ...(await repo.list()),
+      ]) {
+        copy.provenance.verificationReportRef = 'other'
+        if (Array.isArray(copy.visibility)) copy.visibility.push('seller')
+      }
+      const published = { visibility: ['buyer'], provenance: { verificationReportRef: report } }
+      expect(lifecycle()).toMatchObject(published)
+      await Service.load(listing.$id)
+      expect(lifecycle()).toMatchObject(published)
+    })
+
+    it('isolates runtime unit data on both write and read', async () => {
+      const service = await verifiedService()
+      const { runtimeUnitRef } = await service.publish()
+      const repo = getRuntimeUnitRepo()
+      const unit = (await repo.get(runtimeUnitRef))!
+      const writing = repo.put(unit)
+      unit.commitment.binding.toolPermissions.push('changed during write')
+      await writing
+      for (const copy of [(await repo.get(runtimeUnitRef))!, ...(await repo.list())]) {
+        copy.commitment.binding.toolPermissions.push('changed after read')
+      }
+      const loaded = await Service.load(service.$id)
+      expect(loaded.binding.toolPermissions).toEqual(['receipts.read'])
+    })
   })
 
   it('keeps the published contract independent of both the original and reloaded services', async () => {

@@ -18,6 +18,7 @@
 
 import { defineNoun, ValidationError, type DBResult, type DatabaseSchema } from 'ai-database'
 
+import { snapshot } from '../service/reverify-policy.js'
 import type { MarketplaceListing } from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
 import {
@@ -195,17 +196,26 @@ type WriteOps = Lookup & {
   upsert(key: string, data: Record<string, unknown>): Promise<unknown>
 }
 
-async function putRecord(
-  ops: WriteOps,
-  { $id, $type: _t, ...data }: MarketplaceListing | RuntimeUnit
-) {
+// Providers may share nested values with callers. Copy before the first await
+// on writes and when returning records on reads.
+async function putRecord(ops: WriteOps, record: MarketplaceListing | RuntimeUnit) {
+  const { $id, $type: _t, ...data } = snapshot(record)
   const key = $id.includes(':') || $id.startsWith(keyPrefix) ? (await locate(ops, $id)).key : $id
   await ops.upsert(key, key === $id ? data : { ...data, marketplaceId: $id })
 }
 
-function stripPersistenceMeta<T extends PersistenceMeta>(raw: T) {
+function stripPersistenceMeta<T extends MarketplaceListing | RuntimeUnit>(raw: PersistenceMeta): T {
   const { createdAt: _c, updatedAt: _u, marketplaceId, ...rest } = raw
-  return { ...rest, $id: marketplaceId ?? raw.$id }
+  return { ...rest, $id: marketplaceId ?? raw.$id } as T
+}
+
+async function getRecord<T extends MarketplaceListing | RuntimeUnit>(
+  ops: Lookup | undefined,
+  id: string
+) {
+  if (!ops) return undefined
+  const { row } = await locate(ops, id)
+  return row ? snapshot(stripPersistenceMeta<T>(row)) : undefined
 }
 
 // ============================================================================
@@ -234,12 +244,8 @@ export class AiDatabaseMarketplaceRepo implements MarketplaceRepo {
     await putRecord(ops, listing)
   }
 
-  async get(id: string): Promise<MarketplaceListing | undefined> {
-    const ops = this.db['MarketplaceListing']
-    if (!ops) return undefined
-    const { row: raw } = await locate(ops, id)
-    if (!raw) return undefined
-    return stripPersistenceMeta(raw) as unknown as MarketplaceListing
+  get(id: string): Promise<MarketplaceListing | undefined> {
+    return getRecord<MarketplaceListing>(this.db['MarketplaceListing'], id)
   }
 
   async list(filter?: MarketplaceListingFilter): Promise<MarketplaceListing[]> {
@@ -249,10 +255,10 @@ export class AiDatabaseMarketplaceRepo implements MarketplaceRepo {
     const matches = listingPredicate(filter)
     const out: MarketplaceListing[] = []
     for (const r of raw) {
-      const listing = stripPersistenceMeta(r) as unknown as MarketplaceListing
+      const listing = stripPersistenceMeta<MarketplaceListing>(r)
       if (matches(listing)) out.push(listing)
     }
-    return out
+    return snapshot(out)
   }
 
   async byService(serviceRef: string): Promise<MarketplaceListing | undefined> {
@@ -281,12 +287,8 @@ export class AiDatabaseRuntimeUnitRepo implements RuntimeUnitRepo {
     await putRecord(ops, unit)
   }
 
-  async get(id: string): Promise<RuntimeUnit | undefined> {
-    const ops = this.db['RuntimeUnit']
-    if (!ops) return undefined
-    const { row: raw } = await locate(ops, id)
-    if (!raw) return undefined
-    return stripPersistenceMeta(raw) as unknown as RuntimeUnit
+  get(id: string): Promise<RuntimeUnit | undefined> {
+    return getRecord<RuntimeUnit>(this.db['RuntimeUnit'], id)
   }
 
   async list(filter?: RuntimeUnitFilter): Promise<RuntimeUnit[]> {
@@ -295,12 +297,12 @@ export class AiDatabaseRuntimeUnitRepo implements RuntimeUnitRepo {
     const raw = await ops.list()
     const out: RuntimeUnit[] = []
     for (const r of raw) {
-      const unit = stripPersistenceMeta(r) as unknown as RuntimeUnit
+      const unit = stripPersistenceMeta<RuntimeUnit>(r)
       if (filter?.serviceRef !== undefined && unit.serviceRef !== filter.serviceRef) continue
       if (filter?.tenantRef !== undefined && unit.tenantRef !== filter.tenantRef) continue
       out.push(unit)
     }
-    return out
+    return snapshot(out)
   }
 
   async byService(serviceRef: string): Promise<RuntimeUnit | undefined> {
