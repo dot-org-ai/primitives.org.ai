@@ -37,6 +37,15 @@ export type { Card, CardSpec } from './card.js'
 
 // Ledger
 export type { LedgerEntry, LedgerLine } from './ledger.js'
+export type {
+  BookScope,
+  BookLine,
+  BookTransaction,
+  BookStatement,
+  BookEvent,
+  Books,
+} from './books.js'
+export { BookError, replayBooks } from './books.js'
 
 // Identity (cross-provider)
 export type { AgentIdentity, AgentMerchant } from './identity.js'

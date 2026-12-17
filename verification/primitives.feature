@@ -205,6 +205,60 @@ Feature: Primitive contracts
     When a founder proposes a lifecycle change
     Then each legal change names its destination and authority and only pivots carry lineage
 
+  @model(f63ce34c3ca9871c7d35853c7c9d4186caa3e20a4818865caad61bf3748efff5)
+  Scenario: business-as-code/franchise-obligations
+    Given an independent operating profile adds an applicable obligation to a complete business
+    When the candidate extends, removes, reclassifies or weakens that obligation
+    Then only the original scope and extensions retaining every required check and dependency pass
+
+  @model(06f6986d0c6a30919c58623ab70d98d6c6b73661a96ea8c92e55dbc265dc8501)
+  Scenario: business-as-code/franchise-execution
+    Given an independent review is required between building and delivering a report
+    When the review step, its action grant, inputs and independent reviewer constraints vary
+    Then the workflow must execute every mandatory operation with authority and only earlier references
+
+  @model(7f9d0989fcc8a0b1887885da4c50b0907b0def9e340a566329eb707b14388538)
+  Scenario: business-as-code/franchise-terms
+    Given a customer offer with explicit terms and an accountable on-time objective
+    When its fulfillment route, minor-unit price and objective owner vary
+    Then only a profile-linked route, exact nonnegative price and accountable team or role pass
+
+  @model(a616c28a213485f0a3854ff9ba70bc91f8ea37a28e23ea831402b10f9c03dadd)
+  Scenario: business-as-code/books-exact-balance
+    Given a sale debits cash and credits revenue
+    When the two amounts and the credit currency vary independently across the safe integer boundary
+    Then only equal positive canonical minor units in the same currency produce exact opposing balances
+
+  @model(b29a918b369e0aae83a974691a9823c9efe546501429c397c4e4ef791da27f7f)
+  Scenario: business-as-code/books-journal-continuity
+    Given one sale, its month close, the next month reversal and its settlement form four journal prefixes
+    When an agent retries, changes, corrects or closes a posting directly or after JSON recovery
+    Then exact retries preserve history, prior months stay locked and a reversal offsets its original exactly once
+
+  @model(52bf328ad0e61c9fcd1ff78bbe5c9019abc196e8542f6760aacf1247fe059844)
+  Scenario: business-as-code/books-settlement-evidence
+    Given cash received and returned in a single month sums to zero
+    When the posting, close or statement belongs to another business or individual settlement records differ
+    Then close requires independent matching evidence for both legs in the trusted scope even at zero net cash
+
+  @model(f5ea6df7d9371e5efa1b15542c588918916ca07c3965c47f78f6c52e9dbabe86)
+  Scenario: business-as-code/role-qualifications
+    Given a finance role requires two qualified skills and permits preparing and approving entries
+    When a new or replacement occupant brings a skill set and receives explicit grants
+    Then every required revision must be present and no delegation may exceed the contract
+
+  @model(cdc9e6f78eefece8198a4530e47431c4f1def6b4eb503694f6966bb1f8d3f779)
+  Scenario: business-as-code/delegated-actions
+    Given a qualified occupant may prepare and approve only during the appointment
+    When delegation, action, clock and prior participation vary across an identity change
+    Then only granted actions in the half-open window by an independent principal can proceed
+
+  @model(bfb59c526cbf787809922eb86127fabcb179f28b277a1a37732142310f51abec)
+  Scenario: business-as-code/assignment-fencing
+    Given a seat changes its occupant or one aspect of the agent implementation
+    When work arrives with a current, stale, foreign or mismatched dispatch binding
+    Then only the current binding can act even if the original occupant returns to the seat
+
   @model(19a68d5fa09075f802ac245c51aa3b545f661247a9d3524c98b755e97864fa33)
   Scenario: business-as-code/operating-dependencies
     Given two offers depend on different capabilities and one shared process

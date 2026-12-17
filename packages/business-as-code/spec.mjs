@@ -1,3 +1,6 @@
+import definition from './definition.spec.mjs'
+import books from './books.spec.mjs'
+import agents from './agents.spec.mjs'
 import { resolveOutcomeAmount } from './src/finance/outcome-contract.ts'
 import { getApprovalChainForRequest } from './src/organization.ts'
 import { defineOperations, evaluateOperations } from './src/operations.ts'
@@ -18,6 +21,9 @@ const seats = {
 }
 
 export default [
+  ...definition,
+  ...books,
+  ...agents,
   {
     id: 'operating-dependencies',
     given: 'two offers depend on different capabilities and one shared process',
