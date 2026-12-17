@@ -1,10 +1,19 @@
-# Can a second operator run the business from its definition?
+# Can agents run the business autonomously?
 
 Working review of `primitives.org.ai` at [83ab7a0](https://github.com/dot-org-ai/primitives.org.ai/commit/83ab7a0f098ee7ab0e26bd0da39473ab45ea49ea), 17 December 2026. This is a proposed coverage baseline. It changes no package contract.
 
 **Ten of 69 candidate systems have at least one identifiable business rule exercised by a finite comparison. None has evidence here for a complete, independently observed operating cycle.** Count the ten as a measure of breadth. A check for quote precision covers a small part of selling. It says nothing about the fraction of engineering work left.
 
-The handover test is concrete. Give a new operator a reviewed definition, a fresh tenant and approved connections. Can they win a customer, make a promise, fulfill it, recover from a failure, settle the money, close the books, explain the result and improve the process without asking the author how the company works? Can a second operator replay the evidence for one disputed order six months later?
+**The franchise prototype is a reproducible agent-operated business.** Give agents a reviewed definition, an objective, a fresh tenant and authorized resources. Can they win a customer, fulfill the promise, handle an exception, settle the money, close the books and improve the next cycle without a human operating the business? A team is a group of accountable roles. A single agent can fill several compatible roles. Assign an independent decision to a genuinely independent principal when policy requires one.
+
+## Proving autonomy
+
+1. **Start twice.** Instantiate the same definition for two startups with separate customers, resources, permissions and terms. Verify that every required role can be filled and every required action has an executable route. A hundred agents idle behind an unassigned approval queue fail this test.
+2. **Remove hidden human work.** Run discovery, sales, delivery, support, collections, the reporting cycle and a permitted improvement without a founder prompt, manual routing, data repair or discretionary human approval. Count an internal human intervention anywhere in the chain, including work quietly outsourced to a provider. Record buyer choices, external attestations and required human acts distinctly. Unknown provenance makes the corresponding autonomy claim inconclusive.
+3. **Replace agents in flight.** Interrupt the operating agents after an external charge and before its receipt. Revoke their leases. Fresh agents get only the definition, authorized durable state, active commitments and evidence. Require one charge, one accountable owner, no lost deadlines and no access by a former agent. Repeat under a different model and playbook version.
+4. **Prove both completion and restraint.** For each eligible case, require a correct result within the allowed window or the contractually correct refusal. A stalled queue, unreported failure or absent evidence cannot count as success. Keep safe refusals distinct from delivered orders. Apply mandatory controls even when an outcome metric would improve by bypassing them.
+
+For each release and time window, freeze the population of due obligations before measuring results. Record fulfilled, validly refused, blocked, overdue and unknown outcomes, and whether a human operated any step. Publish counts for human interventions, human minutes, required external acts, exceptions and broken promises alongside the outcome rate. An empty denominator is inconclusive. A supported claim of **100% autonomous operation** requires all in-scope obligations resolved correctly and on time, no unaccounted intervention and zero human operating work. Identify separately any path that needs a human signer, provider or reviewer. Its execution cannot be described as wholly agent-performed. An agent can still prepare, route, track and reconcile that dependency autonomously.
 
 ## What the numbers mean
 
@@ -26,7 +35,7 @@ This is a manual mapping. A package-level test counts only when it exercises an 
 - The [approved profile](../../verification/primitives.feature) passed 3,327 comparisons in 85 properties across 28 packages. Five properties belong to `business-as-code` and four to `autonomous-startups`. The [support exercise](../../verification/business/README.md) repeated 130 comparisons for each of four combinations. These are bounded checks with unsigned evidence.
 - [Business entities](../../packages/business-as-code/src/entities/index.ts) expose 103 keys in 17 groups. Two pairs alias the same records, leaving 101 distinct objects. An action name is vocabulary. A verb needs a binding, authority, observable effects and an independent oracle before it can be considered verified.
 - The reference view includes 11 teams, 40 roles, 64 processes, 79 workflows, 351 steps, 63 plays, 73 metrics and 107 capabilities. These are requirements candidates. They have no implied runtime coverage in this repository.
-- All 40 roles have purpose, results, cadence and handoffs. 31 state standards, 13 state limits, nine state mandates and six have explicit approval rules. An empty field can mean an inherited default. Surface the effective rule and its source before judging a seat vacant or overpowered.
+- All 40 roles default to an agent occupant and have purpose, results, cadence and handoffs. A declared occupant does not prove that a worker has run the role. 31 state standards, 13 state limits, nine state mandates and six have explicit approval rules. An empty field can mean an inherited default. Surface the effective rule and its source before judging a seat vacant or overpowered.
 - Of 64 processes, 37 have an accountable role and a responsible list, 21 name a service level and 58 are referenced by a workflow. 35 define a learning loop and 29 cite an exemption. Ask who answers for exceptions on the other processes.
 - All 351 steps name an actor. 326 name a verb and all 326 match a declared grant. Those steps use 261 of the 381 distinct role and verb pairs. Classify the remaining 120 as intentional manual use, missing workflow or excess authority. Only four steps explicitly supply `doneWhen`, three specify a standard, two give examples and three specify compensation. Prose or inherited contracts may supply more. Count these as explicit fields only.
 
@@ -60,7 +69,7 @@ The adjacent franchise research contains a deep pool of scenarios. A separate re
 | Studio | 459 | 1073 | 2559 | 31 | 129 | 299 |
 | All | 955 | 2219 | 5167 | 125 | 237 | 593 |
 
-Of the 496 startup files, 279 use an agentic function and 25 call a human function. These categories can overlap. The combined collection includes 40 seeded goals with 227 key results referencing 101 distinct metrics. It links at least one workflow to every key result. Conversely, 54 of 125 typed outcome metrics have no link to an active key result under that model. None of the 955 files declares a measured outcome in its metric status. The checked-in `VERBS-REPORT.md` counts 4,691 distinct names called, of which 1,452 resolve only to stubs and 450 are unresolved. A test that counts an attempted call cannot establish its effect.
+Of the 496 startup files, 279 use an agentic function and 25 explicitly reference a human function. Seventeen contain both. The remaining 471 files without an explicit human function may still call a provider or workflow that involves one. Static analysis cannot establish operational autonomy. The combined collection includes 40 seeded goals with 227 key results referencing 101 distinct metrics. It links at least one workflow to every key result. Conversely, 54 of 125 typed outcome metrics have no link to an active key result under that model. None of the 955 files declares a measured outcome in its metric status. The checked-in `VERBS-REPORT.md` counts 4,691 distinct names called, of which 1,452 resolve only to stubs and 450 are unresolved. A test that counts an attempted call cannot establish its effect.
 
 Use the smaller design experiment alongside that corpus to pick stable abstractions. Its `franchise/reboot/model/build-index.ts` checker reads 238 records, including 14 process loops, 54 plays, 26 capabilities with 72 verbs and 31 conditional rules. Structural checks returned zero errors and 97 warnings. These overlapping views should stay outside the system count. Start with examples that expose a boundary, then graduate the rule shared across implementations.
 
@@ -81,9 +90,34 @@ Use one reviewed source for the operations manual, typed authoring, executable c
 
 A complete answer needs distinct verdicts for applicability, definition completeness, conformance on finite inputs, runtime policy enforcement, independently observed effects and measured outcomes. An agent may prepare a reserved action, request a qualified decision, wait and escalate. Automation can cover that entire process while the decision itself remains with the appropriate actor.
 
+### Which agent is filling this role for this action?
+
+Keep the **role contract** stable while experimenting with its occupants. In the current source a [department and team](../../packages/business-as-code/src/organization.ts#L191) organize roles. [Position](../../packages/business-as-code/src/organization.ts#L381) already pairs a role with an optional worker, team and dates. The [agent configuration](../../packages/autonomous-agents/src/types.ts#L181) includes a role, system instructions, tools and model. The [worker](../../packages/digital-workers/src/types.ts#L260) can carry an identity reference and a dispatcher. Reuse these relationships. The following is a proposed view of the references, with illustrative IDs only.
+
+```ts
+const assignment = {
+  startup: 'helpdesk',
+  team: 'customer',
+  role: 'resolution-specialist@3',
+  agent: 'agent:ada',
+  profile: 'support-expert@7',
+  harness: 'case-runner@4',
+  model: 'model-a@12',
+  mandate: 'resolution-only@2',
+  revision: 18,
+}
+```
+
+- **Role** defines required outcomes, permitted actions, standards, key results and where decisions go. A workflow requests the role. A team can have several agents eligible for it.
+- **Agent identity** determines who acted. Use an authenticated principal, independent of its display name, persona and provider. Changing a model can preserve identity. Copying a profile to a different agent confers neither identity nor privileges.
+- **Profile** versions the agent’s expertise, persona, voice and behavioral principles (sometimes called its soul). Those preferences operate within mandatory policy. The **harness** runs the agent, mediates tools and memory and enforces execution limits. A harness can select different models for different functions. Retain the actual model revision and tool versions in each action’s evidence.
+- **Assignment** identifies which agent may act in which role, for which startup, until when, under which limits. Check both current grants and role requirements each time an effect is committed. One agent can fill compatible roles. It cannot approve its own work by changing hats or using a different model.
+
+Run two agent profiles against one contract. Route disjoint cases to the candidates and give each case one current owner. In a shadow test the challenger observes inputs but emits no real effects. Compare durable resolution rate, complaints, latency and cost on matched cohorts. On a switch, preserve case history and revoke the old assignment. Pending work resumes under the new worker’s own authority. Recheck behavior after a profile, model or harness change even if the role definition is identical.
+
 ### One feature traced through the business
 
-For a support subscription, the promise is a lasting resolution. The process owner is Customer Lead. The support agent may propose an answer and retrieve current guidance. A specialist handles escalations. The customer confirms. The billing worker uses the original terms. A reviewer decides disputes independently. Finance reconciles the result. Swapping a model or supplier must preserve those responsibilities.
+For a support subscription, the promise is a lasting resolution. The process owner is Customer Lead. The support agent may propose an answer and retrieve current guidance. A qualified specialist agent handles escalations in the proposed autonomous variant. The current support fixture explicitly routes escalations to a human and therefore cannot demonstrate this variant. The customer confirms. The billing worker uses the original terms. A reviewer decides disputes independently. Finance reconciles the result. Swapping a model or supplier must preserve those responsibilities.
 
 - **Invariant** — no fee without eligible acceptance, at most one fee per resolution, no self-confirmation, and no credit for an assisted answer under this offer.
 - **History** — confirm twice, lose an acknowledgment, restart, then receive a day-three recurrence on day eight. Recompute agent credit using occurrence time. Preserve the independent customer fee rule and apply any separately contracted remedy.
@@ -281,7 +315,7 @@ The [legal vocabulary](../../packages/business-as-code/src/entities/legal.ts), [
 | Common stock valuation | Valuation, applicable share class and effective interval accompany the approval. | A superseded valuation cannot satisfy a policy requiring a current one. |
 | Company dissolution | Open obligations are settled or transferred before the final external record and archive. | Dissolving a startup cannot erase its company’s other businesses. |
 | Operating Report | Each reporting period traces goals, decisions, unresolved work and exceptions to receipts. | Backfilled or simulated activity never masquerades as current customer results. |
-| Operations Manual | The manual and active role, workflow, approval and escalation definitions share a release. | A new operator can complete an exception without private founder instructions. |
+| Operations Manual | The manual and active role, workflow, approval and escalation definitions share a release. | A replacement agent can resolve an exception using only the definition and authorized state. |
 
 ## Sequence the work by complete customer journeys
 
@@ -289,7 +323,7 @@ The [legal vocabulary](../../packages/business-as-code/src/entities/legal.ts), [
 2. **Trust the verifier before trusting a launch.** Reproduce the service signoff, dispute and provider failures above with actual invocations. Pin mandatory predicates, associate independent receipts with the exact output, recover unresolved work after restart and keep the existing bounded support example as a baseline.
 3. **Run the first outside order from acquisition to close.** Capture a permitted referral, merge a duplicate lead, cancel a queued send after withdrawal, accept a priced quote, deliver, escalate, resolve, invoice, refund, settle the partner and reconcile the bank. Check suppression, attribution and customer success on actual cohort windows. A lead, a signup, a paying customer and a retained customer are four observations.
 4. **Exercise the company boundary.** Issue shares, grant and exercise an option, pay a contractor, close a period and move one startup to a new company on a dated transfer. Reconcile both operators before and after the cutover. The former operator’s history stays reproducible. Missing authority, ambiguous effective date or absent external evidence blocks the affected act.
-5. **Repeat without founder knowledge.** A second team uses only the generated manual, queue and signed-off configuration. Run two alternative playbooks and a deliberately faulty one. Rehearse a failed provider, missed response deadline, model change, partial refund, data correction, backup restore, key-person absence and orderly shutdown. Record what required undocumented intervention and convert each finding into a new obligation or an explicit exception.
+5. **Replace the agents.** Fresh agents resume from the versioned definition, current grants, journal and queue, with no private prompt history or founder intervention. Run two alternative playbooks and a deliberately faulty one. Rehearse a failed provider, missed response deadline, model change, partial refund, data correction, backup restore, key-person absence and orderly shutdown. Record what required undocumented intervention and convert each finding into a new obligation or an explicit exception.
 
 Use the next review to report how many **applicable** obligations are identified, assigned, exercised, independently evidenced and currently meeting their outcome targets. Show expired, incomplete, exempt and delegated work explicitly. A missing critical obligation blocks the relevant launch even if the average is high. A new playbook cannot make a requirement disappear.
 
