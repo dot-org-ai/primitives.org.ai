@@ -515,11 +515,17 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       await expect(dx.runSchedule('missing')).rejects.toThrow(/no schedule registered/)
     })
 
-    it('unsubscribe removes the schedule registration', async () => {
+    it('repeated unsubscribe cannot cancel a replacement with the same name', async () => {
       const { binding } = makeFakeBinding()
       const dx = createCloudflareWorkflowsDurableExecution({ binding })
       const sub = dx.defineSchedule('weekly', '0 0 * * 0', async () => undefined)
       sub.unsubscribe()
+      await expect(dx.runSchedule('weekly')).rejects.toThrow(/no schedule registered/)
+
+      const replacement = dx.schedule('weekly', '0 0 * * 1', async () => undefined)
+      sub.unsubscribe()
+      await expect(dx.runSchedule('weekly')).resolves.toBe('ok')
+      replacement.unsubscribe()
       await expect(dx.runSchedule('weekly')).rejects.toThrow(/no schedule registered/)
     })
   })

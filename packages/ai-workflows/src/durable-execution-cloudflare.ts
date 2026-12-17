@@ -449,7 +449,7 @@ export function createCloudflareWorkflowsDurableExecution(
     options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
 
   const registry = new Map<string, WorkflowFn>()
-  const schedules = new Set<string>()
+  const schedules = new Map<string, Subscription>()
 
   function resolveBinding(): WorkflowsBindingLike {
     const b = options.binding
@@ -669,15 +669,16 @@ export function createCloudflareWorkflowsDurableExecution(
     _cron: string,
     fn: WorkflowFn<TResult, undefined>
   ): Subscription {
-    schedules.add(name)
     register(name, fn)
-    return {
+    const subscription: Subscription = {
       id: name,
       unsubscribe(): void {
-        schedules.delete(name)
-        // Leave the body in registry so already-fired runs still resolve.
+        // Preserve replacement schedules and the body for already-fired runs.
+        if (schedules.get(name) === subscription) schedules.delete(name)
       },
     }
+    schedules.set(name, subscription)
+    return subscription
   }
 
   async function runSchedule(name: string): Promise<unknown> {

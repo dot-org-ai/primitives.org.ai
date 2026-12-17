@@ -330,6 +330,39 @@ describe('DurableWorkflow', () => {
   })
 
   describe('lifecycle', () => {
+    it('leaves no timers after a failed start and shares a concurrent retry', async () => {
+      const workflow = new DurableWorkflow(provider)
+      await workflow.initialize('retry', ($) => $.every.seconds(1)(() => {}))
+      vi.spyOn(provider, 'perform').mockRejectedValueOnce(new Error('start failed'))
+      try {
+        await expect(workflow.start()).rejects.toThrow('start failed')
+        expect(workflow.timerCount).toBe(0)
+
+        await Promise.all([workflow.start(), workflow.start()])
+        expect(workflow.timerCount).toBe(1)
+        expect(workflow.getState().history).toMatchObject([{ name: 'workflow.started' }])
+      } finally {
+        await workflow.destroy()
+      }
+    })
+
+    it.each(['stop', 'destroy'] as const)(
+      'does not install timers when %s interrupts startup',
+      async (method) => {
+        const workflow = new DurableWorkflow(provider)
+        await workflow.initialize('interrupted', ($) => $.every.seconds(1)(() => {}))
+        try {
+          const starting = workflow.start()
+          expect(workflow.timerCount).toBe(0)
+          await workflow[method]()
+          await starting
+          expect(workflow.timerCount).toBe(0)
+        } finally {
+          await workflow.destroy()
+        }
+      }
+    )
+
     it('keeps event handlers and interval timers local to each workflow', async () => {
       vi.useFakeTimers()
       const first = new DurableWorkflow(provider)

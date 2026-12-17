@@ -96,21 +96,27 @@ describe.each([
     expect(result).toEqual(['persisted', 'persisted'])
   })
 
-  it('retries failing steps according to config', async () => {
-    const dx = create({ delay: async () => {} })
+  it.each([
+    ['constant', [10, 10, 10]],
+    ['linear', [10, 20, 30]],
+    ['exponential', [10, 20, 40]],
+  ] as const)('retries failing steps with %s backoff', async (backoff, expected) => {
+    const delay = vi.fn(async (_ms: number) => {})
+    const dx = create({ delay })
     let attempts = 0
     const result = await dx.run(
       'retry',
       async (ctx) => {
-        return ctx.step('flaky', { retries: { limit: 3, delay: 10 } }, async () => {
+        return ctx.step('flaky', { retries: { limit: 4, delay: '10ms', backoff } }, async () => {
           attempts++
-          if (attempts < 3) throw new Error('transient')
+          if (attempts < 4) throw new Error('transient')
           return 'ok'
         })
       },
       undefined
     )
-    expect(attempts).toBe(3)
+    expect(attempts).toBe(4)
+    expect(delay.mock.calls.map(([ms]) => ms)).toEqual(expected)
     expect(result).toBe('ok')
   })
 

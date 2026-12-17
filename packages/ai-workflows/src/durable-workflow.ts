@@ -104,6 +104,7 @@ export class DurableWorkflow {
   private instanceId: string
   private autoPersist: boolean
   private initialized = false
+  private started: Promise<void> | undefined
 
   private readonly eventRegistry: EventBinding[] = []
   private readonly scheduleRegistry: Pick<ScheduleRegistration, 'interval' | 'handler'>[] = []
@@ -234,6 +235,7 @@ export class DurableWorkflow {
     if (!this.initialized) {
       throw new Error('Workflow not initialized. Call initialize() first.')
     }
+    if (this.started) return this.started
 
     getLogger().log(
       `[durable-workflow] Starting with ${this.eventRegistry.length} event handlers and ${this.scheduleRegistry.length} schedules`
@@ -250,9 +252,14 @@ export class DurableWorkflow {
       return { ms: intervalToMs(interval), name: interval.natural ?? interval.type, handler }
     })
 
-    registerProcessCleanup()
-    for (const { ms, name, handler } of schedules) {
-      if (ms > 0) {
+    // Concurrent starts share one write. A stop or destroy can cancel the
+    // schedules while that write is still pending.
+    const started = this.addHistory('transition', 'workflow.started').then(() => {
+      if (this.started !== started) return
+
+      registerProcessCleanup()
+      for (const { ms, name, handler } of schedules) {
+        if (!Number.isFinite(ms) || ms <= 0) continue
         const timer = setInterval(async () => {
           try {
             await this.addHistory('schedule', name)
@@ -263,10 +270,19 @@ export class DurableWorkflow {
         }, ms)
         registerTimer(this.instanceId, timer)
       }
+    })
+    this.started = started
+    try {
+      await started
+    } catch (error) {
+      if (this.started === started) this.clearSchedules()
+      throw error
     }
+  }
 
-    // Record start action
-    await this.addHistory('transition', 'workflow.started')
+  private clearSchedules(): void {
+    this.started = undefined
+    clearTimersForWorkflow(this.instanceId)
   }
 
   /**
@@ -274,7 +290,7 @@ export class DurableWorkflow {
    */
   async stop(): Promise<void> {
     getLogger().log('[durable-workflow] Stopping')
-    clearTimersForWorkflow(this.instanceId)
+    this.clearSchedules()
 
     await this.provider.update<DurableWorkflowState>(this.instanceId, {
       status: 'paused',
@@ -301,7 +317,7 @@ export class DurableWorkflow {
    * Destroy the workflow and clean up all resources
    */
   async destroy(): Promise<void> {
-    clearTimersForWorkflow(this.instanceId)
+    this.clearSchedules()
 
     await this.provider.update<DurableWorkflowState>(this.instanceId, {
       status: 'completed',
