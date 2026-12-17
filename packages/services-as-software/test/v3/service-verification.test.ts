@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { createMemoryProvider, DB } from 'ai-database'
 import {
   AND,
   EvaluatorPass,
@@ -10,7 +11,10 @@ import {
 } from 'business-as-code/finance'
 import { Code } from 'digital-tools'
 import {
+  AiDatabaseMarketplaceRepo,
   EvaluatorPanel,
+  InMemoryMarketplaceRepo,
+  InMemoryServiceCollection,
   Service,
   ServiceLifecycle,
   __resetMarketplaceReposForTests,
@@ -295,6 +299,33 @@ describe('Service.publish', () => {
     await Service.load(service.$id)
     expect(ServiceLifecycle.getVerificationReport(service.$id)?.passingFixtures).toEqual(refs)
   })
+
+  it.each(['in-memory', 'ai-database'])(
+    'filters copied tenant allow-lists with %s',
+    async (adapter) => {
+      const service = await verifiedService()
+      const published = await service.publish({ visibility: ['buyer', 'partner'] })
+      const listing = { ...published, $id: 'listing-1' }
+      const repo =
+        adapter === 'in-memory'
+          ? new InMemoryMarketplaceRepo()
+          : new AiDatabaseMarketplaceRepo(
+              DB(
+                { MarketplaceListing: { visibility: 'json' } },
+                { provider: createMemoryProvider() }
+              )
+            )
+      await repo.put(listing)
+      const catalog = new InMemoryServiceCollection(repo)
+      const filter = { visibility: ['partner', 'buyer'] }
+      expect((await repo.list(filter)).map((row) => row.$id)).toEqual([listing.$id])
+      expect((await catalog.page(filter)).items.map((row) => row.$id)).toEqual([listing.$id])
+      for (const visibility of [['buyer'], ['buyer', 'seller'], ['buyer', 'partner', 'seller']]) {
+        expect(await repo.list({ visibility })).toEqual([])
+      }
+      expect(await repo.list({ visibility: 'public' })).toEqual([])
+    }
+  )
 
   it('keeps publication evidence and visibility private when callers edit returned listings', async () => {
     const service = await verifiedService()

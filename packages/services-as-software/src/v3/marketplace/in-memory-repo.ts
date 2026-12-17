@@ -12,7 +12,7 @@
  */
 
 import { snapshot } from '../service/reverify-policy.js'
-import type { MarketplaceListing } from './listing.js'
+import { matchesVisibility, type MarketplaceListing } from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
 import type {
   MarketplaceListingFilter,
@@ -57,7 +57,7 @@ export class InMemoryMarketplaceRepo implements MarketplaceRepo {
     const needle = filter?.query?.toLowerCase()
     const out: MarketplaceListing[] = []
     for (const listing of this.listings.values()) {
-      if (filter?.visibility !== undefined && listing.visibility !== filter.visibility) continue
+      if (!matchesVisibility(listing.visibility, filter?.visibility)) continue
       if (filter?.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) continue
       if (filter?.serviceRef !== undefined && listing.serviceRef !== filter.serviceRef) continue
       if (filter?.archetype !== undefined && listing.archetype !== filter.archetype) continue
