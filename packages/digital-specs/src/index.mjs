@@ -1,7 +1,9 @@
 import { dialects, generateMessages } from '@cucumber/gherkin'
 import { IdGenerator, SourceMediaType } from '@cucumber/messages'
 import { bindBehavior } from '@graphdl/core/behavior'
+import { fromDocument, toGherkin } from './feature.mjs'
 
+export { fromDocument, toGherkin }
 export { verify } from './verify.mjs'
 
 const phases = { Context: 'given', Action: 'when', Outcome: 'then' }
@@ -105,23 +107,40 @@ export function compileCases({ uri, cases, documents }, { vocabulary }) {
   }
 }
 
-/** Compile standalone Gherkin. This profile rejects unhandled declaration text. */
-export function compileFeature(source, { uri = 'spec.feature', vocabulary }) {
+function parseSource(source, uri, includePickles) {
   const messages = generateMessages(source, uri, SourceMediaType.TEXT_X_CUCUMBER_GHERKIN_PLAIN, {
     newId: IdGenerator.incrementing(),
     includeGherkinDocument: true,
-    includePickles: true,
+    includePickles,
   })
-  let feature
+  let document
   const pickles = []
   for (const { gherkinDocument, pickle, parseError } of messages) {
     if (parseError)
       throw Error(uri + ':' + parseError.source.location?.line + ': ' + parseError.message)
-    if (gherkinDocument) feature = gherkinDocument.feature
+    if (gherkinDocument) document = gherkinDocument
     if (pickle) pickles.push(pickle)
   }
-  if (!feature || !pickles.length) throw Error(uri + ': no executable examples')
-  const lines = checkFeature(feature, uri)
+  return { document, pickles }
+}
+
+/** Project source declarations without expanding outline rows. */
+export function fromGherkin(source, { uri = 'spec.feature' } = {}) {
+  const { document } = parseSource(source, uri, false)
+  checkFeature(document?.feature, uri)
+  return fromDocument(document)
+}
+
+/** Reuse the existing compiler. Locations refer to the generated Gherkin. */
+export function compileStructuredFeature(data, { uri, vocabulary, assertions }) {
+  return compileFeature(toGherkin(data, { assertions }), { uri, vocabulary })
+}
+
+/** Compile standalone Gherkin. This profile rejects unhandled declaration text. */
+export function compileFeature(source, { uri = 'spec.feature', vocabulary }) {
+  const { document, pickles } = parseSource(source, uri, true)
+  if (!document?.feature || !pickles.length) throw Error(uri + ': no executable examples')
+  const lines = checkFeature(document.feature, uri)
   const cases = pickles.map((p) => ({
     name: p.name,
     line: p.location.line,
