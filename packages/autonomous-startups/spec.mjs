@@ -1,3 +1,4 @@
+import score from './score.spec.mjs'
 import { registerHooks } from 'node:module'
 import { edgeFor } from './src/lifecycle.ts'
 import { validateStartup } from './src/validate.ts'
@@ -21,6 +22,7 @@ const stages = ['idea', 'named', 'sited', 'sellable', 'running']
 const approvals = ['growth', 'product', 'money', 'delivery']
 
 export default [
+  ...score,
   {
     id: 'offer-coverage',
     given:

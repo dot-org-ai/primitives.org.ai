@@ -181,6 +181,18 @@ Feature: Primitive contracts
     When the assigned roles are composed and a permission is requested
     Then only explicit grants apply and neither skills nor duplicate assignments expand authority
 
+  @model(415afbfa7046226ad1b4e7a21afb5969516908ade10842371004a9a1ac39959b)
+  Scenario: autonomous-startups/autonomy-provenance
+    Given a delivery can involve agents, human operators, required external acts or incomplete records
+    When an order is scored against its commitments and all recorded work
+    Then timely autonomous operation and wholly agent execution are separate claims with explicit evidence
+
+  @model(1239b2825b2b581d472e5102931328682f8a4afde0bb611e8f27c50b75ed3535)
+  Scenario: autonomous-startups/objective-cohort
+    Given a ten millisecond window ends at time twenty with one delivery and one open obligation
+    When due dates move across either boundary, the threshold changes or the metric lacks observations
+    Then only orders due inside the window contribute and insufficient samples stay inconclusive
+
   @model(090ad2b3921f31c4374cc8fe8ac93bb754d2b9338b5e5c50e55093efab797fa5)
   Scenario: autonomous-startups/offer-coverage
     Given a startup has an approved operating model with a required capability and a priced offer
@@ -204,6 +216,12 @@ Feature: Primitive contracts
     Given a startup at any stage including dissolution
     When a founder proposes a lifecycle change
     Then each legal change names its destination and authority and only pivots carry lineage
+
+  @model(203744d6c9210377dd861b925788257834a2a170bd8d2154b10f5011e45233f2)
+  Scenario: business-as-code/franchise-applicability
+    Given two startups share a company and use a reviewed inventory of internal and delegated duties
+    When the fact, startup, inventory version, evidence and evaluation time vary
+    Then only a current review of the same startup selects duties and delegation retains receipt checks
 
   @model(f63ce34c3ca9871c7d35853c7c9d4186caa3e20a4818865caad61bf3748efff5)
   Scenario: business-as-code/franchise-obligations
