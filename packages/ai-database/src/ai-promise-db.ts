@@ -878,6 +878,8 @@ function mayHaveRelations(item: Record<string, unknown>): boolean {
 function createRecordingProxy(item: Record<string, unknown>, paths: RelationPaths): unknown {
   return new Proxy(item, {
     get(target, prop) {
+      // A lazy getter starts its own query. Only the final callback may read it.
+      if (Object.getOwnPropertyDescriptor(target, prop)?.get) return undefined
       const value = Reflect.get(target, prop)
       if (typeof prop === 'symbol') return value
       if (isRelation(value)) {
@@ -891,6 +893,17 @@ function createRecordingProxy(item: Record<string, unknown>, paths: RelationPath
   })
 }
 
+// Spreading a hydrated record starts every lazy query, including ones the
+// caller never requested. Keep getters lazy and allow replacing stored IDs.
+function copyForProjection(item: unknown): unknown {
+  if (!isPlainObject(item)) return item
+  const fields = Object.getOwnPropertyDescriptors(item)
+  for (const field of Object.values(fields)) {
+    if ('value' in field) field.writable = true
+  }
+  return Object.defineProperties({}, fields)
+}
+
 /** Resolve each distinct typed reference once per field, then hydrate its requested children. */
 async function loadRelations(
   items: unknown[],
@@ -899,13 +912,15 @@ async function loadRelations(
   relationInfo: ReadContext['relationInfo'] | null
 ): Promise<unknown[]> {
   if (!paths.size) return items
-  const loaded = Array.from(items, (item) => (isPlainObject(item) ? { ...item } : item))
+  const loaded = Array.from(items, copyForProjection)
   for (const [field, children] of paths) {
     const requests = new Map<string, { type: string; id: string }>()
     const references = new Map<Record<string, unknown>, string[]>()
     for (const item of loaded) {
       if (!isPlainObject(item)) continue
-      const value = item[field]
+      // The same field may hold stored IDs on one row and a getter on another.
+      const value = Object.getOwnPropertyDescriptor(item, field)?.value
+      if (value == null) continue
       const parentType = extractMarkerType(item)
       const target =
         extractMarkerType(value) ?? (parentType && relationInfo?.get(parentType)?.get(field))

@@ -1413,6 +1413,30 @@ describe('ai-promise-db', () => {
       expect(first!.name).toBeDefined()
     })
 
+    it('leaves lazy relations untouched until a projection reads them', async () => {
+      const provider = createMemoryProvider()
+      await provider.create('User', 'u', { name: 'Alice' })
+      await provider.create('Book', 'b', { author: 'u' })
+      await provider.create('Book', 'c', { author: 'u', editors: ['u'] })
+      const related = vi.spyOn(provider, 'related')
+      const db = DB(
+        { User: { name: 'string' }, Book: { author: '->User', editors: ['->User'] } } as const,
+        { provider }
+      )
+
+      const books = db.Book.list()
+      expect(await books.map((book) => book.author.name)).toEqual(['Alice', 'Alice'])
+      expect(related).not.toHaveBeenCalled()
+
+      const [lazy, stored] = await books.map((book) => ({
+        name: book.author.name,
+        editors: book.editors,
+      }))
+      expect(await lazy!.editors).toEqual([])
+      expect(await stored!.editors).toMatchObject([{ name: 'Alice' }])
+      expect(related).toHaveBeenCalledExactlyOnceWith('Book', 'b', 'editors')
+    })
+
     it('supports forEach() on db.Entity', async () => {
       const { db } = DB({
         User: { name: 'string' },

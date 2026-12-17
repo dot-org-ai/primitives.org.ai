@@ -13,7 +13,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { WorkflowBuilder } from '../../src/worker/workflow-builder.js'
 import { DurableStep } from '../../src/worker/durable-step.js'
 import { WorkflowServiceCore } from '../../src/worker.js'
@@ -789,8 +789,8 @@ describe('WorkflowBuilder with WorkflowService', () => {
         executionCount++
         return { count: executionCount }
       })
-      .every('100ms')
-      .do('run') // Very short interval for testing
+      .every('second')
+      .do('run')
       .build()
 
     const service = new WorkflowServiceCore()
@@ -798,12 +798,11 @@ describe('WorkflowBuilder with WorkflowService', () => {
 
     await service.start(registration.id)
 
-    // Wait for a few executions
-    await new Promise((r) => setTimeout(r, 350))
-
-    await service.stop(registration.id)
-
-    expect(executionCount).toBeGreaterThanOrEqual(2)
+    try {
+      await vi.waitFor(() => expect(executionCount).toBeGreaterThanOrEqual(2), { timeout: 4000 })
+    } finally {
+      await service.stop(registration.id)
+    }
   })
 
   it('multiple workflows can be registered', () => {
