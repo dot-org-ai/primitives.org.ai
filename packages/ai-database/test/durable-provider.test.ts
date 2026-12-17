@@ -108,6 +108,52 @@ describe('scoped provider', () => {
     expect(writes[0]).toMatchObject({ event: 'reserve', key: order.key, step: 1, reserve: { order: 'o:8' } })
   })
 
+  test('pins caller generations per owner across retries and rejects stale mutations or receipts', async () => {
+    const calls: [string, number | undefined][] = []
+    const generations = { one: 2 }
+    let active = 2
+    let staleReply = false
+    const client: DurableClient = {
+      owner(_scope, owner) {
+        return {
+          async get() {
+            const { schema, h, digest, ...fields } = initial
+            return sealVersion({ ...fields, owner, gen: active })
+          },
+          async mutate(cmd, generation) {
+            calls.push([owner, generation])
+            if (generation !== (owner === 'one' ? active : 1)) throw Error('stale_generation')
+            return { ...initial, owner, gen: staleReply ? 1 : generation, key: cmd.key, act: cmd.act,
+              step: cmd.step, inputHash: ZERO, result: {} }
+          },
+        }
+      },
+      async query() { throw Error('unexpected_query') },
+    }
+    const options = { client, scope, route: (_: string, id: string) => id === 'last' ? 'one' : 'two', generations }
+    const pinned = createDurableProvider(options)
+    generations.one = 3
+    const reserve = () => pinned.reserve('Edition', 'last', order)
+    expect((await reserve()).gen).toBe(2)
+    expect((await reserve()).gen).toBe(2)
+    expect((await pinned.reserve('Edition', 'other', order)).gen).toBe(1)
+    expect(calls).toEqual([['one', 2], ['one', 2], ['two', 1]])
+    staleReply = true
+    await expect(reserve()).rejects.toThrow('stale_generation')
+    staleReply = false
+    active = 3
+    await expect(reserve()).rejects.toThrow('stale_generation')
+    await expect(pinned.update('Edition', 'last', { remaining: 0 })).rejects.toThrow('stale_generation')
+    await expect(pinned.delete('Edition', 'last')).rejects.toThrow('stale_generation')
+    await expect(pinned.link('Edition', 'last', 'about', 'target')).rejects.toThrow('stale_generation')
+    expect(calls).toHaveLength(5)
+    const current = createDurableProvider(options)
+    expect((await current.reserve('Edition', 'last', order)).gen).toBe(3)
+    for (const gen of [0, -1, 1.5, 2 ** 32, NaN]) {
+      expect(() => createDurableProvider({ ...options, generations: { one: gen } })).toThrow('invalid_generation')
+    }
+  })
+
   test('relation deltas round-trip typed IDs separately from opaque and URL refs', async () => {
     const { provider, writes } = fixture()
     const args = ['Edition', 'last', 'about', 'Article', 'user:1/a'] as const

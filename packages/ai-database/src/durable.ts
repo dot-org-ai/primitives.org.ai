@@ -33,7 +33,7 @@ export interface DurableAnswer {
 /** Structural port. The adapter never imports a Worker, DB runtime or credentials. */
 export interface DurableClient {
   owner(scope: Scope, owner: string): {
-    mutate(input: Input): Promise<Receipt>
+    mutate(input: Input, generation?: number): Promise<Receipt>
     get(type: string, id: string): Promise<Version | null>
   }
   query(scopes: Scope[], query: DurableQuery, options?: SnapshotOptions): Promise<DurableAnswer>
@@ -43,6 +43,9 @@ export interface DurableOptions {
   client: DurableClient
   scope: Scope
   route(type: string, id: string): string
+  /** Pin writes by stable owner. Supply the verified generation from a restore
+   * to a new provider. The original instance keeps its prior retry boundary. */
+  generations?: Readonly<Record<string, number>>
 }
 
 function safeNumber(value: unknown) {
@@ -104,6 +107,7 @@ export class DurableProvider implements DBProvider {
   readonly #client: DurableClient
   readonly #scope: Scope
   readonly #route: DurableOptions['route']
+  readonly #generations: ReadonlyMap<string, number>
   readonly #snapshot?: SnapshotOptions
   #commit?: string
   #first: Promise<DurableAnswer> | undefined
@@ -113,12 +117,20 @@ export class DurableProvider implements DBProvider {
     this.#scope = structuredClone(options.scope)
     this.#client = options.client
     this.#route = options.route
+    this.#generations = new Map(Object.entries(options.generations ?? {}))
+    for (const [owner, generation] of this.#generations) {
+      if (!owner || !Number.isSafeInteger(generation) || generation < 1 || generation > 0xffffffff) {
+        throw Error('invalid_generation')
+      }
+    }
     if (snapshot) this.#snapshot = structuredClone(snapshot)
   }
 
   /** Pin all reads, including lazy relationship hydration, to the first successful query. */
   snapshot(options: SnapshotOptions = {}): DurableProvider {
-    return new DurableProvider({ client: this.#client, scope: this.#scope, route: this.#route }, options)
+    return new DurableProvider({
+      client: this.#client, scope: this.#scope, route: this.#route, generations: Object.fromEntries(this.#generations),
+    }, options)
   }
 
   #check(head: Head, owner?: string) {
@@ -174,13 +186,14 @@ export class DurableProvider implements DBProvider {
     }
   }
 
-  async #current(type: string, id: string): Promise<Version | null> {
+  async #current(type: string, id: string, writing = false): Promise<Version | null> {
     if (this.#snapshot) throw Error('read_only_snapshot')
     const owner = this.#route(type, id)
     const row = await this.#client.owner(this.#scope, owner).get(type, id)
     if (!row) return null
     verifyVersion(row)
     this.#check(row, owner)
+    if (writing && row.gen !== (this.#generations.get(owner) ?? 1)) throw Error('stale_generation')
     if (row.type !== type || row.id !== id) throw Error('unexpected_row')
     return row.deleted ? null : row
   }
@@ -239,8 +252,16 @@ export class DurableProvider implements DBProvider {
   async mutate(input: Input) {
     if (this.#snapshot) throw Error('read_only_snapshot')
     const owner = this.#route(input.type, input.id)
-    const receipt = await this.#client.owner(this.#scope, owner).mutate(input)
+    // Never advance a retry to a generation discovered by a fresh read.
+    // An explicit expected head can also fence a one-off conditional command.
+    const generation = this.#generations.get(owner) ?? input.expectedHead?.gen ?? 1
+    if (input.expectedHead) {
+      this.#check(input.expectedHead, owner)
+      if (input.expectedHead.gen !== generation) throw Error('stale_generation')
+    }
+    const receipt = await this.#client.owner(this.#scope, owner).mutate(input, generation)
     this.#check(receipt, owner)
+    if (receipt.gen !== generation) throw Error('stale_generation')
     if (receipt.key !== input.key || receipt.act !== input.act || receipt.step !== input.step) {
       throw Error('unexpected_receipt')
     }
@@ -266,7 +287,7 @@ export class DurableProvider implements DBProvider {
   }
 
   async update(type: string, id: string, patch: Data) {
-    const prior = await this.#current(type, id)
+    const prior = await this.#current(type, id, true)
     if (!prior) throw new EntityNotFoundError(type, id, 'update')
     const data = payload({ ...entity(prior), ...patch })
     await this.mutate({ type, id, event: 'update', expected: prior.seq, data, ...action() })
@@ -274,14 +295,14 @@ export class DurableProvider implements DBProvider {
   }
 
   async delete(type: string, id: string) {
-    const prior = await this.#current(type, id)
+    const prior = await this.#current(type, id, true)
     if (!prior) return false
     await this.mutate({ type, id, event: 'delete', deleted: 1, expected: prior.seq, ...action() })
     return true
   }
 
   async link(type: string, id: string, verb: string, ref: string, deleted: 0 | 1 = 0) {
-    const prior = await this.#current(type, id)
+    const prior = await this.#current(type, id, true)
     if (!prior) throw new EntityNotFoundError(type, id, 'relate')
     return this.mutate({
       type, id, event: deleted ? 'unlink' : 'link', expected: prior.seq,
