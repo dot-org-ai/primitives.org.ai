@@ -279,7 +279,7 @@ export const ServiceLifecycle = {
    * been produced.
    */
   getMarketplaceListing(serviceId: string): MarketplaceListing | undefined {
-    return registry.get(serviceId)?.marketplaceListing
+    return snapshot(registry.get(serviceId)?.marketplaceListing)
   },
 
   /**

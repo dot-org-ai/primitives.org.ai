@@ -187,7 +187,6 @@ export class DurableProvider implements DBProvider {
         client: this.#client,
         scope: this.#scope,
         route: this.#route,
-        generations: Object.fromEntries(this.#generations),
       },
       options
     )

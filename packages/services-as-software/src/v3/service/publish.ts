@@ -253,5 +253,5 @@ export async function publishService<TIn, TOut>(
   ServiceLifecycle.markPublished(service.$id, listing)
 
   await emitPublishAction(service, listing, opts?.publishedBy ?? DEFAULT_PUBLISHER)
-  return listing
+  return snapshot(listing)
 }

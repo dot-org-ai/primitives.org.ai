@@ -117,31 +117,27 @@
  *
  * @example Wiring an adapter
  * ```ts
- * // worker.ts
+ * import { env, WorkflowEntrypoint } from 'cloudflare:workers'
  * import {
  *   createCloudflareWorkflowsDurableExecution,
  *   createWorkflowEntrypoint,
+ *   type WorkflowContext,
  * } from 'ai-workflows/durable-execution'
  *
- * type Env = { WORKFLOW: import('cloudflare:workers').Workflow }
- *
- * const dx = createCloudflareWorkflowsDurableExecution({
- *   binding: () => env.WORKFLOW,  // resolved per-request
- * })
- *
- * dx.register('cascade', async (ctx) => {
+ * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })
+ * async function cascade(ctx: WorkflowContext<{ customerId: string }>) {
  *   const plan = await ctx.step('plan', () => generatePlan(ctx.input))
  *   await ctx.sleep('1 minute')
  *   return ctx.step('write', () => writeAll(plan))
- * })
+ * }
  *
- * // The class wrangler binds; CF instantiates it on each run.
- * export const MyWorkflow = createWorkflowEntrypoint(dx)
+ * // Register on startup so a separate workflow isolate can dispatch the body.
+ * dx.register('cascade', cascade)
+ * export const MyWorkflow = createWorkflowEntrypoint(dx, WorkflowEntrypoint)
  *
  * export default {
- *   async fetch(req: Request, env: Env) {
- *     // Trigger from anywhere — adapter.run() goes through the binding.
- *     const result = await dx.run('cascade', undefined as never, { customerId: 'c-1' })
+ *   async fetch() {
+ *     const result = await dx.run('cascade', cascade, { customerId: 'c-1' })
  *     return Response.json(result)
  *   },
  * }
@@ -435,12 +431,12 @@ export interface CloudflareWorkflowsDurableExecution extends DurableExecutionAda
  * ```ts
  * import { createCloudflareWorkflowsDurableExecution, createWorkflowEntrypoint } from 'ai-workflows/durable-execution'
  *
- * type Env = { WORKFLOW: Workflow }
+ * import { env, WorkflowEntrypoint } from 'cloudflare:workers'
  *
  * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })
  * dx.register('hello', async (ctx) => `hi, ${ctx.input}`)
  *
- * export const HelloWorkflow = createWorkflowEntrypoint(dx)
+ * export const HelloWorkflow = createWorkflowEntrypoint(dx, WorkflowEntrypoint)
  * ```
  */
 export function createCloudflareWorkflowsDurableExecution(
@@ -752,7 +748,7 @@ export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => 
  * injection, `[Rpc.__WORKFLOW_ENTRYPOINT_BRAND]`, etc.) is preserved:
  *
  * ```ts
- * import { WorkflowEntrypoint } from 'cloudflare:workers'
+ * import { env, WorkflowEntrypoint } from 'cloudflare:workers'
  * import { createCloudflareWorkflowsDurableExecution, createWorkflowEntrypoint } from 'ai-workflows/durable-execution'
  *
  * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })

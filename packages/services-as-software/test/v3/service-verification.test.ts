@@ -296,6 +296,21 @@ describe('Service.publish', () => {
     expect(ServiceLifecycle.getVerificationReport(service.$id)?.passingFixtures).toEqual(refs)
   })
 
+  it('keeps publication evidence and visibility private when callers edit returned listings', async () => {
+    const service = await verifiedService()
+    const listing = await service.publish({ visibility: ['buyer'] })
+    const report = listing.provenance.verificationReportRef
+    const lifecycle = () => ServiceLifecycle.getMarketplaceListing(service.$id)!
+    for (const copy of [listing, lifecycle(), (await getMarketplaceRepo().get(listing.$id))!]) {
+      copy.provenance.verificationReportRef = 'other'
+      if (Array.isArray(copy.visibility)) copy.visibility.push('seller')
+    }
+    const published = { visibility: ['buyer'], provenance: { verificationReportRef: report } }
+    expect(lifecycle()).toMatchObject(published)
+    await Service.load(listing.$id)
+    expect(lifecycle()).toMatchObject(published)
+  })
+
   it('keeps the published contract independent of both the original and reloaded services', async () => {
     const service = await verifiedService()
     const output = service.schema.output
