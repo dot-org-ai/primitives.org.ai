@@ -21,12 +21,13 @@ type Scalar = string | number | boolean | null
 type DocumentRow = Head & { type: string; id: string; deleted: 0 | 1; data: string }
 type EdgeRow = Head & { type: string; id: string; deleted: 0 | 1; verb: string; ref: string }
 
-export type DurableQuery = { type?: string; includeDeleted?: boolean } & (
+type Query<Value> = { type?: string; includeDeleted?: boolean } & (
   | { kind: 'point'; id: string }
-  | { kind: 'where'; where: Record<string, Scalar> }
+  | { kind: 'where'; where: Record<string, Value> }
   | { kind: 'outgoing'; id?: string; verb?: string }
   | { kind: 'incoming'; target?: string; verb?: string; match?: 'exact' | 'base' | 'domain' }
 )
+export type DurableQuery = Query<Scalar>
 
 export interface SnapshotOptions {
   asOf?: string[]
@@ -37,6 +38,8 @@ export interface DurableAnswer {
   pins: { scope: Scope; heads: Head[]; commit: string }[]
   rows: (DocumentRow | EdgeRow)[]
 }
+
+type CheckedAnswer = { answer: DurableAnswer; documents: Data[]; refs: string[] }
 
 /** Structural port. The adapter never imports a Worker, DB runtime or credentials. */
 export interface DurableClient {
@@ -74,8 +77,20 @@ function payload(data: Data): string {
   return JSON.stringify(values, (_, value) => safeNumber(value))
 }
 
+function record(value: unknown): value is Data {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
 function entity(row: Pick<DocumentRow, 'type' | 'id' | 'data'>): Data {
-  const data = JSON.parse(row.data, (_, value) => safeNumber(value))
+  let data: unknown
+  try {
+    data = JSON.parse(row.data, (_, value) => safeNumber(value))
+  } catch (error) {
+    // Parser diagnostics can contain private document text.
+    if (error instanceof SyntaxError) throw Error('invalid_data')
+    throw error
+  }
+  if (!record(data)) throw Error('invalid_data')
   return { ...data, $id: row.id, $type: row.type }
 }
 
@@ -90,14 +105,31 @@ export function entityRef(type: string, id: string): string {
   return 'entity:' + encodeURIComponent(type) + ':' + encodeURIComponent(id)
 }
 
-function filter(where: Data = {}): Record<string, Scalar> {
-  for (const value of Object.values(where)) {
+function nonempty(value: unknown) {
+  return typeof value === 'string' && value.length > 0
+}
+
+function validateQuery(query: Query<unknown>): asserts query is DurableQuery {
+  if (
+    !record(query) ||
+    !['point', 'where', 'outgoing', 'incoming'].includes(query.kind) ||
+    (query.type !== undefined && !nonempty(query.type)) ||
+    (query.includeDeleted !== undefined && typeof query.includeDeleted !== 'boolean') ||
+    ((query.kind === 'point' || 'id' in query) && !nonempty(query.id)) ||
+    ('verb' in query && !nonempty(query.verb)) ||
+    ('target' in query && !nonempty(query.target)) ||
+    ('match' in query && !['exact', 'base', 'domain'].includes(query.match))
+  ) {
+    throw Error('invalid_query')
+  }
+  if (query.kind !== 'where') return
+  if (!record(query.where)) throw Error('unsupported_predicate')
+  for (const value of Object.values(query.where)) {
     if (value !== null && !['string', 'number', 'boolean'].includes(typeof value)) {
       throw Error('unsupported_predicate')
     }
     safeNumber(value)
   }
-  return where as Record<string, Scalar>
 }
 
 function windowed(
@@ -127,7 +159,7 @@ export class DurableProvider implements DBProvider {
   readonly #generations: ReadonlyMap<string, number>
   readonly #snapshot?: SnapshotOptions
   #commit?: string
-  #first: Promise<DurableAnswer> | undefined
+  #first: Promise<CheckedAnswer> | undefined
 
   constructor(options: DurableOptions, snapshot?: SnapshotOptions) {
     validateScope(options.scope)
@@ -168,15 +200,14 @@ export class DurableProvider implements DBProvider {
     }
   }
 
-  async #read(query: DurableQuery, options: SnapshotOptions): Promise<DurableAnswer> {
-    // Never send a foreign scope's receipt to this projection.
-    for (const receipt of options.atLeast ?? []) this.#check(receipt)
-    const answer = await this.#client.query([this.#scope], query, options)
-    const pin = answer.pins[0]
+  #coverage(pins: DurableAnswer['pins'], options: SnapshotOptions) {
+    const pin = pins[0]
     if (
-      answer.pins.length !== 1 ||
+      !Array.isArray(pins) ||
+      pins.length !== 1 ||
       !pin ||
-      !pin.commit ||
+      !Array.isArray(pin.heads) ||
+      !nonempty(pin.commit) ||
       scopeKey(pin.scope) !== scopeKey(this.#scope) ||
       (options.asOf && (options.asOf.length !== 1 || options.asOf[0] !== pin.commit))
     ) {
@@ -199,31 +230,71 @@ export class DurableProvider implements DBProvider {
         throw Error('incomplete_snapshot')
     }
     for (const receipt of options.atLeast ?? []) covered(receipt)
-    for (const row of answer.rows) {
-      this.#check(row, this.#route(row.type, row.id))
-      covered(row)
-      if (
-        (query.type && query.type !== row.type) ||
-        ('id' in query && query.id !== undefined && query.id !== row.id) ||
-        (!query.includeDeleted && row.deleted)
-      )
-        throw Error('unexpected_row')
-    }
-    return answer
+    return covered
   }
 
-  async query(query: DurableQuery): Promise<DurableAnswer> {
+  async #read(query: DurableQuery, options: SnapshotOptions): Promise<CheckedAnswer> {
+    // Never send a foreign scope's receipt to this projection.
+    for (const receipt of options.atLeast ?? []) this.#check(receipt)
+    const answer = await this.#client.query([this.#scope], query, options)
+    const covered = this.#coverage(answer.pins, options)
+    if (!Array.isArray(answer.rows)) throw Error('unexpected_row')
+    if (query.kind === 'point' && query.type !== undefined && answer.rows.length > 1) {
+      throw Error('ambiguous_point')
+    }
+    // The projection defines base and domain matching. Exact references are opaque.
+    const exactTarget =
+      query.kind === 'incoming' && (query.match ?? 'exact') === 'exact' ? query.target : undefined
+    const documents: Data[] = []
+    const refs: string[] = []
+    for (const row of answer.rows) {
+      if (
+        !nonempty(row.type) ||
+        !nonempty(row.id) ||
+        (query.type !== undefined && query.type !== row.type) ||
+        ('id' in query && query.id !== undefined && query.id !== row.id) ||
+        (row.deleted !== 0 && !(query.includeDeleted && row.deleted === 1))
+      )
+        throw Error('unexpected_row')
+      this.#check(row, this.#route(row.type, row.id))
+      covered(row)
+      if (query.kind === 'point' || query.kind === 'where') {
+        if (!('data' in row) || typeof row.data !== 'string' || 'ref' in row || 'verb' in row)
+          throw Error('unexpected_row')
+        if (row.deleted && row.data === '') continue
+        documents.push(entity(row))
+      } else {
+        if (
+          !('ref' in row) ||
+          !nonempty(row.ref) ||
+          !nonempty(row.verb) ||
+          (query.verb !== undefined && query.verb !== row.verb) ||
+          (exactTarget !== undefined && exactTarget !== row.ref)
+        )
+          throw Error('unexpected_row')
+        refs.push(row.ref)
+      }
+    }
+    return { answer, documents, refs }
+  }
+
+  async #query(query: Query<unknown>): Promise<CheckedAnswer> {
     if (!this.#snapshot) throw Error('snapshot_required')
+    validateQuery(query)
     if (this.#first) await this.#first
     if (this.#commit) return this.#read(query, { asOf: [this.#commit] })
     this.#first = this.#read(query, this.#snapshot)
     try {
-      const answer = await this.#first
-      this.#commit = answer.pins[0]!.commit
-      return answer
+      const result = await this.#first
+      this.#commit = result.answer.pins[0]!.commit
+      return result
     } finally {
       this.#first = undefined
     }
+  }
+
+  async query(query: DurableQuery): Promise<DurableAnswer> {
+    return (await this.#query(query)).answer
   }
 
   async #current(type: string, id: string, writing = false): Promise<Version | null> {
@@ -243,20 +314,12 @@ export class DurableProvider implements DBProvider {
       const row = await this.#current(type, id)
       return row ? entity(row) : null
     }
-    const { rows } = await this.query({ kind: 'point', type, id })
-    if (rows.length > 1) throw Error('ambiguous_point')
-    const row = rows[0]
-    if (!row) return null
-    if (!('data' in row)) throw Error('unexpected_row')
-    return entity(row)
+    const { documents } = await this.#query({ kind: 'point', type, id })
+    return documents[0] ?? null
   }
 
-  async #matching(type: string, options: ListOptions): Promise<Data[]> {
-    const { rows } = await this.query({ kind: 'where', type, where: filter(options.where) })
-    return rows.map((row) => {
-      if (!('data' in row)) throw Error('unexpected_row')
-      return entity(row)
-    })
+  async #matching(type: string, { where = {} }: ListOptions): Promise<Data[]> {
+    return (await this.#query({ kind: 'where', type, where })).documents
   }
 
   async list(type: string, options: ListOptions = {}) {
@@ -276,11 +339,10 @@ export class DurableProvider implements DBProvider {
   }
 
   async related(type: string, id: string, verb: string) {
-    const { rows } = await this.query({ kind: 'outgoing', type, id, verb })
+    const { refs } = await this.#query({ kind: 'outgoing', type, id, verb })
     const data: Data[] = []
-    for (const row of rows) {
-      if (!('ref' in row)) throw Error('unexpected_row')
-      const match = /^entity:([^:]+):([^:]+)$/.exec(row.ref)
+    for (const ref of refs) {
+      const match = /^entity:([^:]+):([^:]+)$/.exec(ref)
       if (!match) throw Error('external_reference_use_query')
       const target = await this.get(decodeURIComponent(match[1]!), decodeURIComponent(match[2]!))
       if (target) data.push(target)

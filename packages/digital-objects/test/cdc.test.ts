@@ -89,6 +89,20 @@ test('v1 remains closed even when an extra field has a matching digest', () => {
   }
 })
 
+test('v1 distinguishes invalid journal fields from malformed link deltas', () => {
+  const row = JSON.parse(first)
+  const link = { verb: 'about', ref: 'A', deleted: 0 }
+  expect(() => readVersion({ ...row, actor: 'bad\nlabel' })).toThrow('invalid_version')
+  expect(() => readVersion({ ...row, rels: null })).toThrow('invalid_version')
+  for (const rels of [
+    [null], [{ ...link, extra: true }], [{ ...link, verb: 'x'.repeat(4097) }],
+    [{ ...link, ref: 'bad\tref' }], [{ ...link, deleted: 2 }], [link, link],
+  ]) {
+    expect(() => readVersion({ ...row, rels })).toThrow('invalid_delta')
+  }
+  expect(() => readVersion({ ...row, deleted: 1, rels: [link] })).toThrow('invalid_delta')
+})
+
 test('neither framing accepts duplicate keys, including escaped spellings', () => {
   for (const key of ['schema', '\\u0073chema']) {
     const duplicate = `{"${key}":2,${first.slice(1)}`

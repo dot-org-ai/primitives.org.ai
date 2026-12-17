@@ -37,9 +37,10 @@ const initial = sealVersion({
   data: '{"remaining":1,"next":40}',
   content: '',
 })
+const about = { ...initial, verb: 'about', ref: entityRef('Edition', 'last') }
 
 // A structural transport spy, independent from the real SQLite Worker's tests.
-function fixture() {
+function fixture(firstRows?: DurableAnswer['rows']) {
   let current: Version | null = initial
   const writes: Omit<Command, 'actor' | 'session'>[] = []
   const reads: SnapshotOptions[] = []
@@ -90,10 +91,10 @@ function fixture() {
     async query(scopes, query, options = {}) {
       expect(scopes).toEqual([scope])
       reads.push(options)
-      const rows: DurableAnswer['rows'] =
-        query.kind === 'outgoing'
-          ? [{ ...initial, verb: 'about', ref: entityRef('Edition', 'last') }]
-          : [initial]
+      if (firstRows && reads.length === 1) {
+        return { pins: [{ scope, commit: 'first', heads: [initial] }], rows: firstRows }
+      }
+      const rows = query.kind === 'outgoing' || query.kind === 'incoming' ? [about] : [initial]
       return { pins: [{ scope, commit: 'v1', heads: [initial] }], rows }
     },
   }
@@ -325,6 +326,88 @@ describe('scoped provider', () => {
     await expect(pinned.get('Edition', 'last')).rejects.toThrow('scope_mismatch')
     expect(reads).toEqual([])
   })
+
+  test.each([
+    { rows: [initial, initial], error: 'ambiguous_point' },
+    { rows: [about], error: 'unexpected_row' },
+    { rows: [{ ...initial, data: '' }], error: 'invalid_data' },
+    { rows: [{ ...initial, data: '[]' }], error: 'invalid_data' },
+    { rows: [{ ...initial, data: 'null' }], error: 'invalid_data' },
+    { rows: [{ ...initial, data: '{"next":9007199254740992}' }], error: 'unsafe_number' },
+  ])('rejects bad point result %# before pinning ($error)', async ({ rows, error }) => {
+    const { provider, reads } = fixture(rows)
+    const options = { atLeast: [initial] }
+    const snapshot = provider.snapshot(options)
+    await expect(snapshot.get('Edition', 'last')).rejects.toThrow(error)
+    await expect(snapshot.get('Edition', 'last')).resolves.toMatchObject({ next: 40 })
+    await snapshot.list('Edition')
+    expect(reads).toEqual([options, options, { asOf: ['v1'] }])
+  })
+
+  test('checks all verbs before loading any related targets or pinning their commit', async () => {
+    const { provider, reads } = fixture([about, { ...about, verb: 'other' }])
+    const options = { atLeast: [initial] }
+    const snapshot = provider.snapshot(options)
+    await expect(snapshot.related('Edition', 'last', 'about')).rejects.toThrow('unexpected_row')
+    expect(reads).toEqual([options])
+    await expect(snapshot.related('Edition', 'last', 'about')).resolves.toMatchObject([
+      { next: 40 },
+    ])
+    expect(reads).toEqual([options, options, { asOf: ['v1'] }])
+  })
+
+  test('rejects invalid direct queries before calling the projection', async () => {
+    const { provider, reads } = fixture()
+    const snapshot = provider.snapshot()
+    await expect(snapshot.query({ kind: 'point', id: '' })).rejects.toThrow('invalid_query')
+    await expect(snapshot.query({ kind: 'outgoing', verb: '' })).rejects.toThrow('invalid_query')
+    await expect(
+      // @ts-expect-error Untyped clients can send nested predicates.
+      snapshot.query({ kind: 'where', where: { next: { gt: 39 } } })
+    ).rejects.toThrow('unsupported_predicate')
+    await expect(snapshot.query({ kind: 'where', where: { next: Infinity } })).rejects.toThrow(
+      'unsafe_number'
+    )
+    expect(reads).toEqual([])
+  })
+
+  test('validates raw document and edge results before returning them', async () => {
+    const { provider } = fixture([initial])
+    const snapshot = provider.snapshot()
+    await expect(snapshot.query({ kind: 'outgoing' })).rejects.toThrow('unexpected_row')
+    await expect(snapshot.query({ kind: 'incoming', verb: 'other' })).rejects.toThrow(
+      'unexpected_row'
+    )
+    await expect(snapshot.query({ kind: 'incoming', target: 'order:8' })).rejects.toThrow(
+      'unexpected_row'
+    )
+    await expect(snapshot.query({ kind: 'incoming', target: about.ref })).resolves.toMatchObject({
+      rows: [about],
+    })
+    const malformed = fixture([initial, { ...initial, data: '{' }]).provider.snapshot()
+    await expect(malformed.query({ kind: 'where', where: {} })).rejects.toThrow('invalid_data')
+  })
+
+  test('retains raw tombstones and permits untyped points across types', async () => {
+    const rows = [initial, { ...initial, type: 'Book', deleted: 1 as const, data: '' }]
+    const snapshot = fixture(rows).provider.snapshot()
+    const answer = await snapshot.query({ kind: 'point', id: 'last', includeDeleted: true })
+    expect(answer.rows).toEqual(rows)
+  })
+
+  test.each(['base', 'domain'] as const)(
+    'allows incoming %s matches with different paths',
+    async (match) => {
+      const edge = { ...about, ref: 'https://example.org/books/2' }
+      const snapshot = fixture([edge]).provider.snapshot()
+      const answer = await snapshot.query({
+        kind: 'incoming',
+        target: 'https://example.org/books',
+        match,
+      })
+      expect(answer.rows).toEqual([edge])
+    }
+  )
 
   test('wrong scope, unsafe numbers, stale proof and inconsistent pins fail closed', async () => {
     const { provider, setCurrent } = fixture()

@@ -12,3 +12,9 @@ Expose verified CDC reads for canonical raw and Pipelines journal files. Preserv
 Share reads across concurrent database projections and resolve nested relations by
 type and ID. Reject incomplete behavior plans before starting a simulation.
 SQLite upgrades now check imported orders against the same print floor as replay.
+Re-linking a previously claimed order preserves the last issued print.
+Validate projection results before pinning the first successful snapshot.
+
+Database iteration now saves resumable checkpoints in the action result.
+Persisted items require stable, unique IDs. A failed notification or checkpoint
+stops iteration without repeating a successful item.

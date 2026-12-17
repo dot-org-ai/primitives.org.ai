@@ -566,6 +566,17 @@ describe('ai-promise-db', () => {
     })
 
     describe('concurrency', () => {
+      it.each([0, -1, 1.5, NaN])(
+        'rejects invalid concurrency %s before starting work',
+        async (concurrency) => {
+          const executor = vi.fn(async () => [1])
+          await expect(
+            new DBPromise({ executor }).forEach(() => {}, { concurrency })
+          ).rejects.toThrow(/concurrency/)
+          expect(executor).not.toHaveBeenCalled()
+        }
+      )
+
       it('defaults to sequential processing (concurrency=1)', async () => {
         const promise = new DBPromise<number[]>({
           executor: async () => [1, 2, 3],
@@ -607,6 +618,43 @@ describe('ai-promise-db', () => {
     })
 
     describe('error handling', () => {
+      it.each(['onComplete', 'onProgress'] as const)(
+        'never retries a successful item if %s fails',
+        async (hook) => {
+          const process = vi.fn(async () => 'done')
+          const items = new DBPromise({ executor: async () => [1] })
+          await expect(
+            items.forEach(process, {
+              [hook]: () => {
+                throw Error('notification failed')
+              },
+              onError: 'retry',
+              maxRetries: 1,
+              retryDelay: 0,
+            })
+          ).rejects.toThrow('notification failed')
+          expect(process).toHaveBeenCalledTimes(1)
+        }
+      )
+
+      it('stops retries when the error handler aborts the run', async () => {
+        const controller = new AbortController()
+        const process = vi.fn(async () => {
+          throw Error('unavailable')
+        })
+        const result = await new DBPromise({ executor: async () => [1] }).forEach(process, {
+          signal: controller.signal,
+          onError: () => {
+            controller.abort()
+            return 'retry'
+          },
+          retryDelay: 0,
+          maxRetries: 2,
+        })
+        expect(result.cancelled).toBe(true)
+        expect(process).toHaveBeenCalledTimes(1)
+      })
+
       it('continues on error by default', async () => {
         const promise = new DBPromise<number[]>({
           executor: async () => [1, 2, 3],
@@ -726,6 +774,17 @@ describe('ai-promise-db', () => {
     })
 
     describe('timeout', () => {
+      it('clears the deadline after a successful item', async () => {
+        vi.useFakeTimers()
+        try {
+          const count = vi.getTimerCount()
+          await new DBPromise({ executor: async () => [1] }).forEach(() => 1, { timeout: 5000 })
+          expect(vi.getTimerCount()).toBe(count)
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
       it('times out slow items', async () => {
         const promise = new DBPromise<number[]>({
           executor: async () => [1, 2, 3],
@@ -1498,6 +1557,46 @@ describe('ai-promise-db', () => {
   // ===========================================================================
 
   describe('forEach persistence', () => {
+    it('resumes from the public action checkpoint after a notification fails', async () => {
+      const provider = createMemoryProvider()
+      const { db } = DB({ Lead: { name: 'string' } }, { provider })
+      await db.Lead.create({ name: 'Ada' })
+      await db.Lead.create({ name: 'Ben' })
+      const visits: string[] = []
+      const process = (lead: { name: string }) => visits.push(lead.name)
+      await expect(
+        db.Lead.forEach(process, {
+          persist: true,
+          onComplete: () => {
+            throw Error('offline')
+          },
+        })
+      ).rejects.toThrow('offline')
+      const [action] = await provider.listActions()
+      expect(action).toMatchObject({ status: 'failed', total: 2, progress: 1 })
+      const result = await db.Lead.forEach(process, { resume: action!.id })
+      expect(result).toMatchObject({ completed: 1, skipped: 1, failed: 0 })
+      expect(visits.sort()).toEqual(['Ada', 'Ben'])
+      const resumed = await provider.getAction(action!.id)
+      expect(resumed?.result?.['processedIds']).toHaveLength(2)
+      expect(resumed?.status).toBe('completed')
+      expect(resumed?.error).toBeUndefined()
+    })
+
+    it('rejects ambiguous checkpoints before starting any work', async () => {
+      const api = { create: vi.fn(), get: vi.fn(), update: vi.fn() }
+      const process = vi.fn()
+      for (const rows of [
+        [{}, {}],
+        [{ $id: 'a' }, { $id: 'a' }],
+      ]) {
+        const query = new DBPromise({ executor: async () => rows, actionsAPI: api })
+        await expect(query.forEach(process, { persist: true })).rejects.toThrow(/item IDs/)
+      }
+      expect(api.create).not.toHaveBeenCalled()
+      expect(process).not.toHaveBeenCalled()
+    })
+
     it('throws when persist is true but no actionsAPI', async () => {
       const promise = new DBPromise<number[]>({
         executor: async () => [1, 2, 3],

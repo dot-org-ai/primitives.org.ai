@@ -29,25 +29,14 @@
  * ```
  */
 
-import type { MDXLD } from 'mdxld'
 import {
-  DBPromise,
+  type DBPromise,
   wrapEntityOperations,
   setSchemaRelationInfo,
   type ForEachOptions,
   type ForEachResult,
-  type ForEachActionsAPI,
-  type ForEachActionState,
 } from './ai-promise-db.js'
-import {
-  cosineSimilarity,
-  computeRRF,
-  extractEmbeddableText,
-  generateContentHash,
-  type EmbeddingsConfig,
-  type SemanticSearchOptions as SemanticOpts,
-  type HybridSearchOptions as HybridOpts,
-} from './semantic.js'
+import type { EmbeddingsConfig } from './semantic.js'
 import {
   isDraft,
   extractRefs,
@@ -219,20 +208,19 @@ export type {
 
 // Import type guards for internal use
 import {
+  createNounRecord,
+  hasActionsAPI,
   hasSemanticSearch,
   hasHybridSearch,
-  hasEventsAPI,
-  hasActionsAPI,
-  hasArtifactsAPI,
   hasEmbeddingsConfig,
   isPromptField,
 } from './schema/index.js'
 
 // Import extended provider types for type assertions
-import type { DBProviderExtended, SemanticSearchResult } from './schema/index.js'
+import type { SemanticSearchResult } from './schema/index.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
-import { parseSchema, parseOperator, parseField, isPrimitiveType } from './schema/parse.js'
+import { parseSchema } from './schema/parse.js'
 
 // Import extracted DB() helper modules
 import { addSystemEntities, SYSTEM_ENTITY_NAMES } from './schema/system-entities.js'
@@ -240,6 +228,7 @@ import { buildDefinitionCaches } from './schema/definition-caches.js'
 import {
   createEventsAPI,
   createActionsPublicAPI,
+  forEachActions,
   createArtifactsAPI,
   createNounsAPI,
   createVerbsAPI,
@@ -250,17 +239,10 @@ import { setProvider as setModuleProvider, type DBProvider } from './schema/prov
 import { setNLQueryGenerator as setModuleNLQueryGenerator } from './schema/nl-query.js'
 
 // Import NL query types for internal use (re-exported via ./schema/index.js for public API)
-import type {
-  NLQueryGenerator,
-  NLQueryContext,
-  NLQueryPlan,
-  NLQueryResult,
-  NLQueryFn,
-} from './schema/types.js'
+import type { NLQueryGenerator, NLQueryContext, NLQueryResult, NLQueryFn } from './schema/types.js'
 
 // Import error handling utilities
 import {
-  isNotFoundError,
   isEntityExistsError,
   wrapDatabaseError,
   DatabaseError,
@@ -281,26 +263,17 @@ export {
 
 // Import for internal use
 import type {
-  ThingFlat,
-  ThingExpanded,
-  PrimitiveType,
-  FieldDefinition,
   EntitySchema,
   DatabaseSchema,
-  ParsedField,
   ParsedEntity,
   ParsedSchema,
-  SeedConfig,
   Verb,
   Noun,
-  NounProperty,
-  NounRelationship,
-  TypeMeta,
 } from './types.js'
 
 import { Verbs } from './types.js'
 
-import { inferNoun, getTypeMeta, conjugate } from './linguistic.js'
+import { getTypeMeta } from './linguistic.js'
 
 // =============================================================================
 // Internal Type Definitions for Type Safety
@@ -335,32 +308,6 @@ interface HydratedEntityWithMatchedType extends Record<string, unknown> {
   $matchedType?: string
   $matchedTypes?: string[]
 }
-
-/**
- * Dynamic provider import result type for fs provider
- * @internal
- */
-interface FsProviderModule {
-  createFsProvider: (options: { root: string }) => DBProvider
-}
-
-/**
- * Dynamic provider import result type for sqlite provider
- * @internal
- */
-interface SqliteProviderModule {
-  createSqliteProvider: (options: { url: string }) => Promise<DBProvider>
-}
-
-/**
- * Dynamic provider import result type for clickhouse provider
- * @internal
- */
-interface ClickhouseProviderModule {
-  createClickhouseProvider: (options: { mode: string; url: string }) => Promise<DBProvider>
-}
-
-// Note: EntityOperationsMap type removed - using inline type with explanation below
 
 /**
  * Create a Noun definition with type inference
@@ -645,65 +592,7 @@ export function createEdgeRecords(
   return edges
 }
 
-/**
- * Create a Noun record from a type name and optional schema
- *
- * @internal Used by DB() to auto-populate Noun records
- */
-export function createNounRecord(
-  typeName: string,
-  schema?: EntitySchema,
-  nounDef?: Partial<Noun>
-): Record<string, unknown> {
-  const meta = getTypeMeta(typeName)
-  const inferred = inferNoun(typeName)
-
-  return {
-    name: typeName,
-    singular: nounDef?.singular ?? meta.singular,
-    plural: nounDef?.plural ?? meta.plural,
-    slug: meta.slug,
-    slugPlural: meta.slugPlural,
-    description: nounDef?.description,
-    properties: nounDef?.properties ?? (schema ? schemaToProperties(schema) : undefined),
-    relationships: nounDef?.relationships,
-    actions: nounDef?.actions ?? inferred.actions,
-    events: nounDef?.events ?? inferred.events,
-    metadata: nounDef?.metadata,
-  }
-}
-
-/**
- * Convert EntitySchema to NounProperty format
- */
-function schemaToProperties(schema: EntitySchema): Record<string, NounProperty> {
-  const properties: Record<string, NounProperty> = {}
-
-  for (const [name, def] of Object.entries(schema)) {
-    // Skip metadata fields (prefixed with $) like $context, $instructions
-    if (name.startsWith('$')) continue
-
-    // Skip if definition is invalid (null, undefined)
-    if (!def) continue
-
-    const defStr = Array.isArray(def) ? def[0] : def
-    const isOptional = defStr.endsWith('?')
-    const isArray = defStr.endsWith('[]') || Array.isArray(def)
-    const baseType = defStr.replace(/[\?\[\]]/g, '').split('.')[0]!
-
-    properties[name] = {
-      type: baseType,
-      optional: isOptional,
-      array: isArray,
-    }
-  }
-
-  return properties
-}
-
-// =============================================================================
-// Schema Parsing
-// =============================================================================
+export { createNounRecord }
 
 // =============================================================================
 // Two-Phase Draft/Resolve Types
@@ -744,7 +633,7 @@ export interface ReferenceSpec {
  * - Batch resolution of multiple references for efficiency
  * - Draft-only mode for preview/editing before final creation
  */
-export interface Draft<T> {
+export interface Draft<_T> {
   /** Phase marker indicating this is a draft */
   $phase: 'draft'
   /** Unresolved reference specifications */
@@ -756,7 +645,7 @@ export interface Draft<T> {
 /**
  * Resolved entity after resolution phase
  */
-export interface Resolved<T> {
+export interface Resolved<_T> {
   /** Phase marker indicating this has been resolved */
   $phase: 'resolved'
   /** Any errors that occurred during resolution */
@@ -1805,7 +1694,7 @@ let nlQueryGenerator: NLQueryGenerator | null = null
 export function setNLQueryGenerator(generator: NLQueryGenerator): void {
   nlQueryGenerator = generator
   // Bridge to schema/nl-query.ts module state so extracted modules share the same generator
-  setModuleNLQueryGenerator(generator as import('./schema/types.js').NLQueryGenerator)
+  setModuleNLQueryGenerator(generator)
 }
 
 /**
@@ -1908,7 +1797,7 @@ export async function executeNLQuery<T>(
 
   // Execute the plan
   const provider = await resolveProvider()
-  let results: T[] = []
+  const results: T[] = []
 
   for (const typeName of plan.types) {
     let typeResults: Record<string, unknown>[]
@@ -1978,7 +1867,7 @@ export function setProvider(provider: DBProvider): void {
   globalProvider = provider
   providerPromise = null
   // Bridge to schema/provider.ts module state so extracted modules share the same provider
-  setModuleProvider(provider as import('./schema/provider.js').DBProvider)
+  setModuleProvider(provider)
 }
 
 /**
@@ -2093,7 +1982,7 @@ async function resolveProvider(): Promise<DBProvider> {
 
           // Check file count and warn if approaching threshold
           checkFileCountThreshold(parsed.root)
-        } catch (err) {
+        } catch {
           console.warn('@mdxdb/fs not available, falling back to memory provider')
           const { createMemoryProvider } = await import('./memory-provider.js')
           globalProvider = createMemoryProvider()
@@ -2121,7 +2010,7 @@ async function resolveProvider(): Promise<DBProvider> {
               url: `file:${dbPath}`,
             })) as DBProvider
           }
-        } catch (err) {
+        } catch {
           console.warn('@mdxdb/sqlite not available, falling back to memory provider')
           const { createMemoryProvider } = await import('./memory-provider.js')
           globalProvider = createMemoryProvider()
@@ -2151,7 +2040,7 @@ async function resolveProvider(): Promise<DBProvider> {
               url: dbPath,
             })) as DBProvider
           }
-        } catch (err) {
+        } catch {
           console.warn('@mdxdb/clickhouse not available, falling back to memory provider')
           const { createMemoryProvider } = await import('./memory-provider.js')
           globalProvider = createMemoryProvider()
@@ -2381,52 +2270,8 @@ export function DB<TSchema extends DatabaseSchema>(
     $type: 'Verb',
   }))
 
-  // Create Actions API early so it can be injected into entity operations
-  const actionsAPI = {
-    async create(options: CreateActionOptions | { type: string; data: unknown; total?: number }) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        return provider.createAction(options)
-      }
-      throw new Error('Provider does not support actions')
-    },
-    async get(id: string) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        return provider.getAction(id)
-      }
-      return null
-    },
-    async update(
-      id: string,
-      updates: Partial<Pick<DBAction, 'status' | 'progress' | 'result' | 'error'>>
-    ) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        return provider.updateAction(id, updates)
-      }
-      throw new Error('Provider does not support actions')
-    },
-  }
-
-  // Create ForEachActionsAPI adapter for wrapEntityOperations
-  const forEachActionsAPI: ForEachActionsAPI = {
-    async create(data: { type: string; data: unknown; total?: number }) {
-      const result = await actionsAPI.create(data)
-      return { id: result.id }
-    },
-    async get(id: string) {
-      return actionsAPI.get(id) as Promise<ForEachActionState | null>
-    },
-    async update(id: string, updates: Partial<ForEachActionState>) {
-      // Filter to only the properties that actionsAPI.update accepts
-      const filteredUpdates: Partial<Pick<DBAction, 'status' | 'progress' | 'result' | 'error'>> =
-        {}
-      if (updates.status !== undefined) filteredUpdates.status = updates.status
-      if (updates.progress !== undefined) filteredUpdates.progress = updates.progress
-      return actionsAPI.update(id, filteredUpdates)
-    },
-  }
+  const actions = createActionsPublicAPI(getProvider)
+  const forEachActionsAPI = forEachActions(actions)
 
   // Create entity operations for each type with promise pipelining
   // NOTE: Using Record<string, unknown> here because entity operations types vary by schema.
@@ -2747,10 +2592,8 @@ export function DB<TSchema extends DatabaseSchema>(
       const provider = await getProvider()
       if (options.mode === 'background') {
         // Return action ID for tracking
-        const { createMemoryProvider } = await import('./memory-provider.js')
-        const memProvider = provider as ReturnType<typeof createMemoryProvider>
-        if ('createAction' in memProvider) {
-          return memProvider.createAction({
+        if (hasActionsAPI(provider)) {
+          return provider.createAction({
             type: 'generate',
             data: options,
             total: options.count ?? 1,
@@ -2770,7 +2613,6 @@ export function DB<TSchema extends DatabaseSchema>(
 
   // Create sub-APIs using extracted factory functions
   const events = createEventsAPI(getProvider)
-  const actions = createActionsPublicAPI(getProvider)
   const artifacts = createArtifactsAPI(getProvider)
   const nouns = createNounsAPI(nounDefinitions)
   const verbs = createVerbsAPI(verbDefinitions)
@@ -2884,11 +2726,8 @@ async function generateEntity(
   for (const [fieldName, field] of entity.fields) {
     if (!field.isRelation) {
       if (field.type === 'string') {
-        // Generate context-aware content
-        data[fieldName] = generateContextAwareValue(fieldName, type, fullContext, prompt)
-      } else if (field.isArray && field.type === 'string') {
-        // Generate array of strings
-        data[fieldName] = [generateContextAwareValue(fieldName, type, fullContext, prompt)]
+        const value = generateContextAwareValue(fieldName, type, fullContext, prompt)
+        data[fieldName] = field.isArray ? [value] : value
       }
     } else if (field.operator === '<-' && field.direction === 'backward') {
       // Backward relation to parent - set the parent's ID if this entity's
@@ -3104,65 +2943,6 @@ async function resolveForwardExact(
     }
   }
   return { data: resolved, pendingRelations }
-}
-
-/**
- * Generate a simple entity with only scalar fields populated
- *
- * This is used by cascade generation to avoid infinite recursion.
- * Unlike generateEntity, this does NOT recursively generate nested relations.
- *
- * @param type - The type of entity to generate
- * @param prompt - Optional prompt for generation context
- * @param context - Parent context information
- * @param entityDef - The parsed entity definition
- */
-function generateSimpleEntity(
-  type: string,
-  prompt: string | undefined,
-  context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
-  entityDef: ParsedEntity,
-  schema?: ParsedSchema
-): Record<string, unknown> {
-  const data: Record<string, unknown> = {}
-
-  // Build context from parent $instructions and child $instructions
-  const contextParts: string[] = []
-  if (schema) {
-    const parentEntity = schema.entities.get(context.parent)
-    const parentInstructions = parentEntity?.schema?.['$instructions'] as string | undefined
-    const childInstructions = entityDef.schema?.['$instructions'] as string | undefined
-    if (parentInstructions) contextParts.push(parentInstructions)
-    if (childInstructions) contextParts.push(childInstructions)
-  }
-  if (prompt) contextParts.push(prompt)
-  for (const [key, value] of Object.entries(context.parentData)) {
-    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-      contextParts.push(`${key}: ${value}`)
-    }
-  }
-  const fullContext = contextParts.filter(Boolean).join(' | ')
-
-  for (const [fieldName, field] of entityDef.fields) {
-    if (!field.isRelation) {
-      const isPrompt = isPromptField(field)
-      if (field.type === 'string' || isPrompt) {
-        const fieldHint = isPrompt ? field.type : prompt
-        data[fieldName] = generateContextAwareValue(fieldName, type, fullContext, fieldHint)
-      } else if (field.isArray && (field.type === 'string' || isPrompt)) {
-        const fieldHint = isPrompt ? field.type : prompt
-        data[fieldName] = [generateContextAwareValue(fieldName, type, fullContext, fieldHint)]
-      }
-    } else if (field.operator === '<-' && field.direction === 'backward') {
-      // Backward relation to parent
-      if (field.relatedType === context.parent && context.parentId) {
-        data[fieldName] = context.parentId
-      }
-    }
-    // Skip forward relations - cascade will handle them
-  }
-
-  return data
 }
 
 /**

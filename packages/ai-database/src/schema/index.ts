@@ -31,9 +31,8 @@
  * @packageDocumentation
  */
 
-import type { MDXLD } from 'mdxld'
 import {
-  DBPromise,
+  type DBPromise,
   wrapEntityOperations,
   setSchemaRelationInfo,
   type ForEachOptions,
@@ -258,7 +257,6 @@ export {
 import type {
   EntitySchema,
   DatabaseSchema,
-  ParsedField,
   ParsedEntity,
   ParsedSchema,
   Verb,
@@ -276,23 +274,15 @@ import type {
   SemanticSearchOptions,
   HybridSearchOptions,
   CreateEventOptions,
-  CreateActionOptions,
   DBEvent,
-  DBAction,
-  DBArtifact,
   EventsAPI,
   ActionsAPI,
   ArtifactsAPI,
   NounsAPI,
   VerbsAPI,
-  NLQueryResult,
   NLQueryFn,
-  NLQueryContext,
-  NLQueryPlan,
-  NLQueryGenerator,
   GenerateOptions,
   DBOptions,
-  ReferenceSpec,
   Draft,
   Resolved,
 } from './types.js'
@@ -300,28 +290,18 @@ import type {
 import { Verbs, parseUrl } from '../types.js'
 import { inferNoun, getTypeMeta, conjugate } from '../linguistic.js'
 import { parseSchema } from './parse.js'
+import { createActionsPublicAPI, forEachActions } from './sub-apis.js'
 import {
   resolveProvider,
   type DBProvider,
   type SemanticSearchResult,
-  type HybridSearchResult,
   hasSemanticSearch,
-  hasHybridSearch,
   hasEventsAPI,
   hasActionsAPI,
   hasArtifactsAPI,
   hasEmbeddingsConfig,
 } from './provider.js'
-import { hydrateEntity, resolveReferenceSpec } from './resolve.js'
-import {
-  resolveForwardExact,
-  generateAIFields,
-  generateContextAwareValue,
-  generateNaturalLanguageContent,
-  generateEntity,
-  setValueGenerator,
-} from './cascade.js'
-import { resolveBackwardFuzzy, resolveForwardFuzzy, getFuzzyThreshold } from './semantic.js'
+import { generateAIFields, generateContextAwareValue, setValueGenerator } from './cascade.js'
 
 // Import from extracted modules for use in DB() factory
 import {
@@ -329,7 +309,6 @@ import {
   createEdgeEntityOperations,
   createNounEntityOperations,
   createVerbEntityOperations,
-  type EntityOperations,
 } from './entity-operations.js'
 import { createNLQueryFn } from './nl-query.js'
 
@@ -494,6 +473,8 @@ export function createEdgeRecords(
 
 /**
  * Create a Noun record from a type name and optional schema
+ *
+ * @internal Used by DB() to auto-populate Noun records
  */
 export function createNounRecord(
   typeName: string,
@@ -525,10 +506,16 @@ function schemaToProperties(schema: EntitySchema): Record<string, NounProperty> 
   const properties: Record<string, NounProperty> = {}
 
   for (const [name, def] of Object.entries(schema)) {
+    // Skip metadata fields (prefixed with $) like $context, $instructions
+    if (name.startsWith('$')) continue
+
+    // Skip if definition is invalid (null, undefined)
+    if (!def) continue
+
     const defStr = Array.isArray(def) ? def[0] : def
     const isOptional = defStr.endsWith('?')
     const isArray = defStr.endsWith('[]') || Array.isArray(def)
-    const baseType = defStr.replace(/[\?\[\]]/g, '').split('.')[0]!
+    const baseType = defStr.replace(/[?[\]]/g, '').split('.')[0]!
 
     properties[name] = {
       type: baseType,
@@ -961,7 +948,7 @@ export function DB<TSchema extends DatabaseSchema>(
 
   // Collect all noun records from the schema (user-defined entities only)
   const allNounRecords: Array<Record<string, unknown>> = []
-  for (const [entityName, entity] of parsedSchema.entities) {
+  for (const entityName of parsedSchema.entities.keys()) {
     // Only create noun records for user-defined entities (not system entities)
     if (entityName !== 'Edge' && entityName !== 'Noun' && entityName !== 'Verb') {
       const nounRecord = createNounRecord(entityName, schema[entityName])
@@ -992,56 +979,8 @@ export function DB<TSchema extends DatabaseSchema>(
   }
   setSchemaRelationInfo(relationInfo)
 
-  // Create Actions API early for internal use by wrapEntityOperations
-  // This API adapts DBAction to ForEachActionsAPI interface
-  const actionsAPI: import('../ai-promise-db.js').ForEachActionsAPI = {
-    async create(data: { type: string; data: unknown; total?: number }) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        const action = await provider.createAction(data)
-        return { id: action.id }
-      }
-      throw new Error('Provider does not support actions')
-    },
-    async get(id: string): Promise<import('../ai-promise-db.js').ForEachActionState | null> {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        const action = await provider.getAction(id)
-        if (!action) return null
-        // Adapt DBAction to ForEachActionState
-        const state: import('../ai-promise-db.js').ForEachActionState = {
-          id: action.id,
-          type: action.action ?? action.type ?? 'unknown',
-          status: action.status,
-          data: action.objectData ?? {},
-        }
-        if (action.progress !== undefined) state.progress = action.progress
-        if (action.total !== undefined) state.total = action.total
-        if (action.result !== undefined)
-          state.result = action.result as unknown as import('../ai-promise-db.js').ForEachResult
-        if (action.error !== undefined) state.error = action.error
-        return state
-      }
-      return null
-    },
-    async update(id: string, updates: Partial<import('../ai-promise-db.js').ForEachActionState>) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        const updatePayload: Partial<Pick<DBAction, 'status' | 'progress' | 'result' | 'error'>> =
-          {}
-        if (updates.status !== undefined) updatePayload.status = updates.status
-        if (updates.progress !== undefined) updatePayload.progress = updates.progress
-        if (updates.error !== undefined) updatePayload.error = updates.error
-        // ForEachResult needs to be converted to Record<string, unknown> for DBAction.result
-        if (updates.result !== undefined) {
-          updatePayload.result = updates.result as unknown as Record<string, unknown>
-        }
-        await provider.updateAction(id, updatePayload)
-        return
-      }
-      throw new Error('Provider does not support actions')
-    },
-  }
+  const actions = createActionsPublicAPI(getProvider)
+  const actionsAPI = forEachActions(actions)
 
   // Create entity operations
   // Using Record<string, unknown> with [key: string]: unknown allows flexible method access
@@ -1201,7 +1140,6 @@ export function DB<TSchema extends DatabaseSchema>(
         // Cascade takes priority over two-phase processing when enabled
         // Cascade handles generating related entities through the graph
         if (options?.cascade && effectiveMaxDepth > 0) {
-          const provider = await getProvider()
           const entityDef = parsedSchema.entities.get(entityName)
           if (entityDef) {
             // CreateEntityOptions now includes _cascadeState as an optional property
@@ -1355,7 +1293,7 @@ export function DB<TSchema extends DatabaseSchema>(
           const resolved = await resolveFn(draft)
 
           // Extract clean data for persistence (remove $phase, $refs, $errors)
-          const { $phase, $refs, $errors, $type, ...cleanData } = resolved as Record<
+          const { $phase: _phase, $refs: _refs, $errors: _errors, $type: _type, ...cleanData } = resolved as Record<
             string,
             unknown
           >
@@ -1546,10 +1484,8 @@ export function DB<TSchema extends DatabaseSchema>(
     async generate(options: GenerateOptions) {
       const provider = await getProvider()
       if (options.mode === 'background') {
-        const { createMemoryProvider } = await import('../memory-provider.js')
-        const memProvider = provider as ReturnType<typeof createMemoryProvider>
-        if ('createAction' in memProvider) {
-          return memProvider.createAction({
+        if (hasActionsAPI(provider)) {
+          return provider.createAction({
             type: 'generate',
             data: options,
             total: options.count ?? 1,
@@ -1625,61 +1561,6 @@ export function DB<TSchema extends DatabaseSchema>(
         await provider.replayEvents(options)
       }
     },
-  }
-
-  // Create Actions API (public version with full DBAction types)
-  const actions: ActionsAPI = {
-    async create(options: CreateActionOptions | { type: string; data: unknown; total?: number }) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        return provider.createAction(options)
-      }
-      throw new Error('Provider does not support actions')
-    },
-
-    async get(id: string) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        return provider.getAction(id)
-      }
-      return null
-    },
-
-    async update(
-      id: string,
-      updates: Partial<Pick<DBAction, 'status' | 'progress' | 'result' | 'error'>>
-    ) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        return provider.updateAction(id, updates)
-      }
-      throw new Error('Provider does not support actions')
-    },
-
-    async list(options) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        return provider.listActions(options)
-      }
-      return []
-    },
-
-    async retry(id) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        return provider.retryAction(id)
-      }
-      throw new Error('Provider does not support actions')
-    },
-
-    async cancel(id) {
-      const provider = await getProvider()
-      if (hasActionsAPI(provider)) {
-        await provider.cancelAction(id)
-      }
-    },
-
-    conjugate,
   }
 
   // Create Artifacts API

@@ -224,6 +224,31 @@ test('no malformed UTF-16 aliases at SQL boundaries and an empty route can be fr
   await expect(owner.mutate(route, create)).rejects.toThrow('fenced')
 })
 
+test('rejects invalid journal labels and deltas before migrating claims or arming delivery', async () => {
+  const { owner, route } = await setup('batch')
+  const extra = { ...link, future: true }
+  for (const field of ['act', 'actor', 'type', 'id', 'event']) {
+    await expect(owner.mutate(route, { ...create, [field]: 'bad\nlabel' })).rejects.toThrow('invalid_command')
+  }
+  for (const rels of [
+    [{ ...link, verb: 'verb\t' }], [{ ...link, ref: 'x'.repeat(4097) }], [extra], [link, link],
+  ]) {
+    await expect(owner.mutateBatch(route, [create, command('edit', { rels })], 1)).rejects.toThrow('invalid_command')
+  }
+  await expect(owner.mutate(route, command('delete', { deleted: 1, rels: [link] }))).rejects.toThrow('invalid_command')
+  await expect(owner.mutate(route, command('sale', { reserve: { order: 'bad\norder' } })))
+    .rejects.toThrow('invalid_reservation')
+  await runInDurableObject(owner, async (_, state) => {
+    expect(state.storage.sql.exec('SELECT * FROM owner_claim_migration').toArray()).toEqual([])
+    expect(await state.storage.getAlarm()).toBeNull()
+  })
+
+  const cmd = { ...create, key: 'key\nwith\ttabs', session: '', content: 'text\nwith\ttabs' }
+  const receipt = await owner.mutate(route, cmd)
+  expect(await owner.mutate(route, { ...cmd, session: 'renewed' })).toEqual(receipt)
+  expect(await owner.get(route, cmd.type, cmd.id)).toMatchObject({ content: cmd.content, session: '' })
+})
+
 test('wake counters include attempted SQL and retries while only audited and published heads release backlog age', async () => {
   const { owner, route, directory } = await setup()
   const initial = await owner.telemetry(route)
@@ -535,6 +560,56 @@ async function reopenLegacy(owner:DurableObjectStub<TestOwner>, route:Route, cmd
     return await fresh.mutate(route,cmd)
   })
 }
+
+test.each(['fresh', 'interrupted'])('relinking consumes no print during writes, replay or a %s upgrade', async mode => {
+  const { owner, route } = await setup('trial')
+  const edge = { verb: 'reservedBy', ref: 'order:42', deleted: 0 as const }
+  const refill = command('refill', { data: '{"remaining":2,"next":41}' })
+  await owner.mutateBatch(route, [
+    create, reserve,
+    command('unlink', { rels: [{ ...edge, deleted: 1 }] }),
+    ...Array.from({ length: 61 }, (_, i) => command('pad' + i, { id: 'other', data: '{}' })),
+  ], 1)
+  const receipts = await owner.mutateBatch(route, [
+    command('relink', { rels: [edge], data: '{"remaining":0,"next":80}' }),
+    refill, command('saleB', { reserve: { order: 'B' } }),
+  ], 1)
+  expect(receipts.at(-1)!.result).toEqual({ order: 'B', print: 41 })
+  await owner.assertClaimReplay(route, await owner.history(route))
+  await runInDurableObject(owner, (_, state) => {
+    if (mode === 'interrupted') {
+      // An older upgrade stopped after the first page, before the relink.
+      state.storage.sql.exec('UPDATE owner_print_floors SET next=41')
+      state.storage.sql.exec('UPDATE owner_claim_migration SET pos=?,done=0', '64'.padStart(20, '0'))
+    } else {
+      state.storage.sql.exec('DROP TABLE owner_print_floors; DROP TABLE owner_claim_migration;')
+    }
+  })
+  const reset = command('reset', { data: refill.data! })
+  await expect(reopenLegacy(owner, route, reset)).rejects.toThrow('reservation_migration_pending')
+  await expect(reopenLegacy(owner, route, reset)).rejects.toThrow('reservation_conflict')
+  const sale = await reopenLegacy(owner, route, command('saleC', { reserve: { order: 'C' } }))
+  expect(sale.result).toEqual({ order: 'C', print: 42 })
+  await runInDurableObject(owner, (_, state) => {
+    expect(state.storage.sql.exec("SELECT name FROM sqlite_master WHERE name='owner_migration_orders'").toArray())
+      .toEqual([])
+  })
+})
+
+test('backfills the first import of each order even if the legacy order index is populated', async () => {
+  const { owner, route } = await setup('trial')
+  const imported = (ref: string, next: number) => command(ref, {
+    data: JSON.stringify({ remaining: 1, next }), rels: [{ verb: 'reservedBy', ref, deleted: 0 }],
+  })
+  await owner.mutateBatch(route, [imported('A', 41), imported('B', 42)], 1)
+  await runInDurableObject(owner, (_, state) => {
+    state.storage.sql.exec('DROP TABLE owner_print_floors; DROP TABLE owner_claim_migration;')
+  })
+  await expect(reopenLegacy(owner, route, command('reset', { data: '{"remaining":1,"next":41}' })))
+    .rejects.toThrow('reservation_conflict')
+  const sale = await reopenLegacy(owner, route, command('saleC', { reserve: { order: 'C' } }))
+  expect(sale.result).toEqual({ order: 'C', print: 42 })
+})
 
 test('an interrupted upgrade resumes at the committed prefix before any new write', async () => {
   const {route,owner} = await setup('trial')

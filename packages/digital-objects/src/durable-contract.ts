@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import { createHash } from 'node:crypto'
-import { headAt, validDocument, validKey, validSequence, validText } from './durable-values.js'
+import { headAt, validDeltas, validDocument, validKey, validLabel, validSequence, validText } from './durable-values.js'
 import { versionReader } from './version-schema.js'
 
 export interface Scope {
@@ -103,19 +103,15 @@ export function routeKey(r: Route): string {
   return JSON.stringify([scopeKey(r),r.owner,r.gen,r.epoch,r.obj])
 }
 
-function label(s: unknown): s is string {
-  // eslint-disable-next-line no-control-regex -- labels exclude ASCII control codes
-  return validText(s) && s.length > 0 && s.length <= 4096 && !/[\u0000-\u001f\u007f]/u.test(s)
-}
 function uint(n: number, max: number) {
   return Number.isSafeInteger(n) && n >= 0 && n <= max
 }
 export function validateScope(s: Scope): void {
-  if (![s.tenant,s.env,s.ns,s.branch,s.variant].every(label) || /[\s\\?#@]/u.test(s.ns)) throw Error('invalid_scope')
+  if (![s.tenant,s.env,s.ns,s.branch,s.variant].every(validLabel) || /[\s\\?#@]/u.test(s.ns)) throw Error('invalid_scope')
 }
 export function validateRoute(r: Route): void {
   validateScope(r)
-  if (!label(r.obj) || !label(r.owner) || !uint(r.epoch,Number.MAX_SAFE_INTEGER) ||
+  if (!validLabel(r.obj) || !validLabel(r.owner) || !uint(r.epoch,Number.MAX_SAFE_INTEGER) ||
       !uint(r.gen,0xffffffff)) throw Error('invalid_route')
 }
 export function validateHead(row: Head): void {
@@ -131,15 +127,9 @@ function validateV1(v: Version) {
       v.seq === '0' || typeof v.prev !== 'string' || !/^[a-f0-9]{64}$/.test(v.prev) ||
       (v.seq === '1') !== (v.prev === ZERO) || !uint(v.ts,Number.MAX_SAFE_INTEGER) ||
       !uint(v.step,65535) || !uint(v.deleted,1) ||
-      ![v.actor,v.act,v.type,v.id,v.event,v.source].every(label) || !validText(v.session) ||
+      ![v.actor,v.act,v.type,v.id,v.event,v.source].every(validLabel) || !validText(v.session) ||
       !validText(v.content) || !Array.isArray(v.rels)) throw Error('invalid_version')
-  const seen = new Set<string>()
-  for (const rel of v.rels) {
-    const key = JSON.stringify([rel.verb,rel.ref])
-    if (!label(rel.verb) || !label(rel.ref) || !uint(rel.deleted,1) || (v.deleted && !rel.deleted) ||
-        Object.keys(rel).sort().join(',') !== 'deleted,ref,verb' || seen.has(key)) throw Error('invalid_delta')
-    seen.add(key)
-  }
+  if (!validDeltas(v.rels, v.deleted)) throw Error('invalid_delta')
   if (!(v.deleted && v.data === '') && !validDocument(v.data)) throw Error('invalid_data')
 }
 function contentHash(data: string, content: string): string {

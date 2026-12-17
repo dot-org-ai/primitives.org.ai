@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Buffer } from 'node:buffer'
-import { headAt, validDocument, validKey, validSequence, validText } from './durable-values.js'
+import { headAt, validDeltas, validDocument, validKey, validLabel, validSequence, validText } from './durable-values.js'
 import {
   canonical, readVersion, routeKey, scopeKey, sealVersion, sha256, validateHead, validateRoute, verifyReceiptPage, ZERO,
   type Command, type Delta, type Head, type OwnerReceipt, type ReceiptPage, type Route, type Version,
@@ -21,27 +21,18 @@ function seqOf(position: string): string {
 }
 
 function validateCommand(cmd: Command): void {
-  if (!cmd || ![cmd.key, cmd.act, cmd.actor, cmd.type, cmd.id, cmd.event].every(validKey) ||
+  if (!cmd || !validKey(cmd.key) || ![cmd.act, cmd.actor, cmd.type, cmd.id, cmd.event].every(validLabel) ||
       !validText(cmd.session) || !Number.isInteger(cmd.step) || cmd.step < 0 || cmd.step > 65535 ||
       (cmd.content !== undefined && !validText(cmd.content)) ||
       (cmd.deleted !== undefined && cmd.deleted !== 0 && cmd.deleted !== 1) ||
       (cmd.rels !== undefined && !Array.isArray(cmd.rels))) throw Error('invalid_command')
   if (cmd.expected !== undefined) position(cmd.expected)
   if (cmd.data !== undefined && !validDocument(cmd.data)) throw Error('invalid_command')
-  if (cmd.reserve !== undefined && (!cmd.reserve || !validKey(cmd.reserve.order) ||
+  if (cmd.reserve !== undefined && (!cmd.reserve || !validLabel(cmd.reserve.order) ||
       cmd.data !== undefined || cmd.rels !== undefined || cmd.content !== undefined || cmd.deleted)) {
     throw Error('invalid_reservation')
   }
-  const seen = new Set<string>()
-  for (const link of cmd.rels ?? []) {
-    if (!link || !validKey(link.verb) || !validKey(link.ref) ||
-        (link.deleted !== 0 && link.deleted !== 1) || (cmd.deleted && !link.deleted)) {
-      throw Error('invalid_command')
-    }
-    const key = JSON.stringify([link.verb, link.ref])
-    if (seen.has(key)) throw Error('invalid_command')
-    seen.add(key)
-  }
+  if (cmd.rels && !validDeltas(cmd.rels, cmd.deleted)) throw Error('invalid_command')
 }
 
 type StateRow = {
@@ -54,6 +45,17 @@ type StateRow = {
 }
 
 type Progress = 'delivered' | 'audited' | 'published'
+
+const orderSchema = `(
+  type TEXT NOT NULL, id TEXT NOT NULL, order_id TEXT NOT NULL, PRIMARY KEY(type,id,order_id)
+) WITHOUT ROWID`
+
+// Only issuing a print advances the floor. A refill or relink can temporarily
+// raise next without consuming the intervening print numbers.
+function printFloor(prior: number | undefined, next: number, issued: number): number {
+  if (prior === -1 || next < (prior ?? 0) + issued) throw Error('reservation_conflict')
+  return issued ? next : prior ?? 0
+}
 
 /**
  * Wake-local counts from real cursors, including failed transaction attempts.
@@ -139,9 +141,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS owner_claim_migration (
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), pos TEXT NOT NULL, done INTEGER NOT NULL
       );
-      CREATE TABLE IF NOT EXISTS owner_orders (
-        type TEXT NOT NULL, id TEXT NOT NULL, order_id TEXT NOT NULL, PRIMARY KEY(type,id,order_id)
-      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS owner_orders ${orderSchema};
     `)
   }
 
@@ -426,10 +426,6 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     return { remaining: remaining as number, next: next as number }
   }
 
-  #checkFloor(next: number, floor: number | undefined, claims: number) {
-    if (floor === -1 || next < (floor ?? 0) + claims) throw Error('reservation_conflict')
-  }
-
   /**
    * Before fencing for a logical restore, check the selected journal against
    * an empty replacement's claim ledger. The caller authenticates the archived
@@ -465,8 +461,7 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       if (!ledger) continue
       try {
         const { next } = this.#counters(row.data)
-        this.#checkFloor(next, ledger.floor, added)
-        if (added) ledger.floor = next
+        ledger.floor = printFloor(ledger.floor, next, added)
       } catch (error) {
         if (error instanceof Error && ['invalid_reservation', 'reservation_conflict'].includes(error.message)) {
           throw Error('reservation_requires_reconciliation')
@@ -493,15 +488,20 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   // The progress row and all its claims commit together, before any new write.
   #migrateClaims() {
     const done = this.ctx.storage.transactionSync(() => {
-      const progress = this.#sql.exec<{ pos: string, done: number }>(
-        'SELECT pos,done FROM owner_claim_migration WHERE singleton=1'
+      const progress = this.#sql.exec<{ pos: string, done: number, orders_pos?: string }>(
+        'SELECT * FROM owner_claim_migration WHERE singleton=1'
       ).toArray()[0]
       if (progress?.done) return true
-      let pos = progress?.pos ?? position('0')
+      // An older, interrupted migration recorded only the floor checkpoint.
+      // Rebuild its order set in bounded pages without reapplying any sales.
+      let pos = progress?.orders_pos ?? position('0')
       const rows = this.#sql.exec<{ pos: string, bytes: number }>(
         `SELECT pos,length(CAST(version AS BLOB))+length(CAST(receipt AS BLOB)) AS bytes
          FROM owner_versions WHERE pos>? ORDER BY pos LIMIT 64`, pos
       ).toArray()
+      // The legacy index may already contain orders from later pages. Track
+      // first appearances in journal order, committing this set with the cursor.
+      if (rows.length) this.#sql.exec(`CREATE TABLE IF NOT EXISTS owner_migration_orders ${orderSchema}`)
       let bytes = 0
       for (const row of rows) {
         if (bytes && bytes + row.bytes > 1 << 20) break
@@ -518,27 +518,41 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         if (!links.length && !sale) continue
         const { type, id } = version
         let added = 0
-        for (const link of links) added += this.#claimOrder(type, id, link.ref)
-        const prior = this.#floor(type, id) ?? 0
+        for (const link of links) {
+          this.#claimOrder(type, id, link.ref)
+          added += this.#sql.exec(
+            'INSERT OR IGNORE INTO owner_migration_orders(type,id,order_id) VALUES(?,?,?) RETURNING order_id',
+            type, id, link.ref
+          ).toArray().length
+        }
+        if (progress && pos <= progress.pos) continue
+        const prior = this.#floor(type, id)
         // Old owners may already have the order for a sale. Its receipt
         // still consumes a print. Re-linking a known order consumes none.
-        let next: number
+        let floor: number
         try {
-          next = this.#counters(version.data).next
-          this.#checkFloor(next, prior, sale ? 1 : added)
+          const { next } = this.#counters(version.data)
+          floor = printFloor(prior, next, sale ? 1 : added)
           if (next < links.length || (sale && (next !== sale.print + 1 ||
-              links.length !== 1 || links[0]!.ref !== sale.order))) next = -1
+              links.length !== 1 || links[0]!.ref !== sale.order))) floor = -1
         } catch (error) {
           // Quarantine inconsistent records without blocking unrelated writes.
           if (!(error instanceof Error) ||
               !['invalid_reservation', 'reservation_conflict'].includes(error.message)) throw error
-          next = -1
+          floor = -1
         }
-        this.#setFloor(type, id, next)
+        if (floor !== prior) this.#setFloor(type, id, floor)
       }
       const more = this.#sql.exec('SELECT 1 FROM owner_versions WHERE pos>? LIMIT 1', pos).toArray().length
-      this.#sql.exec('INSERT OR REPLACE INTO owner_claim_migration(singleton,pos,done) VALUES(1,?,?)',
-        pos, more ? 0 : 1)
+      if (more) {
+        if (!progress?.orders_pos) this.#sql.exec('ALTER TABLE owner_claim_migration ADD COLUMN orders_pos TEXT')
+        const floors = progress && progress.pos > pos ? progress.pos : pos
+        this.#sql.exec('INSERT OR REPLACE INTO owner_claim_migration(singleton,pos,done,orders_pos) VALUES(1,?,0,?)',
+          floors, pos)
+      } else {
+        if (rows.length) this.#sql.exec('DROP TABLE owner_migration_orders')
+        this.#sql.exec('INSERT OR REPLACE INTO owner_claim_migration(singleton,pos,done) VALUES(1,?,1)', pos)
+      }
       return !more
     })
     if (!done) throw Error('reservation_migration_pending')
@@ -699,8 +713,8 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
           const floor = this.#floor(type, id)
           if (floor !== undefined || claims) {
             const next = sale ? sale.result.print + 1 : this.#counters(row.data).next
-            this.#checkFloor(next, floor, claims)
-            if (claims) this.#setFloor(type, id, next)
+            const updated = printFloor(floor, next, claims)
+            if (updated !== floor) this.#setFloor(type, id, updated)
           }
         }
         changes.push(row)

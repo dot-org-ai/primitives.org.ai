@@ -586,15 +586,19 @@ const result = await db.Lead.forEach(async lead => {
 
 ### Durable forEach
 
-Persist progress to survive crashes:
+Use a provider with action storage and stable, unique item IDs. Processing
+records a checkpoint every ten completed or failed items and at the end of
+the run. A crash can repeat work after the last checkpoint, so make external
+effects idempotent. A notification or checkpoint error stops the run without
+retrying a successful operation.
 
 ```typescript
 const result = await db.Lead.forEach(processLead, {
   concurrency: 10,
-  persist: 'analyze-leads',
+  persist: 'analyze_leads',
 })
 
-// Resume after crash
+// Resume by ID. Recover the ID from the actions API if the caller lost the reply.
 await db.Lead.forEach(processLead, {
   resume: result.actionId,
 })
@@ -1313,7 +1317,7 @@ await db.Entity.forEach(fn, {
   maxRetries: 5,
   retryDelay: attempt => 2000 * Math.pow(2, attempt),
   timeout: 60000,  // 60 second timeout per item
-  persist: 'batch-job-123',  // Resume on crash
+  persist: 'batch_job_123',  // Save checkpoints for resume
 })
 ```
 

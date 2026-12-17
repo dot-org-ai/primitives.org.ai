@@ -21,7 +21,6 @@
  * @packageDocumentation
  */
 
-import { Semaphore } from './memory-provider.js'
 import { makeCacheKey } from './dataloader.js'
 import type { DBProvider } from './schema.js'
 import {
@@ -86,30 +85,9 @@ export interface DBPromiseOptions<T> {
   /** Executor function */
   executor: () => Promise<T>
   /** @deprecated Batch recording is scoped to each map call. */
-  batchContext?: BatchContext
+  batchContext?: unknown
   /** Actions API for persistence (injected by wrapEntityOperations) */
   actionsAPI?: ForEachActionsAPI
-}
-
-/** Batch context for recording map operations */
-interface BatchContext {
-  items: unknown[]
-  recordings: Map<string, PropertyRecording>
-}
-
-/** Recording of property accesses */
-interface PropertyRecording {
-  paths: Set<string>
-  relations: Map<string, RelationRecording>
-}
-
-/** Recording of relation accesses */
-interface RelationRecording {
-  type: string
-  isArray: boolean
-  nestedPaths: Set<string>
-  /** Nested relations accessed on this relation (e.g., customer.address where address is a relation) */
-  nestedRelations: Map<string, RelationRecording>
 }
 
 // =============================================================================
@@ -151,6 +129,7 @@ export type ForEachErrorAction = 'continue' | 'retry' | 'skip' | 'stop'
 export interface ForEachActionsAPI {
   create(data: { type: string; data: unknown; total?: number }): Promise<{ id: string }>
   get(id: string): Promise<ForEachActionState | null>
+  retry?(id: string): Promise<unknown>
   update(id: string, updates: Partial<ForEachActionState>): Promise<unknown>
 }
 
@@ -242,7 +221,7 @@ export interface ForEachOptions<T = unknown> {
 
   /**
    * Persist progress to actions (survives crashes)
-   * - `true`: Auto-name action as "{Entity}.forEach"
+   * - `true`: Auto-name the action with the entity type
    * - `string`: Custom action name
    */
   persist?: boolean | string
@@ -443,279 +422,158 @@ export class DBPromise<T> implements PromiseLike<T> {
       resume,
     } = options
 
+    if (!Number.isSafeInteger(concurrency) || concurrency < 1)
+      throw new RangeError('concurrency must be a positive integer')
+    const actions = this._options.actionsAPI
+    if ((persist || resume) && !actions)
+      throw new Error(
+        'Persistence requires actions API - use db.Entity.forEach instead of db.Entity.list().forEach'
+      )
+
     const startTime = Date.now()
+    const items = await this.resolve()
+    if (!Array.isArray(items)) throw new Error('forEach can only be called on array results')
+    const total = items.length
     const errors: ForEachResult['errors'] = []
     let completed = 0
     let failed = 0
     let skipped = 0
     let cancelled = false
     let actionId: string | undefined
+    const processedIds = new Set<string>()
+    let itemIds: string[] | undefined
 
-    // Persistence state
-    let processedIds = new Set<string>()
-    let persistCounter = 0
-    const getItemId = (item: unknown): string => extractEntityId(item) ?? String(item)
-
-    // Get actions API from options (injected by wrapEntityOperations)
-    const actionsAPI = this._options.actionsAPI
-
-    // Initialize persistence if enabled
-    if (persist || resume) {
-      if (!actionsAPI) {
-        throw new Error(
-          'Persistence requires actions API - use db.Entity.forEach instead of db.Entity.list().forEach'
-        )
-      }
-
-      // Auto-generate action type from entity name
-      const actionType =
-        typeof persist === 'string' ? persist : `${this._options.type ?? 'unknown'}.forEach`
-
+    if (actions && (persist || resume)) {
+      // A checkpoint must identify the same item even if a resumed list is reordered.
+      itemIds = Array.from(items, (item) => {
+        const id = extractEntityId(item) ?? (typeof item === 'number' ? String(item) : undefined)
+        if (!id) throw new Error('Persistent forEach requires stable item IDs')
+        return id
+      })
+      if (new Set(itemIds).size !== total)
+        throw new Error('Persistent forEach requires unique item IDs')
       if (resume) {
-        // Resume from existing action
-        const existingAction = await actionsAPI.get(resume)
-        if (existingAction) {
-          actionId = existingAction.id
-          processedIds = new Set(existingAction.data?.processedIds ?? [])
-          await actionsAPI.update(actionId, { status: 'active' })
-        } else {
-          throw new EntityNotFoundError('Action', resume, 'resume')
-        }
+        const previous = await actions.get(resume)
+        if (!previous) throw new EntityNotFoundError('Action', resume, 'resume')
+        actionId = previous.id
+        if (previous.status === 'failed') await actions.retry?.(actionId)
+        for (const id of previous.data.processedIds ?? []) processedIds.add(id)
       } else {
-        // Create new action
-        const action = await actionsAPI.create({
-          type: actionType,
-          data: { processedIds: [] },
-        })
-        actionId = action.id
+        const type =
+          typeof persist === 'string' ? persist : `forEach_${this._options.type ?? 'unknown'}`
+        actionId = (await actions.create({ type, total, data: { processedIds: [] } })).id
       }
+      await actions.update(actionId, { total, status: 'active' })
     }
 
-    // Resolve the items
-    const items = await this.resolve()
-    if (!Array.isArray(items)) {
-      throw new Error('forEach can only be called on array results')
+    const progress = () => completed + failed + skipped
+    const elapsed = () => Date.now() - startTime
+    // Serialize checkpoints so an older slow write cannot erase newer progress.
+    let checkpoint: Promise<unknown> = Promise.resolve()
+    const record = async (id: string) => {
+      if (!actions || !actionId) return
+      processedIds.add(id)
+      if ((completed + failed) % 10 !== 0) return
+      const updates = { progress: progress(), data: { processedIds: [...processedIds] } }
+      const key = actionId
+      checkpoint = checkpoint.then(() => actions.update(key, updates))
+      await checkpoint
     }
 
-    const total = items.length
-
-    // Update action with total if persistence is enabled
-    if ((persist || resume) && actionId && actionsAPI) {
-      await actionsAPI.update(actionId, { total, status: 'active' })
-    }
-
-    // Helper to calculate progress
-    const getProgress = (index: number, current?: unknown): ForEachProgress => {
-      const elapsed = Date.now() - startTime
-      const processed = completed + failed + skipped
-      const rate = processed > 0 ? (processed / elapsed) * 1000 : 0
-      const remaining = rate > 0 && total ? ((total - processed) / rate) * 1000 : undefined
-
-      return {
-        index,
-        total,
-        completed,
-        failed,
-        skipped,
-        current,
-        elapsed,
-        ...(remaining !== undefined && { remaining }),
-        rate,
-      }
-    }
-
-    // Helper to persist progress
-    const persistProgress = async (itemId: string): Promise<void> => {
-      if ((!persist && !resume) || !actionId || !actionsAPI) return
-
-      processedIds.add(itemId)
-      persistCounter++
-
-      // Persist every 10 items to reduce overhead
-      if (persistCounter % 10 === 0) {
-        await actionsAPI.update(actionId, {
-          progress: completed + failed + skipped,
-          data: { processedIds: Array.from(processedIds) },
-        })
-      }
-    }
-
-    // Helper to get retry delay
-    const getRetryDelay = (attempt: number): number => {
-      return typeof retryDelay === 'function' ? retryDelay(attempt) : retryDelay
-    }
-
-    // Helper to handle error - use asItem for type conversion
-    const handleError = async (
-      error: Error,
-      item: unknown,
-      attempt: number
-    ): Promise<ForEachErrorAction> => {
-      if (typeof onError === 'function') {
-        return onError(error, asItem(item), attempt)
-      }
-      return onError
-    }
-
-    // Process a single item with retries
-    const processItem = async (item: unknown, index: number): Promise<void> => {
-      if (cancelled || signal?.aborted) {
-        cancelled = true
-        return
-      }
-
-      // Check if already processed (for resume)
-      const itemId = getItemId(item)
-      if (processedIds.has(itemId)) {
+    type Item = T extends (infer I)[] ? I : T
+    const processItem = async (item: Item, index: number) => {
+      const id = itemIds?.[index]
+      if (id !== undefined && processedIds.has(id)) {
         skipped++
         return
       }
-
-      let attempt = 0
-      while (true) {
+      for (let attempt = 1; !cancelled && !signal?.aborted; attempt++) {
+        // Only failure of the operation itself can justify repeating its effects.
+        let value: U
         try {
-          // Create timeout wrapper if needed - use asCallback for type conversion
-          let result: U
-          const typedCallback = asCallback(callback)
-          if (timeout) {
-            const timeoutPromise = new Promise<never>((_, reject) => {
-              setTimeout(() => reject(new Error(`Timeout after ${timeout}ms`)), timeout)
-            })
-            result = await Promise.race([
-              Promise.resolve(typedCallback(item, index)),
-              timeoutPromise,
-            ])
+          value = timeout
+            ? await withTimeout(() => callback(item, index), timeout)
+            : await callback(item, index)
+        } catch (cause) {
+          const error = cause instanceof Error ? cause : new Error(String(cause))
+          const action =
+            typeof onError === 'function' ? await onError(error, item, attempt) : onError
+          if (action === 'retry' && attempt <= maxRetries && !signal?.aborted && !cancelled) {
+            await sleep(typeof retryDelay === 'function' ? retryDelay(attempt) : retryDelay)
+            continue
+          }
+          if (action === 'skip') {
+            skipped++
           } else {
-            result = await typedCallback(item, index)
+            failed++
+            errors.push({ item, error, index })
+            if (action === 'stop') cancelled = true
+            if (id !== undefined) await record(id)
           }
-
-          // Success
-          completed++
-          await persistProgress(itemId)
-          await onComplete?.(asItem(item), result, index)
-          onProgress?.(getProgress(index, item))
-          return
-        } catch (error) {
-          attempt++
-          const action = await handleError(error as Error, item, attempt)
-
-          switch (action) {
-            case 'retry':
-              if (attempt <= maxRetries) {
-                await sleep(getRetryDelay(attempt))
-                continue // Retry
-              }
-              // Fall through to continue if max retries exceeded
-              failed++
-              await persistProgress(itemId) // Still mark as processed
-              errors.push({ item, error: error as Error, index })
-              onProgress?.(getProgress(index, item))
-              return
-
-            case 'skip':
-              skipped++
-              onProgress?.(getProgress(index, item))
-              return
-
-            case 'stop':
-              failed++
-              await persistProgress(itemId)
-              errors.push({ item, error: error as Error, index })
-              cancelled = true
-              return
-
-            case 'continue':
-            default:
-              failed++
-              await persistProgress(itemId)
-              errors.push({ item, error: error as Error, index })
-              onProgress?.(getProgress(index, item))
-              return
-          }
+          break
         }
+        completed++
+        if (id !== undefined) await record(id)
+        await onComplete?.(item, value, index)
+        break
       }
-    }
 
-    // Process items with concurrency
-    try {
-      if (concurrency === 1) {
-        // Sequential processing
-        for (let i = 0; i < items.length; i++) {
-          if (cancelled || signal?.aborted) {
-            cancelled = true
-            break
-          }
-          await processItem(items[i], i)
-        }
-      } else {
-        // Concurrent processing with semaphore
-        const semaphore = new Semaphore(concurrency)
-        const promises: Promise<void>[] = []
-
-        for (let i = 0; i < items.length; i++) {
-          if (cancelled || signal?.aborted) {
-            cancelled = true
-            break
-          }
-
-          const itemIndex = i
-          const item = items[i]
-
-          promises.push(
-            semaphore.acquire().then(async (release) => {
-              try {
-                await processItem(item, itemIndex)
-              } finally {
-                release()
-              }
-            })
-          )
-        }
-
-        await Promise.all(promises)
-      }
-    } finally {
-      // Final persistence update
-      if ((persist || resume) && actionId && actionsAPI) {
-        const finalResult: ForEachResult = {
+      if (onProgress) {
+        const ms = elapsed()
+        const rate = ms > 0 ? (progress() * 1000) / ms : 0
+        await onProgress({
+          index,
           total,
           completed,
           failed,
           skipped,
-          elapsed: Date.now() - startTime,
-          errors,
-          cancelled,
-          actionId,
-        }
-
-        const updatePayload: Partial<ForEachActionState> = {
-          status: cancelled ? 'failed' : 'completed',
-          progress: completed + failed + skipped,
-          data: { processedIds: Array.from(processedIds) },
-          result: finalResult,
-        }
-        const errorMessage = cancelled
-          ? 'Cancelled'
-          : errors.length > 0
-          ? `${errors.length} items failed`
-          : undefined
-        if (errorMessage !== undefined) {
-          updatePayload.error = errorMessage
-        }
-        await actionsAPI.update(actionId, updatePayload)
+          current: item,
+          elapsed: ms,
+          rate,
+          ...(rate > 0 && { remaining: ((total - progress()) * 1000) / rate }),
+        })
       }
     }
 
-    return {
+    // Pull one item at a time per worker. Drain in-flight callbacks before saving
+    // the final checkpoint, including when a notification or checkpoint fails.
+    const pending = items.entries()
+    const worker = async () => {
+      try {
+        for (const [index, item] of pending) {
+          if (cancelled || signal?.aborted) break
+          await processItem(asItem<Item>(item), index)
+        }
+      } catch (error) {
+        cancelled = true
+        throw error
+      }
+    }
+    const workers = Array.from({ length: Math.min(concurrency, total) }, worker)
+    const outcomes = await Promise.allSettled(workers)
+    const rejected = outcomes.find((outcome) => outcome.status === 'rejected')
+    cancelled ||= !!signal?.aborted
+    const result: ForEachResult = {
       total,
       completed,
       failed,
       skipped,
-      elapsed: Date.now() - startTime,
+      elapsed: elapsed(),
       errors,
       cancelled,
-      ...(actionId !== undefined && { actionId }),
+      ...(actionId && { actionId }),
     }
+    if (actions && actionId) {
+      await actions.update(actionId, {
+        status: cancelled ? 'failed' : 'completed',
+        progress: progress(),
+        data: { processedIds: [...processedIds] },
+        result,
+        ...(cancelled ? { error: 'Cancelled' } : failed ? { error: `${failed} items failed` } : {}),
+      })
+    }
+    if (rejected) throw rejected.reason
+    return result
   }
 
   /**
@@ -886,6 +744,18 @@ const DB_PROXY_HANDLERS: ProxyHandler<DBPromise<unknown>> = {
 // =============================================================================
 // Helper Functions
 // =============================================================================
+
+async function withTimeout<T>(run: () => T | Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`Timeout after ${ms}ms`)), ms)
+    })
+    return await Promise.race([run(), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 /**
  * Sleep helper
