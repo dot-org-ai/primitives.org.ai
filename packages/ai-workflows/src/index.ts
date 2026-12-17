@@ -60,6 +60,8 @@
  * ```
  */
 
+export { DBProviderAdapter, createDBProviderAdapter } from './db-provider-adapter.js'
+
 // Main Workflow API
 export { Workflow, createTestContext, parseEvent, type WorkflowInstance } from './workflow.js'
 
