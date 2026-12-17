@@ -1858,6 +1858,7 @@ export async function executeNLQuery<T>(
   schema: ParsedSchema,
   targetType?: string
 ): Promise<NLQueryResult<T>> {
+  const resolveProvider = providerFor(schema)
   // Import applyFilters for MongoDB-style filter support
   const { applyFilters } = await import('./schema/nl-query-generator.js')
 
@@ -1959,6 +1960,12 @@ export function createNLQueryFn<T>(schema: ParsedSchema, typeName?: string): NLQ
 // =============================================================================
 
 let globalProvider: DBProvider | null = null
+// A parsed schema is unique to one DB() instance. Lazy relationship getters
+// and tagged queries must use the same provider as the originating instance.
+const injected = new WeakMap<ParsedSchema, () => Promise<DBProvider>>()
+function providerFor(schema: ParsedSchema) {
+  return injected.get(schema) ?? resolveProvider
+}
 let providerPromise: Promise<DBProvider> | null = null
 
 /** File count threshold for suggesting ClickHouse upgrade */
@@ -2283,7 +2290,7 @@ export function DB<TSchema extends DatabaseSchema>(
       relationInfo.set(entityName, fieldRelations)
     }
   }
-  setSchemaRelationInfo(relationInfo)
+  if (!options?.provider) setSchemaRelationInfo(relationInfo)
 
   // Add system entities to the parsed schema (Noun, Verb, Edge)
   addSystemEntities(parsedSchema)
@@ -2325,6 +2332,9 @@ export function DB<TSchema extends DatabaseSchema>(
     })
     return localProviderPromise
   }
+
+  if (options?.provider) injected.set(parsedSchema, getProvider)
+  const readContext = options?.provider ? { getProvider, relationInfo } : undefined
 
   // Configure provider with embeddings settings if provided
   if (options?.embeddings) {
@@ -2460,9 +2470,9 @@ export function DB<TSchema extends DatabaseSchema>(
   for (const [entityName, entity] of parsedSchema.entities) {
     if (entityName === 'Edge') {
       // Special handling for Edge entity - query from in-memory edge records + runtime edges
-      const edgeOps = createEdgeEntityOperations(allEdgeRecords, resolveProvider)
+      const edgeOps = createEdgeEntityOperations(allEdgeRecords, getProvider)
       entityOperations[entityName] = makeCallableEntityOps(
-        wrapEntityOperations(entityName, edgeOps, forEachActionsAPI) as unknown as Record<
+        wrapEntityOperations(entityName, edgeOps, forEachActionsAPI, readContext) as unknown as Record<
           string,
           unknown
         >,
@@ -2472,7 +2482,7 @@ export function DB<TSchema extends DatabaseSchema>(
       // Noun entity - auto-generated from schema entity types
       const nounOps = createNounEntityOperations(allNounRecords)
       entityOperations[entityName] = makeCallableEntityOps(
-        wrapEntityOperations(entityName, nounOps, forEachActionsAPI) as unknown as Record<
+        wrapEntityOperations(entityName, nounOps, forEachActionsAPI, readContext) as unknown as Record<
           string,
           unknown
         >,
@@ -2482,7 +2492,7 @@ export function DB<TSchema extends DatabaseSchema>(
       // Verb entity - standard verbs with conjugation forms
       const verbOps = createVerbEntityOperations(allVerbRecords)
       entityOperations[entityName] = makeCallableEntityOps(
-        wrapEntityOperations(entityName, verbOps, forEachActionsAPI) as unknown as Record<
+        wrapEntityOperations(entityName, verbOps, forEachActionsAPI, readContext) as unknown as Record<
           string,
           unknown
         >,
@@ -2491,7 +2501,7 @@ export function DB<TSchema extends DatabaseSchema>(
     } else {
       const baseOps = createEntityOperations(entityName, entity, parsedSchema)
       // Wrap with DBPromise for chainable queries, inject actions for forEach persistence
-      const wrappedOps = wrapEntityOperations(entityName, baseOps, forEachActionsAPI)
+      const wrappedOps = wrapEntityOperations(entityName, baseOps, forEachActionsAPI, readContext)
 
       // Add draft and resolve with event emission
       const draftFn = async (
@@ -3917,6 +3927,7 @@ function createEntityOperations<T>(
   entity: ParsedEntity,
   schema: ParsedSchema
 ): EntityOperations<T> {
+  const resolveProvider = providerFor(schema)
   return {
     async get(id: string): Promise<T | null> {
       const provider = await resolveProvider()
@@ -4457,6 +4468,7 @@ function hydrateEntity(
   entity: ParsedEntity,
   schema: ParsedSchema
 ): Record<string, unknown> {
+  const resolveProvider = providerFor(schema)
   const hydrated: Record<string, unknown> = { ...data }
   const id = (data['$id'] || data['id']) as string
   const typeName = entity.name

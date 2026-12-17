@@ -94,8 +94,14 @@ interface DBDependency {
   relation?: string
 }
 
+interface ReadContext {
+  getProvider(): Promise<DBProvider>
+  relationInfo: Map<string, Map<string, string>>
+}
+
 /** Options for DBPromise creation */
 export interface DBPromiseOptions<T> {
+  readContext?: ReadContext | undefined
   /** The entity type */
   type?: string
   /** Parent promise (for relationship chains) */
@@ -369,7 +375,7 @@ export class DBPromise<T> implements PromiseLike<T> {
 
     // If result is an array, wrap it with batch-loading map
     if (Array.isArray(result)) {
-      this._resolvedValue = createBatchLoadingArray(result) as T
+      this._resolvedValue = createBatchLoadingArray(result, this._options.readContext) as T
     } else {
       this._resolvedValue = result
     }
@@ -397,6 +403,7 @@ export class DBPromise<T> implements PromiseLike<T> {
     const parentPromise = this
 
     return new DBPromise<U[]>({
+      readContext: this._options.readContext,
       ...(this._options.type !== undefined && { type: this._options.type }),
       executor: async () => {
         // Resolve the parent array
@@ -431,7 +438,7 @@ export class DBPromise<T> implements PromiseLike<T> {
 
         // Phase 2: Analyze recordings and batch-load relations
         const batchLoads = analyzeBatchLoads(recordings, items)
-        const loadedRelations = await executeBatchLoads(batchLoads, recordings)
+        const loadedRelations = await executeBatchLoads(batchLoads, recordings, this._options.readContext)
 
         // Phase 3: Re-run callback with enriched items that have loaded relations
         const enrichedItems: Record<string, unknown>[] = []
@@ -460,6 +467,7 @@ export class DBPromise<T> implements PromiseLike<T> {
     const parentPromise = this
 
     return new DBPromise<T>({
+      readContext: this._options.readContext,
       ...(this._options.type !== undefined && { type: this._options.type }),
       executor: async () => {
         const items = await parentPromise.resolve()
@@ -481,6 +489,7 @@ export class DBPromise<T> implements PromiseLike<T> {
     const parentPromise = this
 
     return new DBPromise<T>({
+      readContext: this._options.readContext,
       ...(this._options.type !== undefined && { type: this._options.type }),
       executor: async () => {
         const items = await parentPromise.resolve()
@@ -500,6 +509,7 @@ export class DBPromise<T> implements PromiseLike<T> {
     const parentPromise = this
 
     return new DBPromise<T>({
+      readContext: this._options.readContext,
       ...(this._options.type !== undefined && { type: this._options.type }),
       executor: async () => {
         const items = await parentPromise.resolve()
@@ -518,6 +528,7 @@ export class DBPromise<T> implements PromiseLike<T> {
     const parentPromise = this
 
     return new DBPromise({
+      readContext: this._options.readContext,
       ...(this._options.type !== undefined && { type: this._options.type }),
       executor: async () => {
         const items = await parentPromise.resolve()
@@ -952,7 +963,7 @@ const INTERNAL_PROPS = new Set(['accessedProps', 'path', 'isResolved'])
  * Type-safe interface for accessing DBPromise internals in proxy context.
  */
 interface DBPromiseInternals {
-  _options: { type?: string }
+  _options: DBPromiseOptions<unknown>
   accessedProps: Set<string>
   path: string[]
   isResolved: boolean
@@ -1014,6 +1025,7 @@ const DB_PROXY_HANDLERS: ProxyHandler<DBPromise<unknown>> = {
     const internals = target as unknown as DBPromiseInternals
     const typeValue = internals._options?.type
     return new DBPromise<unknown>({
+      readContext: internals._options.readContext,
       ...(typeValue !== undefined && { type: typeValue }),
       parent: target,
       propertyPath: [...target.path, prop],
@@ -1060,7 +1072,7 @@ function getNestedValue(obj: unknown, path: string[]): unknown {
  * Create an array that has a batch-loading map method
  * When .map() is called on the resolved array, it performs batch loading of relations
  */
-function createBatchLoadingArray<T>(items: T[]): T[] {
+function createBatchLoadingArray<T>(items: T[], readContext?: ReadContext): T[] {
   // Create a new array with all the original items
   const batchArray = [...items] as T[] & {
     map: <U>(callback: (item: T, index: number) => U) => U[] | Promise<U[]>
@@ -1110,7 +1122,7 @@ function createBatchLoadingArray<T>(items: T[]): T[] {
       // Phase 2 & 3: Async batch loading path (returns a Promise)
       return (async () => {
         const batchLoads = analyzeBatchLoads(recordings, items)
-        const loadedRelations = await executeBatchLoads(batchLoads, recordings)
+        const loadedRelations = await executeBatchLoads(batchLoads, recordings, readContext)
 
         // Re-run callback with enriched items that have loaded relations
         const enrichedItems: Record<string, unknown>[] = []
@@ -1402,11 +1414,12 @@ interface NestedRelationInfo {
  */
 async function executeBatchLoads(
   batchLoads: Map<string, { type: string; ids: string[] }>,
-  recordings?: PropertyRecording[]
+  recordings?: PropertyRecording[],
+  readContext?: ReadContext
 ): Promise<Map<string, Map<string, unknown>>> {
   const results = new Map<string, Map<string, unknown>>()
 
-  const provider = await getProvider()
+  const provider = await (readContext ? readContext.getProvider() : getProvider())
   if (!provider) {
     // No provider available, return empty results
     for (const [relationName] of batchLoads) {
@@ -1493,7 +1506,9 @@ async function executeBatchLoads(
               }
               // Then, try to get from schema info using the entity's $type
               if (!nestedType && entityType) {
-                nestedType = getRelatedType(entityType, nestedPath)
+                nestedType = readContext
+                  ? readContext.relationInfo.get(entityType)?.get(nestedPath)
+                  : getRelatedType(entityType, nestedPath)
               }
             }
           } else if (isPlainObject(nestedValue)) {
@@ -1529,7 +1544,8 @@ async function executeBatchLoads(
 
         const nestedResults = await executeBatchLoads(
           nestedBatchLoads,
-          nestedRecordings.length > 0 ? nestedRecordings : undefined
+          nestedRecordings.length > 0 ? nestedRecordings : undefined,
+          readContext
         )
 
         // Enrich the already-loaded entities with their nested relations
@@ -1752,11 +1768,13 @@ interface WrapEntityOutput<T> {
 export function wrapEntityOperations<T>(
   typeName: string,
   operations: WrapEntityInput<T>,
-  actionsAPI?: ForEachActionsAPI
+  actionsAPI?: ForEachActionsAPI,
+  readContext?: ReadContext
 ): WrapEntityOutput<T> {
   return {
     get(id: string): DBPromise<T | null> {
       return new DBPromise({
+        readContext,
         type: typeName,
         executor: () => operations.get(id),
         ...(actionsAPI !== undefined && { actionsAPI }),
@@ -1765,6 +1783,7 @@ export function wrapEntityOperations<T>(
 
     list(options?: ListOptions): DBPromise<T[]> {
       return new DBPromise({
+        readContext,
         type: typeName,
         executor: () => operations.list(options),
         ...(actionsAPI !== undefined && { actionsAPI }),
@@ -1773,6 +1792,7 @@ export function wrapEntityOperations<T>(
 
     find(where: Partial<T>): DBPromise<T[]> {
       return new DBPromise({
+        readContext,
         type: typeName,
         executor: () => operations.find(where),
         ...(actionsAPI !== undefined && { actionsAPI }),
@@ -1781,6 +1801,7 @@ export function wrapEntityOperations<T>(
 
     search(query: string, options?: SearchOptions): DBPromise<T[]> {
       return new DBPromise({
+        readContext,
         type: typeName,
         executor: () => operations.search(query, options),
         ...(actionsAPI !== undefined && { actionsAPI }),
@@ -1789,6 +1810,7 @@ export function wrapEntityOperations<T>(
 
     first(): DBPromise<T | null> {
       return new DBPromise({
+        readContext,
         type: typeName,
         executor: async () => {
           const items = await operations.list({ limit: 1 })
@@ -1836,6 +1858,7 @@ export function wrapEntityOperations<T>(
       const listOptions = options.where ? { where: options.where } : undefined
 
       const listPromise = new DBPromise<T[]>({
+        readContext,
         type: typeName,
         executor: () => operations.list(listOptions),
         ...(actionsAPI !== undefined && { actionsAPI }),
