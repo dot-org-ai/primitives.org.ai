@@ -5,7 +5,7 @@
  */
 
 import type { Task, AnyTask, CreateTaskOptions, WorkerRef, TaskResult, TaskEvent } from './types.js'
-import { blockers, isTerminal } from './eligibility.js'
+import { blockers, isTerminal, validScheduledTime } from './eligibility.js'
 import { taskQueue } from './queue.js'
 export { startTask } from './queue.js'
 
@@ -92,6 +92,7 @@ export async function createTaskWithId<TInput = unknown, TOutput = unknown>(
     task.dependencies = blockers(options.dependencies)
   }
   if (options.scheduledFor !== undefined) {
+    if (!validScheduledTime(options.scheduledFor)) throw new Error('Invalid scheduled time')
     task.scheduledFor = options.scheduledFor
   }
   if (options.deadline !== undefined) {

@@ -16,6 +16,10 @@ export function isDue(task: Pick<AnyTask, 'scheduledFor'>, now: Date): boolean {
   return task.scheduledFor === undefined || task.scheduledFor <= now
 }
 
+export function validScheduledTime(time: Date): boolean {
+  return time instanceof Date && Number.isFinite(time.getTime())
+}
+
 export function isTerminal(status: TaskStatus | 'scheduled'): boolean {
   return status === 'completed' || status === 'failed' || status === 'cancelled'
 }

@@ -116,6 +116,19 @@ describe('TaskServiceCore (RpcTarget)', () => {
       expect(task.status).toBe('scheduled')
     })
 
+    it('refuses invalid times without claiming the ID or changing the task', async () => {
+      const options = { id: 'invalid-time', name: 'Timed task', description: 'Schedule later' }
+      const scheduledFor = new Date(NaN)
+      await expect(service.create({ ...options, scheduledFor })).rejects.toThrow(
+        'Invalid scheduled time'
+      )
+      const task = await service.create(options)
+      await expect(service.schedule(task.id, scheduledFor)).rejects.toThrow(
+        'Invalid scheduled time'
+      )
+      expect(await service.getStatus(task.id)).toEqual(task)
+    })
+
     it('creates a task with deadline', async () => {
       const deadline = new Date(Date.now() + 86400000) // 24 hours
       const task = await service.create({
