@@ -7,6 +7,12 @@ import {
 
 export type OwnerOperation = 'read' | 'write' | 'ack' | 'deliver'
 
+// Worker RPC requires a serializable result shape. The portable Receipt
+// contract also accommodates other owner implementations.
+export interface OwnerReceipt extends Receipt {
+  result: { order: string, print: number } | { type: string, id: string }
+}
+
 /** Decimal text preserves UInt64 positions through SQLite and Worker RPC. */
 function position(seq: string): string {
   if (typeof seq !== 'string' || !/^(0|[1-9][0-9]{0,19})$/.test(seq) ||
@@ -155,6 +161,8 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   }
 
   protected get backlogCap(): number { return 10_000 }
+  /** Override only for a gateway that verifies the entire batch up front. */
+  protected get maxBatchSize(): number { return 0 }
   protected get alarmDelayMs(): number { return 1000 }
   protected get deliveryBatchSize(): number { return 100 }
 
@@ -336,109 +344,157 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     }
   }
 
-  async mutate(route: Route, cmd: Command): Promise<Receipt> {
-    this.#usage.attempts++
+  async mutate(route: Route, cmd: Command): Promise<OwnerReceipt> {
+    return (await this.#write(route, [cmd], false))[0]!
+  }
+
+  /** One private grant and one synchronous commit. The gateway must verify
+   * the authenticated actor, write permission and record routing for every
+   * command. Existing single-row receipts can be replayed in any batch. */
+  async mutateBatch(route: Route, commands: Command[], generation: number): Promise<OwnerReceipt[]> {
+    const maximum = this.maxBatchSize
+    if (!Number.isInteger(maximum) || maximum <= 0) throw Error('batch_disabled')
+    if (!Array.isArray(commands) || !commands.length || commands.length > Math.min(maximum, 64)) {
+      throw Error('invalid_batch')
+    }
+    if (generation !== route.gen) throw Error('stale_generation')
+    return this.#write(route, commands, true)
+  }
+
+  async #write(route: Route, commands: Command[], bounded: boolean) {
+    this.#usage.attempts += commands.length
     try {
-      return await this.#mutate(route, cmd)
+      return await this.#commit(route, commands, bounded)
     } catch (error) {
-      this.#usage.failures++
+      this.#usage.failures += commands.length
       throw error
     }
   }
 
-  async #mutate(route: Route, cmd: Command): Promise<Receipt> {
+  async #commit(route: Route, commands: Command[], bounded: boolean) {
     await this.#grant(route, 'write')
-    validateCommand(cmd)
-    // Sessions rotate while retries are outstanding. The authenticated actor
-    // remains part of the input and the original session stays in history.
-    const { session: _session, ...intent } = cmd
-    const encoded = canonical(intent)
-    this.#usage.intentBytes += Buffer.byteLength(encoded)
-    const inputHash = sha256(encoded)
+    if (bounded && Buffer.byteLength(JSON.stringify(commands)) > 512 << 10) throw Error('batch_too_large')
+    const prepared = Array.from(commands, cmd => {
+      validateCommand(cmd)
+      if (bounded && (cmd.actor !== commands[0]!.actor || cmd.session !== commands[0]!.session)) {
+        throw Error('mixed_batch_identity')
+      }
+      // Sessions rotate while retries are outstanding. The authenticated actor
+      // remains part of the input and the original session stays in history.
+      const { session: _session, ...intent } = cmd
+      const encoded = canonical(intent)
+      this.#usage.intentBytes += Buffer.byteLength(encoded)
+      return { cmd, intent, inputHash: sha256(encoded) }
+    })
     // Arm before the write. A rollback may cause an idle wakeup. A committed
     // row cannot be stranded between the SQLite commit and alarm registration.
     if (this.deliver && await this.ctx.storage.getAlarm() === null) {
       await this.ctx.storage.setAlarm(Date.now() + this.alarmDelayMs)
     }
-    let recorded: { versionBytes: number, receiptBytes: number, links: number, pending: number } | undefined
+    const changes: Version[] = []
+    let versionBytes = 0, receiptBytes = 0, links = 0, pending = 0
     const result = this.ctx.storage.transactionSync(() => {
       const state = this.#check(route)
-      const { act, step, key, type, id, event, actor, session } = cmd
-      const prior = this.#sql.exec<{ receipt: string, version: string }>(
-        'SELECT receipt,version FROM owner_versions WHERE (act=? AND step=?) OR (idem=? AND step=?)',
-        act, step, key, step
-      ).toArray()[0]
-      if (prior) {
-        const receipt: Receipt = JSON.parse(prior.receipt)
-        // Earlier preview receipts hashed the original session too. Compare
-        // against the immutable journal rather than rewriting those receipts.
-        if (receipt.inputHash !== inputHash &&
-            receipt.inputHash !== sha256(canonical({ ...intent, session: JSON.parse(prior.version).session }))) {
-          throw Error('idempotency_conflict')
+      const latest = new Map<string, Version>()
+      let head: Head | undefined
+      const receipts = prepared.map(({ cmd, intent, inputHash }) => {
+        const { act, step, key, type, id, event, actor, session } = cmd
+        const prior = this.#sql.exec<{ receipt: string, pos: string }>(
+          'SELECT receipt,pos FROM owner_versions WHERE (act=? AND step=?) OR (idem=? AND step=?)',
+          act, step, key, step
+        ).toArray()[0]
+        if (prior) {
+          const receipt: OwnerReceipt = JSON.parse(prior.receipt)
+          // Only old preview hashes need to load the original session. A
+          // matching receipt avoids loading an arbitrarily large document.
+          if (receipt.inputHash !== inputHash) {
+            const { version } = this.#sql.exec<{ version: string }>(
+              'SELECT version FROM owner_versions WHERE pos=?', prior.pos
+            ).one()
+            if (receipt.inputHash !== sha256(canonical({ ...intent, session: JSON.parse(version).session }))) {
+              throw Error('idempotency_conflict')
+            }
+          }
+          return receipt
         }
+        if (!head) {
+          head = this.#head(route)
+          pending = this.#pending(head, state)
+        }
+        const expected = cmd.expectedHead
+        if (expected !== undefined && (!expected || routeKey(expected) !== routeKey(route) ||
+            expected.seq !== head.seq || expected.digest !== head.digest)) throw Error('head_conflict')
+        if (pending >= this.backlogCap) throw Error('backlog_full')
+        const record = JSON.stringify([type, id])
+        const prev = latest.get(record) ?? this.#get(type, id)
+        if (cmd.expected !== undefined && cmd.expected !== (prev?.seq ?? '0')) throw Error('version_conflict')
+        const live = prev && !prev.deleted ? prev : null
+        const deleted = cmd.deleted ?? 0
+        if (!live && (cmd.data === undefined || deleted || cmd.reserve)) throw Error('not_found')
+        const sale = cmd.reserve && live ? this.#reservation(live, cmd.reserve.order) : undefined
+        const rels = deleted
+          ? this.#links(type, id).map(link => ({ ...link, deleted: 1 as const }))
+          : sale?.rels ?? cmd.rels ?? []
+        const seq = (BigInt(head.seq) + 1n).toString()
+        const row = sealVersion({
+          ...route, seq, prev: head.digest, ts: Date.now(), actor, session, act, step,
+          source: 'digital-objects', type, id, event, deleted, rels,
+          data: deleted ? '' : sale?.data ?? cmd.data ?? live?.data ?? '',
+          content: deleted ? '' : cmd.content ?? live?.content ?? '',
+        })
+        const receipt: OwnerReceipt = {
+          ...at(route, seq, row.digest), act, step, key, inputHash, result: sale?.result ?? { type, id },
+        }
+        const versionText = JSON.stringify(row)
+        const receiptText = JSON.stringify(receipt)
+        versionBytes += Buffer.byteLength(versionText)
+        receiptBytes += Buffer.byteLength(receiptText)
+        // A small patch can inherit a large value or tombstone many links.
+        if (bounded && versionBytes + receiptBytes > 1 << 20) throw Error('batch_too_large')
+        if (!state && !changes.length) this.#init(route)
+        this.#sql.exec(
+          'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
+          position(seq), row.digest, versionText, act, step, key, receiptText
+        )
+        for (const link of rels) {
+          // Imported reserved orders retain their claims after unlinking.
+          if (!sale && !link.deleted && link.verb === 'reservedBy') {
+            this.#sql.exec(
+              'INSERT OR IGNORE INTO owner_orders(type,id,order_id) VALUES(?,?,?)', type, id, link.ref
+            )
+          }
+          this.#sql.exec(link.deleted
+            ? 'DELETE FROM owner_links WHERE type=? AND id=? AND verb=? AND ref=?'
+            : 'INSERT OR IGNORE INTO owner_links(type,id,verb,ref) VALUES(?,?,?,?)',
+            type, id, link.verb, link.ref)
+        }
+        changes.push(row)
+        links += rels.length
+        pending++
+        head = row
+        latest.set(record, row)
         return receipt
-      }
-      const head = this.#head(route)
-      const expected = cmd.expectedHead
-      if (expected !== undefined && (!expected || routeKey(expected) !== routeKey(route) ||
-          expected.seq !== head.seq || expected.digest !== head.digest)) throw Error('head_conflict')
-      const pending = this.#pending(head, state)
-      if (pending >= this.backlogCap) throw Error('backlog_full')
-      const prev = this.#get(type, id)
-      if (cmd.expected !== undefined && cmd.expected !== (prev?.seq ?? '0')) throw Error('version_conflict')
-      const live = prev && !prev.deleted ? prev : null
-      const deleted = cmd.deleted ?? 0
-      if (!live && (cmd.data === undefined || deleted || cmd.reserve)) throw Error('not_found')
-      const sale = cmd.reserve && live ? this.#reservation(live, cmd.reserve.order) : undefined
-      const rels = deleted
-        ? this.#links(type, id).map(link => ({ ...link, deleted: 1 as const }))
-        : sale?.rels ?? cmd.rels ?? []
-      const seq = (BigInt(head.seq) + 1n).toString()
-      const row = sealVersion({
-        ...route, seq, prev: head.digest, ts: Date.now(), actor, session, act, step,
-        source: 'digital-objects', type, id, event, deleted, rels,
-        data: deleted ? '' : sale?.data ?? cmd.data ?? live?.data ?? '',
-        content: deleted ? '' : cmd.content ?? live?.content ?? '',
       })
-      const receipt: Receipt = {
-        ...at(route, seq, row.digest), act, step, key, inputHash, result: sale?.result ?? { type, id },
+      // Every journal position and receipt is durable. Only the final pointer
+      // per document is visible at commit, so coalesce that secondary index.
+      const docs = [...latest.values()]
+      for (let i = 0; i < docs.length; i += 24) {
+        const group = docs.slice(i, i + 24)
+        this.#sql.exec(
+          'INSERT INTO owner_docs(type,id,pos) VALUES ' + group.map(() => '(?,?,?)').join(',') +
+            ' ON CONFLICT(type,id) DO UPDATE SET pos=excluded.pos',
+          ...group.flatMap(doc => [doc.type, doc.id, position(doc.seq)])
+        )
       }
-      if (!state) this.#init(route)
-      const versionText = JSON.stringify(row)
-      const receiptText = JSON.stringify(receipt)
-      this.#sql.exec(
-        'INSERT INTO owner_versions(pos,digest,version,act,step,idem,receipt) VALUES(?,?,?,?,?,?,?)',
-        position(seq), row.digest, versionText, act, step, key, receiptText
-      )
-      this.#sql.exec(
-        'INSERT INTO owner_docs(type,id,pos) VALUES(?,?,?) ON CONFLICT(type,id) DO UPDATE SET pos=excluded.pos',
-        type, id, position(seq)
-      )
-      for (const link of rels) {
-        // Authorized fork/promotion commands copy already reserved orders as
-        // explicit edges. Retain the claim even if its display edge is unlinked.
-        if (!sale && !link.deleted && link.verb === 'reservedBy') {
-          this.#sql.exec(
-            'INSERT OR IGNORE INTO owner_orders(type,id,order_id) VALUES(?,?,?)', type, id, link.ref
-          )
-        }
-        this.#sql.exec(link.deleted
-          ? 'DELETE FROM owner_links WHERE type=? AND id=? AND verb=? AND ref=?'
-          : 'INSERT OR IGNORE INTO owner_links(type,id,verb,ref) VALUES(?,?,?,?)',
-          type, id, link.verb, link.ref)
-      }
-      this.beforeCommit(row)
-      recorded = { versionBytes: Buffer.byteLength(versionText), receiptBytes: Buffer.byteLength(receiptText),
-        links: rels.length, pending: pending + 1 }
-      return receipt
+      for (const row of changes) this.beforeCommit(row)
+      return receipts
     })
-    if (recorded) {
-      this.#usage.commits++
-      this.#usage.versionBytes += recorded.versionBytes
-      this.#usage.receiptBytes += recorded.receiptBytes
-      this.#usage.linkChanges += recorded.links
-      this.#usage.peakPending = Math.max(this.#usage.peakPending, recorded.pending)
-    } else this.#usage.replays++
+    this.#usage.commits += changes.length
+    this.#usage.replays += commands.length - changes.length
+    this.#usage.versionBytes += versionBytes
+    this.#usage.receiptBytes += receiptBytes
+    this.#usage.linkChanges += links
+    this.#usage.peakPending = Math.max(this.#usage.peakPending, pending)
     return result
   }
 

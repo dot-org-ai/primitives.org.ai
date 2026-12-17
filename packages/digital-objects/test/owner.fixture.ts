@@ -15,7 +15,14 @@ export class Directory extends DurableObject {
 }
 
 export class TestOwner extends DurableOwner<{ DIRECTORY: DurableObjectNamespace<Directory> }> {
-  protected override get backlogCap() { return 2 }
+  #cap = 2
+  #batch = 0
+  enableBatch(trial: boolean) {
+    this.#cap = trial ? 128 : 2
+    this.#batch = 64
+  }
+  protected override get maxBatchSize() { return this.#batch }
+  protected override get backlogCap() { return this.#cap }
   protected override get alarmDelayMs() { return 60_000 }
   protected override get deliveryBatchSize() { return 1 }
   protected override async authorize(route: Route) {

@@ -1,6 +1,7 @@
 import { env, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test'
 import { expect, test } from 'vitest'
 import type { Command, Route } from '../src/durable-contract.js'
+import type { OwnerReceipt } from '../src/durable-worker.js'
 import { canonical, sha256, verifyVersion } from '../src/durable-contract.js'
 import type { Directory, TestOwner } from './owner.fixture.js'
 
@@ -24,9 +25,10 @@ const create = command('setup', {
 })
 const reserve = command('sale', { event: 'reserve', reserve: { order: 'order:42' } })
 
-async function setup() {
+async function setup(mode?: 'batch' | 'trial') {
   const id = env.WRITERS.newUniqueId()
   const owner = env.WRITERS.get(id)
+  if (mode) await owner.enableBatch(mode==='trial')
   const directory = env.DIRECTORY.getByName(id.toString())
   const route: Route = {
     tenant: 'shop', env: 'test', ns: 'prints.example/gallery', branch: 'main',
@@ -258,4 +260,161 @@ test('wake counters include attempted SQL and retries while only audited and pub
   expect(await owner.telemetry(route)).toMatchObject({pending:0, oldestPendingAt:null, oldestPendingMs:0})
   await directory.grant({...route,epoch:2})
   await expect(owner.telemetry(route)).rejects.toThrow('forbidden')
+})
+
+async function trial(hot:boolean,batch:boolean) {
+  const {owner,route} = await setup('trial')
+  const commands = Array.from({length:64},(_,i) => command('op-'+i,{
+    id:hot?'one':'id-'+i, expected:hot?String(i):'0', data:JSON.stringify({i}),
+  }))
+  async function measure() {
+    const before = await owner.telemetry(route)
+    const started = Date.now()
+    const receipts: OwnerReceipt[] = batch ? await owner.mutateBatch(route,commands,route.gen) : []
+    if (!batch) for (const cmd of commands) receipts.push(await owner.mutate(route,cmd))
+    const elapsedMs = Date.now()-started
+    const end = await owner.telemetry(route)
+    // A second observation against unchanged durable state measures
+    // the SQL reads and grant used to collect the end snapshot itself.
+    const observer = await owner.telemetry(route)
+    const sql = (key:'rowsRead'|'rowsWritten'|'statements') =>
+      2*end.sql[key]-before.sql[key]-observer.sql[key]
+    const grants = 2*end.usage.grants-before.usage.grants-observer.usage.grants
+    const metrics = {statements:sql('statements'),reads:sql('rowsRead'),writes:sql('rowsWritten'),grants,elapsedMs}
+    return {metrics,receipts}
+  }
+  const create = await measure()
+  const retry = await measure()
+  expect(retry.receipts).toEqual(create.receipts)
+  const history = await owner.history(route)
+  expect(history.length).toBe(commands.length)
+  history.forEach((row,i) => {
+    verifyVersion(row)
+    expect(row.seq).toBe(String(i+1))
+    expect(row.digest).toBe(create.receipts[i]!.digest)
+    if (i) expect(row.prev).toBe(history[i-1]!.digest)
+  })
+  return {create:create.metrics,retry:retry.metrics}
+}
+
+test('cursor counts for 64 writes and a full replay',async()=>{
+  for (const hot of [false,true]) {
+    const serial = await trial(hot,false)
+    const batch = await trial(hot,true)
+    console.log(JSON.stringify({hot,serial,batch}))
+    expect(batch.create.grants).toBe(1)
+    expect(batch.retry.grants).toBe(1)
+    expect(batch.create.reads).toBeLessThan(serial.create.reads)
+    expect(batch.create.writes).toBe(serial.create.writes - (hot ? 63 : 0))
+    expect(batch.create.statements).toBeLessThan(serial.create.statements)
+    expect(batch.retry.statements).toBeLessThan(serial.retry.statements)
+    expect(batch.retry.writes).toBe(0)
+  }
+})
+
+test('batch opt-in, explicit generation, bounded inputs and one authenticated session', async () => {
+  const disabled = await setup()
+  await expect(disabled.owner.mutateBatch(disabled.route,[create],1)).rejects.toThrow('batch_disabled')
+  const { owner, route, directory } = await setup('batch')
+  const run = (commands: Command[],generation=1) => owner.mutateBatch(route,commands,generation)
+  await expect(run([],1)).rejects.toThrow('invalid_batch')
+  await expect(run(Array(65).fill(create))).rejects.toThrow('invalid_batch')
+  await expect(run(new Array(1))).rejects.toThrow('invalid_command')
+  await expect(run([create],2)).rejects.toThrow('stale_generation')
+  await expect(run([create,{...reserve,actor:'other'}])).rejects.toThrow('mixed_batch_identity')
+  await expect(run([create,{...reserve,session:'other'}])).rejects.toThrow('mixed_batch_identity')
+  await expect(run([create,{...reserve,key:'\udfff'}])).rejects.toThrow('invalid_command')
+  await expect(run([{...create,content:'€'.repeat(180_000)}])).rejects.toThrow('batch_too_large')
+  expect((await owner.inspect(route)).receipts).toBe(0)
+  const [receipt] = await run([create])
+  await directory.grant({...route,gen:2,epoch:2})
+  await expect(run([create])).rejects.toThrow('forbidden')
+  await expect(owner.mutateBatch({...route,gen:2,epoch:2},[create],2)).rejects.toThrow('fenced')
+  await directory.grant(route)
+  await owner.ack(route,receipt!)
+  await owner.fence(route,receipt!)
+  await expect(run([create])).rejects.toThrow('fenced')
+})
+
+test('committed batch retries race at backlog capacity, alarm sends in order, acknowledgements release credit', async () => {
+  const { owner, route, directory } = await setup('batch')
+  await directory.failThrough(0)
+  const run = (commands: Command[]) => owner.mutateBatch(route,commands,route.gen)
+  const responses = await Promise.all(Array.from({length:8},()=>run([create,reserve])))
+  const result = responses[0]!
+  for (const response of responses) expect(response).toEqual(result)
+  expect(result.map(r=>r.seq)).toEqual(['1','2'])
+  expect(result[1]!.result).toEqual({order:'order:42',print:40})
+  expect(await run([create,reserve].map(cmd=>({...cmd,session:'renewed'})))).toEqual(result)
+  expect(await owner.mutate(route,reserve)).toEqual(result[1])
+  await expect(run([{...reserve,actor:'other'}])).rejects.toThrow('idempotency_conflict')
+  await expect(run([create,command('extra')])).rejects.toThrow('backlog_full')
+  await runDurableObjectAlarm(owner)
+  expect((await owner.inspect(route)).delivered.seq).toBe('1')
+  await runDurableObjectAlarm(owner)
+  expect(await directory.sends()).toEqual(['1','2'])
+  expect((await owner.inspect(route)).pending).toBe(2)
+  await owner.audit(route,result[1]!)
+  await expect(run([command('extra')])).rejects.toThrow('backlog_full')
+  await owner.publish(route,result[1]!)
+  await expect(run([command('other',{reserve:{order:'other'}})])).rejects.toThrow('sold_out')
+  expect(await owner.telemetry(route)).toMatchObject({receipts:2,pending:0,usage:{commits:2,replays:17}})
+})
+
+test('a late batch failure rolls back docs, order claims, links, history, receipts and all new delivery work', async () => {
+  const { owner, route, directory } = await setup('batch')
+  const run = (commands: Command[]) => owner.mutateBatch(route,commands,route.gen)
+  const empty = await owner.inspect(route)
+  await expect(run([create,{...reserve,event:'abort'}])).rejects.toThrow('injected_rollback')
+  await expect(run([create,reserve,command('third')])).rejects.toThrow('backlog_full')
+  await expect(run([create,{...create,content:'other'}])).rejects.toThrow('idempotency_conflict')
+  expect(await owner.inspect(route)).toEqual(empty)
+  expect(await owner.history(route)).toEqual([])
+  expect(await owner.get(route,create.type,create.id)).toBeNull()
+  expect(await owner.links(route,create.type,create.id)).toEqual([])
+  await runDurableObjectAlarm(owner)
+  expect(await directory.sends()).toEqual([])
+  const [one,two,replayed] = await run([create,reserve,reserve])
+  expect(one!.seq).toBe('1')
+  expect(two).toEqual(replayed)
+  expect(two!.result).toEqual({order:'order:42',print:40})
+  expect((await owner.inspect(route)).receipts).toBe(2)
+  expect(await owner.links(route,create.type,create.id)).toHaveLength(2)
+})
+
+test('foreground conflicts and tombstones see earlier writes in the same transaction', async () => {
+  const { owner, route } = await setup('trial')
+  const run = (commands: Command[]) => owner.mutateBatch(route,commands,route.gen)
+  const initial = await owner.mutate(route,create)
+  const expectedHead = await owner.head(route)
+  const edit = command('update',{expected:'1',expectedHead,content:'changed'})
+  const deletion = command('delete',{deleted:1,expected:'2'})
+  await expect(run([edit,{...deletion,expectedHead}])).rejects.toThrow('head_conflict')
+  await expect(run([edit,{...deletion,expected:'1'}])).rejects.toThrow('version_conflict')
+  await expect(run([edit,{...create,act:'other'}])).rejects.toThrow('idempotency_conflict')
+  expect((await owner.head(route)).digest).toBe(initial.digest)
+  const recreate = command('recreate',{expected:'3',data:'{"next":7,"remaining":1}'})
+  const first = await run([edit,create,deletion,recreate,reserve])
+  expect(first.map(r=>r.seq)).toEqual(['2','1','3','4','5'])
+  expect(first.at(-1)!.result).toEqual({order:'order:42',print:7})
+  const history = await owner.history(route)
+  expect(history[2]!.rels).toEqual([{...link,deleted:1}])
+  expect(await owner.links(route,create.type,create.id)).toEqual([{verb:'reservedBy',ref:'order:42',deleted:0}])
+  expect(await owner.get(route,create.type,create.id)).toEqual(history[4])
+  const current = await owner.head(route)
+  const race = await Promise.allSettled(['a','b'].map(key=>run([
+    command('begin'+key,{expectedHead:current,content:key}),command('end'+key,{expected:'6',content:key}),
+  ])))
+  expect(race.filter(r=>r.status==='fulfilled')).toHaveLength(1)
+  expect(race.find(r=>r.status==='rejected')).toMatchObject({reason:{message:'head_conflict'}})
+  expect((await owner.inspect(route)).receipts).toBe(7)
+})
+
+test('small patches that inherit excessive journal payloads abort the entire batch', async () => {
+  const {owner,route} = await setup('trial')
+  const initial = await owner.mutate(route,{...create,content:'x'.repeat(360_000)})
+  await expect(owner.mutateBatch(route,[command('a'),command('b'),command('c')],1))
+    .rejects.toThrow('batch_too_large')
+  expect(await owner.inspect(route)).toMatchObject({receipts:1,committed:{digest:initial.digest}})
+  expect((await owner.get(route,create.type,create.id))!.digest).toBe(initial.digest)
 })
