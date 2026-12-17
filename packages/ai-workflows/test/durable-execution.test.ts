@@ -280,6 +280,30 @@ describe.each([
     await expect(Promise.all([standalone, other])).resolves.toEqual(['first', 'second'])
   })
 
+  it('rejects a wait registered by a losing race branch after its run finished', async () => {
+    const dx = create()
+    let resume!: () => void
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    let late!: Promise<unknown>
+    await dx.run(
+      'cancelled',
+      (ctx) => {
+        late = gate.then(() => ctx.waitForEvent('review'))
+        return Promise.race([Promise.resolve('cancelled'), late])
+      },
+      undefined
+    )
+    resume()
+    await gate
+    const current = dx.run('current', (ctx) => ctx.waitForEvent('review'), undefined)
+    expect(dx.emit('review', 'approved')).toBe(true)
+    expect(dx.emit('review', 'extra')).toBe(false)
+    await expect(current).resolves.toBe('approved')
+    await expect(late).rejects.toThrow(/finished/)
+  })
+
   it('waitForEvent times out with WaitForEventTimeoutError', async () => {
     const dx = create()
     await expect(dx.waitForEvent('never', 10)).rejects.toBeInstanceOf(WaitForEventTimeoutError)

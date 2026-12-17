@@ -621,6 +621,7 @@ function createLocalExecution(
     input: TInput
   ): Promise<TResult> {
     const pending = new Set<PendingWaiter>()
+    let finished = false
     const ctx: InProcessWorkflowContext<TInput> = {
       input,
       instanceId: `run-${++runSeq}`,
@@ -628,7 +629,10 @@ function createLocalExecution(
       step: makeStep(new Map()),
       sleep,
       sleepUntil,
-      waitForEvent: (event, timeout) => waitForEvent(event, timeout, pending),
+      waitForEvent: (event, timeout) => {
+        if (finished) return Promise.reject(new Error(`Workflow "${name}" already finished`))
+        return waitForEvent(event, timeout, pending)
+      },
       ...(runtime && { runtime }),
     }
 
@@ -641,7 +645,8 @@ function createLocalExecution(
       recordRunHistory(name, 'error', { error: err instanceof Error ? err.message : String(err) })
       throw err
     } finally {
-      // A losing Promise.race branch must not consume a later run's event.
+      // A losing race branch can resume after cleanup and try to register a new wait.
+      finished = true
       for (const waiter of pending) waiter.remove()
     }
   }

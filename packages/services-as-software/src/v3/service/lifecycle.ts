@@ -131,10 +131,27 @@ export function beginVerification<TIn, TOut>(
       entry.state === 'draft' &&
       entry.verifiedBehavior === behavior
     ) {
+      // Only the attempt which owns this behavior can supply its report.
+      entry.verificationReport = snapshot(report)
       ServiceLifecycle.markVerified(serviceId, report)
     }
   }
   return { ...attempt, finishVerification }
+}
+
+/** Rehydrate a matched listing and runtime unit without certifying a draft. */
+export function restorePublished(
+  service: ServiceInstance<unknown, unknown>,
+  listing: MarketplaceListing,
+  report: VerificationReport
+): void {
+  mutableEntry(service.$id)
+  registry.set(service.$id, {
+    state: 'published',
+    service,
+    marketplaceListing: snapshot(listing),
+    verificationReport: snapshot(report),
+  })
 }
 
 /**
@@ -168,8 +185,8 @@ export function beginPublication(service: ServiceInstance<unknown, unknown>, for
 // ============================================================================
 
 /**
- * Mint-side lifecycle FSM. All mutations route through this namespace so the
- * registry stays consistent across asynchronous operations.
+ * Mint-side lifecycle FSM. Verification records belong to the attempt that
+ * ran the fixtures. A loaded listing restores its own published registration.
  */
 export const ServiceLifecycle = {
   /**
@@ -186,8 +203,8 @@ export const ServiceLifecycle = {
   },
 
   /**
-   * Mark a Service as `verified`, attaching the {@link VerificationReport}
-   * for downstream `publish()` to consult.
+   * Confirm the report recorded by this registration's latest successful
+   * verification. Repeating the call cannot replace the stored evidence.
    */
   markVerified(serviceId: string, report: VerificationReport): void {
     const entry = mutableEntry(serviceId)
@@ -195,14 +212,13 @@ export const ServiceLifecycle = {
     if (
       !report.passed ||
       report.serviceRef !== serviceId ||
+      !entry.verificationReport?.passed ||
+      entry.verificationReport.$id !== report.$id ||
       (entry.state !== 'draft' && entry.state !== 'verified')
     ) {
       throw new ServicePublishError({ code: 'UNVERIFIED', serviceId })
     }
-    // The loader can also restore a report directly from a persisted runtime unit.
-    entry.verifiedBehavior ??= snapshotBehavior(entry.service)
     entry.state = 'verified'
-    entry.verificationReport = snapshot(report)
   },
 
   /**

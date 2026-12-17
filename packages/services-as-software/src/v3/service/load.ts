@@ -55,7 +55,7 @@ import type { ServiceSpec } from '../service-spec.js'
 import type { Schema, ServiceRef } from '../types.js'
 
 import { buildServiceInstance } from './define.js'
-import { ServiceLifecycle } from './lifecycle.js'
+import { restorePublished } from './lifecycle.js'
 import { snapshot } from './reverify-policy.js'
 
 // ============================================================================
@@ -212,16 +212,9 @@ export async function load<TIn = unknown, TOut = unknown>(
 
   const instance = hydrateServiceInstance<TIn, TOut>(listing, runtimeUnit)
 
-  // Register as `published` — load implies the service was published before.
-  // The lifecycle FSM expects a draft → verified → published walk; for loads
-  // we re-seed via `draft()` (idempotent overwrite) and then mark verified +
-  // published using the persisted records as the report/listing payloads.
-  ServiceLifecycle.draft(instance as ServiceInstance<unknown, unknown>)
-  // Synthesise a minimal verification-report shim for the FSM transition.
-  // The persisted runtimeUnit carries `runtimeContract.syntheticInvocationRef`
-  // which IS the original report's `$id` — we surface it so callers reading
-  // `ServiceLifecycle.getVerificationReport()` get a stable ref back.
-  ServiceLifecycle.markVerified(listing.serviceRef, {
+  // The persisted pair is already published. Restore its report reference
+  // without passing through a publishable draft.
+  restorePublished(instance as ServiceInstance<unknown, unknown>, listing, {
     $id: runtimeUnit.runtimeContract.syntheticInvocationRef,
     $type: 'VerificationReport',
     serviceRef: listing.serviceRef,
@@ -232,7 +225,6 @@ export async function load<TIn = unknown, TOut = unknown>(
     versionVector: { ...runtimeUnit.versionVector },
     verifiedAt: runtimeUnit.emittedAt,
   })
-  ServiceLifecycle.markPublished(listing.serviceRef, listing)
 
   return instance
 }

@@ -183,6 +183,25 @@ describe('Service.load — repeated publication of the same service', () => {
   beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
   afterEach(() => vi.useRealTimers())
 
+  it('cannot use a loaded report to certify a new registration under the same ID', async () => {
+    const listing = await publishViaPipeline(defineSummarizeService())
+    await Service.load(listing.$id)
+    const prior = ServiceLifecycle.getVerificationReport(listing.serviceRef)!
+    const revised = defineSummarizeService('abstract')
+    revised.binding.toolPermissions.push('text.write')
+    expect(revised.$id).toBe(prior.serviceRef)
+    const reuse = () => ServiceLifecycle.markVerified(revised.$id, prior)
+    expect(reuse).toThrow(expect.objectContaining({ code: 'UNVERIFIED' }))
+    await expect(revised.publish({ force: true })).rejects.toMatchObject({ code: 'UNVERIFIED' })
+    expect(await getRuntimeUnitRepo().list()).toHaveLength(1)
+    expect(await getMarketplaceRepo().list()).toHaveLength(1)
+
+    const current = await revised.verify({ fixtures: [{ input: { text: 'revised' } }] })
+    ServiceLifecycle.markVerified(revised.$id, current)
+    expect(reuse).toThrow(expect.objectContaining({ code: 'UNVERIFIED' }))
+    expect((await revised.publish()).provenance.verificationReportRef).toBe(current.$id)
+  })
+
   it('keeps each listing paired with its own runtime and report', async () => {
     const original = await publishViaPipeline(defineSummarizeService())
     vi.advanceTimersByTime(1)
