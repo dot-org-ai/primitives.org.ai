@@ -116,6 +116,20 @@ Verb **axes** (kind · audience · autonomy) are defined at the **Verb axes** en
 
 **Customization doors**: The four (and only four) ways an app customizes the shared core: its definition; a function override (a different Tool bound to the same Verb at app scope); a component override at a named slot; theme tokens. No ejection, no per-app fork.
 
+### Business operations
+
+**Operating model** — The versioned description of how a business delivers its promises. It identifies the parts of the business, the checks each must satisfy and which other parts each depends on.
+_Avoid_ — A particular playbook, an organizational chart.
+
+**Process** — A repeatable responsibility for achieving a business outcome. One or more Workflows carry out the work. The responsibility persists when a team changes its method.
+_Avoid_ — An individual run, an isolated task.
+
+**Playbook** — A particular way to carry out a process. A team can change its playbook while keeping the promised outcome and required controls fixed.
+_Avoid_ — The operating model as a whole.
+
+**Business capability** — An ability the business can demonstrate under stated conditions. A customer offer depends on one or more capabilities and adds its own terms.
+_Avoid_ — A permission to invoke a tool, an advertised feature alone.
+
 ## Relationships
 
 - A **Verb** declares a **Frame** of roles it accepts.
