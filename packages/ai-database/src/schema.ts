@@ -184,6 +184,7 @@ import {
 // Import entity operation factories for internal use
 import {
   createEdgeEntityOperations,
+  storedEntityOperations,
   createNounEntityOperations,
   createVerbEntityOperations,
 } from './schema/entity-operations.js'
@@ -193,7 +194,6 @@ import {
   bindProvider,
   hasActionsAPI,
   hasSemanticSearch,
-  hasHybridSearch,
   hasEmbeddingsConfig,
   type DBProvider,
   type SemanticSearchResult,
@@ -2721,48 +2721,7 @@ function createEntityOperations<T>(
   const hydrate = (row: Record<string, unknown>) =>
     hydrateEntity(row, entity, schema, resolveProvider, 'references')
   return {
-    async get(id: string): Promise<T | null> {
-      const provider = await resolveProvider()
-      const result = await provider.get(typeName, id)
-      if (!result) return null
-      return hydrate(result) as T
-    },
-
-    async list(options?: ListOptions): Promise<T[]> {
-      try {
-        const provider = await resolveProvider()
-        const results = await provider.list(typeName, options)
-        return Promise.all(results.map((r) => hydrate(r) as T))
-      } catch (error) {
-        // Handle error with callback if provided
-        if (options?.onError) {
-          const wrappedError = error instanceof Error ? error : new Error(String(error))
-          const fallback = options.onError(wrappedError)
-          return (fallback ?? []) as T[]
-        }
-        // Suppress errors if requested
-        if (options?.suppressErrors) {
-          return []
-        }
-        throw error
-      }
-    },
-
-    async find(where: Partial<T>): Promise<T[]> {
-      const provider = await resolveProvider()
-      // Partial<T> is a subset of Record<string, unknown> - safe cast for provider API
-      const results = await provider.list(typeName, {
-        where: where as Record<string, unknown>,
-      })
-      // hydrateEntity returns Record<string, unknown>, cast to T for type-safe API
-      return Promise.all(results.map((r) => hydrate(r) as T))
-    },
-
-    async search(query: string, options?: SearchOptions): Promise<T[]> {
-      const provider = await resolveProvider()
-      const results = await provider.search(typeName, query, options)
-      return Promise.all(results.map((r) => hydrate(r) as T))
-    },
+    ...storedEntityOperations<T>(typeName, resolveProvider, hydrate),
 
     async create(
       idOrData: string | Omit<T, '$id' | '$type'>,
@@ -2919,119 +2878,6 @@ function createEntityOperations<T>(
       }
 
       return hydrate(result) as T
-    },
-
-    async update(id: string, data: Partial<Omit<T, '$id' | '$type'>>): Promise<T> {
-      try {
-        const provider = await resolveProvider()
-        // Partial<Omit<T, ...>> is a subset of Record<string, unknown> - safe cast for provider API
-        const result = await provider.update(typeName, id, data as Record<string, unknown>)
-        return hydrate(result) as T
-      } catch (error) {
-        if (error instanceof DatabaseError) throw error
-        throw wrapDatabaseError(error, 'update', typeName, id)
-      }
-    },
-
-    async upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T> {
-      try {
-        const provider = await resolveProvider()
-        const existing = await provider.get(typeName, id)
-        // Omit<T, ...> is a subset of Record<string, unknown> - safe cast for provider API
-        if (existing) {
-          const result = await provider.update(typeName, id, data as Record<string, unknown>)
-          return hydrate(result) as T
-        }
-        const result = await provider.create(typeName, id, data as Record<string, unknown>)
-        return hydrate(result) as T
-      } catch (error) {
-        if (error instanceof DatabaseError) throw error
-        throw wrapDatabaseError(error, 'upsert', typeName, id)
-      }
-    },
-
-    async delete(id: string): Promise<boolean> {
-      try {
-        const provider = await resolveProvider()
-        const result = await provider.delete(typeName, id)
-        return result
-      } catch (error) {
-        if (error instanceof DatabaseError) throw error
-        throw wrapDatabaseError(error, 'delete', typeName, id)
-      }
-    },
-
-    async forEach(
-      optionsOrCallback: ListOptions | ((entity: T) => void | Promise<void>),
-      maybeCallback?: (entity: T) => void | Promise<void>
-    ): Promise<void> {
-      const options = typeof optionsOrCallback === 'function' ? undefined : optionsOrCallback
-      const callback = typeof optionsOrCallback === 'function' ? optionsOrCallback : maybeCallback!
-
-      const items = await this.list(options)
-      for (const item of items) {
-        await callback(item)
-      }
-    },
-
-    async semanticSearch(
-      query: string,
-      options?: SemanticSearchOptions
-    ): Promise<Array<T & { $score: number }>> {
-      const provider = await resolveProvider()
-      if (!hasSemanticSearch(provider)) {
-        throw new CapabilityNotSupportedError(
-          'hasSemanticSearch',
-          `Semantic search is not supported by the current provider. ` +
-            `The provider does not implement the semanticSearch method required for vector similarity search.`,
-          `Use the regular search() method instead, which performs basic text matching.`
-        )
-      }
-      const results = await provider.semanticSearch(typeName, query, options)
-      return Promise.all(
-        results.map(
-          (r) =>
-            ({
-              ...hydrate(r),
-              $score: r.$score,
-            } as T & { $score: number })
-        )
-      )
-    },
-
-    async hybridSearch(
-      query: string,
-      options?: HybridSearchOptions
-    ): Promise<
-      Array<T & { $rrfScore: number; $ftsRank: number; $semanticRank: number; $score: number }>
-    > {
-      const provider = await resolveProvider()
-      if (!hasHybridSearch(provider)) {
-        throw new CapabilityNotSupportedError(
-          'hasHybridSearch',
-          `Hybrid search is not supported by the current provider. ` +
-            `The provider does not implement the hybridSearch method required for combined FTS and vector search.`,
-          `Use the regular search() method instead, which performs basic text matching.`
-        )
-      }
-      const results = await provider.hybridSearch(typeName, query, options)
-      return Promise.all(
-        results.map(
-          (r) =>
-            ({
-              ...hydrate(r),
-              $rrfScore: r.$rrfScore,
-              $ftsRank: r.$ftsRank,
-              $semanticRank: r.$semanticRank,
-              $score: r.$score,
-            } as T & {
-              $rrfScore: number
-              $ftsRank: number
-              $semanticRank: number
-              $score: number
-            })
-        )
-      )
     },
 
     async draft(

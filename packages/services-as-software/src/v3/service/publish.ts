@@ -232,17 +232,16 @@ export async function publishService<TIn, TOut>(
   const { report, release } = beginPublication(service, opts?.force)
   let listing: MarketplaceListing
   try {
+    const visibility = opts?.visibility ?? 'public'
+    const tenantRef = opts?.tenantRef
+    if (visibility === 'tenant' && (typeof tenantRef !== 'string' || !tenantRef.trim())) {
+      throw new TypeError('Service.publish requires a non-blank tenantRef for tenant visibility.')
+    }
+
     const listingId = mintListingId()
-    const runtimeUnit = snapshot(buildRuntimeUnit(service, report, listingId, opts?.tenantRef))
+    const runtimeUnit = snapshot(buildRuntimeUnit(service, report, listingId, tenantRef))
     listing = snapshot(
-      buildListing(
-        service,
-        report.$id,
-        runtimeUnit.$id,
-        listingId,
-        opts?.visibility ?? 'public',
-        opts?.tenantRef
-      )
+      buildListing(service, report.$id, runtimeUnit.$id, listingId, visibility, tenantRef)
     )
 
     // Persist the unit first so readers can resolve a listing as soon as it appears.

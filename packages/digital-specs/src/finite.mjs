@@ -134,7 +134,9 @@ export async function checkFeature(source, properties, uri = 'primitives.feature
   for (const c of plan.cases) {
     const p = properties.get(c.name)
     const [domain, action, law] = c.steps
-    const rows = structuredClone(p?.rows)
+    // Reject non-JSON values before hashing. Keep the input-first field order
+    // used in the approved model and reconstructed by replayFeature.
+    const rows = p && canonical(p.rows).map(({ input, expected }) => ({ input, expected }))
     if (
       !rows?.length ||
       !c.tags.includes(modelTag(rows)) ||

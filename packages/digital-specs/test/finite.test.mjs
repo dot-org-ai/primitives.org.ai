@@ -85,6 +85,19 @@ test('rejects weakened policy, changed laws, smaller bounds, missing and duplica
   assert.equal(called, false)
 })
 
+test('rejects a prepared input that would serialize as a different approved value', async () => {
+  let calls = 0
+  const properties = await prepare({
+    domains: { limit: [null] },
+    model: () => true,
+    observe: () => ++calls > 0,
+  })
+  const source = proposeFeature(properties)
+  properties.get('bool/and').rows[0].input.limit = NaN
+  await assert.rejects(checkFeature(source, properties), /JSON/)
+  assert.equal(calls, 0)
+})
+
 test('the approved table is checked at execution and isolated from observer changes', async () => {
   let calls = 0
   const properties = await prepare({

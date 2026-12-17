@@ -222,6 +222,33 @@ async function expectRejectedWithoutWrites(attempt: Promise<unknown>) {
 }
 
 describe('Service.publish', () => {
+  it('requires a tenant before either write and uses one tenant reference on retry', async () => {
+    const service = await verifiedService()
+    for (const options of [{}, { tenantRef: '' }, { tenantRef: '  ' }]) {
+      await expect(service.publish({ visibility: 'tenant', ...options })).rejects.toThrow(
+        'tenantRef'
+      )
+      expect(await getRuntimeUnitRepo().list()).toEqual([])
+      expect(await getMarketplaceRepo().list()).toEqual([])
+      expect(ServiceLifecycle.canPublish(service.$id)).toBe(true)
+    }
+
+    let reads = 0
+    const listing = await service.publish({
+      visibility: 'tenant',
+      get tenantRef() {
+        return `tenant:${++reads}`
+      },
+    })
+    expect(await getMarketplaceRepo().get(listing.$id)).toMatchObject({
+      visibility: 'tenant',
+      tenantRef: 'tenant:1',
+    })
+    expect(await getRuntimeUnitRepo().get(listing.runtimeUnitRef)).toMatchObject({
+      tenantRef: 'tenant:1',
+    })
+  })
+
   it('rejects stale registrations through the public helpers without disturbing the current draft', async () => {
     const previous = defineService()
     const current = defineService()
