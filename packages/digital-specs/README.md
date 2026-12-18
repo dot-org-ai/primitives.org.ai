@@ -60,6 +60,139 @@ console.log(result.status, result.attested) // pass false
 
 Change `actual` to `2` for a failure. Try `observations: []` for an inconclusive result. Change a verb in the feature and the compiler reports the unrecognized step and its line. Run `node --test test/*.test.mjs` for the local suite.
 
+## Write the same feature as structured data
+
+[Payment retries](./examples/payment-retries.mdx) describes three cases using
+MDXLD frontmatter. In a host with `mdxld` installed, use flat mode to keep the
+three identity fields alongside the feature. The MDX body explains the policy
+to readers. Compiling the frontmatter requires no MDX evaluation.
+
+```js
+import { readFileSync } from 'node:fs'
+import { parse } from 'mdxld'
+import { compileStructuredFeature, fromGherkin } from 'digital-specs'
+import { toGherkin } from 'digital-specs/feature'
+
+const manual = readFileSync('examples/payment-retries.mdx', 'utf8')
+const { data } = parse(manual, { mode: 'flat' })
+const text = toGherkin(data)
+const compact = fromGherkin(text)
+const compiled = compileStructuredFeature(data, { vocabulary }) // orders@1 above
+console.log(data.$id, compact.scenarios.length, compiled.cases.length) // … 2 3
+```
+
+Use `Feature` for plain objects or `LinkedFeature` to require an absolute `$id`,
+`$type: Feature` and `$context: https://schema.org.ai` together. A linked
+document's identity stays with the host. Gherkin carries behavior, vocabulary
+selectors and expanded assertion text. Source lines in the plan refer to the
+rendered Gherkin. Keep the original document for identity, comments and layout.
+
+```ts
+import type { Feature, Assertions } from 'digital-specs'
+import { toGherkin } from 'digital-specs/feature'
+
+// Supplied by the host independently of the submitted feature.
+const assertions = {
+  'orders/charge-count@1': {
+    inputs: { count: 'number' },
+    then: 'the charge count is <count>',
+  },
+} as const satisfies Assertions
+
+const retry = {
+  feature: 'Payment retries',
+  vocabulary: ['orders@1'],
+  scenarios: [{
+    scenario: 'Repeat delivery',
+    given: 'order A is paid',
+    when: 'the receipt arrives again',
+    then: { use: 'orders/charge-count@1', with: { count: 1 } },
+  }],
+} as const satisfies Feature
+
+const rendered = toGherkin(retry, { assertions })
+```
+
+Pass the same `assertions` record alongside `vocabulary` to
+`compileStructuredFeature`. A versioned `use` key selects a template from
+this record. Inputs are `string`, `number` or `boolean` and every declared
+input must be supplied and used. A template may call another template with
+a whole placeholder such as `<count>` to forward its typed value. Standard
+string assertions can interpolate inputs within a sentence.
+
+### Host-defined predicate maps
+
+A host can map structured fields to the existing vocabulary. For example,
+these predicates and nested assertions describe the same retry case as above.
+
+```ts
+import type { Assertions, FeatureFor, Predicates } from 'digital-specs'
+import { toGherkin } from 'digital-specs/feature'
+
+const predicates = {
+  'orders@1': {
+    given: { paid: 'order <value> is paid' },
+    then: { charges: { type: 'number', pattern: 'the charge count is <value>' } },
+  },
+} as const satisfies Predicates
+
+const assertions = {
+  'orders/charge-count@1': {
+    inputs: { count: 'number' },
+    then: { charges: '<count>' },
+  },
+  'orders/retry@1': {
+    inputs: { expected: 'number' },
+    then: { use: 'orders/charge-count@1', with: { count: '<expected>' } },
+  },
+} as const satisfies Assertions
+
+const retry = {
+  feature: 'Payment retries',
+  vocabulary: ['orders@1'],
+  scenarios: [{
+    scenario: 'Repeat delivery',
+    given: { paid: 'A' },
+    when: 'the receipt arrives again',
+    then: { use: 'orders/retry@1', with: { expected: 1 } },
+  }],
+} as const satisfies FeatureFor<typeof predicates>
+
+const rendered = toGherkin(retry, { predicates, assertions })
+```
+
+A plain pattern takes a string. Use `{ type, pattern }` to require a finite
+number or boolean. The single `<value>` placeholder receives the supplied
+scalar. Several fields in a `given` or `then` map produce separate steps in
+field order. Use an array for ordered actions, one field per `when` map.
+Unknown fields, collisions within a phase across selected vocabularies,
+nested data values and reference cycles fail compilation. Hosts still bind
+every rendered phrase to an approved vocabulary operation.
+
+Keep registries independent of candidate data. No URLs are fetched and
+no author code is evaluated. Pin required behavior independently. Never
+import submitted TypeScript into the verifier. The compact renderer limits
+nested references to 32 levels, and each feature to 4,096 reference visits,
+4,096 steps after outline expansion, 16,384 characters per input line and
+1,048,576 characters of generated Gherkin (UTF-16 code units). The same
+size bound applies to names and steps after substituting example rows.
+
+### Supported shape
+
+- A scenario groups `given`, `when` and `then` in that order. Only `then` is
+  required. Each phase accepts a string, a predicate map or a nonempty
+  array. Extra lines render as `And`. Only `then` accepts assertion references.
+- Alternatively use `steps`, a nonempty array of English steps including
+  keywords. This preserves repeated action and assertion cycles and `But`.
+- `examples` supplies one table of string records. Quote values such as
+  `'001'` in YAML. Columns must match the `<placeholders>` in the scenario
+  name and steps. Decode JSON or YAML with duplicate-key rejection.
+- `digital-specs/feature` has no runtime dependencies. `fromDocument` accepts
+  a Cucumber GherkinDocument before expansion. `fromGherkin` in the main
+  package parses source first. Both reject constructs outside this subset,
+  including policy tags, backgrounds, rules and step arguments. Keep using
+  `compileFeature` for the full supported Gherkin profile.
+
 ## Compile a manual
 
 `compileFeature` uses Cucumber to expand backgrounds and scenario outlines. Each case selects at least one host-supplied vocabulary. The tag `@vocabulary(orders:1)` selects `orders@1`. Patterns match literal text and capture strings. A domain adapter validates and converts arguments, runs operations and projects the relevant evidence. Compilation alone performs no business actions.
