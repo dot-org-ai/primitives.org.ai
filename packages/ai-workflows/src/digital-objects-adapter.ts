@@ -26,6 +26,7 @@
  */
 
 import type { DigitalObjectsProvider, Thing, Action, ActionStatusType } from 'digital-objects'
+import { listWorkflowHistory } from './database-context.js'
 import type { DatabaseContext, ActionData, ArtifactData } from './types.js'
 
 /**
@@ -295,17 +296,11 @@ export async function createDigitalObjectsAdapter(
     },
 
     async listWorkflowActions<T = unknown>(wfId: string): Promise<Action<T>[]> {
-      const actions = new Map<string, Action<T>>()
-      const limit = 100
-      for (;;) {
-        const page = await provider.listActions<T>({ subject: wfId, limit, offset: actions.size })
-        for (const action of page) {
-          // Older providers may ignore the offset. Never restore a partial or repeated page.
-          if (actions.has(action.id)) throw new Error('Workflow history contains a repeated action')
-          actions.set(action.id, action)
-        }
-        if (page.length < limit) return [...actions.values()]
-      }
+      return listWorkflowHistory(
+        'action',
+        (page) => provider.listActions<T>({ subject: wfId, ...page }),
+        (action) => action.id
+      )
     },
 
     async listActionsByVerb<T = unknown>(verb: string): Promise<Action<T>[]> {

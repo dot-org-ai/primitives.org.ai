@@ -289,6 +289,19 @@ describe('DatabaseContext', () => {
       const storedEvents = await ctx.getEvents({ limit: 2 })
       expect(storedEvents).toHaveLength(2)
     })
+
+    it('applies the limit after filtering and sorting events across pages', async () => {
+      for (let timestamp = 100; timestamp >= 0; timestamp--) {
+        await db.create('WorkflowEvent', {
+          workflowId: 'test-workflow',
+          eventType: 'Step.completed',
+          data: 'null',
+          timestamp,
+        })
+      }
+      const result = await ctx.getEvents({ since: new Date(1), limit: 2 })
+      expect(result.map((event) => event.timestamp)).toEqual([1, 2])
+    })
   })
 
   describe('replay() - event replay', () => {

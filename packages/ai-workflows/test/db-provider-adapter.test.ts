@@ -18,6 +18,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest'
+import { createDBProviderAdapter as createProvider, createMemoryProvider } from 'digital-objects'
 import { createDBProviderAdapter, DBProviderAdapter } from '../src/db-provider-adapter.js'
 import type { DatabaseContext } from '../src/types.js'
 
@@ -371,6 +372,34 @@ describe('DBProviderAdapter', () => {
 
       // Should emit event through provider's events API
       expect(emitSpy).toHaveBeenCalled()
+    })
+  })
+
+  describe('replay()', () => {
+    it('replays every page of the selected workflow in order', async () => {
+      const provider = createProvider(createMemoryProvider())
+      const adapter = createDBProviderAdapter(provider, { workflowId: 'example' })
+      const other = createDBProviderAdapter(provider, { workflowId: 'other' })
+      await other.recordEvent('Step.completed', -1)
+      const steps = Array.from({ length: 101 }, (_, i) => i)
+      for (const step of steps) await adapter.recordEvent('Step.completed', step)
+
+      const replayed: unknown[] = []
+      await adapter.replay(async (_, data) => {
+        replayed.push(data)
+      })
+      expect(replayed).toEqual(steps)
+    })
+
+    it('rejects a repeated page before invoking the replay handler', async () => {
+      const provider = createMockDBProvider()
+      const adapter = createDBProviderAdapter(provider)
+      const page = Array.from({ length: 100 }, (_, i) => ({ $id: String(i), data: 'null' }))
+      vi.spyOn(provider, 'list').mockResolvedValueOnce(page).mockResolvedValueOnce(page)
+      const handler = vi.fn()
+
+      await expect(adapter.replay(handler)).rejects.toThrow('repeated event')
+      expect(handler).not.toHaveBeenCalled()
     })
   })
 

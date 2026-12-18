@@ -35,7 +35,6 @@
  */
 
 import type { DatabaseContext, ActionData, ArtifactData } from './types.js'
-import { getLogger } from './logger.js'
 
 /**
  * Event stored in the database
@@ -197,6 +196,37 @@ function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
 }
 
+/** Read the entire history before replay so a repeated page cannot cause partial recovery. */
+export async function listWorkflowHistory<T>(
+  kind: 'action' | 'event',
+  list: (page: { limit: number; offset: number }) => Promise<T[]>,
+  getId: (entry: T) => string
+): Promise<T[]> {
+  const history = new Map<string, T>()
+  const limit = 100
+  for (;;) {
+    const page = await list({ limit, offset: history.size })
+    for (const entry of page) {
+      const id = getId(entry)
+      if (history.has(id)) throw new Error(`Workflow history contains a repeated ${kind}`)
+      history.set(id, entry)
+    }
+    if (page.length < limit) return [...history.values()]
+  }
+}
+
+function selectEvents(
+  events: StoredEvent[],
+  { since, limit }: { since?: Date; limit?: number } = {}
+) {
+  if (since) {
+    const timestamp = since.getTime()
+    events = events.filter((event) => event.timestamp >= timestamp)
+  }
+  events.sort((a, b) => a.timestamp - b.timestamp)
+  return limit === undefined ? events : events.slice(0, limit)
+}
+
 /**
  * Create a DatabaseContext implementation backed by ai-database
  *
@@ -208,33 +238,6 @@ export function createDatabaseContext(options: DatabaseContextOptions): EventSou
 
   // Track event sequence for ordering
   let eventSequence = 0
-
-  // Event handlers for live subscriptions
-  const eventHandlers = new Map<string, Set<(data: unknown) => void>>()
-
-  /**
-   * Subscribe to live events from ai-database
-   */
-  if (events?.on) {
-    // Subscribe to workflow events
-    events.on('WorkflowEvent.created', (data) => {
-      const event = data as StoredEvent
-      const handlers = eventHandlers.get(event.eventType)
-      if (handlers) {
-        const parsedData = JSON.parse(event.data)
-        for (const handler of handlers) {
-          try {
-            handler(parsedData)
-          } catch (error) {
-            getLogger().error(
-              `[database-context] Error in event handler for ${event.eventType}:`,
-              error
-            )
-          }
-        }
-      }
-    })
-  }
 
   return {
     /**
@@ -371,33 +374,15 @@ export function createDatabaseContext(options: DatabaseContextOptions): EventSou
     /**
      * Get all events for a workflow
      */
-    async getEvents(queryOptions?: { since?: Date; limit?: number }): Promise<StoredEvent[]> {
-      const where: Record<string, unknown> = {}
-      if (workflowId) {
-        where['workflowId'] = workflowId
-      }
-
-      const listOptions: { limit?: number; where?: Record<string, unknown> } = {}
-      if (Object.keys(where).length > 0) {
-        listOptions.where = where
-      }
-      if (queryOptions?.limit !== undefined) {
-        listOptions.limit = queryOptions.limit
-      }
-
-      const results = await db.list(ENTITY_TYPES.EVENT, listOptions)
-
-      // Filter by timestamp if since is provided
-      let events = results as unknown as StoredEvent[]
-      if (queryOptions?.since) {
-        const sinceTimestamp = queryOptions.since.getTime()
-        events = events.filter((e) => e.timestamp >= sinceTimestamp)
-      }
-
-      // Sort by timestamp
-      events.sort((a, b) => a.timestamp - b.timestamp)
-
-      return events
+    async getEvents(queryOptions) {
+      const scope = workflowId ? { where: { workflowId } } : {}
+      const history = await listWorkflowHistory(
+        'event',
+        (page) =>
+          db.list(ENTITY_TYPES.EVENT, { ...scope, ...page }) as unknown as Promise<StoredEvent[]>,
+        (event) => event.$id
+      )
+      return selectEvents(history, queryOptions)
     },
 
     /**
@@ -588,21 +573,8 @@ export function createMemoryDatabaseContext(): EventSourcingContext {
       return JSON.parse(stored.content)
     },
 
-    async getEvents(queryOptions?: { since?: Date; limit?: number }): Promise<StoredEvent[]> {
-      let result = [...events]
-
-      if (queryOptions?.since) {
-        const sinceTimestamp = queryOptions.since.getTime()
-        result = result.filter((e) => e.timestamp >= sinceTimestamp)
-      }
-
-      result.sort((a, b) => a.timestamp - b.timestamp)
-
-      if (queryOptions?.limit) {
-        result = result.slice(0, queryOptions.limit)
-      }
-
-      return result
+    async getEvents(queryOptions) {
+      return selectEvents([...events], queryOptions)
     },
 
     async replay(
