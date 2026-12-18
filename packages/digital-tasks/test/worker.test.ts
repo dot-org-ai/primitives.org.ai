@@ -793,7 +793,10 @@ describe('TaskServiceCore (RpcTarget)', () => {
       await service.execute(task.id)
       await service.fail(task.id, 'Transient')
       const retry = () =>
-        allowRefusal(service.retry(task.id), 'Cannot retry task that is not failed')
+        allowRefusal(
+          new TaskServiceCore(env).retry(task.id),
+          'Cannot retry task that is not failed'
+        )
       const attempts = await Promise.all([retry(), retry()])
       expect(attempts.filter(Boolean)).toHaveLength(1)
       expect(await reload(task.id)).toMatchObject({

@@ -1,6 +1,5 @@
 {
-  // Wrangler configuration for digital-tasks worker tests
-  // Used by @cloudflare/vitest-pool-workers for testing
+  // Worker deployment bindings. Vitest configures Miniflare independently.
   //
   // The default export (TaskService) extends WorkerEntrypoint
   // All public methods are automatically exposed via RPC
@@ -11,7 +10,6 @@
   "compatibility_flags": ["nodejs_compat_v2"],
 
   // AI binding for Cloudflare Workers AI
-  // Enables real AI Gateway access in tests for AI-powered task execution
   "ai": {
     "binding": "AI"
   },
