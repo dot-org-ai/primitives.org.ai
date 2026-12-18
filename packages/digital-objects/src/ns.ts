@@ -55,6 +55,19 @@ function zodErrorToValidationError(error: ZodError): ValidationError {
   return new ValidationError('Request validation failed', fieldErrors)
 }
 
+function actionFromRow<T>(row: Record<string, unknown>): Action<T> {
+  return {
+    id: row['id'] as string,
+    verb: row['verb'] as string,
+    subject: (row['subject'] ?? undefined) as string | undefined,
+    object: (row['object'] ?? undefined) as string | undefined,
+    data: row['data'] ? (JSON.parse(row['data'] as string) as T) : undefined,
+    status: row['status'] as ActionStatusType,
+    createdAt: new Date(row['created_at'] as number),
+    completedAt: row['completed_at'] == null ? undefined : new Date(row['completed_at'] as number),
+  }
+}
+
 /**
  * Calculate effective limit with safety bounds
  */
@@ -879,19 +892,7 @@ export class NS implements DigitalObjectsProvider {
     await this.ensureInitialized()
 
     const rows = [...this.sql.exec('SELECT * FROM actions WHERE id = ?', id)]
-    if (rows.length === 0) return null
-
-    const row = rows[0] as Record<string, unknown>
-    return {
-      id: row['id'] as string,
-      verb: row['verb'] as string,
-      subject: row['subject'] as string | undefined,
-      object: row['object'] as string | undefined,
-      data: row['data'] ? (JSON.parse(row['data'] as string) as T) : undefined,
-      status: row['status'] as ActionStatusType,
-      createdAt: new Date(row['created_at'] as number),
-      completedAt: row['completed_at'] ? new Date(row['completed_at'] as number) : undefined,
-    }
+    return rows[0] ? actionFromRow<T>(rows[0]) : null
   }
 
   async listActions<T>(options?: ActionOptions): Promise<Action<T>[]> {
@@ -926,19 +927,7 @@ export class NS implements DigitalObjectsProvider {
     params.push(effectiveLimit(options?.limit), options?.offset ?? 0)
 
     const rows = [...this.sql.exec(sql, ...params)]
-    return rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        verb: r['verb'] as string,
-        subject: r['subject'] as string | undefined,
-        object: r['object'] as string | undefined,
-        data: r['data'] ? (JSON.parse(r['data'] as string) as T) : undefined,
-        status: r['status'] as ActionStatusType,
-        createdAt: new Date(r['created_at'] as number),
-        completedAt: r['completed_at'] ? new Date(r['completed_at'] as number) : undefined,
-      }
-    })
+    return rows.map(actionFromRow<T>)
   }
 
   async deleteAction(id: string): Promise<boolean> {
@@ -1017,19 +1006,7 @@ export class NS implements DigitalObjectsProvider {
     params.push(limit)
 
     const rows = [...this.sql.exec(sql, ...params)]
-    return rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        verb: r['verb'] as string,
-        subject: r['subject'] as string | undefined,
-        object: r['object'] as string | undefined,
-        data: r['data'] ? (JSON.parse(r['data'] as string) as T) : undefined,
-        status: r['status'] as ActionStatusType,
-        createdAt: new Date(r['created_at'] as number),
-        completedAt: r['completed_at'] ? new Date(r['completed_at'] as number) : undefined,
-      }
-    })
+    return rows.map(actionFromRow<T>)
   }
 
   // ==================== Batch Operations ====================

@@ -1098,9 +1098,17 @@ describe('NS Durable Object', () => {
         await client.update('workflow', { status: 'running' })
         expect(await ns.get('workflow')).toMatchObject({ data: { status: 'running' } })
 
-        await ns.perform('emit', 'workflow')
-        await ns.perform('event', 'other')
-        const saved = await ns.perform('event', 'workflow')
+        const batch = await client.performMany([
+          { verb: 'emit', subject: 'workflow' },
+          { verb: 'event', subject: 'other' },
+        ])
+        expect(batch[0]?.createdAt).toBeInstanceOf(Date)
+        expect(batch[0]?.completedAt).toBeInstanceOf(Date)
+        const saved = await client.perform('event', 'workflow')
+        expect(saved.createdAt).toBeInstanceOf(Date)
+        expect(saved.completedAt).toBeInstanceOf(Date)
+        expect(await client.getAction(saved.id)).toEqual(saved)
+        expect(await client.edges('workflow', 'event')).toEqual([saved])
         const page = await client.listActions({ subject: 'workflow', offset: 1, limit: 1 })
         expect(page).toMatchObject([
           { id: saved.id, createdAt: saved.createdAt, completedAt: saved.completedAt },
