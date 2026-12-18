@@ -16,11 +16,7 @@ import type { VersionVector } from '../lineage.js'
 import { emitAction } from './emit-action.js'
 import { beginVerification } from './lifecycle.js'
 import { getMarketplaceRepo } from '../marketplace/persistence.js'
-import {
-  evaluatePredicate,
-  type EvaluationContext,
-  type RubricItemBreakdown,
-} from './predicate-eval.js'
+import { evaluatePredicate, type EvaluationContext } from './predicate-eval.js'
 
 // ============================================================================
 // Public option + report types
@@ -142,25 +138,6 @@ function snapshotVersionVector(svc: ServiceInstance<unknown, unknown>): VersionV
   }
 }
 
-/** A pass rate counts every item. A named check needs grades only on its own items. */
-function validRubric(items: RubricItemBreakdown[], requireAllGrades: boolean): boolean {
-  if (!Array.isArray(items)) return false
-  const seen = new Set<string>()
-  for (const item of items) {
-    if (typeof item?.id !== 'string' || !item.id.trim() || seen.has(item.id)) return false
-    if (
-      requireAllGrades &&
-      item.score !== 0 &&
-      item.score !== 1 &&
-      typeof item.passed !== 'boolean'
-    ) {
-      return false
-    }
-    seen.add(item.id)
-  }
-  return true
-}
-
 /**
  * Run one fixture, retaining the events only when requested for logging.
  */
@@ -209,14 +186,10 @@ async function runFixture<TIn, TOut>(
   if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
     return reject('overall-floor: overallPassRate must be a finite fraction from 0 to 1')
   }
-  const rubric = context.rubricBreakdown ?? []
   if (!Array.isArray(loadBearing)) return reject('load-bearing-pass: expected rubric item IDs')
-  if ((rate > 0 || loadBearing.length) && !validRubric(rubric, rate > 0)) {
-    return reject('invalid rubric: expected one grade per unique item ID')
-  }
   if (loadBearing.length) predicates.add(LoadBearingPass(loadBearing))
   if (rate > 0) {
-    const outOfTotal = rubric.length
+    const outOfTotal = context.rubricBreakdown?.length
     if (!outOfTotal) return reject('overall-floor: missing rubric breakdown')
     // Compare fractions to avoid rounding exact cutoffs up (0.28 * 25 > 7).
     const base = Math.floor(rate * outOfTotal)

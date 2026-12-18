@@ -6,6 +6,8 @@ import {
   EvaluatorPass,
   External,
   HumanSign,
+  LoadBearingPass,
+  OverallFloor,
   SchemaMatch,
   type ProofPredicate,
 } from 'business-as-code/finance'
@@ -257,6 +259,30 @@ describe('Service.verify', () => {
     })
     expect(report.passingFixtures).toEqual([`${report.$id}#fixture-0`, `${report.$id}#fixture-1`])
     expect(report.failures).toHaveLength(8)
+  })
+
+  it('rejects repeated rubric IDs in outcome contracts and explicit fixture predicates', async () => {
+    const tax = { id: 'tax', passed: true }
+    const overall = OverallFloor({ minPasses: 2, outOfTotal: 2 })
+    const service = defineService(AND(reviewer, overall))
+    const report = await service.verify({
+      fixtures: [{ input: '42', context: { ...signed, rubricBreakdown: [tax, tax] } }],
+    })
+    expect(report.passed).toBe(false)
+    await expectRejectedWithoutWrites(service.publish())
+
+    const named = defineService()
+    const result = await named.verify({
+      fixtures: [
+        {
+          input: '42',
+          context: { ...signed, rubricBreakdown: [{ id: 'tax', passed: false }, tax] },
+          expect: { predicate: LoadBearingPass(['tax']) },
+        },
+      ],
+    })
+    expect(result.passed).toBe(false)
+    await expectRejectedWithoutWrites(named.publish())
   })
 
   it('requires every explicit fixture to prove the contract, even with a passing expectation', async () => {

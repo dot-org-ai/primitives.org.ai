@@ -41,7 +41,8 @@ import { getVerifier } from './external-verifiers.js'
  *   - v3 fixture-style: `passed: true | false` (boolean)
  *
  * The evaluator accepts either; `score === 1` OR `passed === true` counts as
- * a pass. Items that have neither set count as fail (defensive default).
+ * a pass. Overall floors require a grade for every item. Named checks
+ * only require grades for the items they select. IDs must be unique.
  */
 export interface RubricItemBreakdown {
   id: string
@@ -112,14 +113,6 @@ export interface PredicateEvalResult {
 // ============================================================================
 // Internal helpers
 // ============================================================================
-
-/**
- * Read whether a rubric item passes. Treats `score === 1` OR `passed === true`
- * as a pass; everything else is a fail (including missing/undefined).
- */
-function rubricItemPassed(item: RubricItemBreakdown): boolean {
-  return item.passed === true || item.score === 1
-}
 
 /**
  * Best-effort detection of a Standard-Schema-shaped validator. We accept
@@ -302,22 +295,48 @@ async function evalExternal(
   }
 }
 
-function evalLoadBearingPass(
-  predicate: Extract<ProofPredicate, { kind: 'load-bearing-pass' }>,
+function evalRubric(
+  predicate: Extract<ProofPredicate, { kind: 'load-bearing-pass' | 'overall-floor' }>,
   ctx: EvaluationContext
 ): PredicateEvalResult {
+  const overall = predicate.kind === 'overall-floor'
+  if (!overall && predicate.itemSet.length === 0) return { passed: true, failures: [] }
+
+  // Never count one item twice or let a later grade replace an earlier one.
   const breakdown = ctx.rubricBreakdown ?? []
-  if (predicate.itemSet.length === 0) return { passed: true, failures: [] }
-  const byId = new Map(breakdown.map((b) => [b.id, b]))
+  const invalid = () => ({
+    passed: false,
+    failures: [`${predicate.kind}: invalid rubric: expected one grade per unique item ID`],
+  })
+  if (!Array.isArray(breakdown)) return invalid()
+  const byId = new Map<string, boolean>()
+  let passes = 0
+  for (const item of breakdown) {
+    if (typeof item?.id !== 'string' || !item.id.trim() || byId.has(item.id)) return invalid()
+    if (overall && item.score !== 0 && item.score !== 1 && typeof item.passed !== 'boolean')
+      return invalid()
+    const passed = item.passed === true || item.score === 1
+    byId.set(item.id, passed)
+    if (passed) passes++
+  }
+
+  if (overall) {
+    if (passes >= predicate.minPasses) return { passed: true, failures: [] }
+    return {
+      passed: false,
+      failures: [
+        `overall-floor: required ${predicate.minPasses} passes (of ${predicate.outOfTotal}), ` +
+          `got ${passes} (rubricBreakdown size=${breakdown.length})`,
+      ],
+    }
+  }
+
   const missing: string[] = []
   const failed: string[] = []
   for (const id of predicate.itemSet) {
-    const item = byId.get(id)
-    if (item === undefined) {
-      missing.push(id)
-      continue
-    }
-    if (!rubricItemPassed(item)) failed.push(id)
+    const passed = byId.get(id)
+    if (passed === undefined) missing.push(id)
+    else if (!passed) failed.push(id)
   }
   if (missing.length === 0 && failed.length === 0) {
     return { passed: true, failures: [] }
@@ -330,23 +349,6 @@ function evalLoadBearingPass(
     failures.push(`load-bearing-pass: failing rubric item(s) [${failed.join(', ')}]`)
   }
   return { passed: false, failures }
-}
-
-function evalOverallFloor(
-  predicate: Extract<ProofPredicate, { kind: 'overall-floor' }>,
-  ctx: EvaluationContext
-): PredicateEvalResult {
-  const breakdown = ctx.rubricBreakdown ?? []
-  let passes = 0
-  for (const item of breakdown) if (rubricItemPassed(item)) passes++
-  if (passes >= predicate.minPasses) return { passed: true, failures: [] }
-  return {
-    passed: false,
-    failures: [
-      `overall-floor: required ${predicate.minPasses} passes (of ${predicate.outOfTotal}), ` +
-        `got ${passes} (rubricBreakdown size=${breakdown.length})`,
-    ],
-  }
 }
 
 function evalUnmetRequirementsPass(
@@ -396,20 +398,14 @@ export async function evaluatePredicate(
     case 'external':
       return evalExternal(predicate, ctx)
     case 'load-bearing-pass':
-      return evalLoadBearingPass(predicate, ctx)
     case 'overall-floor':
-      return evalOverallFloor(predicate, ctx)
+      return evalRubric(predicate, ctx)
     case 'unmet-requirements-pass':
       return evalUnmetRequirementsPass(predicate, ctx)
     case 'and': {
-      const failures: string[] = []
       for (const child of predicate.predicates) {
         const r = await evaluatePredicate(child, ctx)
-        if (!r.passed) {
-          // Short-circuit: append this child's failures and return.
-          failures.push(...r.failures)
-          return { passed: false, failures }
-        }
+        if (!r.passed) return r
       }
       return { passed: true, failures: [] }
     }

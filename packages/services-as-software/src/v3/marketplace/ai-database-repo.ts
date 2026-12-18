@@ -253,10 +253,9 @@ async function latestRecord<T extends MarketplaceListing | RuntimeUnit>(
 // ============================================================================
 
 /**
- * `ai-database`-backed {@link MarketplaceRepo}. Routes writes through the
- * provided `DB` instance's configured provider; reads use `list()` +
- * client-side filter (round 10 swaps the read-path for the CH MV per
- * ADR-0005).
+ * `ai-database`-backed {@link MarketplaceRepo}. The provider narrows
+ * service lookups to that service's revisions. Catalog listing filters
+ * use the same predicate as the in-memory adapter.
  */
 export class AiDatabaseMarketplaceRepo implements MarketplaceRepo {
   constructor(private readonly db: AnyDB) {}
