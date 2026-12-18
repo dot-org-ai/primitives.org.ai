@@ -266,6 +266,31 @@ describe('Service.load — repeated publication of the same service', () => {
 })
 
 describe('ai-database marketplace keys', () => {
+  it('queries only the requested service and returns isolated publication records', async () => {
+    const provider = createMemoryProvider()
+    const db = DB(MarketplaceRepoSchema, { provider })
+    const listings = new AiDatabaseMarketplaceRepo(db)
+    const units = new AiDatabaseRuntimeUnitRepo(db)
+    configureMarketplaceRepo(listings)
+    configureRuntimeUnitRepo(units)
+    const published = await publishViaPipeline(defineSummarizeService())
+    const { serviceRef, runtimeUnitRef } = published
+    const list = vi.spyOn(provider, 'list')
+
+    const listing = await listings.byService(serviceRef)
+    const unit = await units.byService(serviceRef)
+    expect(list.mock.calls).toEqual([
+      ['MarketplaceListing', { where: { serviceRef } }],
+      ['RuntimeUnit', { where: { serviceRef } }],
+    ])
+    expect(listing).toEqual(published)
+    expect(unit).toEqual(await units.get(runtimeUnitRef))
+    listing!.provenance.verificationReportRef = 'changed'
+    unit!.commitment.binding.toolPermissions.push('changed')
+    expect(await listings.get(published.$id)).toEqual(published)
+    expect((await units.get(runtimeUnitRef))?.commitment.binding.toolPermissions).toEqual([])
+  })
+
   it('indexes both publication references without exposing storage columns on the unit', async () => {
     const provider = createMemoryProvider()
     const db = DB(MarketplaceRepoSchema, { provider })

@@ -239,6 +239,15 @@ async function getRecord<T extends MarketplaceListing | RuntimeUnit>(
   return row ? snapshot(stripPersistenceMeta<T>(row)) : undefined
 }
 
+async function latestRecord<T extends MarketplaceListing | RuntimeUnit>(
+  ops: AnyDB[T['$type']] | undefined,
+  serviceRef: string
+): Promise<T | undefined> {
+  if (!ops) return undefined
+  const rows = await ops.list({ where: { serviceRef } })
+  return snapshot(latestForService(rows.map(stripPersistenceMeta<T>), serviceRef))
+}
+
 // ============================================================================
 // MarketplaceRepo — ai-database adapter
 // ============================================================================
@@ -282,8 +291,8 @@ export class AiDatabaseMarketplaceRepo implements MarketplaceRepo {
     return snapshot(out)
   }
 
-  async byService(serviceRef: string): Promise<MarketplaceListing | undefined> {
-    return latestForService(await this.list({ serviceRef }), serviceRef)
+  byService(serviceRef: string): Promise<MarketplaceListing | undefined> {
+    return latestRecord(this.db['MarketplaceListing'], serviceRef)
   }
 }
 
@@ -326,8 +335,8 @@ export class AiDatabaseRuntimeUnitRepo implements RuntimeUnitRepo {
     return snapshot(out)
   }
 
-  async byService(serviceRef: string): Promise<RuntimeUnit | undefined> {
-    return latestForService(await this.list({ serviceRef }), serviceRef)
+  byService(serviceRef: string): Promise<RuntimeUnit | undefined> {
+    return latestRecord(this.db['RuntimeUnit'], serviceRef)
   }
 
   async byVersionVector(vv: VersionVector): Promise<RuntimeUnit | undefined> {
