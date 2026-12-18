@@ -14,7 +14,7 @@
  * against the captured calls.
  */
 
-import { assert, describe, expect, it, vi } from 'vitest'
+import { assert, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import {
   createCloudflareWorkflowsDurableExecution,
@@ -63,12 +63,10 @@ function makeFakeBinding(
       const id = opts?.id ?? `fake-${++seq}`
       created.push({ id, params: opts?.params as WorkflowEnvelope | undefined })
       let i = 0
-      const statusCalls: number[] = []
       const inst: WorkflowInstanceLike = {
         id,
         async status() {
           const idx = Math.min(i++, baseStatuses.length - 1)
-          statusCalls.push(idx)
           return baseStatuses[idx]! as Awaited<ReturnType<WorkflowInstanceLike['status']>>
         },
       }
@@ -207,6 +205,7 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
         delay: async () => {},
       })
       const result = await dx.run('compute', async () => 42, undefined)
+      expectTypeOf(result).toEqualTypeOf<number>()
       expect(result).toBe(42)
     })
 
@@ -258,15 +257,30 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
     })
 
     it('returns the instance handle when waitForCompletion is false', async () => {
-      const { binding } = makeFakeBinding()
+      const { binding, instances } = makeFakeBinding({
+        statuses: [{ status: 'queued' }, { status: 'complete', output: 'done' }],
+      })
       const dx = createCloudflareWorkflowsDurableExecution({
         binding,
         waitForCompletion: false,
       })
-      const result = (await dx.run('fire', async () => 'unused', undefined)) as unknown
-      expect(result).toBeDefined()
-      expect(typeof (result as WorkflowInstanceLike).id).toBe('string')
+      expectTypeOf(dx).not.toMatchTypeOf<DurableExecutionAdapter>()
+      const instance = await dx.run('fire', async () => 'done', undefined)
+      expectTypeOf(instance).toEqualTypeOf<WorkflowInstanceLike>()
+      expect(instance).toBe(instances[0])
+      await expect(instance.status()).resolves.toEqual({ status: 'queued' })
     })
+
+    it.each([true, false])(
+      'supports a runtime waitForCompletion flag (%s)',
+      async (waitForCompletion) => {
+        const { binding, instances } = makeFakeBinding()
+        const dx = createCloudflareWorkflowsDurableExecution({ binding, waitForCompletion })
+        const result = await dx.run('dynamic', async () => 'ok', undefined)
+        expectTypeOf(result).toEqualTypeOf<string | WorkflowInstanceLike>()
+        expect(result).toBe(waitForCompletion ? 'ok' : instances[0])
+      }
+    )
 
     it('implicitly registers the workflow body the first time run is called', async () => {
       const { binding } = makeFakeBinding()
@@ -361,26 +375,23 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       expect(fn).toHaveBeenCalledOnce()
     })
 
-    it('forwards step config to step.do(name, config, fn)', async () => {
+    it.each([
+      [{ retries: { limit: 2 } }, { retries: { limit: 2, delay: 0 } }],
+      [
+        { retries: { limit: 3, delay: '1 second', backoff: 'exponential' }, timeout: 5000 },
+        { retries: { limit: 3, delay: '1 second', backoff: 'exponential' }, timeout: 5000 },
+      ],
+      [{ timeout: '2 seconds' }, { timeout: '2 seconds' }],
+    ] as const)('maps %j to the native step configuration', async (config, expected) => {
       const { binding } = makeFakeBinding()
       const dx = createCloudflareWorkflowsDurableExecution({ binding })
-      dx.register('cfg-step', async (ctx) =>
-        ctx.step(
-          'flaky',
-          { retries: { limit: 3, delay: '1 second', backoff: 'exponential' } },
-          async () => 'ok'
-        )
-      )
+      dx.register('cfg-step', async (ctx) => ctx.step('flaky', config, async () => 'ok'))
       const { step, doCalls } = makeFakeStep()
       await dx.entrypointHandler(
         { payload: { __wfName: 'cfg-step', __wfInput: null } } as WorkflowEventLike,
         step
       )
-      expect(doCalls).toHaveLength(1)
-      expect(doCalls[0]!.name).toBe('flaky')
-      expect(doCalls[0]!.config).toEqual({
-        retries: { limit: 3, delay: '1 second', backoff: 'exponential' },
-      })
+      expect(doCalls).toEqual([{ name: 'flaky', config: expected }])
     })
   })
 
@@ -520,11 +531,26 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       await expect(dx.runSchedule('missing')).rejects.toThrow(/no schedule registered/)
     })
 
-    it('unsubscribe removes the schedule registration', async () => {
+    it('returns the scheduled instance when waitForCompletion is false', async () => {
+      const { binding, instances } = makeFakeBinding()
+      const dx = createCloudflareWorkflowsDurableExecution({ binding, waitForCompletion: false })
+      dx.defineSchedule('nightly', '0 0 * * *', async () => 'done')
+      const instance = await dx.runSchedule('nightly')
+      expectTypeOf(instance).toEqualTypeOf<WorkflowInstanceLike>()
+      expect(instance).toBe(instances[0])
+    })
+
+    it('repeated unsubscribe cannot cancel a replacement with the same name', async () => {
       const { binding } = makeFakeBinding()
       const dx = createCloudflareWorkflowsDurableExecution({ binding })
       const sub = dx.defineSchedule('weekly', '0 0 * * 0', async () => undefined)
       sub.unsubscribe()
+      await expect(dx.runSchedule('weekly')).rejects.toThrow(/no schedule registered/)
+
+      const replacement = dx.schedule('weekly', '0 0 * * 1', async () => undefined)
+      sub.unsubscribe()
+      await expect(dx.runSchedule('weekly')).resolves.toBe('ok')
+      replacement.unsubscribe()
       await expect(dx.runSchedule('weekly')).rejects.toThrow(/no schedule registered/)
     })
   })
@@ -537,6 +563,22 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       const result = await dx.step('once', fn)
       expect(result).toBe('value')
       expect(fn).toHaveBeenCalledTimes(1)
+    })
+
+    it('waits the full duration for a long sleep outside the native step context', async () => {
+      vi.useFakeTimers()
+      try {
+        const { binding } = makeFakeBinding()
+        const dx = createCloudflareWorkflowsDurableExecution({ binding })
+        const wake = vi.fn()
+        void dx.sleep('4 weeks').then(wake)
+        await vi.advanceTimersByTimeAsync(28 * 86_400_000 - 1)
+        expect(wake).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(wake).toHaveBeenCalledOnce()
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('top-level sleep delegates to the configured delay', async () => {
@@ -577,19 +619,17 @@ describe('createWorkflowEntrypoint', () => {
       binding,
     })
     const fn = vi.fn(async (ctx: { input: number }) => ctx.input + 1)
-    dx.register('inc', fn as unknown as Parameters<typeof dx.register>[1])
+    dx.register('inc', fn)
 
     const Entry = createWorkflowEntrypoint(dx)
     // CF instantiates with (ctx, env); we pass dummies.
-    const instance = new Entry({}, {}) as unknown as {
-      run(event: WorkflowEventLike, step: WorkflowStepLike): Promise<unknown>
-    }
+    const instance = new Entry({}, {})
     const { step } = makeFakeStep()
     const result = await instance.run(
       {
         payload: { __wfName: 'inc', __wfInput: 41 },
         instanceId: 'cf-1',
-      } as WorkflowEventLike,
+      },
       step
     )
     expect(result).toBe(42)
@@ -598,33 +638,24 @@ describe('createWorkflowEntrypoint', () => {
 
   it('extends a supplied Base class so users can pass cloudflare:workers WorkflowEntrypoint', async () => {
     const { binding } = makeFakeBinding()
-    const dx = createCloudflareWorkflowsDurableExecution({ binding })
+    const dx = createCloudflareWorkflowsDurableExecution({ binding, waitForCompletion: false })
     dx.register('echo', async (ctx) => ctx.input)
 
     // Stand-in for `WorkflowEntrypoint` from `cloudflare:workers`. We capture
     // the constructor args to verify the subclass forwards them.
     const baseConstructorCalls: Array<{ ctx: unknown; env: unknown }> = []
-    class FakeBase {
-      constructor(ctx: unknown, env: unknown) {
+    abstract class FakeBase {
+      constructor(ctx: { ctxMarker: number }, env: { envMarker: number }) {
         baseConstructorCalls.push({ ctx, env })
       }
-      async run(): Promise<unknown> {
-        // The generated subclass overrides this; if our subclass doesn't
-        // override, we'd return this sentinel.
-        return '<base>'
-      }
+      abstract run(event: WorkflowEventLike, step: WorkflowStepLike): Promise<unknown>
     }
 
-    const Entry = createWorkflowEntrypoint(dx, FakeBase as never)
-    const inst = new Entry({ ctxMarker: 1 }, { envMarker: 2 }) as unknown as {
-      run(event: WorkflowEventLike, step: WorkflowStepLike): Promise<unknown>
-    }
+    const Entry = createWorkflowEntrypoint(dx, FakeBase)
+    const inst = new Entry({ ctxMarker: 1 }, { envMarker: 2 })
     expect(baseConstructorCalls).toEqual([{ ctx: { ctxMarker: 1 }, env: { envMarker: 2 } }])
     const { step } = makeFakeStep()
-    const result = await inst.run(
-      { payload: { __wfName: 'echo', __wfInput: 'hi' } } as WorkflowEventLike,
-      step
-    )
+    const result = await inst.run({ payload: { __wfName: 'echo', __wfInput: 'hi' } }, step)
     expect(result).toBe('hi')
   })
 })

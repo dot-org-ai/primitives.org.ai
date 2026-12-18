@@ -6,24 +6,32 @@ import {
   EvaluatorPass,
   External,
   HumanSign,
+  LoadBearingPass,
+  OverallFloor,
   SchemaMatch,
   type ProofPredicate,
 } from 'business-as-code/finance'
 import { Code } from 'digital-tools'
 import {
   AiDatabaseMarketplaceRepo,
+  AiDatabaseRuntimeUnitRepo,
   EvaluatorPanel,
   InMemoryMarketplaceRepo,
   InMemoryServiceCollection,
+  MarketplaceRepoSchema,
   Service,
   ServiceLifecycle,
   __resetMarketplaceReposForTests,
   __resetVerifiersForTests,
+  configureMarketplaceRepo,
+  configureRuntimeUnitRepo,
+  configureServiceCollection,
   getMarketplaceRepo,
   getRuntimeUnitRepo,
   publishService,
   registerVerifier,
   verifyService,
+  type EvaluationContext,
   type PanelVerdict,
 } from '../../src/v3/index.js'
 
@@ -82,6 +90,75 @@ beforeEach(() => {
 })
 
 describe('Service.verify', () => {
+  it('cannot certify a service after a fixture getter starts a newer failed attempt', async () => {
+    const service = defineService()
+    let newer!: ReturnType<typeof service.verify>
+    const earlier = service.verify({
+      fixtures: [
+        {
+          input: '42',
+          get context() {
+            newer = service.verify({ fixtures: [{ input: 'unsigned' }] })
+            return signed
+          },
+        },
+      ],
+    })
+
+    expect((await earlier).passed).toBe(true)
+    expect((await newer).passed).toBe(false)
+    expect(ServiceLifecycle.getVerificationReport(service.$id)).toBeUndefined()
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('continues verification and publication when the action log is unavailable', async () => {
+    const service = defineService()
+    const error = new Error('action log unavailable')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    Object.assign(getMarketplaceRepo(), {
+      db: {
+        get actions(): never {
+          throw error
+        },
+      },
+    })
+    try {
+      const report = await service.verify({
+        fixtures: [{ input: '42', context: signed }],
+        emitToCascadeEventLog: true,
+      })
+      expect(report).toMatchObject({ passed: true, emittedEvents: [] })
+      expect(warn).toHaveBeenCalledWith(expect.any(String), error)
+      warn.mockClear()
+      await expect(service.publish()).resolves.toMatchObject({ serviceRef: service.$id })
+      expect(warn).toHaveBeenCalledWith(expect.any(String), error)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('records both action ID formats in event order and forwards tags', async () => {
+    const service = defineService()
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce({ $id: 'first' })
+      .mockResolvedValueOnce({ id: 'second' })
+    Object.assign(getMarketplaceRepo(), { db: { actions: { create } } })
+    const report = await service.verify({
+      fixtures: [{ input: '42', context: signed }],
+      emitToCascadeEventLog: true,
+      cascadeEventTags: ['test'],
+    })
+    expect(report.emittedEvents).toEqual(['first', 'second'])
+    expect(create).toHaveBeenCalledWith({
+      actor: 'role:verifier',
+      action: 'verify-step',
+      object: service.$id,
+      objectData: { event: 'delivered', payload: { payload: 'receipt-42' } },
+      meta: { tags: ['test'] },
+    })
+  })
+
   it('cannot verify the reviewer contract by temporarily accepting seller evidence', async () => {
     const service = defineService()
     const contract = service.outcomeContract!
@@ -123,6 +200,113 @@ describe('Service.verify', () => {
     })
     expect(report.passed).toBe(true)
     expect(verify).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires named rubric items and the overall pass rate in addition to the contract', async () => {
+    const service = defineService()
+    // 0.28 * 25 rounds above 7, but exactly 7 passing items meet the floor.
+    const rubricBreakdown = Array.from({ length: 25 }, (_, i) => ({
+      id: String(i),
+      passed: i < 7,
+    }))
+    const fixture = (overallPassRate: number, ...loadBearing: string[]) => ({
+      input: '42',
+      context: { ...signed, rubricBreakdown },
+      expect: { floors: { overallPassRate, loadBearing } },
+    })
+    const report = await service.verify({
+      fixtures: [
+        fixture(0.28, '0', '6'),
+        {
+          input: '42',
+          context: { ...signed, rubricBreakdown: [{ id: 'tax', score: 1 }, { id: 'fee' }] },
+          expect: { floors: { loadBearing: ['tax'] } },
+        },
+        fixture(0.29, '0'),
+        fixture(0.28, '7'),
+        fixture(0, 'missing'),
+        { ...fixture(0.28), context: { rubricBreakdown } },
+      ],
+    })
+    expect(report.passingFixtures).toEqual([`${report.$id}#fixture-0`, `${report.$id}#fixture-1`])
+    expect(report.failures.map((failure) => failure.detail)).toEqual([
+      expect.stringContaining('overall-floor'),
+      expect.stringContaining('load-bearing-pass'),
+      expect.stringContaining('missing'),
+      expect.stringContaining('human-sign'),
+    ])
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('rejects invalid rates and requires valid rubric evidence for positive rates', async () => {
+    const service = defineService()
+    const fixture = (overallPassRate: number, context: EvaluationContext = signed) => ({
+      input: '42',
+      context,
+      expect: { floors: { overallPassRate } },
+    })
+    const valid = { ...signed, rubricBreakdown: [{ id: 'tax', score: 1 as const }] }
+    const report = await service.verify({
+      fixtures: [
+        fixture(0),
+        fixture(1, valid),
+        fixture(0.01),
+        fixture(0.01, { ...signed, rubricBreakdown: [] }),
+        fixture(0.01, { ...signed, rubricBreakdown: [{ id: 'tax' }, { id: 'fee', passed: true }] }),
+        fixture(0.01, {
+          ...signed,
+          rubricBreakdown: [...valid.rubricBreakdown, ...valid.rubricBreakdown],
+        }),
+        ...[-1, 1.1, NaN, Infinity].map((rate) => fixture(rate, valid)),
+      ],
+    })
+    expect(report.passingFixtures).toEqual([`${report.$id}#fixture-0`, `${report.$id}#fixture-1`])
+    expect(report.failures).toHaveLength(8)
+  })
+
+  it('requires exactly the declared number of grades even when enough items pass', async () => {
+    const overall = OverallFloor({ minPasses: 2, outOfTotal: 3 })
+    const grades = ['tax', 'fee', 'total', 'extra'].map((id) => ({ id, passed: true }))
+    const contract = defineService(AND(reviewer, overall))
+    const result = await contract.verify({
+      fixtures: [{ input: '42', context: { ...signed, rubricBreakdown: grades.slice(0, 2) } }],
+    })
+    expect(result.passed).toBe(false)
+
+    const explicit = await defineService().verify({
+      fixtures: [
+        {
+          input: '42',
+          context: { ...signed, rubricBreakdown: grades },
+          expect: { predicate: overall },
+        },
+      ],
+    })
+    expect(explicit.passed).toBe(false)
+  })
+
+  it('rejects repeated rubric IDs in outcome contracts and explicit fixture predicates', async () => {
+    const tax = { id: 'tax', passed: true }
+    const overall = OverallFloor({ minPasses: 2, outOfTotal: 2 })
+    const service = defineService(AND(reviewer, overall))
+    const report = await service.verify({
+      fixtures: [{ input: '42', context: { ...signed, rubricBreakdown: [tax, tax] } }],
+    })
+    expect(report.passed).toBe(false)
+    await expectRejectedWithoutWrites(service.publish())
+
+    const named = defineService()
+    const result = await named.verify({
+      fixtures: [
+        {
+          input: '42',
+          context: { ...signed, rubricBreakdown: [{ id: 'tax', passed: false }, tax] },
+          expect: { predicate: LoadBearingPass(['tax']) },
+        },
+      ],
+    })
+    expect(result.passed).toBe(false)
+    await expectRejectedWithoutWrites(named.publish())
   })
 
   it('requires every explicit fixture to prove the contract, even with a passing expectation', async () => {
@@ -225,8 +409,46 @@ async function expectRejectedWithoutWrites(attempt: Promise<unknown>) {
   expect(await getMarketplaceRepo().list()).toEqual([])
 }
 
+describe('Service.collection', () => {
+  it.each(['name', 'recent', 'popularity'] as const)(
+    'resumes in %s order when listing IDs disagree with names and dates',
+    async (orderBy) => {
+      const service = await verifiedService()
+      const listing = await service.publish()
+      const repo = getMarketplaceRepo()
+      // All three have the same rendered headline. The two newest tie on name and date.
+      await repo.put({ ...listing, name: 'Beta', publishedAt: '2026-01-01T00:00:00Z' })
+      const newer = { ...listing, publishedAt: '2026-01-02T00:00:00Z' }
+      await repo.put({ ...newer, $id: 'z', name: 'Alpha' })
+      await repo.put({ ...newer, $id: 'a', name: 'alpha' })
+
+      const ids = orderBy === 'popularity' ? ['a', listing.$id, 'z'] : ['a', 'z', listing.$id]
+      const opts = { orderBy, pageSize: 2 }
+      const first = await Service.collection({}, opts)
+      expect(first.items.map((row) => row.$id)).toEqual(ids.slice(0, 2))
+      expect(first.nextCursor).toEqual({ popularityScore: 0, serviceId: ids[1] })
+      const last = await Service.collection({}, { ...opts, after: first.nextCursor! })
+      expect(last.items.map((row) => row.$id)).toEqual(ids.slice(2))
+      expect(last.nextCursor).toBeUndefined()
+    }
+  )
+
+  it('follows repository changes unless a collection is configured explicitly', async () => {
+    const service = await verifiedService()
+    const listing = await service.publish()
+    const original = getMarketplaceRepo()
+    expect((await Service.collection()).items).toEqual([listing])
+    configureMarketplaceRepo(new InMemoryMarketplaceRepo())
+    expect((await Service.collection()).items).toEqual([])
+
+    configureServiceCollection(new InMemoryServiceCollection(original))
+    configureMarketplaceRepo(new InMemoryMarketplaceRepo())
+    expect((await Service.collection()).items).toEqual([listing])
+  })
+})
+
 describe('Service.publish', () => {
-  it('requires a tenant before either write and uses one tenant reference on retry', async () => {
+  it('requires a tenant and pins the verified service before reading the tenant reference', async () => {
     const service = await verifiedService()
     for (const options of [{}, { tenantRef: '' }, { tenantRef: '  ' }]) {
       await expect(service.publish({ visibility: 'tenant', ...options })).rejects.toThrow(
@@ -241,6 +463,7 @@ describe('Service.publish', () => {
     const listing = await service.publish({
       visibility: 'tenant',
       get tenantRef() {
+        service.binding.toolPermissions.push('receipts.write')
         return `tenant:${++reads}`
       },
     })
@@ -250,7 +473,40 @@ describe('Service.publish', () => {
     })
     expect(await getRuntimeUnitRepo().get(listing.runtimeUnitRef)).toMatchObject({
       tenantRef: 'tenant:1',
+      commitment: { binding: { toolPermissions: ['receipts.read'] } },
     })
+  })
+
+  it('reads the publisher before either write', async () => {
+    const service = await verifiedService()
+    const options = {
+      get publishedBy(): string {
+        throw new Error('publisher unavailable')
+      },
+    }
+    await expect(service.publish(options)).rejects.toThrow('publisher unavailable')
+    expect(await getRuntimeUnitRepo().list()).toEqual([])
+    expect(await getMarketplaceRepo().list()).toEqual([])
+    expect(ServiceLifecycle.canPublish(service.$id)).toBe(true)
+  })
+
+  it('isolates the published visibility from edits by the caller and action logger', async () => {
+    const service = await verifiedService()
+    const create = vi.fn(async ({ meta }: { meta: { visibility: string[] } }) => {
+      meta.visibility.push('observer')
+    })
+    Object.assign(getMarketplaceRepo(), { db: { actions: { create } } })
+    const options = { publishedBy: 'user:publisher', visibility: ['buyer'] }
+    const pending = service.publish(options)
+    options.publishedBy = 'user:other'
+    options.visibility.push('seller')
+    const listing = await pending
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ actor: 'user:publisher', object: service.$id })
+    )
+    expect(listing.visibility).toEqual(['buyer'])
+    expect(ServiceLifecycle.getMarketplaceListing(service.$id)).toEqual(listing)
+    expect(await getMarketplaceRepo().get(listing.$id)).toEqual(listing)
   })
 
   it('rejects stale registrations through the public helpers without disturbing the current draft', async () => {
@@ -300,46 +556,113 @@ describe('Service.publish', () => {
     expect(ServiceLifecycle.getVerificationReport(service.$id)?.passingFixtures).toEqual(refs)
   })
 
-  it.each(['in-memory', 'ai-database'])(
-    'filters copied tenant allow-lists with %s',
-    async (adapter) => {
+  describe.each(['in-memory', 'ai-database'])('%s repositories', (adapter) => {
+    beforeEach(() => {
+      if (adapter === 'ai-database') {
+        const db = DB(MarketplaceRepoSchema, { provider: createMemoryProvider() })
+        configureMarketplaceRepo(new AiDatabaseMarketplaceRepo(db))
+        configureRuntimeUnitRepo(new AiDatabaseRuntimeUnitRepo(db))
+      }
+    })
+
+    it('drops optional fields when replacing a published pair', async () => {
       const service = await verifiedService()
-      const published = await service.publish({ visibility: ['buyer', 'partner'] })
-      const listing = { ...published, $id: 'listing-1' }
-      const repo =
-        adapter === 'in-memory'
-          ? new InMemoryMarketplaceRepo()
-          : new AiDatabaseMarketplaceRepo(
-              DB(
-                { MarketplaceListing: { visibility: 'json' } },
-                { provider: createMemoryProvider() }
-              )
-            )
-      await repo.put(listing)
-      const catalog = new InMemoryServiceCollection(repo)
+      const listing = await service.publish({ visibility: 'tenant', tenantRef: 'buyer' })
+      const listings = getMarketplaceRepo()
+      const units = getRuntimeUnitRepo()
+      const unit = (await units.get(listing.runtimeUnitRef))!
+      await listings.put({ ...listing, description: 'old text', retiredAt: listing.publishedAt })
+      const { tenantRef: _owner, description: _text, ...current } = listing
+      const { tenantRef: _tenant, ...runtime } = unit
+      await listings.put({ ...current, visibility: 'public' })
+      await units.put(runtime)
+      expect(await listings.list({ tenantRef: 'buyer' })).toEqual([])
+      expect(await units.list({ tenantRef: 'buyer' })).toEqual([])
+      const stored = await listings.get(listing.$id)
+      for (const field of ['description', 'retiredAt', 'tenantRef']) {
+        expect(stored).not.toHaveProperty(field)
+      }
+      expect(await units.get(unit.$id)).not.toHaveProperty('tenantRef')
+    })
+
+    it('filters copied tenant allow-lists', async () => {
+      const service = await verifiedService()
+      const listing = await service.publish({ visibility: ['buyer', 'partner'] })
+      const repo = getMarketplaceRepo()
       const filter = { visibility: ['partner', 'buyer'] }
       expect((await repo.list(filter)).map((row) => row.$id)).toEqual([listing.$id])
-      expect((await catalog.page(filter)).items.map((row) => row.$id)).toEqual([listing.$id])
+      expect((await Service.collection(filter)).items.map((row) => row.$id)).toEqual([listing.$id])
       for (const visibility of [['buyer'], ['buyer', 'seller'], ['buyer', 'partner', 'seller']]) {
         expect(await repo.list({ visibility })).toEqual([])
       }
       expect(await repo.list({ visibility: 'public' })).toEqual([])
-    }
-  )
+    })
 
-  it('keeps publication evidence and visibility private when callers edit returned listings', async () => {
-    const service = await verifiedService()
-    const listing = await service.publish({ visibility: ['buyer'] })
-    const report = listing.provenance.verificationReportRef
-    const lifecycle = () => ServiceLifecycle.getMarketplaceListing(service.$id)!
-    for (const copy of [listing, lifecycle(), (await getMarketplaceRepo().get(listing.$id))!]) {
-      copy.provenance.verificationReportRef = 'other'
-      if (Array.isArray(copy.visibility)) copy.visibility.push('seller')
-    }
-    const published = { visibility: ['buyer'], provenance: { verificationReportRef: report } }
-    expect(lifecycle()).toMatchObject(published)
-    await Service.load(listing.$id)
-    expect(lifecycle()).toMatchObject(published)
+    it('combines primary audience and search on published fields before paging', async () => {
+      const service = await verifiedService()
+      const listing = await publishService({ ...service, description: 'Reconcile expenses' })
+      const repo = getMarketplaceRepo()
+      await repo.put({ ...listing, $id: 'other-audience', audience: 'human' })
+      await repo.put({ ...listing, $id: 'other-description', description: 'Archive invoices' })
+
+      const filter = { audience: 'business', query: 'EXPENSE' } as const
+      expect((await repo.list(filter)).map((row) => row.$id)).toEqual([listing.$id])
+      const page = await Service.collection(filter, { pageSize: 1 })
+      expect(page.items.map((row) => row.$id)).toEqual([listing.$id])
+      expect(page.totalEstimate).toBe(1)
+      expect(page.nextCursor).toBeUndefined()
+      expect((await Service.collection({ audience: 'agent' })).items).toEqual([])
+    })
+
+    it('searches the published name and promise independently of the rendered hero', async () => {
+      const service = await verifiedService()
+      const listing = await service.publish()
+      await getMarketplaceRepo().put({ ...listing, name: 'Billing', promise: 'Send invoices' })
+
+      for (const query of ['BILL', 'invoice']) {
+        const page = await Service.collection({ query })
+        expect(page.items.map((row) => row.$id)).toEqual([listing.$id])
+      }
+      for (const query of [listing.name, listing.serviceRef, listing.archetype]) {
+        expect((await Service.collection({ query })).items).toEqual([])
+      }
+    })
+
+    it('keeps publication evidence and visibility private when callers edit returned listings', async () => {
+      const service = await verifiedService()
+      const listing = await service.publish({ visibility: ['buyer'] })
+      const report = listing.provenance.verificationReportRef
+      const lifecycle = () => ServiceLifecycle.getMarketplaceListing(service.$id)!
+      const repo = getMarketplaceRepo()
+      for (const copy of [
+        listing,
+        lifecycle(),
+        (await repo.get(listing.$id))!,
+        ...(await repo.list()),
+      ]) {
+        copy.provenance.verificationReportRef = 'other'
+        if (Array.isArray(copy.visibility)) copy.visibility.push('seller')
+      }
+      const published = { visibility: ['buyer'], provenance: { verificationReportRef: report } }
+      expect(lifecycle()).toMatchObject(published)
+      await Service.load(listing.$id)
+      expect(lifecycle()).toMatchObject(published)
+    })
+
+    it('isolates runtime unit data on both write and read', async () => {
+      const service = await verifiedService()
+      const { runtimeUnitRef } = await service.publish()
+      const repo = getRuntimeUnitRepo()
+      const unit = (await repo.get(runtimeUnitRef))!
+      const writing = repo.put(unit)
+      unit.commitment.binding.toolPermissions.push('changed during write')
+      await writing
+      for (const copy of [(await repo.get(runtimeUnitRef))!, ...(await repo.list())]) {
+        copy.commitment.binding.toolPermissions.push('changed after read')
+      }
+      const loaded = await Service.load(service.$id)
+      expect(loaded.binding.toolPermissions).toEqual(['receipts.read'])
+    })
   })
 
   it('keeps the published contract independent of both the original and reloaded services', async () => {
@@ -400,11 +723,16 @@ describe('Service.publish', () => {
     await expectRejectedWithoutWrites(service.publish())
   })
 
-  it('permits cosmetic edits and unchanged executable references', async () => {
+  it('publishes cosmetic edits under the original ID even if the copy changes during writes', async () => {
     const service = await verifiedService()
     service.outputContract!.output.examples = ['receipt-42']
-    const listing = await publishService({ ...service, description: 'New copy' })
-    expect(listing.description).toBe('New copy')
+    const copy = { ...service, description: 'New copy' }
+    const pending = publishService(copy)
+    copy.$id = 'svc:other'
+    const listing = await pending
+    expect(listing).toMatchObject({ serviceRef: service.$id, description: 'New copy' })
+    expect(ServiceLifecycle.getState(service.$id)).toBe('published')
+    expect(ServiceLifecycle.getMarketplaceListing(service.$id)).toEqual(listing)
   })
 
   it('allows force for drift only', async () => {

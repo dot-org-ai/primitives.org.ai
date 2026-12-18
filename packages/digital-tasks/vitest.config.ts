@@ -10,20 +10,13 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        // Keep the production AI binding out of local tests. Task state and
-        // queues run in Miniflare and tests supply their own model responses.
+        // TaskStateDO owns the queue. Tests supply their own model responses.
         main: './src/worker.ts',
         miniflare: {
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
           durableObjects: {
             TASK_STATE: 'TaskStateDO',
-          },
-          queueProducers: {
-            TASK_QUEUE: { queueName: 'task-queue' },
-          },
-          queueConsumers: {
-            'task-queue': {},
           },
         },
       },

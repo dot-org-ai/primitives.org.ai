@@ -12,7 +12,7 @@ import type { ParsedField, ParsedEntity, ParsedSchema } from '../types.js'
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
 import type { ReferenceSpec } from './types.js'
-import { loadEntity, matchedType } from '../dataloader.js'
+import { loadEntity, matchedType, lookupReference } from '../dataloader.js'
 import { findBestMatchAcrossTypes } from './search-utils.js'
 
 // =============================================================================
@@ -337,7 +337,9 @@ export async function resolveNestedPending(
           provider
         )
         const created = await provider.create(pending.type, undefined, resolvedNested)
-        resolved[fieldName] = created['$id']
+        resolved[fieldName] = entity.fields.get(fieldName)?.isArray
+          ? [created['$id']]
+          : created['$id']
       }
     }
   }
@@ -536,6 +538,54 @@ export async function resolveReferenceSpec(
 // =============================================================================
 
 type Row = Record<string, unknown>
+type ArrayItems = 'ids' | 'references'
+
+/** Untyped edges inherit the declared target. A supplied type must match. */
+function edgeType(row: Row, types: readonly string[]) {
+  const type = row['$type'] ?? types[0]
+  return typeof type === 'string' && types.includes(type) ? type : undefined
+}
+
+async function inverseRows(
+  provider: DBProvider,
+  target: ParsedEntity,
+  backref: string,
+  type: string,
+  id: string
+) {
+  const rows = await provider.list(target.name, { where: { [backref]: id } })
+  const members = target.fields.get(backref)?.unionTypes
+  if (!members) return rows
+
+  // Every backref points at the same ID. A legacy row can only resolve to
+  // another member if that type precedes this entity in declaration order.
+  const recorded = (row: Row) => matchedType(row, backref, members)
+  const index = members.indexOf(type)
+  if (index < 0) return []
+  let fallback = type
+  if (index > 0 && rows.some((row) => !recorded(row))) {
+    const found = await lookupReference(id, members.slice(0, index), undefined, (candidate, key) =>
+      loadEntity(provider, candidate, key)
+    )
+    if (found) fallback = found.type
+  }
+  return rows.filter((row) => (recorded(row) ?? fallback) === type)
+}
+
+/** Lazy reads and batch projections return the same schema-bound relation rows. */
+export function createRelationHydrator(
+  schema: ParsedSchema,
+  resolveProvider: () => Promise<DBProvider>,
+  arrayItems: ArrayItems = 'references'
+) {
+  return (row: Row, type: string, union: boolean) => {
+    const target = schema.entities.get(type)
+    if (!target) return null
+    const result = hydrateEntity(row, target, schema, resolveProvider, arrayItems)
+    if (union || arrayItems === 'ids') result['$matchedType'] = type
+    return result
+  }
+}
 
 // References behave like IDs until awaited. Keep their implementation details
 // non-enumerable so spreading an entity does not start a read.
@@ -574,12 +624,11 @@ export function hydrateEntity(
   entity: ParsedEntity,
   schema: ParsedSchema,
   resolveProvider: () => Promise<DBProvider>,
-  arrayItems: 'ids' | 'references' = 'ids'
+  arrayItems: ArrayItems = 'ids'
 ): Row {
   const hydrated = { ...data }
   const id = (data['$id'] || data['id']) as string
-  const hydrate = (row: Row, target: ParsedEntity) =>
-    hydrateEntity(row, target, schema, resolveProvider, arrayItems)
+  const hydrateRelated = createRelationHydrator(schema, resolveProvider, arrayItems)
 
   for (const [name, field] of entity.fields) {
     if (!field.isRelation || !field.relatedType) continue
@@ -589,26 +638,17 @@ export function hydrateEntity(
     const union = field.unionTypes?.length ? field.unionTypes : undefined
     const types = union ?? [related.name]
     const stored = data[name]
-    const targetType = (index?: number) => matchedType(data, name, index) ?? related.name
+    const member = (index?: number) => matchedType(data, name, types, index)
 
-    // A stored match identifies a specific collection. Only search other
-    // union members for older records that did not persist a type.
     const lookup = async (provider: DBProvider, key: string, index?: number) => {
-      const match = matchedType(data, name, index)
-      for (const type of match ? [match] : types) {
-        const target = schema.entities.get(type)
-        if (!target) continue
-        const row = await loadEntity(provider, type, key)
-        if (!row) continue
-        const result = hydrate(row, target)
-        if (union || arrayItems === 'ids') result['$matchedType'] = type
-        return result
-      }
-      return null
+      const found = await lookupReference(key, types, member(index), (type, id) =>
+        loadEntity(provider, type, id)
+      )
+      return found ? hydrateRelated(found.row, found.type, !!union) : null
     }
 
     if (!field.isArray && stored && typeof stored === 'string') {
-      hydrated[name] = reference(stored, targetType(), async () =>
+      hydrated[name] = reference(stored, member() ?? related.name, async () =>
         lookup(await resolveProvider(), stored)
       )
       continue
@@ -627,7 +667,9 @@ export function hydrateEntity(
           arrayItems === 'ids'
             ? stored.slice()
             : stored.map((key, i) =>
-                reference(key, targetType(i), async () => lookup(await resolveProvider(), key, i))
+                reference(key, member(i) ?? related.name, async () =>
+                  lookup(await resolveProvider(), key, i)
+                )
               )
         hydrated[name] = Object.assign(entries, {
           $type: related.name,
@@ -648,7 +690,12 @@ export function hydrateEntity(
         if (!backward) {
           if (!field.isArray) return null
           const rows = await (await resolveProvider()).related(entity.name, id, name)
-          return rows.map((row) => hydrate(row, related))
+          return rows
+            .map((row) => {
+              const type = edgeType(row, types)
+              return type ? hydrateRelated(row, type, !!union) : null
+            })
+            .filter((row) => row !== null)
         }
         if (union && field.operator === '<~') return field.isArray ? [] : null
         const provider = await resolveProvider()
@@ -659,25 +706,25 @@ export function hydrateEntity(
           const inverse = [...target.fields].filter(
             ([, other]) =>
               other.isRelation &&
-              other.relatedType === entity.name &&
+              (other.relatedType === entity.name || other.unionTypes?.includes(entity.name)) &&
               other.direction !== 'backward' &&
               other.isArray !== field.isArray
           )
           if (field.isArray) {
             const backref = field.backref || inverse[0]?.[0] || entity.name.toLowerCase()
-            const rows = await provider.list(type, { where: { [backref]: id } })
-            for (const row of rows) {
-              const result = hydrate(row, target)
-              if (union || arrayItems === 'ids') result['$matchedType'] = type
-              results.push(result)
-            }
+            const rows = await inverseRows(provider, target, backref, entity.name, id)
+            for (const row of rows) results.push(hydrateRelated(row, target.name, !!union)!)
           } else {
-            for (const [link] of inverse) {
+            for (const [link, forward] of inverse) {
+              const targets = forward.unionTypes ?? [entity.name]
               for (const candidate of await provider.list(type)) {
                 const from = (candidate['$id'] || candidate['id']) as string
                 const rows = await provider.related(type, from, link)
-                if (rows.some((row) => (row['$id'] || row['id']) === id))
-                  return hydrate(candidate, target)
+                const matches = rows.some(
+                  (row) =>
+                    (row['$id'] || row['id']) === id && edgeType(row, targets) === entity.name
+                )
+                if (matches) return hydrateRelated(candidate, target.name, !!union)
               }
             }
           }

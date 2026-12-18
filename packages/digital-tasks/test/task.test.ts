@@ -157,7 +157,7 @@ describe('Task Management', () => {
       expect(task.assignment!.worker).toEqual(worker)
     })
 
-    it('should create a task with scheduled start time', async () => {
+    it('requires a valid scheduled start time', async () => {
       const func: FunctionDefinition = {
         type: 'generative',
         name: 'scheduled-task',
@@ -165,6 +165,9 @@ describe('Task Management', () => {
         output: 'string',
       }
 
+      await expect(createTask({ tool: func, scheduledFor: new Date(NaN) })).rejects.toThrow(
+        'Invalid scheduled time'
+      )
       const scheduledFor = new Date(Date.now() + 60000)
 
       const task = await createTask({

@@ -68,7 +68,7 @@ a shortest trace to the state, then the event. The check compares the prior
 state, result and next state. Nine reachable states and six events give 54
 transitions for **one retriable write**. Exceeding a search limit aborts the
 run. Three other SQLite properties cover 36 atomic batch and retry cases,
-48 route and recovery checkpoint cases, and 32 combinations of independent
+52 route and recovery checkpoint cases, and 32 combinations of independent
 audit and publication progress. The restart fixture drops an acknowledgement
 after a local R2 write, restarts workerd with its data directory intact,
 retries the command and checks the receipt, duplicate delivery and absent

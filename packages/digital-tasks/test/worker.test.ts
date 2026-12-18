@@ -26,6 +26,21 @@ function reload(taskId: string): Promise<TaskData | null> {
   return runInDurableObject(stub, (_, state) => new TaskStateDO(state, env).getTask(taskId))
 }
 
+// Count only the expected state transition denial as a lost race.
+async function allowRefusal<T>(attempt: Promise<T>, ...reasons: string[]): Promise<T | null> {
+  try {
+    return await attempt
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      error.constructor !== Error ||
+      !reasons.includes(error.message)
+    )
+      throw error
+    return null
+  }
+}
+
 describe('TaskServiceCore (RpcTarget)', () => {
   let service: TaskServiceCore
 
@@ -99,6 +114,19 @@ describe('TaskServiceCore (RpcTarget)', () => {
 
       expect(task.scheduledFor).toEqual(scheduledFor)
       expect(task.status).toBe('scheduled')
+    })
+
+    it('refuses invalid times without claiming the ID or changing the task', async () => {
+      const options = { id: 'invalid-time', name: 'Timed task', description: 'Schedule later' }
+      const scheduledFor = new Date(NaN)
+      await expect(service.create({ ...options, scheduledFor })).rejects.toThrow(
+        'Invalid scheduled time'
+      )
+      const task = await service.create(options)
+      await expect(service.schedule(task.id, scheduledFor)).rejects.toThrow(
+        'Invalid scheduled time'
+      )
+      expect(await service.getStatus(task.id)).toEqual(task)
     })
 
     it('creates a task with deadline', async () => {
@@ -308,13 +336,15 @@ describe('TaskServiceCore (RpcTarget)', () => {
     it('accepts one completion when two callers submit different outputs', async () => {
       const { id } = await service.create({ name: 'Draft', description: 'Choose one output' })
       await service.execute(id)
-      const attempts = await Promise.allSettled([
-        service.complete(id, 'first'),
-        new TaskServiceCore(env).complete(id, 'second'),
+      const submit = (caller: TaskServiceCore, output: string) =>
+        allowRefusal(caller.complete(id, output), 'Cannot complete completed task')
+      const attempts = await Promise.all([
+        submit(service, 'first'),
+        submit(new TaskServiceCore(env), 'second'),
       ])
-      const winners = attempts.filter((attempt) => attempt.status === 'fulfilled')
+      const winners = attempts.filter(Boolean)
       expect(winners).toHaveLength(1)
-      expect(await service.getStatus(id)).toEqual(winners[0]?.value)
+      expect(await service.getStatus(id)).toEqual(winners[0])
     })
 
     it('releases dependants only if completion wins a race with cancellation', async () => {
@@ -325,12 +355,12 @@ describe('TaskServiceCore (RpcTarget)', () => {
         dependencies: [id],
       })
       await service.execute(id)
-      const [result, cancelled] = await Promise.allSettled([
-        service.complete(id, 'draft'),
+      const [result, cancelled] = await Promise.all([
+        allowRefusal(service.complete(id, 'draft'), 'Cannot complete cancelled task'),
         new TaskServiceCore(env).cancel(id),
       ])
-      const completed = result.status === 'fulfilled'
-      expect(cancelled).toEqual({ status: 'fulfilled', value: !completed })
+      const completed = result !== null
+      expect(cancelled).toBe(!completed)
       expect((await service.getStatus(id))?.status).toBe(completed ? 'completed' : 'cancelled')
       expect(await service.getStatus(review.id)).toMatchObject({
         status: completed ? 'pending' : 'blocked',
@@ -661,6 +691,11 @@ describe('TaskServiceCore (RpcTarget)', () => {
       expect(offset[0].id).toBe(all[1].id)
     })
 
+    it('sorts by ascending priority by default before taking the page', async () => {
+      const page = await service.list({ sortBy: 'priority', offset: 1, limit: 2 })
+      expect(page.map((task) => task.name)).toEqual(['Task B', 'Task A'])
+    })
+
     it('sorts by createdAt', async () => {
       const sorted = await service.list({ sortBy: 'createdAt', sortOrder: 'asc' })
 
@@ -762,8 +797,13 @@ describe('TaskServiceCore (RpcTarget)', () => {
       const task = await service.create({ name: 'Contested retry', description: 'One failure' })
       await service.execute(task.id)
       await service.fail(task.id, 'Transient')
-      const attempts = await Promise.allSettled([service.retry(task.id), service.retry(task.id)])
-      expect(attempts.filter((attempt) => attempt.status === 'fulfilled')).toHaveLength(1)
+      const retry = () =>
+        allowRefusal(
+          new TaskServiceCore(env).retry(task.id),
+          'Cannot retry task that is not failed'
+        )
+      const attempts = await Promise.all([retry(), retry()])
+      expect(attempts.filter(Boolean)).toHaveLength(1)
       expect(await reload(task.id)).toMatchObject({
         status: 'pending',
         metadata: { retryCount: 1 },
@@ -1195,9 +1235,12 @@ describe('Queue Integration', () => {
     it('reserves the attempt once when dequeue races direct execution', async () => {
       const { id } = await service.create({ name: 'Contested', description: 'One start' })
       await service.enqueue(id)
-      const attempts = await Promise.allSettled([service.dequeue(), service.execute(id)])
-      const starts = attempts.filter((a) => a.status === 'fulfilled' && a.value?.id === id)
-      expect(starts).toHaveLength(1)
+      const [dequeued, direct] = await Promise.all([
+        service.dequeue(),
+        allowRefusal(service.execute(id), `Task ${id} is already in progress`),
+      ])
+      expect([dequeued, direct]).toContain(null)
+      expect((dequeued ?? direct)?.id).toBe(id)
       const stub = env.TASK_STATE.get(env.TASK_STATE.idFromName('global'))
       const stored = await runInDurableObject(stub, async (_, state) => ({
         task: await state.storage.get<TaskData>(`task:${id}`),
@@ -1432,11 +1475,14 @@ describe('AI-Powered Task Execution', () => {
     const run = vi.fn(async () => ({ response: 'One draft' }))
     const service = localService(run)
     const { task } = await workflow(service, { prompt: 'Draft a reply' })
-    const attempts = await Promise.allSettled([
-      service.executeWithAI(task.id),
-      localService(run).executeWithAI(task.id),
-    ])
-    expect(attempts.map((attempt) => attempt.status).sort()).toEqual(['fulfilled', 'rejected'])
+    const execute = (caller: TaskServiceCore) =>
+      allowRefusal(
+        caller.executeWithAI(task.id),
+        `Task ${task.id} is already in progress`,
+        'Cannot execute completed task'
+      )
+    const attempts = await Promise.all([execute(service), execute(localService(run))])
+    expect(attempts.filter(Boolean)).toHaveLength(1)
     expect(run).toHaveBeenCalledTimes(1)
     expect(await service.getStatus(task.id)).toMatchObject({
       status: 'completed',

@@ -213,6 +213,18 @@ test.each(['ack', 'audit', 'delivered'] as const)('%s advances delivery with a f
   expect((await directory.sends()).slice(-2)).toEqual([sale.seq, sale.seq])
 })
 
+test.each([true, false])('a lost reply after acknowledgement only wakes remaining work: %s', async more => {
+  const { owner, route, directory } = await setup()
+  await owner.mutate(route, create)
+  if (more) await owner.mutate(route, reserve)
+  await owner.ackBeforeReply()
+  expect(await runDurableObjectAlarm(owner)).toBe(true)
+  expect((await owner.inspect(route)).delivered.seq).toBe('1')
+  expect((await owner.telemetry(route)).deliveryFailures).toBe(0)
+  expect(await runDurableObjectAlarm(owner)).toBe(more)
+  expect(await directory.sends()).toEqual(more ? ['1', '2'] : ['1'])
+})
+
 test('a second action cannot reserve another print for the same order', async () => {
   const { owner, route } = await setup()
   const initial = await owner.mutate(route, { ...create, data: '{"remaining":2,"next":10}' })

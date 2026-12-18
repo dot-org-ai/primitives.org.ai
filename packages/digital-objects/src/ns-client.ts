@@ -17,6 +17,19 @@ import type {
 } from './types.js'
 import { NotFoundError, ServerError, NetworkError } from './errors.js'
 
+type ActionJSON<T> = Omit<Action<T>, 'createdAt' | 'completedAt'> & {
+  createdAt: string
+  completedAt?: string
+}
+
+function decodeAction<T>({ createdAt, completedAt, ...action }: ActionJSON<T>): Action<T> {
+  return {
+    ...action,
+    createdAt: new Date(createdAt),
+    ...(completedAt !== undefined && { completedAt: new Date(completedAt) }),
+  }
+}
+
 export interface NSClientOptions {
   /** Base URL of the NS worker */
   baseUrl: string
@@ -183,26 +196,21 @@ export class NSClient implements DigitalObjectsProvider {
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
     const params = new URLSearchParams({ noun })
-    if (options?.limit) params.set('limit', String(options.limit))
+    if (options?.limit !== undefined) params.set('limit', String(options.limit))
     if (options?.offset) params.set('offset', String(options.offset))
     if (options?.orderBy) params.set('orderBy', options.orderBy)
     if (options?.order) params.set('order', options.order)
-
-    const results = await this.request<Thing<T>[]>('/things', undefined, params)
-
-    // Apply where filter client-side (NS server doesn't support where in URL)
-    if (options?.where) {
-      return results.filter((thing) => {
-        for (const [key, value] of Object.entries(options.where!)) {
-          if ((thing.data as Record<string, unknown>)[key] !== value) {
-            return false
-          }
-        }
-        return true
-      })
+    const filters = Object.entries(options?.where ?? {})
+    for (const [key, value] of filters) {
+      params.set(`where.${key}`, JSON.stringify(value) ?? '')
     }
 
-    return results
+    const results = await this.request<Thing<T>[]>('/things', undefined, params)
+    // Older namespaces ignore typed filters. Keep unrelated rows out of their responses.
+    if (!filters.length) return results
+    return results.filter(({ data }) =>
+      filters.every(([key, value]) => (data as Record<string, unknown>)[key] === value)
+    )
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
@@ -212,7 +220,7 @@ export class NSClient implements DigitalObjectsProvider {
   async update<T>(id: string, data: Partial<T>): Promise<Thing<T>> {
     return this.request(`/things/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ data }),
     })
   }
 
@@ -232,15 +240,16 @@ export class NSClient implements DigitalObjectsProvider {
   // ==================== Actions ====================
 
   async perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>> {
-    return this.request('/actions', {
+    const action = await this.request<ActionJSON<T>>('/actions', {
       method: 'POST',
       body: JSON.stringify({ verb, subject, object, data }),
     })
+    return decodeAction(action)
   }
 
   async getAction<T>(id: string): Promise<Action<T> | null> {
     try {
-      return await this.request(`/actions/${encodeURIComponent(id)}`)
+      return decodeAction(await this.request<ActionJSON<T>>(`/actions/${encodeURIComponent(id)}`))
     } catch (error) {
       if (error instanceof NotFoundError) {
         return null
@@ -255,11 +264,13 @@ export class NSClient implements DigitalObjectsProvider {
     if (options?.subject) params.set('subject', options.subject)
     if (options?.object) params.set('object', options.object)
     if (options?.limit) params.set('limit', String(options.limit))
+    if (options?.offset) params.set('offset', String(options.offset))
     if (options?.status) {
       const status = Array.isArray(options.status) ? options.status[0] : options.status
       if (status) params.set('status', status)
     }
-    return this.request('/actions', undefined, params)
+    const actions = await this.request<ActionJSON<T>[]>('/actions', undefined, params)
+    return actions.map(decodeAction)
   }
 
   async deleteAction(id: string): Promise<boolean> {
@@ -290,7 +301,12 @@ export class NSClient implements DigitalObjectsProvider {
     const params = new URLSearchParams()
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
-    return this.request(`/edges/${encodeURIComponent(id)}`, undefined, params)
+    const edges = await this.request<ActionJSON<T>[]>(
+      `/edges/${encodeURIComponent(id)}`,
+      undefined,
+      params
+    )
+    return edges.map(decodeAction)
   }
 
   // ==================== Batch Operations ====================
@@ -319,10 +335,11 @@ export class NSClient implements DigitalObjectsProvider {
   async performMany<T>(
     actions: Array<{ verb: string; subject?: string; object?: string; data?: T }>
   ): Promise<Action<T>[]> {
-    return this.request('/batch/actions', {
+    const results = await this.request<ActionJSON<T>[]>('/batch/actions', {
       method: 'POST',
       body: JSON.stringify({ actions }),
     })
+    return results.map(decodeAction)
   }
 
   // ==================== Lifecycle ====================

@@ -44,7 +44,7 @@ import {
 } from './digital-objects-adapter.js'
 import { createEventDispatcher, type EventBinding } from './event-dispatch.js'
 import {
-  registerTimer,
+  registerInterval,
   clearTimersForWorkflow,
   getTimerIdsForWorkflow,
   registerProcessCleanup,
@@ -63,10 +63,10 @@ export interface DurableWorkflowState extends WorkflowThingData {
 /**
  * History entry stored as an Action
  */
-export interface DurableHistoryEntry {
-  type: 'event' | 'schedule' | 'transition' | 'action'
-  name: string
-  data?: unknown
+export type DurableHistoryEntry = Omit<WorkflowHistoryEntry, 'timestamp'>
+
+function historyEntry(entry: DurableHistoryEntry, createdAt: Date): WorkflowHistoryEntry {
+  return { ...entry, timestamp: createdAt.getTime() }
 }
 
 /**
@@ -74,7 +74,7 @@ export interface DurableHistoryEntry {
  */
 export interface DurableWorkflowOptions {
   /**
-   * Existing workflow instance ID to restore
+   * Nonblank instance ID. Existing instances must belong to the same named workflow.
    */
   instanceId?: string
 
@@ -103,7 +103,12 @@ export class DurableWorkflow {
   private db!: DigitalObjectsDatabaseContext
   private instanceId: string
   private autoPersist: boolean
-  private initialized = false
+  private initialization: 'idle' | 'initializing' | 'ready' = 'idle'
+  private started: Promise<void> | undefined
+  // Persisted IDs can be reused across providers and restored runtimes.
+  private readonly timerOwner = crypto.randomUUID()
+  private pendingWrite = Promise.resolve()
+  private needsResume = false
 
   private readonly eventRegistry: EventBinding[] = []
   private readonly scheduleRegistry: Pick<ScheduleRegistration, 'interval' | 'handler'>[] = []
@@ -130,7 +135,7 @@ export class DurableWorkflow {
     this.autoPersist = options.autoPersist ?? true
 
     if (options.context) {
-      this.state.context = { ...options.context }
+      this.state.context = structuredClone(options.context)
     }
   }
 
@@ -162,8 +167,31 @@ export class DurableWorkflow {
    * @param setup - Setup function that registers handlers using $
    */
   async initialize(name: string, setup: ($: WorkflowContext) => void): Promise<void> {
-    if (this.initialized) {
+    if (this.initialization !== 'idle') {
       throw new Error('Workflow already initialized')
+    }
+
+    this.initialization = 'initializing'
+    try {
+      await this.registerWorkflow(name, setup)
+      this.initialization = 'ready'
+    } catch (error) {
+      // A retry must not inherit handlers from a partial setup or a failed write.
+      this.eventRegistry.length = 0
+      this.scheduleRegistry.length = 0
+      this.initialization = 'idle'
+      throw error
+    }
+  }
+
+  private async registerWorkflow(name: string, setup: ($: WorkflowContext) => void): Promise<void> {
+    // Thing IDs are shared across nouns. An empty subject would query every action.
+    if (!this.instanceId.trim()) throw new Error('Workflow instance ID must not be blank')
+    const existing = await this.provider.get<DurableWorkflowState>(this.instanceId)
+    if (existing && (existing.noun !== 'Workflow' || existing.data.name !== name)) {
+      throw new Error(
+        `Instance ID "${this.instanceId}" already belongs to another object or workflow`
+      )
     }
 
     // Create the database adapter
@@ -171,18 +199,15 @@ export class DurableWorkflow {
       workflowId: this.instanceId,
     })
 
-    // Check if workflow instance exists (for recovery)
-    const existing = await this.provider.get<DurableWorkflowState>(this.instanceId)
-
     if (existing) {
       // Restore state from existing workflow
-      this.state.context = existing.data.context
+      this.state.context = structuredClone(existing.data.context)
       getLogger().log(`[durable-workflow] Restored workflow ${this.instanceId}`)
 
       // Only history entries belong in the timeline. The same subject also has emit records.
       const actions = await this.db.listWorkflowActions<DurableHistoryEntry>(this.instanceId)
       this.state.history = actions.flatMap(({ createdAt, data }) =>
-        data?.type && data.name !== undefined ? [{ timestamp: createdAt.getTime(), ...data }] : []
+        data?.type && data.name !== undefined ? [historyEntry(data, createdAt)] : []
       )
     } else {
       // Create new workflow instance
@@ -191,7 +216,7 @@ export class DurableWorkflow {
         {
           name,
           status: 'initializing',
-          context: this.state.context,
+          context: structuredClone(this.state.context),
           registeredEvents: [],
           registeredSchedules: [],
           version: 1,
@@ -210,9 +235,10 @@ export class DurableWorkflow {
     // Run setup to capture handlers
     setup(this.$)
 
-    // Update workflow with registered handlers
-    await this.provider.update<DurableWorkflowState>(this.instanceId, {
+    // Commit setup changes together so a failed setup cannot leak context writes.
+    await this.update({
       status: 'running',
+      ...(this.autoPersist && { context: structuredClone(this.state.context) }),
       registeredEvents: this.eventRegistry.map((e) => `${e.noun}.${e.event}`),
       registeredSchedules: this.scheduleRegistry.map((s) =>
         s.interval.type === 'natural'
@@ -221,19 +247,17 @@ export class DurableWorkflow {
           ? s.interval.expression
           : `${s.interval.type}:${s.interval.value ?? 1}`
       ),
-      updatedAt: Date.now(),
     })
-
-    this.initialized = true
   }
 
   /**
    * Start the workflow (begin processing schedules)
    */
   async start(): Promise<void> {
-    if (!this.initialized) {
+    if (this.initialization !== 'ready') {
       throw new Error('Workflow not initialized. Call initialize() first.')
     }
+    if (this.started) return this.started
 
     getLogger().log(
       `[durable-workflow] Starting with ${this.eventRegistry.length} event handlers and ${this.scheduleRegistry.length} schedules`
@@ -250,77 +274,107 @@ export class DurableWorkflow {
       return { ms: intervalToMs(interval), name: interval.natural ?? interval.type, handler }
     })
 
-    registerProcessCleanup()
-    for (const { ms, name, handler } of schedules) {
-      if (ms > 0) {
-        const timer = setInterval(async () => {
+    // Initialization already persisted 'running'. Only a restart needs to
+    // wait for the preceding stop and change the status back.
+    const recordStart = () => this.addHistory('transition', 'workflow.started')
+    const history = this.needsResume
+      ? this.update({ status: 'running' }).then(() => {
+          if (this.started !== started) return
+          this.needsResume = false
+          return recordStart()
+        })
+      : recordStart()
+    const started: Promise<void> = history.then(() => {
+      if (this.started !== started) return
+
+      registerProcessCleanup()
+      for (const { ms, name, handler } of schedules) {
+        registerInterval(this.timerOwner, ms, async () => {
           try {
             await this.addHistory('schedule', name)
             await handler(this.$)
           } catch (error) {
             getLogger().error('[durable-workflow] Schedule handler error:', error)
           }
-        }, ms)
-        registerTimer(this.instanceId, timer)
+        })
       }
+    })
+    this.started = started
+    try {
+      await started
+    } catch (error) {
+      if (this.started === started) this.clearSchedules()
+      throw error
     }
+  }
 
-    // Record start action
-    await this.addHistory('transition', 'workflow.started')
+  private clearSchedules(): void {
+    this.started = undefined
+    clearTimersForWorkflow(this.timerOwner)
+  }
+
+  private update(changes: Partial<WorkflowThingData>): Promise<void> {
+    // Context and status share one record, so apply their patches in call order.
+    const write = this.pendingWrite.then(async () => {
+      await this.provider.update<DurableWorkflowState>(this.instanceId, {
+        ...changes,
+        updatedAt: Date.now(),
+      })
+    })
+    // Report the error to the caller without blocking subsequent writes.
+    this.pendingWrite = write.catch(() => {})
+    return write
+  }
+
+  private async deactivate(status: 'paused' | 'completed'): Promise<void> {
+    if (this.initialization !== 'ready') return
+    this.clearSchedules()
+    this.needsResume = true
+    await this.update({ status })
+    if (status === 'paused') await this.addHistory('transition', 'workflow.stopped')
   }
 
   /**
    * Stop the workflow
    */
-  async stop(): Promise<void> {
+  stop(): Promise<void> {
     getLogger().log('[durable-workflow] Stopping')
-    clearTimersForWorkflow(this.instanceId)
-
-    await this.provider.update<DurableWorkflowState>(this.instanceId, {
-      status: 'paused',
-      updatedAt: Date.now(),
-    })
-
-    await this.addHistory('transition', 'workflow.stopped')
+    return this.deactivate('paused')
   }
 
   /**
    * Send an event to the workflow
    */
   async send<T = unknown>(event: string, data: T): Promise<string> {
-    if (!this.initialized) {
+    if (this.initialization !== 'ready') {
       throw new Error('Workflow not initialized')
     }
 
     const { eventId, delivery } = this.publish(event, data)
     await delivery
+    await this.pendingWrite
     return eventId
   }
 
   /**
    * Destroy the workflow and clean up all resources
    */
-  async destroy(): Promise<void> {
-    clearTimersForWorkflow(this.instanceId)
-
-    await this.provider.update<DurableWorkflowState>(this.instanceId, {
-      status: 'completed',
-      updatedAt: Date.now(),
-    })
+  destroy(): Promise<void> {
+    return this.deactivate('completed')
   }
 
   /**
    * Get the number of active timers
    */
   get timerCount(): number {
-    return getTimerIdsForWorkflow(this.instanceId).length
+    return this.getTimerIds().length
   }
 
   /**
    * Get timer IDs for this workflow
    */
   getTimerIds(): string[] {
-    return getTimerIdsForWorkflow(this.instanceId)
+    return getTimerIdsForWorkflow(this.timerOwner)
   }
 
   // ==========================================================================
@@ -335,7 +389,7 @@ export class DurableWorkflow {
     // A failed send can be retried with a fresh ID. Do not invoke handlers
     // until both records exist, or the retry could repeat their effects.
     const delivery = this.db
-      .recordEvent(event, payload)
+      .recordEvent(event, payload, eventId)
       .then(() => this.addHistory('event', event, original))
       .then(() => this.events.dispatch(event, structuredClone(payload)))
     return { eventId, delivery }
@@ -387,8 +441,8 @@ export class DurableWorkflow {
 
       set: (key, value) => {
         this.state.context[key] = value
-        if (this.autoPersist) {
-          this.persistState().catch((err) => {
+        if (this.autoPersist && this.initialization === 'ready') {
+          this.update({ context: structuredClone(this.state.context) }).catch((err) => {
             getLogger().error(`[durable-workflow] Failed to persist state:`, err)
           })
         }
@@ -413,29 +467,9 @@ export class DurableWorkflow {
     name: string,
     data?: unknown
   ): Promise<void> {
-    const entry: WorkflowHistoryEntry = {
-      timestamp: Date.now(),
-      type,
-      name,
-      data,
-    }
-    // Persist as Action
-    await this.provider.perform<DurableHistoryEntry>(type, this.instanceId, undefined, {
-      type,
-      name,
-      data,
-    })
-    this.state.history.push(entry)
-  }
-
-  /**
-   * Persist current state to digital-objects
-   */
-  private async persistState(): Promise<void> {
-    await this.provider.update<DurableWorkflowState>(this.instanceId, {
-      context: this.state.context,
-      updatedAt: Date.now(),
-    })
+    const entry = { type, name, data: structuredClone(data) }
+    const { createdAt } = await this.provider.perform(type, this.instanceId, undefined, entry)
+    this.state.history.push(historyEntry(entry, createdAt))
   }
 }
 

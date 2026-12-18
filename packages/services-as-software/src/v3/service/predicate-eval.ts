@@ -41,7 +41,8 @@ import { getVerifier } from './external-verifiers.js'
  *   - v3 fixture-style: `passed: true | false` (boolean)
  *
  * The evaluator accepts either; `score === 1` OR `passed === true` counts as
- * a pass. Items that have neither set count as fail (defensive default).
+ * a pass. Overall floors require a grade for every item. Named checks
+ * only require grades for the items they select. IDs must be unique.
  */
 export interface RubricItemBreakdown {
   id: string
@@ -114,14 +115,6 @@ export interface PredicateEvalResult {
 // ============================================================================
 
 /**
- * Read whether a rubric item passes. Treats `score === 1` OR `passed === true`
- * as a pass; everything else is a fail (including missing/undefined).
- */
-function rubricItemPassed(item: RubricItemBreakdown): boolean {
-  return item.passed === true || item.score === 1
-}
-
-/**
  * Best-effort detection of a Standard-Schema-shaped validator. We accept
  * either a real `StandardSchemaV1` (`'~standard'` field present) OR a Zod
  * schema (`safeParse` method). Anything else fails the predicate with a
@@ -146,46 +139,37 @@ function isZodLike(s: unknown): s is ZodLikeSchema {
 // Per-kind evaluators
 // ============================================================================
 
-function evalSchemaMatch(
+async function evalSchemaMatch(
   predicate: Extract<ProofPredicate, { kind: 'schema-match' }>,
   ctx: EvaluationContext
-): PredicateEvalResult {
-  if (ctx.output === undefined) {
-    return {
-      passed: false,
-      failures: ['schema-match: no output captured during verify run'],
-    }
-  }
-  const schema = predicate.schema
-  if (isStandardSchema(schema)) {
-    const result = schema['~standard'].validate(ctx.output)
-    // Standard Schema returns `{ value }` on success or `{ issues }` on fail.
-    // The result may be Promise-like, but verify-time wires only sync
-    // validators today (mirrors how Schema<T> is consumed elsewhere in v3).
-    if (result instanceof Promise) {
-      return {
-        passed: false,
-        failures: ['schema-match: async Standard-Schema validators not yet supported'],
-      }
-    }
-    if ('issues' in result && result.issues !== undefined) {
-      const issueText = result.issues.map((i) => i.message ?? '(no message)').join('; ')
-      return {
-        passed: false,
-        failures: [`schema-match: ${issueText || 'validation failed'}`],
-      }
-    }
-    return { passed: true, failures: [] }
-  }
-  if (isZodLike(schema)) {
-    const r = schema.safeParse(ctx.output)
-    if (r.success) return { passed: true, failures: [] }
-    const msg = r.error?.message ?? 'validation failed'
-    return { passed: false, failures: [`schema-match: ${msg}`] }
-  }
-  return {
+): Promise<PredicateEvalResult> {
+  const fail = (reason: string): PredicateEvalResult => ({
     passed: false,
-    failures: ['schema-match: predicate.schema is neither Standard-Schema nor Zod-shaped'],
+    failures: [`schema-match: ${reason}`],
+  })
+  if (ctx.output === undefined) return fail('no output captured during verify run')
+
+  const schema = predicate.schema
+  try {
+    if (isStandardSchema(schema)) {
+      const result = await schema['~standard'].validate(ctx.output)
+      if (Array.isArray(result?.issues)) {
+        const detail = result.issues.map((issue) => issue?.message ?? '(no message)').join('; ')
+        return fail(detail || 'validation failed')
+      }
+      // A transform can produce undefined, but success must still include the value key.
+      if (result && typeof result === 'object' && 'value' in result && result.issues === undefined)
+        return { passed: true, failures: [] }
+      return fail('invalid Standard Schema result')
+    }
+    if (isZodLike(schema)) {
+      const result = schema.safeParse(ctx.output)
+      if (result.success === true) return { passed: true, failures: [] }
+      return fail(result.error?.message ?? 'validation failed')
+    }
+    return fail('predicate.schema is neither Standard-Schema nor Zod-shaped')
+  } catch (error) {
+    return fail(`validator threw — ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
@@ -302,22 +286,49 @@ async function evalExternal(
   }
 }
 
-function evalLoadBearingPass(
-  predicate: Extract<ProofPredicate, { kind: 'load-bearing-pass' }>,
+function evalRubric(
+  predicate: Extract<ProofPredicate, { kind: 'load-bearing-pass' | 'overall-floor' }>,
   ctx: EvaluationContext
 ): PredicateEvalResult {
+  const overall = predicate.kind === 'overall-floor'
+  if (!overall && predicate.itemSet.length === 0) return { passed: true, failures: [] }
+
+  // Never count one item twice or let a later grade replace an earlier one.
   const breakdown = ctx.rubricBreakdown ?? []
-  if (predicate.itemSet.length === 0) return { passed: true, failures: [] }
-  const byId = new Map(breakdown.map((b) => [b.id, b]))
+  const invalid = () => ({
+    passed: false,
+    failures: [`${predicate.kind}: invalid rubric: expected one grade per unique item ID`],
+  })
+  if (!Array.isArray(breakdown)) return invalid()
+  const byId = new Map<string, boolean>()
+  let passes = 0
+  for (const item of breakdown) {
+    if (typeof item?.id !== 'string' || !item.id.trim() || byId.has(item.id)) return invalid()
+    if (overall && item.score !== 0 && item.score !== 1 && typeof item.passed !== 'boolean')
+      return invalid()
+    const passed = item.passed === true || item.score === 1
+    byId.set(item.id, passed)
+    if (passed) passes++
+  }
+
+  if (overall) {
+    if (breakdown.length === predicate.outOfTotal && passes >= predicate.minPasses)
+      return { passed: true, failures: [] }
+    return {
+      passed: false,
+      failures: [
+        `overall-floor: required ${predicate.minPasses} passes (of ${predicate.outOfTotal}), ` +
+          `got ${passes} (rubricBreakdown size=${breakdown.length})`,
+      ],
+    }
+  }
+
   const missing: string[] = []
   const failed: string[] = []
   for (const id of predicate.itemSet) {
-    const item = byId.get(id)
-    if (item === undefined) {
-      missing.push(id)
-      continue
-    }
-    if (!rubricItemPassed(item)) failed.push(id)
+    const passed = byId.get(id)
+    if (passed === undefined) missing.push(id)
+    else if (!passed) failed.push(id)
   }
   if (missing.length === 0 && failed.length === 0) {
     return { passed: true, failures: [] }
@@ -330,23 +341,6 @@ function evalLoadBearingPass(
     failures.push(`load-bearing-pass: failing rubric item(s) [${failed.join(', ')}]`)
   }
   return { passed: false, failures }
-}
-
-function evalOverallFloor(
-  predicate: Extract<ProofPredicate, { kind: 'overall-floor' }>,
-  ctx: EvaluationContext
-): PredicateEvalResult {
-  const breakdown = ctx.rubricBreakdown ?? []
-  let passes = 0
-  for (const item of breakdown) if (rubricItemPassed(item)) passes++
-  if (passes >= predicate.minPasses) return { passed: true, failures: [] }
-  return {
-    passed: false,
-    failures: [
-      `overall-floor: required ${predicate.minPasses} passes (of ${predicate.outOfTotal}), ` +
-        `got ${passes} (rubricBreakdown size=${breakdown.length})`,
-    ],
-  }
 }
 
 function evalUnmetRequirementsPass(
@@ -396,20 +390,14 @@ export async function evaluatePredicate(
     case 'external':
       return evalExternal(predicate, ctx)
     case 'load-bearing-pass':
-      return evalLoadBearingPass(predicate, ctx)
     case 'overall-floor':
-      return evalOverallFloor(predicate, ctx)
+      return evalRubric(predicate, ctx)
     case 'unmet-requirements-pass':
       return evalUnmetRequirementsPass(predicate, ctx)
     case 'and': {
-      const failures: string[] = []
       for (const child of predicate.predicates) {
         const r = await evaluatePredicate(child, ctx)
-        if (!r.passed) {
-          // Short-circuit: append this child's failures and return.
-          failures.push(...r.failures)
-          return { passed: false, failures }
-        }
+        if (!r.passed) return r
       }
       return { passed: true, failures: [] }
     }

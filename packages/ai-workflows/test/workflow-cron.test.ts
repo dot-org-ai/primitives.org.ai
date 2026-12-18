@@ -17,6 +17,101 @@ describe('Workflow cron scheduling', () => {
     vi.useRealTimers()
   })
 
+  describe('schedule lifecycle', () => {
+    const delayedCron = () =>
+      new Promise<string>((resolve) => setTimeout(() => resolve('* * * * * *'), 10))
+
+    it('registers each schedule once across concurrent and repeated starts', async () => {
+      vi.setSystemTime(new Date('2024-01-15T08:59:58'))
+      const interval = vi.fn()
+      const cron = vi.fn()
+      const workflow = Workflow(($) => {
+        $.every.seconds(2)(interval)
+        $.every.hour(cron)
+      })
+      try {
+        await Promise.all([workflow.start(), workflow.start()])
+        await vi.advanceTimersByTimeAsync(1000)
+        await workflow.start()
+        expect(workflow.timerCount).toBe(2)
+
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(interval).toHaveBeenCalledOnce()
+        expect(cron).toHaveBeenCalledOnce()
+        expect(workflow.state.history.map((entry) => entry.name).sort()).toEqual([
+          '2 seconds',
+          'hour',
+        ])
+      } finally {
+        await workflow.stop()
+      }
+    })
+
+    it.each(['stop', 'destroy', 'dispose', Symbol.dispose] as const)(
+      'ignores a conversion that finishes after %s',
+      async (method) => {
+        const handler = vi.fn()
+        setCronConverter(delayedCron)
+        const workflow = Workflow(($) => $.every('delayed schedule', handler))
+
+        await workflow.start()
+        await workflow[method]()
+        await vi.advanceTimersByTimeAsync(2000)
+
+        expect(workflow.timerCount).toBe(0)
+        expect(handler).not.toHaveBeenCalled()
+      }
+    )
+
+    it('uses only the current conversion when restarted before an earlier one finishes', async () => {
+      vi.setSystemTime(new Date('2024-01-15T08:59:58'))
+      const handler = vi.fn()
+      setCronConverter(delayedCron)
+      const workflow = Workflow(($) => $.every('delayed schedule', handler))
+
+      await workflow.start()
+      await workflow.stop()
+      setCronConverter(async () => '0 * * * *')
+      await workflow.start()
+      await vi.advanceTimersByTimeAsync(2000)
+
+      expect(workflow.timerCount).toBe(1)
+      expect(handler).toHaveBeenCalledOnce()
+      expect(workflow.state.history).toMatchObject([{ type: 'schedule', name: 'delayed schedule' }])
+      await workflow.stop()
+    })
+
+    it('skips the remaining schedules if the converter stops the workflow', async () => {
+      const workflow = Workflow(($) => {
+        $.every('custom schedule', vi.fn())
+        $.every.seconds(1)(vi.fn())
+      })
+      setCronConverter(async () => {
+        await workflow.stop()
+        return '0 * * * *'
+      })
+
+      await workflow.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(workflow.timerCount).toBe(0)
+    })
+
+    it('rolls back a partial start and allows retry after a bad cron expression', async () => {
+      const workflow = Workflow(($) => $.every.seconds(1)(vi.fn()))
+      const interval = { type: 'cron' as const, expression: 'invalid' }
+      workflow.definition.schedules.push({ interval, handler: vi.fn(), source: '' })
+      try {
+        await expect(workflow.start()).rejects.toThrow('Invalid cron expression')
+        expect(workflow.timerCount).toBe(0)
+        interval.expression = '0 * * * *'
+        await workflow.start()
+        expect(workflow.timerCount).toBe(2)
+      } finally {
+        await workflow.stop()
+      }
+    })
+  })
+
   describe('$.every with cron patterns', () => {
     it('should execute cron schedule at correct time', async () => {
       const handler = vi.fn()

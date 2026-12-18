@@ -440,34 +440,43 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     validateListOptions(options)
     const limit = options?.limit ?? 1000
     const offset = options?.offset ?? 0
+    const conditions = [`ns = ${quote(this.namespace)}`, `type = ${quote(type)}`]
+
+    // Page matching entities only. JSONExtractString alone would also match
+    // numbers and booleans, and returns '' for a missing field.
+    for (const [key, value] of Object.entries(options?.where ?? {})) {
+      const field = `data, ${quote(key)}`
+      if (key === '$id' || key === '$type') {
+        if (typeof value !== 'string') return []
+        conditions.push(`${key === '$id' ? 'id' : 'type'} = ${quote(value)}`)
+      } else if (typeof value === 'string') {
+        conditions.push(
+          `JSONType(${field}) = 'String'`,
+          `JSONExtractString(${field}) = ${quote(value)}`
+        )
+      } else if (Number.isFinite(value)) {
+        conditions.push(`toFloat64OrNull(JSONExtractRaw(${field})) = ${Number(value)}`)
+      } else if (value === undefined || value === null || typeof value === 'boolean') {
+        conditions.push(`JSONExtractRaw(${field}) = ${quote(JSON.stringify(value) ?? '')}`)
+      } else {
+        // Objects cannot be reference-equal to a deserialized field.
+        return []
+      }
+    }
 
     const sql = `SELECT id, data FROM ${this.database}.things FINAL
-       WHERE ns = ${quote(this.namespace)} AND type = ${quote(type)}
+       WHERE ${conditions.join(' AND ')}
        ORDER BY id
        LIMIT ${Number(limit)} OFFSET ${Number(offset)}
        FORMAT JSON`
     const text = await this.fetcher(sql)
     const rows = parseJsonResponse<{ id: string; data: string }>(text)
 
-    let result: Array<Record<string, unknown> & { $id: string; $type: string }> = rows.map(
-      (row) => {
-        const data = asJsonb(row['data'])
-        return { ...data, $id: String(row['id']), $type: type }
-      }
-    )
-
-    // Apply where filter client-side for parity with MemoryProvider.
-    // For high-volume paths, callers should use raw SQL via
-    // analyticsQuery() — this is the simple convenience path.
-    if (options?.where) {
-      result = result.filter((entity) => {
-        for (const [key, value] of Object.entries(options.where!)) {
-          if ((entity as Record<string, unknown>)[key] !== value) return false
-        }
-        return true
-      })
-    }
-    return result
+    return rows.map((row) => ({
+      ...asJsonb(row['data']),
+      $id: String(row['id']),
+      $type: type,
+    }))
   }
 
   async search(

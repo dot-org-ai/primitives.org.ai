@@ -226,9 +226,9 @@ export class DurableProvider implements DBProvider {
       )
         throw Error('incomplete_snapshot')
     }
-    // Later requests send only asOf, but the original receipt still applies.
-    for (const receipt of this.#snapshot?.atLeast ?? []) covered(receipt)
-    // A commit names one set of owner heads, regardless of query or row order.
+    // The first read establishes receipt coverage. Later reads must match
+    // that entire set of owner heads, regardless of query or row order.
+    for (const receipt of options.atLeast ?? []) covered(receipt)
     if (this.#pin) {
       if (heads.size !== this.#pin.heads.length) throw Error('incomplete_snapshot')
       for (const head of this.#pin.heads) covered(head, true)
@@ -259,6 +259,7 @@ export class DurableProvider implements DBProvider {
     const refs: string[] = []
     for (const row of answer.rows) {
       if (
+        row.seq === '0' ||
         !nonempty(row.type) ||
         !nonempty(row.id) ||
         (query.type !== undefined && query.type !== row.type) ||
@@ -370,19 +371,29 @@ export class DurableProvider implements DBProvider {
   async mutate(request: Input) {
     if (this.#snapshot) throw Error('read_only_snapshot')
     const input = structuredClone(request)
-    const { key, act, step } = input
+    const { key, act, step, expectedHead } = input
     const owner = this.#route(input.type, input.id)
     // Never advance a retry to a generation discovered by a fresh read.
     // An explicit expected head can also fence a one-off conditional command.
-    const generation = this.#generations.get(owner) ?? input.expectedHead?.gen ?? 1
-    if (input.expectedHead) {
-      this.#check(input.expectedHead, owner)
-      if (input.expectedHead.gen !== generation) throw Error('stale_generation')
+    const generation = this.#generations.get(owner) ?? expectedHead?.gen ?? 1
+    let next: { route: string; seq: string } | undefined
+    if (expectedHead) {
+      this.#check(expectedHead, owner)
+      if (expectedHead.gen !== generation) throw Error('stale_generation')
+      // Retries return the original successor, even if the journal has advanced.
+      // Capture it before the client can mutate the command.
+      next = { route: routeKey(expectedHead), seq: (BigInt(expectedHead.seq) + 1n).toString() }
     }
     const receipt = await this.#client.owner({ ...this.#scope }, owner).mutate(input, generation)
     this.#check(receipt, owner)
     if (receipt.gen !== generation) throw Error('stale_generation')
-    if (receipt.key !== key || receipt.act !== act || receipt.step !== step) {
+    if (
+      receipt.seq === '0' ||
+      (next && (routeKey(receipt) !== next.route || receipt.seq !== next.seq)) ||
+      receipt.key !== key ||
+      receipt.act !== act ||
+      receipt.step !== step
+    ) {
       throw Error('unexpected_receipt')
     }
     return receipt

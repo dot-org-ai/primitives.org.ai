@@ -21,8 +21,9 @@
  * @packageDocumentation
  */
 
-import { makeCacheKey, matchedType } from './dataloader.js'
+import { DataLoader, lookupReference, matchedType } from './dataloader.js'
 import type { DBProvider } from './schema.js'
+import type { createRelationHydrator } from './schema/resolve.js'
 import {
   extractEntityId,
   extractMarkerType,
@@ -48,13 +49,14 @@ export function setProviderResolver(resolver: () => Promise<DBProvider>): void {
 
 // Schema info for batch loading - stores relation field info for entity types
 // Maps entityType -> fieldName -> relatedType
-let schemaRelationInfo: Map<string, Map<string, string>> | null = null
+type RelationInfo = ReadonlyMap<string, ReadonlyMap<string, string | readonly string[]>>
+let schemaRelationInfo: RelationInfo | null = null
 
 /**
  * Set schema relation info for batch loading nested relations
  * Called from schema.ts when DB() is initialized
  */
-export function setSchemaRelationInfo(info: Map<string, Map<string, string>>): void {
+export function setSchemaRelationInfo(info: RelationInfo): void {
   schemaRelationInfo = info
 }
 
@@ -70,7 +72,8 @@ export const RAW_DB_PROMISE_SYMBOL = Symbol.for('db-promise-raw')
 
 interface ReadContext {
   getProvider(): Promise<DBProvider>
-  relationInfo: Map<string, Map<string, string>>
+  relationInfo: RelationInfo
+  hydrateRelated?: ReturnType<typeof createRelationHydrator>
 }
 
 /** Options for DBPromise creation */
@@ -785,78 +788,116 @@ function createBatchLoadingArray<T>(items: T[], readContext?: ReadContext): T[] 
   // Scalar projections have no relationships to discover. Preserve native map.
   if (!items.some((item) => item !== null && typeof item === 'object')) return batchArray
 
-  // Override the map method to do batch loading only when needed
-  // Returns synchronously when no relations are accessed (preserving native Array behavior)
-  // Returns a Promise when relations need to be batch-loaded
   Object.defineProperty(batchArray, 'map', {
-    value: function <U>(callback: (item: T, index: number) => U): U[] | Promise<U[]> {
-      const items = this as T[]
-
-      // Record all rows into the same tree. Two callbacks can follow the
-      // same relation but read different fields several levels below it.
-      const paths: RelationPaths = new Map()
-      for (const [index, item] of items.entries()) {
-        if (!isPlainObject(item) || !mayHaveRelations(item)) continue
-        try {
-          callback(createRecordingProxy(item, paths) as T, index)
-        } catch {
-          // A placeholder may lack the requested value. Run again with the real data below.
-        }
+    value<U>(this: T[], callback: (item: T, index: number) => U): U[] | Promise<U[]> {
+      try {
+        return projectRows(this, callback, readContext)
+      } catch (error) {
+        return Promise.reject(error)
       }
-
-      // If no relations were accessed, run synchronously like native Array.map
-      if (!paths.size) {
-        try {
-          return Array.from(items, callback)
-        } catch (error) {
-          return Promise.reject(error)
-        }
-      }
-
-      return (async () => {
-        const provider = await (readContext ? readContext.getProvider() : providerResolver?.())
-        const loaded = provider
-          ? await loadRelations(
-              items,
-              paths,
-              provider,
-              readContext?.relationInfo ?? schemaRelationInfo
-            )
-          : items
-        return Array.from(loaded, (item, index) => callback(item as T, index))
-      })()
     },
     writable: true,
     configurable: true,
-    enumerable: false,
   })
 
   return batchArray
 }
 
-type RelationPaths = Map<string, RelationPaths>
+/** Replay a pure projection only for rows that needed another relation. Each
+ * pass replaces the requested field with its actual value before branching on
+ * it, so different members of the same union can follow different paths. */
+function projectRows<T, U>(
+  items: T[],
+  callback: (item: T, index: number) => U,
+  context?: ReadContext
+): U[] | Promise<U[]> {
+  const resolve = context?.getProvider ?? providerResolver
+  if (!resolve) return Array.from(items, callback)
 
-function recordPath(paths: RelationPaths, field: string): RelationPaths {
-  let nested = paths.get(field)
-  if (!nested) {
-    nested = new Map()
-    paths.set(field, nested)
-  }
-  return nested
-}
+  const pending = new Map<number, (loader: DataLoader) => Promise<void>>()
+  const restore = new Set<() => void>()
+  const output: U[] = []
+  let loader: DataLoader | undefined
+  let projecting = false
 
-// After crossing a relation we only know the requested property names.
-// The schema identifies which names are further relations once the row arrives.
-function placeholder(paths: RelationPaths): unknown {
-  return new Proxy(
-    {},
-    {
-      get(_, prop) {
-        if (typeof prop === 'string') return placeholder(recordPath(paths, prop))
-        return undefined
-      },
+  // Temporary getters pause the callback at the first unresolved field. Only
+  // change projection-local copies, leaving the original list lazy and reusable.
+  function observe(row: unknown, index: number): unknown {
+    if (!isPlainObject(row)) return row
+    const type = extractMarkerType(row)
+    const relations = type ? (context?.relationInfo ?? schemaRelationInfo)?.get(type) : undefined
+    const fields = Object.getOwnPropertyDescriptors(row)
+    let copy: Record<string, unknown> | undefined
+    for (const [field, descriptor] of Object.entries(fields)) {
+      const declared = relations?.get(field)
+      const value = descriptor.value
+      // JSON fields may contain entity markers. Only the schema declares relations.
+      if (!declared && (context || descriptor.get)) continue
+      if (!descriptor.get && !isRelation(value)) continue
+      const target = (copy ??= Object.defineProperties({}, fields))
+      const reset = () => Object.defineProperty(target, field, descriptor)
+      restore.add(reset)
+      const load = async (loader: DataLoader) => {
+        const result = descriptor.get
+          ? await row[field]
+          : await loadReferences(row, field, value, declared, loader, context)
+        Object.defineProperty(target, field, {
+          value: Array.isArray(result)
+            ? Array.from(result, (entry) => observe(entry, index))
+            : observe(result, index),
+          writable: true,
+          configurable: true,
+          enumerable: true,
+        })
+        restore.delete(reset)
+      }
+      Object.defineProperty(target, field, {
+        configurable: true,
+        enumerable: true,
+        get() {
+          // A read after an async callback yields is an ordinary lazy read.
+          if (!projecting) return row[field]
+          pending.set(index, load)
+          throw pending
+        },
+      })
     }
-  )
+    return copy ?? row
+  }
+
+  const rows = Array.from(items, observe)
+  function run(indices: Iterable<number>): U[] | Promise<U[]> {
+    for (const index of indices) {
+      try {
+        projecting = true
+        const result = callback(rows[index] as T, index)
+        // An async callback wraps the pause in a rejected promise. Observe
+        // this discarded attempt, leaving the final callback result untouched.
+        if (pending.has(index) && result instanceof Promise) void result.catch(() => {})
+        else output[index] = result
+      } catch (error) {
+        if (error !== pending) throw error
+      } finally {
+        projecting = false
+      }
+    }
+    if (!pending.size) {
+      // A projection can return entire records, including untouched lazy fields.
+      for (const reset of restore) reset()
+      return output
+    }
+    return resume()
+  }
+
+  async function resume(): Promise<U[]> {
+    const retry = [...pending.keys()]
+    const batch = (loader ??= new DataLoader(await resolve!()))
+    await Promise.all(Array.from(pending.values(), (load) => load(batch)))
+    pending.clear()
+    return run(retry)
+  }
+
+  return run(rows.keys())
 }
 
 function isRelation(value: unknown): boolean {
@@ -867,93 +908,32 @@ function isRelation(value: unknown): boolean {
   )
 }
 
-// Skip the recording pass for ordinary records without evaluating lazy getters.
-function mayHaveRelations(item: Record<string, unknown>): boolean {
-  return Object.keys(item).some((key) => {
-    const field = Object.getOwnPropertyDescriptor(item, key)
-    return Boolean(field?.get) || isRelation(field?.value)
-  })
-}
-
-function createRecordingProxy(item: Record<string, unknown>, paths: RelationPaths): unknown {
-  return new Proxy(item, {
-    get(target, prop) {
-      // A lazy getter starts its own query. Only the final callback may read it.
-      if (Object.getOwnPropertyDescriptor(target, prop)?.get) return undefined
-      const value = Reflect.get(target, prop)
-      if (typeof prop === 'symbol') return value
-      if (isRelation(value)) {
-        const nested = recordPath(paths, prop)
-        return Array.isArray(value)
-          ? Array.from(value, () => placeholder(nested))
-          : placeholder(nested)
-      }
-      return value
-    },
-  })
-}
-
-// Spreading a hydrated record starts every lazy query, including ones the
-// caller never requested. Keep getters lazy and allow replacing stored IDs.
-function copyForProjection(item: unknown): unknown {
-  if (!isPlainObject(item)) return item
-  const fields = Object.getOwnPropertyDescriptors(item)
-  for (const field of Object.values(fields)) {
-    if ('value' in field) field.writable = true
+/** Stored IDs share a single typed lookup cache across the whole projection.
+ * Edge and inverse getters already hydrate their results. */
+async function loadReferences(
+  row: Record<string, unknown>,
+  field: string,
+  value: unknown,
+  declared: string | readonly string[] | undefined,
+  loader: DataLoader,
+  context?: ReadContext
+) {
+  const get = loader.load.bind(loader)
+  const load = async (entry: unknown, index?: number) => {
+    const id = extractEntityId(entry)
+    const candidates = declared ?? extractMarkerType(entry) ?? extractMarkerType(value)
+    if (!id || !candidates) return null
+    const types = typeof candidates === 'string' ? [candidates] : candidates
+    const match = matchedType(row, field, types, index)
+    const found = await lookupReference(id, types, match, get)
+    if (!found) return null
+    return context?.hydrateRelated
+      ? context.hydrateRelated(found.row, found.type, Array.isArray(declared))
+      : found.row
   }
-  return Object.defineProperties({}, fields)
-}
-
-/** Resolve each distinct typed reference once per field, then hydrate its requested children. */
-async function loadRelations(
-  items: unknown[],
-  paths: RelationPaths,
-  provider: DBProvider,
-  relationInfo: ReadContext['relationInfo'] | null
-): Promise<unknown[]> {
-  if (!paths.size) return items
-  const loaded = Array.from(items, copyForProjection)
-  for (const [field, children] of paths) {
-    const requests = new Map<string, { type: string; id: string }>()
-    const references = new Map<Record<string, unknown>, string[]>()
-    for (const item of loaded) {
-      if (!isPlainObject(item)) continue
-      // The same field may hold stored IDs on one row and a getter on another.
-      const value = Object.getOwnPropertyDescriptor(item, field)?.value
-      if (value == null) continue
-      const parentType = extractMarkerType(item)
-      const target =
-        extractMarkerType(value) ?? (parentType && relationInfo?.get(parentType)?.get(field))
-      const keys: string[] = []
-      const entries = Array.isArray(value) ? value : [value]
-      for (const [index, entry] of entries.entries()) {
-        const type =
-          extractMarkerType(entry) ??
-          matchedType(item, field, Array.isArray(value) ? index : undefined) ??
-          target
-        if (!type) continue
-        const id = extractEntityId(entry)
-        if (!id) continue
-        const key = makeCacheKey(type, id)
-        keys.push(key)
-        requests.set(key, { type, id })
-      }
-      if (keys.length) references.set(item, keys)
-    }
-
-    if (!requests.size) continue
-    const rows = await Promise.all(
-      Array.from(requests.values(), ({ type, id }) => provider.get(type, id))
-    )
-    const nested = await loadRelations(rows, children, provider, relationInfo)
-    const targets = new Map(Array.from(requests.keys(), (key, i) => [key, nested[i]]))
-    for (const [item, keys] of references) {
-      const values = keys.map((key) => targets.get(key)).filter((value) => value != null)
-      if (Array.isArray(item[field])) item[field] = values
-      else if (values.length) item[field] = values[0]
-    }
-  }
-  return loaded
+  if (!Array.isArray(value)) return load(value)
+  const rows = await Promise.all(Array.from(value, load))
+  return rows.filter((row) => row !== null)
 }
 
 // =============================================================================

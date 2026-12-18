@@ -113,6 +113,7 @@ function parseField(
     // Check for step (e.g., */5 or 0-30/5)
     const stepMatch = part.match(/^(.+)\/(\d+)$/)
     const step = stepMatch ? parseInt(stepMatch[2]!, 10) : 1
+    if (step === 0) throw new Error(`Invalid cron step: ${part} (expected a positive step)`)
     const range = stepMatch ? stepMatch[1]! : part
 
     let start: number
@@ -296,21 +297,13 @@ export function getNextCronDate(
     // Check month
     if (!cron.months.includes(next.getMonth() + 1)) {
       const nextMonth = findNextValue(next.getMonth() + 1, cron.months)
+      // Set the day with the month so the 31st can't overflow a shorter month.
       if (nextMonth !== null) {
-        next.setMonth(nextMonth - 1)
-        next.setDate(1)
-        next.setHours(cron.hours[0]!)
-        next.setMinutes(cron.minutes[0]!)
-        next.setSeconds(cron.seconds[0]!)
+        next.setMonth(nextMonth - 1, 1)
       } else {
-        // Roll over to next year
-        next.setFullYear(next.getFullYear() + 1)
-        next.setMonth(cron.months[0]! - 1)
-        next.setDate(1)
-        next.setHours(cron.hours[0]!)
-        next.setMinutes(cron.minutes[0]!)
-        next.setSeconds(cron.seconds[0]!)
+        next.setFullYear(next.getFullYear() + 1, cron.months[0]! - 1, 1)
       }
+      next.setHours(cron.hours[0]!, cron.minutes[0]!, cron.seconds[0]!)
       continue
     }
 

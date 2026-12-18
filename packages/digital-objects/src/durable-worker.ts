@@ -685,8 +685,9 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
           data: deleted ? '' : sale?.data ?? cmd.data ?? live?.data ?? '',
           content: deleted ? '' : cmd.content ?? live?.content ?? '',
         })
+        head = headAt(route, seq, row.digest)
         const receipt: OwnerReceipt = {
-          ...headAt(route, seq, row.digest), act, step, key, inputHash, result: sale?.result ?? { type, id },
+          ...head, act, step, key, inputHash, result: sale?.result ?? { type, id },
         }
         const versionText = JSON.stringify(row)
         const receiptText = JSON.stringify(receipt)
@@ -723,7 +724,6 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
         changes.push(row)
         links += rels.length
         pending++
-        head = row
         latest.set(record, row)
         return receipt
       })
@@ -798,9 +798,12 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
   /** The external source inventory can wake an owner after a retry budget is exhausted. */
   async sweep(route: Route): Promise<void> {
     await this.#grant(route, 'deliver')
-    const state = this.#check(route)
-    if (!this.deliver || !state) return
-    const batch = this.#history(route, seqOf(state.delivered), this.deliveryBatchSize)
+    await this.#sendBatch(route, this.#check(route)?.delivered)
+  }
+
+  async #sendBatch(route: Route, cursor?: string): Promise<void> {
+    if (!this.deliver || !cursor) return
+    const batch = this.#history(route, seqOf(cursor), this.deliveryBatchSize)
     const last = batch.at(-1)
     if (!last) return
     this.#usage.sends++
@@ -812,7 +815,12 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
       throw error
     }
     await this.delivered(route, last)
-    if (BigInt(this.#head(route).seq) > BigInt(last.seq)) {
+    await this.#wakePending(route)
+  }
+
+  async #wakePending(route: Route): Promise<void> {
+    const state = this.#state()
+    if (state && !state.fenced && state.delivered < position(this.#head(route).seq)) {
       await this.ctx.storage.setAlarm(Date.now() + this.alarmDelayMs)
     }
   }
@@ -821,14 +829,21 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     this.#usage.alarms++
     const state = this.#state()
     if (!state || state.fenced || !this.deliver) return
+    const route: Route = JSON.parse(state.route)
+    let cursor = state.delivered
     try {
-      await this.sweep(JSON.parse(state.route))
+      await this.#grant(route, 'deliver')
+      cursor = this.#check(route)!.delivered
+      await this.#sendBatch(route, cursor)
     } catch {
-      // Deliberately finite automatic retries. Acknowledged-but-absent suffixes
-      // must be detected by the independent audit against head() and history().
-      const { failures } = this.#sql.exec<{ failures: number }>(
-        'UPDATE owner_state SET failures=failures+1 WHERE singleton=1 RETURNING failures'
-      ).one()
+      // A proof can arrive while the sender is pending. Only the failed
+      // batch may consume a retry, even when a new suffix is already waiting.
+      const failed = this.#sql.exec<{ failures: number }>(
+        'UPDATE owner_state SET failures=failures+1 WHERE singleton=1 AND delivered=? AND fenced=0 RETURNING failures',
+        cursor
+      ).toArray()[0]
+      if (!failed) return this.#wakePending(route)
+      const { failures } = failed
       if (failures <= 6) {
         await this.ctx.storage.setAlarm(Date.now() + Math.min(60_000, this.alarmDelayMs * 2 ** failures))
       }

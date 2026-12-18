@@ -10,7 +10,7 @@ export default defineConfig({
 
     globals: true,
     environment: 'node',
-    include: ['test/**/*.test.ts', 'src/**/*.test.ts'],
+    include: ['test/**/*.test.ts'],
     // cloudflare:test bindings live in the Workflows and state-machine Workers pools.
     // The RPC and service-core unit tests in test/*.test.ts still run in Node.
     exclude: [...defaultExclude, 'test/worker/**/*.test.ts'],
@@ -30,7 +30,7 @@ export default defineConfig({
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
       include: ['src/**/*.ts'],
-      exclude: ['**/*.test.ts', '**/__tests__/**', '**/node_modules/**'],
+      exclude: ['**/*.test.ts', '**/node_modules/**'],
       thresholds: {
         statements: 65,
         branches: 60,

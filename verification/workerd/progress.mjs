@@ -162,6 +162,7 @@ export function ownerProperties(observe) {
               'prefix',
               'environment',
               'tenant',
+              'namespace',
               'branch',
               'variant',
               'owner',

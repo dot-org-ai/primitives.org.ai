@@ -26,6 +26,7 @@
  */
 
 import type { DigitalObjectsProvider, Thing, Action, ActionStatusType } from 'digital-objects'
+import { listWorkflowHistory } from './database-context.js'
 import type { DatabaseContext, ActionData, ArtifactData } from './types.js'
 
 /**
@@ -98,6 +99,9 @@ export interface DigitalObjectsDatabaseContext extends DatabaseContext<string> {
    * The workflow instance ID (if set)
    */
   readonly workflowId?: string
+
+  /** A workflow send supplies the same ID it returned to the caller. */
+  recordEvent(event: string, data: unknown, eventId?: string): Promise<void>
 
   /**
    * Get workflow state as a Thing
@@ -239,8 +243,7 @@ export async function createDigitalObjectsAdapter(
     provider,
     ...(workflowId !== undefined && { workflowId }),
 
-    async recordEvent(event: string, data: unknown): Promise<void> {
-      const eventId = crypto.randomUUID()
+    async recordEvent(event, data, eventId = crypto.randomUUID()) {
       await provider.perform<EventActionData>('emit', workflowId, undefined, {
         event,
         data,
@@ -293,7 +296,11 @@ export async function createDigitalObjectsAdapter(
     },
 
     async listWorkflowActions<T = unknown>(wfId: string): Promise<Action<T>[]> {
-      return provider.listActions<T>({ subject: wfId })
+      return listWorkflowHistory(
+        'action',
+        (page) => provider.listActions<T>({ subject: wfId, ...page }),
+        (action) => action.id
+      )
     },
 
     async listActionsByVerb<T = unknown>(verb: string): Promise<Action<T>[]> {

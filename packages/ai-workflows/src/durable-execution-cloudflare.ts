@@ -147,11 +147,11 @@
  */
 
 import { parseDuration } from './durable-duration.js'
+import { localDelay } from './local-timer.js'
 import {
   DurableStepError,
   WaitForEventTimeoutError,
   type DurableExecutionAdapter,
-  type DurableExecutionKind,
   type StepConfig,
   type Subscription,
   type WorkflowContext,
@@ -273,11 +273,8 @@ export interface CloudflareWorkflowsDurableExecutionOptions {
    * created instance's status until it reaches `complete` or `errored` and
    * returns the workflow output (or throws on `errored`/`terminated`).
    *
-   * When `false`, `run()` returns the {@link WorkflowInstanceLike} cast to
-   * `unknown` so the caller can manage the lifecycle themselves. Useful for
-   * fire-and-forget triggers or when polling is undesirable.
-   *
-   * Default: `true`.
+   * When `false`, `run()` and `runSchedule()` return the {@link WorkflowInstanceLike}
+   * without polling so the caller can manage the instance directly.
    */
   waitForCompletion?: boolean
 
@@ -295,8 +292,8 @@ export interface CloudflareWorkflowsDurableExecutionOptions {
   pollTimeoutMs?: number
 
   /**
-   * Override `setTimeout` for tests. Defaults to the global `setTimeout`.
-   * Used by the polling loop and the (no-op) schedule registry.
+   * Override the polling and top-level sleep delay for tests.
+   * Workflow bodies always use the native WorkflowStep sleep methods.
    */
   delay?: (ms: number) => Promise<void>
 }
@@ -354,10 +351,17 @@ function isEnvelope(payload: unknown): payload is WorkflowEnvelope {
 // Adapter
 // =============================================================================
 
+type WorkflowResult<Wait extends boolean, TResult> = Wait extends false
+  ? WorkflowInstanceLike
+  : TResult
+
 /**
  * The adapter returned by {@link createCloudflareWorkflowsDurableExecution}.
  *
- * Extends {@link DurableExecutionAdapter} with:
+ * By default this implements {@link DurableExecutionAdapter}. With
+ * `waitForCompletion: false`, both run methods return instance handles.
+ *
+ * Cloudflare-specific methods and properties
  *
  *   - {@link CloudflareWorkflowsDurableExecution.register} — explicitly
  *     register a workflow body before triggering it.
@@ -372,9 +376,17 @@ function isEnvelope(payload: unknown): payload is WorkflowEnvelope {
  *   - {@link CloudflareWorkflowsDurableExecution.limits} — declared CF
  *     Workflows limits (consumers can introspect to bound their own steps).
  */
-export interface CloudflareWorkflowsDurableExecution extends DurableExecutionAdapter {
+export interface CloudflareWorkflowsDurableExecution<Wait extends boolean = true>
+  extends Omit<DurableExecutionAdapter, 'run'> {
   readonly kind: 'cloudflare'
   readonly limits: CloudflareWorkflowsLimits
+
+  /** Start a workflow and return its output, or its instance when polling is disabled. */
+  run<TResult = unknown, TInput = unknown>(
+    name: string,
+    fn: WorkflowFn<TResult, TInput>,
+    input: TInput
+  ): Promise<WorkflowResult<Wait, TResult>>
 
   /**
    * Register a workflow body under `name`. Subsequent `run(name, ...)` and
@@ -402,7 +414,7 @@ export interface CloudflareWorkflowsDurableExecution extends DurableExecutionAda
    * from a Worker `scheduled()` handler when the cron fires. Returns the
    * triggered instance handle (or its output if `waitForCompletion`).
    */
-  runSchedule(name: string): Promise<unknown>
+  runSchedule(name: string): Promise<WorkflowResult<Wait, unknown>>
 
   /**
    * The dispatch handler used by the generated
@@ -416,9 +428,9 @@ export interface CloudflareWorkflowsDurableExecution extends DurableExecutionAda
 /**
  * Construct a Cloudflare Workflows {@link DurableExecutionAdapter}.
  *
- * The adapter satisfies the full port contract by translating each call into
- * its CF equivalent (see module docs). Step bodies execute inside CF's
- * runtime and inherit CF's idempotency, replay, and hibernation semantics.
+ * The default adapter waits for workflow output to satisfy the port contract.
+ * Step bodies execute inside CF's runtime and inherit CF's idempotency,
+ * replay, and hibernation semantics.
  *
  * **The adapter does not run workflow bodies in-process.** Calling `run()`
  * triggers a CF Workflow via the supplied binding; the body runs on CF's
@@ -440,16 +452,24 @@ export interface CloudflareWorkflowsDurableExecution extends DurableExecutionAda
  * ```
  */
 export function createCloudflareWorkflowsDurableExecution(
+  options: CloudflareWorkflowsDurableExecutionOptions & { waitForCompletion?: true }
+): CloudflareWorkflowsDurableExecution
+export function createCloudflareWorkflowsDurableExecution(
+  options: CloudflareWorkflowsDurableExecutionOptions & { waitForCompletion: false }
+): CloudflareWorkflowsDurableExecution<false>
+export function createCloudflareWorkflowsDurableExecution(
   options: CloudflareWorkflowsDurableExecutionOptions
-): CloudflareWorkflowsDurableExecution {
+): CloudflareWorkflowsDurableExecution<boolean>
+export function createCloudflareWorkflowsDurableExecution(
+  options: CloudflareWorkflowsDurableExecutionOptions
+): CloudflareWorkflowsDurableExecution<boolean> {
   const waitForCompletion = options.waitForCompletion ?? true
   const pollIntervalMs = options.pollIntervalMs ?? 250
   const pollTimeoutMs = options.pollTimeoutMs ?? 24 * 60 * 60 * 1000
-  const delay =
-    options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  const delay = options.delay ?? localDelay
 
   const registry = new Map<string, WorkflowFn>()
-  const schedules = new Set<string>()
+  const schedules = new Map<string, Subscription>()
 
   function resolveBinding(): WorkflowsBindingLike {
     const b = options.binding
@@ -479,19 +499,15 @@ export function createCloudflareWorkflowsDurableExecution(
       input,
       instanceId,
       name,
-      step: ((
-        stepName: string,
-        configOrFn: StepConfig | (() => Promise<unknown>),
-        maybeFn?: () => Promise<unknown>
-      ) => {
-        if (typeof configOrFn === 'function') {
-          return step.do(stepName, configOrFn) as Promise<unknown>
-        }
-        return step.do(stepName, configOrFn as WorkflowStepConfigLike, maybeFn!) as Promise<unknown>
-      }) as WorkflowContext<TInput>['step'],
+      step<T>(name: string, ...args: [() => Promise<T>] | [StepConfig, () => Promise<T>]) {
+        if (args.length === 1) return step.do(name, args[0])
+        const [{ retries, ...config }, run] = args
+        if (!retries) return step.do(name, config, run)
+        return step.do(name, { ...config, retries: { ...retries, delay: retries.delay ?? 0 } }, run)
+      },
       async sleep(duration) {
         const stepName = `__sleep__${++sleepCounter}`
-        await step.sleep(stepName, duration as string | number)
+        await step.sleep(stepName, duration)
       },
       async sleepUntil(date) {
         const stepName = `__sleepUntil__${++sleepUntilCounter}`
@@ -561,13 +577,13 @@ export function createCloudflareWorkflowsDurableExecution(
   // Polling — wait for an instance to terminate.
   // ---------------------------------------------------------------------------
 
-  async function pollUntilDone(instance: WorkflowInstanceLike): Promise<unknown> {
+  async function pollUntilDone<TResult>(instance: WorkflowInstanceLike): Promise<TResult> {
     const start = Date.now()
     // First check is unconditional so quick-completing workflows return
     // without an extra delay tick.
     let last = await instance.status()
     while (true) {
-      if (last.status === 'complete') return last.output
+      if (last.status === 'complete') return last.output as TResult
       if (last.status === 'errored' || last.status === 'terminated') {
         const message =
           last.error?.message ?? `Workflow instance ${instance.id} ended with status ${last.status}`
@@ -609,20 +625,19 @@ export function createCloudflareWorkflowsDurableExecution(
     name: string,
     fn: WorkflowFn<TResult, TInput>,
     input: TInput
-  ): Promise<TResult> {
+  ): Promise<TResult | WorkflowInstanceLike> {
     register(name, fn)
-    return start<TResult, TInput>(name, input)
+    return start<TResult>(name, input)
   }
 
-  async function start<TResult, TInput>(name: string, input: TInput): Promise<TResult> {
+  async function start<TResult>(
+    name: string,
+    input: unknown
+  ): Promise<TResult | WorkflowInstanceLike> {
     const binding = resolveBinding()
-    const envelope: WorkflowEnvelope<TInput> = { __wfName: name, __wfInput: input }
+    const envelope: WorkflowEnvelope = { __wfName: name, __wfInput: input }
     const instance = await binding.create({ params: envelope })
-    if (!waitForCompletion) {
-      // Caller manages the instance; return it cast through unknown.
-      return instance as unknown as TResult
-    }
-    return (await pollUntilDone(instance)) as TResult
+    return waitForCompletion ? pollUntilDone<TResult>(instance) : instance
   }
 
   async function step<T>(
@@ -673,15 +688,16 @@ export function createCloudflareWorkflowsDurableExecution(
     _cron: string,
     fn: WorkflowFn<TResult, undefined>
   ): Subscription {
-    schedules.add(name)
     register(name, fn)
-    return {
+    const subscription: Subscription = {
       id: name,
       unsubscribe(): void {
-        schedules.delete(name)
-        // Leave the body in registry so already-fired runs still resolve.
+        // Preserve replacement schedules and the body for already-fired runs.
+        if (schedules.get(name) === subscription) schedules.delete(name)
       },
     }
+    schedules.set(name, subscription)
+    return subscription
   }
 
   async function runSchedule(name: string): Promise<unknown> {
@@ -694,12 +710,12 @@ export function createCloudflareWorkflowsDurableExecution(
     return start(name, undefined)
   }
 
-  const adapter: CloudflareWorkflowsDurableExecution = {
-    kind: 'cloudflare' as DurableExecutionKind & 'cloudflare',
+  return {
+    kind: 'cloudflare',
     limits: CLOUDFLARE_WORKFLOWS_LIMITS,
     register,
-    run: run as DurableExecutionAdapter['run'],
-    step: step as DurableExecutionAdapter['step'],
+    run,
+    step,
     sleep,
     sleepUntil,
     waitForEvent,
@@ -708,26 +724,17 @@ export function createCloudflareWorkflowsDurableExecution(
     runSchedule,
     entrypointHandler,
   }
-
-  return adapter
 }
 
 // =============================================================================
 // WorkflowEntrypoint factory
 // =============================================================================
 
-/**
- * Constructor-shape returned by {@link createWorkflowEntrypoint} when called
- * without the optional `Base` class. Callable with `new` like a normal
- * `WorkflowEntrypoint` subclass — CF instantiates it once per workflow run.
- *
- * The first constructor argument is `ctx` (an `ExecutionContext`) and the
- * second is `env`; declared `unknown` here so this module compiles without
- * `cloudflare:workers` types in the build environment.
- */
-export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => {
-  run(event: WorkflowEventLike, step: WorkflowStepLike): Promise<unknown>
-}
+/** The generated class is concrete even when the Workers base is abstract. */
+export type WorkflowEntrypointConstructor<Ctx = unknown, Env = unknown> = new (
+  ctx: Ctx,
+  env: Env
+) => WorkflowEntrypointLike
 
 /**
  * Generate a {@link WorkflowEntrypointLike} subclass bound to `adapter`.
@@ -742,8 +749,7 @@ export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => 
  * factory pattern lets users have multiple adapters/classes in one module
  * (e.g. one per binding) without colliding.
  *
- * If `Base` is omitted, this module declares an internal abstract class with
- * the signature CF expects. In production, callers SHOULD pass the real
+ * Tests can omit `Base`. In production pass the real
  * `WorkflowEntrypoint` from `cloudflare:workers` so CF's runtime magic (env
  * injection, `[Rpc.__WORKFLOW_ENTRYPOINT_BRAND]`, etc.) is preserved:
  *
@@ -759,28 +765,13 @@ export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => 
  * call without `Base` and the adapter's dispatch logic is exercised against
  * the structural fake.
  */
-export function createWorkflowEntrypoint<_Env = unknown, T = unknown>(
-  adapter: CloudflareWorkflowsDurableExecution,
-  Base?: WorkflowEntrypointConstructor
-): WorkflowEntrypointConstructor {
-  if (Base) {
-    return class extends Base {
-      override async run(event: WorkflowEventLike<T>, step: WorkflowStepLike): Promise<unknown> {
-        return adapter.entrypointHandler(event, step)
-      }
-    } as unknown as WorkflowEntrypointConstructor
-  }
-  // Pure-JS shim used when callers don't (or can't) supply the real CF base
-  // class. Sufficient for unit tests of the dispatch path; production callers
-  // should always pass `WorkflowEntrypoint` from `cloudflare:workers`.
-  return class WorkflowEntrypointShim {
-    constructor(_ctx: unknown, _env: unknown) {
-      // Match CF's two-arg constructor shape; we don't need the values.
-      void _ctx
-      void _env
-    }
-    async run(event: WorkflowEventLike<T>, step: WorkflowStepLike): Promise<unknown> {
+export function createWorkflowEntrypoint<Env = unknown, T = unknown, Ctx = unknown>(
+  adapter: CloudflareWorkflowsDurableExecution<boolean>,
+  Base: abstract new (ctx: Ctx, env: Env) => object = class {}
+): WorkflowEntrypointConstructor<Ctx, Env> {
+  return class extends Base {
+    run(event: WorkflowEventLike<T>, step: WorkflowStepLike) {
       return adapter.entrypointHandler(event, step)
     }
-  } as unknown as WorkflowEntrypointConstructor
+  }
 }

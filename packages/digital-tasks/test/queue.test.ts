@@ -235,32 +235,38 @@ describe('TaskQueue', () => {
       const tasks: AnyTask[] = [
         {
           id: 'query_1',
+          verb: 'task1',
           tool: createTestFunc('task1'),
           status: 'queued',
           priority: 'high',
           tags: ['frontend'],
           projectId: 'proj_1',
           createdAt: new Date('2024-01-01'),
+          deadline: new Date(1),
           events: [],
         },
         {
           id: 'query_2',
+          verb: 'task2',
           tool: createTestFunc('task2'),
           status: 'in_progress',
           priority: 'normal',
           tags: ['backend'],
           projectId: 'proj_1',
           createdAt: new Date('2024-01-02'),
+          deadline: new Date(2),
           events: [],
         },
         {
           id: 'query_3',
+          verb: 'task3',
           tool: createTestFunc('task3'),
           status: 'completed',
           priority: 'low',
           tags: ['frontend', 'ui'],
           projectId: 'proj_2',
           createdAt: new Date('2024-01-03'),
+          deadline: new Date(0),
           events: [],
         },
       ]
@@ -307,6 +313,27 @@ describe('TaskQueue', () => {
       const results = await queue.query({ sortBy: 'createdAt', sortOrder: 'asc' })
       expect(results[0].id).toBe('query_1')
       expect(results[2].id).toBe('query_3')
+    })
+
+    it('compares the full status and keeps equal statuses in insertion order', async () => {
+      await queue.update('query_1', { status: 'completed' })
+      await queue.update('query_2', { status: 'cancelled' })
+
+      const results = await queue.query({ sortBy: 'status' })
+      expect(results.map((task) => task.id)).toEqual(['query_2', 'query_1', 'query_3'])
+    })
+
+    it('sorts an epoch deadline before later and missing deadlines', async () => {
+      await queue.add({
+        id: 'undated',
+        verb: 'task4',
+        status: 'queued',
+        priority: 'normal',
+        createdAt: new Date(),
+      })
+
+      const results = await queue.query({ sortBy: 'deadline' })
+      expect(results.map((task) => task.deadline?.getTime())).toEqual([0, 1, 2, undefined])
     })
 
     it('should support pagination', async () => {

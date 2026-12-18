@@ -68,7 +68,8 @@
  * @packageDocumentation
  */
 
-import { runMachine } from './runtime.js'
+import { noopClock, runActor, runMachine } from './runtime.js'
+import { createInMemoryStateMachineStorage } from './storage.js'
 import type { ActorClock, MachineHandle, RunnableMachine } from './runtime.js'
 import type {
   MachineEventLogEntry,
@@ -174,6 +175,41 @@ function asNumber(value: unknown): number {
   return 0
 }
 
+// The marker distinguishes a consumed delay from a legacy snapshot whose
+// numeric deadlines still need to be reconstructed. Keep the actor API clean.
+async function readSnapshot(
+  executor: PgExecutor,
+  tables: PostgresStateMachineTables,
+  machineId: string
+) {
+  const rows = await executor(
+    `SELECT snapshot FROM ${tables.instances} WHERE machine_id = $1 LIMIT 1`,
+    [machineId]
+  )
+  if (!rows[0]) return undefined
+  const { __aiWorkflowsTimers, ...snapshot } = asObject(rows[0]['snapshot'])
+  return {
+    snapshot: snapshot as PersistedMachineSnapshot,
+    timersManaged: __aiWorkflowsTimers === true,
+  }
+}
+
+function writeSnapshotSql(table: string, snapshot: '$2' | '$5') {
+  return `INSERT INTO ${table} (machine_id, snapshot, updated_at)
+          VALUES ($1, ${snapshot}::jsonb, now())
+          ON CONFLICT (machine_id)
+          DO UPDATE SET snapshot = EXCLUDED.snapshot, updated_at = now()`
+}
+
+// The owning actor is the single writer. A boot checkpoint has no event.
+function appendEventSql(table: string) {
+  return `INSERT INTO ${table} (machine_id, seq, type, event, ts_ms)
+          SELECT $1, COALESCE(MAX(seq) + 1, 0), $2, $3::jsonb, $4
+          FROM ${table} WHERE machine_id = $1
+          HAVING $3::jsonb IS NOT NULL
+          RETURNING seq, ts_ms`
+}
+
 // =============================================================================
 // The storage adapter
 // =============================================================================
@@ -221,23 +257,14 @@ export function createPostgresStateMachineStorage(
     tables,
 
     async setSnapshot(machineId, snapshot) {
-      // Replace-on-write: one row per machine, keyed by machine_id.
-      await executor(
-        `INSERT INTO ${tables.instances} (machine_id, snapshot, updated_at)
-         VALUES ($1, $2::jsonb, now())
-         ON CONFLICT (machine_id)
-         DO UPDATE SET snapshot = EXCLUDED.snapshot, updated_at = now()`,
-        [machineId, JSON.stringify(snapshot)]
-      )
+      await executor(writeSnapshotSql(tables.instances, '$2'), [
+        machineId,
+        JSON.stringify(snapshot),
+      ])
     },
 
     async getSnapshot(machineId) {
-      const rows = await executor(
-        `SELECT snapshot FROM ${tables.instances} WHERE machine_id = $1 LIMIT 1`,
-        [machineId]
-      )
-      if (rows.length === 0) return undefined
-      return asObject<Record<string, unknown>>(rows[0]!['snapshot']) as PersistedMachineSnapshot
+      return (await readSnapshot(executor, tables, machineId))?.snapshot
     },
 
     async appendEvent(machineId, event) {
@@ -249,13 +276,12 @@ export function createPostgresStateMachineStorage(
       // concurrent duplicate (no gap), but the conflict is surfaced to the
       // caller, not retried here; a multi-writer setup would need a bounded
       // retry around this call.
-      const rows = await executor(
-        `INSERT INTO ${tables.events} (machine_id, seq, type, event, ts_ms)
-         SELECT $1, COALESCE(MAX(seq) + 1, 0), $2, $3::jsonb, $4
-         FROM ${tables.events} WHERE machine_id = $1
-         RETURNING seq, ts_ms`,
-        [machineId, event.type, JSON.stringify({ ...event }), timestamp]
-      )
+      const rows = await executor(appendEventSql(tables.events), [
+        machineId,
+        event.type,
+        JSON.stringify({ ...event }),
+        timestamp,
+      ])
       const seq = rows.length > 0 ? asNumber(rows[0]!['seq']) : 0
       const tsMs = rows.length > 0 ? asNumber(rows[0]!['ts_ms']) : timestamp
       return {
@@ -390,9 +416,9 @@ export async function bootstrapStateMachineSchema(
 // =============================================================================
 
 /**
- * A due timer resolved by {@link PostgresStateMachineScheduler.pollDueTimers}:
- * the machine it belongs to plus the scheduled timer record. The host delivers
- * `timer.event` into the actor for `machineId`, then removes the timer.
+ * A timer that was due when polled. Use
+ * {@link PostgresStateMachineScheduler.deliverDueTimer} to check it again
+ * before delivery, since an earlier transition can cancel or reset it.
  */
 export interface DueTimer {
   /** The machine instance this timer fires for. */
@@ -412,9 +438,7 @@ export interface PostgresStateMachineScheduler {
   /**
    * Return every timer due at-or-before `now` (`fire_at <= now`), across all
    * machines, in ascending `fire_at` order. Read-only — does not remove the
-   * timers; the caller removes each one (via `cancelTimer`) after delivering
-   * its event, so a crash between poll and deliver leaves the timer pending
-   * for the next poll (at-least-once).
+   * timers. Pass each result to {@link deliverDueTimer} in order.
    */
   pollDueTimers(now: number): Promise<readonly DueTimer[]>
 
@@ -423,6 +447,14 @@ export interface PostgresStateMachineScheduler {
    * {@link pollDueTimers}, scoped to `machineId`.
    */
   pollDueTimersFor(machineId: string, now: number): Promise<readonly DueTimer[]>
+
+  /**
+   * Deliver a polled event to its owning actor and await the checkpoint.
+   * Returns false if the actor is inactive or the timer was cancelled or reset.
+   * Serialize deliveries with other sends to the same machine. The actor
+   * consumes its own delays. Callers manage cancellation of external timers.
+   */
+  deliverDueTimer(handle: MachineHandle, due: DueTimer): Promise<boolean>
 }
 
 /**
@@ -436,9 +468,9 @@ export interface PostgresStateMachineScheduler {
  * const scheduler = createPostgresStateMachineScheduler(storage)
  *
  * // In a cron worker (or deterministically in a test):
- * for (const { machineId, timer } of await scheduler.pollDueTimers(Date.now())) {
- *   handleFor(machineId).send(timer.event) // deliver the `after X` event
- *   await storage.cancelTimer(machineId, timer.id) // then remove it
+ * for (const due of await scheduler.pollDueTimers(Date.now())) {
+ *   const handle = handleFor(due.machineId) // started with runStoredMachine
+ *   await scheduler.deliverDueTimer(handle, due)
  * }
  * ```
  */
@@ -478,6 +510,22 @@ export function createPostgresStateMachineScheduler(
       )
       return rows.map(toDue)
     },
+
+    async deliverDueTimer(handle, { machineId, timer }) {
+      if (handle.machineId !== machineId) throw new Error(`Timer belongs to machine ${machineId}`)
+      await handle.whenWritesSettled()
+      if (handle.getSnapshot().status !== 'active') return false
+
+      // Reentry can arm the same delay id with a new deadline after polling.
+      const timers = await storage.getTimers(machineId)
+      const current = timers.find((t) => t.id === timer.id && t.fireAt === timer.fireAt)
+      if (!current) return false
+      const type = current.event['type']
+      if (typeof type !== 'string') throw new Error(`Invalid timer event: ${timer.id}`)
+      handle.send({ ...current.event, type })
+      await handle.whenWritesSettled()
+      return true
+    },
   }
 }
 
@@ -491,109 +539,62 @@ export function createPostgresStateMachineScheduler(
 export interface RunStoredMachineOptions {
   /** The stable id under which the machine's snapshot/events/timers are keyed. */
   machineId: string
-  /**
-   * Optional xstate clock — pass one that routes `after X` delays through
-   * {@link PostgresStateMachineStorage.scheduleTimer} so the scheduler can fire
-   * them. When omitted, xstate's default in-process clock is used.
-   */
+  /** Provide a custom clock to take ownership of delayed transitions. */
   clock?: ActorClock
 }
 
 /**
- * A no-op {@link ActorClock}. The pg backend fires `after` transitions through
- * the {@link PostgresStateMachineScheduler} (durable timer rows + a poller), not
- * through xstate's in-process clock — so when no clock is supplied we install
- * this no-op so xstate's own `setTimeout` never fires the transition behind the
- * scheduler's back. All `after` firing flows through durable timers.
- */
-const noopClock: ActorClock = {
-  setTimeout: () => undefined,
-  clearTimeout: () => undefined,
-}
-
-/**
- * Reconcile durable timer rows against an actor's *current* pending `after`
- * transitions. This is the pg analogue of the DO adapter's `syncTimers` and the
- * core durability fix: xstate's `getPersistedSnapshot()` does NOT persist
- * pending `after` timers and `createActor(..., { snapshot })` does NOT re-arm
- * them, but the rehydrated actor's active states still declare them (carrying
- * xstate's real delay-event type via {@link MachineHandle.pendingAfterTransitions}).
- *
- * Each pending transition is scheduled as a timer row keyed on (and carrying)
- * xstate's REAL delay-event type, so the scheduler can later send that exact
- * event into the resumed actor to take the transition. Timers no longer pending
- * (their state was left) are cancelled; still-pending ones are NEVER deleted.
- *
- * On resume the original arm time is unrecoverable, so `fireAt` is measured from
- * `nowMs` — an `after X` survives as "X from when the machine was resumed", the
- * correct durable-resume semantics.
- */
-export async function syncPostgresTimers(
-  handle: MachineHandle,
-  storage: PostgresStateMachineStorage,
-  nowMs: number = Date.now()
-): Promise<void> {
-  const machineId = handle.machineId
-  const pending = handle.pendingAfterTransitions()
-  const wanted = new Map(pending.map((t) => [t.eventType, t] as const))
-
-  for (const existing of await storage.getTimers(machineId)) {
-    if (!wanted.has(existing.id)) {
-      await storage.cancelTimer(machineId, existing.id)
-    }
-  }
-
-  const current = new Map((await storage.getTimers(machineId)).map((t) => [t.id, t]))
-  for (const [eventType, t] of wanted) {
-    if (current.has(eventType)) continue
-    await storage.scheduleTimer(machineId, {
-      id: eventType,
-      fireAt: nowMs + t.delay,
-      event: { type: eventType },
-    })
-  }
-}
-
-/**
- * Read the persisted snapshot for `machineId` and resume a running actor from
- * it (`runMachine(..., { resume: true })`). If no snapshot exists yet the
- * machine starts fresh from its initial state, so this is also the right entry
- * point for a first run on pg-backed storage.
- *
- * After starting (fresh OR resumed), it reconciles durable timer rows against
- * the actor's pending `after` transitions ({@link syncPostgresTimers}) so a
- * machine reconstructed from a stored snapshot re-arms its still-pending `after`
- * timers with xstate's real delay-event type — the scheduler then fires them.
- * This is the core durability fix: xstate does not restore `after` timers across
- * resume, so the adapter re-arms them from the rehydrated active states.
- *
- * @example
- * ```ts
- * const handle = await runStoredMachine(prReviewMachine, storage, {
- *   machineId: 'pr-42',
- * })
- * handle.getState() // exactly where the prior run left off
- * ```
+ * Resume the machine if a snapshot exists. By default every transition saves
+ * the event, actor snapshot and resolved deadlines together. Use
+ * {@link PostgresStateMachineScheduler.deliverDueTimer} for polled events.
  */
 export async function runStoredMachine(
   machine: RunnableMachine,
   storage: PostgresStateMachineStorage,
   options: RunStoredMachineOptions
 ): Promise<MachineHandle> {
-  const existing = await storage.getSnapshot(options.machineId)
-  const handle = await runMachine(machine, storage, {
-    machineId: options.machineId,
-    resume: existing ? true : false,
-    clock: options.clock ?? noopClock,
-  })
-  // Re-arm durable timers from the actor's pending after-transitions. On resume
-  // this restores timers xstate did not; on a fresh start it arms the initial
-  // state's delays. Skipped when a caller supplies their own clock (they own
-  // timer routing — e.g. the deterministic-clock test that mirrors timers itself).
-  if (!options.clock) {
-    await syncPostgresTimers(handle, storage)
-  }
-  return handle
+  const { machineId, clock } = options
+  if (clock) return runMachine(machine, storage, { machineId, clock, resume: true })
+
+  const { executor, tables } = storage
+  const [stored, timers] = await Promise.all([
+    readSnapshot(executor, tables, machineId),
+    storage.getTimers(machineId),
+  ])
+  // A writable CTE keeps the three tables consistent on failure. Only
+  // XState's generated delays are owned by the actor.
+  const checkpointSql = `WITH logged AS (${appendEventSql(tables.events)}),
+    pending AS (
+      SELECT * FROM jsonb_to_recordset($6::jsonb) AS t(id text, "fireAt" bigint, event jsonb)
+    ), cancelled AS (
+      DELETE FROM ${tables.timers}
+      WHERE machine_id = $1 AND id LIKE 'xstate.after.%' AND id NOT IN (SELECT id FROM pending)
+    ), armed AS (
+      INSERT INTO ${tables.timers} (machine_id, id, fire_at, event)
+      SELECT $1, id, "fireAt", event FROM pending
+      ON CONFLICT (machine_id, id)
+      DO UPDATE SET fire_at = EXCLUDED.fire_at, event = EXCLUDED.event
+    )
+    ${writeSnapshotSql(tables.instances, '$5')}`
+
+  return runActor(
+    machine,
+    storage,
+    { machineId, resume: stored?.snapshot ?? false },
+    {
+      initial: stored && !stored.timersManaged && !timers.length ? undefined : timers,
+      async save(snapshot, pending, event) {
+        await executor(checkpointSql, [
+          machineId,
+          event?.type ?? null,
+          event ? JSON.stringify(event) : null,
+          Date.now(),
+          JSON.stringify({ ...snapshot, __aiWorkflowsTimers: true }),
+          JSON.stringify(pending),
+        ])
+      },
+    }
+  )
 }
 
 /**
@@ -628,12 +629,12 @@ export async function replayMachine(
   } = {}
 ): Promise<MachineHandle> {
   const events = await storage.getEvents(sourceMachineId)
-  const { createInMemoryStateMachineStorage } = await import('./storage.js')
   const target = options.replayStorage ?? createInMemoryStateMachineStorage()
   const replayMachineId = options.replayMachineId ?? `${sourceMachineId}:replay`
 
   const handle = await runMachine(machine, target, {
     machineId: replayMachineId,
+    clock: noopClock,
     // Do not double-log into the replay store; we are re-applying the source
     // log verbatim, not recording a new run.
     logEvents: false,
@@ -643,5 +644,6 @@ export async function replayMachine(
     handle.send(entry.event as { type: string } & Record<string, unknown>)
   }
 
+  await handle.whenWritesSettled()
   return handle
 }

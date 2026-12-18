@@ -55,6 +55,19 @@ function zodErrorToValidationError(error: ZodError): ValidationError {
   return new ValidationError('Request validation failed', fieldErrors)
 }
 
+function actionFromRow<T>(row: Record<string, unknown>): Action<T> {
+  return {
+    id: row['id'] as string,
+    verb: row['verb'] as string,
+    subject: (row['subject'] ?? undefined) as string | undefined,
+    object: (row['object'] ?? undefined) as string | undefined,
+    data: row['data'] ? (JSON.parse(row['data'] as string) as T) : undefined,
+    status: row['status'] as ActionStatusType,
+    createdAt: new Date(row['created_at'] as number),
+    completedAt: row['completed_at'] == null ? undefined : new Date(row['completed_at'] as number),
+  }
+}
+
 /**
  * Calculate effective limit with safety bounds
  */
@@ -133,7 +146,7 @@ function validateWhereField(field: string): void {
   }
 
   // Check for special JSON path characters
-  if (/[\[\]$@]/.test(field)) {
+  if (/[[\]$@]/.test(field)) {
     throw new ValidationError(`Invalid where field: '${field}' contains special characters`, [
       { field, message: 'Field names cannot contain special JSON path characters ([, ], $, @)' },
     ])
@@ -330,21 +343,31 @@ export class NS implements DigitalObjectsProvider {
         if (offset) options.offset = parseInt(offset, 10)
         if (orderBy) options.orderBy = orderBy
         if (order === 'asc' || order === 'desc') options.order = order
-        // Parse where parameter: format is "field=value" or "field1=value1&field2=value2"
+        // Preserve legacy where=field=value requests.
+        const where: Record<string, unknown> = {}
         if (whereParam) {
-          const where: Record<string, unknown> = {}
           for (const pair of whereParam.split('&')) {
             const eqIdx = pair.indexOf('=')
             if (eqIdx > 0) {
               const key = pair.substring(0, eqIdx)
               const value = pair.substring(eqIdx + 1)
-              // Validation happens in list() method, but we validate here too for early error detection
               validateWhereField(key)
               where[key] = value
             }
           }
-          options.where = where
         }
+        // One URL parameter per field preserves delimiters and JSON scalar types.
+        url.searchParams.forEach((raw, name) => {
+          if (!name.startsWith('where.')) return
+          const field = name.slice('where.'.length)
+          validateWhereField(field)
+          try {
+            where[field] = raw === '' ? undefined : JSON.parse(raw)
+          } catch {
+            throw new ValidationError('Invalid where value', [{ field, message: 'Expected JSON' }])
+          }
+        })
+        options.where = where
         const things = await this.list(noun, options)
         return Response.json(things)
       }
@@ -383,11 +406,13 @@ export class NS implements DigitalObjectsProvider {
         const subject = url.searchParams.get('subject')
         const object = url.searchParams.get('object')
         const limit = url.searchParams.get('limit')
+        const offset = url.searchParams.get('offset')
         const status = url.searchParams.get('status')
         if (verb) options.verb = verb
         if (subject) options.subject = subject
         if (object) options.object = object
         if (limit) options.limit = parseInt(limit, 10)
+        if (offset) options.offset = parseInt(offset, 10)
         if (status) options.status = status as ActionStatusType
         const actions = await this.listActions(options)
         return Response.json(actions)
@@ -732,10 +757,24 @@ export class NS implements DigitalObjectsProvider {
       for (const key of whereKeys) {
         // Validate field name to prevent JSON path traversal and prototype pollution
         validateWhereField(key)
-        const value = (options.where as Record<string, unknown>)[key]
-        sql += ` AND json_extract(data, '$.${key}') = ?`
-        // json_extract returns strings unquoted, numbers as numbers, booleans as 0/1, null as NULL
-        params.push(value)
+        const value = options.where[key]
+        const type = `json_type(data, '$.${key}')`
+        // SQLite extracts true/false as 1/0 and both null and missing fields as NULL.
+        if (value === undefined) {
+          sql += ` AND ${type} IS NULL`
+        } else if (value === null || typeof value === 'boolean') {
+          sql += ` AND ${type} = ?`
+          params.push(String(value))
+        } else if (typeof value === 'string' || Number.isFinite(value)) {
+          sql +=
+            typeof value === 'string'
+              ? ` AND ${type} = 'text'`
+              : ` AND ${type} IN ('integer', 'real')`
+          sql += ` AND json_extract(data, '$.${key}') = ?`
+          params.push(value)
+        } else {
+          return []
+        }
       }
     }
 
@@ -746,6 +785,9 @@ export class NS implements DigitalObjectsProvider {
       }
       sql += ` ORDER BY json_extract(data, '$.${options.orderBy}')`
       sql += options.order === 'desc' ? ' DESC' : ' ASC'
+      sql += ', rowid'
+    } else {
+      sql += ' ORDER BY rowid'
     }
 
     // Apply limit with safety bounds
@@ -877,19 +919,7 @@ export class NS implements DigitalObjectsProvider {
     await this.ensureInitialized()
 
     const rows = [...this.sql.exec('SELECT * FROM actions WHERE id = ?', id)]
-    if (rows.length === 0) return null
-
-    const row = rows[0] as Record<string, unknown>
-    return {
-      id: row['id'] as string,
-      verb: row['verb'] as string,
-      subject: row['subject'] as string | undefined,
-      object: row['object'] as string | undefined,
-      data: row['data'] ? (JSON.parse(row['data'] as string) as T) : undefined,
-      status: row['status'] as ActionStatusType,
-      createdAt: new Date(row['created_at'] as number),
-      completedAt: row['completed_at'] ? new Date(row['completed_at'] as number) : undefined,
-    }
+    return rows[0] ? actionFromRow<T>(rows[0]) : null
   }
 
   async listActions<T>(options?: ActionOptions): Promise<Action<T>[]> {
@@ -919,25 +949,12 @@ export class NS implements DigitalObjectsProvider {
       params.push(...statuses)
     }
 
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    sql += ' LIMIT ?'
-    params.push(limit)
+    // Match the memory provider's insertion order, including timestamp ties.
+    sql += ' ORDER BY rowid LIMIT ? OFFSET ?'
+    params.push(effectiveLimit(options?.limit), options?.offset ?? 0)
 
     const rows = [...this.sql.exec(sql, ...params)]
-    return rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        verb: r['verb'] as string,
-        subject: r['subject'] as string | undefined,
-        object: r['object'] as string | undefined,
-        data: r['data'] ? (JSON.parse(r['data'] as string) as T) : undefined,
-        status: r['status'] as ActionStatusType,
-        createdAt: new Date(r['created_at'] as number),
-        completedAt: r['completed_at'] ? new Date(r['completed_at'] as number) : undefined,
-      }
-    })
+    return rows.map(actionFromRow<T>)
   }
 
   async deleteAction(id: string): Promise<boolean> {
@@ -1016,19 +1033,7 @@ export class NS implements DigitalObjectsProvider {
     params.push(limit)
 
     const rows = [...this.sql.exec(sql, ...params)]
-    return rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        verb: r['verb'] as string,
-        subject: r['subject'] as string | undefined,
-        object: r['object'] as string | undefined,
-        data: r['data'] ? (JSON.parse(r['data'] as string) as T) : undefined,
-        status: r['status'] as ActionStatusType,
-        createdAt: new Date(r['created_at'] as number),
-        completedAt: r['completed_at'] ? new Date(r['completed_at'] as number) : undefined,
-      }
-    })
+    return rows.map(actionFromRow<T>)
   }
 
   // ==================== Batch Operations ====================

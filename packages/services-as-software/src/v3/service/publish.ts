@@ -14,8 +14,9 @@ import {
   type RuntimeUnit,
 } from '../marketplace/index.js'
 import type { ServiceInstance } from '../service.js'
-import type { Audience, Schema } from '../types.js'
+import type { Audience } from '../types.js'
 
+import { emitAction } from './emit-action.js'
 import { beginPublication, ServiceLifecycle } from './lifecycle.js'
 import { snapshot } from './reverify-policy.js'
 import type { VerificationReport } from './verify.js'
@@ -80,9 +81,9 @@ function buildRuntimeUnit(
     $type: 'RuntimeUnit',
     serviceRef: svc.$id,
     ...(tenantRef !== undefined && { tenantRef }),
-    versionVector: report.versionVector,
+    versionVector: { ...report.versionVector },
     commitment: {
-      schema: svc.schema as { input: Schema<unknown>; output: Schema<unknown> },
+      schema: svc.schema,
       binding: svc.binding,
     },
     fulfillment: {
@@ -98,7 +99,7 @@ function buildRuntimeUnit(
     marketplace: { listingRef: listingId },
     runtimeContract: {
       syntheticInvocationRef: report.$id,
-      passingFixtures: report.passingFixtures ?? [],
+      passingFixtures: [...(report.passingFixtures ?? [])],
     },
     emittedAt: new Date().toISOString(),
   }
@@ -145,7 +146,7 @@ function buildListing(
     ...(svc.description !== undefined && { description: svc.description }),
     audience: pickPrimaryAudience(svc.audience),
     archetype: svc.archetype,
-    visibility,
+    visibility: snapshot(visibility),
     ...(tenantRef !== undefined && { tenantRef }),
     publishedAt: new Date().toISOString(),
     rendered,
@@ -154,62 +155,6 @@ function buildListing(
       verificationReportRef: reportId,
     },
     runtimeUnitRef: runtimeUnitId,
-  }
-}
-
-// ============================================================================
-// SVO Action emission (round-9 follow-up: emit `publish` Action on success)
-// ============================================================================
-
-/**
- * Default publisher identity when `PublishOpts.publishedBy` is omitted.
- * `role:`-prefixed id is the `digital-objects` ThingRef convention for an
- * unattributed actor acting in a named role.
- */
-const DEFAULT_PUBLISHER = 'role:service-operator'
-
-/**
- * Best-effort SVO Action emission for `Service.publish` per CONTEXT.md.
- * Shape: `{ verb: 'publish', subject: <publisher>, object: <serviceRef>,
- * recipient: <listingId> }`.
- *
- * When the configured `MarketplaceRepo` is the `ai-database`-backed adapter
- * we route through the repo's `db.actions.create` surface; for the in-memory
- * default we skip emission (no Action store today — round-11+ wires a
- * standalone in-memory Action sink).
- *
- * Failure to emit MUST NOT fail the publish — the listing is the source of
- * truth and the Action log is observability. Emission errors are swallowed
- * with a `console.warn` so callers see them in dev without breaking prod.
- */
-async function emitPublishAction(
-  svc: ServiceInstance<unknown, unknown>,
-  listing: MarketplaceListing,
-  publishedBy: string
-): Promise<void> {
-  const repo = getMarketplaceRepo()
-  // Duck-type check: ai-database adapter exposes a `db` field with an
-  // `actions.create` API. The in-memory adapter does not — skip silently.
-  const dbHolder = repo as unknown as {
-    db?: { actions?: { create(opts: unknown): Promise<unknown> } }
-  }
-  const create = dbHolder.db?.actions?.create
-  if (typeof create !== 'function') return
-
-  try {
-    await create.call(dbHolder.db!.actions, {
-      actor: publishedBy,
-      action: 'publish',
-      object: svc.$id,
-      objectData: { listingRef: listing.$id, recipient: listing.$id },
-      meta: { archetype: svc.archetype, visibility: listing.visibility },
-    })
-  } catch (err) {
-    // Observability surface — do not fail publish on Action-log error.
-    console.warn(
-      `[Service.publish] SVO Action emission failed for ${svc.$id} → ${listing.$id}:`,
-      err
-    )
   }
 }
 
@@ -228,30 +173,41 @@ export async function publishService<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   opts?: PublishOpts
 ): Promise<MarketplaceListing> {
-  const service = svc as ServiceInstance<unknown, unknown>
-  const { report, release } = beginPublication(service, opts?.force)
+  // Check and persist the same revision, even when option getters or callers
+  // edit their service copy while publication is in progress.
+  const service = snapshot(svc) as ServiceInstance<unknown, unknown>
+  const {
+    visibility = 'public',
+    tenantRef,
+    force,
+    publishedBy = 'role:service-operator',
+  } = opts ?? {}
+  const repo = getMarketplaceRepo()
+  const { report, release } = beginPublication(service, force)
   let listing: MarketplaceListing
   try {
-    const visibility = opts?.visibility ?? 'public'
-    const tenantRef = opts?.tenantRef
     if (visibility === 'tenant' && (typeof tenantRef !== 'string' || !tenantRef.trim())) {
       throw new TypeError('Service.publish requires a non-blank tenantRef for tenant visibility.')
     }
 
     const listingId = mintListingId()
-    const runtimeUnit = snapshot(buildRuntimeUnit(service, report, listingId, tenantRef))
-    listing = snapshot(
-      buildListing(service, report.$id, runtimeUnit.$id, listingId, visibility, tenantRef)
-    )
+    const runtimeUnit = buildRuntimeUnit(service, report, listingId, tenantRef)
+    listing = buildListing(service, report.$id, runtimeUnit.$id, listingId, visibility, tenantRef)
 
     // Persist the unit first so readers can resolve a listing as soon as it appears.
     await getRuntimeUnitRepo().put(runtimeUnit)
-    await getMarketplaceRepo().put(listing)
+    await repo.put(snapshot(listing))
   } finally {
     release()
   }
-  ServiceLifecycle.markPublished(service.$id, listing)
+  ServiceLifecycle.markPublished(listing.serviceRef, listing)
 
-  await emitPublishAction(service, listing, opts?.publishedBy ?? DEFAULT_PUBLISHER)
+  await emitAction(repo, {
+    actor: publishedBy,
+    action: 'publish',
+    object: listing.serviceRef,
+    objectData: { listingRef: listing.$id, recipient: listing.$id },
+    meta: { archetype: listing.archetype, visibility: snapshot(listing.visibility) },
+  })
   return snapshot(listing)
 }

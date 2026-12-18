@@ -141,6 +141,7 @@ export class TestOwner extends DurableOwner {
     const changes = {
       environment: { env: 'live' },
       tenant: { tenant: 'two' },
+      namespace: { ns: 'other' },
       branch: { branch: 'preview' },
       variant: { variant: 'B' },
       owner: { owner: 'other' },
@@ -305,10 +306,11 @@ export default {
           return { response: provider === 'result' ? 'reviewed' : '' }
         },
       }
-      const service = new TaskServiceCore({
+      const bindings = {
         TASK_STATE: env.TASK_STATE,
         ...(provider !== 'missing' && { AI }),
-      })
+      }
+      const service = new TaskServiceCore(bindings)
       const { id } = await service.create({
         name: 'review',
         description: 'Review proposal',
@@ -321,7 +323,7 @@ export default {
       })
       const { refused } = await raceTaskAttempts(
         callers,
-        () => service.executeWithAI(id),
+        () => new TaskServiceCore(bindings).executeWithAI(id),
         ready
           ? [
               `Task ${id} is already in progress`,
@@ -353,7 +355,7 @@ export default {
       await service.execute(id)
       await service.updateProgress(id, 50)
       await service.fail(id, 'supplier unavailable')
-      const result = await raceTaskAttempts(callers, () => service.retry(id), [
+      const result = await raceTaskAttempts(callers, () => new TaskServiceCore(env).retry(id), [
         'Cannot retry task that is not failed',
         `Task ${id} has exceeded max retries (${limit})`,
       ])

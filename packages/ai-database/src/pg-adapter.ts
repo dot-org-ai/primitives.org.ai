@@ -440,37 +440,50 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     validateListOptions(options)
     const limit = options?.limit ?? 1000
     const offset = options?.offset ?? 0
+    const params: unknown[] = [this.namespace, type, limit, offset]
+    const conditions = ['ns = $1', 'type = $2']
+
+    // Page matching entities only. JSONB containment keeps scalar types distinct
+    // and can use the things_data_gin_idx index.
+    for (const [key, value] of Object.entries(options?.where ?? {})) {
+      const param = `$${params.length + 1}`
+      if (key === '$id' || key === '$type') {
+        if (typeof value !== 'string') return []
+        conditions.push(`${key === '$id' ? 'id' : 'type'} = ${param}`)
+        params.push(value)
+      } else if (value === undefined) {
+        conditions.push(`NOT (data ? ${param})`)
+        params.push(key)
+      } else if (
+        value === null ||
+        typeof value === 'string' ||
+        typeof value === 'boolean' ||
+        Number.isFinite(value)
+      ) {
+        conditions.push(`data @> ${param}::jsonb`)
+        params.push(JSON.stringify({ [key]: value }))
+      } else {
+        // Objects cannot be reference-equal to a deserialized field.
+        return []
+      }
+    }
 
     // We ORDER BY id by default — adapters can layer richer ordering on
     // top via $.data->>'field' if needed. Field-level orderBy is left to
     // a future bead because it requires query-builder logic.
     const rows = await this.executor(
       `SELECT id, data FROM ${this.schema}.things
-       WHERE ns = $1 AND type = $2
+       WHERE ${conditions.join(' AND ')}
        ORDER BY id
        LIMIT $3 OFFSET $4`,
-      [this.namespace, type, limit, offset]
+      params
     )
 
-    let result: Array<Record<string, unknown> & { $id: string; $type: string }> = rows.map(
-      (row) => {
-        const data = asJsonb(row['data'])
-        return { ...data, $id: String(row['id']), $type: type }
-      }
-    )
-
-    // Apply where filter client-side for parity with MemoryProvider.
-    // For high-volume paths, callers should use raw SQL via
-    // analyticsQuery() — this is the simple convenience path.
-    if (options?.where) {
-      result = result.filter((entity) => {
-        for (const [key, value] of Object.entries(options.where!)) {
-          if ((entity as Record<string, unknown>)[key] !== value) return false
-        }
-        return true
-      })
-    }
-    return result
+    return rows.map((row) => ({
+      ...asJsonb(row['data']),
+      $id: String(row['id']),
+      $type: type,
+    }))
   }
 
   async search(

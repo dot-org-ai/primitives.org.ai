@@ -12,27 +12,18 @@
  */
 
 import { snapshot } from '../service/reverify-policy.js'
-import { matchesVisibility, type MarketplaceListing } from './listing.js'
+import type { MarketplaceListing } from './listing.js'
 import type { RuntimeUnit } from './runtime-unit.js'
-import type {
-  MarketplaceListingFilter,
-  MarketplaceRepo,
-  RuntimeUnitFilter,
-  RuntimeUnitRepo,
+import {
+  latestForService,
+  listingPredicate,
+  versionVectorEquals,
+  type MarketplaceListingFilter,
+  type MarketplaceRepo,
+  type RuntimeUnitFilter,
+  type RuntimeUnitRepo,
 } from './repo.js'
 import type { VersionVector } from '../lineage.js'
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-function versionVectorEquals(a: VersionVector, b: VersionVector): boolean {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof VersionVector>
-  for (const k of keys) {
-    if (a[k] !== b[k]) return false
-  }
-  return true
-}
 
 // ============================================================================
 // MarketplaceRepo — in-memory adapter
@@ -54,32 +45,16 @@ export class InMemoryMarketplaceRepo implements MarketplaceRepo {
   }
 
   async list(filter?: MarketplaceListingFilter): Promise<MarketplaceListing[]> {
-    const needle = filter?.query?.toLowerCase()
+    const matches = listingPredicate(filter)
     const out: MarketplaceListing[] = []
     for (const listing of this.listings.values()) {
-      if (!matchesVisibility(listing.visibility, filter?.visibility)) continue
-      if (filter?.tenantRef !== undefined && listing.tenantRef !== filter.tenantRef) continue
-      if (filter?.serviceRef !== undefined && listing.serviceRef !== filter.serviceRef) continue
-      if (filter?.archetype !== undefined && listing.archetype !== filter.archetype) continue
-      if (filter?.audience !== undefined && listing.audience !== filter.audience) continue
-      if (needle !== undefined && needle.length > 0) {
-        const haystack = `${listing.name} ${listing.promise} ${
-          listing.description ?? ''
-        }`.toLowerCase()
-        if (!haystack.includes(needle)) continue
-      }
-      out.push(listing)
+      if (matches(listing)) out.push(listing)
     }
     return snapshot(out)
   }
 
   async byService(serviceRef: string): Promise<MarketplaceListing | undefined> {
-    let latest: MarketplaceListing | undefined
-    for (const listing of this.listings.values()) {
-      if (listing.serviceRef !== serviceRef) continue
-      if (!latest || listing.publishedAt > latest.publishedAt) latest = listing
-    }
-    return snapshot(latest)
+    return snapshot(latestForService(this.listings.values(), serviceRef))
   }
 
   /** Test seam — clear all in-memory state. Production never calls this. */
@@ -117,12 +92,7 @@ export class InMemoryRuntimeUnitRepo implements RuntimeUnitRepo {
   }
 
   async byService(serviceRef: string): Promise<RuntimeUnit | undefined> {
-    let latest: RuntimeUnit | undefined
-    for (const unit of this.units.values()) {
-      if (unit.serviceRef !== serviceRef) continue
-      if (!latest || unit.emittedAt > latest.emittedAt) latest = unit
-    }
-    return snapshot(latest)
+    return snapshot(latestForService(this.units.values(), serviceRef))
   }
 
   async byVersionVector(vv: VersionVector): Promise<RuntimeUnit | undefined> {

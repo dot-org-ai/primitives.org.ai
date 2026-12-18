@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { evaluateOperations } from '../../packages/business-as-code/src/operations.ts'
 import { MISSING, prepareProperties } from '../../packages/digital-specs/src/finite.mjs'
 import { replaySubject } from '../../packages/digital-specs/src/subject.mjs'
+import { canonical } from '../../packages/digital-specs/src/verify.mjs'
 
 function obligations(model) {
   return new Map(
@@ -31,12 +32,13 @@ export function prepareOperations(model, name, requirements, observers = {}) {
 
 // The host supplies the reviewed subject and profiles independently. An
 // omitted bundle leaves its checks missing. Never trust a saved verdict.
-export function replayOperations(subject, profiles, evidence) {
+export function replayOperations(input, profiles, evidence) {
+  const subject = canonical(input)
   const owners = obligations(subject.model)
   const results = []
   for (const name of Object.keys(evidence)) {
     if (!Object.hasOwn(profiles, name)) throw Error('Unexpected profile ' + name)
-    const bundle = evidence[name]
+    const bundle = canonical(evidence[name])
     const checked = replaySubject(profiles[name], subject, bundle)
     for (const claim of bundle.claims) {
       const check = claim.id.slice(name.length + 1, claim.id.lastIndexOf('/'))

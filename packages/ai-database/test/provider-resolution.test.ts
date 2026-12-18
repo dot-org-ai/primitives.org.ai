@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryProvider } from '../src/memory-provider.js'
 import { DB, setProvider } from '../src/schema.js'
-import { DB as schemaDB, setNLQueryGenerator, resolveProvider } from '../src/schema/index.js'
+import {
+  DB as schemaDB,
+  parseSchema,
+  resolveNestedPending,
+  setNLQueryGenerator,
+  resolveProvider,
+} from '../src/schema/index.js'
 
 const adapters = vi.hoisted(() => ({
   fs: vi.fn(),
@@ -57,6 +63,30 @@ describe('DATABASE_URL provider selection', () => {
 
 describe('schema-scoped providers', () => {
   const schema = { Post: { title: 'string' } } as const
+
+  it('preserves singular and array shapes when writing nested generated relations', async () => {
+    const provider = createMemoryProvider()
+    const parsed = parseSchema({
+      Post: { author: '->User' },
+      User: { teams: ['->Team'] },
+      Team: { name: 'string' },
+    })
+    const row = await resolveNestedPending(
+      {
+        _pending_author: {
+          type: 'User',
+          data: { _pending_teams: { type: 'Team', data: { name: 'docs' } } },
+        },
+      },
+      parsed.entities.get('Post')!,
+      parsed,
+      provider
+    )
+    const [author] = await provider.list('User')
+    const [team] = await provider.list('Team')
+    expect(row).toEqual({ author: author!['$id'] })
+    expect(author!['teams']).toEqual([team!['$id']])
+  })
 
   it('retries a failed initialization and shares concurrent reads across both entry points', async () => {
     setProvider(createMemoryProvider())

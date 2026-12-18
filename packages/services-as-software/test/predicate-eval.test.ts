@@ -68,6 +68,44 @@ afterEach(() => {
 describe('predicate-eval: schema-match', () => {
   const schema = z.object({ id: z.string(), score: z.number() })
 
+  function matchStandard(validate: () => unknown) {
+    const proof = SchemaMatch({ '~standard': { version: 1, vendor: 'test', validate } })
+    return evaluatePredicate(proof, { output: 'input' })
+  }
+
+  it('awaits Standard Schema success even when the transformed value is undefined', async () => {
+    const result = await matchStandard(async () => ({ value: undefined }))
+    expect(result).toEqual({ passed: true, failures: [] })
+  })
+
+  it('reports issues returned through a thenable', async () => {
+    const result = await matchStandard(() => ({
+      then: (resolve: (result: unknown) => void) => resolve({ issues: [{ message: 'bad input' }] }),
+    }))
+    expect(result).toEqual({ passed: false, failures: ['schema-match: bad input'] })
+  })
+
+  it.each([{}, null, { value: 0, issues: false }])(
+    'rejects malformed results (%j)',
+    async (raw) => {
+      const result = await matchStandard(() => raw)
+      expect(result.passed).toBe(false)
+      expect(result.failures[0]).toContain('schema-match')
+    }
+  )
+
+  it('reports rejected validation as a predicate failure', async () => {
+    const result = await matchStandard(() => Promise.reject(new Error('unavailable')))
+    expect(result.passed).toBe(false)
+    expect(result.failures[0]).toContain('unavailable')
+  })
+
+  it('accepts schemas with only safeParse', async () => {
+    const proof = SchemaMatch({ safeParse: (value: unknown) => ({ success: value === 'ok' }) })
+    expect((await evaluatePredicate(proof, { output: 'ok' })).passed).toBe(true)
+    expect((await evaluatePredicate(proof, { output: 'bad' })).passed).toBe(false)
+  })
+
   it('passes when output matches the Zod schema', async () => {
     const r = await evaluatePredicate(SchemaMatch(schema), {
       output: { id: 'abc', score: 7 },

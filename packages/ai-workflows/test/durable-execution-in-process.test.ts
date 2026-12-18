@@ -5,7 +5,9 @@ import {
   DurableStepError,
   type InProcessWorkflowContext,
 } from '../src/durable-execution.js'
+import { getActiveCronJobs } from '../src/cron-scheduler.js'
 import { createMemoryDatabaseContext } from '../src/database-context.js'
+import { MAX_TIMEOUT_MS } from '../src/local-timer.js'
 import { getLogger } from '../src/logger.js'
 import { createWorkflowRuntime } from '../src/runtime.js'
 import type { DatabaseContext } from '../src/types.js'
@@ -31,8 +33,73 @@ describe('createInProcessDurableExecution', () => {
     expect(ctx.runtime).toBe(runtime)
   })
 
+  it('follows cron boundaries without a runtime and stops on unsubscribe', async () => {
+    vi.useFakeTimers({ now: new Date('2025-01-01T10:00:30') })
+    const dx = createInProcessDurableExecution()
+    const task = vi.fn(async (_ctx: InProcessWorkflowContext<undefined>) => {})
+    const sub = dx.schedule('sync', '*/2 * * * *', task)
+
+    await vi.advanceTimersByTimeAsync(89_999)
+    expect(task).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(task).toHaveBeenCalledTimes(1)
+    expect(task.mock.calls[0]![0].runtime).toBeUndefined()
+    expect(task.mock.calls[0]![0].input).toBeUndefined()
+
+    sub.unsubscribe()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(task).toHaveBeenCalledTimes(1)
+  })
+
+  it('rejects a zero cron step when registering a schedule', () => {
+    const dx = createInProcessDurableExecution()
+    expect(() => dx.schedule('sync', '*/0 * * * *', async () => {})).toThrow(/cron step/i)
+  })
+
+  it('waits for the first of the month even when the delay exceeds the timer limit', async () => {
+    vi.useFakeTimers({ now: new Date('2025-01-01T00:00:00') })
+    const dx = createInProcessDurableExecution()
+    const task = vi.fn(async () => {})
+    const sub = dx.schedule('monthly', '0 0 1 * *', task)
+
+    // Catch a timer overflow before advancing through a month of 1 ms ticks.
+    await vi.advanceTimersByTimeAsync(1)
+    expect(task).not.toHaveBeenCalled()
+    const untilFebruary = new Date('2025-02-01T00:00:00').getTime() - Date.now()
+    await vi.advanceTimersByTimeAsync(untilFebruary - 1)
+    expect(task).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(task).toHaveBeenCalledTimes(1)
+    sub.unsubscribe()
+  })
+
+  it('keeps the February deadline across timer chunks and cancels the current timer', async () => {
+    vi.useFakeTimers({ now: new Date('2025-01-06T00:00:00') })
+    const task = vi.fn(async () => {})
+    const sub = createInProcessDurableExecution().schedule('annual', '0 0 1 2 *', task)
+    try {
+      const job = getActiveCronJobs().find((job) => job.id === sub.id)!
+      const deadline = job.nextRun!
+      expect(deadline).toEqual(new Date('2025-02-01T00:00:00'))
+      expect(job.timer?.hasRef()).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(MAX_TIMEOUT_MS)
+      expect(job.nextRun).toBe(deadline)
+      expect(job.timer?.hasRef()).toBe(false)
+      await vi.advanceTimersByTimeAsync(deadline.getTime() - Date.now() - 1)
+      expect(task).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(task).toHaveBeenCalledOnce()
+      expect(job.nextRun).toEqual(new Date('2026-02-01T00:00:00'))
+      await vi.advanceTimersByTimeAsync(MAX_TIMEOUT_MS)
+    } finally {
+      sub.unsubscribe()
+    }
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('runs scheduled work with the runtime and records failed and successful ticks', async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ now: new Date('2025-01-01T10:00:00') })
     const log = vi.spyOn(getLogger(), 'error').mockImplementation(() => {})
     const runtime = createWorkflowRuntime()
     const dx = createInProcessDurableExecution({ runtime })
@@ -41,9 +108,8 @@ describe('createInProcessDurableExecution', () => {
       .fn(async (_ctx: InProcessWorkflowContext<undefined>) => 'ok')
       .mockRejectedValueOnce(failure)
     const sub = dx.schedule('sync', '* * * * *', task)
-    await vi.advanceTimersByTimeAsync(2000)
+    await vi.advanceTimersByTimeAsync(120_000)
     sub.unsubscribe()
-    await vi.advanceTimersByTimeAsync(1000)
 
     expect(task).toHaveBeenCalledTimes(2)
     expect(task.mock.calls[0]?.[0].runtime).toBe(runtime)

@@ -20,7 +20,6 @@ import type {
   ReferenceSpec,
   Draft,
   Resolved,
-  CreateEntityOptions,
 } from './types.js'
 
 import type { DBProvider, SemanticSearchResult, HybridSearchResult } from './provider.js'
@@ -50,8 +49,8 @@ import {
 // Helper Functions
 // =============================================================================
 
-/** Metadata field suffixes that should be stripped from entity data */
-const METADATA_SUFFIXES = ['$matchedType', '$score', '$fallbackUsed', '$searchedTypes']
+// Keep $matchedType and $matchedTypes, which identify union members on later reads.
+const METADATA_SUFFIXES = ['$score', '$fallbackUsed', '$searchedTypes']
 
 /**
  * Check if a key is a metadata field that should be excluded from entity data
@@ -283,6 +282,56 @@ export function storedEntityOperations<T>(
   }
 }
 
+export interface PendingRelation {
+  fieldName: string
+  targetType: string
+  targetId: string
+  similarity?: number
+  matchedType?: string
+}
+
+/** Both creation paths write through the selected provider or transaction.
+ * Keep each path's existing Edge IDs so retries find the same records. */
+export async function writeRelations(
+  target: Pick<DBProvider, 'create' | 'relate'>,
+  typeName: string,
+  entityId: string,
+  exact: PendingRelation[],
+  fuzzy: PendingRelation[],
+  edgeSeparator: '-' | '_'
+) {
+  for (const { fieldName, targetType, targetId } of exact) {
+    await target.relate(typeName, entityId, fieldName, targetType, targetId)
+  }
+
+  const created = new Set<string>()
+  for (const { fieldName, targetType, targetId, ...metadata } of fuzzy) {
+    await target.relate(typeName, entityId, fieldName, targetType, targetId, {
+      matchMode: 'fuzzy',
+      ...metadata,
+    })
+
+    const edgeId = [typeName, fieldName, entityId, targetId].join(edgeSeparator)
+    if (created.has(edgeId)) continue
+    created.add(edgeId)
+    try {
+      await target.create('Edge', edgeId, {
+        from: typeName,
+        name: fieldName,
+        to: targetType,
+        direction: 'forward',
+        matchMode: 'fuzzy',
+        similarity: metadata.similarity,
+        matchedType: metadata.matchedType,
+        fromId: entityId,
+        toId: targetId,
+      })
+    } catch (error) {
+      if (!isEntityExistsError(error)) throw wrapDatabaseError(error, 'create', 'Edge', edgeId)
+    }
+  }
+}
+
 /**
  * Create typed CRUD operations for a database entity
  *
@@ -312,19 +361,10 @@ export function createEntityOperations<T>(
 
     async create(
       idOrData: string | Omit<T, '$id' | '$type'>,
-      maybeData?: Omit<T, '$id' | '$type'>,
-      maybeOptions?: CreateEntityOptions
+      maybeData?: Omit<T, '$id' | '$type'>
     ): Promise<T> {
-      const providedId = typeof idOrData === 'string' ? idOrData : undefined
-      const data =
-        typeof idOrData === 'string'
-          ? (maybeData as Record<string, unknown>)
-          : (idOrData as Record<string, unknown>)
-      // Options can be passed as third arg when id is provided, or as second arg when id is not
-      const options =
-        typeof idOrData === 'string' ? maybeOptions : (maybeData as CreateEntityOptions | undefined)
-
-      const entityId = providedId || crypto.randomUUID()
+      const entityId = (typeof idOrData === 'string' && idOrData) || crypto.randomUUID()
+      const data = typeof idOrData === 'string' ? maybeData! : idOrData
 
       try {
         const provider = await resolveProvider()
@@ -336,241 +376,46 @@ export function createEntityOperations<T>(
         const writeTarget = txn ?? provider
 
         try {
-          let finalData: Record<string, unknown>
-          const pendingRelations: Array<{
-            fieldName: string
-            targetType: string
-            targetId: string
-          }> = []
-          const fuzzyPendingRelations: Array<{
-            fieldName: string
-            targetType: string
-            targetId: string
-            similarity?: number
-            matchedType?: string
-          }> = []
+          const draft = await this.draft!(data, { _skipPromptlessRefs: true })
+          Object.assign(draft, { $id: entityId, $type: typeName })
+          const resolved = (await this.resolve!(draft)) as Record<string, unknown>
 
-          // Check if data has already been through draft/resolve (called from schema.ts wrapper)
-          if (options?._preResolved) {
-            // Data is already resolved - skip draft/resolve phases
-            const cleanedData = cleanEntityData(data)
-
-            // Still need to resolve backward fuzzy references and generate AI fields
-            const backwardResolvedData = await resolveBackwardFuzzy(
-              typeName,
-              cleanedData,
-              entity,
-              schema,
-              provider
-            )
-
-            finalData = await generateAIFields(
-              backwardResolvedData,
-              typeName,
-              entity,
-              schema,
-              provider
-            )
-
-            // Extract pending relations from already-resolved data by checking field values
-            // that look like entity IDs and match relation field definitions
-            for (const [fieldName, field] of entity.fields) {
-              if (field.isRelation && field.relatedType) {
-                const resolvedValue = cleanedData[fieldName]
-                if (!resolvedValue) continue
-
-                const isFuzzy =
-                  field.operator === '~>' || (field.matchMode && field.matchMode === 'fuzzy')
-
-                if (Array.isArray(resolvedValue)) {
-                  for (const targetId of resolvedValue) {
-                    if (typeof targetId === 'string') {
-                      if (isFuzzy) {
-                        fuzzyPendingRelations.push({
-                          fieldName,
-                          targetType: field.relatedType,
-                          targetId,
-                        })
-                      } else {
-                        pendingRelations.push({
-                          fieldName,
-                          targetType: field.relatedType,
-                          targetId,
-                        })
-                      }
-                    }
-                  }
-                } else if (typeof resolvedValue === 'string') {
-                  if (isFuzzy) {
-                    fuzzyPendingRelations.push({
-                      fieldName,
-                      targetType: field.relatedType,
-                      targetId: resolvedValue,
-                    })
-                  } else {
-                    pendingRelations.push({
-                      fieldName,
-                      targetType: field.relatedType,
-                      targetId: resolvedValue,
-                    })
-                  }
-                }
+          // Collect edge metadata before stripping resolution markers from the row.
+          const exact: PendingRelation[] = []
+          const fuzzy: PendingRelation[] = []
+          for (const [fieldName, ref] of Object.entries(draft.$refs)) {
+            const value = resolved[fieldName]
+            if (!value) continue
+            const ids = Array.isArray(value) ? value : [value]
+            for (const [i, targetId] of ids.entries()) {
+              const spec = Array.isArray(ref) ? ref[i] ?? ref[0] : ref
+              if (!spec || typeof targetId !== 'string') continue
+              if (spec.matchMode === 'exact') {
+                exact.push({ fieldName, targetType: spec.type, targetId })
+                continue
               }
+              const matchedType = resolved[`${fieldName}$matchedType`] as string | undefined
+              const similarity = resolved[`${fieldName}$score`] as number | undefined
+              fuzzy.push({
+                fieldName,
+                targetType: matchedType || spec.type,
+                targetId,
+                ...(similarity !== undefined && { similarity }),
+                ...(matchedType !== undefined && { matchedType }),
+              })
             }
-          } else {
-            // Phase 1: Draft - generate entity with $refs for unresolved references
-            // Use _skipPromptlessRefs to avoid generating refs for array fields without prompts
-            // (those are handled by cascade generation when enabled)
-            const draft = await this.draft!(data as Partial<Omit<T, '$id' | '$type'>>, {
-              _skipPromptlessRefs: true,
-            })
-
-            // Phase 2: Resolve - resolve $refs to actual entity IDs
-            // Inject $id and $type into draft for context during resolution
-            const draftWithContext = draft as Record<string, unknown>
-            draftWithContext['$id'] = entityId
-            draftWithContext['$type'] = typeName
-
-            const resolved = await this.resolve!(draft)
-            const resolvedData = resolved as Record<string, unknown>
-
-            // Extract pending relations from resolved data
-            // The resolve phase sets metadata fields like ${field}$matchedType and ${field}$score
-            const refs = (draft as Record<string, unknown>)['$refs'] as
-              | Record<string, ReferenceSpec | ReferenceSpec[]>
-              | undefined
-            if (refs) {
-              for (const [fieldName, refSpec] of Object.entries(refs)) {
-                const resolvedValue = resolvedData[fieldName]
-                if (!resolvedValue) continue
-
-                if (Array.isArray(refSpec)) {
-                  // Array of references
-                  const resolvedIds = Array.isArray(resolvedValue) ? resolvedValue : [resolvedValue]
-                  for (let i = 0; i < resolvedIds.length; i++) {
-                    const targetId = resolvedIds[i] as string
-                    const spec = refSpec[i] || refSpec[0]!
-                    if (spec.matchMode === 'fuzzy') {
-                      const matchedType = resolvedData[`${fieldName}$matchedType`] as
-                        | string
-                        | undefined
-                      const similarity = resolvedData[`${fieldName}$score`] as number | undefined
-                      fuzzyPendingRelations.push({
-                        fieldName,
-                        targetType: matchedType || spec.type,
-                        targetId,
-                        ...(similarity !== undefined && { similarity }),
-                        ...(matchedType !== undefined && { matchedType }),
-                      })
-                    } else {
-                      pendingRelations.push({
-                        fieldName,
-                        targetType: spec.type,
-                        targetId,
-                      })
-                    }
-                  }
-                } else {
-                  // Single reference
-                  const targetId = resolvedValue as string
-                  if (refSpec.matchMode === 'fuzzy') {
-                    const matchedType = resolvedData[`${fieldName}$matchedType`] as
-                      | string
-                      | undefined
-                    const similarity = resolvedData[`${fieldName}$score`] as number | undefined
-                    fuzzyPendingRelations.push({
-                      fieldName,
-                      targetType: matchedType || refSpec.type,
-                      targetId,
-                      ...(similarity !== undefined && { similarity }),
-                      ...(matchedType !== undefined && { matchedType }),
-                    })
-                  } else {
-                    pendingRelations.push({
-                      fieldName,
-                      targetType: refSpec.type,
-                      targetId,
-                    })
-                  }
-                }
-              }
-            }
-
-            // Clean up resolution metadata from the data before further processing
-            const cleanedData = cleanEntityData(resolvedData)
-
-            // Phase 3: Resolve backward fuzzy references (<~)
-            const backwardResolvedData = await resolveBackwardFuzzy(
-              typeName,
-              cleanedData,
-              entity,
-              schema,
-              provider
-            )
-
-            // Phase 4: Generate AI fields based on $instructions and $context
-            finalData = await generateAIFields(
-              backwardResolvedData,
-              typeName,
-              entity,
-              schema,
-              provider
-            )
           }
 
-          // Phase 5: Persist the entity
+          const backward = await resolveBackwardFuzzy(
+            typeName,
+            cleanEntityData(resolved),
+            entity,
+            schema,
+            provider
+          )
+          const finalData = await generateAIFields(backward, typeName, entity, schema, provider)
           const result = await writeTarget.create(typeName, entityId, finalData)
-
-          // Phase 6: Create relationship edges for exact forward references
-          for (const rel of pendingRelations) {
-            await writeTarget.relate(
-              typeName,
-              entityId,
-              rel.fieldName,
-              rel.targetType,
-              rel.targetId
-            )
-          }
-
-          // Phase 7: Create relationship edges for fuzzy forward references
-          const createdEdgeIds = new Set<string>()
-          for (const rel of fuzzyPendingRelations) {
-            await writeTarget.relate(
-              typeName,
-              entityId,
-              rel.fieldName,
-              rel.targetType,
-              rel.targetId,
-              {
-                matchMode: 'fuzzy',
-                ...(rel.similarity !== undefined && { similarity: rel.similarity }),
-                ...(rel.matchedType !== undefined && { matchedType: rel.matchedType }),
-              }
-            )
-
-            const edgeId = `${typeName}_${rel.fieldName}_${entityId}_${rel.targetId}`
-            if (!createdEdgeIds.has(edgeId)) {
-              createdEdgeIds.add(edgeId)
-              try {
-                await writeTarget.create('Edge', edgeId, {
-                  from: typeName,
-                  name: rel.fieldName,
-                  to: rel.targetType,
-                  direction: 'forward',
-                  matchMode: 'fuzzy',
-                  similarity: rel.similarity,
-                  matchedType: rel.matchedType,
-                  fromId: entityId,
-                  toId: rel.targetId,
-                })
-              } catch (error) {
-                // Only ignore actual duplicate key errors, propagate other errors
-                if (!isEntityExistsError(error)) {
-                  throw wrapDatabaseError(error, 'create', 'Edge', edgeId)
-                }
-              }
-            }
-          }
+          await writeRelations(writeTarget, typeName, entityId, exact, fuzzy, '_')
 
           // Commit the transaction if we used one
           if (txn) await txn.commit()

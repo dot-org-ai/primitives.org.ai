@@ -16,7 +16,7 @@ import type {
   StateValue,
   Subscription,
 } from 'xstate'
-import type { PersistedMachineSnapshot, StateMachineStorage } from './storage.js'
+import type { PersistedMachineSnapshot, ScheduledTimer, StateMachineStorage } from './storage.js'
 
 // =============================================================================
 // Inputs
@@ -75,13 +75,7 @@ export interface RunMachineOptions {
    */
   logEvents?: boolean
 
-  /**
-   * Optional xstate `Clock` for scheduling delayed (`after X`) transitions.
-   * Durable backends (the Durable Object adapter) supply a clock that routes
-   * delays through their native scheduler — DO `setAlarm` — so timer-driven
-   * transitions survive restarts. When omitted, xstate's default clock
-   * (`setTimeout`/`clearTimeout`) is used, which is fine for in-process runs.
-   */
+  /** Optional clock for delayed transitions. XState uses local timers by default. */
   clock?: ActorClock
 }
 
@@ -149,16 +143,8 @@ export interface MachineHandle {
   getPersistedSnapshot(): PersistedMachineSnapshot
 
   /**
-   * The `after` (delayed) transitions pending in the actor's *current* active
-   * state configuration, as `{ delay, eventType }` pairs. `delay` is the
-   * resolved delay in milliseconds; `eventType` is xstate's **real** generated
-   * delay-event type (e.g. `xstate.after.50.machine.armed`) — the exact event a
-   * resumed actor responds to to take that transition.
-   *
-   * Durable adapters use this to (re-)schedule timers whose stored event is the
-   * real delay-event type, so a reconstructed actor (post-hibernation) fires the
-   * transition when the alarm/scheduler delivers it. See
-   * {@link pendingAfterTransitions}.
+   * Numeric `after` declarations for active states. Durable hosts also use
+   * XState's resolved schedule to track named delays and consumed events.
    */
   pendingAfterTransitions(): PendingAfterTransition[]
 
@@ -198,7 +184,7 @@ function isCreatedMachine(input: RunnableMachine): input is AnyStateMachine {
 
 // XState restores active nodes but does not reschedule their delayed events.
 // Retain the event names even when the delay was resolved by a named function.
-export function activeAfterTransitions(snapshot: AnyMachineSnapshot) {
+function activeAfterTransitions(snapshot: AnyMachineSnapshot) {
   return snapshot.status === 'active' ? snapshot._nodes.flatMap((node) => node.after) : []
 }
 
@@ -209,6 +195,49 @@ export function pendingAfterTransitions(snapshot: AnyMachineSnapshot): PendingAf
     if (typeof delay === 'number') pending.push({ delay, eventType })
   }
   return pending
+}
+
+// Durable hosts and log replay deliver delayed events explicitly.
+export const noopClock: ActorClock = {
+  setTimeout: () => undefined,
+  clearTimeout: () => undefined,
+}
+
+type LoggedEvent = Record<string, unknown> & { type: string }
+
+interface DurableCheckpoint {
+  /** An explicit empty list means this state's delays have already fired. */
+  initial: readonly ScheduledTimer[] | undefined
+  save(
+    snapshot: PersistedMachineSnapshot,
+    timers: ScheduledTimer[],
+    event?: LoggedEvent
+  ): Promise<void>
+}
+
+/** Restore deadlines on resume. Only legacy snapshots lack timer records. */
+function restoreDeadlines(actor: AnyActor, timers: readonly ScheduledTimer[] | undefined) {
+  if (timers) return new Map(timers.map(({ id, fireAt }) => [id, fireAt]))
+  const now = Date.now()
+  return new Map(
+    pendingAfterTransitions(actor.getSnapshot()).map((t) => [t.eventType, now + t.delay])
+  )
+}
+
+/** XState schedules resolved delays on entry and reentry, but not on resume. */
+function pendingTimers(actor: AnyActor, deadlines: Map<string, number>): ScheduledTimer[] {
+  for (const entry of Object.values(actor.system.getSnapshot()._scheduledEvents)) {
+    if (entry.source === actor && entry.target === actor) {
+      deadlines.set(entry.event.type, entry.startedAt + entry.delay)
+    }
+  }
+  const active = new Set(activeAfterTransitions(actor.getSnapshot()).map((t) => t.eventType))
+  const timers: ScheduledTimer[] = []
+  for (const [id, fireAt] of deadlines) {
+    if (active.has(id)) timers.push({ id, fireAt, event: { type: id } })
+    else deadlines.delete(id)
+  }
+  return timers
 }
 
 /**
@@ -238,10 +267,20 @@ export function pendingAfterTransitions(snapshot: AnyMachineSnapshot): PendingAf
  * resumed.getState() // exactly where the prior actor left off
  * ```
  */
-export async function runMachine(
+export function runMachine(
   config: RunnableMachine,
   storage: StateMachineStorage,
   options: RunMachineOptions = {}
+): Promise<MachineHandle> {
+  return runActor(config, storage, options)
+}
+
+/** Internal entry point for hosts that checkpoint delayed events with the actor. */
+export async function runActor(
+  config: RunnableMachine,
+  storage: StateMachineStorage,
+  options: RunMachineOptions,
+  checkpoint?: DurableCheckpoint
 ): Promise<MachineHandle> {
   const machineId = options.machineId ?? `sm-${++machineSeq}`
   const autoStart = options.autoStart ?? true
@@ -257,14 +296,13 @@ export async function runMachine(
     snapshot = options.resume
   }
 
-  // Pass the optional clock through to xstate so durable backends can route
-  // `after X` delays through their native scheduler (DO alarms). xstate's
-  // `ActorOptions.clock` is typed as its internal `Clock`; our `ActorClock`
-  // mirror is structurally identical.
   const actorOptions: Parameters<typeof createActor>[1] = {}
   if (snapshot) actorOptions.snapshot = snapshot
-  if (options.clock) actorOptions.clock = options.clock as never
+  const clock = checkpoint ? noopClock : options.clock
+  if (clock) actorOptions.clock = clock
   const actor: AnyActor = createActor(machine, actorOptions)
+  const deadlines = checkpoint && restoreDeadlines(actor, checkpoint.initial)
+  const pendingEvents: LoggedEvent[] = []
 
   // A failed append invalidates every later snapshot of this actor. Leave the
   // last durable checkpoint intact so a new actor can resume and retry.
@@ -291,7 +329,14 @@ export async function runMachine(
   // onto the per-machine tail so snapshots land in transition order.
   actor.subscribe(() => {
     const snap = actor.getPersistedSnapshot()
-    enqueueWrite(() => storage.setSnapshot(machineId, snap))
+    if (checkpoint && deadlines) {
+      // Capture this transition's deadlines before the next send can change them.
+      const timers = pendingTimers(actor, deadlines)
+      const event = pendingEvents.shift()
+      enqueueWrite(() => checkpoint.save(snap, timers, event))
+    } else {
+      enqueueWrite(() => storage.setSnapshot(machineId, snap))
+    }
   })
 
   if (autoStart) {
@@ -310,11 +355,15 @@ export async function runMachine(
     send(event) {
       if (failure) throw failure.error
       const evt = normaliseEvent(event)
+      if (checkpoint && actor.getSnapshot().status !== 'active') return
       if (logEvents) {
-        // Serialise the append onto the per-machine tail so events log in the
-        // order they were sent even on a pooled async backend.
-        enqueueWrite(() => storage.appendEvent(machineId, { ...evt }))
+        const entry = { ...evt }
+        if (checkpoint) pendingEvents.push(entry)
+        else enqueueWrite(() => storage.appendEvent(machineId, entry))
       }
+      // Consume a delivered delay even if its guard fails or it has no target.
+      // Reentry can then schedule a fresh deadline under the same event type.
+      if (deadlines?.delete(evt.type)) actor.system.scheduler.cancel(actor, evt.type)
       actor.send(evt)
     },
 

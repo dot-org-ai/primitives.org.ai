@@ -20,7 +20,9 @@ import {
   priorityOrder,
   reconcile,
   validProgress,
+  validScheduledTime,
 } from './eligibility.js'
+import { pageTasks } from './query.js'
 import { WorkerEntrypoint, RpcTarget, DurableObject } from 'cloudflare:workers'
 import type {
   CreateTaskOptions,
@@ -221,6 +223,8 @@ export class TaskStateDO extends DurableObject<Env> {
     const id = options.id || `task_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
     if (typeof id !== 'string') return { denied: 'Invalid task ID' }
     if (this.tasks.has(id)) return { denied: `Task ${id} already exists` }
+    if (options.scheduledFor !== undefined && !validScheduledTime(options.scheduledFor))
+      return { denied: 'Invalid scheduled time' }
     const now = new Date()
 
     const dependencies = options.dependencies?.length ? blockers(options.dependencies) : undefined
@@ -404,33 +408,7 @@ export class TaskStateDO extends DurableObject<Env> {
       )
     }
 
-    // Sort
-    if (options.sortBy) {
-      results.sort((a, b) => {
-        let aVal: number
-        let bVal: number
-
-        switch (options.sortBy) {
-          case 'createdAt':
-            aVal = a.createdAt.getTime()
-            bVal = b.createdAt.getTime()
-            break
-          case 'priority':
-            aVal = priorityOrder[a.priority]
-            bVal = priorityOrder[b.priority]
-            break
-          default:
-            return 0
-        }
-
-        return options.sortOrder === 'desc' ? bVal - aVal : aVal - bVal
-      })
-    }
-
-    // Pagination
-    const offset = options.offset ?? 0
-    const limit = options.limit ?? results.length
-    return results.slice(offset, offset + limit)
+    return pageTasks(results, options)
   }
 
   async getStats(): Promise<TaskStats> {
@@ -470,8 +448,7 @@ export class TaskStateDO extends DurableObject<Env> {
     if (!waiting(task)) return { denied: `Cannot ${plan.action} ${task.status} task` }
     if (plan.action === 'schedule') {
       const { scheduledFor, priority = task.priority } = plan
-      if (!(scheduledFor instanceof Date) || !Number.isFinite(scheduledFor.getTime()))
-        return { denied: 'Invalid scheduled time' }
+      if (!validScheduledTime(scheduledFor)) return { denied: 'Invalid scheduled time' }
       return this.#persist({ ...task, status: 'scheduled', scheduledFor, priority })
     }
     if (plan.action !== 'enqueue') return { denied: 'Unknown task action' }
@@ -479,7 +456,7 @@ export class TaskStateDO extends DurableObject<Env> {
     const delay = plan.delaySeconds
     if (delay !== undefined && delay !== 0) {
       const until = new Date(Date.now() + Math.ceil(delay * 1000))
-      if (!Number.isFinite(delay) || delay < 0 || !Number.isFinite(until.getTime()))
+      if (!Number.isFinite(delay) || delay < 0 || !validScheduledTime(until))
         return { denied: 'Invalid queue delay' }
       if (!task.scheduledFor || task.scheduledFor < until) queued.scheduledFor = until
       queued.metadata = { ...task.metadata, queueDelay: delay }

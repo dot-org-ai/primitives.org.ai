@@ -8,7 +8,7 @@ import {
   createDigitalObjectsAdapter,
   createSimpleAdapter,
   type DigitalObjectsDatabaseContext,
-} from '../digital-objects-adapter.js'
+} from '../src/digital-objects-adapter.js'
 
 describe('createDigitalObjectsAdapter', () => {
   let provider: DigitalObjectsProvider

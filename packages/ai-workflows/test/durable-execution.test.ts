@@ -9,6 +9,22 @@ import {
   WaitForEventTimeoutError,
 } from '../src/durable-execution.js'
 
+it('keeps the in-memory stub on a one-second tick regardless of the expression', async () => {
+  vi.useFakeTimers()
+  try {
+    const task = vi.fn(async () => {})
+    const sub = createInMemoryDurableExecution().schedule('sync', 'opaque', task)
+    await vi.advanceTimersByTimeAsync(999)
+    expect(task).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1001)
+    sub.unsubscribe()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(task).toHaveBeenCalledTimes(2)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 describe.each([
   { adapter: 'in-memory', create: createInMemoryDurableExecution },
   { adapter: 'in-process', create: createInProcessDurableExecution },
@@ -96,21 +112,27 @@ describe.each([
     expect(result).toEqual(['persisted', 'persisted'])
   })
 
-  it('retries failing steps according to config', async () => {
-    const dx = create({ delay: async () => {} })
+  it.each([
+    ['constant', [10, 10, 10]],
+    ['linear', [10, 20, 30]],
+    ['exponential', [10, 20, 40]],
+  ] as const)('retries failing steps with %s backoff', async (backoff, expected) => {
+    const delay = vi.fn(async (_ms: number) => {})
+    const dx = create({ delay })
     let attempts = 0
     const result = await dx.run(
       'retry',
       async (ctx) => {
-        return ctx.step('flaky', { retries: { limit: 3, delay: 10 } }, async () => {
+        return ctx.step('flaky', { retries: { limit: 4, delay: '10ms', backoff } }, async () => {
           attempts++
-          if (attempts < 3) throw new Error('transient')
+          if (attempts < 4) throw new Error('transient')
           return 'ok'
         })
       },
       undefined
     )
-    expect(attempts).toBe(3)
+    expect(attempts).toBe(4)
+    expect(delay.mock.calls.map(([ms]) => ms)).toEqual(expected)
     expect(result).toBe('ok')
   })
 
@@ -146,7 +168,31 @@ describe.each([
     })
     await dx.sleep('100ms')
     await dx.sleepUntil(new Date(1050))
-    expect(sleeps).toEqual([100, 50])
+    await dx.sleep('30 days')
+    expect(sleeps).toEqual([100, 50, 2_592_000_000])
+  })
+
+  it('keeps long sleeps and event deadlines pending until the last timer chunk', async () => {
+    vi.useFakeTimers()
+    try {
+      const dx = create()
+      const ms = 30 * 86_400_000
+      const awake = vi.fn()
+      const timeout = vi.fn()
+      void dx.sleep('30 days').then(awake)
+      void dx.sleepUntil(new Date(Date.now() + ms)).then(awake)
+      void dx.waitForEvent('review', '30 days').catch(timeout)
+
+      await vi.advanceTimersByTimeAsync(ms - 1)
+      expect(awake).not.toHaveBeenCalled()
+      expect(timeout).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(awake).toHaveBeenCalledTimes(2)
+      expect(timeout).toHaveBeenCalledWith(new WaitForEventTimeoutError('review', '30 days'))
+      expect(dx.emit('review', 'late')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('sleeps for the requested duration (string form)', async () => {
@@ -229,7 +275,8 @@ describe.each([
       const dx = create()
       const timers = vi.getTimerCount()
       await expect(dx.waitForEvent('decision', 'invalid')).rejects.toThrow(/duration/)
-      const pending = dx.waitForEvent('decision', 500)
+      const pending = dx.waitForEvent('decision', '30 days')
+      await vi.advanceTimersByTimeAsync(29 * 86_400_000)
       expect(dx.emit('decision', 'approve')).toBe(true)
       await expect(pending).resolves.toBe('approve')
       expect(vi.getTimerCount()).toBe(timers)

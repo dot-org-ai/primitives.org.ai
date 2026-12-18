@@ -13,7 +13,7 @@ Feature: Primitive contracts
     When a failed action is corrected and a committed action is retried after losing its response
     Then both steps roll back together or commit once and only session changes preserve the receipts
 
-  @model(62c064c07d49cf7037c9c9ff77ca3e480986b56aeee9a7b597b02dae66da48a7)
+  @model(7c6295ada511a6cabd4ae5953ee8b442331185b6ac307130c80e3fef010f6014)
   Scenario: digital-objects/owner-grant
     Given a durable owner with two writes and an independently acknowledged checkpoint
     When a read, replay, new write or acknowledgement arrives with a changed route or checkpoint
