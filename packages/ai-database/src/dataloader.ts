@@ -23,12 +23,13 @@ export function makeCacheKey(type: string, id: string): CacheKey {
 export function matchedType(
   row: Record<string, unknown>,
   field: string,
+  candidates: readonly string[],
   index?: number
 ): string | undefined {
   const types = row[`${field}$matchedTypes`]
   const type =
     index === undefined ? row[`${field}$matchedType`] : Array.isArray(types) && types[index]
-  return typeof type === 'string' && type ? type : undefined
+  return typeof type === 'string' && candidates.includes(type) ? type : undefined
 }
 
 /** A recorded union member is authoritative. For older records search in declaration order. */

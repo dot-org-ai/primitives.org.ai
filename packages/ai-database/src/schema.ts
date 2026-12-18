@@ -1799,8 +1799,13 @@ async function resolveForwardExact(
         for (const [index, targetId] of ids.entries()) {
           let targetType = field.relatedType!
           if (field.unionTypes) {
-            const recorded = matchedType(resolved, fieldName, field.isArray ? index : undefined)
-            if (recorded && possibleTypes.includes(recorded)) {
+            const recorded = matchedType(
+              resolved,
+              fieldName,
+              possibleTypes,
+              field.isArray ? index : undefined
+            )
+            if (recorded) {
               targetType = recorded
             } else {
               const found = await lookupReference(

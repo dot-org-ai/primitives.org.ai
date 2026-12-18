@@ -2,6 +2,22 @@ import { describe, expect, it, vi } from 'vitest'
 import { DB, createMemoryProvider } from '../src/index.js'
 
 describe('Batch relationship loading', () => {
+  it('preserves embedded JSON with entity markers without fetching it', async () => {
+    const provider = createMemoryProvider()
+    const embedded = { $type: 'User', $id: 'u', name: 'Embedded' }
+    await provider.create('User', 'u', { name: 'Stored' })
+    await provider.create('Book', 'b', { author: 'u', meta: embedded, history: [embedded] })
+    const { db } = DB(
+      { User: { name: 'string' }, Book: { author: '->User', meta: 'json', history: 'json' } },
+      { provider }
+    )
+    const get = vi.spyOn(provider, 'get')
+    expect(await db.Book.list().map(({ meta, history }) => [meta, history])).toEqual([
+      [embedded, [embedded]],
+    ])
+    expect(get).not.toHaveBeenCalled()
+  })
+
   it.each([
     { posts: 3, authors: 1 },
     { posts: 50, authors: 1 },

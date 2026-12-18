@@ -831,7 +831,9 @@ function projectRows<T, U>(
     for (const [field, descriptor] of Object.entries(fields)) {
       const declared = relations?.get(field)
       const value = descriptor.value
-      if (descriptor.get ? !declared : !isRelation(value)) continue
+      // JSON fields may contain entity markers. Only the schema declares relations.
+      if (!declared && (context || descriptor.get)) continue
+      if (!descriptor.get && !isRelation(value)) continue
       const target = (copy ??= Object.defineProperties({}, fields))
       const reset = () => Object.defineProperty(target, field, descriptor)
       restore.add(reset)
@@ -919,11 +921,10 @@ async function loadReferences(
   const get = loader.load.bind(loader)
   const load = async (entry: unknown, index?: number) => {
     const id = extractEntityId(entry)
-    const marker = extractMarkerType(entry) ?? extractMarkerType(value)
-    const candidates = declared ?? marker
+    const candidates = declared ?? extractMarkerType(entry) ?? extractMarkerType(value)
     if (!id || !candidates) return null
     const types = typeof candidates === 'string' ? [candidates] : candidates
-    const match = matchedType(row, field, index) ?? (types.length === 1 ? marker : undefined)
+    const match = matchedType(row, field, types, index)
     const found = await lookupReference(id, types, match, get)
     if (!found) return null
     return context?.hydrateRelated

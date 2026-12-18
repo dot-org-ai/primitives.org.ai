@@ -604,17 +604,17 @@ export function hydrateEntity(
     const union = field.unionTypes?.length ? field.unionTypes : undefined
     const types = union ?? [related.name]
     const stored = data[name]
-    const targetType = (index?: number) => matchedType(data, name, index) ?? related.name
+    const member = (index?: number) => matchedType(data, name, types, index)
 
     const lookup = async (provider: DBProvider, key: string, index?: number) => {
-      const found = await lookupReference(key, types, matchedType(data, name, index), (type, id) =>
+      const found = await lookupReference(key, types, member(index), (type, id) =>
         loadEntity(provider, type, id)
       )
       return found ? hydrateRelated(found.row, found.type, !!union) : null
     }
 
     if (!field.isArray && stored && typeof stored === 'string') {
-      hydrated[name] = reference(stored, targetType(), async () =>
+      hydrated[name] = reference(stored, member() ?? related.name, async () =>
         lookup(await resolveProvider(), stored)
       )
       continue
@@ -633,7 +633,9 @@ export function hydrateEntity(
           arrayItems === 'ids'
             ? stored.slice()
             : stored.map((key, i) =>
-                reference(key, targetType(i), async () => lookup(await resolveProvider(), key, i))
+                reference(key, member(i) ?? related.name, async () =>
+                  lookup(await resolveProvider(), key, i)
+                )
               )
         hydrated[name] = Object.assign(entries, {
           $type: related.name,

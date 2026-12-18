@@ -220,6 +220,35 @@ describe('scoped provider', () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 
+  test('only declared members can direct lazy and batched relation reads', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('User', 'u', { name: 'Alice' })
+    await provider.create('Editor', 'u', { name: 'Other' })
+    await provider.create('Book', 'b', {
+      owner: 'u',
+      owner$matchedType: 'Editor',
+      authors: ['u', 'u'],
+      authors$matchedTypes: ['Editor', 'Agent'],
+    })
+    const { db } = DB(
+      {
+        User: { name: 'string' },
+        Agent: { name: 'string' },
+        Editor: { name: 'string' },
+        Book: { owner: '->User|Agent', authors: ['->User|Agent'] },
+      } as const,
+      { provider }
+    )
+    const book = await db.Book.get('b')
+    const get = vi.spyOn(provider, 'get')
+    expect(await book!.owner).toMatchObject({ name: 'Alice' })
+    expect(await book!.authors).toMatchObject([{ name: 'Alice' }])
+    expect(await db.Book.list().map((b) => [b.owner.name, b.authors.map((a) => a.name)])).toEqual([
+      ['Alice', ['Alice']],
+    ])
+    expect(get).not.toHaveBeenCalledWith('Editor', 'u')
+  })
+
   test('resolves older union rows without a matched type in declaration order for lazy and batch reads', async () => {
     const provider = createMemoryProvider()
     await provider.create('Agent', 'same', { name: 'Rover' })
