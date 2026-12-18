@@ -10,6 +10,7 @@
   },
   "exports": {
     ".": "./src/index.mjs",
+    "./feature": "./src/feature.mjs",
     "./verify": "./src/verify.mjs",
     "./finite": "./src/finite.mjs",
     "./subject": "./src/subject.mjs"
