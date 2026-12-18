@@ -730,18 +730,11 @@ export function createCloudflareWorkflowsDurableExecution(
 // WorkflowEntrypoint factory
 // =============================================================================
 
-/**
- * Constructor-shape returned by {@link createWorkflowEntrypoint} when called
- * without the optional `Base` class. Callable with `new` like a normal
- * `WorkflowEntrypoint` subclass — CF instantiates it once per workflow run.
- *
- * The first constructor argument is `ctx` (an `ExecutionContext`) and the
- * second is `env`; declared `unknown` here so this module compiles without
- * `cloudflare:workers` types in the build environment.
- */
-export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => {
-  run(event: WorkflowEventLike, step: WorkflowStepLike): Promise<unknown>
-}
+/** The generated class is concrete even when the Workers base is abstract. */
+export type WorkflowEntrypointConstructor<Ctx = unknown, Env = unknown> = new (
+  ctx: Ctx,
+  env: Env
+) => WorkflowEntrypointLike
 
 /**
  * Generate a {@link WorkflowEntrypointLike} subclass bound to `adapter`.
@@ -756,8 +749,7 @@ export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => 
  * factory pattern lets users have multiple adapters/classes in one module
  * (e.g. one per binding) without colliding.
  *
- * If `Base` is omitted, this module declares an internal abstract class with
- * the signature CF expects. In production, callers SHOULD pass the real
+ * Tests can omit `Base`. In production pass the real
  * `WorkflowEntrypoint` from `cloudflare:workers` so CF's runtime magic (env
  * injection, `[Rpc.__WORKFLOW_ENTRYPOINT_BRAND]`, etc.) is preserved:
  *
@@ -773,28 +765,13 @@ export type WorkflowEntrypointConstructor = new (ctx: unknown, env: unknown) => 
  * call without `Base` and the adapter's dispatch logic is exercised against
  * the structural fake.
  */
-export function createWorkflowEntrypoint<_Env = unknown, T = unknown>(
+export function createWorkflowEntrypoint<Env = unknown, T = unknown, Ctx = unknown>(
   adapter: CloudflareWorkflowsDurableExecution<boolean>,
-  Base?: WorkflowEntrypointConstructor
-): WorkflowEntrypointConstructor {
-  if (Base) {
-    return class extends Base {
-      override async run(event: WorkflowEventLike<T>, step: WorkflowStepLike): Promise<unknown> {
-        return adapter.entrypointHandler(event, step)
-      }
-    } as unknown as WorkflowEntrypointConstructor
-  }
-  // Pure-JS shim used when callers don't (or can't) supply the real CF base
-  // class. Sufficient for unit tests of the dispatch path; production callers
-  // should always pass `WorkflowEntrypoint` from `cloudflare:workers`.
-  return class WorkflowEntrypointShim {
-    constructor(_ctx: unknown, _env: unknown) {
-      // Match CF's two-arg constructor shape; we don't need the values.
-      void _ctx
-      void _env
-    }
-    async run(event: WorkflowEventLike<T>, step: WorkflowStepLike): Promise<unknown> {
+  Base: abstract new (ctx: Ctx, env: Env) => object = class {}
+): WorkflowEntrypointConstructor<Ctx, Env> {
+  return class extends Base {
+    run(event: WorkflowEventLike<T>, step: WorkflowStepLike) {
       return adapter.entrypointHandler(event, step)
     }
-  } as unknown as WorkflowEntrypointConstructor
+  }
 }

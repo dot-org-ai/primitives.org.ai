@@ -619,19 +619,17 @@ describe('createWorkflowEntrypoint', () => {
       binding,
     })
     const fn = vi.fn(async (ctx: { input: number }) => ctx.input + 1)
-    dx.register('inc', fn as unknown as Parameters<typeof dx.register>[1])
+    dx.register('inc', fn)
 
     const Entry = createWorkflowEntrypoint(dx)
     // CF instantiates with (ctx, env); we pass dummies.
-    const instance = new Entry({}, {}) as unknown as {
-      run(event: WorkflowEventLike, step: WorkflowStepLike): Promise<unknown>
-    }
+    const instance = new Entry({}, {})
     const { step } = makeFakeStep()
     const result = await instance.run(
       {
         payload: { __wfName: 'inc', __wfInput: 41 },
         instanceId: 'cf-1',
-      } as WorkflowEventLike,
+      },
       step
     )
     expect(result).toBe(42)
@@ -646,27 +644,18 @@ describe('createWorkflowEntrypoint', () => {
     // Stand-in for `WorkflowEntrypoint` from `cloudflare:workers`. We capture
     // the constructor args to verify the subclass forwards them.
     const baseConstructorCalls: Array<{ ctx: unknown; env: unknown }> = []
-    class FakeBase {
-      constructor(ctx: unknown, env: unknown) {
+    abstract class FakeBase {
+      constructor(ctx: { ctxMarker: number }, env: { envMarker: number }) {
         baseConstructorCalls.push({ ctx, env })
       }
-      async run(): Promise<unknown> {
-        // The generated subclass overrides this; if our subclass doesn't
-        // override, we'd return this sentinel.
-        return '<base>'
-      }
+      abstract run(event: WorkflowEventLike, step: WorkflowStepLike): Promise<unknown>
     }
 
-    const Entry = createWorkflowEntrypoint(dx, FakeBase as never)
-    const inst = new Entry({ ctxMarker: 1 }, { envMarker: 2 }) as unknown as {
-      run(event: WorkflowEventLike, step: WorkflowStepLike): Promise<unknown>
-    }
+    const Entry = createWorkflowEntrypoint(dx, FakeBase)
+    const inst = new Entry({ ctxMarker: 1 }, { envMarker: 2 })
     expect(baseConstructorCalls).toEqual([{ ctx: { ctxMarker: 1 }, env: { envMarker: 2 } }])
     const { step } = makeFakeStep()
-    const result = await inst.run(
-      { payload: { __wfName: 'echo', __wfInput: 'hi' } } as WorkflowEventLike,
-      step
-    )
+    const result = await inst.run({ payload: { __wfName: 'echo', __wfInput: 'hi' } }, step)
     expect(result).toBe('hi')
   })
 })
