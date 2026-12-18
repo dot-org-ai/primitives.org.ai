@@ -416,9 +416,9 @@ export async function bootstrapStateMachineSchema(
 // =============================================================================
 
 /**
- * A due timer resolved by {@link PostgresStateMachineScheduler.pollDueTimers}:
- * the machine it belongs to plus the scheduled timer record. The host delivers
- * `timer.event` into the actor for `machineId`.
+ * A timer that was due when polled. Use
+ * {@link PostgresStateMachineScheduler.deliverDueTimer} to check it again
+ * before delivery, since an earlier transition can cancel or reset it.
  */
 export interface DueTimer {
   /** The machine instance this timer fires for. */
@@ -438,9 +438,7 @@ export interface PostgresStateMachineScheduler {
   /**
    * Return every timer due at-or-before `now` (`fire_at <= now`), across all
    * machines, in ascending `fire_at` order. Read-only — does not remove the
-   * timers. A machine started by {@link runStoredMachine} consumes its delayed
-   * event with the resulting snapshot. Callers that manage their own timers
-   * should cancel them after delivery.
+   * timers. Pass each result to {@link deliverDueTimer} in order.
    */
   pollDueTimers(now: number): Promise<readonly DueTimer[]>
 
@@ -449,6 +447,14 @@ export interface PostgresStateMachineScheduler {
    * {@link pollDueTimers}, scoped to `machineId`.
    */
   pollDueTimersFor(machineId: string, now: number): Promise<readonly DueTimer[]>
+
+  /**
+   * Deliver a polled event to its owning actor and await the checkpoint.
+   * Returns false if the actor is inactive or the timer was cancelled or reset.
+   * Serialize deliveries with other sends to the same machine. The actor
+   * consumes its own delays. Callers manage cancellation of external timers.
+   */
+  deliverDueTimer(handle: MachineHandle, due: DueTimer): Promise<boolean>
 }
 
 /**
@@ -462,10 +468,9 @@ export interface PostgresStateMachineScheduler {
  * const scheduler = createPostgresStateMachineScheduler(storage)
  *
  * // In a cron worker (or deterministically in a test):
- * for (const { machineId, timer } of await scheduler.pollDueTimers(Date.now())) {
- *   const handle = handleFor(machineId) // started with runStoredMachine
- *   handle.send(timer.event as { type: string })
- *   await handle.whenWritesSettled()
+ * for (const due of await scheduler.pollDueTimers(Date.now())) {
+ *   const handle = handleFor(due.machineId) // started with runStoredMachine
+ *   await scheduler.deliverDueTimer(handle, due)
  * }
  * ```
  */
@@ -505,6 +510,22 @@ export function createPostgresStateMachineScheduler(
       )
       return rows.map(toDue)
     },
+
+    async deliverDueTimer(handle, { machineId, timer }) {
+      if (handle.machineId !== machineId) throw new Error(`Timer belongs to machine ${machineId}`)
+      await handle.whenWritesSettled()
+      if (handle.getSnapshot().status !== 'active') return false
+
+      // Reentry can arm the same delay id with a new deadline after polling.
+      const timers = await storage.getTimers(machineId)
+      const current = timers.find((t) => t.id === timer.id && t.fireAt === timer.fireAt)
+      if (!current) return false
+      const type = current.event['type']
+      if (typeof type !== 'string') throw new Error(`Invalid timer event: ${timer.id}`)
+      handle.send({ ...current.event, type })
+      await handle.whenWritesSettled()
+      return true
+    },
   }
 }
 
@@ -524,8 +545,8 @@ export interface RunStoredMachineOptions {
 
 /**
  * Resume the machine if a snapshot exists. By default every transition saves
- * the event, actor snapshot and resolved deadlines together. A scheduler
- * delivers each due event through the handle and waits for whenWritesSettled().
+ * the event, actor snapshot and resolved deadlines together. Use
+ * {@link PostgresStateMachineScheduler.deliverDueTimer} for polled events.
  */
 export async function runStoredMachine(
   machine: RunnableMachine,

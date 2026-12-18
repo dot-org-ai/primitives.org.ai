@@ -233,12 +233,56 @@ describe('PostgresStateMachineScheduler - a due timer fires an `after` transitio
     const due = await scheduler.pollDueTimers(2000)
     const id = 'xstate.after.1000.escalation.idle'
     expect(due).toEqual([{ machineId, timer: { id, fireAt: 2000, event: { type: id } } }])
-    resumed.send(due[0]!.timer.event as { type: string })
-    await resumed.whenWritesSettled()
+    expect(await scheduler.deliverDueTimer(resumed, due[0]!)).toBe(true)
     expect(await storage.getSnapshot(machineId)).toMatchObject({ value: 'escalated' })
     expect(await storage.getTimers(machineId)).toEqual([])
     expect(await storage.getEvents(machineId)).toMatchObject([{ type: id }])
     resumed.stop()
+  })
+
+  it('skips a polled delay that a preceding transition rearmed under the same id', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1000)
+    const storage = freshStorage()
+    const machineId = 'reenter'
+    const machine = createMachine({
+      id: 'review',
+      initial: 'waiting',
+      states: {
+        waiting: { after: { 10: { target: 'waiting', reenter: true }, 20: 'expired' } },
+        expired: { type: 'final' },
+      },
+    })
+    const handle = await runStoredMachine(machine, storage, { machineId })
+    const scheduler = createPostgresStateMachineScheduler(storage)
+    now.mockReturnValue(1030)
+    const due = await scheduler.pollDueTimers(Date.now())
+    expect(due.map(({ timer }) => timer.fireAt)).toEqual([1010, 1020])
+    expect(await scheduler.deliverDueTimer(handle, due[0]!)).toBe(true)
+    expect(await scheduler.deliverDueTimer(handle, due[1]!)).toBe(false)
+    expect(handle.getState()).toBe('waiting')
+    expect(await storage.getTimers(machineId)).toMatchObject([{ fireAt: 1040 }, { fireAt: 1050 }])
+    expect(await storage.getEvents(machineId)).toMatchObject([{ event: due[0]!.timer.event }])
+    handle.stop()
+  })
+
+  it('delivers the current payload and leaves external timers under caller control', async () => {
+    const storage = freshStorage()
+    const machineId = 'external'
+    const handle = await runStoredMachine(trafficLight(), storage, { machineId })
+    const scheduler = createPostgresStateMachineScheduler(storage)
+    const timer = { id: 'sensor', fireAt: 100, event: { type: 'TIMER' } }
+    await storage.scheduleTimer(machineId, timer)
+    const [due] = await scheduler.pollDueTimersFor(machineId, 100)
+    const event = { type: 'TIMER', reason: 'sensor', meta: { lane: 3 } }
+    await storage.scheduleTimer(machineId, { ...timer, event })
+
+    expect(await scheduler.deliverDueTimer(handle, due!)).toBe(true)
+    expect(handle.getState()).toBe('yellow')
+    expect(await storage.getEvents(machineId)).toMatchObject([{ event }])
+    expect(await storage.cancelTimer(machineId, timer.id)).toBe(true)
+    expect(await scheduler.deliverDueTimer(handle, due!)).toBe(false)
+    expect(handle.getState()).toBe('yellow')
+    handle.stop()
   })
 
   it('keeps the deadline and log intact when a checkpoint fails, then records one retry', async () => {
