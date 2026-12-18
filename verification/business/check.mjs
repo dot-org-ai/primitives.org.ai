@@ -128,8 +128,17 @@ if (flag === '--propose') {
     await properties('support', playbook('internal', prices.basic)),
     weakened
   )
+  // A second read must not substitute different prerequisites after replay.
+  let reads = 0
+  const changing = {
+    ...stale.replay,
+    get claims() {
+      if (++reads > 1) throw Error('Reread claims')
+      return stale.replay.claims
+    },
+  }
   assert.throws(
-    () => replayOperations(weakened, profiles, { support: stale.replay }),
+    () => replayOperations(weakened, profiles, { support: changing }),
     /Mismatched operating requirement/
   )
 
