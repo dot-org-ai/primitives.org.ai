@@ -118,8 +118,7 @@ export function createCronJob(
 function scheduleNext(job: CronJob): void {
   if (job.stopped) return
 
-  const now = new Date()
-  const nextRun = getNextCronDate(job.cron, now)
+  const nextRun = getNextCronDate(job.cron)
 
   if (!nextRun) {
     getLogger().warn(`[cron] Could not calculate next run for job ${job.id}`)
@@ -127,17 +126,20 @@ function scheduleNext(job: CronJob): void {
   }
 
   job.nextRun = nextRun
-  const delay = nextRun.getTime() - now.getTime()
 
   // Clear any existing timer
   if (job.timer) {
     clearTimeout(job.timer)
   }
 
-  // Schedule next execution
+  armTimer(job, nextRun.getTime())
+}
+
+// Keep the current native timer on the job and reuse the deadline across chunks.
+function armTimer(job: CronJob, deadline: number): void {
   job.timer = setTimeout(async () => {
     if (job.stopped) return
-    if (Date.now() < nextRun.getTime()) return scheduleNext(job)
+    if (Date.now() < deadline) return armTimer(job, deadline)
 
     job.running = true
     try {
@@ -153,7 +155,7 @@ function scheduleNext(job: CronJob): void {
       // Schedule next occurrence
       scheduleNext(job)
     }
-  }, Math.min(delay, MAX_TIMEOUT_MS))
+  }, Math.min(deadline - Date.now(), MAX_TIMEOUT_MS))
   if (job.unref) job.timer.unref?.()
 }
 

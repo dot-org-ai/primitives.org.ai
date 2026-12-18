@@ -1,11 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import {
-  parseCron,
-  matchesCron,
-  getNextCronDate,
-  getNextCronMs,
-  type ParsedCron,
-} from '../src/cron-parser.js'
+import { parseCron, matchesCron, getNextCronDate, getNextCronMs } from '../src/cron-parser.js'
 
 describe('parseCron', () => {
   describe('basic parsing', () => {
@@ -285,6 +279,14 @@ describe('getNextCronDate', () => {
     expect(next!.getMonth()).toBe(0) // January
     expect(next!.getDate()).toBe(1)
   })
+
+  it.each(['2024-12-31T00:00:00', '2025-01-31T00:00:00'])(
+    'keeps February when advancing from %s',
+    (from) => {
+      const cron = parseCron('0 9 1 2 *')
+      expect(getNextCronDate(cron, new Date(from))).toEqual(new Date('2025-02-01T09:00:00'))
+    }
+  )
 
   it('should handle */5 step', () => {
     const cron = parseCron('*/5 * * * *')

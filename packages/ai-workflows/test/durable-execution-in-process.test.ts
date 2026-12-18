@@ -5,7 +5,9 @@ import {
   DurableStepError,
   type InProcessWorkflowContext,
 } from '../src/durable-execution.js'
+import { getActiveCronJobs } from '../src/cron-scheduler.js'
 import { createMemoryDatabaseContext } from '../src/database-context.js'
+import { MAX_TIMEOUT_MS } from '../src/local-timer.js'
 import { getLogger } from '../src/logger.js'
 import { createWorkflowRuntime } from '../src/runtime.js'
 import type { DatabaseContext } from '../src/types.js'
@@ -69,6 +71,31 @@ describe('createInProcessDurableExecution', () => {
     await vi.advanceTimersByTimeAsync(1)
     expect(task).toHaveBeenCalledTimes(1)
     sub.unsubscribe()
+  })
+
+  it('keeps the February deadline across timer chunks and cancels the current timer', async () => {
+    vi.useFakeTimers({ now: new Date('2025-01-06T00:00:00') })
+    const task = vi.fn(async () => {})
+    const sub = createInProcessDurableExecution().schedule('annual', '0 0 1 2 *', task)
+    try {
+      const job = getActiveCronJobs().find((job) => job.id === sub.id)!
+      const deadline = job.nextRun!
+      expect(deadline).toEqual(new Date('2025-02-01T00:00:00'))
+      expect(job.timer?.hasRef()).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(MAX_TIMEOUT_MS)
+      expect(job.nextRun).toBe(deadline)
+      expect(job.timer?.hasRef()).toBe(false)
+      await vi.advanceTimersByTimeAsync(deadline.getTime() - Date.now() - 1)
+      expect(task).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(task).toHaveBeenCalledOnce()
+      expect(job.nextRun).toEqual(new Date('2026-02-01T00:00:00'))
+      await vi.advanceTimersByTimeAsync(MAX_TIMEOUT_MS)
+    } finally {
+      sub.unsubscribe()
+    }
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('runs scheduled work with the runtime and records failed and successful ticks', async () => {
