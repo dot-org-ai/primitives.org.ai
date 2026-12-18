@@ -23,6 +23,7 @@
 
 import { DataLoader, lookupReference, matchedType } from './dataloader.js'
 import type { DBProvider } from './schema.js'
+import type { createRelationHydrator } from './schema/resolve.js'
 import {
   extractEntityId,
   extractMarkerType,
@@ -72,6 +73,7 @@ export const RAW_DB_PROMISE_SYMBOL = Symbol.for('db-promise-raw')
 interface ReadContext {
   getProvider(): Promise<DBProvider>
   relationInfo: RelationInfo
+  hydrateRelated?: ReturnType<typeof createRelationHydrator>
 }
 
 /** Options for DBPromise creation */
@@ -793,16 +795,17 @@ function createBatchLoadingArray<T>(items: T[], readContext?: ReadContext): T[] 
     value: function <U>(callback: (item: T, index: number) => U): U[] | Promise<U[]> {
       const items = this as T[]
 
-      // Record all rows into the same tree. Two callbacks can follow the
-      // same relation but read different fields several levels below it.
-      const paths: RelationPaths = new Map()
+      // A callback can access different lazy fields on different rows.
+      const paths = new Map<number, RelationPaths>()
       for (const [index, item] of items.entries()) {
         if (!isPlainObject(item) || !mayHaveRelations(item)) continue
+        const fields: RelationPaths = new Map()
         try {
-          callback(createRecordingProxy(item, paths) as T, index)
+          callback(createRecordingProxy(item, fields, readContext) as T, index)
         } catch {
           // A placeholder may lack the requested value. Run again with the real data below.
         }
+        if (fields.size) paths.set(index, fields)
       }
 
       // If no relations were accessed, run synchronously like native Array.map
@@ -816,14 +819,13 @@ function createBatchLoadingArray<T>(items: T[], readContext?: ReadContext): T[] 
 
       return (async () => {
         const provider = await (readContext ? readContext.getProvider() : providerResolver?.())
-        const loaded = provider
-          ? await loadRelations(
-              items,
-              paths,
-              new DataLoader(provider),
-              readContext?.relationInfo ?? schemaRelationInfo
-            )
-          : items
+        if (!provider) return Array.from(items, callback)
+        const loader = new DataLoader(provider)
+        const loaded = await Promise.all(
+          Array.from(items, (item, index) =>
+            loadRelations(item, paths.get(index), loader, readContext)
+          )
+        )
         return Array.from(loaded, (item, index) => callback(item as T, index))
       })()
     },
@@ -853,8 +855,14 @@ function placeholder(paths: RelationPaths): unknown {
     {},
     {
       get(_, prop) {
-        if (typeof prop === 'string') return placeholder(recordPath(paths, prop))
-        return undefined
+        if (typeof prop !== 'string') return undefined
+        // Edge-backed arrays have no entries to inspect yet. Record the
+        // element's fields under the relation, without an index or map step.
+        if (/^(0|[1-9]\d*)$/.test(prop)) return placeholder(paths)
+        if (prop === 'map')
+          return (project: (item: unknown, index: number) => unknown) =>
+            [placeholder(paths)].map(project)
+        return placeholder(recordPath(paths, prop))
       },
     }
   )
@@ -876,11 +884,20 @@ function mayHaveRelations(item: Record<string, unknown>): boolean {
   })
 }
 
-function createRecordingProxy(item: Record<string, unknown>, paths: RelationPaths): unknown {
+function createRecordingProxy(
+  item: Record<string, unknown>,
+  paths: RelationPaths,
+  context?: ReadContext
+): unknown {
   return new Proxy(item, {
     get(target, prop) {
-      // A lazy getter starts its own query. Only the final callback may read it.
-      if (Object.getOwnPropertyDescriptor(target, prop)?.get) return undefined
+      // Record declared relations without starting an edge query during discovery.
+      if (Object.getOwnPropertyDescriptor(target, prop)?.get) {
+        const type = extractMarkerType(target)
+        return typeof prop === 'string' && type && context?.relationInfo.get(type)?.has(prop)
+          ? placeholder(recordPath(paths, prop))
+          : undefined
+      }
       const value = Reflect.get(target, prop)
       if (typeof prop === 'symbol') return value
       if (isRelation(value)) {
@@ -894,63 +911,57 @@ function createRecordingProxy(item: Record<string, unknown>, paths: RelationPath
   })
 }
 
-// Spreading a hydrated record starts every lazy query, including ones the
-// caller never requested. Keep getters lazy and allow replacing stored IDs.
-function copyForProjection(item: unknown): unknown {
-  if (!isPlainObject(item)) return item
-  const fields = Object.getOwnPropertyDescriptors(item)
-  for (const field of Object.values(fields)) {
-    if ('value' in field) field.writable = true
-  }
-  return Object.defineProperties({}, fields)
-}
-
 /** One loader per projection deduplicates typed IDs across fields and nested paths. */
 async function loadRelations(
-  items: unknown[],
-  paths: RelationPaths,
+  item: unknown,
+  paths: RelationPaths | undefined,
   loader: DataLoader,
-  relationInfo: RelationInfo | null
-): Promise<unknown[]> {
-  if (!paths.size) return items
-  const loaded = Array.from(items, copyForProjection)
+  context?: ReadContext
+): Promise<unknown> {
+  if (!paths?.size || !isPlainObject(item)) return item
   const get = loader.load.bind(loader)
+  const parent = extractMarkerType(item)
+  const relations = parent ? (context?.relationInfo ?? schemaRelationInfo)?.get(parent) : undefined
+  // Spreading an entity would start every lazy query, including unrequested ones.
+  const fields = Object.getOwnPropertyDescriptors(item)
   for (const [field, children] of paths) {
-    const requests: Promise<Record<string, unknown> | null>[] = []
-    const references = new Map<Record<string, unknown>, number[]>()
-    for (const item of loaded) {
-      if (!isPlainObject(item)) continue
-      const value = Object.getOwnPropertyDescriptor(item, field)?.value
-      if (value == null) continue
-      const parent = extractMarkerType(item)
-      const declared = parent && relationInfo?.get(parent)?.get(field)
-      const indices: number[] = []
-      const entries = Array.isArray(value) ? value : [value]
-      for (const [index, entry] of entries.entries()) {
-        const id = extractEntityId(entry)
-        if (!id) continue
-        const marker = extractMarkerType(entry) ?? extractMarkerType(value)
-        const candidates = declared || marker
-        if (!candidates) continue
-        const types = typeof candidates === 'string' ? [candidates] : candidates
-        const match = matchedType(item, field, Array.isArray(value) ? index : undefined)
-        indices.push(requests.length)
-        requests.push(
-          lookupReference(id, types, match ?? (types.length === 1 ? marker : undefined), get).then(
-            (found) => found?.row ?? null
-          )
-        )
-      }
-      if (indices.length) references.set(item, indices)
+    const descriptor = fields[field]
+    const declared = relations?.get(field)
+    if (!descriptor || (!declared && !isRelation(descriptor.value))) continue
+
+    // Getters already hydrate their results. Stored IDs share the batch loader.
+    const value = descriptor.get ? await item[field] : descriptor.value
+    const many = Array.isArray(value)
+    const entries = many ? value : [value]
+    const load = async (entry: unknown, index: number) => {
+      if (descriptor.get) return loadRelations(entry, children, loader, context)
+      const id = extractEntityId(entry)
+      const marker = extractMarkerType(entry) ?? extractMarkerType(value)
+      const candidates = declared ?? marker
+      if (!id || !candidates) return null
+      const types = typeof candidates === 'string' ? [candidates] : candidates
+      const match = matchedType(item, field, many ? index : undefined)
+      const found = await lookupReference(
+        id,
+        types,
+        match ?? (types.length === 1 ? marker : undefined),
+        get
+      )
+      if (!found) return null
+      const row = context?.hydrateRelated
+        ? context.hydrateRelated(found.row, found.type, Array.isArray(declared))
+        : found.row
+      return loadRelations(row, children, loader, context)
     }
-    if (!requests.length) continue
-    const nested = await loadRelations(await Promise.all(requests), children, loader, relationInfo)
-    for (const [item, indices] of references) {
-      const values = indices.map((i) => nested[i]).filter((value) => value != null)
-      item[field] = Array.isArray(item[field]) ? values : values[0] ?? null
+    const rows = await Promise.all(Array.from(entries, load))
+    fields[field] = {
+      value: many ? rows.filter((row) => row != null) : rows[0] ?? null,
+      enumerable: true,
+      writable: true,
+      configurable: true,
     }
   }
-  return loaded
+  return Object.defineProperties({}, fields)
 }
 
 // =============================================================================

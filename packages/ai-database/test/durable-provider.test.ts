@@ -332,6 +332,56 @@ describe('scoped provider', () => {
     expect(related).toHaveBeenCalledWith('Team', 'absent', 'members')
   })
 
+  test('preserves nested references across chained and awaited projections at one commit', async () => {
+    const { provider, client } = fixture()
+    const pins = [{ scope, commit: 'v1', heads: [initial] }]
+    const note = { ...initial, type: 'Note', id: 'n', data: '{"book":"b"}' }
+    const book = { ...initial, type: 'Book', id: 'b', data: '{"edition":"last"}' }
+    const query = vi.spyOn(client, 'query').mockImplementation(async (_, request) => ({
+      pins,
+      rows: [request.type === 'Note' ? note : request.type === 'Book' ? book : initial],
+    }))
+    const db = DB(
+      {
+        Note: { book: '->Book' },
+        Book: { edition: '->Edition' },
+        Edition: { remaining: 'number' },
+      } as const,
+      { provider: provider.snapshot() }
+    )
+    const books = db.Note.list().map((note) => note.book)
+    const [projected] = await books
+    expect(query).toHaveBeenCalledTimes(2)
+    expect(await books.map((book) => book.edition.remaining)).toEqual([1])
+    expect(await projected!.edition).toMatchObject({ remaining: 1 })
+    expect(query.mock.calls.slice(1).map(([, , options]) => options)).toEqual(
+      Array.from({ length: 3 }, () => ({ asOf: ['v1'] }))
+    )
+  })
+
+  test('projects only the requested edge-backed relation at the pinned commit', async () => {
+    const { provider, client } = fixture()
+    const pins = [{ scope, commit: 'v1', heads: [initial] }]
+    const stored = { ...initial, id: 'stored', data: '{"remaining":2,"about":["last"]}' }
+    const query = vi.spyOn(client, 'query').mockResolvedValueOnce({ pins, rows: [initial, stored] })
+    const db = DB(
+      { Edition: { remaining: 'number', about: ['->Edition'], other: ['->Edition'] } } as const,
+      { provider: provider.snapshot() }
+    )
+    const editions = db.Edition.list()
+    expect(await editions.map((edition) => edition.remaining)).toEqual([1, 2])
+    expect(query).toHaveBeenCalledOnce()
+    expect(
+      await editions.map((edition) =>
+        edition.$id === 'last' ? edition.about[0]?.remaining : edition.remaining
+      )
+    ).toEqual([1, 2])
+    expect(query.mock.calls.slice(1)).toEqual([
+      [[scope], { kind: 'outgoing', type: 'Edition', id: 'last', verb: 'about' }, { asOf: ['v1'] }],
+      [[scope], { kind: 'point', type: 'Edition', id: 'last' }, { asOf: ['v1'] }],
+    ])
+  })
+
   test('hydrates an edge-only union member and its nested reference at the same commit', async () => {
     const { provider, client } = fixture()
     const pins = [{ scope, commit: 'v1', heads: [initial] }]
@@ -358,6 +408,14 @@ describe('scoped provider', () => {
     expect(query.mock.calls.slice(1).map(([, , options]) => options)).toEqual(
       Array.from({ length: 3 }, () => ({ asOf: ['v1'] }))
     )
+    query
+      .mockResolvedValueOnce({ pins, rows: [initial] })
+      .mockResolvedValueOnce({ pins, rows: [edge] })
+      .mockResolvedValueOnce({ pins, rows: [agent] })
+    const nested = await db.Edition.list().map(({ members }) =>
+      members.map((item) => (item.$type === 'User' ? item.name : item.edition.remaining))
+    )
+    expect(nested).toEqual([[1]])
   })
 
   test('pins caller generations per owner across retries and rejects stale mutations or receipts', async () => {

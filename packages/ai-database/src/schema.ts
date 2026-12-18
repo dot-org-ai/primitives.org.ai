@@ -199,7 +199,7 @@ import {
   type DBProvider,
   type SemanticSearchResult,
 } from './schema/provider.js'
-import { hydrateEntity, isPromptField } from './schema/resolve.js'
+import { createRelationHydrator, hydrateEntity, isPromptField } from './schema/resolve.js'
 import { createNLQueryFn } from './schema/nl-query.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
@@ -1237,7 +1237,11 @@ export function DB<TSchema extends DatabaseSchema>(
   addSystemEntities(parsedSchema)
 
   const getProvider = bindProvider(parsedSchema, options?.provider)
-  const readContext = { getProvider, relationInfo }
+  const readContext = {
+    getProvider,
+    relationInfo,
+    hydrateRelated: createRelationHydrator(parsedSchema, getProvider),
+  }
 
   // Configure provider with embeddings settings if provided
   if (options?.embeddings) {

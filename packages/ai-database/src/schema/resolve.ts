@@ -536,6 +536,22 @@ export async function resolveReferenceSpec(
 // =============================================================================
 
 type Row = Record<string, unknown>
+type ArrayItems = 'ids' | 'references'
+
+/** Lazy reads and batch projections return the same schema-bound relation rows. */
+export function createRelationHydrator(
+  schema: ParsedSchema,
+  resolveProvider: () => Promise<DBProvider>,
+  arrayItems: ArrayItems = 'references'
+) {
+  return (row: Row, type: string, union: boolean) => {
+    const target = schema.entities.get(type)
+    if (!target) return null
+    const result = hydrateEntity(row, target, schema, resolveProvider, arrayItems)
+    if (union || arrayItems === 'ids') result['$matchedType'] = type
+    return result
+  }
+}
 
 // References behave like IDs until awaited. Keep their implementation details
 // non-enumerable so spreading an entity does not start a read.
@@ -574,12 +590,11 @@ export function hydrateEntity(
   entity: ParsedEntity,
   schema: ParsedSchema,
   resolveProvider: () => Promise<DBProvider>,
-  arrayItems: 'ids' | 'references' = 'ids'
+  arrayItems: ArrayItems = 'ids'
 ): Row {
   const hydrated = { ...data }
   const id = (data['$id'] || data['id']) as string
-  const hydrate = (row: Row, target: ParsedEntity) =>
-    hydrateEntity(row, target, schema, resolveProvider, arrayItems)
+  const hydrateRelated = createRelationHydrator(schema, resolveProvider, arrayItems)
 
   for (const [name, field] of entity.fields) {
     if (!field.isRelation || !field.relatedType) continue
@@ -591,19 +606,11 @@ export function hydrateEntity(
     const stored = data[name]
     const targetType = (index?: number) => matchedType(data, name, index) ?? related.name
 
-    const hydrateRelated = (row: Row, target: ParsedEntity) => {
-      const result = hydrate(row, target)
-      if (union || arrayItems === 'ids') result['$matchedType'] = target.name
-      return result
-    }
-
     const lookup = async (provider: DBProvider, key: string, index?: number) => {
       const found = await lookupReference(key, types, matchedType(data, name, index), (type, id) =>
         loadEntity(provider, type, id)
       )
-      if (!found) return null
-      const target = schema.entities.get(found.type)
-      return target ? hydrateRelated(found.row, target) : null
+      return found ? hydrateRelated(found.row, found.type, !!union) : null
     }
 
     if (!field.isArray && stored && typeof stored === 'string') {
@@ -653,7 +660,7 @@ export function hydrateEntity(
               typeof type === 'string' && union?.includes(type)
                 ? schema.entities.get(type)
                 : related
-            return hydrateRelated(row, target ?? related)
+            return hydrateRelated(row, (target ?? related).name, !!union)
           })
         }
         if (union && field.operator === '<~') return field.isArray ? [] : null
@@ -672,14 +679,14 @@ export function hydrateEntity(
           if (field.isArray) {
             const backref = field.backref || inverse[0]?.[0] || entity.name.toLowerCase()
             const rows = await provider.list(type, { where: { [backref]: id } })
-            for (const row of rows) results.push(hydrateRelated(row, target))
+            for (const row of rows) results.push(hydrateRelated(row, target.name, !!union)!)
           } else {
             for (const [link] of inverse) {
               for (const candidate of await provider.list(type)) {
                 const from = (candidate['$id'] || candidate['id']) as string
                 const rows = await provider.related(type, from, link)
                 if (rows.some((row) => (row['$id'] || row['id']) === id))
-                  return hydrate(candidate, target)
+                  return hydrateEntity(candidate, target, schema, resolveProvider, arrayItems)
               }
             }
           }
