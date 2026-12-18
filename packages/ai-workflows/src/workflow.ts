@@ -27,13 +27,13 @@ import type {
   ParsedEvent,
 } from './types.js'
 import {
-  registerTimer,
+  registerInterval,
   clearTimersForWorkflow,
   getTimerIdsForWorkflow,
   registerProcessCleanup,
 } from './timer-registry.js'
 import { createCronJob, stopCronJob, type CronJob } from './cron-scheduler.js'
-import { toCron } from './every.js'
+import { intervalToMs, toCron } from './every.js'
 import { getLogger } from './logger.js'
 import { createWorkflowRuntime, parseEvent as runtimeParseEvent } from './runtime.js'
 
@@ -127,8 +127,6 @@ export function Workflow(
   const eventRegistry = runtime.getEventRegistry()
   const scheduleRegistry = runtime.getScheduleRegistry()
 
-  // Schedule timers (local reference, actual timers are in registry)
-  let scheduleTimers: NodeJS.Timeout[] = []
   // Cron jobs for cron/natural schedules
   const cronJobs: CronJob[] = []
 
@@ -155,23 +153,7 @@ export function Workflow(
     for (const schedule of scheduleRegistry) {
       const { interval, handler } = schedule
 
-      let ms = 0
       switch (interval.type) {
-        case 'second':
-          ms = (interval.value ?? 1) * 1000
-          break
-        case 'minute':
-          ms = (interval.value ?? 1) * 60 * 1000
-          break
-        case 'hour':
-          ms = (interval.value ?? 1) * 60 * 60 * 1000
-          break
-        case 'day':
-          ms = (interval.value ?? 1) * 24 * 60 * 60 * 1000
-          break
-        case 'week':
-          ms = (interval.value ?? 1) * 7 * 24 * 60 * 60 * 1000
-          break
         case 'cron': {
           // Schedule using cron expression
           const cronExpression = interval.expression
@@ -228,23 +210,15 @@ export function Workflow(
             })
           break
         }
-      }
-
-      if (ms > 0) {
-        // Get schedule name based on interval type
-        const scheduleName =
-          'natural' in interval && interval.natural ? interval.natural : interval.type
-        const timer = setInterval(async () => {
-          try {
-            addHistory({ type: 'schedule', name: scheduleName })
-            await handler($)
-          } catch (error) {
-            getLogger().error('[workflow] Schedule handler error:', error)
-          }
-        }, ms)
-        scheduleTimers.push(timer)
-        // Register timer with global registry for cleanup tracking
-        registerTimer(workflowId, timer)
+        default:
+          registerInterval(workflowId, intervalToMs(interval), async () => {
+            try {
+              addHistory({ type: 'schedule', name: interval.natural ?? interval.type })
+              await handler($)
+            } catch (error) {
+              getLogger().error('[workflow] Schedule handler error:', error)
+            }
+          })
       }
     }
   }
@@ -255,8 +229,6 @@ export function Workflow(
   const cleanup = (): void => {
     // Clear via global registry (this also clears the intervals)
     clearTimersForWorkflow(workflowId)
-    // Clear local references
-    scheduleTimers = []
     // Stop all cron jobs
     for (const job of cronJobs) {
       stopCronJob(job)
@@ -365,7 +337,6 @@ export function createTestContext(): WorkflowContext & {
 
     // Cast to EveryProxy is safe: Proxy handler implements all EveryProxy behaviors dynamically
     every: new Proxy(
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       ((_description: string, _handler: ScheduleHandler) => {}) as EveryProxyTarget,
       {
         get() {

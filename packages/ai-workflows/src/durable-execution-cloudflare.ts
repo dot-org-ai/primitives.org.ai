@@ -147,6 +147,7 @@
  */
 
 import { parseDuration } from './durable-duration.js'
+import { localDelay } from './local-timer.js'
 import {
   DurableStepError,
   WaitForEventTimeoutError,
@@ -295,8 +296,8 @@ export interface CloudflareWorkflowsDurableExecutionOptions {
   pollTimeoutMs?: number
 
   /**
-   * Override `setTimeout` for tests. Defaults to the global `setTimeout`.
-   * Used by the polling loop and the (no-op) schedule registry.
+   * Override the polling and top-level sleep delay for tests.
+   * Workflow bodies always use the native WorkflowStep sleep methods.
    */
   delay?: (ms: number) => Promise<void>
 }
@@ -445,8 +446,7 @@ export function createCloudflareWorkflowsDurableExecution(
   const waitForCompletion = options.waitForCompletion ?? true
   const pollIntervalMs = options.pollIntervalMs ?? 250
   const pollTimeoutMs = options.pollTimeoutMs ?? 24 * 60 * 60 * 1000
-  const delay =
-    options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  const delay = options.delay ?? localDelay
 
   const registry = new Map<string, WorkflowFn>()
   const schedules = new Map<string, Subscription>()

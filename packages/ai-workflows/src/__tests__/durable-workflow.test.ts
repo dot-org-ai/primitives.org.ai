@@ -391,6 +391,38 @@ describe('DurableWorkflow', () => {
       }
     )
 
+    it('keeps a long interval cancellable under one timer ID across chunks and ticks', async () => {
+      vi.useFakeTimers()
+      const workflow = new DurableWorkflow(provider)
+      const tick = vi.fn()
+      const ms = 30 * 86_400_000
+      try {
+        const timers = vi.getTimerCount()
+        await workflow.initialize('billing', ($) => $.every.days(30)(tick))
+        await workflow.start()
+        const ids = workflow.getTimerIds()
+        expect(ids).toHaveLength(1)
+
+        // Check for an overflowing 1 ms interval before advancing by a month.
+        await vi.advanceTimersByTimeAsync(1)
+        expect(tick).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(ms - 2)
+        expect(tick).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(tick).toHaveBeenCalledOnce()
+        await vi.advanceTimersByTimeAsync(ms - 1)
+        expect(vi.getTimerCount()).toBe(timers + 1)
+        expect(workflow.getTimerIds()).toEqual(ids)
+        await workflow.stop()
+        expect(vi.getTimerCount()).toBe(timers)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(tick).toHaveBeenCalledOnce()
+      } finally {
+        await workflow.destroy()
+        vi.useRealTimers()
+      }
+    })
+
     it('keeps event handlers and interval timers local to each workflow', async () => {
       vi.useFakeTimers()
       const first = new DurableWorkflow(provider)

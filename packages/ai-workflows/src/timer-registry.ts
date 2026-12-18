@@ -7,8 +7,10 @@
  * - Process exit cleanup
  */
 
+import { MAX_TIMEOUT_MS, setLocalTimeout } from './local-timer.js'
+
 interface TimerEntry {
-  timerId: NodeJS.Timeout
+  timerId: NodeJS.Timeout | (() => void)
   workflowId: string
   registeredAt: number
 }
@@ -33,7 +35,7 @@ function generateTimerId(workflowId: string): string {
 /**
  * Register a timer in the global registry
  */
-export function registerTimer(workflowId: string, timerId: NodeJS.Timeout): string {
+export function registerTimer(workflowId: string, timerId: TimerEntry['timerId']): string {
   const id = generateTimerId(workflowId)
   activeTimers.set(id, {
     timerId,
@@ -43,13 +45,30 @@ export function registerTimer(workflowId: string, timerId: NodeJS.Timeout): stri
   return id
 }
 
+/** Keep one registry entry even when an interval needs several native timers. */
+export function registerInterval(workflowId: string, ms: number, handler: () => void): void {
+  if (!Number.isFinite(ms) || ms <= 0) return
+  if (ms <= MAX_TIMEOUT_MS) {
+    registerTimer(workflowId, setInterval(handler, ms))
+    return
+  }
+
+  function tick() {
+    cancel = setLocalTimeout(tick, ms)
+    handler()
+  }
+  let cancel = setLocalTimeout(tick, ms)
+  registerTimer(workflowId, () => cancel())
+}
+
 /**
  * Unregister a timer from the global registry
  */
 export function unregisterTimer(id: string): boolean {
   const entry = activeTimers.get(id)
   if (entry) {
-    clearInterval(entry.timerId)
+    if (typeof entry.timerId === 'function') entry.timerId()
+    else clearInterval(entry.timerId)
     activeTimers.delete(id)
     return true
   }
@@ -91,10 +110,7 @@ export function getActiveTimerCount(): number {
  * Clear all timers from all workflows
  */
 export function clearAllTimers(): void {
-  for (const [id, entry] of activeTimers) {
-    clearInterval(entry.timerId)
-    activeTimers.delete(id)
-  }
+  for (const id of activeTimers.keys()) unregisterTimer(id)
 }
 
 /**

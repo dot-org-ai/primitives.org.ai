@@ -121,6 +121,7 @@
 import { recordStep } from './cascade-context.js'
 import { createCronJob, stopCronJob } from './cron-scheduler.js'
 import { parseDuration } from './durable-duration.js'
+import { localDelay, setLocalTimeout } from './local-timer.js'
 import { getLogger } from './logger.js'
 import type { WorkflowRuntime } from './runtime.js'
 
@@ -472,8 +473,7 @@ function createLocalExecution(
   runtime?: WorkflowRuntime
 ): InProcessDurableExecution {
   const now = options.now ?? (() => Date.now())
-  const delay =
-    options.delay ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)))
+  const delay = options.delay ?? localDelay
 
   // Active event waiters, FIFO per event name.
   const waiters = new Map<string, Set<PendingWaiter>>()
@@ -551,29 +551,26 @@ function createLocalExecution(
     pending?: Set<PendingWaiter>
   ): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const ms = timeout === undefined ? undefined : parseDuration(timeout)
       const queue = waiters.get(name) ?? new Set<PendingWaiter>()
-      let timer: ReturnType<typeof setTimeout> | undefined
+      let cancelTimeout: (() => void) | undefined
       const waiter: PendingWaiter = {
         resolve: (value) => resolve(value as T),
         remove() {
-          clearTimeout(timer)
+          cancelTimeout?.()
           pending?.delete(waiter)
           queue.delete(waiter)
           if (!queue.size) waiters.delete(name)
         },
       }
+      if (timeout !== undefined) {
+        cancelTimeout = setLocalTimeout(() => {
+          waiter.remove()
+          reject(new WaitForEventTimeoutError(name, timeout))
+        }, parseDuration(timeout), true)
+      }
       queue.add(waiter)
       waiters.set(name, queue)
       pending?.add(waiter)
-
-      if (timeout !== undefined) {
-        timer = setTimeout(() => {
-          waiter.remove()
-          reject(new WaitForEventTimeoutError(name, timeout))
-        }, ms)
-        timer.unref?.()
-      }
     })
   }
 

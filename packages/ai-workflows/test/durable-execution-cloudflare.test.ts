@@ -540,6 +540,22 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       expect(fn).toHaveBeenCalledTimes(1)
     })
 
+    it('waits the full duration for a long sleep outside the native step context', async () => {
+      vi.useFakeTimers()
+      try {
+        const { binding } = makeFakeBinding()
+        const dx = createCloudflareWorkflowsDurableExecution({ binding })
+        const wake = vi.fn()
+        void dx.sleep('4 weeks').then(wake)
+        await vi.advanceTimersByTimeAsync(28 * 86_400_000 - 1)
+        expect(wake).not.toHaveBeenCalled()
+        await vi.advanceTimersByTimeAsync(1)
+        expect(wake).toHaveBeenCalledOnce()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('top-level sleep delegates to the configured delay', async () => {
       const { binding } = makeFakeBinding()
       const sleeps: number[] = []

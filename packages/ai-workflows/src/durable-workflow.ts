@@ -44,7 +44,7 @@ import {
 } from './digital-objects-adapter.js'
 import { createEventDispatcher, type EventBinding } from './event-dispatch.js'
 import {
-  registerTimer,
+  registerInterval,
   clearTimersForWorkflow,
   getTimerIdsForWorkflow,
   registerProcessCleanup,
@@ -271,16 +271,14 @@ export class DurableWorkflow {
 
       registerProcessCleanup()
       for (const { ms, name, handler } of schedules) {
-        if (!Number.isFinite(ms) || ms <= 0) continue
-        const timer = setInterval(async () => {
+        registerInterval(this.instanceId, ms, async () => {
           try {
             await this.addHistory('schedule', name)
             await handler(this.$)
           } catch (error) {
             getLogger().error('[durable-workflow] Schedule handler error:', error)
           }
-        }, ms)
-        registerTimer(this.instanceId, timer)
+        })
       }
     })
     this.started = started

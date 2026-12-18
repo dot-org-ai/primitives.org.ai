@@ -168,7 +168,31 @@ describe.each([
     })
     await dx.sleep('100ms')
     await dx.sleepUntil(new Date(1050))
-    expect(sleeps).toEqual([100, 50])
+    await dx.sleep('30 days')
+    expect(sleeps).toEqual([100, 50, 2_592_000_000])
+  })
+
+  it('keeps long sleeps and event deadlines pending until the last timer chunk', async () => {
+    vi.useFakeTimers()
+    try {
+      const dx = create()
+      const ms = 30 * 86_400_000
+      const awake = vi.fn()
+      const timeout = vi.fn()
+      void dx.sleep('30 days').then(awake)
+      void dx.sleepUntil(new Date(Date.now() + ms)).then(awake)
+      void dx.waitForEvent('review', '30 days').catch(timeout)
+
+      await vi.advanceTimersByTimeAsync(ms - 1)
+      expect(awake).not.toHaveBeenCalled()
+      expect(timeout).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(awake).toHaveBeenCalledTimes(2)
+      expect(timeout).toHaveBeenCalledWith(new WaitForEventTimeoutError('review', '30 days'))
+      expect(dx.emit('review', 'late')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('sleeps for the requested duration (string form)', async () => {
@@ -251,7 +275,8 @@ describe.each([
       const dx = create()
       const timers = vi.getTimerCount()
       await expect(dx.waitForEvent('decision', 'invalid')).rejects.toThrow(/duration/)
-      const pending = dx.waitForEvent('decision', 500)
+      const pending = dx.waitForEvent('decision', '30 days')
+      await vi.advanceTimersByTimeAsync(29 * 86_400_000)
       expect(dx.emit('decision', 'approve')).toBe(true)
       await expect(pending).resolves.toBe('approve')
       expect(vi.getTimerCount()).toBe(timers)

@@ -13,10 +13,8 @@
  */
 
 import { parseCron, getNextCronDate, type ParsedCron } from './cron-parser.js'
+import { MAX_TIMEOUT_MS } from './local-timer.js'
 import { getLogger } from './logger.js'
-
-// Node reduces larger delays to 1 ms. Wait in chunks for distant occurrences.
-const MAX_TIMEOUT_MS = 2_147_483_647
 
 /**
  * Scheduled job handle
