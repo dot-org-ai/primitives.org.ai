@@ -273,6 +273,20 @@ describe('scoped provider', () => {
     expect(await db.Book.list().map((b) => b.owner.name)).toEqual(['Alice'])
   })
 
+  test('leaves an untyped forward ID open until a declared target exists', async () => {
+    const provider = createMemoryProvider()
+    const db = DB(
+      { User: { name: 'string' }, Agent: { name: 'string' }, Book: { owner: '->User|Agent' } },
+      { provider }
+    )
+    await db.Book.create('b', { owner: 'future' })
+    expect(await provider.get('Book', 'b')).not.toHaveProperty('owner$matchedType')
+    await provider.create('Agent', 'future', { name: 'Rover' })
+    const book = await db.Book.get('b')
+    expect(await book!.owner).toMatchObject({ name: 'Rover' })
+    expect(await db.Book.list().map((b) => b.owner)).toMatchObject([{ name: 'Rover' }])
+  })
+
   test.each([true, false])(
     'retains the recorded union member on create when the target exists: %s',
     async (exists) => {

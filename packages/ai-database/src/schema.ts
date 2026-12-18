@@ -1693,9 +1693,6 @@ async function resolveForwardExact(
 
   for (const [fieldName, field] of entity.fields) {
     if (field.operator === '->' && field.direction === 'forward') {
-      // Get all possible types (union types or just the single related type)
-      const possibleTypes = field.unionTypes || [field.relatedType!]
-
       // Resolve supplied IDs once, respecting explicit union members even
       // when a different collection contains a record with the same ID.
       const supplied = resolved[fieldName]
@@ -1704,26 +1701,18 @@ async function resolveForwardExact(
         if (!Array.isArray(ids)) continue
         const matches: string[] = []
         for (const [index, targetId] of ids.entries()) {
-          let targetType = field.relatedType!
-          if (field.unionTypes) {
-            const recorded = matchedType(
-              resolved,
-              fieldName,
-              possibleTypes,
-              field.isArray ? index : undefined
-            )
-            if (recorded) {
-              targetType = recorded
-            } else {
-              const found = await lookupReference(
-                targetId,
-                possibleTypes,
-                undefined,
-                provider.get.bind(provider)
-              )
-              if (found) targetType = found.type
-            }
+          const types = field.unionTypes
+          const match = types
+            ? matchedType(resolved, fieldName, types, field.isArray ? index : undefined) ??
+              (await lookupReference(targetId, types, undefined, provider.get.bind(provider)))?.type
+            : field.relatedType
+          // Array edges require a concrete type. An unresolved scalar ID can
+          // still match any declared member when its target is created later.
+          if (!match && !field.isArray) {
+            delete resolved[`${fieldName}$matchedType`]
+            continue
           }
+          const targetType = match ?? field.relatedType!
           if (field.isArray) pendingRelations.push({ fieldName, targetType, targetId })
           matches.push(targetType)
         }
