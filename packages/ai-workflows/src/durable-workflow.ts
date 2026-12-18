@@ -363,7 +363,7 @@ export class DurableWorkflow {
     // A failed send can be retried with a fresh ID. Do not invoke handlers
     // until both records exist, or the retry could repeat their effects.
     const delivery = this.db
-      .recordEvent(event, payload)
+      .recordEvent(event, payload, eventId)
       .then(() => this.addHistory('event', event, original))
       .then(() => this.events.dispatch(event, structuredClone(payload)))
     return { eventId, delivery }

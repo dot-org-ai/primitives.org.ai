@@ -281,8 +281,8 @@ describe('DurableWorkflow', () => {
       )
       const events = await provider.listActions({ verb: 'emit', subject: workflow.id })
       expect(events).toMatchObject([
-        { data: { event: 'Order.created', data: { _eventId: orderId } } },
-        { data: { event: 'Invoice.generate', data: { _eventId: invoiceId } } },
+        { data: { event: 'Order.created', eventId: orderId, data: { _eventId: orderId } } },
+        { data: { event: 'Invoice.generate', eventId: invoiceId, data: { _eventId: invoiceId } } },
       ])
 
       const restored = new DurableWorkflow(provider, { instanceId: workflow.id })

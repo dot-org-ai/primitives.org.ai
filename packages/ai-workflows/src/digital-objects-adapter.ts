@@ -99,6 +99,9 @@ export interface DigitalObjectsDatabaseContext extends DatabaseContext<string> {
    */
   readonly workflowId?: string
 
+  /** A workflow send supplies the same ID it returned to the caller. */
+  recordEvent(event: string, data: unknown, eventId?: string): Promise<void>
+
   /**
    * Get workflow state as a Thing
    */
@@ -239,8 +242,7 @@ export async function createDigitalObjectsAdapter(
     provider,
     ...(workflowId !== undefined && { workflowId }),
 
-    async recordEvent(event: string, data: unknown): Promise<void> {
-      const eventId = crypto.randomUUID()
+    async recordEvent(event, data, eventId = crypto.randomUUID()) {
       await provider.perform<EventActionData>('emit', workflowId, undefined, {
         event,
         data,
