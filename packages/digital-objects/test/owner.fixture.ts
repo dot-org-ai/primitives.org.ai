@@ -37,7 +37,13 @@ export class TestOwner extends DurableOwner<{ DIRECTORY: DurableObjectNamespace<
     const floor = await this.env.DIRECTORY.getByName(route.obj).authorize(route)
     if (floor !== undefined) this.checkCommittedFloor(route, floor)
   }
-  protected override async deliver(_route: Route, rows: Version[]) {
+  #ackBeforeReply = false
+  ackBeforeReply() { this.#ackBeforeReply = true }
+  protected override async deliver(route: Route, rows: Version[]) {
+    if (this.#ackBeforeReply) {
+      this.#ackBeforeReply = false
+      await this.ack(route, rows.at(-1)!)
+    }
     for (const row of rows) await this.env.DIRECTORY.getByName(row.obj).send(row.seq)
   }
   protected override beforeCommit(row: Version) {
