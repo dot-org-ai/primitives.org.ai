@@ -11,8 +11,7 @@ import {
   type Version,
 } from 'digital-objects/durable-contract'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
-import type { DBProvider } from './schema/provider.js'
-import type { ListOptions, SearchOptions } from './schema/types.js'
+import type { DBProvider, ListOptions, SearchOptions } from './schema/provider-contract.js'
 
 type Data = Record<string, unknown>
 type Input = Omit<Command, 'actor' | 'session'>

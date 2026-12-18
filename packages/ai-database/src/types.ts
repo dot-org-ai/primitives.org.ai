@@ -10,7 +10,6 @@
  * @packageDocumentation
  */
 
-import type { MDXLD } from 'mdxld'
 import type { ParsedFieldType, RelationshipOperatorType } from '@org.ai/types'
 import type {
   Verb,
@@ -60,7 +59,8 @@ export interface ThingFlat {
 
 /**
  * Expanded Thing shape with structured data and content
- * Used for full document representation (mdxld format)
+ * Used for full document representation (mdxld format). Keep this data shape
+ * independent of parser declarations, which also import Markdown AST types.
  *
  * @example
  * ```ts
@@ -73,11 +73,20 @@ export interface ThingFlat {
  * }
  * ```
  */
-export interface ThingExpanded extends MDXLD {
+export interface ThingExpanded {
   /** Unique identifier */
   id: string
   /** Entity type */
   type: string
+  context?: string | Record<string, unknown>
+  language?: string
+  base?: string
+  vocab?: string
+  list?: unknown[]
+  set?: Set<unknown>
+  reverse?: boolean
+  data: Record<string, unknown>
+  content: string
 }
 
 /**
