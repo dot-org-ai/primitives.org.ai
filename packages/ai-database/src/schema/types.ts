@@ -127,25 +127,6 @@ export interface CascadeProgress {
 }
 
 /**
- * Internal cascade state passed during recursive cascade operations
- * @internal
- */
-export interface CascadeState {
-  /** Running count of entities created during cascade */
-  totalEntitiesCreated: number
-  /** Original maxDepth from the root call */
-  initialMaxDepth: number
-  /** Root progress callback */
-  rootOnProgress?: (progress: CascadeProgress) => void
-  /** Root error callback */
-  rootOnError?: (error: Error) => void
-  /** Whether to stop on first error */
-  stopOnError?: boolean
-  /** Types to include in cascade */
-  cascadeTypes?: string[]
-}
-
-/**
  * Options for the create() method
  */
 export interface CreateEntityOptions {
@@ -163,10 +144,6 @@ export interface CreateEntityOptions {
   stopOnError?: boolean
   /** Filter which types to cascade (if not specified, cascade all) */
   cascadeTypes?: string[]
-  /** @internal Internal cascade state - do not set directly */
-  _cascadeState?: CascadeState
-  /** @internal Data has already been through draft/resolve phase - skip internal resolution */
-  _preResolved?: boolean
 }
 
 /**

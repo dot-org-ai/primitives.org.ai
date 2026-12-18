@@ -337,7 +337,9 @@ export async function resolveNestedPending(
           provider
         )
         const created = await provider.create(pending.type, undefined, resolvedNested)
-        resolved[fieldName] = created['$id']
+        resolved[fieldName] = entity.fields.get(fieldName)?.isArray
+          ? [created['$id']]
+          : created['$id']
       }
     }
   }

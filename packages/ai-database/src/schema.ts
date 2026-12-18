@@ -186,6 +186,8 @@ import {
 import {
   createEdgeEntityOperations,
   storedEntityOperations,
+  writeRelations,
+  type PendingRelation,
   createNounEntityOperations,
   createVerbEntityOperations,
 } from './schema/entity-operations.js'
@@ -199,7 +201,12 @@ import {
   type DBProvider,
   type SemanticSearchResult,
 } from './schema/provider.js'
-import { createRelationHydrator, hydrateEntity, isPromptField } from './schema/resolve.js'
+import {
+  createRelationHydrator,
+  hydrateEntity,
+  isPromptField,
+  resolveNestedPending,
+} from './schema/resolve.js'
 import { createNLQueryFn } from './schema/nl-query.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
@@ -261,12 +268,7 @@ import type {
 } from './schema/types.js'
 
 // Import error handling utilities
-import {
-  isEntityExistsError,
-  wrapDatabaseError,
-  DatabaseError,
-  CapabilityNotSupportedError,
-} from './errors.js'
+import { wrapDatabaseError, DatabaseError, CapabilityNotSupportedError } from './errors.js'
 
 // Re-export linguistic utilities from linguistic.ts
 export {
@@ -1359,105 +1361,10 @@ export function DB<TSchema extends DatabaseSchema>(
         entityName
       )
     } else {
-      const baseOps = createEntityOperations(entityName, entity, parsedSchema)
-      // Wrap with DBPromise for chainable queries, inject actions for forEach persistence
-      const wrappedOps = wrapEntityOperations(entityName, baseOps, forEachActionsAPI, readContext)
-
-      // Add draft and resolve with event emission
-      const draftFn = async (
-        data: Record<string, unknown>,
-        options?: DraftOptions
-      ): Promise<unknown> => {
-        // baseOps.draft is defined in createEntityOperations
-        if (!baseOps.draft) {
-          throw new Error(`Draft method not available for ${entityName}`)
-        }
-        const draft = await baseOps.draft(data, options)
-        // Draft objects are always Record<string, unknown> - safe to set $type
-        if (draft && typeof draft === 'object' && !Array.isArray(draft)) {
-          const draftRecord = draft as Record<string, unknown>
-          draftRecord['$type'] = entityName
-        }
-        emitInternalEventForOps('draft', draft)
-        return draft
-      }
-      wrappedOps.draft = draftFn
-
-      const resolveFn = async (draft: unknown, options?: ResolveOptions): Promise<unknown> => {
-        // baseOps.resolve is defined in createEntityOperations
-        if (!baseOps.resolve) {
-          throw new Error(`Resolve method not available for ${entityName}`)
-        }
-        // Draft<T> is always a Record with $phase - this cast is safe after validation
-        const resolved = await baseOps.resolve(draft as Draft<Record<string, unknown>>, options)
-        if (resolved && typeof resolved === 'object' && !Array.isArray(resolved)) {
-          const resolvedRecord = resolved as Record<string, unknown>
-          resolvedRecord['$type'] = entityName
-        }
-        emitInternalEventForOps('resolve', resolved)
-        return resolved
-      }
-      wrappedOps.resolve = resolveFn
-
-      // Update create to support draftOnly option and wire through draft/resolve
-      wrappedOps.create = async (...args: unknown[]): Promise<unknown> => {
-        // Parse arguments - can be (data, options?) or (id, data, options?)
-        // Type assertions here are necessary because variadic args are typed as unknown[]
-        let data: Record<string, unknown>
-        let options: CreateEntityOptions | undefined
-
-        if (typeof args[0] === 'string') {
-          // (id, data, options?) - args[1] is the data object
-          data = isPlainObject(args[1]) ? args[1] : {}
-          options = isPlainObject(args[2]) ? (args[2] as CreateEntityOptions) : undefined
-        } else {
-          // (data, options?) - args[0] is the data object
-          data = isPlainObject(args[0]) ? args[0] : {}
-          // Check if second arg is options (has option-like properties)
-          options = isPlainObject(args[1]) ? (args[1] as CreateEntityOptions) : undefined
-        }
-
-        if (options?.draftOnly) {
-          const draft = await draftFn(data)
-          return draft
-        }
-
-        // Pre-generate entity ID so it's available during resolve phase
-        // This allows generated child entities to reference the parent via $generatedBy
-        const preGeneratedId = typeof args[0] === 'string' ? args[0] : crypto.randomUUID()
-
-        // Run draft phase first - draftFn returns an object with draft properties and emits 'draft' event
-        const draftResult = await draftFn(data)
-        const draft = isPlainObject(draftResult) ? draftResult : {}
-        // Inject $id into draft so resolve can pass it as context to resolveReferenceSpec
-        draft['$id'] = preGeneratedId
-
-        // Always strip array forward relation refs from the draft phase.
-        // When cascade is enabled, cascadeGenerate handles array relations with proper
-        // depth control and cascadeTypes filtering. When cascade is not enabled,
-        // array relations should not be auto-generated.
-        const draftRefs = draft['$refs'] as Record<string, unknown> | undefined
-        if (draftRefs) {
-          for (const [refFieldName, refSpec] of Object.entries(draftRefs)) {
-            if (Array.isArray(refSpec)) {
-              delete draftRefs[refFieldName]
-              draft[refFieldName] = undefined
-            }
-          }
-        }
-
-        // Then resolve - resolveFn emits 'resolve' event
-        const resolveResult = await resolveFn(draft)
-        const resolved = isPlainObject(resolveResult) ? resolveResult : {}
-        // Create the final entity (without phase markers)
-        const finalData = { ...resolved }
-        delete finalData['$phase']
-        delete finalData['$refs']
-        delete finalData['$errors']
-        delete finalData['$type']
-
-        return baseOps.create(preGeneratedId, finalData, options)
-      }
+      const ops = createSchemaOperations(entityName, entity, parsedSchema, emitInternalEventForOps)
+      const wrappedOps = wrapEntityOperations(entityName, ops, forEachActionsAPI, readContext)
+      wrappedOps.draft = ops.draft
+      wrappedOps.resolve = ops.resolve
 
       // Add seed method if entity has seed configuration
       if (entity.seedConfig) {
@@ -1779,10 +1686,10 @@ async function resolveForwardExact(
   parentId: string
 ): Promise<{
   data: Record<string, unknown>
-  pendingRelations: Array<{ fieldName: string; targetType: string; targetId: string }>
+  pendingRelations: PendingRelation[]
 }> {
   const resolved = { ...data }
-  const pendingRelations: Array<{ fieldName: string; targetType: string; targetId: string }> = []
+  const pendingRelations: PendingRelation[] = []
 
   for (const [fieldName, field] of entity.fields) {
     if (field.operator === '->' && field.direction === 'forward') {
@@ -2210,22 +2117,10 @@ async function resolveForwardFuzzy(
   parentId: string
 ): Promise<{
   data: Record<string, unknown>
-  pendingRelations: Array<{
-    fieldName: string
-    targetType: string
-    targetId: string
-    similarity?: number
-    matchedType?: string
-  }>
+  pendingRelations: PendingRelation[]
 }> {
   const resolved = { ...data }
-  const pendingRelations: Array<{
-    fieldName: string
-    targetType: string
-    targetId: string
-    similarity?: number
-    matchedType?: string
-  }> = []
+  const pendingRelations: PendingRelation[] = []
   // Type-safe access to schema metadata with default fallback
   const schemaWithMeta = entity.schema as SchemaMetadata | undefined
   const defaultThreshold = schemaWithMeta?.$fuzzyThreshold ?? 0.75
@@ -2440,49 +2335,6 @@ async function resolveForwardFuzzy(
   return { data: resolved, pendingRelations }
 }
 
-/**
- * Resolve pending nested relations in generated data
- *
- * When generateEntity encounters nested -> relations, it stores them as
- * _pending_fieldName entries. This function creates those entities and
- * replaces the pending entries with actual IDs.
- */
-async function resolveNestedPending(
-  data: Record<string, unknown>,
-  entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider
-): Promise<Record<string, unknown>> {
-  const resolved = { ...data }
-
-  for (const key of Object.keys(resolved)) {
-    if (key.startsWith('_pending_')) {
-      const fieldName = key.replace('_pending_', '')
-      const pending = resolved[key] as { type: string; data: Record<string, unknown> }
-      delete resolved[key]
-
-      // Get the field definition to check if it's an array
-      const field = entity.fields.get(fieldName)
-
-      // Get the related entity to resolve its nested pending relations too
-      const relatedEntity = schema.entities.get(pending.type)
-      if (relatedEntity) {
-        const resolvedNested = await resolveNestedPending(
-          pending.data,
-          relatedEntity,
-          schema,
-          provider
-        )
-        const created = await provider.create(pending.type, undefined, resolvedNested)
-        // Set as array or single value based on field definition
-        resolved[fieldName] = field?.isArray ? [created['$id']] : created['$id']
-      }
-    }
-  }
-
-  return resolved
-}
-
 // =============================================================================
 // Two-Phase Draft/Resolve Helper Functions
 // =============================================================================
@@ -2616,59 +2468,43 @@ async function resolveReferenceSpec(
   return created['$id'] as string
 }
 
-/**
- * Create operations for a single entity type
- */
-function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schema: ParsedSchema) {
+/** The DB creation pipeline owns draft, resolve and their lifecycle events. */
+function createSchemaOperations(
+  typeName: string,
+  entity: ParsedEntity,
+  schema: ParsedSchema,
+  emit: (phase: 'draft' | 'resolve', data: unknown) => void
+) {
+  type Row = Record<string, unknown>
   const resolveProvider = providerFor(schema)
-  const hydrate = (row: Record<string, unknown>) =>
-    hydrateEntity(row, entity, schema, resolveProvider, 'references')
-  return {
-    ...storedEntityOperations<T>(typeName, resolveProvider, hydrate),
+  const hydrate = (row: Row) => hydrateEntity(row, entity, schema, resolveProvider, 'references')
+  const ops = {
+    ...storedEntityOperations<Row>(typeName, resolveProvider, hydrate),
 
-    async create(
-      idOrData: string | Omit<T, '$id' | '$type'>,
-      maybeDataOrOptions?: Omit<T, '$id' | '$type'> | CreateEntityOptions,
-      maybeOptions?: CreateEntityOptions
-    ): Promise<T> {
-      const provider = await resolveProvider()
+    async create(first: unknown, second?: unknown, third?: unknown): Promise<Row> {
+      // Normalize (data, options?) and (id, data, options?) exactly once.
+      const [id, input, opts] =
+        typeof first === 'string' ? [first, second, third] : [undefined, first, second]
+      const options: CreateEntityOptions | undefined = isPlainObject(opts) ? opts : undefined
+      const draft = await ops.draft(isPlainObject(input) ? input : {})
+      if (options?.draftOnly) return draft
 
-      // Parse arguments: support both (data, options) and (id, data, options) signatures
-      // Type assertions are necessary here because T extends Record<string, unknown>
-      // but TypeScript can't infer this from the Omit<T, ...> type
-      let providedId: string | undefined
-      let data: Record<string, unknown>
-      let options: CreateEntityOptions | undefined
-
-      if (typeof idOrData === 'string') {
-        // First arg is ID - maybeDataOrOptions must be the data object
-        providedId = idOrData
-        // Safe cast: maybeDataOrOptions is Omit<T, '$id' | '$type'> which extends Record
-        data = (maybeDataOrOptions ?? {}) as Record<string, unknown>
-        options = maybeOptions
-      } else {
-        // First arg is data - safe cast since idOrData is Omit<T, '$id' | '$type'>
-        providedId = undefined
-        data = idOrData as Record<string, unknown>
-        // Check if second arg is options by detecting option-specific properties
-        if (
-          maybeDataOrOptions &&
-          typeof maybeDataOrOptions === 'object' &&
-          ('cascade' in maybeDataOrOptions ||
-            'maxDepth' in maybeDataOrOptions ||
-            'onProgress' in maybeDataOrOptions ||
-            'onError' in maybeDataOrOptions ||
-            'draftOnly' in maybeDataOrOptions ||
-            'cascadeTypes' in maybeDataOrOptions ||
-            'stopOnError' in maybeDataOrOptions)
-        ) {
-          options = maybeDataOrOptions as CreateEntityOptions
+      // Child entities reference this ID during resolution. Cascade owns arrays.
+      const entityId = id || crypto.randomUUID()
+      draft['$id'] = entityId
+      for (const [name, spec] of Object.entries(draft.$refs)) {
+        if (Array.isArray(spec)) {
+          delete draft.$refs[name]
+          draft[name] = undefined
         }
       }
+      const data: Row = { ...(await ops.resolve(draft)) }
+      delete data['$phase']
+      delete data['$refs']
+      delete data['$errors']
+      delete data['$type']
 
-      // Pre-generate entity ID so child entities can reference us
-      const entityId = providedId || crypto.randomUUID()
-
+      const provider = await resolveProvider()
       const { data: resolvedData, pendingRelations } = await resolveForwardExact(
         typeName,
         data,
@@ -2709,45 +2545,14 @@ function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schem
         throw wrapDatabaseError(error, 'create', typeName, entityId)
       }
 
-      // Create relationships for array fields (exact)
-      for (const rel of pendingRelations) {
-        await provider.relate(typeName, entityId, rel.fieldName, rel.targetType, rel.targetId)
-      }
-
-      // Create relationships for fuzzy fields with metadata
-      // Track created Edge IDs to avoid duplicates
-      const createdEdgeIds = new Set<string>()
-      for (const rel of fuzzyPendingRelations) {
-        await provider.relate(typeName, entityId, rel.fieldName, rel.targetType, rel.targetId, {
-          matchMode: 'fuzzy',
-          ...(rel.similarity !== undefined && { similarity: rel.similarity }),
-        })
-
-        // Also create an Edge entity to store the fuzzy match metadata
-        // Use a unique ID based on the relationship
-        const edgeId = `${typeName}-${rel.fieldName}-${entityId}-${rel.targetId}`
-        if (!createdEdgeIds.has(edgeId)) {
-          createdEdgeIds.add(edgeId)
-          try {
-            await provider.create('Edge', edgeId, {
-              from: typeName,
-              name: rel.fieldName,
-              to: rel.targetType,
-              direction: 'forward',
-              matchMode: 'fuzzy',
-              similarity: rel.similarity,
-              matchedType: rel.matchedType,
-              fromId: entityId,
-              toId: rel.targetId,
-            })
-          } catch (error) {
-            // Only ignore actual duplicate key errors, propagate other errors
-            if (!isEntityExistsError(error)) {
-              throw wrapDatabaseError(error, 'create', 'Edge', edgeId)
-            }
-          }
-        }
-      }
+      await writeRelations(
+        provider,
+        typeName,
+        entityId,
+        pendingRelations,
+        fuzzyPendingRelations,
+        '-'
+      )
 
       // If cascade is enabled, recursively generate related entities
       if (options?.cascade) {
@@ -2776,14 +2581,11 @@ function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schem
         }
       }
 
-      return hydrate(result) as T
+      return hydrate(result)
     },
 
-    async draft(
-      data: Partial<Omit<T, '$id' | '$type'>>,
-      options?: DraftOptions
-    ): Promise<Draft<T>> {
-      const draftData: Record<string, unknown> = { ...data, $phase: 'draft' }
+    async draft(data: Row, options?: DraftOptions): Promise<Draft<Row>> {
+      const draftData = { ...data }
       const refs: Record<string, ReferenceSpec | ReferenceSpec[]> = {}
 
       // Process each field that has a relationship operator
@@ -2803,7 +2605,7 @@ function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schem
             if (entitySchemaForCtx?.['$instructions']) {
               ctxParts.push(entitySchemaForCtx['$instructions'] as string)
             }
-            for (const [k, v] of Object.entries(data as Record<string, unknown>)) {
+            for (const [k, v] of Object.entries(data)) {
               if (!k.startsWith('$') && !k.startsWith('_') && typeof v === 'string' && v) {
                 ctxParts.push(`${k}: ${v}`)
               }
@@ -2833,10 +2635,6 @@ function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schem
 
           const matchMode = field.matchMode ?? (field.operator.includes('~') ? 'fuzzy' : 'exact')
 
-          // data is Partial<Omit<T, ...>> which extends Record<string, unknown>
-          // The cast is safe because we're accessing arbitrary properties
-          const dataRecord = data as Record<string, unknown>
-
           // Get fuzzy threshold: field-level overrides entity-level
           const entitySchemaRaw = entity.schema as Record<string, unknown> | undefined
           const entityThreshold =
@@ -2848,19 +2646,12 @@ function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schem
           if (field.isArray) {
             // Array relationship - check for hint values
             const hintKey = `${fieldName}Hint`
-            const hintValue = dataRecord[hintKey]
+            const hintValue = data[hintKey]
             const hints = Array.isArray(hintValue)
               ? hintValue
               : hintValue
               ? [hintValue]
-              : [
-                  generateNaturalLanguageContent(
-                    fieldName,
-                    field.prompt,
-                    field.relatedType,
-                    dataRecord
-                  ),
-                ]
+              : [generateNaturalLanguageContent(fieldName, field.prompt, field.relatedType, data)]
 
             const refSpecs: ReferenceSpec[] = hints.map((hint: unknown) => {
               const generatedText = String(hint)
@@ -2890,10 +2681,10 @@ function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schem
           } else {
             // Single relationship - check for hint values
             const hintKey = `${fieldName}Hint`
-            const hintValue = dataRecord[hintKey] as string | undefined
+            const hintValue = data[hintKey] as string | undefined
             const generatedText =
               hintValue ||
-              generateNaturalLanguageContent(fieldName, field.prompt, field.relatedType, dataRecord)
+              generateNaturalLanguageContent(fieldName, field.prompt, field.relatedType, data)
             draftData[fieldName] = generatedText
 
             refs[fieldName] = {
@@ -2915,19 +2706,19 @@ function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schem
         }
       }
 
-      draftData['$refs'] = refs
-      // draftData has all Draft<T> properties - safe to return as Draft<T>
-      return draftData as Draft<T>
+      const draft: Draft<Row> = { ...draftData, $phase: 'draft', $refs: refs, $type: typeName }
+      emit('draft', draft)
+      return draft
     },
 
-    async resolve(draft: Draft<T>, options?: ResolveOptions): Promise<Resolved<T>> {
+    async resolve(draft: unknown, options?: ResolveOptions): Promise<Resolved<Row>> {
       // Validate that this is actually a draft - use type guard for safe access
       if (!isDraft(draft)) {
         throw new Error('Cannot resolve entity: not a draft (missing $phase: "draft")')
       }
 
       const provider = await resolveProvider()
-      const resolved: Record<string, unknown> = { ...draft }
+      const resolved: Resolved<Row> = { ...draft, $phase: 'resolved' }
       const errors: Array<{ field: string; error: string }> = []
 
       // Inject $instructions from entity schema into resolved context for reference resolution
@@ -2938,7 +2729,6 @@ function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schem
 
       // Remove draft markers
       delete resolved['$refs']
-      resolved['$phase'] = 'resolved'
 
       // Extract refs using type guard - safe access since isDraft validated
       const refs = (extractRefs(draft) || {}) as Record<string, ReferenceSpec | ReferenceSpec[]>
@@ -2982,9 +2772,12 @@ function createEntityOperations<T>(typeName: string, entity: ParsedEntity, schem
         resolved['$errors'] = errors
       }
 
-      return resolved as Resolved<T>
+      resolved['$type'] = typeName
+      emit('resolve', resolved)
+      return resolved
     },
-  } satisfies EntityOperations<T>
+  } satisfies EntityOperations<Row>
+  return ops
 }
 
 export { parseSchema as parse }
