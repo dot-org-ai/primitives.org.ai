@@ -2,6 +2,7 @@
  * Tests for DurableWorkflow
  */
 
+import { setImmediate } from 'node:timers/promises'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createMemoryProvider, type DigitalObjectsProvider } from 'digital-objects'
 import type { EveryProxy, WorkflowContext } from '../types.js'
@@ -11,6 +12,21 @@ import {
   type DurableHistoryEntry,
   type DurableWorkflowState,
 } from '../durable-workflow.js'
+
+// Simulate a remote provider that takes a snapshot before a slow write.
+function delayNextUpdate(provider: DigitalObjectsProvider) {
+  const update = provider.update.bind(provider)
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const write = vi.spyOn(provider, 'update').mockImplementationOnce(async (id, changes) => {
+    const snapshot = structuredClone(changes)
+    await pending
+    return update(id, snapshot)
+  })
+  return { write, release }
+}
 
 describe('DurableWorkflow', () => {
   let provider: DigitalObjectsProvider
@@ -49,6 +65,36 @@ describe('DurableWorkflow', () => {
 
       const thing = await provider.get('my-workflow-id')
       expect(thing).not.toBeNull()
+    })
+
+    it.each(['', '   '])('rejects a blank instance ID %j before setup', async (instanceId) => {
+      const workflow = new DurableWorkflow(provider, { instanceId })
+      const setup = vi.fn()
+      await expect(workflow.initialize('orders', setup)).rejects.toThrow('instance ID')
+      expect(setup).not.toHaveBeenCalled()
+      expect(await provider.get(instanceId)).toBeNull()
+    })
+
+    it.each([
+      ['Artifact', 'orders'],
+      ['Workflow', 'billing'],
+    ])('leaves an existing %s named %s untouched, including during cleanup', async (noun, name) => {
+      const instanceId = 'taken'
+      const original = structuredClone(
+        await provider.create(noun, { name, context: {} }, instanceId)
+      )
+      const workflow = new DurableWorkflow(provider, { instanceId })
+      const setup = vi.fn()
+      const history = vi.spyOn(provider, 'listActions')
+
+      await expect(workflow.initialize('orders', setup)).rejects.toThrow('taken')
+      await workflow.stop()
+      await workflow.destroy()
+
+      expect(setup).not.toHaveBeenCalled()
+      expect(history).not.toHaveBeenCalled()
+      expect(await provider.get(instanceId)).toEqual(original)
+      expect(await provider.listActions({ subject: instanceId })).toEqual([])
     })
 
     it('should register event handlers', async () => {
@@ -110,6 +156,7 @@ describe('DurableWorkflow', () => {
       const workflow = new DurableWorkflow(provider)
       const handle = vi.fn()
       const setup = ($: WorkflowContext) => {
+        $.set('attempts', ($.get<number>('attempts') ?? 0) + 1)
         $.on.Order.created(handle)
         $.every.minutes(5)(() => {})
       }
@@ -121,6 +168,7 @@ describe('DurableWorkflow', () => {
       await workflow.send('Order.created', {})
       expect(handle).toHaveBeenCalledOnce()
       const saved = await provider.get<DurableWorkflowState>(workflow.id)
+      expect(saved?.data.context).toEqual({ attempts: 1 })
       expect(saved?.data.registeredEvents).toEqual(['Order.created'])
       expect(saved?.data.registeredSchedules).toEqual(['minute:5'])
     })
@@ -162,12 +210,60 @@ describe('DurableWorkflow', () => {
         $.set('key2', { nested: true })
       })
 
-      // Wait for async persist
-      await new Promise((r) => setTimeout(r, 10))
-
       const thing = await provider.get<DurableWorkflowState>(workflow.id)
       expect(thing?.data.context.key1).toBe('value1')
       expect(thing?.data.context.key2).toMatchObject({ nested: true })
+    })
+
+    it('keeps local changes private on creation and recovery with autoPersist disabled', async () => {
+      const options = { instanceId: 'orders', autoPersist: false }
+      const initial = { count: 0, order: { total: 1 } }
+      const first = new DurableWorkflow(provider, { ...options, context: initial })
+      const second = new DurableWorkflow(provider, options)
+      for (const workflow of [first, second]) {
+        await workflow.initialize('orders', ($) => {
+          expect($.getState().context).toEqual({ count: 0, order: { total: 1 } })
+          $.set('count', 1)
+          $.get<typeof initial.order>('order')!.total = 2
+        })
+        await workflow.stop()
+        const saved = await provider.get<DurableWorkflowState>(workflow.id)
+        expect(saved?.data.context).toEqual({ count: 0, order: { total: 1 } })
+      }
+      expect(initial.order.total).toBe(1)
+    })
+
+    it('flushes each context snapshot in order before send and stop finish', async () => {
+      const workflow = new DurableWorkflow(provider)
+      await workflow.initialize('orders', ($) => {
+        $.on.Order.created(() => {
+          const order = { count: 1 }
+          $.set('order', order)
+          order.count = 2
+          $.set('order', order)
+          order.count = 3
+        })
+      })
+      const { write, release } = delayNextUpdate(provider)
+      const sent = vi.fn()
+      const sending = workflow.send('Order.created', {}).then(sent)
+      await setImmediate()
+      const stopping = workflow.stop()
+      try {
+        await setImmediate()
+        expect(sent).not.toHaveBeenCalled()
+        expect(write).toHaveBeenCalledOnce()
+        expect(write.mock.calls[0]?.[1]).toMatchObject({ context: { order: { count: 1 } } })
+      } finally {
+        release()
+        await Promise.all([sending, stopping])
+      }
+
+      const saved = await provider.get<DurableWorkflowState>(workflow.id)
+      expect(saved?.data).toMatchObject({ status: 'paused', context: { order: { count: 2 } } })
+      const restored = new DurableWorkflow(provider, { instanceId: workflow.id })
+      await restored.initialize('orders', () => {})
+      expect(restored.getState().context).toEqual({ order: { count: 2 } })
     })
 
     it('should support $.get and $.set', async () => {
@@ -320,6 +416,32 @@ describe('DurableWorkflow', () => {
   })
 
   describe('history', () => {
+    it('uses the saved action time and original input in live and recovered history', async () => {
+      const workflow = new DurableWorkflow(provider)
+      let context!: WorkflowContext
+      await workflow.initialize('orders', ($) => {
+        context = $
+        $.on.Order.inspect((order) => {
+          ;(order as { id: string }).id = 'changed'
+        })
+      })
+      const perform = provider.perform.bind(provider)
+      vi.spyOn(provider, 'perform').mockImplementationOnce(async (...args) => {
+        const action = await perform(...args)
+        action.createdAt = new Date(123)
+        return action
+      })
+      await context.try('Order.inspect', { id: 'original' })
+
+      const entry = { type: 'action', name: 'try:Order.inspect', data: { id: 'original' } }
+      expect(await provider.listActions({ subject: workflow.id })).toMatchObject([{ data: entry }])
+      const restored = new DurableWorkflow(provider, { instanceId: workflow.id })
+      await restored.initialize('orders', () => {})
+      for (const instance of [workflow, restored]) {
+        expect(instance.getState().history).toEqual([{ ...entry, timestamp: 123 }])
+      }
+    })
+
     it('should track history entries', async () => {
       const workflow = new DurableWorkflow(provider)
 
@@ -343,9 +465,6 @@ describe('DurableWorkflow', () => {
       await workflow.initialize('persist-history', ($) => {
         $.log('Test log message')
       })
-
-      // Wait for async persistence
-      await new Promise((r) => setTimeout(r, 10))
 
       const actions = await provider.listActions<DurableHistoryEntry>({
         verb: 'action',
@@ -401,18 +520,11 @@ describe('DurableWorkflow', () => {
         await workflow.initialize('interrupted', ($) => $.every.seconds(1)(() => {}))
         await workflow.start()
         await workflow.stop()
-        const update = provider.update.bind(provider)
-        let release!: () => void
-        const pending = new Promise<void>((resolve) => {
-          release = resolve
-        })
-        const write = vi.spyOn(provider, 'update').mockImplementationOnce(async (...args) => {
-          await pending
-          return update(...args)
-        })
+        const { write, release } = delayNextUpdate(provider)
         try {
           const restarting = workflow.start()
-          await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
+          await setImmediate()
+          expect(write).toHaveBeenCalledOnce()
           const stopping = workflow[method]()
           release()
           await Promise.all([restarting, stopping])
