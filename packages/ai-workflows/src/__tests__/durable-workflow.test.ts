@@ -391,6 +391,40 @@ describe('DurableWorkflow', () => {
       }
     )
 
+    it.each([
+      ['stop', 'paused'],
+      ['destroy', 'completed'],
+    ] as const)(
+      'keeps the %s status when a restart write is still pending',
+      async (method, status) => {
+        const workflow = new DurableWorkflow(provider)
+        await workflow.initialize('interrupted', ($) => $.every.seconds(1)(() => {}))
+        await workflow.start()
+        await workflow.stop()
+        const update = provider.update.bind(provider)
+        let release!: () => void
+        const pending = new Promise<void>((resolve) => {
+          release = resolve
+        })
+        const write = vi.spyOn(provider, 'update').mockImplementationOnce(async (...args) => {
+          await pending
+          return update(...args)
+        })
+        try {
+          const restarting = workflow.start()
+          await vi.waitFor(() => expect(write).toHaveBeenCalledOnce())
+          const stopping = workflow[method]()
+          release()
+          await Promise.all([restarting, stopping])
+          expect(workflow.timerCount).toBe(0)
+          expect((await provider.get<DurableWorkflowState>(workflow.id))?.data.status).toBe(status)
+        } finally {
+          release()
+          await workflow.destroy()
+        }
+      }
+    )
+
     it('keeps a long interval cancellable under one timer ID across chunks and ticks', async () => {
       vi.useFakeTimers()
       const workflow = new DurableWorkflow(provider)
@@ -423,12 +457,14 @@ describe('DurableWorkflow', () => {
       }
     })
 
-    it('keeps event handlers and interval timers local to each workflow', async () => {
+    it('isolates handlers and timers when providers share a workflow ID', async () => {
       vi.useFakeTimers()
-      const first = new DurableWorkflow(provider)
-      const second = new DurableWorkflow(provider)
+      const otherProvider = createMemoryProvider()
+      const first = new DurableWorkflow(provider, { instanceId: 'orders' })
+      const second = new DurableWorkflow(otherProvider, { instanceId: 'orders' })
       const onOrder = vi.fn()
       const tick = vi.fn()
+      const otherTick = vi.fn()
       try {
         await first.initialize('first', ($) => {
           $.on.Order.created(onOrder)
@@ -436,10 +472,13 @@ describe('DurableWorkflow', () => {
         })
         await second.initialize('second', ($) => {
           $.on.Order.created(() => {})
-          $.every.seconds(1)(() => {})
+          $.every.seconds(1)(otherTick)
         })
         await first.start()
         await second.start()
+        expect(first.timerCount).toBe(1)
+        expect(second.timerCount).toBe(1)
+        expect(first.getTimerIds()).not.toEqual(second.getTimerIds())
         await second.send('Order.created', {})
         expect(onOrder).not.toHaveBeenCalled()
         await vi.advanceTimersByTimeAsync(1999)
@@ -456,28 +495,38 @@ describe('DurableWorkflow', () => {
         expect(second.timerCount).toBe(1)
         await vi.advanceTimersByTimeAsync(2000)
         expect(tick).toHaveBeenCalledTimes(1)
+        expect(otherTick).toHaveBeenCalledTimes(4)
       } finally {
         await first.destroy()
         await second.destroy()
+        await otherProvider.close?.()
         vi.useRealTimers()
       }
       expect(second.timerCount).toBe(0)
     })
 
-    it('should start and stop workflow', async () => {
+    it('restores running status only on restart and shares concurrent starts', async () => {
       const workflow = new DurableWorkflow(provider)
+      await workflow.initialize('lifecycle-workflow', ($) => $.every.seconds(1)(() => {}))
+      const status = async () =>
+        (await provider.get<DurableWorkflowState>(workflow.id))?.data.status
+      const update = vi.spyOn(provider, 'update')
+      try {
+        await workflow.start()
+        expect(await status()).toBe('running')
+        expect(update).not.toHaveBeenCalled()
 
-      await workflow.initialize('lifecycle-workflow', () => {})
+        await workflow.stop()
+        expect(await status()).toBe('paused')
+        expect(workflow.timerCount).toBe(0)
 
-      await workflow.start()
-
-      let thing = await provider.get<DurableWorkflowState>(workflow.id)
-      expect(thing?.data.status).toBe('running')
-
-      await workflow.stop()
-
-      thing = await provider.get<DurableWorkflowState>(workflow.id)
-      expect(thing?.data.status).toBe('paused')
+        await Promise.all([workflow.start(), workflow.start()])
+        expect(await status()).toBe('running')
+        expect(update).toHaveBeenCalledTimes(2)
+        expect(workflow.timerCount).toBe(1)
+      } finally {
+        await workflow.destroy()
+      }
     })
 
     it('should destroy workflow', async () => {

@@ -105,6 +105,9 @@ export class DurableWorkflow {
   private autoPersist: boolean
   private initialization: 'idle' | 'initializing' | 'ready' = 'idle'
   private started: Promise<void> | undefined
+  // Persisted IDs can be reused across providers and restored runtimes.
+  private readonly timerOwner = crypto.randomUUID()
+  private statusWrite: Promise<void> | undefined
 
   private readonly eventRegistry: EventBinding[] = []
   private readonly scheduleRegistry: Pick<ScheduleRegistration, 'interval' | 'handler'>[] = []
@@ -264,14 +267,22 @@ export class DurableWorkflow {
       return { ms: intervalToMs(interval), name: interval.natural ?? interval.type, handler }
     })
 
-    // Concurrent starts share one write. A stop or destroy can cancel the
-    // schedules while that write is still pending.
-    const started = this.addHistory('transition', 'workflow.started').then(() => {
+    // Initialization already persisted 'running'. Only a restart needs to
+    // wait for the preceding stop and change the status back.
+    const recordStart = () => this.addHistory('transition', 'workflow.started')
+    const history = this.statusWrite
+      ? this.writeStatus('running').then(() => {
+          if (this.started !== started) return
+          this.statusWrite = undefined
+          return recordStart()
+        })
+      : recordStart()
+    const started: Promise<void> = history.then(() => {
       if (this.started !== started) return
 
       registerProcessCleanup()
       for (const { ms, name, handler } of schedules) {
-        registerInterval(this.instanceId, ms, async () => {
+        registerInterval(this.timerOwner, ms, async () => {
           try {
             await this.addHistory('schedule', name)
             await handler(this.$)
@@ -292,7 +303,20 @@ export class DurableWorkflow {
 
   private clearSchedules(): void {
     this.started = undefined
-    clearTimersForWorkflow(this.instanceId)
+    clearTimersForWorkflow(this.timerOwner)
+  }
+
+  private writeStatus(status: 'running' | 'paused' | 'completed'): Promise<void> {
+    // Order overlapping writes so a slow resume can't overwrite a later stop.
+    const write = (this.statusWrite ?? Promise.resolve()).then(async () => {
+      await this.provider.update<DurableWorkflowState>(this.instanceId, {
+        status,
+        updatedAt: Date.now(),
+      })
+    })
+    // The caller receives the error, but a later transition can still retry.
+    this.statusWrite = write.catch(() => {})
+    return write
   }
 
   /**
@@ -302,11 +326,7 @@ export class DurableWorkflow {
     getLogger().log('[durable-workflow] Stopping')
     this.clearSchedules()
 
-    await this.provider.update<DurableWorkflowState>(this.instanceId, {
-      status: 'paused',
-      updatedAt: Date.now(),
-    })
-
+    await this.writeStatus('paused')
     await this.addHistory('transition', 'workflow.stopped')
   }
 
@@ -329,24 +349,21 @@ export class DurableWorkflow {
   async destroy(): Promise<void> {
     this.clearSchedules()
 
-    await this.provider.update<DurableWorkflowState>(this.instanceId, {
-      status: 'completed',
-      updatedAt: Date.now(),
-    })
+    await this.writeStatus('completed')
   }
 
   /**
    * Get the number of active timers
    */
   get timerCount(): number {
-    return getTimerIdsForWorkflow(this.instanceId).length
+    return this.getTimerIds().length
   }
 
   /**
    * Get timer IDs for this workflow
    */
   getTimerIds(): string[] {
-    return getTimerIdsForWorkflow(this.instanceId)
+    return getTimerIdsForWorkflow(this.timerOwner)
   }
 
   // ==========================================================================
