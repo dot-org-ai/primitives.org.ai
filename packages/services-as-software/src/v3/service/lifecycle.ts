@@ -90,9 +90,10 @@ function mutableEntry(serviceId: string): ServiceLifecycleEntry | undefined {
 // Each registration binds fresh methods. A copy with edited listing text
 // retains those methods, while an older revision with the same ID does not.
 function registeredEntry(service: Pick<ServiceInstance<unknown, unknown>, '$id' | 'verify'>) {
-  const entry = mutableEntry(service.$id)
-  if (!entry || entry.service.verify !== service.verify) {
-    throw new ServicePublishError({ code: 'NOT_FOUND', serviceId: service.$id })
+  const { $id, verify } = service
+  const entry = mutableEntry($id)
+  if (!entry || entry.service.verify !== verify) {
+    throw new ServicePublishError({ code: 'NOT_FOUND', serviceId: $id })
   }
   return entry
 }
@@ -106,8 +107,8 @@ export function beginVerification<TIn, TOut>(
   service: ServiceInstance<TIn, TOut>,
   options?: VerifyOpts
 ) {
-  const serviceId = service.$id
   const entry = registeredEntry(service)
+  const serviceId = entry.service.$id
   if (entry.state !== 'draft' && entry.state !== 'verified') {
     throw new ServicePublishError({
       code: 'UNVERIFIED',
@@ -115,26 +116,20 @@ export function beginVerification<TIn, TOut>(
       message: `Cannot verify a ${entry.state} service (${serviceId}).`,
     })
   }
-  entry.state = 'draft'
-  delete entry.verificationReport
-  delete entry.verifiedBehavior
+  // Reserve a fresh draft before a fixture getter can throw or start a newer
+  // attempt. Keep the original registration even when verifying an edited copy.
+  const draft: ServiceLifecycleEntry = { state: 'draft', service: entry.service }
+  registry.set(serviceId, draft)
 
-  // Invalidate the previous attempt before reading any fixtures, which can
-  // throw. Copy both together so shared predicates still run only once.
+  // Copy both together so shared predicates still run only once.
   const attempt = snapshot({ service, options })
   const behavior = snapshotBehavior(attempt.service as ServiceInstance<unknown, unknown>)
-  entry.verifiedBehavior = behavior
 
   const finishVerification = (report: VerificationReport) => {
-    if (
-      registry.get(serviceId) === entry &&
-      entry.state === 'draft' &&
-      entry.verifiedBehavior === behavior
-    ) {
-      // Only the attempt which owns this behavior can supply its report.
-      entry.verificationReport = snapshot(report)
-      ServiceLifecycle.markVerified(serviceId, report)
-    }
+    if (registry.get(serviceId) !== draft || draft.state !== 'draft') return
+    draft.verifiedBehavior = behavior
+    draft.verificationReport = snapshot(report)
+    ServiceLifecycle.markVerified(serviceId, report)
   }
   return { ...attempt, finishVerification }
 }

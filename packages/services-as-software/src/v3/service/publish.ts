@@ -10,13 +10,13 @@ import {
   getMarketplaceRepo,
   getRuntimeUnitRepo,
   type MarketplaceListing,
-  type MarketplaceRepo,
   type MarketplaceVisibility,
   type RuntimeUnit,
 } from '../marketplace/index.js'
 import type { ServiceInstance } from '../service.js'
 import type { Audience } from '../types.js'
 
+import { emitAction } from './emit-action.js'
 import { beginPublication, ServiceLifecycle } from './lifecycle.js'
 import { snapshot } from './reverify-policy.js'
 import type { VerificationReport } from './verify.js'
@@ -159,54 +159,6 @@ function buildListing(
 }
 
 // ============================================================================
-// SVO Action emission (round-9 follow-up: emit `publish` Action on success)
-// ============================================================================
-
-/**
- * Default publisher identity when `PublishOpts.publishedBy` is omitted.
- * `role:`-prefixed id is the `digital-objects` ThingRef convention for an
- * unattributed actor acting in a named role.
- */
-const DEFAULT_PUBLISHER = 'role:service-operator'
-
-/**
- * Best-effort SVO Action emission for `Service.publish` per CONTEXT.md.
- * Shape: `{ verb: 'publish', subject: <publisher>, object: <serviceRef>,
- * recipient: <listingId> }`.
- *
- * When the configured `MarketplaceRepo` is the `ai-database`-backed adapter
- * we route through the repo's `db.actions.create` surface; for the in-memory
- * default we skip emission (no Action store today — round-11+ wires a
- * standalone in-memory Action sink).
- *
- * Failure to emit MUST NOT fail the publish — the listing is the source of
- * truth and the Action log is observability. Emission errors are swallowed
- * with a `console.warn` so callers see them in dev without breaking prod.
- */
-async function emitPublishAction(
-  repo: MarketplaceRepo,
-  listing: MarketplaceListing,
-  publishedBy: string
-): Promise<void> {
-  try {
-    const { db } = repo as { db?: { actions?: { create(opts: unknown): Promise<unknown> } } }
-    await db?.actions?.create?.({
-      actor: publishedBy,
-      action: 'publish',
-      object: listing.serviceRef,
-      objectData: { listingRef: listing.$id, recipient: listing.$id },
-      meta: { archetype: listing.archetype, visibility: snapshot(listing.visibility) },
-    })
-  } catch (err) {
-    // Observability surface — do not fail publish on Action-log error.
-    console.warn(
-      `[Service.publish] SVO Action emission failed for ${listing.serviceRef} → ${listing.$id}:`,
-      err
-    )
-  }
-}
-
-// ============================================================================
 // Public API
 // ============================================================================
 
@@ -224,7 +176,12 @@ export async function publishService<TIn, TOut>(
   // Check and persist the same revision, even when option getters or callers
   // edit their service copy while publication is in progress.
   const service = snapshot(svc) as ServiceInstance<unknown, unknown>
-  const { visibility = 'public', tenantRef, force, publishedBy = DEFAULT_PUBLISHER } = opts ?? {}
+  const {
+    visibility = 'public',
+    tenantRef,
+    force,
+    publishedBy = 'role:service-operator',
+  } = opts ?? {}
   const repo = getMarketplaceRepo()
   const { report, release } = beginPublication(service, force)
   let listing: MarketplaceListing
@@ -245,6 +202,12 @@ export async function publishService<TIn, TOut>(
   }
   ServiceLifecycle.markPublished(listing.serviceRef, listing)
 
-  await emitPublishAction(repo, listing, publishedBy)
+  await emitAction(repo, {
+    actor: publishedBy,
+    action: 'publish',
+    object: listing.serviceRef,
+    objectData: { listingRef: listing.$id, recipient: listing.$id },
+    meta: { archetype: listing.archetype, visibility: snapshot(listing.visibility) },
+  })
   return snapshot(listing)
 }

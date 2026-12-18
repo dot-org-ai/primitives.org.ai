@@ -9,13 +9,18 @@
 
 import { createInvocationHandle } from '../invoke/runtime.js'
 import type { InvocationEvent } from '../invoke/invocation-event.js'
-import type { ProofPredicate } from 'business-as-code/finance'
+import { LoadBearingPass, OverallFloor, type ProofPredicate } from 'business-as-code/finance'
 
 import type { ServiceInstance } from '../service.js'
 import type { VersionVector } from '../lineage.js'
+import { emitAction } from './emit-action.js'
 import { beginVerification } from './lifecycle.js'
 import { getMarketplaceRepo } from '../marketplace/persistence.js'
-import { evaluatePredicate, type EvaluationContext } from './predicate-eval.js'
+import {
+  evaluatePredicate,
+  type EvaluationContext,
+  type RubricItemBreakdown,
+} from './predicate-eval.js'
 
 // ============================================================================
 // Public option + report types
@@ -57,7 +62,9 @@ export interface VerifyFixture {
   expect?: {
     predicate?: ProofPredicate
     floors?: {
+      /** Finite fraction from 0 to 1. Positive rates require a nonempty, scored rubric. */
       overallPassRate?: number
+      /** IDs of rubric items that must pass regardless of the overall rate. */
       loadBearing?: string[]
     }
   }
@@ -135,17 +142,35 @@ function snapshotVersionVector(svc: ServiceInstance<unknown, unknown>): VersionV
   }
 }
 
+/** A pass rate counts every item. A named check needs grades only on its own items. */
+function validRubric(items: RubricItemBreakdown[], requireAllGrades: boolean): boolean {
+  if (!Array.isArray(items)) return false
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (typeof item?.id !== 'string' || !item.id.trim() || seen.has(item.id)) return false
+    if (
+      requireAllGrades &&
+      item.score !== 0 &&
+      item.score !== 1 &&
+      typeof item.passed !== 'boolean'
+    ) {
+      return false
+    }
+    seen.add(item.id)
+  }
+  return true
+}
+
 /**
  * Run one fixture, retaining the events only when requested for logging.
  */
 async function runFixture<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   fixture: VerifyFixture,
-  collectEvents: boolean
+  events?: InvocationEvent<TOut>[]
 ): Promise<{
   passes: VerificationEvaluatorPass[]
   failure?: VerificationFailure
-  events: InvocationEvent<TOut>[]
 }> {
   const handle = createInvocationHandle<TIn, TOut>(svc, fixture.input as TIn, {
     tenantRef: '__verify__',
@@ -155,12 +180,11 @@ async function runFixture<TIn, TOut>(
   // the same rejection on the one-shot result to avoid an unhandled error.
   void handle.result.catch(() => {})
   const passes = fixture.context?.panelVerdict?.approvals ?? []
-  const events: InvocationEvent<TOut>[] = []
   let failure: VerificationFailure | undefined
   let deliveredOutput: unknown
 
   for await (const ev of handle.events) {
-    if (collectEvents) events.push(ev)
+    events?.push(ev)
     if (ev.kind === 'evaluator-signoff' && ev.verdict === 'reject') {
       failure = {
         reason: 'evaluator-rejected',
@@ -174,76 +198,37 @@ async function runFixture<TIn, TOut>(
     }
   }
 
-  if (failure) return { passes, failure, events }
+  if (failure) return { passes, failure }
 
   const context: EvaluationContext = { output: deliveredOutput, ...fixture.context }
+  const reject = (detail: string) => ({ passes, failure: { reason: 'predicate-failed', detail } })
   // An explicit fixture can repeat the contract. Run a shared predicate
   // only once, especially when it calls an external verifier.
-  for (const predicate of new Set([svc.outcomeContract?.predicate, fixture.expect?.predicate])) {
+  const predicates = new Set([svc.outcomeContract?.predicate, fixture.expect?.predicate])
+  const { overallPassRate: rate = 0, loadBearing = [] } = fixture.expect?.floors ?? {}
+  if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
+    return reject('overall-floor: overallPassRate must be a finite fraction from 0 to 1')
+  }
+  const rubric = context.rubricBreakdown ?? []
+  if (!Array.isArray(loadBearing)) return reject('load-bearing-pass: expected rubric item IDs')
+  if ((rate > 0 || loadBearing.length) && !validRubric(rubric, rate > 0)) {
+    return reject('invalid rubric: expected one grade per unique item ID')
+  }
+  if (loadBearing.length) predicates.add(LoadBearingPass(loadBearing))
+  if (rate > 0) {
+    const outOfTotal = rubric.length
+    if (!outOfTotal) return reject('overall-floor: missing rubric breakdown')
+    // Compare fractions to avoid rounding exact cutoffs up (0.28 * 25 > 7).
+    const base = Math.floor(rate * outOfTotal)
+    const minPasses = base / outOfTotal < rate ? base + 1 : base
+    predicates.add(OverallFloor({ minPasses, outOfTotal }))
+  }
+  for (const predicate of predicates) {
     if (!predicate) continue
     const result = await evaluatePredicate(predicate, context)
-    if (!result.passed) {
-      failure = {
-        reason: 'predicate-failed',
-        detail: result.failures.join('; ') || 'predicate failed',
-      }
-      return { passes, failure, events }
-    }
+    if (!result.passed) return reject(result.failures.join('; ') || 'predicate failed')
   }
-  return { passes, events }
-}
-
-// ============================================================================
-// SVO Action emission for verify-time events
-// ============================================================================
-
-/**
- * Default actor identity stamped on cascade-event-log emissions. Mirrors
- * the `role:`-prefixed convention used by `Service.publish` (publish.ts).
- */
-const DEFAULT_VERIFY_ACTOR = 'role:verifier'
-
-/**
- * Best-effort SVO Action emission for a single verify-time
- * {@link InvocationEvent}.
- *
- * Mirrors the `emitPublishAction` pattern in `service/publish.ts`: duck-types
- * the configured `MarketplaceRepo` for a `db.actions.create` surface (the
- * `ai-database`-backed adapter exposes one; the in-memory default does not).
- * Returns the minted Action `$id` on success, `undefined` when the repo has
- * no Action sink or the create call rejects (failure must NOT break verify
- * — emission is observability, not source of truth).
- */
-async function emitVerifyEventAction(
-  svc: ServiceInstance<unknown, unknown>,
-  event: InvocationEvent<unknown>,
-  tags: string[]
-): Promise<string | undefined> {
-  const repo = getMarketplaceRepo()
-  // Duck-type check: ai-database adapter exposes a `db` field with an
-  // `actions.create` API. The in-memory adapter does not — skip silently.
-  const dbHolder = repo as unknown as {
-    db?: { actions?: { create(opts: unknown): Promise<{ $id?: string; id?: string } | unknown> } }
-  }
-  const create = dbHolder.db?.actions?.create
-  if (typeof create !== 'function') return undefined
-
-  try {
-    const { kind, ...payload } = event as { kind: string } & Record<string, unknown>
-    const result = await create.call(dbHolder.db!.actions, {
-      actor: DEFAULT_VERIFY_ACTOR,
-      action: 'verify-step',
-      object: svc.$id,
-      objectData: { event: kind, payload },
-      meta: { tags },
-    })
-    // Action providers vary in id field shape; accept either `$id` or `id`.
-    const ref = result as { $id?: string; id?: string } | undefined
-    return ref?.$id ?? ref?.id
-  } catch (err) {
-    console.warn(`[Service.verify] cascade-event-log emission failed for ${svc.$id}:`, err)
-    return undefined
-  }
+  return { passes }
 }
 
 // ============================================================================
@@ -265,33 +250,31 @@ export async function verifyService<TIn, TOut>(
   const passingFixtures: string[] = []
   const evaluatorPasses: VerificationEvaluatorPass[] = []
   const failures: VerificationFailure[] = []
-  const collectedEvents: InvocationEvent<unknown>[] = []
+  const events: InvocationEvent<TOut>[] | undefined =
+    opts?.emitToCascadeEventLog === true ? [] : undefined
 
-  const collectEvents = opts?.emitToCascadeEventLog === true
   for (const [index, fixture] of fixtures.entries()) {
-    const { passes, failure, events } = await runFixture(svc, fixture, collectEvents)
+    const { passes, failure } = await runFixture(svc, fixture, events)
     evaluatorPasses.push(...passes)
     if (failure) failures.push(failure)
     else passingFixtures.push(`${reportId}#fixture-${index}`)
-    if (collectEvents) collectedEvents.push(...(events as InvocationEvent<unknown>[]))
   }
 
   const passed = failures.length === 0
 
-  // When the caller asked for cascade-event-log emission AND the configured
-  // MarketplaceRepo exposes a `db.actions.create` surface (ai-database
-  // adapter), fan each collected InvocationEvent out to the SVO Action log
-  // tagged with `opts.cascadeEventTags`. The minted Action `$id`s are
-  // captured into `report.emittedEvents`. When no DB-backed repo is wired
-  // (in-memory default), this resolves to an empty array — same surface,
-  // no real emission. Emission failures are swallowed (observability, not
-  // source of truth).
   let emittedEvents: string[] | undefined
-  if (collectEvents) {
-    emittedEvents = []
+  if (events) {
+    const repo = getMarketplaceRepo()
     const tags = opts?.cascadeEventTags ?? []
-    for (const event of collectedEvents) {
-      const ref = await emitVerifyEventAction(svc as ServiceInstance<unknown, unknown>, event, tags)
+    emittedEvents = []
+    for (const { kind, ...payload } of events) {
+      const ref = await emitAction(repo, {
+        actor: 'role:verifier',
+        action: 'verify-step',
+        object: svc.$id,
+        objectData: { event: kind, payload },
+        meta: { tags },
+      })
       if (ref !== undefined) emittedEvents.push(ref)
     }
   }

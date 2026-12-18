@@ -26,6 +26,7 @@ import {
   publishService,
   registerVerifier,
   verifyService,
+  type EvaluationContext,
   type PanelVerdict,
 } from '../../src/v3/index.js'
 
@@ -84,6 +85,75 @@ beforeEach(() => {
 })
 
 describe('Service.verify', () => {
+  it('cannot certify a service after a fixture getter starts a newer failed attempt', async () => {
+    const service = defineService()
+    let newer!: ReturnType<typeof service.verify>
+    const earlier = service.verify({
+      fixtures: [
+        {
+          input: '42',
+          get context() {
+            newer = service.verify({ fixtures: [{ input: 'unsigned' }] })
+            return signed
+          },
+        },
+      ],
+    })
+
+    expect((await earlier).passed).toBe(true)
+    expect((await newer).passed).toBe(false)
+    expect(ServiceLifecycle.getVerificationReport(service.$id)).toBeUndefined()
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('continues verification and publication when the action log is unavailable', async () => {
+    const service = defineService()
+    const error = new Error('action log unavailable')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    Object.assign(getMarketplaceRepo(), {
+      db: {
+        get actions(): never {
+          throw error
+        },
+      },
+    })
+    try {
+      const report = await service.verify({
+        fixtures: [{ input: '42', context: signed }],
+        emitToCascadeEventLog: true,
+      })
+      expect(report).toMatchObject({ passed: true, emittedEvents: [] })
+      expect(warn).toHaveBeenCalledWith(expect.any(String), error)
+      warn.mockClear()
+      await expect(service.publish()).resolves.toMatchObject({ serviceRef: service.$id })
+      expect(warn).toHaveBeenCalledWith(expect.any(String), error)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('records both action ID formats in event order and forwards tags', async () => {
+    const service = defineService()
+    const create = vi
+      .fn()
+      .mockResolvedValueOnce({ $id: 'first' })
+      .mockResolvedValueOnce({ id: 'second' })
+    Object.assign(getMarketplaceRepo(), { db: { actions: { create } } })
+    const report = await service.verify({
+      fixtures: [{ input: '42', context: signed }],
+      emitToCascadeEventLog: true,
+      cascadeEventTags: ['test'],
+    })
+    expect(report.emittedEvents).toEqual(['first', 'second'])
+    expect(create).toHaveBeenCalledWith({
+      actor: 'role:verifier',
+      action: 'verify-step',
+      object: service.$id,
+      objectData: { event: 'delivered', payload: { payload: 'receipt-42' } },
+      meta: { tags: ['test'] },
+    })
+  })
+
   it('cannot verify the reviewer contract by temporarily accepting seller evidence', async () => {
     const service = defineService()
     const contract = service.outcomeContract!
@@ -125,6 +195,68 @@ describe('Service.verify', () => {
     })
     expect(report.passed).toBe(true)
     expect(verify).toHaveBeenCalledTimes(1)
+  })
+
+  it('requires named rubric items and the overall pass rate in addition to the contract', async () => {
+    const service = defineService()
+    // 0.28 * 25 rounds above 7, but exactly 7 passing items meet the floor.
+    const rubricBreakdown = Array.from({ length: 25 }, (_, i) => ({
+      id: String(i),
+      passed: i < 7,
+    }))
+    const fixture = (overallPassRate: number, ...loadBearing: string[]) => ({
+      input: '42',
+      context: { ...signed, rubricBreakdown },
+      expect: { floors: { overallPassRate, loadBearing } },
+    })
+    const report = await service.verify({
+      fixtures: [
+        fixture(0.28, '0', '6'),
+        {
+          input: '42',
+          context: { ...signed, rubricBreakdown: [{ id: 'tax', score: 1 }, { id: 'fee' }] },
+          expect: { floors: { loadBearing: ['tax'] } },
+        },
+        fixture(0.29, '0'),
+        fixture(0.28, '7'),
+        fixture(0, 'missing'),
+        { ...fixture(0.28), context: { rubricBreakdown } },
+      ],
+    })
+    expect(report.passingFixtures).toEqual([`${report.$id}#fixture-0`, `${report.$id}#fixture-1`])
+    expect(report.failures.map((failure) => failure.detail)).toEqual([
+      expect.stringContaining('overall-floor'),
+      expect.stringContaining('load-bearing-pass'),
+      expect.stringContaining('missing'),
+      expect.stringContaining('human-sign'),
+    ])
+    await expectRejectedWithoutWrites(service.publish({ force: true }))
+  })
+
+  it('rejects invalid rates and requires valid rubric evidence for positive rates', async () => {
+    const service = defineService()
+    const fixture = (overallPassRate: number, context: EvaluationContext = signed) => ({
+      input: '42',
+      context,
+      expect: { floors: { overallPassRate } },
+    })
+    const valid = { ...signed, rubricBreakdown: [{ id: 'tax', score: 1 as const }] }
+    const report = await service.verify({
+      fixtures: [
+        fixture(0),
+        fixture(1, valid),
+        fixture(0.01),
+        fixture(0.01, { ...signed, rubricBreakdown: [] }),
+        fixture(0.01, { ...signed, rubricBreakdown: [{ id: 'tax' }, { id: 'fee', passed: true }] }),
+        fixture(0.01, {
+          ...signed,
+          rubricBreakdown: [...valid.rubricBreakdown, ...valid.rubricBreakdown],
+        }),
+        ...[-1, 1.1, NaN, Infinity].map((rate) => fixture(rate, valid)),
+      ],
+    })
+    expect(report.passingFixtures).toEqual([`${report.$id}#fixture-0`, `${report.$id}#fixture-1`])
+    expect(report.failures).toHaveLength(8)
   })
 
   it('requires every explicit fixture to prove the contract, even with a passing expectation', async () => {
