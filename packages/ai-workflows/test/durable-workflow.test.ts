@@ -5,13 +5,13 @@
 import { setImmediate } from 'node:timers/promises'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createMemoryProvider, type DigitalObjectsProvider } from 'digital-objects'
-import type { EveryProxy, WorkflowContext } from '../types.js'
+import type { EveryProxy, WorkflowContext } from '../src/types.js'
 import {
   DurableWorkflow,
   createDurableWorkflow,
   type DurableHistoryEntry,
   type DurableWorkflowState,
-} from '../durable-workflow.js'
+} from '../src/durable-workflow.js'
 
 // Simulate a remote provider that takes a snapshot before a slow write.
 function delayNextUpdate(provider: DigitalObjectsProvider) {
