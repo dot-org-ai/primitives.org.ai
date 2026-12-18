@@ -139,46 +139,37 @@ function isZodLike(s: unknown): s is ZodLikeSchema {
 // Per-kind evaluators
 // ============================================================================
 
-function evalSchemaMatch(
+async function evalSchemaMatch(
   predicate: Extract<ProofPredicate, { kind: 'schema-match' }>,
   ctx: EvaluationContext
-): PredicateEvalResult {
-  if (ctx.output === undefined) {
-    return {
-      passed: false,
-      failures: ['schema-match: no output captured during verify run'],
-    }
-  }
-  const schema = predicate.schema
-  if (isStandardSchema(schema)) {
-    const result = schema['~standard'].validate(ctx.output)
-    // Standard Schema returns `{ value }` on success or `{ issues }` on fail.
-    // The result may be Promise-like, but verify-time wires only sync
-    // validators today (mirrors how Schema<T> is consumed elsewhere in v3).
-    if (result instanceof Promise) {
-      return {
-        passed: false,
-        failures: ['schema-match: async Standard-Schema validators not yet supported'],
-      }
-    }
-    if ('issues' in result && result.issues !== undefined) {
-      const issueText = result.issues.map((i) => i.message ?? '(no message)').join('; ')
-      return {
-        passed: false,
-        failures: [`schema-match: ${issueText || 'validation failed'}`],
-      }
-    }
-    return { passed: true, failures: [] }
-  }
-  if (isZodLike(schema)) {
-    const r = schema.safeParse(ctx.output)
-    if (r.success) return { passed: true, failures: [] }
-    const msg = r.error?.message ?? 'validation failed'
-    return { passed: false, failures: [`schema-match: ${msg}`] }
-  }
-  return {
+): Promise<PredicateEvalResult> {
+  const fail = (reason: string): PredicateEvalResult => ({
     passed: false,
-    failures: ['schema-match: predicate.schema is neither Standard-Schema nor Zod-shaped'],
+    failures: [`schema-match: ${reason}`],
+  })
+  if (ctx.output === undefined) return fail('no output captured during verify run')
+
+  const schema = predicate.schema
+  try {
+    if (isStandardSchema(schema)) {
+      const result = await schema['~standard'].validate(ctx.output)
+      if (Array.isArray(result?.issues)) {
+        const detail = result.issues.map((issue) => issue?.message ?? '(no message)').join('; ')
+        return fail(detail || 'validation failed')
+      }
+      // A transform can produce undefined, but success must still include the value key.
+      if (result && typeof result === 'object' && 'value' in result && result.issues === undefined)
+        return { passed: true, failures: [] }
+      return fail('invalid Standard Schema result')
+    }
+    if (isZodLike(schema)) {
+      const result = schema.safeParse(ctx.output)
+      if (result.success === true) return { passed: true, failures: [] }
+      return fail(result.error?.message ?? 'validation failed')
+    }
+    return fail('predicate.schema is neither Standard-Schema nor Zod-shaped')
+  } catch (error) {
+    return fail(`validator threw — ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
