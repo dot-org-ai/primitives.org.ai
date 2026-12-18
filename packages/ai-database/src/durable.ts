@@ -227,9 +227,9 @@ export class DurableProvider implements DBProvider {
       )
         throw Error('incomplete_snapshot')
     }
-    // Later requests send only asOf, but the original receipt still applies.
-    for (const receipt of this.#snapshot?.atLeast ?? []) covered(receipt)
-    // A commit names one set of owner heads, regardless of query or row order.
+    // The first read establishes receipt coverage. Later reads must match
+    // that entire set of owner heads, regardless of query or row order.
+    for (const receipt of options.atLeast ?? []) covered(receipt)
     if (this.#pin) {
       if (heads.size !== this.#pin.heads.length) throw Error('incomplete_snapshot')
       for (const head of this.#pin.heads) covered(head, true)
