@@ -22,6 +22,7 @@ import {
   validProgress,
   validScheduledTime,
 } from './eligibility.js'
+import { pageTasks } from './query.js'
 import { WorkerEntrypoint, RpcTarget, DurableObject } from 'cloudflare:workers'
 import type {
   CreateTaskOptions,
@@ -407,33 +408,7 @@ export class TaskStateDO extends DurableObject<Env> {
       )
     }
 
-    // Sort
-    if (options.sortBy) {
-      results.sort((a, b) => {
-        let aVal: number
-        let bVal: number
-
-        switch (options.sortBy) {
-          case 'createdAt':
-            aVal = a.createdAt.getTime()
-            bVal = b.createdAt.getTime()
-            break
-          case 'priority':
-            aVal = priorityOrder[a.priority]
-            bVal = priorityOrder[b.priority]
-            break
-          default:
-            return 0
-        }
-
-        return options.sortOrder === 'desc' ? bVal - aVal : aVal - bVal
-      })
-    }
-
-    // Pagination
-    const offset = options.offset ?? 0
-    const limit = options.limit ?? results.length
-    return results.slice(offset, offset + limit)
+    return pageTasks(results, options)
   }
 
   async getStats(): Promise<TaskStats> {

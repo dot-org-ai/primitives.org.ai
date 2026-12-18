@@ -19,14 +19,8 @@ import type {
   TaskEvent,
 } from './types.js'
 
-import {
-  isBlocking,
-  isDue,
-  isTerminal,
-  priorityOrder,
-  reconcile,
-  validProgress,
-} from './eligibility.js'
+import { isBlocking, isDue, isTerminal, reconcile, validProgress } from './eligibility.js'
+import { pageTasks } from './query.js'
 
 const statusEvent: Record<TaskStatus, TaskEvent['type']> = {
   pending: 'progress',
@@ -208,43 +202,7 @@ class InMemoryTaskQueue implements TaskQueue {
       })
     }
 
-    // Sort
-    if (options.sortBy) {
-      results.sort((a, b) => {
-        let aVal: number
-        let bVal: number
-
-        switch (options.sortBy) {
-          case 'createdAt':
-            aVal = a.createdAt.getTime()
-            bVal = b.createdAt.getTime()
-            break
-          case 'priority':
-            aVal = priorityOrder[a.priority]
-            bVal = priorityOrder[b.priority]
-            break
-          case 'deadline':
-            aVal = a.deadline?.getTime() || Infinity
-            bVal = b.deadline?.getTime() || Infinity
-            break
-          case 'status':
-            aVal = a.status.charCodeAt(0)
-            bVal = b.status.charCodeAt(0)
-            break
-          default:
-            return 0
-        }
-
-        return options.sortOrder === 'desc' ? bVal - aVal : aVal - bVal
-      })
-    }
-
-    // Pagination
-    const offset = options.offset ?? 0
-    const limit = options.limit ?? results.length
-    results = results.slice(offset, offset + limit)
-
-    return results
+    return pageTasks(results, options)
   }
 
   async getNextForWorker(worker: WorkerRef): Promise<AnyTask | undefined> {

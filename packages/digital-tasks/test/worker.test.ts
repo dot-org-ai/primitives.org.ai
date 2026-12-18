@@ -691,6 +691,11 @@ describe('TaskServiceCore (RpcTarget)', () => {
       expect(offset[0].id).toBe(all[1].id)
     })
 
+    it('sorts by ascending priority by default before taking the page', async () => {
+      const page = await service.list({ sortBy: 'priority', offset: 1, limit: 2 })
+      expect(page.map((task) => task.name)).toEqual(['Task B', 'Task A'])
+    })
+
     it('sorts by createdAt', async () => {
       const sorted = await service.list({ sortBy: 'createdAt', sortOrder: 'asc' })
 
