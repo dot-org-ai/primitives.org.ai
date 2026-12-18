@@ -413,9 +413,74 @@ describe('scoped provider', () => {
       .mockResolvedValueOnce({ pins, rows: [edge] })
       .mockResolvedValueOnce({ pins, rows: [agent] })
     const nested = await db.Edition.list().map(({ members }) =>
-      members.map((item) => (item.$type === 'User' ? item.name : item.edition.remaining))
+      members.map((item) => (item.$type === 'Agent' ? item.edition.remaining : item.name))
     )
     expect(nested).toEqual([[1]])
+    expect(query.mock.calls.slice(4).map(([, , options]) => options)).toEqual(
+      Array.from({ length: 4 }, () => ({ asOf: ['v1'] }))
+    )
+  })
+
+  test('projects each stored union member using its own type and only its chosen relation', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('Team', 't', {
+      members: ['same', 'same', 'same'],
+      members$matchedTypes: ['User', 'Agent', 'Agent'],
+    })
+    await provider.create('User', 'same', { name: 'Alice', edition: 'unused' })
+    await provider.create('Agent', 'same', { edition: 'last' })
+    await provider.create('Edition', 'last', { remaining: 1 })
+    const db = DB(
+      {
+        Team: { members: ['->User|Agent'] },
+        User: { name: 'string', edition: '->Edition' },
+        Agent: { edition: '->Edition' },
+        Edition: { remaining: 'number' },
+      } as const,
+      { provider }
+    )
+    const get = vi.spyOn(provider, 'get')
+    const values = await db.Team.list().map(({ members }) =>
+      members.map((item) => (item.$type === 'User' ? item.name : item.edition.remaining))
+    )
+    expect(values).toEqual([['Alice', 1, 1]])
+    expect(get.mock.calls).toEqual([
+      ['User', 'same'],
+      ['Agent', 'same'],
+      ['Edition', 'last'],
+    ])
+  })
+
+  test('marks the actual type of a singular inverse union', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('Edition', 'e', {})
+    await provider.create('Agent', 'a', {})
+    await provider.relate('Agent', 'a', 'editions', 'Edition', 'e')
+    const db = DB(
+      {
+        Edition: { owner: '<-User|Agent' },
+        User: { editions: ['->Edition'] },
+        Agent: { editions: ['->Edition'] },
+      } as const,
+      { provider }
+    )
+    const edition = await db.Edition.get('e')
+    expect(await edition!.owner).toMatchObject({ $type: 'Agent', $matchedType: 'Agent' })
+  })
+
+  test('async projections expose only the final result or callback error', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('User', 'u', { name: 'Alice' })
+    await provider.create('Book', 'b', { author: 'u' })
+    const db = DB({ Book: { author: '->User' }, User: { name: 'string' } } as const, { provider })
+    const books = db.Book.list()
+    const names = await books.map(async (book) => book.author.name)
+    expect(await Promise.all(names)).toEqual(['Alice'])
+    const failure = Error('callback failed')
+    const results = await books.map(async (book) => {
+      if (book.author.name === 'Alice') throw failure
+    })
+    await expect(Promise.all(results)).rejects.toBe(failure)
   })
 
   test('pins caller generations per owner across retries and rejects stale mutations or receipts', async () => {

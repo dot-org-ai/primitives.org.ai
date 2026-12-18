@@ -491,11 +491,10 @@ const result = await names
 
 ### Batch Relationship Loading
 
-A list projection collects the relations it reads, then looks up each distinct
-type and ID once per field. The provider determines how many queries that
-requires. Keep relation callbacks pure because the mapper can call them once
-to discover fields and again with loaded records. Concurrent projections of
-one database promise share the same read.
+A list projection loads relations as the callback reads them. Stored references
+share one lookup per type and ID across the projection. Keep the callback pure
+and synchronous because the mapper replays it as each requested relation
+loads. Concurrent projections of one database promise share the same list read.
 
 ```typescript
 const enriched = await db.Lead.list().map(lead => ({

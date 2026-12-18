@@ -686,7 +686,7 @@ export function hydrateEntity(
                 const from = (candidate['$id'] || candidate['id']) as string
                 const rows = await provider.related(type, from, link)
                 if (rows.some((row) => (row['$id'] || row['id']) === id))
-                  return hydrateEntity(candidate, target, schema, resolveProvider, arrayItems)
+                  return hydrateRelated(candidate, target.name, !!union)
               }
             }
           }
