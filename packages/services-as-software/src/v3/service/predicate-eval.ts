@@ -321,7 +321,8 @@ function evalRubric(
   }
 
   if (overall) {
-    if (passes >= predicate.minPasses) return { passed: true, failures: [] }
+    if (breakdown.length === predicate.outOfTotal && passes >= predicate.minPasses)
+      return { passed: true, failures: [] }
     return {
       passed: false,
       failures: [

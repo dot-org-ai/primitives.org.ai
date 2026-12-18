@@ -264,6 +264,27 @@ describe('Service.verify', () => {
     expect(report.failures).toHaveLength(8)
   })
 
+  it('requires exactly the declared number of grades even when enough items pass', async () => {
+    const overall = OverallFloor({ minPasses: 2, outOfTotal: 3 })
+    const grades = ['tax', 'fee', 'total', 'extra'].map((id) => ({ id, passed: true }))
+    const contract = defineService(AND(reviewer, overall))
+    const result = await contract.verify({
+      fixtures: [{ input: '42', context: { ...signed, rubricBreakdown: grades.slice(0, 2) } }],
+    })
+    expect(result.passed).toBe(false)
+
+    const explicit = await defineService().verify({
+      fixtures: [
+        {
+          input: '42',
+          context: { ...signed, rubricBreakdown: grades },
+          expect: { predicate: overall },
+        },
+      ],
+    })
+    expect(explicit.passed).toBe(false)
+  })
+
   it('rejects repeated rubric IDs in outcome contracts and explicit fixture predicates', async () => {
     const tax = { id: 'tax', passed: true }
     const overall = OverallFloor({ minPasses: 2, outOfTotal: 2 })
