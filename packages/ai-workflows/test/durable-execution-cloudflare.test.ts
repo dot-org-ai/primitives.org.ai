@@ -14,7 +14,7 @@
  * against the captured calls.
  */
 
-import { assert, describe, expect, it, vi } from 'vitest'
+import { assert, describe, expect, expectTypeOf, it, vi } from 'vitest'
 
 import {
   createCloudflareWorkflowsDurableExecution,
@@ -205,6 +205,7 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
         delay: async () => {},
       })
       const result = await dx.run('compute', async () => 42, undefined)
+      expectTypeOf(result).toEqualTypeOf<number>()
       expect(result).toBe(42)
     })
 
@@ -256,15 +257,30 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
     })
 
     it('returns the instance handle when waitForCompletion is false', async () => {
-      const { binding } = makeFakeBinding()
+      const { binding, instances } = makeFakeBinding({
+        statuses: [{ status: 'queued' }, { status: 'complete', output: 'done' }],
+      })
       const dx = createCloudflareWorkflowsDurableExecution({
         binding,
         waitForCompletion: false,
       })
-      const result = (await dx.run('fire', async () => 'unused', undefined)) as unknown
-      expect(result).toBeDefined()
-      expect(typeof (result as WorkflowInstanceLike).id).toBe('string')
+      expectTypeOf(dx).not.toMatchTypeOf<DurableExecutionAdapter>()
+      const instance = await dx.run('fire', async () => 'done', undefined)
+      expectTypeOf(instance).toEqualTypeOf<WorkflowInstanceLike>()
+      expect(instance).toBe(instances[0])
+      await expect(instance.status()).resolves.toEqual({ status: 'queued' })
     })
+
+    it.each([true, false])(
+      'supports a runtime waitForCompletion flag (%s)',
+      async (waitForCompletion) => {
+        const { binding, instances } = makeFakeBinding()
+        const dx = createCloudflareWorkflowsDurableExecution({ binding, waitForCompletion })
+        const result = await dx.run('dynamic', async () => 'ok', undefined)
+        expectTypeOf(result).toEqualTypeOf<string | WorkflowInstanceLike>()
+        expect(result).toBe(waitForCompletion ? 'ok' : instances[0])
+      }
+    )
 
     it('implicitly registers the workflow body the first time run is called', async () => {
       const { binding } = makeFakeBinding()
@@ -515,6 +531,15 @@ describe('createCloudflareWorkflowsDurableExecution', () => {
       await expect(dx.runSchedule('missing')).rejects.toThrow(/no schedule registered/)
     })
 
+    it('returns the scheduled instance when waitForCompletion is false', async () => {
+      const { binding, instances } = makeFakeBinding()
+      const dx = createCloudflareWorkflowsDurableExecution({ binding, waitForCompletion: false })
+      dx.defineSchedule('nightly', '0 0 * * *', async () => 'done')
+      const instance = await dx.runSchedule('nightly')
+      expectTypeOf(instance).toEqualTypeOf<WorkflowInstanceLike>()
+      expect(instance).toBe(instances[0])
+    })
+
     it('repeated unsubscribe cannot cancel a replacement with the same name', async () => {
       const { binding } = makeFakeBinding()
       const dx = createCloudflareWorkflowsDurableExecution({ binding })
@@ -615,7 +640,7 @@ describe('createWorkflowEntrypoint', () => {
 
   it('extends a supplied Base class so users can pass cloudflare:workers WorkflowEntrypoint', async () => {
     const { binding } = makeFakeBinding()
-    const dx = createCloudflareWorkflowsDurableExecution({ binding })
+    const dx = createCloudflareWorkflowsDurableExecution({ binding, waitForCompletion: false })
     dx.register('echo', async (ctx) => ctx.input)
 
     // Stand-in for `WorkflowEntrypoint` from `cloudflare:workers`. We capture
