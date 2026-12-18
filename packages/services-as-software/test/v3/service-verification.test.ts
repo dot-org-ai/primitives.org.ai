@@ -16,6 +16,8 @@ import {
   AiDatabaseMarketplaceRepo,
   AiDatabaseRuntimeUnitRepo,
   EvaluatorPanel,
+  InMemoryMarketplaceRepo,
+  InMemoryServiceCollection,
   MarketplaceRepoSchema,
   Service,
   ServiceLifecycle,
@@ -23,6 +25,7 @@ import {
   __resetVerifiersForTests,
   configureMarketplaceRepo,
   configureRuntimeUnitRepo,
+  configureServiceCollection,
   getMarketplaceRepo,
   getRuntimeUnitRepo,
   publishService,
@@ -384,6 +387,44 @@ async function expectRejectedWithoutWrites(attempt: Promise<unknown>) {
   expect(await getRuntimeUnitRepo().list()).toEqual([])
   expect(await getMarketplaceRepo().list()).toEqual([])
 }
+
+describe('Service.collection', () => {
+  it.each(['name', 'recent', 'popularity'] as const)(
+    'resumes in %s order when listing IDs disagree with names and dates',
+    async (orderBy) => {
+      const service = await verifiedService()
+      const listing = await service.publish()
+      const repo = getMarketplaceRepo()
+      // All three have the same rendered headline. The two newest tie on name and date.
+      await repo.put({ ...listing, name: 'Beta', publishedAt: '2026-01-01T00:00:00Z' })
+      const newer = { ...listing, publishedAt: '2026-01-02T00:00:00Z' }
+      await repo.put({ ...newer, $id: 'z', name: 'Alpha' })
+      await repo.put({ ...newer, $id: 'a', name: 'alpha' })
+
+      const ids = orderBy === 'popularity' ? ['a', listing.$id, 'z'] : ['a', 'z', listing.$id]
+      const opts = { orderBy, pageSize: 2 }
+      const first = await Service.collection({}, opts)
+      expect(first.items.map((row) => row.$id)).toEqual(ids.slice(0, 2))
+      expect(first.nextCursor).toEqual({ popularityScore: 0, serviceId: ids[1] })
+      const last = await Service.collection({}, { ...opts, after: first.nextCursor! })
+      expect(last.items.map((row) => row.$id)).toEqual(ids.slice(2))
+      expect(last.nextCursor).toBeUndefined()
+    }
+  )
+
+  it('follows repository changes unless a collection is configured explicitly', async () => {
+    const service = await verifiedService()
+    const listing = await service.publish()
+    const original = getMarketplaceRepo()
+    expect((await Service.collection()).items).toEqual([listing])
+    configureMarketplaceRepo(new InMemoryMarketplaceRepo())
+    expect((await Service.collection()).items).toEqual([])
+
+    configureServiceCollection(new InMemoryServiceCollection(original))
+    configureMarketplaceRepo(new InMemoryMarketplaceRepo())
+    expect((await Service.collection()).items).toEqual([listing])
+  })
+})
 
 describe('Service.publish', () => {
   it('requires a tenant and pins the verified service before reading the tenant reference', async () => {

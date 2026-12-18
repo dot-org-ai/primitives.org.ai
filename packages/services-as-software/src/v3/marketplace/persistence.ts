@@ -63,9 +63,11 @@ export type RuntimeUnitListFilter = RuntimeUnitFilter
 
 let activeMarketplaceRepo: MarketplaceRepo = new InMemoryMarketplaceRepo()
 let activeRuntimeUnitRepo: RuntimeUnitRepo = new InMemoryRuntimeUnitRepo()
-// Default {@link ServiceCollection} wraps whatever {@link MarketplaceRepo} is
-// active at the time of first read; replace via {@link configureServiceCollection}.
-let activeServiceCollection: ServiceCollection | undefined
+// Resolve the repository on each page, even after a caller has obtained the collection.
+const defaultServiceCollection = new InMemoryServiceCollection({
+  list: (filter) => activeMarketplaceRepo.list(filter),
+})
+let activeServiceCollection: ServiceCollection = defaultServiceCollection
 
 // ============================================================================
 // Factory-pattern accessors
@@ -110,15 +112,8 @@ export function configureRuntimeUnitRepo(repo: RuntimeUnitRepo): void {
  * Get the currently-configured {@link ServiceCollection}. Defaults to an
  * {@link InMemoryServiceCollection} wrapping the active
  * {@link MarketplaceRepo}; replace via {@link configureServiceCollection}.
- *
- * The default is constructed lazily on first read so that callers who
- * configure a custom {@link MarketplaceRepo} via {@link configureMarketplaceRepo}
- * don't get a collection pinned to a stale repo.
  */
 export function getServiceCollection(): ServiceCollection {
-  if (activeServiceCollection === undefined) {
-    activeServiceCollection = new InMemoryServiceCollection(activeMarketplaceRepo)
-  }
   return activeServiceCollection
 }
 
@@ -137,7 +132,7 @@ export function configureServiceCollection(collection: ServiceCollection): void 
 export function __resetMarketplaceReposForTests(): void {
   activeMarketplaceRepo = new InMemoryMarketplaceRepo()
   activeRuntimeUnitRepo = new InMemoryRuntimeUnitRepo()
-  activeServiceCollection = undefined
+  activeServiceCollection = defaultServiceCollection
 }
 
 // ============================================================================
