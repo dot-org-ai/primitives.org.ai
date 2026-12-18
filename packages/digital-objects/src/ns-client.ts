@@ -196,26 +196,21 @@ export class NSClient implements DigitalObjectsProvider {
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
     const params = new URLSearchParams({ noun })
-    if (options?.limit) params.set('limit', String(options.limit))
+    if (options?.limit !== undefined) params.set('limit', String(options.limit))
     if (options?.offset) params.set('offset', String(options.offset))
     if (options?.orderBy) params.set('orderBy', options.orderBy)
     if (options?.order) params.set('order', options.order)
-
-    const results = await this.request<Thing<T>[]>('/things', undefined, params)
-
-    // Apply where filter client-side (NS server doesn't support where in URL)
-    if (options?.where) {
-      return results.filter((thing) => {
-        for (const [key, value] of Object.entries(options.where!)) {
-          if ((thing.data as Record<string, unknown>)[key] !== value) {
-            return false
-          }
-        }
-        return true
-      })
+    const filters = Object.entries(options?.where ?? {})
+    for (const [key, value] of filters) {
+      params.set(`where.${key}`, JSON.stringify(value) ?? '')
     }
 
-    return results
+    const results = await this.request<Thing<T>[]>('/things', undefined, params)
+    // Older namespaces ignore typed filters. Keep unrelated rows out of their responses.
+    if (!filters.length) return results
+    return results.filter(({ data }) =>
+      filters.every(([key, value]) => (data as Record<string, unknown>)[key] === value)
+    )
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {

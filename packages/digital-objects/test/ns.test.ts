@@ -178,7 +178,8 @@ const createMockSqlStorage = (): MockSqlStorage => {
       const limitMatch = sql.match(/LIMIT \?/)
       if (limitMatch) {
         const limit = params[paramIndex++] as number
-        results = results.slice(0, limit)
+        const offset = Number(params[paramIndex] ?? 0)
+        results = results.slice(offset, offset + limit)
       }
 
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
@@ -988,6 +989,22 @@ describe('NS Durable Object', () => {
         expect(response.status).toBe(200)
         const things = await response.json()
         expect(things).toHaveLength(2)
+      })
+
+      it('filters interleaved workflow events before paging through the HTTP client', async () => {
+        const client = new NSClient({
+          baseUrl: 'https://example.com',
+          fetch: (input, init) => ns.fetch(new Request(input, init)),
+        })
+        const workflowId = 'a&b=1+2'
+        for (const [index, id] of ['other', workflowId, 'other', workflowId].entries()) {
+          await ns.create('WorkflowEvent', { workflowId: id }, String(index))
+        }
+        const query = { where: { workflowId }, limit: 1 }
+        expect(await client.list('WorkflowEvent', query)).toMatchObject([{ id: '1' }])
+        expect(await client.list('WorkflowEvent', { ...query, offset: 1 })).toMatchObject([
+          { id: '3' },
+        ])
       })
 
       it('PATCH /things/:id should update a thing', async () => {

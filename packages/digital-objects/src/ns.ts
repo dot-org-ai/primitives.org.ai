@@ -343,21 +343,31 @@ export class NS implements DigitalObjectsProvider {
         if (offset) options.offset = parseInt(offset, 10)
         if (orderBy) options.orderBy = orderBy
         if (order === 'asc' || order === 'desc') options.order = order
-        // Parse where parameter: format is "field=value" or "field1=value1&field2=value2"
+        // Preserve legacy where=field=value requests.
+        const where: Record<string, unknown> = {}
         if (whereParam) {
-          const where: Record<string, unknown> = {}
           for (const pair of whereParam.split('&')) {
             const eqIdx = pair.indexOf('=')
             if (eqIdx > 0) {
               const key = pair.substring(0, eqIdx)
               const value = pair.substring(eqIdx + 1)
-              // Validation happens in list() method, but we validate here too for early error detection
               validateWhereField(key)
               where[key] = value
             }
           }
-          options.where = where
         }
+        // One URL parameter per field preserves delimiters and JSON scalar types.
+        url.searchParams.forEach((raw, name) => {
+          if (!name.startsWith('where.')) return
+          const field = name.slice('where.'.length)
+          validateWhereField(field)
+          try {
+            where[field] = raw === '' ? undefined : JSON.parse(raw)
+          } catch {
+            throw new ValidationError('Invalid where value', [{ field, message: 'Expected JSON' }])
+          }
+        })
+        options.where = where
         const things = await this.list(noun, options)
         return Response.json(things)
       }
@@ -747,10 +757,24 @@ export class NS implements DigitalObjectsProvider {
       for (const key of whereKeys) {
         // Validate field name to prevent JSON path traversal and prototype pollution
         validateWhereField(key)
-        const value = (options.where as Record<string, unknown>)[key]
-        sql += ` AND json_extract(data, '$.${key}') = ?`
-        // json_extract returns strings unquoted, numbers as numbers, booleans as 0/1, null as NULL
-        params.push(value)
+        const value = options.where[key]
+        const type = `json_type(data, '$.${key}')`
+        // SQLite extracts true/false as 1/0 and both null and missing fields as NULL.
+        if (value === undefined) {
+          sql += ` AND ${type} IS NULL`
+        } else if (value === null || typeof value === 'boolean') {
+          sql += ` AND ${type} = ?`
+          params.push(String(value))
+        } else if (typeof value === 'string' || Number.isFinite(value)) {
+          sql +=
+            typeof value === 'string'
+              ? ` AND ${type} = 'text'`
+              : ` AND ${type} IN ('integer', 'real')`
+          sql += ` AND json_extract(data, '$.${key}') = ?`
+          params.push(value)
+        } else {
+          return []
+        }
       }
     }
 
@@ -761,6 +785,9 @@ export class NS implements DigitalObjectsProvider {
       }
       sql += ` ORDER BY json_extract(data, '$.${options.orderBy}')`
       sql += options.order === 'desc' ? ' DESC' : ' ASC'
+      sql += ', rowid'
+    } else {
+      sql += ' ORDER BY rowid'
     }
 
     // Apply limit with safety bounds
