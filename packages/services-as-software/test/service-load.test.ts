@@ -266,6 +266,27 @@ describe('Service.load — repeated publication of the same service', () => {
 })
 
 describe('ai-database marketplace keys', () => {
+  it('indexes both publication references without exposing storage columns on the unit', async () => {
+    const provider = createMemoryProvider()
+    const db = DB(MarketplaceRepoSchema, { provider })
+    const units = new AiDatabaseRuntimeUnitRepo(db)
+    configureMarketplaceRepo(new AiDatabaseMarketplaceRepo(db))
+    configureRuntimeUnitRepo(units)
+    const listing = await publishViaPipeline(defineSummarizeService())
+    const refs = {
+      listingRef: listing.$id,
+      syntheticInvocationRef: listing.provenance.verificationReportRef,
+    }
+    expect(await provider.list('RuntimeUnit', { where: refs })).toEqual([
+      expect.objectContaining(refs),
+    ])
+    const unit = await units.get(listing.runtimeUnitRef)
+    expect(unit).not.toHaveProperty('listingRef')
+    expect(unit).not.toHaveProperty('syntheticInvocationRef')
+    expect(unit?.marketplace.listingRef).toBe(refs.listingRef)
+    expect(unit?.runtimeContract.syntheticInvocationRef).toBe(refs.syntheticInvocationRef)
+  })
+
   it('preserves literal IDs on providers that already support them', async () => {
     const listing = await publishViaPipeline(defineSummarizeService())
     const provider = createMemoryProvider()
