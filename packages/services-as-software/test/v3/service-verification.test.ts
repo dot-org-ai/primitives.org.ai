@@ -228,7 +228,7 @@ async function expectRejectedWithoutWrites(attempt: Promise<unknown>) {
 }
 
 describe('Service.publish', () => {
-  it('requires a tenant before either write and uses one tenant reference on retry', async () => {
+  it('requires a tenant and pins the verified service before reading the tenant reference', async () => {
     const service = await verifiedService()
     for (const options of [{}, { tenantRef: '' }, { tenantRef: '  ' }]) {
       await expect(service.publish({ visibility: 'tenant', ...options })).rejects.toThrow(
@@ -243,6 +243,7 @@ describe('Service.publish', () => {
     const listing = await service.publish({
       visibility: 'tenant',
       get tenantRef() {
+        service.binding.toolPermissions.push('receipts.write')
         return `tenant:${++reads}`
       },
     })
@@ -252,7 +253,40 @@ describe('Service.publish', () => {
     })
     expect(await getRuntimeUnitRepo().get(listing.runtimeUnitRef)).toMatchObject({
       tenantRef: 'tenant:1',
+      commitment: { binding: { toolPermissions: ['receipts.read'] } },
     })
+  })
+
+  it('reads the publisher before either write', async () => {
+    const service = await verifiedService()
+    const options = {
+      get publishedBy(): string {
+        throw new Error('publisher unavailable')
+      },
+    }
+    await expect(service.publish(options)).rejects.toThrow('publisher unavailable')
+    expect(await getRuntimeUnitRepo().list()).toEqual([])
+    expect(await getMarketplaceRepo().list()).toEqual([])
+    expect(ServiceLifecycle.canPublish(service.$id)).toBe(true)
+  })
+
+  it('isolates the published visibility from edits by the caller and action logger', async () => {
+    const service = await verifiedService()
+    const create = vi.fn(async ({ meta }: { meta: { visibility: string[] } }) => {
+      meta.visibility.push('observer')
+    })
+    Object.assign(getMarketplaceRepo(), { db: { actions: { create } } })
+    const options = { publishedBy: 'user:publisher', visibility: ['buyer'] }
+    const pending = service.publish(options)
+    options.publishedBy = 'user:other'
+    options.visibility.push('seller')
+    const listing = await pending
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ actor: 'user:publisher', object: service.$id })
+    )
+    expect(listing.visibility).toEqual(['buyer'])
+    expect(ServiceLifecycle.getMarketplaceListing(service.$id)).toEqual(listing)
+    expect(await getMarketplaceRepo().get(listing.$id)).toEqual(listing)
   })
 
   it('rejects stale registrations through the public helpers without disturbing the current draft', async () => {
@@ -309,6 +343,26 @@ describe('Service.publish', () => {
         configureMarketplaceRepo(new AiDatabaseMarketplaceRepo(db))
         configureRuntimeUnitRepo(new AiDatabaseRuntimeUnitRepo(db))
       }
+    })
+
+    it('drops optional fields when replacing a published pair', async () => {
+      const service = await verifiedService()
+      const listing = await service.publish({ visibility: 'tenant', tenantRef: 'buyer' })
+      const listings = getMarketplaceRepo()
+      const units = getRuntimeUnitRepo()
+      const unit = (await units.get(listing.runtimeUnitRef))!
+      await listings.put({ ...listing, description: 'old text', retiredAt: listing.publishedAt })
+      const { tenantRef: _owner, description: _text, ...current } = listing
+      const { tenantRef: _tenant, ...runtime } = unit
+      await listings.put({ ...current, visibility: 'public' })
+      await units.put(runtime)
+      expect(await listings.list({ tenantRef: 'buyer' })).toEqual([])
+      expect(await units.list({ tenantRef: 'buyer' })).toEqual([])
+      const stored = await listings.get(listing.$id)
+      for (const field of ['description', 'retiredAt', 'tenantRef']) {
+        expect(stored).not.toHaveProperty(field)
+      }
+      expect(await units.get(unit.$id)).not.toHaveProperty('tenantRef')
     })
 
     it('filters copied tenant allow-lists', async () => {
@@ -449,11 +503,16 @@ describe('Service.publish', () => {
     await expectRejectedWithoutWrites(service.publish())
   })
 
-  it('permits cosmetic edits and unchanged executable references', async () => {
+  it('publishes cosmetic edits under the original ID even if the copy changes during writes', async () => {
     const service = await verifiedService()
     service.outputContract!.output.examples = ['receipt-42']
-    const listing = await publishService({ ...service, description: 'New copy' })
-    expect(listing.description).toBe('New copy')
+    const copy = { ...service, description: 'New copy' }
+    const pending = publishService(copy)
+    copy.$id = 'svc:other'
+    const listing = await pending
+    expect(listing).toMatchObject({ serviceRef: service.$id, description: 'New copy' })
+    expect(ServiceLifecycle.getState(service.$id)).toBe('published')
+    expect(ServiceLifecycle.getMarketplaceListing(service.$id)).toEqual(listing)
   })
 
   it('allows force for drift only', async () => {

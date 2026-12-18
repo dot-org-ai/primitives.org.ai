@@ -10,11 +10,12 @@ import {
   getMarketplaceRepo,
   getRuntimeUnitRepo,
   type MarketplaceListing,
+  type MarketplaceRepo,
   type MarketplaceVisibility,
   type RuntimeUnit,
 } from '../marketplace/index.js'
 import type { ServiceInstance } from '../service.js'
-import type { Audience, Schema } from '../types.js'
+import type { Audience } from '../types.js'
 
 import { beginPublication, ServiceLifecycle } from './lifecycle.js'
 import { snapshot } from './reverify-policy.js'
@@ -80,9 +81,9 @@ function buildRuntimeUnit(
     $type: 'RuntimeUnit',
     serviceRef: svc.$id,
     ...(tenantRef !== undefined && { tenantRef }),
-    versionVector: report.versionVector,
+    versionVector: { ...report.versionVector },
     commitment: {
-      schema: svc.schema as { input: Schema<unknown>; output: Schema<unknown> },
+      schema: svc.schema,
       binding: svc.binding,
     },
     fulfillment: {
@@ -98,7 +99,7 @@ function buildRuntimeUnit(
     marketplace: { listingRef: listingId },
     runtimeContract: {
       syntheticInvocationRef: report.$id,
-      passingFixtures: report.passingFixtures ?? [],
+      passingFixtures: [...(report.passingFixtures ?? [])],
     },
     emittedAt: new Date().toISOString(),
   }
@@ -145,7 +146,7 @@ function buildListing(
     ...(svc.description !== undefined && { description: svc.description }),
     audience: pickPrimaryAudience(svc.audience),
     archetype: svc.archetype,
-    visibility,
+    visibility: snapshot(visibility),
     ...(tenantRef !== undefined && { tenantRef }),
     publishedAt: new Date().toISOString(),
     rendered,
@@ -183,31 +184,23 @@ const DEFAULT_PUBLISHER = 'role:service-operator'
  * with a `console.warn` so callers see them in dev without breaking prod.
  */
 async function emitPublishAction(
-  svc: ServiceInstance<unknown, unknown>,
+  repo: MarketplaceRepo,
   listing: MarketplaceListing,
   publishedBy: string
 ): Promise<void> {
-  const repo = getMarketplaceRepo()
-  // Duck-type check: ai-database adapter exposes a `db` field with an
-  // `actions.create` API. The in-memory adapter does not — skip silently.
-  const dbHolder = repo as unknown as {
-    db?: { actions?: { create(opts: unknown): Promise<unknown> } }
-  }
-  const create = dbHolder.db?.actions?.create
-  if (typeof create !== 'function') return
-
   try {
-    await create.call(dbHolder.db!.actions, {
+    const { db } = repo as { db?: { actions?: { create(opts: unknown): Promise<unknown> } } }
+    await db?.actions?.create?.({
       actor: publishedBy,
       action: 'publish',
-      object: svc.$id,
+      object: listing.serviceRef,
       objectData: { listingRef: listing.$id, recipient: listing.$id },
-      meta: { archetype: svc.archetype, visibility: listing.visibility },
+      meta: { archetype: listing.archetype, visibility: snapshot(listing.visibility) },
     })
   } catch (err) {
     // Observability surface — do not fail publish on Action-log error.
     console.warn(
-      `[Service.publish] SVO Action emission failed for ${svc.$id} → ${listing.$id}:`,
+      `[Service.publish] SVO Action emission failed for ${listing.serviceRef} → ${listing.$id}:`,
       err
     )
   }
@@ -228,30 +221,30 @@ export async function publishService<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   opts?: PublishOpts
 ): Promise<MarketplaceListing> {
-  const service = svc as ServiceInstance<unknown, unknown>
-  const { report, release } = beginPublication(service, opts?.force)
+  // Check and persist the same revision, even when option getters or callers
+  // edit their service copy while publication is in progress.
+  const service = snapshot(svc) as ServiceInstance<unknown, unknown>
+  const { visibility = 'public', tenantRef, force, publishedBy = DEFAULT_PUBLISHER } = opts ?? {}
+  const repo = getMarketplaceRepo()
+  const { report, release } = beginPublication(service, force)
   let listing: MarketplaceListing
   try {
-    const visibility = opts?.visibility ?? 'public'
-    const tenantRef = opts?.tenantRef
     if (visibility === 'tenant' && (typeof tenantRef !== 'string' || !tenantRef.trim())) {
       throw new TypeError('Service.publish requires a non-blank tenantRef for tenant visibility.')
     }
 
     const listingId = mintListingId()
-    const runtimeUnit = snapshot(buildRuntimeUnit(service, report, listingId, tenantRef))
-    listing = snapshot(
-      buildListing(service, report.$id, runtimeUnit.$id, listingId, visibility, tenantRef)
-    )
+    const runtimeUnit = buildRuntimeUnit(service, report, listingId, tenantRef)
+    listing = buildListing(service, report.$id, runtimeUnit.$id, listingId, visibility, tenantRef)
 
     // Persist the unit first so readers can resolve a listing as soon as it appears.
     await getRuntimeUnitRepo().put(runtimeUnit)
-    await getMarketplaceRepo().put(listing)
+    await repo.put(snapshot(listing))
   } finally {
     release()
   }
-  ServiceLifecycle.markPublished(service.$id, listing)
+  ServiceLifecycle.markPublished(listing.serviceRef, listing)
 
-  await emitPublishAction(service, listing, opts?.publishedBy ?? DEFAULT_PUBLISHER)
+  await emitPublishAction(repo, listing, publishedBy)
   return snapshot(listing)
 }

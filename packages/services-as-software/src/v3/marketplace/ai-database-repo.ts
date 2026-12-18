@@ -199,14 +199,21 @@ type WriteOps = Lookup & {
 // Providers may share nested values with callers. Copy before the first await
 // on writes and when returning records on reads.
 async function putRecord(ops: WriteOps, record: MarketplaceListing | RuntimeUnit) {
-  const { $id, $type: _t, ...data } = snapshot(record)
+  const { $id, $type, ...fields } = snapshot(record)
+  // upsert merges into an existing row. Clear omitted optional columns so
+  // replacing a record cannot retain a prior tenant or retirement date.
+  const data: Record<string, unknown> = fields
+  for (const [field, type] of Object.entries(MarketplaceRepoSchema[$type])) {
+    if (type.endsWith('?') && data[field] === undefined) data[field] = null
+  }
   const key = $id.includes(':') || $id.startsWith(keyPrefix) ? (await locate(ops, $id)).key : $id
   await ops.upsert(key, key === $id ? data : { ...data, marketplaceId: $id })
 }
 
 function stripPersistenceMeta<T extends MarketplaceListing | RuntimeUnit>(raw: PersistenceMeta): T {
   const { createdAt: _c, updatedAt: _u, marketplaceId, ...rest } = raw
-  return { ...rest, $id: marketplaceId ?? raw.$id } as T
+  const fields = Object.fromEntries(Object.entries(rest).filter(([, value]) => value !== null))
+  return { ...fields, $id: marketplaceId ?? raw.$id } as T
 }
 
 async function getRecord<T extends MarketplaceListing | RuntimeUnit>(

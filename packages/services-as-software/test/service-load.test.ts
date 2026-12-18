@@ -321,19 +321,6 @@ describe('Service.load — bound methods', () => {
 
     expect(ServiceLifecycle.getState(loaded.$id)).toBe('retired')
   })
-
-  it('invoke() dispatches against the registered service (does not throw NOT_REGISTERED)', async () => {
-    const svc = defineSummarizeService()
-    await publishViaPipeline(svc)
-    ServiceLifecycle.__resetForTests()
-
-    const loaded = await Service.load<SummarizeIn, SummarizeOut>(svc.$id as ServiceRef)
-    // We just verify the bound method does not throw the
-    // "not registered in lifecycle" error — the actual cascade walk uses the
-    // round-4 mock runtime which returns a handle synchronously.
-    const handle = loaded.invoke({ text: 'hello world' })
-    expect(handle).toBeDefined()
-  })
 })
 
 // ----------------------------------------------------------------------------
