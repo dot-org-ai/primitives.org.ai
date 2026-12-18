@@ -151,7 +151,7 @@ describe('NSClient', () => {
         expect.stringContaining('/things/thing-1'),
         expect.objectContaining({
           method: 'PATCH',
-          body: JSON.stringify({ title: 'Updated' }),
+          body: JSON.stringify({ data: { title: 'Updated' } }),
         })
       )
     })

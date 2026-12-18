@@ -12,7 +12,6 @@ import type {
   VerbDefinition,
   Thing,
   Action,
-  ActionStatusType,
   ListOptions,
   ActionOptions,
   ValidationOptions,
@@ -73,7 +72,7 @@ function validateWhereField(field: string): void {
   }
 
   // Check for special JSON path characters
-  if (/[\[\]$@]/.test(field)) {
+  if (/[[\]$@]/.test(field)) {
     throw new ValidationError(`Invalid where field: '${field}' contains special characters`, [
       { field, message: 'Field names cannot contain special JSON path characters ([, ], $, @)' },
     ])
@@ -431,11 +430,8 @@ export class MemoryProvider implements DigitalObjectsProvider {
       results = results.filter((a) => statuses.includes(a.status))
     }
 
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+    const offset = Math.max(0, options?.offset ?? 0)
+    return results.slice(offset, offset + effectiveLimit(options?.limit))
   }
 
   async deleteAction(id: string): Promise<boolean> {

@@ -97,6 +97,34 @@ describe('DurableWorkflow', () => {
       )
     })
 
+    it('rejects concurrent initialization before either setup can be duplicated', async () => {
+      const workflow = new DurableWorkflow(provider)
+      const setup = vi.fn()
+      const first = workflow.initialize('orders', setup)
+      await expect(workflow.initialize('orders', setup)).rejects.toThrow('already initialized')
+      await first
+      expect(setup).toHaveBeenCalledOnce()
+    })
+
+    it('discards event and schedule registrations when initialization fails', async () => {
+      const workflow = new DurableWorkflow(provider)
+      const handle = vi.fn()
+      const setup = ($: WorkflowContext) => {
+        $.on.Order.created(handle)
+        $.every.minutes(5)(() => {})
+      }
+      vi.spyOn(provider, 'update').mockRejectedValueOnce(new Error('registration failed'))
+      await expect(workflow.initialize('orders', setup)).rejects.toThrow('registration failed')
+      await expect(workflow.send('Order.created', {})).rejects.toThrow('not initialized')
+
+      await workflow.initialize('orders', setup)
+      await workflow.send('Order.created', {})
+      expect(handle).toHaveBeenCalledOnce()
+      const saved = await provider.get<DurableWorkflowState>(workflow.id)
+      expect(saved?.data.registeredEvents).toEqual(['Order.created'])
+      expect(saved?.data.registeredSchedules).toEqual(['minute:5'])
+    })
+
     it('should initialize with context', async () => {
       const workflow = new DurableWorkflow(provider, {
         context: { userId: 'user-123', tenant: 'acme' },
@@ -439,6 +467,32 @@ describe('DurableWorkflow', () => {
   })
 
   describe('recovery', () => {
+    it('restores the full ordered history across pages of mixed event and emit actions', async () => {
+      const workflow = new DurableWorkflow(provider)
+      await workflow.initialize('orders', () => {})
+      const orders = Array.from({ length: 501 }, (_, id) => ({ id }))
+      for (const order of orders) await workflow.send('Order.created', order)
+
+      const restored = new DurableWorkflow(provider, { instanceId: workflow.id })
+      await restored.initialize('orders', () => {})
+      expect(restored.getState().history.map((entry) => entry.data)).toEqual(orders)
+    })
+
+    it('stops recovery if a provider repeats the first page despite the offset', async () => {
+      const workflow = new DurableWorkflow(provider)
+      await workflow.initialize('orders', () => {})
+      for (let i = 0; i < 50; i++) await workflow.send('Order.created', { id: i })
+      const page = await provider.listActions({ subject: workflow.id })
+      const list = vi
+        .spyOn(provider, 'listActions')
+        .mockResolvedValueOnce(page)
+        .mockResolvedValueOnce(page)
+
+      const restored = new DurableWorkflow(provider, { instanceId: workflow.id })
+      await expect(restored.initialize('orders', () => {})).rejects.toThrow('repeated action')
+      expect(list).toHaveBeenCalledTimes(2)
+    })
+
     it('should restore workflow from existing state', async () => {
       // Create initial workflow
       const workflow1 = new DurableWorkflow(provider, { instanceId: 'recovery-test' })

@@ -133,7 +133,7 @@ function validateWhereField(field: string): void {
   }
 
   // Check for special JSON path characters
-  if (/[\[\]$@]/.test(field)) {
+  if (/[[\]$@]/.test(field)) {
     throw new ValidationError(`Invalid where field: '${field}' contains special characters`, [
       { field, message: 'Field names cannot contain special JSON path characters ([, ], $, @)' },
     ])
@@ -383,11 +383,13 @@ export class NS implements DigitalObjectsProvider {
         const subject = url.searchParams.get('subject')
         const object = url.searchParams.get('object')
         const limit = url.searchParams.get('limit')
+        const offset = url.searchParams.get('offset')
         const status = url.searchParams.get('status')
         if (verb) options.verb = verb
         if (subject) options.subject = subject
         if (object) options.object = object
         if (limit) options.limit = parseInt(limit, 10)
+        if (offset) options.offset = parseInt(offset, 10)
         if (status) options.status = status as ActionStatusType
         const actions = await this.listActions(options)
         return Response.json(actions)
@@ -919,10 +921,9 @@ export class NS implements DigitalObjectsProvider {
       params.push(...statuses)
     }
 
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    sql += ' LIMIT ?'
-    params.push(limit)
+    // Match the memory provider's insertion order, including timestamp ties.
+    sql += ' ORDER BY rowid LIMIT ? OFFSET ?'
+    params.push(effectiveLimit(options?.limit), options?.offset ?? 0)
 
     const rows = [...this.sql.exec(sql, ...params)]
     return rows.map((row) => {

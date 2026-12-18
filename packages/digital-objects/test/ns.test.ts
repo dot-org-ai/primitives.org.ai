@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeEach, vi, type Mock } from 'vitest'
 import { NS, type Env } from '../src/ns'
+import { NSClient } from '../src/ns-client'
 
 // Mock data storage for our fake SQLite
 type Row = Record<string, unknown>
@@ -233,24 +234,20 @@ const createMockSqlStorage = (): MockSqlStorage => {
 
       // Parse and apply filters
       let paramIndex = 0
-      if (sql.includes('AND verb = ?')) {
-        results = results.filter((a) => a.verb === params[paramIndex++])
+      for (const field of ['verb', 'subject', 'object']) {
+        if (!sql.includes(`AND ${field} = ?`)) continue
+        const value = params[paramIndex++]
+        results = results.filter((a) => a[field] === value)
       }
-      if (sql.includes('AND subject = ?')) {
-        results = results.filter((a) => a.subject === params[paramIndex++])
-      }
-      if (sql.includes('AND object = ?')) {
-        results = results.filter((a) => a.object === params[paramIndex++])
-      }
+      const limitIndex = params.length - (sql.includes('OFFSET ?') ? 2 : 1)
       if (sql.includes('AND status IN')) {
-        const statusCount = (sql.match(/\?/g) || []).length - paramIndex
-        const statuses = params.slice(paramIndex, paramIndex + statusCount)
-        paramIndex += statusCount
+        const statuses = params.slice(paramIndex, limitIndex)
         results = results.filter((a) => statuses.includes(a.status))
       }
       if (sql.includes('LIMIT ?')) {
-        const limit = params[paramIndex] as number
-        results = results.slice(0, limit)
+        const limit = params[limitIndex] as number
+        const offset = Number(params[limitIndex + 1] ?? 0)
+        results = results.slice(offset, offset + limit)
       }
 
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
@@ -1090,6 +1087,24 @@ describe('NS Durable Object', () => {
         const response = await ns.fetch(request)
 
         expect(response.status).toBe(404)
+      })
+
+      it('persists workflow registration and pages its actions through the HTTP client', async () => {
+        const client = new NSClient({
+          baseUrl: 'https://example.com',
+          fetch: (input, init) => ns.fetch(new Request(input, init)),
+        })
+        await client.create('Workflow', { status: 'initializing' }, 'workflow')
+        await client.update('workflow', { status: 'running' })
+        expect(await ns.get('workflow')).toMatchObject({ data: { status: 'running' } })
+
+        await ns.perform('emit', 'workflow')
+        await ns.perform('event', 'other')
+        const saved = await ns.perform('event', 'workflow')
+        const page = await client.listActions({ subject: 'workflow', offset: 1, limit: 1 })
+        expect(page).toMatchObject([
+          { id: saved.id, createdAt: saved.createdAt, completedAt: saved.completedAt },
+        ])
       })
 
       it('GET /actions should list actions with filters', async () => {

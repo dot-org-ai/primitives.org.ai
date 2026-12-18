@@ -212,7 +212,7 @@ export class NSClient implements DigitalObjectsProvider {
   async update<T>(id: string, data: Partial<T>): Promise<Thing<T>> {
     return this.request(`/things/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      body: JSON.stringify(data),
+      body: JSON.stringify({ data }),
     })
   }
 
@@ -255,11 +255,17 @@ export class NSClient implements DigitalObjectsProvider {
     if (options?.subject) params.set('subject', options.subject)
     if (options?.object) params.set('object', options.object)
     if (options?.limit) params.set('limit', String(options.limit))
+    if (options?.offset) params.set('offset', String(options.offset))
     if (options?.status) {
       const status = Array.isArray(options.status) ? options.status[0] : options.status
       if (status) params.set('status', status)
     }
-    return this.request('/actions', undefined, params)
+    const actions = await this.request<Action<T>[]>('/actions', undefined, params)
+    for (const action of actions) {
+      action.createdAt = new Date(action.createdAt)
+      if (action.completedAt) action.completedAt = new Date(action.completedAt)
+    }
+    return actions
   }
 
   async deleteAction(id: string): Promise<boolean> {

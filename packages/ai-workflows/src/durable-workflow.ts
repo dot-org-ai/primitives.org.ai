@@ -103,7 +103,7 @@ export class DurableWorkflow {
   private db!: DigitalObjectsDatabaseContext
   private instanceId: string
   private autoPersist: boolean
-  private initialized = false
+  private initialization: 'idle' | 'initializing' | 'ready' = 'idle'
   private started: Promise<void> | undefined
 
   private readonly eventRegistry: EventBinding[] = []
@@ -163,10 +163,24 @@ export class DurableWorkflow {
    * @param setup - Setup function that registers handlers using $
    */
   async initialize(name: string, setup: ($: WorkflowContext) => void): Promise<void> {
-    if (this.initialized) {
+    if (this.initialization !== 'idle') {
       throw new Error('Workflow already initialized')
     }
 
+    this.initialization = 'initializing'
+    try {
+      await this.registerWorkflow(name, setup)
+      this.initialization = 'ready'
+    } catch (error) {
+      // A retry must not inherit handlers from a partial setup or a failed write.
+      this.eventRegistry.length = 0
+      this.scheduleRegistry.length = 0
+      this.initialization = 'idle'
+      throw error
+    }
+  }
+
+  private async registerWorkflow(name: string, setup: ($: WorkflowContext) => void): Promise<void> {
     // Create the database adapter
     this.db = await createDigitalObjectsAdapter(this.provider, {
       workflowId: this.instanceId,
@@ -224,15 +238,13 @@ export class DurableWorkflow {
       ),
       updatedAt: Date.now(),
     })
-
-    this.initialized = true
   }
 
   /**
    * Start the workflow (begin processing schedules)
    */
   async start(): Promise<void> {
-    if (!this.initialized) {
+    if (this.initialization !== 'ready') {
       throw new Error('Workflow not initialized. Call initialize() first.')
     }
     if (this.started) return this.started
@@ -304,7 +316,7 @@ export class DurableWorkflow {
    * Send an event to the workflow
    */
   async send<T = unknown>(event: string, data: T): Promise<string> {
-    if (!this.initialized) {
+    if (this.initialization !== 'ready') {
       throw new Error('Workflow not initialized')
     }
 
