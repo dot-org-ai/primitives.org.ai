@@ -1,5 +1,12 @@
 # @org.ai/examples
 
+## 0.0.5
+
+### Patch Changes
+
+- ai-functions@2.6.0
+- ai-providers@2.6.0
+
 ## 0.0.4
 
 ### Patch Changes

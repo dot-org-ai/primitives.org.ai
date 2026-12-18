@@ -1,5 +1,13 @@
 # ai-props
 
+## 2.6.0
+
+### Patch Changes
+
+- ai-functions@2.6.0
+- ai-providers@2.6.0
+- language-models@2.6.0
+
 ## 2.5.0
 
 ### Patch Changes

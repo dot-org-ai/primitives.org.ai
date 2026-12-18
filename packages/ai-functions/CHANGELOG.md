@@ -1,5 +1,18 @@
 # ai-functions
 
+## 2.6.0
+
+### Patch Changes
+
+- Updated dependencies [cf1a6e4]
+- Updated dependencies [55fa1ae]
+- Updated dependencies [f2f48bf]
+  - ai-workflows@2.6.0
+  - digital-objects@1.2.0
+  - @org.ai/types@2.6.0
+  - ai-providers@2.6.0
+  - language-models@2.6.0
+
 ## 2.5.0
 
 ### Minor Changes

@@ -1,5 +1,20 @@
 # human-in-the-loop
 
+## 2.6.0
+
+### Patch Changes
+
+- Updated dependencies [cf1a6e4]
+- Updated dependencies [2e55472]
+- Updated dependencies [55fa1ae]
+- Updated dependencies [f2f48bf]
+- Updated dependencies [83ab7a0]
+  - business-as-code@2.6.0
+  - digital-tasks@2.6.0
+  - digital-objects@1.2.0
+  - ai-functions@2.6.0
+  - digital-workers@2.6.0
+
 ## 2.5.0
 
 ### Patch Changes

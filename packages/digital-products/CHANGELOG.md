@@ -1,5 +1,14 @@
 # digital-products
 
+## 2.6.0
+
+### Patch Changes
+
+- Updated dependencies [55fa1ae]
+- Updated dependencies [d4fb951]
+  - ai-database@2.6.0
+  - ai-functions@2.6.0
+
 ## 2.5.0
 
 ### Patch Changes

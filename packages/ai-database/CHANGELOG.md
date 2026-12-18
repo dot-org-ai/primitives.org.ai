@@ -1,5 +1,36 @@
 # ai-database
 
+## 2.6.0
+
+### Minor Changes
+
+- 55fa1ae: Add an opt-in SQLite Durable Object owner, replayable journal delivery and scoped database provider. Expose versioned operation assembly and GraphDL behavior declarations. Existing applications keep their current storage defaults.
+
+  Expose verified CDC reads for canonical raw and Pipelines journal files. Preserve the v1 writer and reject unsupported schemas before advancing delivery.
+
+  Share reads across concurrent database projections and resolve nested relations by
+  type and ID. Reject incomplete behavior plans before starting a simulation.
+  SQLite upgrades now check imported orders against the same print floor as replay.
+  Re-linking a previously claimed order preserves the last issued print.
+  Validate projection results before pinning the first successful snapshot.
+
+  Database iteration now saves resumable checkpoints in the action result.
+  Persisted items require stable, unique IDs. A failed notification or checkpoint
+  stops iteration without repeating a successful item.
+
+### Patch Changes
+
+- d4fb951: Keep the durable adapter's TypeScript declarations independent of optional schema and Markdown parsers. Preserve the existing expanded document shape.
+
+  Honor the per-database model and enabled settings during creates and cascades. Use resolved context for generated prompts and keep caller-supplied values intact.
+
+- Updated dependencies [55fa1ae]
+- Updated dependencies [f2f48bf]
+  - digital-objects@1.2.0
+  - @graphdl/core@0.5.0
+  - ai-functions@2.6.0
+  - @org.ai/types@2.6.0
+
 ## 2.5.0
 
 ### Patch Changes

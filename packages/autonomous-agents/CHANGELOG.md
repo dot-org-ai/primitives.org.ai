@@ -1,5 +1,12 @@
 # autonomous-agents
 
+## 2.6.0
+
+### Patch Changes
+
+- ai-functions@2.6.0
+- digital-workers@2.6.0
+
 ## 2.5.0
 
 ### Patch Changes
