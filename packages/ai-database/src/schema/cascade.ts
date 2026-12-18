@@ -425,6 +425,7 @@ function buildContextString(
  * @param schema - The parsed schema
  * @param provider - The database provider
  * @param injectedConfig - Optional AI config to use instead of module-level config (for DI)
+ * @param options - Preserve populated fields when the caller already removed draft placeholders.
  * @returns The data with AI-generated fields populated
  */
 export async function generateAIFields(
@@ -433,7 +434,8 @@ export async function generateAIFields(
   entityDef: ParsedEntity,
   schema: ParsedSchema,
   provider: DBProvider,
-  injectedConfig?: AIGenerationConfig
+  injectedConfig?: AIGenerationConfig,
+  options?: { preserveProvided: boolean }
 ): Promise<Record<string, unknown>> {
   const config = injectedConfig ?? aiConfig
   const result = { ...data }
@@ -479,6 +481,7 @@ export async function generateAIFields(
 
     // Skip if value already provided (unless AI can improve it)
     if (result[fieldName] !== undefined && result[fieldName] !== null) {
+      if (options?.preserveProvided) continue
       // When AI is enabled, always attempt to generate prompt fields
       // (overriding draft-generated placeholder values with AI-generated content).
       // When AI is disabled, skip already-populated fields unless rich context is available.

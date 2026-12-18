@@ -175,6 +175,7 @@ export {
 
 import {
   type AIGenerationConfig,
+  getAIGenerationConfig,
   generateAIFields,
   generateEntity as cascadeGenerateEntity,
   generateContextAwareValue,
@@ -1244,6 +1245,11 @@ export function DB<TSchema extends DatabaseSchema>(
     relationInfo,
     hydrateRelated: createRelationHydrator(parsedSchema, getProvider),
   }
+  // Snapshot explicit overrides for this database. Unconfigured instances
+  // continue to follow the global settings at generation time.
+  const generation = options?.aiGeneration
+    ? { ...getAIGenerationConfig(), ...options.aiGeneration }
+    : undefined
 
   // Configure provider with embeddings settings if provided
   if (options?.embeddings) {
@@ -1361,7 +1367,13 @@ export function DB<TSchema extends DatabaseSchema>(
         entityName
       )
     } else {
-      const ops = createSchemaOperations(entityName, entity, parsedSchema, emitInternalEventForOps)
+      const ops = createSchemaOperations(
+        entityName,
+        entity,
+        parsedSchema,
+        emitInternalEventForOps,
+        generation
+      )
       const wrappedOps = wrapEntityOperations(entityName, ops, forEachActionsAPI, readContext)
       wrappedOps.draft = ops.draft
       wrappedOps.resolve = ops.resolve
@@ -1779,7 +1791,8 @@ async function cascadeGenerate(
   provider: DBProvider,
   options: CascadeOptions,
   depth: number,
-  progress: CascadeProgress
+  progress: CascadeProgress,
+  generation?: AIGenerationConfig
 ): Promise<void> {
   const maxDepth = options.maxDepth ?? 3
 
@@ -1835,7 +1848,8 @@ async function cascadeGenerate(
               provider,
               options,
               depth + 1,
-              progress
+              progress,
+              generation
             )
           }
         }
@@ -1851,7 +1865,8 @@ async function cascadeGenerate(
             provider,
             options,
             depth + 1,
-            progress
+            progress,
+            generation
           )
         }
         continue
@@ -1864,7 +1879,9 @@ async function cascadeGenerate(
           field.relatedType!,
           field.prompt,
           { parent: entityDef.name, parentData: entity, parentId: entityId },
-          schema
+          schema,
+          0,
+          generation
         )
 
         const created = await provider.create(field.relatedType!, undefined, generated)
@@ -1897,7 +1914,8 @@ async function cascadeGenerate(
           provider,
           options,
           depth + 1,
-          progress
+          progress,
+          generation
         )
       } else {
         // Generate single related entity using AI-enabled generation
@@ -1905,7 +1923,9 @@ async function cascadeGenerate(
           field.relatedType!,
           field.prompt,
           { parent: entityDef.name, parentData: entity, parentId: entityId },
-          schema
+          schema,
+          0,
+          generation
         )
 
         const created = await provider.create(field.relatedType!, undefined, generated)
@@ -1927,7 +1947,8 @@ async function cascadeGenerate(
           provider,
           options,
           depth + 1,
-          progress
+          progress,
+          generation
         )
       }
     } catch (error) {
@@ -2462,7 +2483,8 @@ function createSchemaOperations(
   typeName: string,
   entity: ParsedEntity,
   schema: ParsedSchema,
-  emit: (phase: 'draft' | 'resolve', data: unknown) => void
+  emit: (phase: 'draft' | 'resolve', data: unknown) => void,
+  generation?: AIGenerationConfig
 ) {
   type Row = Record<string, unknown>
   const resolveProvider = providerFor(schema)
@@ -2475,7 +2497,8 @@ function createSchemaOperations(
       const [id, input, opts] =
         typeof first === 'string' ? [first, second, third] : [undefined, first, second]
       const options: CreateEntityOptions | undefined = isPlainObject(opts) ? opts : undefined
-      const draft = await ops.draft(isPlainObject(input) ? input : {})
+      const supplied = isPlainObject(input) ? input : {}
+      const draft = await ops.draft(supplied)
       if (options?.draftOnly) return draft
 
       // Child entities reference this ID during resolution. Cascade owns arrays.
@@ -2492,6 +2515,23 @@ function createSchemaOperations(
       delete data['$refs']
       delete data['$errors']
       delete data['$type']
+
+      // Draft text is generated before referenced entities are available.
+      // Recompute only synthesized prompt fields with the resolved context.
+      // A caller-supplied value and explicit draft() output stay intact.
+      const dependencies = entity.schema?.['$context']
+      const instructions = entity.schema?.['$instructions']
+      if (
+        (generation?.enabled ?? getAIGenerationConfig().enabled) ||
+        (Array.isArray(dependencies) && dependencies.length > 0) ||
+        (typeof instructions === 'string' && instructions.includes('{'))
+      ) {
+        for (const [name, field] of entity.fields) {
+          if (!field.isRelation && isPromptField(field) && supplied[name] == null) {
+            delete data[name]
+          }
+        }
+      }
 
       const provider = await resolveProvider()
       const { data: resolvedData, pendingRelations } = await resolveForwardExact(
@@ -2523,7 +2563,9 @@ function createSchemaOperations(
         typeName,
         entity,
         schema,
-        provider
+        provider,
+        generation,
+        { preserveProvided: true }
       )
 
       let result: Record<string, unknown>
@@ -2558,7 +2600,7 @@ function createSchemaOperations(
         options.onProgress?.({ ...progress })
 
         try {
-          await cascadeGenerate(result, entity, schema, provider, options, 0, progress)
+          await cascadeGenerate(result, entity, schema, provider, options, 0, progress, generation)
 
           // Report completion
           progress.phase = 'complete'
