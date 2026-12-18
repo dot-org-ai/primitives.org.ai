@@ -538,6 +538,38 @@ export async function resolveReferenceSpec(
 type Row = Record<string, unknown>
 type ArrayItems = 'ids' | 'references'
 
+/** Untyped edges inherit the declared target. A supplied type must match. */
+function edgeType(row: Row, types: readonly string[]) {
+  const type = row['$type'] ?? types[0]
+  return typeof type === 'string' && types.includes(type) ? type : undefined
+}
+
+async function inverseRows(
+  provider: DBProvider,
+  target: ParsedEntity,
+  backref: string,
+  type: string,
+  id: string
+) {
+  const rows = await provider.list(target.name, { where: { [backref]: id } })
+  const members = target.fields.get(backref)?.unionTypes
+  if (!members) return rows
+
+  // Every backref points at the same ID. A legacy row can only resolve to
+  // another member if that type precedes this entity in declaration order.
+  const recorded = (row: Row) => matchedType(row, backref, members)
+  const index = members.indexOf(type)
+  if (index < 0) return []
+  let fallback = type
+  if (index > 0 && rows.some((row) => !recorded(row))) {
+    const found = await lookupReference(id, members.slice(0, index), undefined, (candidate, key) =>
+      loadEntity(provider, candidate, key)
+    )
+    if (found) fallback = found.type
+  }
+  return rows.filter((row) => (recorded(row) ?? fallback) === type)
+}
+
 /** Lazy reads and batch projections return the same schema-bound relation rows. */
 export function createRelationHydrator(
   schema: ParsedSchema,
@@ -656,14 +688,12 @@ export function hydrateEntity(
         if (!backward) {
           if (!field.isArray) return null
           const rows = await (await resolveProvider()).related(entity.name, id, name)
-          return rows.map((row) => {
-            const type = row['$type']
-            const target =
-              typeof type === 'string' && union?.includes(type)
-                ? schema.entities.get(type)
-                : related
-            return hydrateRelated(row, (target ?? related).name, !!union)
-          })
+          return rows
+            .map((row) => {
+              const type = edgeType(row, types)
+              return type ? hydrateRelated(row, type, !!union) : null
+            })
+            .filter((row) => row !== null)
         }
         if (union && field.operator === '<~') return field.isArray ? [] : null
         const provider = await resolveProvider()
@@ -674,21 +704,25 @@ export function hydrateEntity(
           const inverse = [...target.fields].filter(
             ([, other]) =>
               other.isRelation &&
-              other.relatedType === entity.name &&
+              (other.relatedType === entity.name || other.unionTypes?.includes(entity.name)) &&
               other.direction !== 'backward' &&
               other.isArray !== field.isArray
           )
           if (field.isArray) {
             const backref = field.backref || inverse[0]?.[0] || entity.name.toLowerCase()
-            const rows = await provider.list(type, { where: { [backref]: id } })
+            const rows = await inverseRows(provider, target, backref, entity.name, id)
             for (const row of rows) results.push(hydrateRelated(row, target.name, !!union)!)
           } else {
-            for (const [link] of inverse) {
+            for (const [link, forward] of inverse) {
+              const targets = forward.unionTypes ?? [entity.name]
               for (const candidate of await provider.list(type)) {
                 const from = (candidate['$id'] || candidate['id']) as string
                 const rows = await provider.related(type, from, link)
-                if (rows.some((row) => (row['$id'] || row['id']) === id))
-                  return hydrateRelated(candidate, target.name, !!union)
+                const matches = rows.some(
+                  (row) =>
+                    (row['$id'] || row['id']) === id && edgeType(row, targets) === entity.name
+                )
+                if (matches) return hydrateRelated(candidate, target.name, !!union)
               }
             }
           }

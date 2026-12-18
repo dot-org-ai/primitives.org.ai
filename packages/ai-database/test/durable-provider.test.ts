@@ -497,6 +497,76 @@ describe('scoped provider', () => {
     expect(await edition!.owner).toMatchObject({ $type: 'Agent', $matchedType: 'Agent' })
   })
 
+  test('filters undeclared edge types and keeps the default for untyped edges', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('Team', 't', {})
+    vi.spyOn(provider, 'related').mockResolvedValue([
+      { $id: 'same', $type: 'Editor' },
+      { $id: 'same', $type: 'Agent' },
+      { $id: 'legacy' },
+    ])
+    const db = DB(
+      { Team: { members: ['->User|Agent'] }, User: {}, Agent: {}, Editor: {} } as const,
+      { provider }
+    )
+    const team = await db.Team.get('t')
+    const expected = [
+      { $id: 'same', $matchedType: 'Agent' },
+      { $id: 'legacy', $matchedType: 'User' },
+    ]
+    expect(await team!.members).toMatchObject(expected)
+    expect(await db.Team.list().map((row) => row.members)).toMatchObject([expected])
+  })
+
+  test('checks both type and ID on singular inverse edges', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('Edition', 'same', {})
+    await provider.create('User', 'same', {})
+    await provider.create('Agent', 'a', {})
+    await provider.relate('Agent', 'a', 'items', 'User', 'same')
+    const db = DB(
+      {
+        Edition: { owner: '<-Agent' },
+        User: { owner: '<-Agent' },
+        Agent: { items: ['->Edition|User'] },
+      } as const,
+      { provider }
+    )
+    expect(await (await db.Edition.get('same'))!.owner).toBeNull()
+    expect(await db.User.list().map((row) => row.owner)).toMatchObject([{ $id: 'a' }])
+    vi.spyOn(provider, 'related').mockResolvedValue([{ $id: 'same' }])
+    expect(await (await db.Edition.get('same'))!.owner).toMatchObject({ $id: 'a' })
+    expect(await (await db.User.get('same'))!.owner).toBeNull()
+  })
+
+  test('inverse lists honor recorded union types and resolve older IDs in declaration order', async () => {
+    const provider = createMemoryProvider()
+    await provider.create('Edition', 'same', {})
+    await provider.create('User', 'same', {})
+    await provider.create('User', 'only', {})
+    await provider.create('Book', 'typed', { owner: 'same', owner$matchedType: 'User' })
+    await provider.create('Book', 'legacy', { owner: 'same' })
+    await provider.create('Book', 'secondary', { owner: 'only' })
+    const db = DB(
+      {
+        Edition: { books: ['<-Book'] },
+        User: { books: ['<-Book'] },
+        Book: { owner: '->Edition|User' },
+      } as const,
+      { provider }
+    )
+    expect(await (await db.Edition.get('same'))!.books).toMatchObject([{ $id: 'legacy' }])
+    const get = vi.spyOn(provider, 'get')
+    expect(await db.User.list().map((row) => row.books.map((book) => book.$id))).toEqual([
+      ['typed'],
+      ['secondary'],
+    ])
+    expect(get.mock.calls).toEqual([
+      ['Edition', 'same'],
+      ['Edition', 'only'],
+    ])
+  })
+
   test('async projections expose only the final result or callback error', async () => {
     const provider = createMemoryProvider()
     await provider.create('User', 'u', { name: 'Alice' })
