@@ -127,113 +127,64 @@ export function Workflow(
   const eventRegistry = runtime.getEventRegistry()
   const scheduleRegistry = runtime.getScheduleRegistry()
 
-  // Cron jobs for cron/natural schedules
-  const cronJobs: CronJob[] = []
+  // Each start owns a fresh list, even for interval-only workflows. Its
+  // identity lets pending conversions detect a stop followed by a restart.
+  let activeJobs: CronJob[] | undefined
 
-  /**
-   * Append to workflow history (used by schedule firing below).
-   */
-  const addHistory = (entry: Omit<WorkflowHistoryEntry, 'timestamp'>) => {
-    state.history.push({
-      ...entry,
-      timestamp: Date.now(),
-    })
-  }
-
-  // Run setup to capture handlers via $.on / $.every (which delegate to the runtime).
   setup($)
 
-  /**
-   * Start schedule handlers
-   */
-  const startSchedules = async (): Promise<void> => {
-    // Register process cleanup on first schedule start
+  const startSchedules = (jobs: CronJob[]): void => {
+    getLogger().log(
+      `[workflow] Starting with ${eventRegistry.length} event handlers and ${scheduleRegistry.length} schedules`
+    )
     registerProcessCleanup()
 
-    for (const schedule of scheduleRegistry) {
-      const { interval, handler } = schedule
+    for (const [index, { interval, handler }] of scheduleRegistry.entries()) {
+      // A custom converter can call stop() synchronously.
+      if (activeJobs !== jobs) return
+      const name =
+        interval.type === 'natural'
+          ? interval.description
+          : interval.natural ??
+            (interval.type === 'cron' ? `cron:${interval.expression}` : interval.type)
+      const run = async () => {
+        try {
+          state.history.push({ type: 'schedule', name, timestamp: Date.now() })
+          await handler($)
+        } catch (error) {
+          getLogger().error(`[workflow] Schedule handler error for "${name}":`, error)
+        }
+      }
 
-      switch (interval.type) {
-        case 'cron': {
-          // Schedule using cron expression
-          const cronExpression = interval.expression
-          const job = createCronJob(
-            cronExpression,
-            async () => {
-              try {
-                addHistory({ type: 'schedule', name: interval.natural ?? `cron:${cronExpression}` })
-                await handler($)
-              } catch (error) {
-                getLogger().error('[workflow] Cron schedule handler error:', error)
-              }
-            },
-            {
-              id: `${workflowId}-cron-${scheduleRegistry.indexOf(schedule)}`,
-              onError: (error) => {
-                getLogger().error('[workflow] Cron job error:', error)
-              },
-            }
-          )
-          cronJobs.push(job)
-          break
-        }
-        case 'natural': {
-          // Convert natural language to cron using toCron()
-          // This may be async if AI converter is set
-          const naturalDesc = interval.description
-          toCron(naturalDesc)
-            .then((cronExpression) => {
-              const job = createCronJob(
-                cronExpression,
-                async () => {
-                  try {
-                    addHistory({ type: 'schedule', name: naturalDesc })
-                    await handler($)
-                  } catch (error) {
-                    getLogger().error('[workflow] Natural schedule handler error:', error)
-                  }
-                },
-                {
-                  id: `${workflowId}-natural-${scheduleRegistry.indexOf(schedule)}`,
-                  onError: (error) => {
-                    getLogger().error('[workflow] Natural schedule job error:', error)
-                  },
-                }
-              )
-              cronJobs.push(job)
-            })
-            .catch((error) => {
-              getLogger().error(
-                `[workflow] Failed to parse natural schedule "${naturalDesc}":`,
-                error
-              )
-            })
-          break
-        }
-        default:
-          registerInterval(workflowId, intervalToMs(interval), async () => {
-            try {
-              addHistory({ type: 'schedule', name: interval.natural ?? interval.type })
-              await handler($)
-            } catch (error) {
-              getLogger().error('[workflow] Schedule handler error:', error)
+      if (interval.type !== 'cron' && interval.type !== 'natural') {
+        registerInterval(workflowId, intervalToMs(interval), run)
+        continue
+      }
+
+      const registerCron = (expression: string) => {
+        if (activeJobs !== jobs) return
+        jobs.push(createCronJob(expression, run, { id: `${workflowId}-${interval.type}-${index}` }))
+      }
+      if (interval.type === 'cron') {
+        registerCron(interval.expression)
+      } else {
+        // Conversion runs in the background so start() never waits for the converter.
+        toCron(interval.description)
+          .then(registerCron)
+          .catch((error) => {
+            if (activeJobs === jobs) {
+              getLogger().error(`[workflow] Failed to parse natural schedule "${name}":`, error)
             }
           })
       }
     }
   }
 
-  /**
-   * Clean up all timers and resources
-   */
   const cleanup = (): void => {
-    // Clear via global registry (this also clears the intervals)
+    if (!activeJobs) return
     clearTimersForWorkflow(workflowId)
-    // Stop all cron jobs
-    for (const job of cronJobs) {
-      stopCronJob(job)
-    }
-    cronJobs.length = 0
+    for (const job of activeJobs) stopCronJob(job)
+    activeJobs = undefined
   }
 
   const instance: WorkflowInstance = {
@@ -255,10 +206,15 @@ export function Workflow(
     },
 
     async start(): Promise<void> {
-      getLogger().log(
-        `[workflow] Starting with ${eventRegistry.length} event handlers and ${scheduleRegistry.length} schedules`
-      )
-      await startSchedules()
+      if (activeJobs) return
+      const jobs: CronJob[] = []
+      activeJobs = jobs
+      try {
+        startSchedules(jobs)
+      } catch (error) {
+        if (activeJobs === jobs) cleanup()
+        throw error
+      }
     },
 
     async stop(): Promise<void> {
@@ -279,7 +235,10 @@ export function Workflow(
     },
 
     get timerCount(): number {
-      return getTimerIdsForWorkflow(workflowId).length + cronJobs.filter((j) => !j.stopped).length
+      return (
+        getTimerIdsForWorkflow(workflowId).length +
+        (activeJobs?.filter((job) => !job.stopped).length ?? 0)
+      )
     },
 
     getTimerIds(): string[] {
