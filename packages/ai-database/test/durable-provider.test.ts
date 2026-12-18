@@ -962,6 +962,57 @@ describe('durable request isolation', () => {
     )
   })
 
+  test.each([
+    { mismatch: 'another object', change: { obj: 'b'.repeat(64) } },
+    { mismatch: 'another epoch', change: { epoch: 2 } },
+    { mismatch: 'the same sequence', change: { seq: '0', digest: ZERO } },
+    { mismatch: 'a skipped sequence', change: { seq: '2' } },
+  ])('rejects $mismatch even when the client rewrites the expected head', async ({ change }) => {
+    const { provider, client } = fixture()
+    const expectedHead = { ...route, seq: initial.seq, digest: initial.digest }
+    vi.spyOn(client, 'owner').mockReturnValue({
+      get: async () => null,
+      async mutate({ expectedHead: head, key, act, step }) {
+        assert.isDefined(head)
+        Object.assign(head, change)
+        return {
+          ...head,
+          seq: (BigInt(head.seq) + 1n).toString(),
+          digest: 'c'.repeat(64),
+          key,
+          act,
+          step,
+          inputHash: ZERO,
+          result: {},
+        }
+      },
+    })
+    const edit = { type: 'Edition', id: 'last', event: 'edit', key: 'k', act: 'a', step: 0 }
+    await expect(provider.mutate({ ...edit, expectedHead })).rejects.toThrow('unexpected_receipt')
+    expect(expectedHead).toMatchObject({ ...route, seq: initial.seq, digest: initial.digest })
+  })
+
+  test('accepts a replay at the exact next owner sequence above the safe integer range', async () => {
+    const { provider, client } = fixture()
+    const action = { key: 'k', act: 'a', step: 0 }
+    const expectedHead = { ...route, seq: '9007199254740992', digest: initial.digest }
+    const receipt = {
+      ...route,
+      ...action,
+      seq: '9007199254740993',
+      digest: 'c'.repeat(64),
+      inputHash: ZERO,
+      result: {},
+    }
+    vi.spyOn(client, 'owner').mockReturnValue({
+      get: async () => null,
+      mutate: async () => receipt,
+    })
+    const edit = { type: 'Edition', id: 'last', event: 'edit', ...action, expectedHead }
+    await expect(provider.mutate(edit)).resolves.toEqual(receipt)
+    await expect(provider.mutate(edit)).resolves.toEqual(receipt)
+  })
+
   test('captures search fields and pagination before the read starts', async () => {
     const { provider } = fixture()
     const snapshot = provider.snapshot()

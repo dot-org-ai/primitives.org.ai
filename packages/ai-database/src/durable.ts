@@ -372,20 +372,25 @@ export class DurableProvider implements DBProvider {
   async mutate(request: Input) {
     if (this.#snapshot) throw Error('read_only_snapshot')
     const input = structuredClone(request)
-    const { key, act, step } = input
+    const { key, act, step, expectedHead } = input
     const owner = this.#route(input.type, input.id)
     // Never advance a retry to a generation discovered by a fresh read.
     // An explicit expected head can also fence a one-off conditional command.
-    const generation = this.#generations.get(owner) ?? input.expectedHead?.gen ?? 1
-    if (input.expectedHead) {
-      this.#check(input.expectedHead, owner)
-      if (input.expectedHead.gen !== generation) throw Error('stale_generation')
+    const generation = this.#generations.get(owner) ?? expectedHead?.gen ?? 1
+    let next: { route: string; seq: string } | undefined
+    if (expectedHead) {
+      this.#check(expectedHead, owner)
+      if (expectedHead.gen !== generation) throw Error('stale_generation')
+      // Retries return the original successor, even if the journal has advanced.
+      // Capture it before the client can mutate the command.
+      next = { route: routeKey(expectedHead), seq: (BigInt(expectedHead.seq) + 1n).toString() }
     }
     const receipt = await this.#client.owner({ ...this.#scope }, owner).mutate(input, generation)
     this.#check(receipt, owner)
     if (receipt.gen !== generation) throw Error('stale_generation')
     if (
       receipt.seq === '0' ||
+      (next && (routeKey(receipt) !== next.route || receipt.seq !== next.seq)) ||
       receipt.key !== key ||
       receipt.act !== act ||
       receipt.step !== step
