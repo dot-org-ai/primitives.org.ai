@@ -322,10 +322,14 @@ function queryThingsFromStore(
     return matches.slice(0, limit).map((t) => ({ id: t.id, data: t.data }))
   }
 
-  // list(): LIMIT $3 OFFSET $4
+  // list(): JSONB field predicates are evaluated before LIMIT $3 OFFSET $4.
   const limit = Number(params[2] ?? 1000)
   const offset = Number(params[3] ?? 0)
-  const matches = [...store.things.values()].filter((t) => t.ns === ns && t.type === type)
+  let matches = [...store.things.values()].filter((t) => t.ns === ns && t.type === type)
+  for (const [, param] of sql.matchAll(/data @> \$(\d+)::jsonb/g)) {
+    const where = JSON.parse(String(params[Number(param) - 1]))
+    matches = matches.filter((t) => Object.entries(where).every(([k, v]) => t.data[k] === v))
+  }
   matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return matches.slice(offset, offset + limit).map((t) => ({ id: t.id, data: t.data }))
 }
@@ -679,12 +683,27 @@ describe('PostgresProvider — Tier 1 CRUD', () => {
     expect(page.length).toBe(2)
   })
 
-  it('list() applies where filter client-side', async () => {
+  it('list() applies the where filter', async () => {
     await adapter.create('User', 'u1', { team: 'eng' })
     await adapter.create('User', 'u2', { team: 'sales' })
     const eng = await adapter.list('User', { where: { team: 'eng' } })
     expect(eng.length).toBe(1)
     expect(eng[0]?.['$id']).toBe('u1')
+  })
+
+  it('list() paginates within a workflow even when event IDs interleave', async () => {
+    for (let i = 0; i <= 100; i++) {
+      await adapter.create('WorkflowEvent', `event-${String(i).padStart(3, '0')}`, {
+        workflowId: i % 2 === 0 ? '1' : 1,
+      })
+    }
+
+    const where = { workflowId: '1' }
+    const events = await adapter.list('WorkflowEvent', { where, limit: 100 })
+    expect(events).toHaveLength(51)
+    expect(events.every((event) => event['workflowId'] === '1')).toBe(true)
+    const page = await adapter.list('WorkflowEvent', { where, limit: 2, offset: 49 })
+    expect(page.map((event) => event['$id'])).toEqual(['event-098', 'event-100'])
   })
 
   it('search() returns rows matching the query string', async () => {

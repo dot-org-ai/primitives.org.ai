@@ -326,12 +326,19 @@ function queryThingsFromStore(store: FakeChStore, sql: string): Array<Record<str
     return matches.slice(0, limit).map((t) => ({ id: t.id, data: JSON.stringify(t.data) }))
   }
 
-  // list(): LIMIT N OFFSET M
+  // list(): JSON field predicates are evaluated before LIMIT N OFFSET M.
   const limitMatch = sql.match(/LIMIT\s+(\d+)/i)
   const offsetMatch = sql.match(/OFFSET\s+(\d+)/i)
   const limit = limitMatch ? Number(limitMatch[1]) : 1000
   const offset = offsetMatch ? Number(offsetMatch[1]) : 0
-  const matches = [...store.things.values()].filter((t) => t.ns === ns && t.type === type)
+  let matches = [...store.things.values()].filter((t) => t.ns === ns && t.type === type)
+  for (const [, key, value] of sql.matchAll(/JSONExtractString\(data, '([^']+)'\) = '([^']*)'/g)) {
+    const strict = sql.includes(`JSONType(data, '${key}') = 'String'`)
+    matches = matches.filter((t) => {
+      const field = t.data[key!]
+      return strict ? field === value : String(field ?? '') === value
+    })
+  }
   matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return matches.slice(offset, offset + limit).map((t) => ({
     id: t.id,
@@ -417,7 +424,7 @@ function vectorSearchFromChStore(store: FakeChStore, sql: string): Array<Record<
   const type = typeM?.[1] ?? ''
 
   // Extract query vector + metric from SQL
-  const vecM = sql.match(/\[([\-0-9eE,.\s]+)\]/)
+  const vecM = sql.match(/\[([-0-9eE,.\s]+)\]/)
   const queryVec = vecM
     ? vecM[1]!
         .split(',')
@@ -600,12 +607,27 @@ describe('ClickHouseProvider — Tier 1 CRUD', () => {
     expect(page.length).toBe(2)
   })
 
-  it('list() applies where filter client-side', async () => {
+  it('list() applies the where filter', async () => {
     await adapter.create('User', 'u1', { team: 'eng' })
     await adapter.create('User', 'u2', { team: 'sales' })
     const eng = await adapter.list('User', { where: { team: 'eng' } })
     expect(eng.length).toBe(1)
     expect(eng[0]?.['$id']).toBe('u1')
+  })
+
+  it('list() paginates within a workflow even when event IDs interleave', async () => {
+    for (let i = 0; i <= 100; i++) {
+      await adapter.create('WorkflowEvent', `event-${String(i).padStart(3, '0')}`, {
+        workflowId: i % 2 === 0 ? '1' : 1,
+      })
+    }
+
+    const where = { workflowId: '1' }
+    const events = await adapter.list('WorkflowEvent', { where, limit: 100 })
+    expect(events).toHaveLength(51)
+    expect(events.every((event) => event['workflowId'] === '1')).toBe(true)
+    const page = await adapter.list('WorkflowEvent', { where, limit: 2, offset: 49 })
+    expect(page.map((event) => event['$id'])).toEqual(['event-098', 'event-100'])
   })
 
   it('search() returns rows matching the query', async () => {
