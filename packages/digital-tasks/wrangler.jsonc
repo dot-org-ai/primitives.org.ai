@@ -14,7 +14,7 @@
     "binding": "AI"
   },
 
-  // Durable Objects for task state persistence
+  // TaskStateDO stores task state and queue membership together.
   "durable_objects": {
     "bindings": [
       { "name": "TASK_STATE", "class_name": "TaskStateDO" }
@@ -24,19 +24,5 @@
   // Migrations for Durable Objects
   "migrations": [
     { "tag": "v1", "new_classes": ["TaskStateDO"] }
-  ],
-
-  // Queue bindings for task scheduling and background processing
-  "queues": {
-    "producers": [
-      { "binding": "TASK_QUEUE", "queue": "task-queue" }
-    ],
-    "consumers": [
-      { "queue": "task-queue", "max_batch_size": 10, "max_batch_timeout": 30 }
-    ]
-  },
-
-  // Environment variables placeholder
-  // Actual values come from .dev.vars in local development
-  "vars": {}
+  ]
 }
