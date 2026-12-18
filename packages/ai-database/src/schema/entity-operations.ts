@@ -49,8 +49,8 @@ import {
 // Helper Functions
 // =============================================================================
 
-/** Metadata field suffixes that should be stripped from entity data */
-const METADATA_SUFFIXES = ['$matchedType', '$score', '$fallbackUsed', '$searchedTypes']
+// Keep $matchedType and $matchedTypes, which identify union members on later reads.
+const METADATA_SUFFIXES = ['$score', '$fallbackUsed', '$searchedTypes']
 
 /**
  * Check if a key is a metadata field that should be excluded from entity data

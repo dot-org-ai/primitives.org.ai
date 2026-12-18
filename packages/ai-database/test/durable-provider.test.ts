@@ -293,12 +293,20 @@ describe('scoped provider', () => {
         authors: ['same'],
         authors$matchedTypes: ['Agent'],
       }
+      const books = createEntityOperations<typeof data>(
+        'Book',
+        db.$schema.entities.get('Book')!,
+        db.$schema
+      )
       await db.Book.create('b', data)
-      expect(await provider.get('Book', 'b')).toMatchObject(data)
-      const book = await db.Book.get('b')
+      await books.create('standalone', data)
       const rover = expect.objectContaining({ name: 'Rover' })
-      expect(await book!.owner).toEqual(exists ? rover : null)
-      expect(await book!.authors).toEqual(exists ? [rover] : [])
+      for (const id of ['b', 'standalone']) {
+        expect(await provider.get('Book', id)).toMatchObject(data)
+        const book = await db.Book.get(id)
+        expect(await book!.owner).toEqual(exists ? rover : null)
+        expect(await book!.authors).toEqual(exists ? [rover] : [])
+      }
     }
   )
 
