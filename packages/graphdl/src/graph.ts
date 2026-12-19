@@ -497,8 +497,10 @@ function parseEntity(
 
 /**
  * Opt into the noun@1 data profile for Noun fields. A single ! requires a
- * value. Use ## for an indexed, unique value. Choices use A | B, references
- * support { ref, required?, array? } and $ directives stay separate.
+ * value. Use ## for an indexed, unique value. Inline choices are literal,
+ * as in Digital Objects. In "A | B!" the second label is "B!". Use a
+ * named enum such as "enum<Status>!" to apply a field modifier.
+ * References support { ref, required?, array? } and $ directives stay separate.
  * Validate the resulting graph against the supplied entity set with validateGraph.
  */
 export function Graph(input: NounInput, options: NounOptions): ParsedGraph

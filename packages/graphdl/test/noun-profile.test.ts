@@ -87,6 +87,18 @@ describe('Graph noun@1 profile', () => {
     ).toBe('A | B')
   })
 
+  it('treats punctuation in inline choices literally and supports modifiers on named enums', () => {
+    const fields = Graph(
+      { Note: { state: 'Open | Closed! = "Closed!"', tag: 'A|B##', kind: 'enum<Label>!' } },
+      options
+    ).entities.get('Note')!.fields
+    expect(fields.get('state')).toMatchObject({ enumValues: ['Open', 'Closed!'], default: 'Closed!' })
+    expect(fields.get('state')!.isRequired).toBeFalsy()
+    expect(fields.get('tag')!.enumValues).toEqual(['A', 'B##'])
+    expect(fields.get('tag')!.isUnique).toBeFalsy()
+    expect(fields.get('kind')).toMatchObject({ enumName: 'Label', isRequired: true })
+  })
+
   it('requires the default of an inline enum to be one of its choices', () => {
     const graph = Graph({ Note: { state: 'Open | Closed = "Open"' } }, options)
     expect(graph.entities.get('Note')!.fields.get('state')!.default).toBe('Open')
