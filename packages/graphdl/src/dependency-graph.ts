@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { ParsedGraph, ParsedEntity, RelationshipOperator } from './types.js'
+import type { ParsedGraph, RelationshipOperator } from './types.js'
 
 // =============================================================================
 // Types
