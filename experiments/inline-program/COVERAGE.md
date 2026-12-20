@@ -626,3 +626,12 @@ sibling-before-resume/rejection traces, and separate parent settlement.
 Shadowed/modified Promise, thenables, out-of-profile arguments and even an
 empty manual reply channel are rejected. These are lowered modeled jobs,
 not host Promise execution or general microtask scheduling/proofs.
+
+cc1edef transports bounded intrinsic base Promise jobs separately from
+explicit host pauses. Local c55eaab5 and 0cfce80 model pure .then reaction
+before await resume; no arbitrary callback or thenable. Independent
+Module replay rejects settling before the reaction and rejects substituting
+the would-be incremented scalar 47 for untouched rejection 42. Native
+fixtures and internal runtime order support this bounded result. Base wire
+pin does not cover .then; modeled jobs are not inferred host replies or a
+general microtask proof.

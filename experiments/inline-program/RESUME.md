@@ -406,3 +406,8 @@ Intrinsic settled-await detached under `/tmp/esm-intrinsic-audit.6QkwNO/`:
 - `cb684befd11f24db27a62b8890b9fc7ef286cdd2`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (30; 30 again with `challenge-intrinsic-host-history.patch`).
 - `4bfb95ce83317597b5f960d72d87cdd6865e5926`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs` (19).
 - Mixed wire remained `a2c554d` when checked (earlier fixture replies/spread).
+
+Base Promise wire and explicit then under /tmp/esm-then-audit.Mz1SF3/:
+- cc1edef61ca57baadac0c7089faee04bfb5a9039: same coexistence command (26).
+- c55eaab52ceab19071f7ccea74ee51dc00b4ddc3: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (20); rerun linked-ring with challenge-then-order.patch (16).
+- 0cfce80b23bfb6529d6ad5ee6a607b0e77bdecc5: bun test experiments/durable-follow-up/portable-step-state.test.mjs (31).
