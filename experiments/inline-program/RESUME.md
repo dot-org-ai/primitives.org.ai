@@ -77,7 +77,7 @@ require a trusted persisted receipt history tied to action and revision,
 authorized settlement, and idempotent replay tests. No such deployment
 or architecture changes are authorized by this checkpoint.
 
-## Latest independently verified gate (Wave 7)
+## Prior independently verified gate (Wave 7)
 
 Detached audit snapshots: `/private/tmp/wave7-proof.WI46dt/` (`modules`,
 `typescript`, `wire`). From each exact revision (and the installed local
@@ -98,3 +98,20 @@ Wire manifest now explicitly pins lexical continuation b340353 and paired
 async SCC a9bc6dd in independent profiles. This proves no storage/authority,
 checkpoint authenticity or general scheduler properties. Wire pins an older
 TypeScript frontend; hermetic TS and effect-edge are separate verified paths.
+
+## Latest independently verified gate (Wave 8)
+
+Detached audit worktrees: `/private/tmp/wave8-proof.tJLsA9/typescript` and
+`/private/tmp/wave8-proof.tJLsA9/wire`. Exact commits and commands:
+
+- `c12298a0b2e95c02fdcfb5e644e245faf62f7b83`:
+  `INLINE_PROGRAM_FIXTURE_ROOT=/private/tmp/graphdl-rpc-spike.ysSQWC/primitives/experiments/inline-program bun test experiments/durable-follow-up/typescript*.test.mjs` (15).
+- `fdf86fa539b5de1449a6d20d334e7d6413b064ce`:
+  `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (5).
+- From ledger directory `node symbolic-cleanup-check.mjs`: closed abstract
+  completion/ordered-trace equivalence (16 tag-pair obligations).
+
+At checkpoint the values branch still pointed to b340353; no newer frame
+checkpoint audited. New dynamic imports 898f870 and typed TLA 79092bd were
+seen on sibling refs, not independently verified by this gate. Resume
+against exact local revisions, not inferred compatibility from branch labels.

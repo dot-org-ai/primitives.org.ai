@@ -193,3 +193,19 @@ known small grammar and a separate proof of the corresponding abstract
 algebra: neither an implementation proof for the host parser/lowerer nor
 proof of a general JavaScript or TypeScript execution engine. The checker
 does not execute its source.
+
+## Wave 8 independent gate
+
+| Candidate | Evidence | Qualification |
+|---|---|---|
+| Typed emission to real linker `c12298a` | 15 tests pass; .mts/.mjs with retained ordered requests and value re-export uses the pinned sibling linker, with assertions and satisfies erased in admitted fixtures. | Narrow virtual graph only; not all ESM/TypeScript or resolver semantics. |
+| Wire typed effects `fdf86fa` | Five independent local integration tests pass, including hermetic typed emission and literal mixed extensions linking once per logical instance. | In-process Cap’n Web and pinned fixture plans. Logical instance linking is not durable resume, deployment, or arbitrary host resolution. |
+| Symbolic cleanup seam | Source completion selection and explicit body/finally/unwind frame model agree for 16 normal/return/throw/abort tag pairs with uninterpreted payload and ordered trace segments; three altered rules fail. | Trust Node structural equality and the hand-written small algebra and frame evaluator. The checker does not use the actual interpreter, model full UpdateEmpty, handle arbitrary JS completions, verify pause or external effects, or prove compilation. |
+
+In the closed cleanup model, normal cleanup retains the original pending
+completion, abrupt cleanup replaces it, and the artificial host-abort
+bypasses cleanup. The trace comparison witnesses that no cleanup segment
+appears in the bypass case and order is body-before-cleanup elsewhere.
+Observe that host-abort is an explicit platform choice, not a behavior
+attributed to ECMAScript. A later implementation witness needs to relate
+real runtime frame transitions and observable traces to these abstract steps.
