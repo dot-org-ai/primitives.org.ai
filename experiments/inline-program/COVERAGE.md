@@ -401,3 +401,15 @@ Module output to the actual Function reducer; rejects client-provided
 Function input and use of an inspection record as resume authority.
 Output transfer is not final publication. This closes the fixture-level
 joint transport coverage gap, not the portable-authority or durability gap.
+
+Sequential helper support at `cebbc27` preserves distinct dynamic reply
+sites despite a common label; the selected second call restores cell 7 and
+earlier operand 7. Separate native control matches abrupt second call with
+ordered observations [3,7]. This identifies a call site within an execution,
+not a globally authenticated invocation or general call-stack proof.
+
+Linked prefix replay at `3a74c95` reconstructs every tested DAG/SCC prefix,
+including restricted success, rejection and TDZ; compares the next job,
+snapshot and observations with clean execution and rejects inconsistent
+records. Valid replay certifies consistency with that admitted model/envelope,
+not witness origin, authority to resume, or external observation publication.

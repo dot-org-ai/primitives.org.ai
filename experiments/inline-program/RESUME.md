@@ -261,3 +261,10 @@ matching detached checkout, prefix each named test with
 
 Joint owner-stepped Module→Function: detached `883df0d35cb1836d9f1dbd437dc2da0f183c2f15`
 in the same audit root; run the same coexistence command as above (14 pass).
+
+### Sequential helper / linked prefix gate
+
+Detached at `/private/tmp/esm-prefix-audit.yN9Lig/`:
+- `cebbc278d381a0deb9f1d72c88e0ddfec5632b4c` (`codex/portable-ecmascript-values`), `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (5).
+- `3a74c95778adf5b3439318b96e04baa33505ac24` (`codex/esm-static-link-wave`), `bun test experiments/durable-follow-up/linked-stepping.test.mjs` (3).
+- In ledger: `bun challenge-sequential-reject.mjs /tmp/esm-prefix-audit.yN9Lig/cebbc27` (one independent native control).
