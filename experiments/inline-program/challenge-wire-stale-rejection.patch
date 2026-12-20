@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 2db0ea6..710f9fc 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -1520,6 +1520,11 @@ for (const loop of [false, true]) test(`owner-stepped Module output feeds ${loop
+           { kind: 'resolve', step: steps.at(-1), value: 6 }), /Outside/)
+         assert.deepEqual(published, [['module', full.trace]])
+       }
++      if (loop && steps.length === 2) {
++        await assert.rejects(async () => rpc.resumeFunction(functionCap, copy(stepped.checkpoint),
++          { kind: 'reject', step: steps[0], value: 'late rejection from first occurrence' }), /Outside/)
++        assert.deepEqual(published, [['module', full.trace]])
++      }
+       steps.push(stepped.step)
+       const reply = { kind: 'resolve', step: stepped.step, value: repliesFor[steps.length - 1] }
+       old = resumePauseFunction(plan, old.checkpoint, reply)

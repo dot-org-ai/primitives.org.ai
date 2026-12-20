@@ -421,3 +421,14 @@ after owner admission, then verifies the empty prefix against the untouched
 initial state and first job, before the eventual owner execution returns 26
 and publishes [6,10] once. This checks separation in the fixture, not
 cross-process owner authentication or replay-proof publication.
+
+Bounded while at `0b23b70` matches admitted native condition/body order;
+`262a778` adds distinct repeated pause occurrences in replay and keeps host
+fuel exhaustion distinct from language throw. Wire `467a048` returns 10,
+publishing [6,7,8,20] only at completion. Independent control answers the
+third pause with a rejection addressed to the first pause; it rejects
+without publication, and the correct third reply then completes as before.
+This is fixture-level occurrence matching, not authenticated provenance or
+unrestricted loop parity. Module pin `1b93e7e` adds restricted four/five-node
+closed rings with native trace comparison and rejection before effects;
+not arbitrary SCC support or a refinement proof.

@@ -273,3 +273,10 @@ Joint witness/owner wire `38880115bd2d48b3e9b90b67ec2c25ef0f018251`
 detached at `/tmp/esm-joint-audit.uDYyab/wire`: same coexistence command
 (14 pass). For independent audit repeat after applying
 `challenge-wire-prefix-order.patch` in a scratch detached checkout (14 pass).
+
+### Bounded loop / ring checkpoint
+
+Audit worktrees under `/tmp/esm-loop-audit.oe7Weh/` (short pin as directory):
+- `0b23b7063621e060c389a7bf7692576bd5d213ee` and `262a7781b8e8d6207943c41c87acf88c29a903c2`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (7/9).
+- `467a04832e3141dd07b7390327f80004331ae2ae`: same coexistence command (15); repeat with `challenge-wire-stale-rejection.patch` (15).
+- `1b93e7e246aabf8a952ee12a761a4622baffee18`: `bun test experiments/durable-follow-up/{linked-ring,linked-stepping}.test.mjs` (5).
