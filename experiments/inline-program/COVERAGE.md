@@ -360,3 +360,27 @@ ordering, explicit rejection and once-only initialization/notification
 obligations. This invariant is a **proposal for the already restricted pair**,
 not a general proof. TS erasure and Cap’n Web batching are different seams
 and do not solve the shared semantics problem.
+
+## Independent ring, operand and step-state gate
+
+| Candidate | Evidence | Qualification |
+|---|---|---|
+| Shared eager operands c669fb2 | 20 tests pass, including special numbers, scalar coercion and left-first relocation of fragments with branches. | Closed term subset, not generic coercion/host-effects proof. |
+| Typed SCC 422423e | 21 tests pass incl. ESM cycle/await preservation through canonical pair. | Strict typed erasure through pinned pair; not general TS or SCC semantics. |
+| Mixed wire d696342 | 12 pass including canonical pair, completion separation and rejected admission. | Same batch with bounded cases, not a common full-machine wire spec. |
+| Closed ring 9fbc66d | 2 pass, prior pair plus three-member ring which cuts the back edge and gates outside dependents. | Restricted one-await closed topology, not arbitrary SCC scheduling. |
+| Explicit step state bd52a12 | 2 shipped tests and extra independent wrong-instruction/terminal control pass. | Serialized frame, operands and tape reconstruct from input/history; no invocation owner in snapshot, authenticated reply history, stateless replay prevention, or publication proof. |
+
+The new fixed shared-machine **model** checks 24 symbolic cases across
+runnable/suspended states, observe/suspend/reply, matching/wrong owner and
+matching/wrong job. Correct settlement clears pending and advances with its
+exact input while preserving tape; wrong owner/job is nonadvancing, and a
+reply to the resulting state fails. Three incorrect models are rejected,
+including treating settlement itself as an observation. This algebra uses
+free payload and tape symbols and a hand-written reference/checker. The
+actual bd52a12 fixture independently rejects wrong instruction and terminal
+reply and produces tape [12,14] on the admitted path. It has **no owner**
+field, so this is only resemblance on the instruction portion, not a
+simulation theorem or evidence of owner binding. An old preterminal snapshot
+may still be replayed as a pure computation; neither case proves external
+publication policy.

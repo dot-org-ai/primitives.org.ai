@@ -212,7 +212,7 @@ and exact tests below, with installed dependencies recorded above.
   `bun test experiments/durable-follow-up/linked-dynamic.test.mjs experiments/durable-follow-up/linked-deferred-await.test.mjs` (2).
 - Ledger: `bun challenge-suspended-catch.mjs /private/tmp/esm-catch-audit.0kMtoi/catch/experiments/durable-follow-up/portable-pause.mjs`.
 
-## Latest independently verified completion, SCC and typed map gate
+## Prior independently verified completion, SCC and typed map gate
 
 Audit snapshots: `/private/tmp/esm-scc-audit.1S7ZT4/`. Pinned tests:
 
@@ -227,3 +227,18 @@ Audit snapshots: `/private/tmp/esm-scc-audit.1S7ZT4/`. Pinned tests:
 
 Integration pins earlier deferred-await/catch versions; it does not
 exercise newer canonical SCC and shared completion helper together.
+
+## Latest independently verified ring, operand and step-state gate
+
+Detached audit worktrees in `/private/tmp/esm-ring-audit.4jlN3U/`:
+
+- `values` `c669fb288858fbc3c9e218e0947844f61e3df1a1`: `bun test experiments/durable-follow-up/portable-pause.test.mjs` (20).
+- `typescript` `422423e5a5010eb6daeec877f5f8850e15f1fdf5`: `INLINE_PROGRAM_FIXTURE_ROOT=/private/tmp/graphdl-rpc-spike.ysSQWC/primitives/experiments/inline-program bun test experiments/durable-follow-up/typescript*.test.mjs` (21).
+- `wire` `d6963429965d317e4042b4bdfefaecd3e68f8753`: `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (12).
+- `modules` `9fbc66da2d0b028d8982f0e83318ab77dbb00815`: `bun test experiments/durable-follow-up/linked-paired.test.mjs experiments/durable-follow-up/linked-ring.test.mjs` (2).
+- `stepped` `bd52a1248d9cac3ae57e3cd49365b8784aaa32e2`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (2).
+- Ledger: `node symbolic-machine-step.mjs`; `bun challenge-step-binding.mjs /private/tmp/esm-ring-audit.4jlN3U/stepped`.
+
+Require an actual owner and job identity in the runtime host/API and check
+it separately. The state artifact step check is only instruction-local,
+not proof that a reply belongs to an authorized invocation.
