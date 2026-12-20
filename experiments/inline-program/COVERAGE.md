@@ -413,3 +413,11 @@ including restricted success, rejection and TDZ; compares the next job,
 snapshot and observations with clean execution and rejects inconsistent
 records. Valid replay certifies consistency with that admitted model/envelope,
 not witness origin, authority to resume, or external observation publication.
+
+At wire pin `3888011`, the verifier replays locally and returns observations
+without creating the owner machine or making Function input available.
+Independent control rejects exactly the first two records in swapped order
+after owner admission, then verifies the empty prefix against the untouched
+initial state and first job, before the eventual owner execution returns 26
+and publishes [6,10] once. This checks separation in the fixture, not
+cross-process owner authentication or replay-proof publication.

@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 774a656..b1db325 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -1496,6 +1496,13 @@ test('owner-stepped Module jobs hand a declared output to the reducer-driven Fun
+     await assert.rejects(async () => rpc.startFunction(functionCap), /not available/)
+     const initial = await rpc.startModule(moduleCap, copy(graph))
+     assert.equal(initial.format, linkedEvaluationRecordFormat)
++    const prefixContrast = copy(witness)
++    prefixContrast.prefix = prefixContrast.prefix.slice(0, 2).reverse()
++    await assert.rejects(async () => rpc.verifyPrefix(moduleCap, prefixContrast), /prefix mismatch/)
++    const emptyPrefix = await rpc.verifyPrefix(moduleCap, { ...witness, prefix: [] })
++    assert.deepEqual(emptyPrefix.snapshot, initial)
++    assert.deepEqual(emptyPrefix.next, expectedSteps[0])
++    assert.deepEqual(published, [])
+     await assert.rejects(async () => rpc.stepModule(moduleCap, initial), /inspection only/)
+     await assert.rejects(async () => rpc.startFunction(functionCap), /not available/)
+     for (const job of expectedSteps) assert.deepEqual(await rpc.stepModule(moduleCap), { job })

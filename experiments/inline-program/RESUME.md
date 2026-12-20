@@ -268,3 +268,8 @@ Detached at `/private/tmp/esm-prefix-audit.yN9Lig/`:
 - `cebbc278d381a0deb9f1d72c88e0ddfec5632b4c` (`codex/portable-ecmascript-values`), `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (5).
 - `3a74c95778adf5b3439318b96e04baa33505ac24` (`codex/esm-static-link-wave`), `bun test experiments/durable-follow-up/linked-stepping.test.mjs` (3).
 - In ledger: `bun challenge-sequential-reject.mjs /tmp/esm-prefix-audit.yN9Lig/cebbc27` (one independent native control).
+
+Joint witness/owner wire `38880115bd2d48b3e9b90b67ec2c25ef0f018251`
+detached at `/tmp/esm-joint-audit.uDYyab/wire`: same coexistence command
+(14 pass). For independent audit repeat after applying
+`challenge-wire-prefix-order.patch` in a scratch detached checkout (14 pass).
