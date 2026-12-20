@@ -221,3 +221,26 @@ real runtime frame transitions and observable traces to these abstract steps.
 Proposed convergence and independent verification conditions are in
 `SHARED-IR-GATE.md`. No shared semantic implementation was changed as part
 of this verification gate.
+
+## Independent convergence gate
+
+`ab4cd0b` passed 18 typed tests including exact emitted typed graph bytes and
+the actual baseline trace. `9f93a78` passed two tests for the normalized
+linked-module envelope; `a5a17be` passed three including the actual
+typed designated Module export read. `8302e5a` passed 14 Function values
+tests and exposes separate scalar result and observation channels.
+`98bdba4` passes seven wire tests as an **interim fixture-only adapter**;
+it derives its value from an admitted trace and specializes a fixed literal
+hole, not the new actual typed runtime ports. Do not present it as full
+convergence.
+
+The independent `check-linked-provenance.mjs` checks canonical requested
+identities over exact emitted bytes and certifies that both importer reads
+name `./state.js:count`, not the observed sibling cell. The actual export
+port reads value 8 while the last module observation is 3. The bounded
+Function explicitly receives that export, produces observation 99, and
+returns 10. Negative controls check switched reachable alias, wrong
+result provenance, nonnumeric binding, and wrong destination slot. This
+asserts an independently derived exact fixture correspondence and exercises
+the actual in-process ports, not a general compiler proof or the real
+composed Cap’n Web endpoint. See RESUME.md for the pinned command.

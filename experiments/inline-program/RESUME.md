@@ -116,7 +116,7 @@ checkpoint audited. New dynamic imports 898f870 and typed TLA 79092bd were
 seen on sibling refs, not independently verified by this gate. Resume
 against exact local revisions, not inferred compatibility from branch labels.
 
-## Latest independently verified gate (Wave 9)
+## Prior independently verified gate (Wave 9)
 
 Detached audit snapshots under `/private/tmp/wave9-proof.TGF6Ex`, with
 pinned installed dependencies as above:
@@ -132,3 +132,28 @@ Next verification design is in `SHARED-IR-GATE.md` (proposal only). It asks
 for a semantic handoff from typed source to common IR before adding more
 profile variants, and distinguishes one integrated same-artifact witness
 from multiple independent calls in one batch.
+
+## Latest independently verified convergence gate
+
+Detached audit snapshots: `/private/tmp/converge-proof.UhO21R`:
+
+- `typescript` at `ab4cd0b0566ecb00b91c736bef8bc85d12d90aad` (18 TS tests; use companion environment variable from prior waves).
+- `modules` at `9f93a78d62bb82b328c579a2179f525652421ef5` (2 linked-envelope tests).
+- `ports` at `a5a17be91bed39b6de9bd1884e2268e126169685` (3 linked-envelope tests including exclusive export port).
+- `values` at `8302e5a7c5be488007ddebfb4b29b34a0ca8b2fd` (14 portable-values tests).
+- `wire` at `98bdba4c1fb269a97fcc4bcd442c26c6a16fdbca` (7 coexistence tests; interim adapter, not causal proof of real port composition).
+
+From ledger directory, run the independent composed witness (only trusted,
+pinned local dependencies and bounded hand-authored fixture):
+```sh
+A=/private/tmp/converge-proof.UhO21R
+M="$A/ports/experiments/durable-follow-up"
+bun check-linked-provenance.mjs \
+  "$A/typescript/experiments/durable-follow-up/typed-linked-fixture.json" \
+  "$M/static-esm-graph.mjs" "$M/linked-module-envelope.mjs" \
+  "$A/values/experiments/durable-follow-up/portable-values.mjs"
+```
+
+The audit composes the real ports in-process. The next independent gate should
+pin the integration worker's real ports on the wire and compare exact traces
+and failure semantics, not rely on the bridge that extracts observations.
