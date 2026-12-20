@@ -488,3 +488,13 @@ authorize checkpoint custody, durable recovery, or external publication.
 Values pin `45ea7de` separately tests nested innermost break/continue targets
 and distinct inner visits across restores; that newer pin is not implied by
 the mixed wire gate.
+
+`75c1008` verifies three lexical loop scopes, rejects ancestral targets and
+bounds depth independently of instruction count; `16540bf` verifies the
+module-to-nested-loop path over the wire. `35c24afb` separately verifies serial
+two-await chord jobs and native success/early/late reject. An authentic later
+settlement spliced before the first settlement fails replay. Two-await data
+under the older capability fails; conversely, a one-await artifact fails under
+the new capability and is admitted under its original older format. This is
+local deterministic conformance for the serial profile, not parallel await
+support, two-await mixed-wire evidence or authenticated custody.

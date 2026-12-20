@@ -316,3 +316,10 @@ Under `/tmp/esm-next-audit.yYtpFy/` (pin as subdirectory):
 - `ea097d535b13d8983f994849b5edf3def78efe81`: `bun test experiments/durable-follow-up/{linked-ring,linked-stepping}.test.mjs` (7).
 - `45ea7de874263062cea8e026cfc05b4b6ee0ed0d`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (12).
 - `9d513e03cb0f79a630c4fb1f871c06b91311d55d`: same coexistence command (20); repeat with `challenge-chord-prefix-order.patch` (20).
+
+### Nested depth and serial two-await chord
+
+Detached under `/tmp/esm-two-await-audit.dwPYP0/` (pin as directory):
+- `75c1008a04d274ca52b9bbb1bf8e25ace944382c`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (14).
+- `16540bfc9845bd5b5faec89f1ad8e7b89b96b9f7`: same coexistence command (21).
+- `35c24afbaa55ce1a61c8c8aaf972bc5ddf9a3d30`: `bun test experiments/durable-follow-up/{reference-scc,linked-ring,linked-stepping}.test.mjs` (10); rerun linked-ring only with `challenge-two-await-order.patch` (5).

@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/linked-ring.test.mjs b/experiments/durable-follow-up/linked-ring.test.mjs
+index e1a23c7..be39779 100644
+--- a/experiments/durable-follow-up/linked-ring.test.mjs
++++ b/experiments/durable-follow-up/linked-ring.test.mjs
+@@ -241,6 +241,15 @@ test('serial two-await chord jobs match native success and early/late rejection'
+       assert.equal(prefix[1].after.records.find(({ id }) => id === './watch.js').phase, 'async')
+     }
+     if (fixture === 'two-both') {
++      assert.throws(() => replayLinkedModulePrefix(plan, {
++        format: linkedReplayWitnessFormat, envelope: plan, prefix: [prefix[0], prefix[2]],
++      }), /prefix mismatch/)
++      const single = structuredClone(plan)
++      const rootAwait = single.modules.find(({ url }) => url === './m0.js')
++      rootAwait.steps = rootAwait.steps.filter(([op]) => op !== 'pause')
++      assert.throws(() => requiredLinkedEnvelopeCapability(single), /await profile mismatch/)
++      assert.equal(requiredLinkedEnvelopeCapability({ ...single, format: linkedChordFormat }), linkedChordFormat)
++
+       const parallel = structuredClone(plan)
+       // Request order enters m1 and m3 as separate DFS branches under m0;
+       // two TLA bodies would start before either can settle.
