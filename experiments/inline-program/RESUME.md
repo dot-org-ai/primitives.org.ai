@@ -300,3 +300,10 @@ at `/tmp/esm-cleanup-audit.SUkaLP`:
 `bun test experiments/durable-follow-up/portable-step-state.test.mjs`
 (11 pass). Ledger: `node symbolic-cleanup-check.mjs` (16 original obligations
 and 16 new loop-jump obligations).
+
+Chord live-cell bridge `307348eb85c2815cf95064d9b048a1e1830deeed`:
+detached `/tmp/esm-chord-audit.WgpIIY`;
+`bun test experiments/durable-follow-up/{reference-scc,linked-ring,linked-stepping}.test.mjs`
+(9 pass). With ledger `challenge-chord-live-port.patch`, rerun
+`linked-ring.test.mjs` alone (4 pass). Mixed integration at audit time
+remained `ae9b5e2`, so chord negotiation evidence is the dedicated RPC test.

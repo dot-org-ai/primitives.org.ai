@@ -467,3 +467,11 @@ target matching and replacing the pending target with a cleanup target. It
 only models a single selected cleanup and checks finite tags with symbolic
 targets; no relation to byte offsets, cross-process authority, refinement
 proof, nested cleanup, or general control-flow support is established.
+
+Negotiated `307348eb` runs the one-chord profile with real linked cells
+(success, fixture rejection, TDZ) against pinned native traces and an
+in-process wire endpoint. Only success produces the declared output from
+the re-exported canonical cell. Independent controls reject a substitution
+with a different member's cell and refuse both starting a chord job stepper
+and replaying an empty chord prefix. This is bounded run-to-completion,
+not general SCC scheduling, durability, or a proof from the standalone oracle.

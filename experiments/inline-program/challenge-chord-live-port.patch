@@ -1,0 +1,25 @@
+diff --git a/experiments/durable-follow-up/linked-ring.test.mjs b/experiments/durable-follow-up/linked-ring.test.mjs
+index 6908392..d072db8 100644
+--- a/experiments/durable-follow-up/linked-ring.test.mjs
++++ b/experiments/durable-follow-up/linked-ring.test.mjs
+@@ -8,7 +8,7 @@ import { RPC } from '../../src/index.ts'
+ import { http } from '../../src/transports.ts'
+ import { compileStaticGraph, runAsyncGraph } from './static-esm-graph.mjs'
+ import { linkedEnvelopeFormat, linkedEnvelopeRingCapability, linkedEnvelopeBoundedRingCapability, linkedChordFormat, lowerLinkedModuleEnvelope,
+-  requiredLinkedEnvelopeCapability, runLinkedModuleEnvelope } from './linked-module-envelope.mjs'
++  requiredLinkedEnvelopeCapability, createLinkedModuleStepper, replayLinkedModulePrefix, linkedReplayWitnessFormat, runLinkedModuleEnvelope } from './linked-module-envelope.mjs'
+ 
+ test('three-module closed SCC cuts only its back edge and gates outside dependents', async () => {
+   const fixtures = ['resolve', 'reject', 'tdz']
+@@ -175,6 +175,11 @@ test('negotiated live-cell chord dispatch matches native success, reject and TDZ
+       assert.deepEqual({ status: results[i].status, observed: results[i].trace.map(([, n]) => n) }, native)
+     }
+     assert.deepEqual(results[0].output, { ...output, value: 8 })
++    await assert.rejects(async () => rpc.run(plans[0], { ...output, cell: './m0.js:val' }), /provenance/)
++    assert.throws(() => createLinkedModuleStepper(plans[0], { exportRead: output }), /[Cc]hord/)
++    assert.throws(() => replayLinkedModulePrefix(plans[0], {
++      format: linkedReplayWitnessFormat, envelope: plans[0], prefix: [],
++    }, { exportRead: output }), /[Cc]hord/)
+     assert.equal(results[1].output, undefined)
+     assert.equal(results[2].output, undefined)
+     await assert.rejects(async () => rpc.run({ ...plans[0], format: 'unknown' }, output), /Invalid linked envelope/)
