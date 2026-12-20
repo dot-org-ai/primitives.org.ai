@@ -476,3 +476,15 @@ with a different member's cell and refuse both starting a chord job stepper
 and replaying an empty chord prefix. This is bounded run-to-completion,
 not general SCC scheduling, durability, or a proof from the standalone oracle.
 Mixed wire pin `7dce3d8` also passes the bounded chord output gate and paused loop jump/return/throw cohorts; this is not a chord-to-Function continuation.
+
+The earlier chord step/replay refusal is superseded **locally** at
+`ea097d53`: bounded chord jobs now step real canonical cells and fresh replay
+reconstructs prefixes. At wire pin `9d513e0`, a valid replay can show a result
+but passing its snapshot to the run endpoint rejects, with no accepted owner
+run or publication. Independent control reverses authentic start/settle
+records and confirms prefix rejection and zero accepted runs before the
+normal batch. This remains deterministic replay verification and does not
+authorize checkpoint custody, durable recovery, or external publication.
+Values pin `45ea7de` separately tests nested innermost break/continue targets
+and distinct inner visits across restores; that newer pin is not implied by
+the mixed wire gate.

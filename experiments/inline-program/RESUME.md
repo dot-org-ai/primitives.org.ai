@@ -309,3 +309,10 @@ detached `/tmp/esm-chord-audit.WgpIIY`;
 remained `ae9b5e2`, so chord negotiation evidence is the dedicated RPC test.
 Subsequently verified mixed integration `7dce3d8cf24df4375a771ca450a07d077b29dfc0`
 at `/tmp/esm-chord-audit.WgpIIY-wire`, same coexistence command (20 pass).
+
+### Chord replay / nested Values gate
+
+Under `/tmp/esm-next-audit.yYtpFy/` (pin as subdirectory):
+- `ea097d535b13d8983f994849b5edf3def78efe81`: `bun test experiments/durable-follow-up/{linked-ring,linked-stepping}.test.mjs` (7).
+- `45ea7de874263062cea8e026cfc05b4b6ee0ed0d`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (12).
+- `9d513e03cb0f79a630c4fb1f871c06b91311d55d`: same coexistence command (20); repeat with `challenge-chord-prefix-order.patch` (20).
