@@ -524,3 +524,10 @@ matrix test compares the three chord fixture profiles and legacy ring;
 it does not make the matrix a portable credential, validate general ESM,
 or guarantee atomic processing of mixed-validity request lists.
 Values `812f488` separately verified authored native labeled pending jump preservation/replacement in paused finally; no added wire evidence for that revision.
+
+Common resolver `b8fa3c84` independently rejects valid descriptors borrowed
+from parallel chord for deferred-await, vice versa, and deferred-await for
+queued DAG. Re-derivation is per artifact. Wire `48adaf6` independently
+passes chord matrix checks and labeled paused cleanup; that wire pin does
+not itself test the later common all-family resolver. Neither result
+grants authority or claims batch atomicity.

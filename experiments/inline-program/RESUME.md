@@ -341,3 +341,10 @@ at `/tmp/esm-matrix-audit.aupF2P`:
 (10 pass). Apply `challenge-chord-matrix-reactions.patch` and rerun
 `linked-chord-matrix.test.mjs` (1 pass).
 Values `812f4880c286c867c74a90cb40d0592a22eb9505`: detached `/tmp/esm-matrix-values-audit`, `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (16 pass).
+
+Common descriptor detached `b8fa3c84d8a23ca5b196ca595a2eb3c7a3f5e72d`
+under `/tmp/esm-common-audit.pHIvow/b8fa3c84`:
+`bun test experiments/durable-follow-up/{linked-capability,linked-chord-matrix,linked-ring,linked-stepping}.test.mjs`
+(11 pass); apply `challenge-module-cross-family.patch`, rerun capability
+test (1 pass). Under same audit root, `48adaf6db71efe4db9639f199cc8b38bd7cff1d4`
+subdir `48adaf6`: same coexistence command (23).
