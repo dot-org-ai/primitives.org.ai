@@ -244,3 +244,23 @@ result provenance, nonnumeric binding, and wrong destination slot. This
 asserts an independently derived exact fixture correspondence and exercises
 the actual in-process ports, not a general compiler proof or the real
 composed Cap’n Web endpoint. See RESUME.md for the pinned command.
+
+## Real-port wire convergence gate
+
+Wire `38a7eb52d9ff69a5c34891aa6f57f95f77170281` passed eight tests in a
+detached worktree. It supersedes the observation-extracting adapter for the
+new linked composition: unchanged pinned typed emission, named Module
+export read with provenance, explicit Function parameter binding and
+distinct observation/result. The transport is Cap'n Web 0.12 in-process,
+not a hosted deployment. Prior readers remain experimental compatibility.
+
+Independent alternate authored wire test: a second admitted graph exported
+12 while its last observation was 2; the Function observed 77 and returned
+8 from `20 - input`. A malformed string port failed before the Module
+runner. Module rejection retained its sibling's observation but did not
+enter the Function. Exactly one in-process batch and Module, Function,
+Module runner order were checked. This is end-to-end fixture conformance.
+It is distinct from (1) checked symbolic one-cell/cleanup **models**, and
+(2) exact and parameterized source/IR witness checks for narrow grammars.
+None establishes full JavaScript/TypeScript semantic parity, anti-replay,
+an authenticated receipt chain, or production authority.

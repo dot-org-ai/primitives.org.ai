@@ -133,7 +133,7 @@ for a semantic handoff from typed source to common IR before adding more
 profile variants, and distinguishes one integrated same-artifact witness
 from multiple independent calls in one batch.
 
-## Latest independently verified convergence gate
+## Prior independently verified convergence gate
 
 Detached audit snapshots: `/private/tmp/converge-proof.UhO21R`:
 
@@ -157,3 +157,8 @@ bun check-linked-provenance.mjs \
 The audit composes the real ports in-process. The next independent gate should
 pin the integration worker's real ports on the wire and compare exact traces
 and failure semantics, not rely on the bridge that extracts observations.
+
+## Latest independently verified real-port wire gate
+
+- Wire `38a7eb52d9ff69a5c34891aa6f57f95f77170281`: detached `/tmp/ports-wire-proof.JjxzFH`. Run `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (8).
+- Ledger: `bun check-real-composition-wire.mjs "/tmp/ports-wire-proof.JjxzFH" /private/tmp/converge-proof.UhO21R/ports /private/tmp/converge-proof.UhO21R/values`, using exact local Module a5a17be, Function 8302e5a and wire 38a7eb5. Alternate sibling/owner setup, different value/functions, malformed port and Module rejection control.
