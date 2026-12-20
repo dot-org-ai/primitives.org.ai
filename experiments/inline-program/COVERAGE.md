@@ -549,3 +549,12 @@ Numeric rejection replies are outside this profile. Restricted static initialize
 `b38b8a8` covers mixed two-chord and unchanged typed helper lowering, not
 these later defaults or the figure-eight capability. `23b7a4e` separately
 verifies bounded figure-eight module cases.
+
+`52864e5` covers bounded figure-eight output gating and static helper defaults
+in one wire batch. Independent rerun executes the valid later-argument
+assignment and initializer throw (13, tape [5]), then rejects an out-of-arity
+bitmap without another publication. A bitmap that changes valid program
+semantics is not inherently malformed; no source-to-wire authenticity claim.
+The separate symbolic model distinguishes omitted/undefined from null and
+requires argument effect/rejection before default handling under six fixed
+cases with opaque symbols. It is model-only, not runtime refinement.

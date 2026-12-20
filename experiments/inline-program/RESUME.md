@@ -361,3 +361,8 @@ Default and figure-eight gate (/tmp/esm-default-audit.rrb4f3, short pin director
 - `67d416a9b758925ac92c4e42e10d597ae08f9f8e`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (20; 21 with `challenge-default-init-argument-reject.patch`).
 - `b38b8a8d79e6d1630883c11197883e3b7d488da7`: same coexistence command (24).
 - `23b7a4ed42697e3564b4f29aad72a2091e36b642`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (10).
+
+Figure-eight/default wire `52864e541d544539d2a915eef957ab5f475368f5`:
+detached `/tmp/esm-def-wire-audit.nL2I0L`, same coexistence command (24;
+24 again with `challenge-default-wire-bitmap.patch`). Ledger command
+`node symbolic-default-order.mjs` (6 abstract obligations).
