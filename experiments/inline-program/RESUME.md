@@ -163,7 +163,7 @@ and failure semantics, not rely on the bridge that extracts observations.
 - Wire `38a7eb52d9ff69a5c34891aa6f57f95f77170281`: detached `/tmp/ports-wire-proof.JjxzFH`. Run `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (8).
 - Ledger: `bun check-real-composition-wire.mjs "/tmp/ports-wire-proof.JjxzFH" /private/tmp/converge-proof.UhO21R/ports /private/tmp/converge-proof.UhO21R/values`, using exact local Module a5a17be, Function 8302e5a and wire 38a7eb5. Alternate sibling/owner setup, different value/functions, malformed port and Module rejection control.
 
-## Latest independently verified queued Module → paused Function gate
+## Prior independently verified queued Module → paused Function gate
 
 Detached audit root `/private/tmp/queue-port-proof.ueTxpi`, using the same
 installed dependencies as before:
@@ -180,3 +180,21 @@ installed dependencies as before:
 
 Do not promote an observation tape to a published or externally persisted
 effect. The wire gate's owner is local and in-memory only.
+
+## Latest independently verified branching, dynamic, and lost-reply gate
+
+Detached audit root `/private/tmp/esm-branch-audit.FwPkJl`, with existing
+installed dependencies as before:
+
+- `values`: `575d9149151352d03c1f142ddfff7c2a9b298fa5`:
+  `bun test experiments/durable-follow-up/portable-pause.test.mjs` (13).
+- `modules`: `3a2250f38e101d26ca5322727086a8a1a5cfe86c`:
+  `bun test experiments/durable-follow-up/linked-dynamic.test.mjs` (1).
+- `wire`: `72a0b31432059787d0e00721bfb282fa013e86c0`:
+  `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (9).
+- Ledger: `node symbolic-short-circuit.mjs` (27 abstract obligations).
+
+Lost-reply evidence concerns only the fixture's in-process owner: terminal
+resume rejection does not return lost results or prove durable outcome
+recovery. Preserve the pinned checks and raise a separate gate for any
+durable owner/status query.

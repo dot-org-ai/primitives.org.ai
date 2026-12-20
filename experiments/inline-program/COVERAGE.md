@@ -280,3 +280,22 @@ and reply reproduce the logical tape twice without a sink. Those are
 separate observations about interpreter output and owner publication; they
 are not an authorization or exactly-once claim. All are bounded conformance
 checks, distinct from the previously checked symbolic algebra models.
+
+## Independent branching, dynamic, and lost-reply gate
+
+| Candidate | Evidence | Limits |
+|---|---|---|
+| Short-circuit stack overlap `575d914` | Thirteen tests passed, incl. left operands/order preserved and skipped RHS does not request a pause. | Fixed branch subset, not general coercion or host callbacks. |
+| Canonical dynamic linked envelope `3a2250f` | One test passed; literal admitted bundle edges remain deferred and missing vs TDZ outcomes distinct. | No external loading, generalized async graphs, or proof of module semantics. |
+| Lost resume reply `72a0b31` | Nine tests pass. Reply lost after fixture owner committed/published one tape; owner sees terminal retry; stateless replay privately reconstructs result/tape. | Does not recover actual lost reply, authenticate a reply history, or establish restart-safe state/replay suppression. |
+
+The symbolic short-circuit checker verifies 27 branch obligations over the
+three logical operators, three left operand classes and three right
+completion tags. Left/right payloads and tape prefixes are free terms.
+It checks exact retained operand, ordered trace concatenation and the
+choice to enter RHS exactly once or not at all. Three defective models
+(eager evaluation, nullish/truthy conflation and Booleanization) fail.
+The trusted base is the model definitions and structural comparisons in
+the standalone checker. Left classification is a premise, not proof of
+JavaScript coercion; language parser/scheduler/actual branch code and
+trace publication are outside this model.
