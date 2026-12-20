@@ -280,3 +280,10 @@ Audit worktrees under `/tmp/esm-loop-audit.oe7Weh/` (short pin as directory):
 - `0b23b7063621e060c389a7bf7692576bd5d213ee` and `262a7781b8e8d6207943c41c87acf88c29a903c2`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (7/9).
 - `467a04832e3141dd07b7390327f80004331ae2ae`: same coexistence command (15); repeat with `challenge-wire-stale-rejection.patch` (15).
 - `1b93e7e246aabf8a952ee12a761a4622baffee18`: `bun test experiments/durable-follow-up/{linked-ring,linked-stepping}.test.mjs` (5).
+
+### Unlabeled pause control / chord counterexample
+
+Detached audit under `/tmp/esm-control-audit.ycVlmA/`, short pin per directory:
+- `bc71631fb27e8c92bf5d0905bea89f8e0ae9dcf2`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (10; 11 with ledger patch `challenge-loop-altered-path.patch`).
+- `ae9b5e210ba694a63cdf60e608c7a5df4d839990`: same coexistence command (16).
+- `0d91e523048ee4c4d90b2ce1213ae2ee5bb4b927`: `bun test experiments/durable-follow-up/linked-ring.test.mjs` (3).

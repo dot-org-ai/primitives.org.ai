@@ -432,3 +432,14 @@ This is fixture-level occurrence matching, not authenticated provenance or
 unrestricted loop parity. Module pin `1b93e7e` adds restricted four/five-node
 closed rings with native trace comparison and rejection before effects;
 not arbitrary SCC support or a refinement proof.
+
+Paused unlabeled loop control at `bc71631` preserves native continue/break
+and final cleanup across restores. Independent altered path continues past
+the old exit, returns 5 with tape [5,15], and rejects a continue targeting
+the next instruction rather than its loop header. Labeled/nested jumps and
+loop-local cleanup crossing are not established. Wire `ae9b5e2` admits
+bounded four/five-node rings alongside an independent sibling profile.
+At `0d91e52` the native chord has success [3,9,8,2,1,0,2,0] and rejection
+[3,9]. Compiler and envelope still reject before a job: cutting only the
+previous ring back edge m3→m0 leaves the chord cycle m0→m1→m2→m0.
+This is a reproduced coverage gap, not chord support or a broader theorem.
