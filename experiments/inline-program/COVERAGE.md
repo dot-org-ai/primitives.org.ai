@@ -209,3 +209,15 @@ appears in the bypass case and order is body-before-cleanup elsewhere.
 Observe that host-abort is an explicit platform choice, not a behavior
 attributed to ECMAScript. A later implementation witness needs to relate
 real runtime frame transitions and observable traces to these abstract steps.
+
+## Wave 9 independent gate
+
+| Candidate | Evidence | Qualification |
+|---|---|---|
+| Typed TLA `79092bd` | Sixteen isolated tests including typed TLA reaching pinned async source linker without a runtime-helper rewrite. | One admitted fixture await and typed emit; no general effect model or TS parity. |
+| Bundle-local dynamic module `898f870` | One test covering literal dynamic import lazy execution, namespace identity reuse and delayed missing-module failure, through fixed native and RPC fixtures. | Fixed virtual bundle, not remote resolver, async cycles or general module graph parity. |
+| Combined wire `8c41683` | Six isolated tests including typed await and literal bundle import with independent traces in one batch. | Coexistence, not one execution semantics or one combined source artifact. No runtime proof. |
+
+Proposed convergence and independent verification conditions are in
+`SHARED-IR-GATE.md`. No shared semantic implementation was changed as part
+of this verification gate.

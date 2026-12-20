@@ -99,7 +99,7 @@ async SCC a9bc6dd in independent profiles. This proves no storage/authority,
 checkpoint authenticity or general scheduler properties. Wire pins an older
 TypeScript frontend; hermetic TS and effect-edge are separate verified paths.
 
-## Latest independently verified gate (Wave 8)
+## Prior independently verified gate (Wave 8)
 
 Detached audit worktrees: `/private/tmp/wave8-proof.tJLsA9/typescript` and
 `/private/tmp/wave8-proof.tJLsA9/wire`. Exact commits and commands:
@@ -115,3 +115,20 @@ At checkpoint the values branch still pointed to b340353; no newer frame
 checkpoint audited. New dynamic imports 898f870 and typed TLA 79092bd were
 seen on sibling refs, not independently verified by this gate. Resume
 against exact local revisions, not inferred compatibility from branch labels.
+
+## Latest independently verified gate (Wave 9)
+
+Detached audit snapshots under `/private/tmp/wave9-proof.TGF6Ex`, with
+pinned installed dependencies as above:
+
+- `79092bd36c249efe96b219ec083254c4274bd8b4`:
+  `INLINE_PROGRAM_FIXTURE_ROOT=/private/tmp/graphdl-rpc-spike.ysSQWC/primitives/experiments/inline-program bun test experiments/durable-follow-up/typescript*.test.mjs` (16).
+- `898f87019739fa81fdcae8fdc0373293f385430d`:
+  `bun test experiments/durable-follow-up/dynamic-graph.test.mjs` (1).
+- `8c416832354ef07adc0d76680c495db7782c4506`:
+  `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (6).
+
+Next verification design is in `SHARED-IR-GATE.md` (proposal only). It asks
+for a semantic handoff from typed source to common IR before adding more
+profile variants, and distinguishes one integrated same-artifact witness
+from multiple independent calls in one batch.
