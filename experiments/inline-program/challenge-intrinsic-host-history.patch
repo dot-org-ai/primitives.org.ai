@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 0e15239..1a0b76e 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1135,6 +1135,10 @@ test('settled await creates an internal replayable reaction, not a host reply',
+       assert.throws(() => stepExplicitState(plan, clone(state), {kind:'resolve', value: 7, step: 0}), /Outside/)
+       const forged = clone(state)
+       forged.frame.reaction.settled.value++
++      const fakeHostHistory = clone(state)
++      fakeHostHistory.replies.push({ kind:'resolve', step:state.frame.reaction.pc, value:2 })
++      assert.throws(() => stepExplicitState(plan, fakeHostHistory), /Outside/)
++
+       assert.throws(() => stepExplicitState(plan, forged), /Outside/)
+     }
+   }

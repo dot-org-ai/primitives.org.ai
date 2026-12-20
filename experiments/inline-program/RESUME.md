@@ -401,3 +401,8 @@ detached under `/tmp/esm-occur-audit.f6X0yI/`:
 - `33bf4e6040f1b70977ce557e2fe47127dc45ef47`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs` (18).
 - `9a9ce030e3f28d069bab68c40f6d541348848196`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (28, also 28 with `challenge-flattened-spread-arity.patch`).
 - `a2c554d4471c6917d858dd0221290dd82a00f701`: same coexistence command (25).
+
+Intrinsic settled-await detached under `/tmp/esm-intrinsic-audit.6QkwNO/`:
+- `cb684befd11f24db27a62b8890b9fc7ef286cdd2`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (30; 30 again with `challenge-intrinsic-host-history.patch`).
+- `4bfb95ce83317597b5f960d72d87cdd6865e5926`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs` (19).
+- Mixed wire remained `a2c554d` when checked (earlier fixture replies/spread).

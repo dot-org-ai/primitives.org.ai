@@ -615,3 +615,14 @@ flattened rest count fails both actual runner admissions before first pause.
 `a2c554d` adds occurrence and dense spread mixed-wire evidence. Fixture owner
 and occurrence are not authenticated principals; spread is not general
 iterator semantics. These are runtime checks, not model refinement proofs.
+
+`cb684be` tests internal Values reactions with an empty host reply history,
+native catch/finally order, abrupt cleanup replacement and rejection of
+unsupported thenable forms. Independent control adds a syntactically
+ordinary external resolution to checkpoint history at the internal
+reaction PC: validation rejects rather than treating it as authority.
+`4bfb95ce` tests scoped literal intrinsic Promise module awaits, native
+sibling-before-resume/rejection traces, and separate parent settlement.
+Shadowed/modified Promise, thenables, out-of-profile arguments and even an
+empty manual reply channel are rejected. These are lowered modeled jobs,
+not host Promise execution or general microtask scheduling/proofs.
