@@ -102,3 +102,32 @@ instructions, preserving **both ordered trace and final cell** for any finite
 statement list. The Lean environment and elaboration/kernel have not been
 run locally. Its assumptions (single resolved alias, naturals, total
 modeled steps, no host effects) are not the full source recognizer or runtime.
+
+## Wave 4 independent gate
+
+| Candidate | Verdict | Bounds and proof |
+|---|---|---|
+| Arrays and loop completions `d6f51a5` | Pass: ten candidate tests, including authored native controls. | Dense bounded arrays and the selected loop completions only; sparse arrays, labels and unrestricted runtime remain outside the profile. No proof. |
+| Finally `ef8dbea` | Pass: twelve candidate tests, including ordinary abrupt-completion precedence and an uncatchable resource fault crossing abrupt finally. | Finite profile; resource exhaustion is a host-policy outcome, not a JavaScript exception. No proof. |
+| Re-export diamonds `acd69f1` | Pass: isolated rerun of re-export test and three prior graph regressions. | Tests shared identity vs ambiguity and explicit precedence, not all ResolveExport edge conditions. No proof. |
+| TypeScript const-enum opt-in `23f140f` | Pass: six frontend tests and one TS-to-static-linker regression after supplying exact companion fixture path. | Whole-program local compiler inlining is a narrow opt-in, not arbitrary module emit. Runtime-emitting enum/namespace preserved and rejected when unmodeled. No proof. |
+| Coexistence `cc2646c` | Pass: pinned isolated wire harness. | Negotiated in-process batch for pinned profiles; no guarantee every new sibling feature is supported by that integration. No proof. |
+
+### Checked local symbolic reduction
+
+`node symbolic-cell-check.mjs` checks universal **one-step equations** for
+the explicitly implemented read/write source and target algebra; it does not
+sample concrete numbers or traces. Source and target cell values and trace
+prefixes begin as free variables; the only proof premises are equality of
+the prior cells and equality of the prior traces. Normalize the target
+variables using those premises and compare the two term trees after each
+step. A write adds the same free argument without modifying the trace; a
+read appends the same observed value and leaves the cell unchanged. The
+three intentional incorrect candidate rules are rejected.
+
+The trusted base is the tiny hand-written JavaScript reduction checker,
+the definitions in that file, and Node structural equality; the local
+induction from initial equivalence is the separate mathematical argument
+in the ledger. This is a checked one-step correspondence for a one-cell
+**abstract algebra**, not independent kernel verification of the
+unexecuted Lean file, proof of the compiler/runtime, nor general ESM proof.
