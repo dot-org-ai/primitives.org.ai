@@ -389,3 +389,8 @@ Unified structural descriptor and bounded rest under `/tmp/esm-rest-audit.RPJcx5
 - `427ce08c074dd7d8d523aef19e46ef14aa7b4238`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (13).
 - `2fd7c687aa65bf46f3ea26878e196612b844d003`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (26; 26 again with `challenge-rest-activation-substitution.patch`).
 - Latest wire still `d2a390a` at this audit; it predates these pins.
+
+Rest presence and non-FIFO controls under `/tmp/esm-presence-audit.cfYtnq/`:
+- `1950bb4b2b506c399c4b7c1560c0d0afa849e855`: same coexistence command (25).
+- `1cdb232b720e796bde46d83f9baf28373b5e0362`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (27; 27 also with `challenge-rest-hole-presence.patch`).
+- `814114825be9b74febbf842b413d77347e9be4cc`: `bun test experiments/durable-follow-up/{linked-capability,linked-ring}.test.mjs` (14).

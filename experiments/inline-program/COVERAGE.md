@@ -595,3 +595,13 @@ frame per activation. Independent second-activation control substitutes
 the authentic first activation's equal-length rest array while preserving
 the second pause ID; validation rejects and ordinary continuation completes
 normally. No first-class arrays, cross-process custody, or broad proof.
+
+`1950bb4` mixed wire verifies unified module descriptors and earlier bounded rest,
+not later explicit-undefined handling. `1cdb232` matches native length,
+presence and strict-undefined equality for absent, present undefined, and
+null. Independent sparse-array substitution keeps length two and
+`rest[0] === undefined` but loses `0 in rest`; direct sparse checkpoint and its
+JSON-null clone both reject. This does not introduce general undefined values
+or array-object semantics. `8141148` separately tests deterministic fixture
+delivery to the later active await owner before the earlier owner; no
+live external promise scheduling, authenticated owner, or wire coverage.
