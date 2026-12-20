@@ -635,3 +635,12 @@ the would-be incremented scalar 47 for untouched rejection 42. Native
 fixtures and internal runtime order support this bounded result. Base wire
 pin does not cover .then; modeled jobs are not inferred host replies or a
 general microtask proof.
+
+4caea3f covers the earlier one-arm then wire jobs plus scoped host pauses.
+5d4ed9d and 6512cc7 separately check bounded two-arm selection,
+rejection recovery and rethrow. Independent mutation of dormant fulfillment
+recipe on a rejected Promise is refused during validation, rather than
+ignored as unreachable. Pinned Values tests distinguish an explicit
+language throw from checked numeric overflow; the latter is refused as a
+host/model boundary fault, not caught by source catch. No generic Promise or
+cross-runtime refinement proof.

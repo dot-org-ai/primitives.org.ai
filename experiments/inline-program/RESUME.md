@@ -411,3 +411,8 @@ Base Promise wire and explicit then under /tmp/esm-then-audit.Mz1SF3/:
 - cc1edef61ca57baadac0c7089faee04bfb5a9039: same coexistence command (26).
 - c55eaab52ceab19071f7ccea74ee51dc00b4ddc3: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (20); rerun linked-ring with challenge-then-order.patch (16).
 - 0cfce80b23bfb6529d6ad5ee6a607b0e77bdecc5: bun test experiments/durable-follow-up/portable-step-state.test.mjs (31).
+
+Two-arm intrinsic recipe gate under /tmp/esm-branches-audit.RyZUCW/:
+- 4caea3ffd4be92f34290e5e13fe70b2c0fa78fbc: same coexistence command (26).
+- 5d4ed9df4c1f361d4f2fd5e08ef38b55520aad6b: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (21).
+- 6512cc7e526cf17e515bd9499e183a6834329b26: bun test experiments/durable-follow-up/portable-step-state.test.mjs (32; 32 with challenge-intrinsic-dormant-recipe.patch).

@@ -1,0 +1,14 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 74dc451..6760b2f 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1286,6 +1286,9 @@ test('intrinsic then and catch select only an owned handler and recover before c
+   assert.throws(() => startSteppedPauseFunction(hostFault, 0), /Outside/)
+   const good = clone(lowerPause(source('Promise.reject(2).then(x => x + 1, x => x + 2)'), options))
+   const chain = good.instructions.find(([op]) => op === 'awaitThenSettled')
++  const dormant = clone(good)
++  dormant.instructions.find(([op]) => op === 'awaitThenSettled')[2].op = 'external'
++  assert.throws(() => startSteppedPauseFunction(dormant, 0), /Outside/)
+   chain[3].op = 'external'
+   assert.throws(() => startSteppedPauseFunction(good, 0), /Outside/)
+   for (const bad of ['Promise.reject(2).catch(x => cell + 1)', 'Promise.reject(2).catch?.(x => 4)',
