@@ -323,3 +323,10 @@ Detached under `/tmp/esm-two-await-audit.dwPYP0/` (pin as directory):
 - `75c1008a04d274ca52b9bbb1bf8e25ace944382c`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (14).
 - `16540bfc9845bd5b5faec89f1ad8e7b89b96b9f7`: same coexistence command (21).
 - `35c24afbaa55ce1a61c8c8aaf972bc5ddf9a3d30`: `bun test experiments/durable-follow-up/{reference-scc,linked-ring,linked-stepping}.test.mjs` (10); rerun linked-ring only with `challenge-two-await-order.patch` (5).
+
+### Parallel chord and lexical labels
+
+Detached under `/tmp/esm-parallel-audit.Y7Gthz/` (short pin directories):
+- `74bc0e7e4fdc781a4db9c64c655098825f1147e3`: `bun test experiments/durable-follow-up/{reference-scc,linked-ring,linked-stepping}.test.mjs` (11); linked-ring with `challenge-parallel-false-release.patch` (6).
+- `016acc169580b98652f8ee2679f36779e2b4e16f`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (15).
+- `19fe572cfb8e8c28e53b14b4c1f8e07a843b5de2`: same coexistence command (22; serial chord and labels, **not parallel chord**).

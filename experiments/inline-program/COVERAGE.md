@@ -498,3 +498,11 @@ under the older capability fails; conversely, a one-await artifact fails under
 the new capability and is admitted under its original older format. This is
 local deterministic conformance for the serial profile, not parallel await
 support, two-await mixed-wire evidence or authenticated custody.
+
+`74bc0e7` models two parallel TLA branches with separately ordered body
+reactions and settlements, against authored Node traces. Independent control:
+after m2 rejects, reconstruction retains queued m3 settlement and withholds a
+terminal result; appending a false entry release to that settlement fails
+verification. No generalized job scheduling or durable custody. `016acc1`
+validates lexical labeled jumps in the restricted loop profile. Mixed wire
+`19fe572` proves serial chord and labeled control in its test scope only.

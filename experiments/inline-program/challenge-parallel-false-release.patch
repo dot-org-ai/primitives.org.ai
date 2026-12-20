@@ -1,0 +1,25 @@
+diff --git a/experiments/durable-follow-up/linked-ring.test.mjs b/experiments/durable-follow-up/linked-ring.test.mjs
+index af835e3..66ca666 100644
+--- a/experiments/durable-follow-up/linked-ring.test.mjs
++++ b/experiments/durable-follow-up/linked-ring.test.mjs
+@@ -286,6 +286,20 @@ test('parallel chord separates two TLA body reactions from owned settlement and
+     const release = (step) => step.transitions.filter(([tag]) => tag === 'release').map(([, id]) => id)
+     assert.deepEqual(release(prefix[3]), fixture === 'parallel-reject' ? [] : ['./m1.js'])
+     assert.deepEqual(release(prefix[4]), status === 'ok' ? ['./m0.js', './watch.js', './c.js'] : [])
++    if (fixture === 'parallel-reject') {
++      const report = replayLinkedModulePrefix(plan, {
++        format: linkedReplayWitnessFormat, envelope: plan, prefix: prefix.slice(0, 4),
++      })
++      assert.equal(report.next.job.url, './m3.js')
++      assert.equal(report.next.job.kind, 'settle')
++      assert.equal(report.result, null)
++      const falseRelease = structuredClone(prefix[4])
++      falseRelease.transitions.push(['release', './c.js'])
++      assert.throws(() => replayLinkedModulePrefix(plan, {
++        format: linkedReplayWitnessFormat, envelope: plan, prefix: [...prefix.slice(0, 4), falseRelease],
++      }), /prefix mismatch/)
++    }
++
+     const result = machine.result()
+     assert.deepEqual(result, runLinkedModuleEnvelope(plan))
+     assert.deepEqual({ status: result.status, observed: result.trace.map(([, n]) => n) }, { status, observed })
