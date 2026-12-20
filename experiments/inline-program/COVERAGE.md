@@ -57,3 +57,28 @@ Execute `bun verify-esm.mjs <baseline portable-esm.mjs>`, `bun challenge-wave1.m
 dependencies. The values and TS challenge intentionally fingerprint the
 known divergences at these revisions; update their expectations after repair
 and independent review.
+
+## Wave 2 independent gate
+
+| Candidate | Verdict | Bounds and proof |
+|---|---|---|
+| Values, closure and language-fault repair `f64aa858b89263a950163b5b6e2952950577bf5d` | Exact Wave 1 failures now pass: global undefined returns undefined; TDZ fault reaches catch. A hand-authored closure test also distinguishes two independently allocated mutable environments. | Scoped fixed, not universal closures or exception equivalence. No new proof. |
+| Async ESM DAG `98d3615fa9ce99a9fc13721e62c2dcc6e0bd59a3` | A shared paused dependency in a four-module diamond initializes once; consumer order and observations match the fixed oracle. Rejected pause suppresses both intermediate dependents and the entry. Malformed late opcode is rejected. | One modeled pause in acyclic graph only. General promises, cyclic TLA, dynamic loading, thenables and job ordering remain unsupported. No proof. |
+| TS phase fix `4da016dc08c88c881e050ce5368229ef3dcab710` | Assertions remain erasable; parse error, semantic type error and valid but unsupported runtime syntax now classify distinctly. | Fixed audited diagnostics for this closed fixture; no general TS parity. |
+| Coexistence dispatch `81fb924519f557de0279b895028a0386e094ff2a` | Re-ran pinned harness in detached independent worktree; five programs multiplex over one negotiated in-process Cap'n Web batch with ordered tagged evidence. | Pins Wave 1 versions 267f685 / 0fdb9e8 / 0e29c8b; it does **not** independently exercise repaired values, async DAG or newer TS boundaries through the combined endpoint. No claim of cross-profile semantics equivalence. |
+
+Reproduce using `bun challenge-wave2.mjs <portable-values.mjs> <static-esm-graph.mjs>`
+and `bun challenge-typescript.mjs <portable-ts.mjs> syntax`. The original TS
+diagnostics fingerprint at 0e29c8b can be run with final argument
+`typecheck`. The integrated transport harness is in the pinned RPC revision,
+not duplicated here.
+
+Rechecked proof availability: no established Lean/Lake, Coq/Rocq, Dafny,
+SMT, or temporal-model proof tool found on PATH, and no z3, sympy, pysmt Python
+modules in the default interpreter. Java/Python/Bun alone are not a verified
+checker. Until an approved local proof environment is available, the closest
+available checking route is finite symbolic provenance/trace enumeration for
+the already closed IR plus the stated inductive lemma; do not label it a
+machine-checked compiler proof. A future mechanization should prove binding
+resolution and trace preservation separately, then validate the mapping from
+admitted AST/IR bytes, rather than verifying an unrelated toy evaluator.
