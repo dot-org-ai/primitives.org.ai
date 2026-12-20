@@ -131,3 +131,24 @@ induction from initial equivalence is the separate mathematical argument
 in the ledger. This is a checked one-step correspondence for a one-cell
 **abstract algebra**, not independent kernel verification of the
 unexecuted Lean file, proof of the compiler/runtime, nor general ESM proof.
+
+## Wave 5 independent gate
+
+| Candidate | Evidence | Qualification |
+|---|---|---|
+| Pause/resume `6c1b8cd` | Three pause tests plus twelve values regression tests pass: left/right order, repeated labels bind distinct steps, abrupt rejection stops later effects, wrong plan and malformed replies reject. | Only the exact bounded expression/checkpoint profile; not a host promise queue or cross-process durability guarantee. |
+| Namespace/default `89dcaf7` | Native fixture + interpreted + in-process RPC trace pass; absent ambiguous member and forged late instruction reject. | Selected namespace reads, default/aliases only, no full namespace exotic-object, thenable or dynamic semantics. Composed namespace/queued dcb5c80 separate and not yet independently verified. |
+| TS authored diagnostic mapping `0eee724` | Nine tests including exact source token after multiline type erasure and rejection of ambiguous/malformed mappings; TS-to-static-linker rerun passes. | Exact bounded token matching, not arbitrary rewritten source-map fidelity. |
+| Mixed dispatch `92b69ce` | Independent in-process integration harness passes including mixed language/admission failure isolation. | Pins older values, static/queued/re-export and TS snapshots from local TSV; not a new integration test of pause, namespace or source mapping. |
+
+The local symbolic checker now checks a **fixed list-induction
+certificate** for the same abstract one-cell model: empty execution from the
+same arbitrary initial cell/empty trace, exact relation over prior cell and
+ordered trace, both constructor cases with source-to-target opcode mapping,
+and symbolic equality of the next related states. Four malformed certificates
+(mismatched initialization, weak hypothesis, missing constructor, wrong
+opcode) are rejected. The explicit trusted inference rule is structural
+induction on lists of the two instructions; the checker does not parse
+Lean or independently mechanize JavaScript. Do not confuse checkpoint shape,
+compile evidence, runtime conformance or abstract-cell proof. See RESUME.md
+for isolated Mac continuation/reproduction.
