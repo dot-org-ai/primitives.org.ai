@@ -506,3 +506,11 @@ terminal result; appending a false entry release to that settlement fails
 verification. No generalized job scheduling or durable custody. `016acc1`
 validates lexical labeled jumps in the restricted loop profile. Mixed wire
 `19fe572` proves serial chord and labeled control in its test scope only.
+
+Parallel mixed-wire evidence lands at `bf9dbe8` (supersedes the prior
+serial-only wire note). Distinct serial/parallel capabilities coexist
+with labeled Function execution; invalid capability/shape fails. Independent
+control splices the first authentic settlement before its sibling's
+authentic reaction; wire replay rejects the reordered prefix and publishes
+nothing, then the valid mixed batch still passes. No general microtask
+queue proof or cross-process custody is implied.

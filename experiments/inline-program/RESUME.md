@@ -330,3 +330,7 @@ Detached under `/tmp/esm-parallel-audit.Y7Gthz/` (short pin directories):
 - `74bc0e7e4fdc781a4db9c64c655098825f1147e3`: `bun test experiments/durable-follow-up/{reference-scc,linked-ring,linked-stepping}.test.mjs` (11); linked-ring with `challenge-parallel-false-release.patch` (6).
 - `016acc169580b98652f8ee2679f36779e2b4e16f`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (15).
 - `19fe572cfb8e8c28e53b14b4c1f8e07a843b5de2`: same coexistence command (22; serial chord and labels, **not parallel chord**).
+
+Mixed parallel/serial admission `bf9dbe85a9d10d8bd9763c182136e292df3235a8`:
+detached `/tmp/esm-parallel-wire-audit.bp1mCE`, same coexistence command
+(22 pass; also 22 pass with `challenge-parallel-wire-schedule.patch`).
