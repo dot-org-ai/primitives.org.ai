@@ -605,3 +605,13 @@ JSON-null clone both reject. This does not introduce general undefined values
 or array-object semantics. `8141148` separately tests deterministic fixture
 delivery to the later active await owner before the earlier owner; no
 live external promise scheduling, authenticated owner, or wire coverage.
+
+`ef04e3f` covers non-FIFO fixture delivery and rest presence on wire;
+`33bf4e6` locally distinguishes successive suspension occurrences under the
+same owner and verifies admission/replay in restricted scheduler fixtures.
+`9a9ce03` verifies bounded dense literal spread lowering, equivalent flat
+argument order and explicit undefined across pauses. An independent malformed
+flattened rest count fails both actual runner admissions before first pause.
+`a2c554d` adds occurrence and dense spread mixed-wire evidence. Fixture owner
+and occurrence are not authenticated principals; spread is not general
+iterator semantics. These are runtime checks, not model refinement proofs.

@@ -394,3 +394,10 @@ Rest presence and non-FIFO controls under `/tmp/esm-presence-audit.cfYtnq/`:
 - `1950bb4b2b506c399c4b7c1560c0d0afa849e855`: same coexistence command (25).
 - `1cdb232b720e796bde46d83f9baf28373b5e0362`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (27; 27 also with `challenge-rest-hole-presence.patch`).
 - `814114825be9b74febbf842b413d77347e9be4cc`: `bun test experiments/durable-follow-up/{linked-capability,linked-ring}.test.mjs` (14).
+
+Occurrence delivery and dense spread,
+detached under `/tmp/esm-occur-audit.f6X0yI/`:
+- `ef04e3f67291ea84265009f47274de27f08f72a8`: same coexistence command (25).
+- `33bf4e6040f1b70977ce557e2fe47127dc45ef47`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs` (18).
+- `9a9ce030e3f28d069bab68c40f6d541348848196`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (28, also 28 with `challenge-flattened-spread-arity.patch`).
+- `a2c554d4471c6917d858dd0221290dd82a00f701`: same coexistence command (25).

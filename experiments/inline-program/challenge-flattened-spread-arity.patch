@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 94dbb58..4549ff5 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1099,6 +1099,11 @@ test('dense literal argument spread preserves caller order and explicit undefine
+   const original = "...[undefined, cell = cell + await pause('spread')]"
+   const flat = source.replace(original, "undefined, cell = cell + await pause('spread')")
+   assert.deepEqual(plan, lowerPause(flat, {functionPort: true}))
++  const invalidFlattenedArity = clone(plan)
++  invalidFlattenedArity.instructions.find(([op]) => op === 'callHelper')[3] = 2
++  assert.throws(() => startSteppedPauseFunction(invalidFlattenedArity, 0), /Outside/)
++  assert.throws(() => startPauseFunction(invalidFlattenedArity, 0), /Outside/)
++
+   const first = startSteppedPauseFunction(plan, 0)
+   const during = resumeSteppedPauseFunction(plan, first.checkpoint, {kind: 'resolve', value: 2, step: first.step})
+   assert.equal(during.label, 'spread')
