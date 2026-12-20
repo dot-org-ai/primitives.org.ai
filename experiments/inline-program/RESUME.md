@@ -384,3 +384,8 @@ Same-body sequential suspension and pure defaults; detached under
 - `ae5691f720119abaf9ff842aaa4f80add43c0838`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (24).
 - Wire remained at earlier `f8aa47d` at this gate.
 Subsequent wire `d2a390a52a9c0ab8da31c7cc865c67182ac687d2` under the same audit root, same coexistence command (25 pass for mixed resuspension and conditional defaults).
+
+Unified structural descriptor and bounded rest under `/tmp/esm-rest-audit.RPJcx5/`:
+- `427ce08c074dd7d8d523aef19e46ef14aa7b4238`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (13).
+- `2fd7c687aa65bf46f3ea26878e196612b844d003`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (26; 26 again with `challenge-rest-activation-substitution.patch`).
+- Latest wire still `d2a390a` at this audit; it predates these pins.

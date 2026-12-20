@@ -586,3 +586,12 @@ default expressions: selected arm alone evaluates, both arms validate at
 admission, invalid dormant slot/opcode rejects, and selected forward read
 yields TDZ. No general suspension, evaluator equivalence or proof claim.
 `d2a390a` separately confirms both bounded profiles over in-process mixed wire; not a general cross-layer continuation proof.
+
+`427ce08c` independently reproduces common closed-SCC structural derivation
+and descriptor selection; descriptors summarize admitted code, not owner
+authority. Bounded rest `2fd7c68` differentiates missing/index presence
+from literal null, validates count and reconstructs a fresh scalar-only
+frame per activation. Independent second-activation control substitutes
+the authentic first activation's equal-length rest array while preserving
+the second pause ID; validation rejects and ordinary continuation completes
+normally. No first-class arrays, cross-process custody, or broad proof.
