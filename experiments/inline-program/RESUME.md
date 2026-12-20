@@ -334,3 +334,9 @@ Detached under `/tmp/esm-parallel-audit.Y7Gthz/` (short pin directories):
 Mixed parallel/serial admission `bf9dbe85a9d10d8bd9763c182136e292df3235a8`:
 detached `/tmp/esm-parallel-wire-audit.bp1mCE`, same coexistence command
 (22 pass; also 22 pass with `challenge-parallel-wire-schedule.patch`).
+
+Chord dispatch matrix `c0f8f2ce9d5633934b7cea69469ded81eec93801`, detached
+at `/tmp/esm-matrix-audit.aupF2P`:
+`bun test experiments/durable-follow-up/{linked-chord-matrix,linked-ring,linked-stepping}.test.mjs`
+(10 pass). Apply `challenge-chord-matrix-reactions.patch` and rerun
+`linked-chord-matrix.test.mjs` (1 pass).

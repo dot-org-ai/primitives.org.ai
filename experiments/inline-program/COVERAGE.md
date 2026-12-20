@@ -514,3 +514,12 @@ control splices the first authentic settlement before its sibling's
 authentic reaction; wire replay rejects the reordered prefix and publishes
 nothing, then the valid mixed batch still passes. No general microtask
 queue proof or cross-process custody is implied.
+
+At `c0f8f2ce` the receiver re-derives the descriptor (version, capability,
+width, awaits, topology, reaction mode) from the admitted envelope before
+execution. Independently swapping only split→combined reaction mode (both
+syntactically allowed descriptor values) on a parallel envelope rejects,
+with the endpoint result ledger still empty. Dedicated in-process
+matrix test compares the three chord fixture profiles and legacy ring;
+it does not make the matrix a portable credential, validate general ESM,
+or guarantee atomic processing of mixed-validity request lists.

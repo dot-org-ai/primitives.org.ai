@@ -1,0 +1,14 @@
+diff --git a/experiments/durable-follow-up/linked-chord-matrix.test.mjs b/experiments/durable-follow-up/linked-chord-matrix.test.mjs
+index 1e3d753..6cf4cc3 100644
+--- a/experiments/durable-follow-up/linked-chord-matrix.test.mjs
++++ b/experiments/durable-follow-up/linked-chord-matrix.test.mjs
+@@ -56,6 +56,9 @@ test('mixed chord handoff recomputes exact capabilities and leaves old readers u
+     ]) await assert.rejects(async () => rpc.dispatch([{ ...single, descriptor }]), /descriptor mismatch/)
+     const falseTopology = { ...parallel.envelope, format: linkedChordTwoAwaitFormat }
+     await assert.rejects(async () => rpc.dispatch([{ envelope: falseTopology, descriptor: serial.descriptor }]), /one DFS ancestry chain/)
++    const incorrectMode = { ...parallel.descriptor, reactions: serial.descriptor.reactions }
++    await assert.rejects(async () => rpc.dispatch([{ envelope: parallel.envelope,
++      descriptor: incorrectMode }]), /descriptor mismatch/)
+     assert.deepEqual(calls, [])
+     const results = await rpc.dispatch(requests)
+     assert.deepEqual(results, plans.map((plan) => runLinkedModuleEnvelope(plan)))
