@@ -173,3 +173,23 @@ mapping into the abstract relation, exact comparison, admitted fixture IR,
 and the separate single-cell induction rule. More grammar, parsing or
 new instructions require their own proof/checker obligations. No general
 semantic equivalence or executable compiler proof exists.
+
+## Wave 7 independent gate
+
+| Candidate | Evidence | Qualification |
+|---|---|---|
+| Relative .mjs/.js effect requests `929d817` | Nine isolated tests pass including mixed suffixes, ordered bare requests, and pinned .mts erasure handoff. | Synthetic relative paths only; not Node/package resolution or arbitrary host loading. |
+| Hermetic TypeScript `baf3cc1` | Twelve isolated tests including approved declaration inputs, virtual graph only, diagnostic phases, and generic erasure. | Bounded compiler host and fixtures; no proof of TypeScript or host IO isolation outside this invocation. |
+| Wire coexistence `fa6e859` | Four isolated integration tests, including lexical continuations independent of each other and restricted SCC results in the same batch. Manifest binds pause b340353 and SCC a9bc6dd. | Not authenticated checkpoints, effect-authority validation, cross-process durability, or proving universal mixed-runtime equivalence. |
+
+The translation witness checker now verifies a parameterized family of
+canonical sources. Vary exported binding and setter names, aliases and
+import order, initializer and literal payload, and ordered read/write
+sequence. A closed textual recognizer independently resolves names and
+predicts the exact admitted artifact, including payloads and sequence order.
+Thirty-six generated positive fixtures plus the original and four negative
+controls passed. This remains per-artifact translation validation for a
+known small grammar and a separate proof of the corresponding abstract
+algebra: neither an implementation proof for the host parser/lowerer nor
+proof of a general JavaScript or TypeScript execution engine. The checker
+does not execute its source.

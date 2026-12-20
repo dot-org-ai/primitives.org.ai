@@ -54,7 +54,7 @@ deployment, default-branch writes, push, PR, merge or third-party messaging.
 Keep commits local on isolated branches and record exact tests and unsupported
 semantics. This handoff does not grant new permission.
 
-## Latest independently verified gate (Wave 6)
+## Prior independently verified gate (Wave 6)
 
 Audit snapshots are `/private/tmp/wave6-proof.04r5RY/` subdirectories
 `pause`, `modules`, `typescript`, and `wire`. Use exact hashes to reconstruct.
@@ -76,3 +76,25 @@ resume authority or no duplicate effects. Before any durable/effectful claim
 require a trusted persisted receipt history tied to action and revision,
 authorized settlement, and idempotent replay tests. No such deployment
 or architecture changes are authorized by this checkpoint.
+
+## Latest independently verified gate (Wave 7)
+
+Detached audit snapshots: `/private/tmp/wave7-proof.WI46dt/` (`modules`,
+`typescript`, `wire`). From each exact revision (and the installed local
+dependencies above), run:
+
+- `929d8174ded22f919832c1468a6b0929e9b9bdbb`:
+  `INLINE_PROGRAM_FIXTURE_ROOT=/private/tmp/graphdl-rpc-spike.ysSQWC/primitives/experiments/inline-program bun test experiments/durable-follow-up/*esm*.test.mjs experiments/durable-follow-up/paired-cycle-graph.test.mjs experiments/durable-follow-up/source-requests.test.mjs` (9).
+- `baf3cc1c9957a342ffeff5a7e61fb593102e0283`:
+  `INLINE_PROGRAM_FIXTURE_ROOT=/private/tmp/graphdl-rpc-spike.ysSQWC/primitives/experiments/inline-program bun test experiments/durable-follow-up/typescript*.test.mjs` (12).
+- `fa6e8598e3d9bff709fc033c5f3defc57c67a8b8`:
+  `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (4).
+- Ledger: `bun validate-source-witness.mjs /private/tmp/wave7-proof.WI46dt/modules/experiments/durable-follow-up/portable-esm.mjs` and
+  `node symbolic-cell-check.mjs`. The first verifies a parameterized but narrow
+  two-module canonical grammar; the second checks its single-cell abstract
+  algebra. Neither proves the ECMAScript parser or compiler globally.
+
+Wire manifest now explicitly pins lexical continuation b340353 and paired
+async SCC a9bc6dd in independent profiles. This proves no storage/authority,
+checkpoint authenticity or general scheduler properties. Wire pins an older
+TypeScript frontend; hermetic TS and effect-edge are separate verified paths.
