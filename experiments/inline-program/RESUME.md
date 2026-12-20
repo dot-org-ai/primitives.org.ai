@@ -199,7 +199,7 @@ resume rejection does not return lost results or prove durable outcome
 recovery. Preserve the pinned checks and raise a separate gate for any
 durable owner/status query.
 
-## Latest independently verified conditional, suspended catch and awaited import gate
+## Prior independently verified conditional, suspended catch and awaited import gate
 
 Detached audit root `/private/tmp/esm-catch-audit.0kMtoi`; use paths
 and exact tests below, with installed dependencies recorded above.
@@ -211,3 +211,19 @@ and exact tests below, with installed dependencies recorded above.
 - `modules`: `2971f85bd86b42be757deea944a3c1ed6b526dbe`:
   `bun test experiments/durable-follow-up/linked-dynamic.test.mjs experiments/durable-follow-up/linked-deferred-await.test.mjs` (2).
 - Ledger: `bun challenge-suspended-catch.mjs /private/tmp/esm-catch-audit.0kMtoi/catch/experiments/durable-follow-up/portable-pause.mjs`.
+
+## Latest independently verified completion, SCC and typed map gate
+
+Audit snapshots: `/private/tmp/esm-scc-audit.1S7ZT4/`. Pinned tests:
+
+- `values` `95ef320278d75d9aef9611f75c03d3f9e60a5ba8`: `bun test experiments/durable-follow-up/portable-pause.test.mjs` (18).
+- `modules` `7bbbc1a32ce307c7878ab1c90f1985d358dae599`:
+  `bun test experiments/durable-follow-up/linked-deferred-await.test.mjs experiments/durable-follow-up/linked-paired.test.mjs` (2).
+- `wire` `5bb2e67201a446d303a8acd203538dbdb4620a6d`:
+  `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (11).
+- `typescript` `22a073d76278b62819b0b552cbbecf97f800db8c`:
+  `INLINE_PROGRAM_FIXTURE_ROOT=/private/tmp/graphdl-rpc-spike.ysSQWC/primitives/experiments/inline-program bun test experiments/durable-follow-up/typescript*.test.mjs` (20).
+- Ledger: `bun challenge-cycle-root.mjs /private/tmp/esm-scc-audit.1S7ZT4/modules`.
+
+Integration pins earlier deferred-await/catch versions; it does not
+exercise newer canonical SCC and shared completion helper together.

@@ -316,3 +316,47 @@ pending return without losing that tape. For normal cleanup the return is
 preserved. This is a bounded implementation check, not a new formal proof.
 The separate symbolic cleanup checker already models host abort and ordered
 trace, but does not establish refinement of this runner.
+
+## Independent completion algebra, canonical SCC, mixed wire and typed map gate
+
+| Candidate | Evidence | Qualification |
+|---|---|---|
+| Common completion helper `95ef320` | 18 tests, incl. language throw entering catch vs host abort remaining outside. | Shared transition helpers are not a merged evaluator or semantics proof. |
+| Canonical paired SCC `7bbbc1a` | 2 tests, restricted ready/failed scheduling with unchanged cell provenance through linked/legacy/native fixture paths. Additional independent reverse-discovery control agrees in all three paths. | One closed reachable pair, one modeled await, no deferred edges; not arbitrary SCCs, nested await/job interleaving or general VM parity. |
+| Mixed wire `5bb2e67` | 11 tests; deferred target and selected helper catch coexist with independent tapes. | Manifest pins 2971f85 and 07c6cc9, **not** the new paired SCC/shared-helper versions. One fixture batch is not a composed runtime proof. |
+| Typed coverage map `22a073d` | 20 tests; checker-only import queries/conditional types erase while corresponding valid JS runtime constructs remain distinct. | Coverage table and fixtures; no general TS emitter/linker proof and not Test262 execution. |
+
+### Minimal restricted SCC reference invariant
+
+Preserve the ordered raw request graph `R`, its aliases and binding-cell IDs
+unchanged in the canonical artifact. Traverse `R` depth-first from entry in
+listed order. For the one admitted closed pair `{root, peer}`, `root` is its
+first discovered member. In the **separate derived scheduling view**, root
+waits on peer, peer has no wait on root, and outside dependencies targeting
+either member wait for root; do not rewrite alias reads. Link both cells
+before execution, maintain initialized/uninitialized state, and start each
+body at most once. Outside dependents cannot begin until root settles
+successfully; failure propagates preserving prior tape and suppressing
+outside dependents. Independent ready siblings may execute while the root
+is blocked. A TDZ abrupt completion is not a suspended execution.
+
+The separate order challenge changes which member is discovered first by
+placing the watcher request first. In native, legacy and canonical runs
+the resulting trace is core:1, sibling:4, core:8, peer:2, watcher:2, entry:8.
+This checks the distinction between root discovery, body execution order,
+and alias provenance; a fixed sorted-root implementation would fail.
+
+### Main generalization blocker
+
+The common envelope and completion vocabulary still do not define a single
+reviewed abstract machine for ECMAScript linking, binding/environment
+allocation, call/continuation frames, dynamic resolution and reentrant
+async jobs. Multiple runners can agree on a restricted fixture yet disagree
+on a general cyclic job graph or abrupt transfer. Define explicit reduction
+rules and host boundaries first, then validate source-to-machine and
+machine-to-runner refinement against them; general asynchronous SCCs need
+per-module status, cycle-root and async dependency state, deterministic job
+ordering, explicit rejection and once-only initialization/notification
+obligations. This invariant is a **proposal for the already restricted pair**,
+not a general proof. TS erasure and Cap’n Web batching are different seams
+and do not solve the shared semantics problem.
