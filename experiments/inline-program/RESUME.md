@@ -383,3 +383,4 @@ Same-body sequential suspension and pure defaults; detached under
 - `c97365ed15e13dc01d8b878d648f24f6b44a8372`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (13). Rerun linked ring with `challenge-skip-second-body-resume.patch` (12).
 - `ae5691f720119abaf9ff842aaa4f80add43c0838`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (24).
 - Wire remained at earlier `f8aa47d` at this gate.
+Subsequent wire `d2a390a52a9c0ab8da31c7cc865c67182ac687d2` under the same audit root, same coexistence command (25 pass for mixed resuspension and conditional defaults).

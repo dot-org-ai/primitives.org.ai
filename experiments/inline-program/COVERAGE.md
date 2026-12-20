@@ -585,3 +585,4 @@ parent release or second initialization. `ae5691f` verifies bounded pure
 default expressions: selected arm alone evaluates, both arms validate at
 admission, invalid dormant slot/opcode rejects, and selected forward read
 yields TDZ. No general suspension, evaluator equivalence or proof claim.
+`d2a390a` separately confirms both bounded profiles over in-process mixed wire; not a general cross-layer continuation proof.
