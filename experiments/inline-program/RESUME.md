@@ -372,3 +372,8 @@ Structural SCC and ordered parameter sources: detached under
 - `2b6ee2eab0689ebd2f3e10dceb6dfc1267e0b2be`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (11).
 - `6e7c1b0ef5a8dca469ccc8614a9a0e825c6b6830`: same coexistence command (25).
 - `35abf8b21795360bd3d5bda3efeb75c2ea5bac39`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (21; 22 with `challenge-default-source-distinction.patch`).
+
+Two-await + parameter TDZ detached under `/tmp/esm-tdz-audit.fVmujD/`:
+- `dc0b6e51ebc0c82016ba19b4e1b5e152c9c88196`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (12).
+- `dc6f36c2ad89fe5c129134931d14245af90b56c3`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (23; 24 with `challenge-tdz-cleanup-reject.patch`).
+- `f8aa47d323b13575f86c07171592f7adfb35786e`: same coexistence command (25; structural two-await and dependent defaults).

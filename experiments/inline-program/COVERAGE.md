@@ -567,3 +567,12 @@ mutating capture to 9; dependent default copies 3, not capture, so tape is
 [3,3,9]. Claiming 9 for dependent parameter in checkpoint rejects. Runtime
 coverage remains the admitted restricted two-parameter profile, not arbitrary
 parameter environments, external effect behavior, or refinement proof.
+
+Structural two-await `dc0b6e51` derives initially ready jobs and distinguishes
+cross-branch serial behavior from parallel readiness in bounded fixtures;
+`f8aa47d` transports the profile and dependent defaults. Parameter TDZ
+`dc6f36c` separately checks self/forward references, shadowing, binding-free
+catch and opaque abrupt completion at a cleanup pause. Independent native
+control rejects cleanup and replaces the pending ReferenceError with the
+supported string rejection, no tape observations. Scope is detached
+restricted conformance: no native Error object fidelity or general replay proof.

@@ -1,0 +1,25 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 95eb07a..dd15c05 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -898,3 +898,20 @@ test('uncaught default TDZ survives a finally pause as a distinct error completi
+   assert.deepEqual(resumeSteppedPauseFunction(supplied, c.checkpoint, {...reply, step: c.step}),
+     {result: {kind: 'return', value: 6}, observations: [6, 8]})
+ })
++
++test('independent cleanup rejection replaces parameter TDZ', async () => {
++  const { startSteppedPauseFunction, resumeSteppedPauseFunction } = await import('./portable-step-state.mjs')
++  const source = "export async function run(cell){const helper = async (cell = cell) => { return cell; }; try {return await helper();} finally {observe(await pause('cleanup'));} }"
++  const plan = lowerPause(source, {functionPort:true})
++  const before = startSteppedPauseFunction(plan, 42)
++  assert.equal(before.checkpoint.pending.error, 'ReferenceError')
++  const native = async () => {
++    const helper = async (cell = cell) => cell
++    try { return await helper() } finally { await Promise.reject('cleanup rejected') }
++  }
++  const value = await native().then(() => assert.fail('expected rejection'), (reason) => reason)
++  const reply = {kind:'reject',step:before.step,value}
++  const expected = {result:{kind:'throw',value:'cleanup rejected'},observations:[]}
++  assert.deepEqual(resumeSteppedPauseFunction(plan, clone(before.checkpoint), reply), expected)
++  assert.deepEqual(resumePauseFunction(plan, clone(startPauseFunction(plan, 42).checkpoint), reply), expected)
++})
