@@ -299,3 +299,20 @@ The trusted base is the model definitions and structural comparisons in
 the standalone checker. Left classification is a premise, not proof of
 JavaScript coercion; language parser/scheduler/actual branch code and
 trace publication are outside this model.
+
+## Independent conditional, suspended catch, and awaited import gate
+
+| Candidate | Evidence | Qualification |
+|---|---|---|
+| Conditional stack overlap `0afbcb4` | 15 tests; controlled branch effects, pre-admission of both arms, only chosen await. | Not full JavaScript branch/coercion semantics. |
+| Suspended helper/catch `07c6cc9` | 17 tests; helper language throw enters catch prior to cleanup, arithmetic limit cannot masquerade as catchable JS completion. | Closed suspended frames; host abort policy is not ECMA semantics or durable authority. |
+| Canonical lazy target await `2971f85` | 2 tests; target await delays deferred root while static sibling proceeds, single target evaluation. | Admitted literal bundled import and fixture queue only, not general dynamic import scheduling. |
+
+Independent extra native control: a body throw enters a handler which pauses,
+mutates its cell, sets a pending return, runs cleanup and pauses again.
+Verified exact pause sequence body→handler→cleanup, no observation tape while
+paused, final tape `[11, 38]`, and cleanup rejection replacing the
+pending return without losing that tape. For normal cleanup the return is
+preserved. This is a bounded implementation check, not a new formal proof.
+The separate symbolic cleanup checker already models host abort and ordered
+trace, but does not establish refinement of this runner.

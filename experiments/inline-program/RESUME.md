@@ -181,7 +181,7 @@ installed dependencies as before:
 Do not promote an observation tape to a published or externally persisted
 effect. The wire gate's owner is local and in-memory only.
 
-## Latest independently verified branching, dynamic, and lost-reply gate
+## Prior independently verified branching, dynamic, and lost-reply gate
 
 Detached audit root `/private/tmp/esm-branch-audit.FwPkJl`, with existing
 installed dependencies as before:
@@ -198,3 +198,16 @@ Lost-reply evidence concerns only the fixture's in-process owner: terminal
 resume rejection does not return lost results or prove durable outcome
 recovery. Preserve the pinned checks and raise a separate gate for any
 durable owner/status query.
+
+## Latest independently verified conditional, suspended catch and awaited import gate
+
+Detached audit root `/private/tmp/esm-catch-audit.0kMtoi`; use paths
+and exact tests below, with installed dependencies recorded above.
+
+- `conditional`: `0afbcb416daf726f8aed8b941866b687f12d09d5`:
+  `bun test experiments/durable-follow-up/portable-pause.test.mjs` (15).
+- `catch`: `07c6cc9c572376c8e9ae1059c537be3ad95e5971`:
+  `bun test experiments/durable-follow-up/portable-pause.test.mjs` (17).
+- `modules`: `2971f85bd86b42be757deea944a3c1ed6b526dbe`:
+  `bun test experiments/durable-follow-up/linked-dynamic.test.mjs experiments/durable-follow-up/linked-deferred-await.test.mjs` (2).
+- Ledger: `bun challenge-suspended-catch.mjs /private/tmp/esm-catch-audit.0kMtoi/catch/experiments/durable-follow-up/portable-pause.mjs`.
