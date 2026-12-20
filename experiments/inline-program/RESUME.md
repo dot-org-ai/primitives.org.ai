@@ -348,3 +348,11 @@ under `/tmp/esm-common-audit.pHIvow/b8fa3c84`:
 (11 pass); apply `challenge-module-cross-family.patch`, rerun capability
 test (1 pass). Under same audit root, `48adaf6db71efe4db9639f199cc8b38bd7cff1d4`
 subdir `48adaf6`: same coexistence command (23).
+
+### Helper arguments, common wire, two-chord module
+
+Detached under `/tmp/esm-args-audit.eyhTuv/` (short pin directories):
+- `c0986eefa3caffac222bcf709aebcf4e865a1de5`: `bun test experiments/durable-follow-up/typescript-function-port.test.mjs` (1).
+- `8c56c6af6944b7bc9bca9380421dc2a53262f8f1`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (18; 19 with `challenge-helper-early-argument-rejection.patch`).
+- `8025e7303b9dc31a18cfcc30963ad176ef38634e`: same coexistence command (24).
+- `d9c4ac3f4fbdc8e4066771473131a6fe66539418`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (9).

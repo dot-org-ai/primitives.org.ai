@@ -531,3 +531,12 @@ queued DAG. Re-derivation is per artifact. Wire `48adaf6` independently
 passes chord matrix checks and labeled paused cleanup; that wire pin does
 not itself test the later common all-family resolver. Neither result
 grants authority or claims batch atomicity.
+
+`c0986ee` sends unchanged TS emission to the actual restricted Function
+backend; `8c56c6a` separately verifies scalar parameter frames and forged
+argument order rejection. Independent control rejects the first pending
+argument, never enters the helper or evaluates the later assignment, and
+runs outer cleanup observing [2] on both routes. `8025e73` verifies
+all-family dispatch and bounded helper frames over in-process RPC.
+`d9c4ac3` adds separately tested bounded two-chord capability; no assertion
+that it is part of that wire pin or a general SCC/arguments proof.

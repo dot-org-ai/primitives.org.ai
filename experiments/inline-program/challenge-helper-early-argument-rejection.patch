@@ -1,0 +1,22 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 9287a98..8f5b757 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -719,3 +719,17 @@ test('argument suspension retains caller state until the helper is entered', asy
+   assert.deepEqual(resumeSteppedPauseFunction(plan, clone(inside.checkpoint), finish), expected)
+   assert.deepEqual(resumePauseFunction(plan, clone(oldInside.checkpoint), finish), expected)
+ })
++
++test('independent argument rejection never enters helper or evaluates later argument', async () => {
++  const { startSteppedPauseFunction, resumeSteppedPauseFunction } = await import('./portable-step-state.mjs')
++  const plan = lowerPause("export async function run(cell){ const helper = async (a,b) => { observe(a); return b; }; try { return await helper(await pause('argument'), cell = 9); } finally { observe(cell); } }", {functionPort: true})
++  const before = startSteppedPauseFunction(plan, 2)
++  assert.equal(before.label, 'argument')
++  assert.equal(before.checkpoint.caller, null)
++  const rejection = {kind: 'reject', value: 'argument failed', step: before.step}
++  assert.deepEqual(resumeSteppedPauseFunction(plan, clone(before.checkpoint), rejection),
++    { result: {kind: 'throw', value: 'argument failed'}, observations: [2] })
++  const old = startPauseFunction(plan, 2)
++  assert.deepEqual(resumePauseFunction(plan, clone(old.checkpoint), rejection),
++    { result: {kind: 'throw', value: 'argument failed'}, observations: [2] })
++})
