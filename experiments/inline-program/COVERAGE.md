@@ -384,3 +384,14 @@ field, so this is only resemblance on the instruction portion, not a
 simulation theorem or evidence of owner binding. An old preterminal snapshot
 may still be replayed as a pure computation; neither case proves external
 publication policy.
+
+### Explicit reducer and emitted-artifact checkpoint
+
+| Pin | Reproduced | Not established |
+| --- | --- | --- |
+| 981f1cb | Data-only DAG and SCC step records over in-process Cap’n Web; identified deferred-import continuation | Unified Module/Function state, general ESM scheduling |
+| 5d6ff42 / 3b504cd | Physical reducer matches selected awaits and cleanup chronology; nested helper frame and binding-free catch replay | General nested-call/handler lowering or refinement theorem |
+| 430637b | Serialized emitted ESM reaches real linker with preserved outputs on restricted typed examples | Checker/diagnostic sidecars are not executable and convey no runtime authority; general TypeScript parity |
+| b3a8552 | Bounded Function instruction transport with in-memory owner, rejected inconsistent fixture state, once-observed final publication | No portable authority token, cross-process recovery, or transport of a joint module/Function step state |
+
+All are detached conformance evidence, not new machine-checked proof.

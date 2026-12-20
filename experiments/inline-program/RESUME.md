@@ -242,3 +242,19 @@ Detached audit worktrees in `/private/tmp/esm-ring-audit.4jlN3U/`:
 Require an actual owner and job identity in the runtime host/API and check
 it separately. The state artifact step check is only instruction-local,
 not proof that a reply belongs to an authorized invocation.
+
+### Detached reducer and emitted-artifact gate
+
+Audit worktrees under `/private/tmp/esm-reducer-audit.gHBp6u/` (short ref
+subdirectories). Use existing RPC worktree dependencies, Bun 1.3.4. From the
+matching detached checkout, prefix each named test with
+`bun test experiments/durable-follow-up/`:
+
+- `981f1cbe07d8dde03c1ef309035c7055d4ff183d`: `linked-stepping.test.mjs` (2).
+- `5d6ff42bb2c27b1c01654fd07500b6811c2b1893`: `portable-step-state.test.mjs` (3).
+- `3b504cd4f670ca72f5a91fc62fa5861ad7f79063`: `portable-step-state.test.mjs` (4).
+- `430637b7d9a608b69d77e1967909f414e646d33f`: `typescript-static-linker.test.mjs` (6).
+- `b3a8552248949111b453579c91271f0a45938255`:
+  `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (13).
+
+28 pass, 0 fail, split across independently pinned snapshots.
