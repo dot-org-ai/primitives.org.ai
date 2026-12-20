@@ -1,0 +1,13 @@
+Function:
+  name: choose
+  implementation:
+    language: typescript
+    source: |
+      async function choose($: Fixture): Promise<string> {
+        const item = await $.request()
+        if (item.id === 'O7') {
+          return $.opportunities.current(item.id)
+        } else {
+          return $.ai.reconnectRequest(item.note)
+        }
+      }
