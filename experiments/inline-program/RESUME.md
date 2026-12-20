@@ -30,7 +30,7 @@ include `/private/tmp/graphdl-integration-audit-81fb`,
 `/private/tmp/wave3-proof.T74PYa`, and `/private/tmp/wave4-proof.F273Wa`.
 These are disposable; exact local commits, not directories, identify evidence.
 
-## Latest independently verified gate
+## Prior independently verified gate (Wave 5)
 
 Run in isolated detached audit worktrees at each exact SHA. Reference locally
 installed dependencies from `~/.codex/worktrees/durable-rpc-plans/rpc.do/node_modules`;
@@ -44,8 +44,8 @@ Bun 1.3.4, TypeScript 5.9.3, Cap'n Web 0.12. Do not install or run remote code.
   `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (1). The pinned TSV is the only source for runner versions, not neighboring heads.
 - `node experiments/inline-program/symbolic-cell-check.mjs` in the ledger checkout: fixed single-cell induction certificate checked. Go to COVERAGE.md for checked assertions and trust boundary.
 
-Open next: independently review composed namespace+queued candidate dcb5c80
-and any subsequent combined-wire pins. Async function checkpoint is not full
+Open next: challenge any later combined-wire pins and verify cross-layer
+continuation evidence without assuming authorization from checkpoint shape. Async function checkpoint is not full
 async JS or a durable effect/exactly-once proof. Request proof/feature gate
 before calling a behavior supported. Continue in waves until verified scoped
 objective, an actual authorization/environment blocker without safe
@@ -53,3 +53,26 @@ alternative, or Nathan cancels. No commercial spend, cloud execution or
 deployment, default-branch writes, push, PR, merge or third-party messaging.
 Keep commits local on isolated branches and record exact tests and unsupported
 semantics. This handoff does not grant new permission.
+
+## Latest independently verified gate (Wave 6)
+
+Audit snapshots are `/private/tmp/wave6-proof.04r5RY/` subdirectories
+`pause`, `modules`, `typescript`, and `wire`. Use exact hashes to reconstruct.
+
+- `b34035343ddd17a7e78e0b255950860e7fee90ad`:
+  `bun test experiments/durable-follow-up/portable-pause.test.mjs` (8).
+- `a9bc6ddce0f4fa600d8b5b80b1bf54ce2b721669`:
+  `INLINE_PROGRAM_FIXTURE_ROOT=/private/tmp/graphdl-rpc-spike.ysSQWC/primitives/experiments/inline-program bun test experiments/durable-follow-up/*esm*.test.mjs experiments/durable-follow-up/paired-cycle-graph.test.mjs` (8).
+- `b89b74dc62226b48ec9b1b8b4bb1a6d8521a509e`:
+  `INLINE_PROGRAM_FIXTURE_ROOT=/private/tmp/graphdl-rpc-spike.ysSQWC/primitives/experiments/inline-program bun test experiments/durable-follow-up/typescript*.test.mjs` (10).
+- `994fe4edaa81e53c04e9ee2bab56fd30a4abd382`:
+  `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (2). Pins prior pause implementation 6c1b8cd.
+- From ledger directory: `bun challenge-wave6.mjs <b340353 portable-pause.mjs>`,
+  `bun validate-source-witness.mjs <baseline portable-esm.mjs>`, and
+  `node symbolic-cell-check.mjs`.
+
+A pure transcript replay shows deterministic reconstruction, not proven
+resume authority or no duplicate effects. Before any durable/effectful claim
+require a trusted persisted receipt history tied to action and revision,
+authorized settlement, and idempotent replay tests. No such deployment
+or architecture changes are authorized by this checkpoint.

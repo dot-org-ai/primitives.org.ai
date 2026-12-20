@@ -152,3 +152,24 @@ induction on lists of the two instructions; the checker does not parse
 Lean or independently mechanize JavaScript. Do not confuse checkpoint shape,
 compile evidence, runtime conformance or abstract-cell proof. See RESUME.md
 for isolated Mac continuation/reproduction.
+
+## Wave 6 independent gate
+
+| Candidate | Evidence | Qualification |
+|---|---|---|
+| Lexical checkpoint `b340353` | Eight tests, plus an independent controlled native comparison: pending body throw survives replay until cleanup rejects, which overrides it; same legal checkpoint and reply deterministically reconstruct the same cleanup step. | Checkpoint only binds plan format/bytes, step, and reply shape. The fixture treats prior replies as supplied data, not authenticated history. No storage, durable ownership, settlement authority, dedupe, or exactly-once proof. |
+| Restricted async SCC `a9bc6dd` | Eight ESM regression/paired-SCC tests pass with native ordering/failure controls. | Closed two-node SCC, exactly one fixture await. Does not prove general async cycle evaluation, scheduling or dynamic import. |
+| Explicit TS module suffix `b89b74d` | Ten tests including TS-to-linker checks and .mts to .mjs graph/suffix diagnostics. | Restricted compiler host and source profile, not full Node module resolution or all package semantics. |
+| Transport pause `994fe4e` | Two integration tests pass, incl. versioned wire start/resume with JSON checkpoints. | Manifest uses pause `6c1b8cd`, not the latest lexical checkpoint runner. No runtime authentication evidence. |
+
+The compiler witness bridge is `validate-source-witness.mjs`: independent
+restricted textual recognition checks the closed two-module fixture's
+known import aliases, initializer, and ordered lowering directly against
+the **actual output** of the AST compiler. It rejects swapped effects,
+different initialization, or a source operand outside this grammar. This
+does not assume that the untrusted compiler is a proof. The trust boundary
+is the standalone recognizer's small canonical grammar and explicit
+mapping into the abstract relation, exact comparison, admitted fixture IR,
+and the separate single-cell induction rule. More grammar, parsing or
+new instructions require their own proof/checker obligations. No general
+semantic equivalence or executable compiler proof exists.
