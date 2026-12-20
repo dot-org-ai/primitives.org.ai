@@ -366,3 +366,9 @@ Figure-eight/default wire `52864e541d544539d2a915eef957ab5f475368f5`:
 detached `/tmp/esm-def-wire-audit.nL2I0L`, same coexistence command (24;
 24 again with `challenge-default-wire-bitmap.patch`). Ledger command
 `node symbolic-default-order.mjs` (6 abstract obligations).
+
+Structural SCC and ordered parameter sources: detached under
+`/tmp/esm-deps-audit.JAiDMQ/` (short pin directories):
+- `2b6ee2eab0689ebd2f3e10dceb6dfc1267e0b2be`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (11).
+- `6e7c1b0ef5a8dca469ccc8614a9a0e825c6b6830`: same coexistence command (25).
+- `35abf8b21795360bd3d5bda3efeb75c2ea5bac39`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (21; 22 with `challenge-default-source-distinction.patch`).

@@ -558,3 +558,12 @@ semantics is not inherently malformed; no source-to-wire authenticity claim.
 The separate symbolic model distinguishes omitted/undefined from null and
 requires argument effect/rejection before default handling under six fixed
 cases with opaque symbols. It is model-only, not runtime refinement.
+
+`2b6ee2ea` checks structural bounded single-await SCC admission with held-out
+rosette; `6e7c1b0` checks structural and legacy dispatch over in-process wire.
+`35abf8b` checks earlier parameter and capture dependencies after arguments
+finish. Independent distinction: explicit first argument produces 3 while
+mutating capture to 9; dependent default copies 3, not capture, so tape is
+[3,3,9]. Claiming 9 for dependent parameter in checkpoint rejects. Runtime
+coverage remains the admitted restricted two-parameter profile, not arbitrary
+parameter environments, external effect behavior, or refinement proof.
