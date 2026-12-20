@@ -82,3 +82,23 @@ the already closed IR plus the stated inductive lemma; do not label it a
 machine-checked compiler proof. A future mechanization should prove binding
 resolution and trace preservation separately, then validate the mapping from
 admitted AST/IR bytes, rather than verifying an unrelated toy evaluator.
+
+## Wave 3 independent gate
+
+Re-ran each checkpoint's own tests from separate detached worktrees, using
+Bun 1.3.4 and the existing local TypeScript/Cap'n Web dependencies. Eleven
+tests across four checkpoints passed. No test corpus was downloaded.
+
+| Candidate | Verdict | Bound and proof |
+|---|---|---|
+| Queued ESM `79e9205117a4646944a9505ebc856cc1cd228043` | Pass: queued serial and sibling suspensions with fulfilled/rejected paths matched the tested native traces; forged late over-budget artifact rejected. | At most eight fixture awaits on a DAG. General jobs, promise assimilation, async cycles and external I/O unsupported; no proof. |
+| Typed module through sibling static ESM linker `6858cc34aa12962881b5ae7208f29f00d1c8a31d` | Pass: erasable type-only edge does not appear at runtime; actual emitted JS enters the pinned separate linker and returns the expected mutable trace over RPC; retained effect-only edge is not silently dropped. | Runtime linker pins 0fdb9e8 and rejects effect-only imports under that old profile. This is not evidence for general TS or queued/TLA through the TS compiler. No proof. |
+| Objects and aliases `ad109d5ada62f5013dbb5ccd4e4850cbb5d3649e` | Pass: eight values tests; independent extra checks: duplicate own data key then nested alias write yielded 99; writing to null with a computed key evaluated the key then RHS before the catch, matching the fixed native example's 3. | Ordinary bounded own data properties only; reflection, prototype effects, boxed primitives, exotic property semantics, wire object graphs outside scope. No proof. |
+| Dispatch integration `7fb7d63` | Pass: same negotiated Cap'n Web fixture batch carries pinned sync/async, values and erased TS profiles; evidence stays separately scoped. | Harness pins own versions; does not combine all language semantics or prove scheduler parity. |
+
+`LiveCell.lean` gives an exact standalone theorem statement and induction
+candidate for lowering the already-linked one-cell source model to read/write
+instructions, preserving **both ordered trace and final cell** for any finite
+statement list. The Lean environment and elaboration/kernel have not been
+run locally. Its assumptions (single resolved alias, naturals, total
+modeled steps, no host effects) are not the full source recognizer or runtime.
