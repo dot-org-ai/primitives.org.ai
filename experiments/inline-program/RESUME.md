@@ -377,3 +377,9 @@ Two-await + parameter TDZ detached under `/tmp/esm-tdz-audit.fVmujD/`:
 - `dc0b6e51ebc0c82016ba19b4e1b5e152c9c88196`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (12).
 - `dc6f36c2ad89fe5c129134931d14245af90b56c3`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (23; 24 with `challenge-tdz-cleanup-reject.patch`).
 - `f8aa47d323b13575f86c07171592f7adfb35786e`: same coexistence command (25; structural two-await and dependent defaults).
+
+Same-body sequential suspension and pure defaults; detached under
+`/tmp/esm-resuspend-audit.Nqkine/` (short pin directories):
+- `c97365ed15e13dc01d8b878d648f24f6b44a8372`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (13). Rerun linked ring with `challenge-skip-second-body-resume.patch` (12).
+- `ae5691f720119abaf9ff842aaa4f80add43c0838`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (24).
+- Wire remained at earlier `f8aa47d` at this gate.

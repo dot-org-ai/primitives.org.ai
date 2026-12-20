@@ -576,3 +576,12 @@ catch and opaque abrupt completion at a cleanup pause. Independent native
 control rejects cleanup and replaces the pending ReferenceError with the
 supported string rejection, no tape observations. Scope is detached
 restricted conformance: no native Error object fidelity or general replay proof.
+
+`c97365ed` advances actual module PC within the same body through two awaits
+and retains a single final settlement. Independent replay reconstructs the
+second resume with no terminal result and rejects splicing the authentic
+settlement before that resume; earlier native gates confirm no intermediate
+parent release or second initialization. `ae5691f` verifies bounded pure
+default expressions: selected arm alone evaluates, both arms validate at
+admission, invalid dormant slot/opcode rejects, and selected forward read
+yields TDZ. No general suspension, evaluator equivalence or proof claim.
