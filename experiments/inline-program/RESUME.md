@@ -158,7 +158,25 @@ The audit composes the real ports in-process. The next independent gate should
 pin the integration worker's real ports on the wire and compare exact traces
 and failure semantics, not rely on the bridge that extracts observations.
 
-## Latest independently verified real-port wire gate
+## Prior independently verified real-port wire gate
 
 - Wire `38a7eb52d9ff69a5c34891aa6f57f95f77170281`: detached `/tmp/ports-wire-proof.JjxzFH`. Run `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (8).
 - Ledger: `bun check-real-composition-wire.mjs "/tmp/ports-wire-proof.JjxzFH" /private/tmp/converge-proof.UhO21R/ports /private/tmp/converge-proof.UhO21R/values`, using exact local Module a5a17be, Function 8302e5a and wire 38a7eb5. Alternate sibling/owner setup, different value/functions, malformed port and Module rejection control.
+
+## Latest independently verified queued Module → paused Function gate
+
+Detached audit root `/private/tmp/queue-port-proof.ueTxpi`, using the same
+installed dependencies as before:
+
+- `modules`: `b73f245cb793fc1e110001063c69dfe382ab5d87`:
+  `bun test experiments/durable-follow-up/linked-queued.test.mjs` (1).
+- `boundary`: `f78770f14046a90242b7aec049ad5ee96ce7492d`:
+  `bun test experiments/durable-follow-up/portable-pause.test.mjs` (10).
+- `overlap`: `2007338cca97ca287fb3bdf9f74acb3455736332`:
+  `bun test experiments/durable-follow-up/portable-pause.test.mjs` (11).
+- `wire`: `9df17128a8380693b7620a4a75448c94a0f139f1`:
+  `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (9).
+- Ledger: `bun check-arithmetic-port-witness.mjs /private/tmp/queue-port-proof.ueTxpi/overlap`.
+
+Do not promote an observation tape to a published or externally persisted
+effect. The wire gate's owner is local and in-memory only.

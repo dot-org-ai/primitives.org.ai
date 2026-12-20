@@ -264,3 +264,19 @@ It is distinct from (1) checked symbolic one-cell/cleanup **models**, and
 (2) exact and parameterized source/IR witness checks for narrow grammars.
 None establishes full JavaScript/TypeScript semantic parity, anti-replay,
 an authenticated receipt chain, or production authority.
+
+## Independent queued Module → paused Function gate
+
+| Candidate | Evidence | Qualification |
+|---|---|---|
+| Canonical queued linked Module `b73f245` | One test checks serial/sibling callback ordering and scalar output through same canonical artifact over local Cap’n Web. | Fixture callbacks; not general event loop/async SCC/host Promise semantics. |
+| Shared Function boundary `f78770f` and synchronous stack overlap `2007338` | Ten and eleven tests respectively pass; shared scalar completion/buffered observation helper and explicitly zero-suspend overlap. | Tree and stack remain two interpreters/representations; passing overlap is not complete equivalence. |
+| Queued-to-paused wire `9df1712` | Nine tests pass. The designated Module output begins a Function; its paused receipt gives no observation tape. The in-memory owner publishes the module trace at start and terminal Function tape once, rejects repeat resume, while direct stateless replay reconstructs the same tape without publication. | Single owner/fixture, no external effects, durable storage, process restart/anti-replay, or authenticated settlement tested. |
+
+The independent arithmetic witness checks exact tree, synchronous stack, and
+paused stack IR for three variants of noncommutative arithmetic; each is
+run at four inputs against the known result. An unchanged valid checkpoint
+and reply reproduce the logical tape twice without a sink. Those are
+separate observations about interpreter output and owner publication; they
+are not an authorization or exactly-once claim. All are bounded conformance
+checks, distinct from the previously checked symbolic algebra models.
