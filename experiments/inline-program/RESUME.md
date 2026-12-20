@@ -356,3 +356,8 @@ Detached under `/tmp/esm-args-audit.eyhTuv/` (short pin directories):
 - `8c56c6af6944b7bc9bca9380421dc2a53262f8f1`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (18; 19 with `challenge-helper-early-argument-rejection.patch`).
 - `8025e7303b9dc31a18cfcc30963ad176ef38634e`: same coexistence command (24).
 - `d9c4ac3f4fbdc8e4066771473131a6fe66539418`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (9).
+
+Default and figure-eight gate (/tmp/esm-default-audit.rrb4f3, short pin directories):
+- `67d416a9b758925ac92c4e42e10d597ae08f9f8e`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (20; 21 with `challenge-default-init-argument-reject.patch`).
+- `b38b8a8d79e6d1630883c11197883e3b7d488da7`: same coexistence command (24).
+- `23b7a4ed42697e3564b4f29aad72a2091e36b642`: `bun test experiments/durable-follow-up/{linked-ring,linked-capability}.test.mjs` (10).

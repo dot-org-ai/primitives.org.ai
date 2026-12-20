@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 86ea84f..931ccde 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -785,3 +785,14 @@ test('default parameters initialize left to right, skipping a supplied first def
+     assert.deepEqual(startPauseFunction(plan, 0), {result: {kind: 'throw', value: thrown}, observations: []})
+   }
+ })
++
++test('independent rejection of later argument precedes throwing initializer', async () => {
++  const { startSteppedPauseFunction, resumeSteppedPauseFunction } = await import('./portable-step-state.mjs')
++  const plan = lowerPause("export async function run(cell){ const helper = async (a = (() => { throw 13; })(), b) => { observe(999); return b; }; try { return await helper(undefined, cell = await pause('argument')); } finally { observe(cell); } }", {functionPort: true})
++  const before = startSteppedPauseFunction(plan, 2)
++  const rejection = {kind: 'reject', value: 'argument failed', step: before.step}
++  assert.equal(before.checkpoint.caller, null)
++  const expected = {result: {kind: 'throw', value: 'argument failed'}, observations: [2]}
++  assert.deepEqual(resumeSteppedPauseFunction(plan, clone(before.checkpoint), rejection), expected)
++  assert.deepEqual(resumePauseFunction(plan, clone(startPauseFunction(plan, 2).checkpoint), rejection), expected)
++})

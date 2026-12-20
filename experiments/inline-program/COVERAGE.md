@@ -540,3 +540,12 @@ runs outer cleanup observing [2] on both routes. `8025e73` verifies
 all-family dispatch and bounded helper frames over in-process RPC.
 `d9c4ac3` adds separately tested bounded two-chord capability; no assertion
 that it is part of that wire pin or a general SCC/arguments proof.
+
+`67d416a` matches native omitted/undefined vs null initialization and
+completes later argument assignment before a throwing initializer. On
+independent rejection of that argument, both routes return its supported string rejection rather than initializer
+throw 13; cleanup tape [2] confirms no argument assignment or callee entry.
+Numeric rejection replies are outside this profile. Restricted static initializer fixtures only.
+`b38b8a8` covers mixed two-chord and unchanged typed helper lowering, not
+these later defaults or the figure-eight capability. `23b7a4e` separately
+verifies bounded figure-eight module cases.
