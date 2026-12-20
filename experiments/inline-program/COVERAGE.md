@@ -1,0 +1,59 @@
+# Portable Program parity coverage ledger
+
+Research target: [ECMA-262 17.0](https://262.ecma-international.org/17.0/) and
+[TC39 Test262 bc82ccc](https://github.com/tc39/test262/commit/bc82ccc) as references.
+Neither suite equivalence nor Test262 execution is claimed. Baseline compiler
+parser TypeScript 5.9.3; Cap'n Web 0.12.0; Bun 1.3.4. Pinned candidate:
+rpc.do `571b9d1200daba67677bec423cc57422bcc75ebb` and primitives
+`bb8a779c056bcf100ac02ad636acb924cc0f44cb`.
+
+| Feature | Verdict and scope | Evidence | Proof |
+|---|---|---|---|
+| Inline TS code as data; terminal if/else; deferred remote calls | Pass, exact narrow fixture only | Existing RPC in-process both-arm run, unsupported co-arm rejection | No machine-checked proof |
+| Two-module static named import with aliases; one live integer export | Pass, exact closed fixture and modeled mutable setter | Existing RPC trace and 1,092 compiled source traces; independent 131,070 bounded IR read/write shapes | Handwritten model lemma below; no compiler/runner proof |
+| Unknown late opcode / denied out-of-profile input | Pass within test endpoint and closed fixture | Entire-artifact admission before observations; malformed instruction controls | General hostile input admission not verified |
+| Arbitrary JS values/coercion, lexical closures, throws, loops and finally | Unsupported by ESM profile | Prior Program prototype separately models selected operations, not parity | None |
+| General ESM instantiation, re-exports, cycles, namespace objects, TDZ | Unsupported by baseline | Profile rejects graphs not matching exact two names | None |
+| Promises, job ordering, dynamic import, top-level await | Unsupported by baseline | Rejects dynamic imports and fixture-incompatible top-level await | None |
+| TS typechecking, runtime lowering of TS constructs, TS compiler semantics | Unsupported by baseline | AST parsing is not typechecking or full runtime lowering | None |
+| Filesystem, network, browser/Node APIs, host auth | Deliberately outside host contract | Test observer is explicit and in-process; only mocked transport | No authorization or external-service guarantees |
+
+## Handwritten structural lemma
+
+Take the abstract machines defined by the baseline profile, not all ECMAScript.
+Source state is a provider export cell \(e\), aliased by the consumer import;
+target state is one integer cell \(c\). Initially \(e = c\). A read emits that
+cell unchanged; a write replaces both with the same admitted literal and
+emits nothing. Induct on the list of steps to preserve equal cell values and
+equal trace prefixes. Under fixed link resolution and trusted admission, the
+two abstract semantics therefore agree on every admitted initial value and
+write sequence. The 131,070 checks exhaust the **control shapes** for lengths
+1–16 (two tags per step); distinct marker tokens expose provenance, but tests
+do not independently prove the source recognizer, runtime JS, transport,
+admission, resolver, or mathematical reduction assumptions. Say “bounded IR
+trace evidence,” never “all JavaScript proved.” No proof toolchain was found
+on PATH or in the checked local Elan directory.
+
+## Independent review gate
+
+Pin exact branch commits and subprocess versions. Run normal and discriminating
+negative fixtures from a separate worktree or verified clean artifact. Keep
+source lowering, wire/reference parity, and formal proof verdicts distinct.
+For new execution paths verify complete validation before host operations,
+explicit bounded resources, no implicit host methods, and no accidental source
+execution. Record unsupported constructs, exact claims and assumptions here.
+
+## Wave 1 independent gate
+
+| Candidate | Pass evidence | Known unsupported or contrary evidence | Proof status |
+|---|---|---|---|
+| Static ESM graph `0fdb9e83f577b1b4b5798150ef252cc93f0996b9` | Worker: native controlled fixtures + in-process Cap'n Web; independent: cyclic graph emits once, subsequent predecessor read fails with TDZ and preserves prefix; malformed late opcode rejects | Only static named declarations, number cells, assignment and trace; no general early errors, namespaces, re-exports, functions, async or TLA | No proof for SCC execution or complete native ESM |
+| Values `267f685047c34e95977abb89f5ef8e21bf5fffeb` | Independent: skipped short-circuit assignment and block-local shadowing produce zero | **Partial with divergences:** accepted `return undefined` returns ReferenceError, and caught TDZ errors escape rather than triggering catch. Restrict or implement before claiming parity for admitted sources. Documented manual primitive throws are separate. | No proof |
+| TypeScript frontend `0e29c8b97f3511b551a932ba44834540e3f9291c` | Worker: type-only source, same closed plan through reference and Cap'n Web. Independent: type assertions erased; wrong type vs valid but unsupported runtime expression classified distinctly. | Non-erasable syntax intentionally rejected. Malformed syntax currently grouped under typecheck, not a separate diagnostic phase. No general runtime lowering or validated plugin/module support. | No proof |
+
+Execute `bun verify-esm.mjs <baseline portable-esm.mjs>`, `bun challenge-wave1.mjs
+<static-esm-graph.mjs> <portable-values.mjs>`, and `bun challenge-typescript.mjs
+<portable-ts.mjs>` against exact reviewed local snapshots with their pinned
+dependencies. The values and TS challenge intentionally fingerprint the
+known divergences at these revisions; update their expectations after repair
+and independent review.
