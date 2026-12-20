@@ -443,3 +443,16 @@ At `0d91e52` the native chord has success [3,9,8,2,1,0,2,0] and rejection
 [3,9]. Compiler and envelope still reject before a job: cutting only the
 previous ring back edge m3→m0 leaves the chord cycle m0→m1→m2→m0.
 This is a reproduced coverage gap, not chord support or a broader theorem.
+
+Standalone scheduler `1a1a0018` matches the pinned native chord and rings as
+an inert records model: no more than one Boolean await; integer observations.
+Independent diamond control reverses sibling request ordering and checks the
+same dependency releases both in DFS order, with entry released once. On
+rejection, unrelated sibling still observes and neither parent body runs.
+Canonical bridge remains open: preserve ordered requests separately from
+binding provenance, keep import/re-export aliases at original immutable cell
+identities (no CycleRoot substitution on reads), port actual body outcome and
+await settlement into scheduler, and release output only from a successfully
+settled entry. Verify rejection/TDZ and exact ordered trace on real linked
+envelopes, not by precomputing modeled observation records. Current linked
+engine still rejects the chord; no proof or broader ESM support.

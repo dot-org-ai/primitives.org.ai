@@ -287,3 +287,10 @@ Detached audit under `/tmp/esm-control-audit.ycVlmA/`, short pin per directory:
 - `bc71631fb27e8c92bf5d0905bea89f8e0ae9dcf2`: `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (10; 11 with ledger patch `challenge-loop-altered-path.patch`).
 - `ae9b5e210ba694a63cdf60e608c7a5df4d839990`: same coexistence command (16).
 - `0d91e523048ee4c4d90b2ce1213ae2ee5bb4b927`: `bun test experiments/durable-follow-up/linked-ring.test.mjs` (3).
+
+Standalone SCC scheduler audit: detached
+`1a1a0018f4c482d4fa954661816fa0c3531aa8f9` at
+`/tmp/esm-reference-audit.XXFeBV`. Run
+`bun test experiments/durable-follow-up/{reference-scc,linked-ring,linked-stepping}.test.mjs`
+(8 pass); apply ledger patch `challenge-reference-scc-order.patch` and
+rerun `reference-scc.test.mjs` (3 pass including independent control).
