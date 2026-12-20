@@ -258,3 +258,6 @@ matching detached checkout, prefix each named test with
   `PRIMITIVES_REPO=~/projects/primitives.org.ai bash experiments/durable-follow-up/run-coexistence.sh` (13).
 
 28 pass, 0 fail, split across independently pinned snapshots.
+
+Joint owner-stepped Module→Function: detached `883df0d35cb1836d9f1dbd437dc2da0f183c2f15`
+in the same audit root; run the same coexistence command as above (14 pass).

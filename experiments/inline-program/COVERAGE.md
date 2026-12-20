@@ -395,3 +395,9 @@ publication policy.
 | b3a8552 | Bounded Function instruction transport with in-memory owner, rejected inconsistent fixture state, once-observed final publication | No portable authority token, cross-process recovery, or transport of a joint module/Function step state |
 
 All are detached conformance evidence, not new machine-checked proof.
+
+At `883df0d` the detached joint wire fixture bridges the owner-produced
+Module output to the actual Function reducer; rejects client-provided
+Function input and use of an inspection record as resume authority.
+Output transfer is not final publication. This closes the fixture-level
+joint transport coverage gap, not the portable-authority or durability gap.
