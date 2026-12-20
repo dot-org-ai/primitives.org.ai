@@ -307,3 +307,5 @@ detached `/tmp/esm-chord-audit.WgpIIY`;
 (9 pass). With ledger `challenge-chord-live-port.patch`, rerun
 `linked-ring.test.mjs` alone (4 pass). Mixed integration at audit time
 remained `ae9b5e2`, so chord negotiation evidence is the dedicated RPC test.
+Subsequently verified mixed integration `7dce3d8cf24df4375a771ca450a07d077b29dfc0`
+at `/tmp/esm-chord-audit.WgpIIY-wire`, same coexistence command (20 pass).
