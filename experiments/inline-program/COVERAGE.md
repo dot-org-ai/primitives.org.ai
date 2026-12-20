@@ -456,3 +456,14 @@ await settlement into scheduler, and release output only from a successfully
 settled entry. Verify rejection/TDZ and exact ordered trace on real linked
 envelopes, not by precomputing modeled observation records. Current linked
 engine still rejects the chord; no proof or broader ESM support.
+
+At `822446a`, pending break/continue targets cross a qualified paused cleanup.
+Native fixtures cover normal preservation and cleanup return/throw replacement;
+changing the admitted artifact's cleanup target or claimed pending target is
+rejected. The separate toy completion checker covers 16 combinations of
+break/continue, cleanup tag, and matching/wrong target, using opaque symbolic
+targets and Node equality/identity as trusted checks. It rejects dropping
+target matching and replacing the pending target with a cleanup target. It
+only models a single selected cleanup and checks finite tags with symbolic
+targets; no relation to byte offsets, cross-process authority, refinement
+proof, nested cleanup, or general control-flow support is established.

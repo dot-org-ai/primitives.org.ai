@@ -294,3 +294,9 @@ Standalone SCC scheduler audit: detached
 `bun test experiments/durable-follow-up/{reference-scc,linked-ring,linked-stepping}.test.mjs`
 (8 pass); apply ledger patch `challenge-reference-scc-order.patch` and
 rerun `reference-scc.test.mjs` (3 pass including independent control).
+
+Paused loop cleanup detached `822446aa7ebae4422c2a4e3ce9068a20bc4357d2`
+at `/tmp/esm-cleanup-audit.SUkaLP`:
+`bun test experiments/durable-follow-up/portable-step-state.test.mjs`
+(11 pass). Ledger: `node symbolic-cleanup-check.mjs` (16 original obligations
+and 16 new loop-jump obligations).
