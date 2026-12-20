@@ -340,3 +340,4 @@ at `/tmp/esm-matrix-audit.aupF2P`:
 `bun test experiments/durable-follow-up/{linked-chord-matrix,linked-ring,linked-stepping}.test.mjs`
 (10 pass). Apply `challenge-chord-matrix-reactions.patch` and rerun
 `linked-chord-matrix.test.mjs` (1 pass).
+Values `812f4880c286c867c74a90cb40d0592a22eb9505`: detached `/tmp/esm-matrix-values-audit`, `bun test experiments/durable-follow-up/portable-step-state.test.mjs` (16 pass).

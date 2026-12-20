@@ -523,3 +523,4 @@ with the endpoint result ledger still empty. Dedicated in-process
 matrix test compares the three chord fixture profiles and legacy ring;
 it does not make the matrix a portable credential, validate general ESM,
 or guarantee atomic processing of mixed-validity request lists.
+Values `812f488` separately verified authored native labeled pending jump preservation/replacement in paused finally; no added wire evidence for that revision.
