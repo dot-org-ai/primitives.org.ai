@@ -1263,3 +1263,8 @@ Effectful switch selection and typed scalar Boolean operators:
 - c22cf0adfe252999d5109a0b6318e68ef011908b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (84).
 - d12f38a494571d7b0096b71f6d0cde826a702e68: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (17).
 - 6b96a2ae635546dbf50aa13afe8e04fe9da39555: same coexistence command (168; earlier simple switch only).
+
+CaseBlock TDZ and previous effectful-switch/logical wires:
+- aee69b248802fbfc12c22e3e4bd4dd42e60c21b3: bun test experiments/durable-follow-up/lexical-callable.test.mjs (76); ledger bun check-caseblock-shadow-control.mjs ~/projects/.esm-proof-audit/aee69b24 (native shadowing gap plus portable alpha rename, preceding effects, failed output).
+- 50899940f374b133a1fa190eaad09ca078eaa061: same coexistence command (169; prior effectful case tests).
+- 102579d2a1f0d8e49ecdcc30aa29df2fd3c75bb8: same coexistence command (170; adds typed logical operands). No CaseBlock wire claim.
