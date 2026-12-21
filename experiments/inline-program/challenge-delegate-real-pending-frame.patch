@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-generator.test.mjs b/experiments/durable-follow-up/portable-generator.test.mjs
+index 3d3f7f5..30f4d8e 100644
+--- a/experiments/durable-follow-up/portable-generator.test.mjs
++++ b/experiments/durable-follow-up/portable-generator.test.mjs
+@@ -131,6 +131,14 @@ test('bounded yield-star forwards next and return through a replayed delegate fr
+       const next=stepGenerator(plan,clone(state),control(kind,value,state))
+       assert.deepEqual(next.result,expected)
+       assert.deepEqual(next.state.observations,tape)
++      if(yieldCleanup&&kind==='return'&&value===7){
++        const alternate=stepGenerator(plan,clone(state),control('return',8,state))
++        assert.deepEqual(alternate.result,next.result)
++        assert.equal(alternate.state.frame.delegate.frame.cell,next.state.frame.delegate.frame.cell)
++        const crossed=clone(next.state)
++        crossed.frame.delegate=clone(alternate.state.frame.delegate)
++        assert.throws(()=>stepGenerator(plan,crossed,control('next',9,next.state)),/Outside/)
++      }
+       if(next.state.frame.delegate){
+         const bad=clone(next.state);bad.frame.delegate.frame.cell++
+         assert.throws(()=>stepGenerator(plan,bad,control('next',0,next.state)),/Outside/)

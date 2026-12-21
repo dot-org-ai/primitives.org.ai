@@ -1246,3 +1246,15 @@ fixture lane isolation, not authentication, secrecy, or durable custody.
 Owner's genuine alternative callable return point changes 11 to 17; pre-write
 observations stay 7 and both post-write aliases read 17, matching separately
 run Node files and canonical runner. Not arbitrary callable bodies or proof.
+
+### Namespace re-export and delegated pending completion
+c19c768 (46 mixed wire), 161f7422 (1 native/linked), 823c85f (3 typed),
+6fb908b (5 native/stepped with added control). Native namespace reflects
+same-instance forward/default aliases vs distinct mirror with same live
+value; canonical and legacy readers agree. For delegate replay, generate
+a second actual inner frame by asking for forced return 8 instead of 7:
+identical yielded value and cell, different pending completion. Substituting
+the entire genuine alternate frame into the original journal fails.
+This does not cover forwarded throw or generic delegation/namespace use;
+the specified profile deliberately refuses throw through its delegate.
+Conformance only, no proof or deployment.

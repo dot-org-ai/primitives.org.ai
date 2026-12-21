@@ -742,3 +742,9 @@ Owned generator caught throw detached gates:
 Owned generator wire and live module callable detached gates:
 - 25bb66be3b7f4bcafa2ea6b762d34a826b1b8290: same coexistence command (45 with challenge-generator-foreign-terminal-ticket.patch).
 - a6e0742fe127bdfc70c31d547ef9e2af12f4c738: bun test experiments/durable-follow-up/default-callable.test.mjs (1 with challenge-callable-rebind-heldout.patch).
+
+Canonical namespace and delegated generator detached gates:
+- c19c768be4cf8bc3727b34c0370dca017d8377da: same coexistence command (46).
+- 161f7422e3274a80456ee9148ddcf6535b1aa588: bun test experiments/durable-follow-up/exported-namespace.test.mjs (1).
+- 823c85ff9d2ade41f123a6f5b7c46b50e088171f: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (3).
+- 6fb908b5e9653b2cd0eedebc244654c8ff388f3d: bun test experiments/durable-follow-up/portable-generator.test.mjs (5 with challenge-delegate-real-pending-frame.patch).
