@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/namespace-async.test.mjs b/experiments/durable-follow-up/namespace-async.test.mjs
+index 81ea8ea..4a9f56b 100644
+--- a/experiments/durable-follow-up/namespace-async.test.mjs
++++ b/experiments/durable-follow-up/namespace-async.test.mjs
+@@ -118,6 +118,11 @@ test('async namespace fanout reaches two distinct consumers and preserves native
+     assert.deepEqual({ pending, trace: trace.map(([, n]) => n),
+       ...(output ? { latest: output.value } : { reason: status === 'FixtureRejection' ? 'fixture' : status }) }, native)
+     if (fulfilled) {
++      const wrong=structuredClone(finish)
++      const [first,second]=wrong.signals.flatMap((signal,index)=>signal.kind==='init'?[index]:[])
++      ;[wrong.signals[first],wrong.signals[second]]=[wrong.signals[second],wrong.signals[first]]
++      assert.throws(()=>replayLinkedModulePrefix(plan, {format:linkedReplayWitnessFormat,envelope:plan,prefix:[start,wrong]},port),
++        /Linked replay prefix mismatch at 1/)
+       assert.deepEqual(finish.signals.filter(({ kind }) => kind === 'init').map(({ cell }) => cell), variant === 'fanout' ?
+         ['./left.mjs:left', './right.mjs:right'] : ['./right.mjs:right', './left.mjs:left'])
+     } else {

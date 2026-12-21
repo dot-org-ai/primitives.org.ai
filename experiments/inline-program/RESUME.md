@@ -781,3 +781,8 @@ Async namespace, for-await, and async catch wire detached gates:
 - 1a1fd1623fba82ce0f152f50e3731a3aaae8cea2: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (8).
 - 19f646e931d1ee2f6ca267335d9d383e1f3af82e: bun test experiments/durable-follow-up/portable-for-await.test.mjs (1).
 - da0e3e68e0f3eab628e22ff822ac820ea777329b: same coexistence command (51).
+
+Async namespace fanout and abrupt close detached gates:
+- a6bd5625de845640a7f87a324e28a32867c1dec3: bun test experiments/durable-follow-up/namespace-async.test.mjs (2 with challenge-namespace-fanout-init-order.patch).
+- b919015ce22bd9fc357270f7de496c38e84ad300: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (9).
+- a7964c29f76e5791d9ab5af28a3b1ed26e17883b: bun test experiments/durable-follow-up/portable-for-await.test.mjs (2).

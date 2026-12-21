@@ -1325,3 +1325,15 @@ native/pause states unchanged, successful output only after the producer and
 none on rejection. For-await case serializes next/close, with awaited close
 on break not exhaustion; separate generator catch wire remains scoped.
 No general iterator interoperability, package deploy or proof.
+
+### Namespace fanout order and asynchronous IteratorClose
+a6bd5625 (2 with independent mutation), b919015 (9 typed), a7964c2
+(2 native/step). Change only the relative sequence of the two genuine
+consumer-init records, keeping record set, final cells and owner identical:
+replay rejects index 1 for both admitted source orderings. Both genuine
+orders match native and rejection initializes/publishes neither consumer.
+For-await native controls distinguish close throw overriding break, prior body
+throw winning over close throw, and rejected next not closing. Both eligible
+paths remain waiting before close reply. Pure for-await journal function
+does not accept a caller-computed pending completion snapshot. Conformance
+only; no broad module/iterator equivalence or custody claim.
