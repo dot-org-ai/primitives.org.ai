@@ -809,3 +809,9 @@ Parallel namespace, private classes, earlier derived wire detached gates:
 Private brand and parallel namespace mixed wire detached gates:
 - 28d428be5f292de1cd0f1c3ae884eab60606e8d1: same coexistence command (56 with challenge-brand-valid-alternate.patch).
 - 35d3cc136c7165c6be09e22c793f6afaed359d3d: same coexistence command (56 with challenge-namespace-reverse-foreign-ticket.patch).
+
+Dependent namespace, inherited private slots, and preceding super wire detached gates:
+- 12f9e2456204818cfe368405fe7958b38519219d: bun test experiments/durable-follow-up/namespace-async.test.mjs (5).
+- 35a91e60e7fdd4eff7fb3211e97b5081ea9ac26a: bun test experiments/durable-follow-up/portable-class.test.mjs (5 with challenge-inherited-private-equal-values.patch).
+- fcbb2a743ea55b37d1528ef1428312dbdc457462: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (14).
+- 77328d6d16845bdf47454992a79ba57c0e6984ba: same coexistence command (56; prior super receiver wire).

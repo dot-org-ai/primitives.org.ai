@@ -1399,3 +1399,13 @@ Genuine scheduler orders still match native; rejecting entry leaves no
 output and sibling completes. Admission is not authentication nor proof
 of source origin. ShortCircuitEffects.lean is still a model-only,
 kernel-unchecked candidate; these additions are conformance, not proof.
+
+### Dependent shared namespace and inherited private lexical slots
+12f9e245 (5 native/linked), 35a91e6 (5 augmented native/step), fcbb2a7
+(14 typed), 77328d6 (56 prior super receiver wire). Independent equal-value
+native variant sets the base initializer to 5 so both slots end at 11.
+Prototype returns [11,11] with distinct brands 0/1 on the same receiver
+and native values agree. That check does not infer separate slots from value
+inequality alone. Namespace verifies second producer gated by transitive first
+prerequisite; prior super wire does not establish inherited-private wire
+support. No generic inheritance, branding, scheduler equivalence or proof.

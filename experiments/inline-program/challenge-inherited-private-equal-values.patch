@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-class.test.mjs b/experiments/durable-follow-up/portable-class.test.mjs
+index bb264b2..f48ce2f 100644
+--- a/experiments/durable-follow-up/portable-class.test.mjs
++++ b/experiments/durable-follow-up/portable-class.test.mjs
+@@ -159,6 +159,13 @@ test('base and derived brands coexist on one receiver without sharing private sl
+   assert.deepEqual(actual.trace,trace)
+   assert.deepEqual(actual.heap,[{id:0,slots:[{brand:0,value:9},{brand:1,value:11}]}])
+   assert.deepEqual(runPrivateInheritance(lowerPrivateInheritance(source.replace('new B(4)','new B(0)'))).result,new B(0).read())
++  const equalPlan=lowerPrivateInheritance(source.replace('#x=3','#x=5'))
++  class EqualBase { #x=5; constructor(n){this.#x+=n} read(){return this.#x} }
++  class EqualDerived extends EqualBase { #x=7; constructor(n){super(n+2);this.#x+=n} read(){return [super.read(),this.#x]} }
++  const equal=runPrivateInheritance(equalPlan)
++  assert.deepEqual(equal.result,new EqualDerived(4).read())
++  assert.deepEqual(equal.result,[11,11])
++  assert.deepEqual(equal.heap,[{id:0,slots:[{brand:0,value:11},{brand:1,value:11}]}])
+   assert.throws(()=>lowerPrivateInheritance(source.replace('super.read()','this.read()')),/Outside/)
+   assert.throws(()=>runPrivateInheritance({...lowerPrivateInheritance(source),brands:[0,0]}),/Outside/)
+ })
