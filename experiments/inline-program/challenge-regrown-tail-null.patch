@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index dadd76d..6456f12 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2256,6 +2256,11 @@ test('array length truncation and regrowth keep aliases and do not resurrect slo
+   const reply={step:grown.step,kind:'resolve',value:1}
+   const forged=clone(grown.checkpoint)
+   forged.heap.objects[0].slots[2]={present:true,value:8}
++  const recoveredNull=clone(grown.checkpoint)
++  recoveredNull.heap.objects[0].slots[1]={present:true,value:null}
++  assert.equal(recoveredNull.heap.objects[0].length,3)
++  assert.throws(()=>resumeSteppedPauseFunction(plan,recoveredNull,reply),/Outside/)
++
+   assert.throws(()=>resumeSteppedPauseFunction(plan,forged,reply),/Outside/)
+   assert.deepEqual(resumeSteppedPauseFunction(plan,clone(grown.checkpoint),reply),expected)
+   for(const invalid of ['4','-1','cell','1.5'])

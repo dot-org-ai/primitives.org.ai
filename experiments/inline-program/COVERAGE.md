@@ -884,3 +884,10 @@ and slot count. 7e240168 separately verifies own allSettled record field
 projection to the live binding. No arbitrary sparse construction,
 array objects crossing wire, general lookup or proof.
 Subsequent 8ed4cb9 confirms declared live allSettled reason to bounded array-hole Function integration over mixed wire.
+
+0743814 and 4a0c1d4 verify bounded array trim/regrowth through two pauses.
+Independent control restores original null in a discarded slot but leaves
+regrown array length untouched; replay refuses. 05fff5b separately
+verifies versioned allSettled status projection and string export read.
+This wire pin predates that Module addition; no arbitrary arrays/string
+interfaces claimed.

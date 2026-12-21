@@ -581,3 +581,8 @@ Array hole and allSettled field projection under ~/projects/.esm-proof-audit:
 - d8eea06d47ea54e744dc6399afdcc344ccd9ce4a: same coexistence command (36).
 - 7e240168f9e0bba98b141cd054e20d08dfb2b92d: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (43).
 Subsequent 8ed4cb963e3ba2e4efed9b0ad797f2ea5549b63b under same audit root: same coexistence command (36).
+
+Truncate/regrow and Module string port under ~/projects/.esm-proof-audit:
+- 0743814c165b3c2f26dbd2c5dea84159618e7fdd: bun test experiments/durable-follow-up/portable-step-state.test.mjs (61; 61 with challenge-regrown-tail-null.patch).
+- 4a0c1d4016d1bbbce89cc6848e96afcdf78e3a3c: same coexistence command (37).
+- 05fff5b577fc7ea9288289eba48a9f3a00bb911a: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (43).
