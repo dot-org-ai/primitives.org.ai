@@ -1333,3 +1333,8 @@ Braced var and prior capture wire, fresh-object enumeration:
 - a2a405edc74820bd574ea95e8dde9656e8045d8c: same coexistence command (186; actual old var-vs-let closure wire).
 - e7bee8a1eb0c7569e9d9dafb17f46c1939e51fea: bun test experiments/durable-follow-up/portable-accessor.test.mjs -t 'snapshot own strings' (1).
 - 99b10e2e80ffb74cd3af5a6a34485130567c1966: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs -t 'snapshot keys but consult' (1). No new enumeration/ordinary hoist wire here.
+
+Authored checker, admission, runtime and publication negatives:
+- 31df528119006d2383d044b6ab18a7becc0ed9bd: same coexistence command (188; ordinary hoist and lexical TDZ).
+- 7a4e9a6fb10ec144b9d4bb41ef8216d24874c85e: same coexistence command (189; adds live own enumeration).
+- node ecma-phase-negative-matrix.mjs --verify-wire-logs reran four checker/lowering/runtime rows and checked two freshly collected exact wire-suite logs; --verify-wire instead runs full suites again. See PHASE-NEGATIVE-MATRIX.md for bounded phase distinctions, exact recipes and artifact references. No official Test262 or theorem.
