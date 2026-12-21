@@ -892,3 +892,10 @@ bun test experiments/durable-follow-up/lexical-callable.test.mjs (9,
 with challenge-closure-argument-swap.patch), plus node
 check-closure-addition-boundaries.mjs here (180 + four controls). Candidate
 ClosureAddition.lean has not been elaborated or kernel-checked.
+
+Owned scalar reply, prior argument wire, and descriptor detached gates:
+- b6c54c0648872678ff12b42c7b11b7c9fcf3c502: bun test experiments/durable-follow-up/lexical-callable.test.mjs (10 with challenge-closure-real-replies-crossed.patch).
+- 8f6056686757999694feed7126eba4352c5ea2c7: same coexistence command (70; older argument wire).
+- 39f655d0246867a8b5f8bd916f2361f3da57f799: bun test experiments/durable-follow-up/portable-accessor.test.mjs (5).
+- 2796c537e8f43fb97c436d988ad2986c78898689: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (24).
+Reply seam independent oracle: node check-closure-reply-boundaries.mjs (189 + 4 malformed controls).

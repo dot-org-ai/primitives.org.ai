@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 6e433f1..49fbfc9 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -353,6 +353,13 @@ test('bounded async frame joins scalar reply with its immutable argument, withou
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 3) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
+     const forged = structuredClone(witness)
++    if(!reject){
++      const crossed=structuredClone(witness)
++      const jobs=crossed.prefix[2].after.queue
++      assert.deepEqual(jobs.map(({value})=>value),[9,4])
++      ;[jobs[0].value,jobs[1].value]=[jobs[1].value,jobs[0].value]
++      assert.throws(()=>replayLinkedModulePrefix(envelope,crossed,options),/prefix mismatch/)
++    }
+     forged.prefix[2].job.value = 9
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)
+   }

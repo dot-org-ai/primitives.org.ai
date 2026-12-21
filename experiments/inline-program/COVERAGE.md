@@ -1623,3 +1623,19 @@ checks 180 branches plus two invalid inputs and two signed-zero checks,
 including overflows. ClosureAddition.lean encodes a candidate; no local
 kernel check, install, source-to-runtime refinement, or proof over Number
 observations.
+
+### Owned scalar fixture reply and descriptor restrictions
+b6c54c06 (10 augmented), 8f60566 (70 previous argument wire), 39f655d
+(5 native/core), 2796c53 (24 typed). Both body jobs have genuinely valid
+numeric replies 9 and 4 after staging; swap just these values without
+moving owners, order, or arguments and replay rejects. Invalid reply
+forms refuse admission before executing; legitimate rejected reply
+has no payload and proposes no write. Independent BigInt oracle checks
+189 valid/reject/overflow branches plus four malformed values.
+Existing ClosureAddition.lean remains unchecked and covers the previous
+resolved operand up to 9999. Reply variant may sum two operands up to
+19998; the sum is exactly represented before adding to captured c, but
+the safe-integer admission must be checked on the final sum. No proof
+extension, no new-reply wire claim here. Descriptor fixture checks strict
+write/delete attributes and inspection without invoking the getter, not
+general reflection or accessor parity.
