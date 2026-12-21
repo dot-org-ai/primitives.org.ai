@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/linked-ring.test.mjs b/experiments/durable-follow-up/linked-ring.test.mjs
+index f595631..c452925 100644
+--- a/experiments/durable-follow-up/linked-ring.test.mjs
++++ b/experiments/durable-follow-up/linked-ring.test.mjs
+@@ -1750,6 +1750,14 @@ test('two open SCC await owners suspend serially while the unrelated branch proc
+       const nextResume = step.after.queue.find(({ kind }) => kind === 'resume')
+       if (nextResume && !owners.includes(nextResume.url)) {
+         owners.push(nextResume.url)
++        if(nextResume.url==='./root.js'){
++          const wrongOwner=structuredClone(step)
++          wrongOwner.after.queue.find(({kind})=>kind==='resume').url='./tail.js'
++          assert.throws(()=>replayLinkedModulePrefix(plan,{
++            envelope:plan,format:linkedReplayWitnessFormat,prefix:[...prefix,wrongOwner],
++          },options),/prefix mismatch/)
++        }
++
+         waits.push([...observations])
+         assert.equal(step.after.cells.find(({ id }) => id === './root.js:val').contents.kind,
+           nextResume.url === './tail.js' ? 'uninitialized' : 'number')

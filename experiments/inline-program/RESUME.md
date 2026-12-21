@@ -629,3 +629,8 @@ Canonical one-await open SCC fafecf5851ce6b1e31b74eef483887f07cf4eda9:
 detached ~/projects/.esm-proof-audit/fafecf58.
 bun test experiments/durable-follow-up/{linked-ring,linked-capability,linked-stepping,reference-scc,reexport-esm}.test.mjs
 (50; linked-ring 40 with challenge-async-open-parent-wait.patch).
+
+Typed nullish and two-await open SCC under ~/projects/.esm-proof-audit:
+- 13f8dce182777e13349569774e90c6bd6203ed78: bun test experiments/durable-follow-up/typescript-nullish-port.test.mjs (1).
+- 363bc7f501417be9210598a87367509ab5389355: bun test experiments/durable-follow-up/portable-step-state.test.mjs (67).
+- f4c7462fa7c26d60d6616ff8505c3291bcee2851: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (46; linked-ring 41 with challenge-open-scc-second-owner.patch).

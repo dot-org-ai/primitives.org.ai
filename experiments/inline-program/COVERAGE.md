@@ -982,3 +982,12 @@ without output. Wrong await owner is refused. Independent replay sets
 root pending count to zero before tail settles and rejects that snapshot;
 rejection has no root/entry observations or export. Not generic async SCC,
 durable external settlement, or a linking/runtime proof.
+
+13f8dce verifies exact checked TS emission preserves the nullish expression:
+false/empty string return unchanged, null alone suspends RHS; zero is numeric
+entry not scalar-reply payload. Type errors reject before emit; declared but
+ungranted external RHS still refuses at runtime lowering. 363bc7f tests
+bounded Values nullish edges independently. f4c7462f supports serial
+tail then root owners with sibling progress and native trace. Independent
+replay retags the genuine second root queued resume to tail and refuses.
+No claim of generic open SCC, undefined support, or full language proof.
