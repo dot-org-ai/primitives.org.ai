@@ -2518,3 +2518,37 @@ successors and final completion; it still trusts the bounded decoder,
 JavaScript implementation, scalar arithmetic and exact comparator. This is
 post-admission executable evidence, not kernel proof, general source
 lowering preservation or full language/host parity. Local only.
+
+## Optional front end → exact byte → independent machine evidence chains
+
+RPC integration locally at `decc4ce286e361d581c47e5a2a633dc029bcc116`.
+Inline GraphDL exact RPC `0feb0f25bb92c5ac41a527f0e0c3b3acb9ff0928`;
+direct authored intrinsic ESM exact RPC
+`9774a3bc006ca36b61233795d20313912ea02244`, both paired with the exact
+primitives `c8afdade9b1eea445a7125d5fa4f7551d5898caa`.
+Focused 1/1; fresh mixed **304/304**, zero failures, 101.62s
+(`~/esm-v5-recovered.xEu01C/source-machine-mixed-full.log`).
+
+Existing ordinary/abrupt GraphDL plus intrinsic TLA success/rejection bytes
+remain exact; Node independently checks native direct ESM observable effects
+and outcome. Optional evidence distinguishes three gates: source or normalized
+translation certificate and independently matched typed plan (bounded syntax
+and trusted parser); decoder-admitted, source-matched exact byte vector;
+and separate relation checker for decoded Program machine steps. Replaced
+GraphDL source/envelope, exact direct source mismatch even with unchanged
+typed plan, stale declarations/wrong request order, alternate admitted
+serialization, and edited same-result PC/completion history all fail at
+their intended phase before any wire call. Valid regenerated evidence for
+a harmless direct source comment preserves the same bytes; valid alternate
+GraphDL pure/abrupt (same public result) and changed direct typed source
+different bytes all fail exact registry authorization.
+
+Both audited and unaudited originals execute unchanged in the same actual
+socketless batch. Claim, witness and diagnostic data are local; no new
+wire command, authority, validator dependency or public proof payload.
+Exact independent baselines are 337/337 inline and 338/338 direct, in
+`~/v6-reverify.3tvC2I/inline-machine-evidence-full.log` and
+`~/v6-reverify.3tvC2I/intrinsic-source-evidence-full.log`.
+This is executable bounded evidence, not kernel-checked semantics,
+language-wide source preservation, general TypeScript or native hidden
+scheduler proof. Local work only.
