@@ -3732,3 +3732,23 @@ binding, neutral execution/trace, and wire acceptance separately.
 Counterexample: equal outward result with swapped distinct captures,
 or disallowed callee in dormant branch. Exclude arbitrary recursion,
 eval/host, main/runtime admission and broad language proof.
+
+### Independent bounded local closures and dated broad rerun
+
+Independent local branch `codex/local-closure-independent` at
+`56bcc825236cef0c5a7793af116c53e54aea0344` in
+`~/esm-v5-recovered.xEu01C/local-closure-oracle.IDmDvw/prim`.
+Test-first red, then Node/Bun 3/3 each and six authored native controls.
+Two local named helpers share one mutable cell or read distinct equal-valued
+cells; alpha-renamed equivalent preserves roles, owned method sees 9
+and returns 11. Both normal paths expose [6,11]/return11 and end with
+same x/y values; wrong capture, wrong mutation owner or forged method
+receiver fail private evidence. Abrupt17 occurs after the two writes,
+before downstream owned method or any public observation. Valid source
+with dormant unknown callee is negative input only, never natively
+executed. Worker received pin; no runtime/main/admission changes.
+
+Prepared structural-TLA broad rerun at the current pinned workline
+`structural-tla-full-rerun.log` ends 419/419, distinct from the original
+411/419 log. No stabilization fix identified in exact refs yet; a green
+rerun does not erase the earlier default failures or identify their cause.
