@@ -3029,3 +3029,36 @@ mock failure undoes an external effect, accounts for remote billing, or
 proves rollback, exactly-once, arbitrary host behavior, or general runtime
 bounds. No kernel, new limits/authority, runtime edits, external request
 or publication. Ledger-only reconciliation.
+
+## Registered exact counted-while diagnostic and separate call interruption
+
+RPC integration locally at `7d3c4847cbc93ac675be2f688862b7ab917bb8e9`. Exact primitives
+`7f3b70eaa21a263ce99836ecdd34b71ee565fd29` / RPC
+`c99969ba3ad23e9a3e442a87077c95a4196b8346`.
+Archive-only original pair **1/1**; added registered gate **1/1** and fresh
+mixed **309/309**, zero failures, 117.53s
+(`~/esm-v5-recovered.xEu01C/counted-while-mixed-full.log`).
+
+Already registered source-clamped while artifact is byte-identical to
+its prior registration's envelope, same capability, older/newer
+linked call events and independent bounded numeric reference; native Node
+observable output is 18, executed body trips [0,3,3,2]. Previous ordinary
+for/controlled-for/unary bytes, profiles and result remain exact in the
+same actual Cap’n Web mixed request. Optional diagnostic checks exact
+current result and private events before submission; wrong caller
+above the source-pinned 0–3 domain, changed loop cap or same-public
+wrong private evidence fail before any wire. Changing clamp(1) to clamp(2)
+remains coherent and gives identical public result/observations but
+different private call data and bytes; exact receiver registry refuses.
+Unaudited registered originals still execute. No caller-supplied budget,
+closure or witness becomes a runtime command, and no new production API.
+
+The authored source clamp is three iterations, not nested-call fuel.
+For direct local f(3), fuel 1/2/4 cuts off with retained diagnostic
+observations []/[3]/[3,2,1], no result or publication; fuel 5 completes
+one local call with result 26 and observations [3,2,1,21]. A local completed
+call is still not linked module publication. The cutoff diagnostic retains
+an observed prefix, not a rollback guarantee, billing event, or generic
+maximum tick count. Existing linked format unchanged. Paired baseline
+**346/346** (`~/v6-reverify.3tvC2I/counted-while-cut-final-full.log`).
+No kernel, generalized semantics, publication or expanded authority.
