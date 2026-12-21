@@ -3119,3 +3119,25 @@ trace projection checks let/var, recover/recover, two TDZ kinds, and
 let/recover across fixed two-owner bounds (64/49/6/56 states respectively).
 Rejects foreign reads, read-before-write, and swapped TDZ profile; not a
 wire admission, native scheduling proof, or general JavaScript semantics.
+
+### Independent private scalar/live Map cuts (not admitted to mixed registry)
+
+Exact scalar pair primitives `5c085880cbbdd0602e1218bf1d66f702cc716149` /
+RPC `4705ed153427ae0c4c2ba27cadb4a18dd59efebf`; exact live
+`6e2a7aa2bc8c84073a0d6805a9e43fe657504d0f` /
+`be3e64cc3af0a13d92976c7b79ec58d838bcdd24`. Both archive focuses 1/1:
+`~/esm-v5-recovered.xEu01C/{scalar-map-cut-archive.TgpIjj,live-map-cut-archive.VSCdIt}/focused.log`.
+Scalar authored strict TS 5.9.3 checkJs/native Node/independent model agree
+with exact Map/1 local MessageChannel runner (NaN, negative zero normalized
+as key but distinguished as value, stable insertion order).
+Changing an unread value keeps the output but the isolated exact-byte
+fixture denies it. Live strict TS emission and authored JS lower to the
+same bytes; model and existing runner agree on receiver-retained cursor,
+tombstone, reinsertion and numeric 0/9 appends distinct from string '0'.
+Cursor tampering, stale/missing local frame and authority widening refused.
+Legacy mixed Values uses other scalar vectors and an iterator that removes
+and reinserts 'b', not the exact string '0' vector. Shared runtime format
+does not make it the same registered byte contract, so no forced mixed
+admission and no integration code changed (312/312 last mixed).
+MessageChannel fixtures are local conformance, not trusted checkpoint
+restore, generalized Map semantics, live authority, or publication.
