@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 751f646..39d7ecd 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1954,6 +1954,13 @@ test('overlapping race groups accept future settlement without advancing current
+   assert.throws(()=>resumeSteppedPauseFunction(plan,clone(pending.checkpoint),future),/Outside/)
+   const forged=clone(pending.checkpoint)
+   forged.overlap[1].settled.value=99
++  const substituted=clone(pending.checkpoint)
++  substituted.overlap[0]=clone(substituted.overlap[1])
++  const snapshot=clone(pending.checkpoint)
++  assert.throws(()=>resumeSteppedPauseFunction(plan,substituted,
++    {step:pending.requests[0].step,kind:'resolve',value:5}),/Outside/)
++  assert.deepEqual(pending.checkpoint,snapshot)
++
+   const a={step:pending.requests[0].step,kind:'resolve',value:5}
+   assert.throws(()=>resumeSteppedPauseFunction(plan,forged,a),/Outside/)
+   requests[0].resolve(5)

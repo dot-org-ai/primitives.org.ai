@@ -802,3 +802,10 @@ the authentic late delivery as belonging to occurrence 1 even with
 occurrence 2 active; retagging that same job to occurrence 2 rejects.
 159f669 covers sequential Values wire, not sequential Module mixed wire
 at this gate. Fixture correlation is not durable authority.
+
+c0ca0eb closes sequential Module plus Values mixed-wire gate. 9d3b770
+separately verifies passive receipt for future overlapping group preserves
+current await, entry cell and tape against native ordering. Independent
+control replaces current group with the genuine future group's checkpoint
+record and offers the real current reply; rejects without mutating the
+original checkpoint. Overlapping Module/wire not landed at this gate.

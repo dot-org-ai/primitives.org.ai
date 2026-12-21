@@ -531,3 +531,7 @@ Bounded-count wire and sequential Function under ~/projects/.esm-proof-audit:
 Sequential Module and Values wire, under ~/projects/.esm-proof-audit:
 - 22b941bf472d2391202be982c1b9757ebcc7e586: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (37; linked-ring 32 with challenge-sequential-old-loser-group.patch).
 - 159f6694ab4628d2e6fc9f8c62bcd93f9878800f: same coexistence command (29).
+
+Sequential combined and overlapping Values, under ~/projects/.esm-proof-audit:
+- c0ca0ebb4a7cb746ac348f6067cfcd52ba785823: same coexistence command (29).
+- 9d3b770f3db52bdefe213ae6bde9d2a37ba72f7c: bun test experiments/durable-follow-up/portable-step-state.test.mjs (52; 52 again with challenge-overlap-future-substitution.patch).
