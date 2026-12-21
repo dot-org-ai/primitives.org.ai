@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 5fa533e..7643c57 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1915,6 +1915,13 @@ test('two sequential pending aggregates reuse labels but not child reply identit
+   const a={step:last.requests[0].step,kind:'resolve',value:4}
+   const forged=clone(last.checkpoint)
+   forged.requestRaceHistory[0].winner=a.step
++  const missingGroup=clone(last.checkpoint)
++  missingGroup.requestRaceHistory.shift()
++  assert.throws(()=>resumeSteppedPauseFunction(plan,missingGroup,a),/Outside/)
++  const swappedGroup=clone(last.checkpoint)
++  swappedGroup.requestRaceHistory[0]=clone(last.checkpoint.requestRace)
++  assert.throws(()=>resumeSteppedPauseFunction(plan,swappedGroup,a),/Outside/)
++
+   assert.throws(()=>resumeSteppedPauseFunction(plan,forged,a),/Outside/)
+   requests[2].resolve(4)
+   const cleanup=resumeSteppedPauseFunction(plan,clone(last.checkpoint),a)

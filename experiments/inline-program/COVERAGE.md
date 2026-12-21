@@ -788,3 +788,10 @@ the middle recorded receipt from the partial checkpoint while keeping
 other fields, then offers the true final input; replay rejects and the
 unmodified checkpoint is unchanged. Module 5d585ee1 ordered-await suite
 reran cleanly. Shared wire 83ca633 predates this bounded-count expansion.
+
+aa0942f covers three-input bounded-count wire negotiation/delivery. 5bc46a5
+separately tests two sequential Function groups with reused labels and
+distinct reply IDs. Independent replay refuses both deleting archived
+first-group history and replacing it with authentic live second-group
+state, while a genuine second-group reply works. Module sequential was
+not available at this checkpoint; bounded sequential fixture only.

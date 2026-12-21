@@ -523,3 +523,7 @@ Shared pending state and bounded count under ~/projects/.esm-proof-audit:
 Bounded-count Function and Module recheck:
 - caeecc9e5706bd10c7b2dc3485b305871b638ccd at ~/projects/.esm-proof-audit/caeecc9: bun test experiments/durable-follow-up/portable-step-state.test.mjs (50; 50 again with challenge-pending-three-skipped-input.patch).
 - Module 5d585ee16b031aa20c680173599643993eabca47: exact four suites above rerun (38).
+
+Bounded-count wire and sequential Function under ~/projects/.esm-proof-audit:
+- aa0942f48f78006d55e6e440906b2a661361038f: same coexistence command (29).
+- 5bc46a5f1b8a52d753fbb7aa2227562a121daba4: bun test experiments/durable-follow-up/portable-step-state.test.mjs (51; 51 also with challenge-sequential-pending-history.patch).
