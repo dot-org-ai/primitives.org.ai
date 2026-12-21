@@ -1933,3 +1933,7 @@ Independent genuine source control sets both pre/post-test functions' final retu
 ### Bounded switch and prior wire checkpoints
 
 An independent authored switch specimen gives fallthrough and direct case the same return 5 but distinct native observable traces and case paths. Native counts one discriminant evaluation per call; portable trace and one switch-select per call match; default and break remain distinct. This does not cover arbitrary effectful case expressions or switch lexical declarations. The earlier exact wires 64f3781 and d668579 transport closed lexical typeof and the bounded post-test do-while; neither transports the new switch. No proof or production claim.
+
+### Effectful switch tests vs body entry and typed short circuit
+
+Independent same-result alternative changes the later case test so the second input misses and the third matches late. The first match skips the later test yet still enters its body via fallthrough; the miss tests both cases before entering middle default, and the late match skips default. Independent native effects and case-index/test-index journals match; results alone are identical. Earlier wire 6b96a2a transports the simple ordered switch, not these effectful tests. Actual stepped and checked TS logical fixtures preserve selected operands and skip unnecessary awaits (c22cf0a/d12f38a); no newer wire or full parity claim.

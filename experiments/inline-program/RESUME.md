@@ -1257,3 +1257,9 @@ Switch with earlier lexical typeof/post-test wire:
 - 06f4a0f77f34a49ef5ff23ed9100e4c7f17ac58d: bun test experiments/durable-follow-up/lexical-callable.test.mjs (74); ledger bun check-switch-equal-result-control.mjs ~/projects/.esm-proof-audit/06f4a0f7 (equal output, differing effect/case, once-only discriminant).
 - 64f37811415410b98c27e977f442deac46f8e046: same coexistence command (167; closed lexical typeof).
 - d668579f06ca6cfc1dd52bd2a338fc48067fd048: same coexistence command (166; earlier do-while). No new switch wire at these revisions.
+
+Effectful switch selection and typed scalar Boolean operators:
+- 5810ae09b0a912ccdc812ad8e6d052c8d689f0dd: bun test experiments/durable-follow-up/lexical-callable.test.mjs (75); ledger bun check-effectful-switch-control.mjs ~/projects/.esm-proof-audit/5810ae09 (independent same-return test/body matrix).
+- c22cf0adfe252999d5109a0b6318e68ef011908b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (84).
+- d12f38a494571d7b0096b71f6d0cde826a702e68: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (17).
+- 6b96a2ae635546dbf50aa13afe8e04fe9da39555: same coexistence command (168; earlier simple switch only).
