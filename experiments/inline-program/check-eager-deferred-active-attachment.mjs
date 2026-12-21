@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
+import {checkCertificate,tape as expectedTape} from './check-neutral-frontier-certificate.mjs'
 
 const id=n=>'./'+n+'.mjs'
 const [entry,eager,requester,target,relay,leaf]=['entry','eager','requester','target','relay','leaf'].map(id)
@@ -50,6 +51,34 @@ for(const [fixture,change] of [['success',false],['success',true],['failure',fal
   assert(transitions.slice(0,pos).some((_,i)=>owns(i,expected.firstParent)))
   assert(!transitions.slice(0,pos).some((_,i)=>owns(i,expected.lateParent)))
   assert(owns(pos,expected.lateParent))
+  if(process.argv.includes('--frontier')){
+    // Relate only observable causal cuts. Coalesce handler microsteps and
+    // synchronous parent execution; do not pretend the queues share an ABI.
+    const failed=fixture==='failure'
+    const modeled=expectedTape([['attach','eager'],['attach','deferred'],...(failed?
+      [['throw','leaf',42]]:[['finish','leaf'],['finish','relay'],['finish','eager'],['finish','deferred']])])
+    const names={leaf,relay,eager,deferred:target}
+    const check=(actual,abstract)=>{
+      for(const [name,u] of Object.entries(names)){
+        const c=u+':'+(name==='eager'?'visible':'value')
+        assert.equal(cell(actual,c).kind==='number',abstract.stages[name].cell)
+      }
+    }
+    check(active,modeled[0].after)
+    check(attach.after,modeled[1].after)
+    if(!failed){
+      const releaseRelay=rows[transitions.findIndex(ts=>ts.some(t=>t[0]==='release'&&t[1]===relay))]
+      assert(releaseRelay)
+      check(releaseRelay.after,modeled[2].after)
+      const releaseParents=transitions.find(ts=>ts.some(t=>t[0]==='release'&&t[1]===eager))
+      assert.deepEqual(releaseParents.filter(t=>t[0]==='release').map(t=>t[1]),modeled[3].after.frontier.map(k=>names[k]))
+    }else{
+      const rejects=transitions.flat().filter(t=>t[0]==='reject').map(t=>t[1])
+      const rejected=Object.entries(modeled.at(-1).after.stages).filter(([,s])=>s.phase==='failure').map(([k])=>names[k])
+      assert.deepEqual(rejects,rejected)
+    }
+    check(m.snapshot(),checkCertificate(modeled))
+  }
   const result=m.result()
   assert.equal(result.trace.filter(([name])=>name===leaf).length,1)
   const terminal=rows.flatMap(r=>r.signals).filter(s=>s.kind==='intrinsic-import-dag-settled')
