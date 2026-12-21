@@ -1352,3 +1352,5 @@ Captured vs callable TDZ, previous live-cell wire and fresh-object coercion:
 Recovered captured TDZ and earlier failure wire:
 - 3c17baf094e95bd2be3afe7258fb41e0942d42ee: bun test experiments/durable-follow-up/lexical-callable.test.mjs (93); ledger bun check-captured-tdz-recovery-control.mjs ~/projects/.esm-proof-audit/3c17baf0 (varied offsets, retained prior effects and exactly one helper return; also a phase matrix row).
 - 4ff7ebca2b45e9006468e579fd31ceac806b29f4: same coexistence command (192; previous captured vs callable TDZ, not recovery).
+
+Pending audit gate (do not mark passed until exact output): detached rpc f2686e444d79bad09ecda14afd01bba262a804f1 pins recovered captured TDZ at 3c17baf094e95bd2be3afe7258fb41e0942d42ee. Run the same coexistence command; prior failure-only and fresh-object coercion included. Separate authored translator challenge is in development; witness structure should not be called execution proof.
