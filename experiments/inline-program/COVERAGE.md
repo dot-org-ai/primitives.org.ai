@@ -908,3 +908,13 @@ synchronous Values and selects the stepped fixture. The stepped scalar
 interface and host reply are still integer, not direct typed step. Wire
 asserts observable result/tape for the fixture; no delivery durability,
 general coercion, or proof claim.
+
+a31896a bridges raw declared Boolean into a versioned stepped Program
+through the Boolean reply edge, upgrading prior fixture selection only.
+518c027 verifies authored true/false assignment results, converted
+numeric length, versioned raw Boolean history and exact reply admission.
+Independent replay leaves the correct numeric heap length and raw
+Boolean reply journal intact, but replaces Boolean assignment result
+with corresponding numeric 0/1; validation refuses both. bd86e43c
+locally separates real null Module data from lifecycle marker; not
+mixed null wire at this gate. Bounded conformance, not runtime proof.

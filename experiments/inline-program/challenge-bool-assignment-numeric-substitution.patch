@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index d014334..eb220a1 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2348,6 +2348,13 @@ test('versioned Boolean reply enters array length directly and replays without c
+     const after=resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply)
+     assert.equal(after.label,'check')
+     assert.deepEqual(after.checkpoint.replies,[reply])
++    const coercedAssignment=clone(after.checkpoint)
++    assert.equal(coercedAssignment.cells.entry,value)
++    coercedAssignment.cells.entry=Number(value)
++    assert.equal(coercedAssignment.heap.objects[0].length,Number(value))
++    assert.throws(()=>resumeSteppedPauseFunction(plan,coercedAssignment,
++      {kind:'resolve',step:after.step,value:8}),/Outside/)
++
+     const observed=[]
+     const native=async(cell)=>{
+       const a=[cell,null,8],b=a
