@@ -22,6 +22,13 @@ export function sourceFrameEvaluator(cells, declarations, operations, fault) {
       log.push(['captured',callee.id,a,id])
       return fault==='snapshotted-parent'?cells.find(([x])=>x===id)[1]:get(id)
     }
+    if(rule==='field') {
+      assert.equal(a,callee.id,'outside lexical defining-name scope')
+      const value=own.get(callee.id).get(b)
+      log.push(['owned-read',callee.id,b,value])
+      return value
+    }
+    if(rule==='lt') return evaluate(a,frame,callee)<evaluate(b,frame,callee)
     if(rule==='select') return evaluate(evaluate(a,frame,callee)?b:c,frame,callee)
     if(rule==='add'||rule==='sub') {
       let l,r
