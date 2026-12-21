@@ -609,3 +609,7 @@ Cyclic re-export static baseline e6c7d898e8349379a726be7034b86d4d8017cd07,
 detached ~/projects/.esm-proof-audit/e6c7d898:
 bun test experiments/durable-follow-up/reexport-esm.test.mjs (2; 3 with
 challenge-reexport-unique-star-no-fallback.patch).
+
+Finite linker model: node checked-bounded-export-precedence.mjs from the
+durable ledger experiments/inline-program directory. No Lean/Lake, Coq, or
+Z3 executable found on PATH or Lean shims; no dependency install.

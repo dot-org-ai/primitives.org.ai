@@ -946,3 +946,14 @@ pairs, with separate finite star-loop induction, can relate source link
 resolution to canonical-cell lowering after fixing a bijection of
 defining bindings. This is a linking lemma candidate; it says nothing
 about TDZ, evaluation, host effects or runtime verification.
+
+Finite linker-selection model evidence: 84 explicit cases and 21 fallback
+cases with at most two star alternatives and outcomes unresolved,
+ambiguous, or either of two defining cells. Explicit result is unchanged and
+star oracle is never consulted, including explicit unresolved/ambiguity.
+Checks reject a fallback-on-explicit-unresolved mutation and a mutation
+consulting stars despite explicit result. Assumptions: externally supplied
+route outcomes are valid, cell tokens are unique canonical identities and
+alternatives are already resolved. This verifies finite model cases only,
+not arbitrary graph traversal, caching, implementation refinement, or
+runtime evaluation. Prior linking lemma remains a candidate.
