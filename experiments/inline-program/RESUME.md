@@ -1316,3 +1316,8 @@ Retained private iteration pair and Scalar/4:
 - 5b254af6b8a51ffb70cfd51d59aa9888bc4c75fb: same coexistence command (182; earlier one-at-a-time capture).
 - 324450020e28edb5301299fc172b866da2635e2e: bun test experiments/durable-follow-up/portable-step-state.test.mjs (87); ledger bun check-bigint-zero-presence.mjs ~/projects/.esm-proof-audit/3244500 (native 0n truthiness, nullishness, strict comparison and absence).
 - 17dc9877b8a46e77c0ee110e8c4a3f6a8b73d28b: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (19). No retained pair or Scalar/4 wire at these particular pins.
+
+Ready BigInt/4 actual wire and three retained captures:
+- ff70189276d8fe855b80945b0c089f426c7405b4: same coexistence command (184; genuine checked ESM BigInt → Values). Ledger bun check-bigint-equal-output-branches.mjs ~/projects/.esm-proof-audit/3244500 (independent equal result, 0n vs 0 tapes, positive direct skip).
+- 61efcc626b459b29ac81514b29af5d753eae9ec8: bun test experiments/durable-follow-up/lexical-callable.test.mjs (87; three captures).
+- 93197bd707a5da0b9463f81742313340ac1c8f26: same coexistence command (183; earlier pair wire, not three).
