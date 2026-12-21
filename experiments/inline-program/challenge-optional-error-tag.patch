@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 6ea0d77..dfbe053 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2554,6 +2554,10 @@ test('nested optional chain differs from parentheses boundary and defined null f
+     if(expected.kind==='throw'){
+       const guarded=lowerPause(source.replace('}finally','}catch{return 88;}finally'),options)
+       assert.deepEqual(startSteppedPauseFunction(guarded,4).checkpoint.pending,{kind:'return',value:88})
++      const wrongLanguageError=clone(edge.checkpoint)
++      assert.equal(wrongLanguageError.pending.error,'TypeError')
++      wrongLanguageError.pending.error='ReferenceError'
++      assert.throws(()=>resumeSteppedPauseFunction(plan,wrongLanguageError,reply),/Outside/)
+       const forged=clone(edge.checkpoint);delete forged.pending.error
+       assert.throws(()=>resumeSteppedPauseFunction(plan,forged,reply),/Outside/)
+     }

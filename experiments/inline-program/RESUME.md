@@ -649,3 +649,9 @@ Run node bounded-continuation-native.mjs (60) and
 node symbolic-short-circuit.mjs (27). Tool inventory located /usr/bin/swift
 but no Lean/Lake, Coq/Rocq, Agda, Isabelle, Idris, ACL2, OCaml, Z3 or cvc5
 on PATH; no identified theorem kernel in local toolchain directories.
+
+Open DAG and grouped optional access under ~/projects/.esm-proof-audit:
+- 9f27400f477d6a5d4b636bb93bd3be7a16ff8d5a: same coexistence command (39).
+- 40039d493aa57c308cc607ef705239e1e8be17c0: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (48).
+- 24151ca1a01bc79b543066ae111cbef2bbf6f4c4: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (3).
+- db309929a835d9b7e1ee9f1090b2070a39bb83e1: bun test experiments/durable-follow-up/portable-step-state.test.mjs (70; 70 also with challenge-optional-error-tag.patch).

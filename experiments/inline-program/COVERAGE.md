@@ -1018,3 +1018,12 @@ stutter. The handwritten mathematical proof is not kernel-checked. Native
 differential 60 bounded continuation scenarios and prior 27 symbolic
 branch cases validate separate finite models only. No parser/runner
 refinement, runtime check, host ordering, loops or proof claim.
+
+40039d49 and 9f27400 verify bounded open DAG readiness, alternate
+dependency topology in the same admitted profile, owner-set freeze and
+third grant validation. 24151ca confirms TS assertion erasure preserves
+parentheses; db30992 matches native grouped-access TypeError versus
+contiguous optional chain, and catchability/finally replay in the
+bounded profile. Independently replacing the genuine TypeError with
+another well-formed language tag (ReferenceError) in pending cleanup
+completion rejects. These are detached fixture suites, not broad proof.
