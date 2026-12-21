@@ -1291,3 +1291,15 @@ publication journal remains unchanged. After genuine left delivery, only
 left complete values publish and right native comparator remains pending;
 both resume inputs and cleanup agree when own deliveries arrive. Local
 fixture only, not generic scheduling, custody or a proof of code.
+
+### Decoded Unicode export names and queued async generator return
+62182c7 (49 mixed wire), 4b038cc5 (2 augmented), 45a4e49 (6 typed),
+2321a22 (3 augmented). Native independently accepts and reads namespaced
+integer name '10' in a minimal authored data module, but scoped compiler
+refuses the same source as unsupported; that is distinct from malformed
+surrogate SyntaxError. Admitted escaped aliases decode by exact UTF-16
+identity, no normalizing distinct spellings. In queued return, substituting
+a genuine next queue with same ID and payload is rejected, and introducing
+cleanup observation immediately after the active next result but before
+return's owned tick also rejects. Typed/native show ordered rejection and
+queued return, not general async-generator parity or authority/proof.

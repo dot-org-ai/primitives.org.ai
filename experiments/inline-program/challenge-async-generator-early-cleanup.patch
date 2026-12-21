@@ -1,0 +1,23 @@
+diff --git a/experiments/durable-follow-up/portable-async-generator.test.mjs b/experiments/durable-follow-up/portable-async-generator.test.mjs
+index 91abe66..ff8a1e5 100644
+--- a/experiments/durable-follow-up/portable-async-generator.test.mjs
++++ b/experiments/durable-follow-up/portable-async-generator.test.mjs
+@@ -84,11 +84,17 @@ test('queued return follows the active next and only then executes finally',asyn
+   const second=reference.return(19).then(r=>results.push({id:1,...r}))
+   let state=startAsyncGenerator(plan,4)
+   const step=(kind,fields)=>{const next=stepAsyncGenerator(plan,clone(state),event(kind,fields));state=next.state;return next}
+-  step('next',{id:0,value:0});step('tick');step('return',{id:1,value:19})
++  step('next',{id:0,value:0});step('tick')
++  const alternate=stepAsyncGenerator(plan,clone(state),event('next',{id:1,value:19})).state
++  step('return',{id:1,value:19})
++  const swapped=clone(state);swapped.queue=clone(alternate.queue)
++  assert.throws(()=>stepAsyncGenerator(plan,swapped,event('fixture-resolve',{step:0,value:8})),/Outside/)
+   step('fixture-resolve',{step:0,value:8})
+   step('tick');step('tick');step('tick')
+   assert.deepEqual(state.results,[{id:0,done:false,value:8}])
+   assert.deepEqual(state.observations,[])
++  const earlyCleanup=clone(state);earlyCleanup.observations=[8]
++  assert.throws(()=>stepAsyncGenerator(plan,earlyCleanup,event('tick')),/Outside/)
+   step('tick');assert.deepEqual(state.observations,[8]);assert.equal(state.results.length,1)
+   step('tick')
+   resolve(8);await Promise.all([first,second])

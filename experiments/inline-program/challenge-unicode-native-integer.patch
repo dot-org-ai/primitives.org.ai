@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/quoted-export.test.mjs b/experiments/durable-follow-up/quoted-export.test.mjs
+index 95ba86e..c86dbc1 100644
+--- a/experiments/durable-follow-up/quoted-export.test.mjs
++++ b/experiments/durable-follow-up/quoted-export.test.mjs
+@@ -80,6 +80,13 @@ test('Unicode export names retain exact code units and namespace keys sort by UT
+   const integerKeys = sources('unicode')
+   integerKeys['./core.mjs'] = integerKeys['./core.mjs'].replace("'10-x'", "'10'")
+   assert.throws(() => compileStaticGraph(integerKeys, './entry.mjs', { quotedNamespaceExports: 'unicode' }), /outside bounded/)
++
++  const minimalInteger = "const n=10; export { n as '10' };"
++  const validNative = JSON.parse(execFileSync('node', ['--max-old-space-size=32','--input-type=module','-e',
++    "const ns=await import('data:text/javascript,'+encodeURIComponent(process.argv[1])); console.log(JSON.stringify([Object.keys(ns),ns['10']]))",
++    minimalInteger], {timeout:2000,maxBuffer:8192,env:{PATH:process.env.PATH}}))
++  assert.deepEqual(validNative,[['10'],10])
++  assert.throws(()=>compileStaticGraph({'./core.mjs':minimalInteger,'./entry.mjs':"import * as ns from './core.mjs'; observe(Object.keys(ns).join(','));"},'./entry.mjs',{ quotedNamespaceExports:'unicode' }), /outside bounded/)
+   assert.equal(legacy.format, unicodeNamespaceExportsGraphFormat)
+   assert.equal(requiredLinkedEnvelopeCapability(plan), linkedUnicodeNamespaceExportsFormat)
+   assert.deepEqual(plan.modules.find(({ url }) => url === './core.mjs').exports.map(([name]) => name), keys)

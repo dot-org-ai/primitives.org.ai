@@ -763,3 +763,9 @@ Owned asynchronous generator typed and wire detached gates:
 - c813be74c0d59893dcd3af5650c2c217fe27db7f: same coexistence command (48 with challenge-async-generator-right-before-release.patch).
 - f17063d6b33cdf0169decb2474d2e80f9b8c79c2: bun test experiments/durable-follow-up/portable-async-generator.test.mjs (1 pristine).
 - 4d29e3d2a097bbf19d858652610646a926c1584e: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (5).
+
+Unicode names and async-generator rejection/return detached gates:
+- 62182c7c618909797d5b37beeec2564bc26f8908: same coexistence command (49).
+- 4b038cc5043d8150f4e3d4c36dbe02e958d1e230: bun test experiments/durable-follow-up/quoted-export.test.mjs (2 with challenge-unicode-native-integer.patch).
+- 45a4e49cc896925b9f35eea4c17956053b073eeb: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (6).
+- 2321a22a30e4c8d4951cc0bb6ab9157bdf7cb6c9: bun test experiments/durable-follow-up/portable-async-generator.test.mjs (3 with challenge-async-generator-early-cleanup.patch).
