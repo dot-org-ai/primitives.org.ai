@@ -17,3 +17,27 @@ the owning specs once accepted. A language-neutral Program need not depend on
 Cap'n Web. Source lowering should have a separate upstream-facing interface;
 wire encoding, negotiation and dispatch belong to the RPC adapter. The
 experimental compiler adaptation does not settle its final package placement.
+
+## Closed linked ordinary Program cut
+
+`ordinary-program-cut.mjs` supports one immutable transport-neutral
+conformance artifact with an existing linked module payload. It declares
+the Number result `latest`, an ordered one-Number observation menu,
+no external operation dependencies, and fixed UTF-8, module,
+instruction, call and syntax budgets. Both arms are typed and validated
+before either executes. This isn't a translation of the legacy effectful
+branch fixture or a second instruction set: the payload is the exact
+linked artifact consumed by rpc.do, and the independent interpreter uses
+the existing bounded lexical expression instructions directly.
+
+The reader accepts compact UTF-8 JSON up to 4096 bytes (without duplicate
+keys), not a cryptographic identity or semantic canonicalization. No
+certificate, source text, tenant, registration, grant, action key, route,
+receipt, external call, or execution ownership crosses this interface.
+Observation data is a fixture result, not an authorized business effect.
+The reusable contract and independent check belong on the portable
+Program/spec side, while the sibling adapter maps these already declared
+types/effects to the existing RPC runner and test-only batch transport.
+This experiment does not settle package placement or any durable runtime
+guarantee. Run the local isolated check with
+`node --test experiments/inline-program/ordinary-program-cut.test.mjs`.
