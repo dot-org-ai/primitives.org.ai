@@ -1090,3 +1090,8 @@ Typed expression tree normalization, conditionals on wire, sparse defaults:
 Ordered lexical binding and normalized expression wire:
 - d688d758cbbef656b7854e9f61d3181465d7ee52: bun test experiments/durable-follow-up/lexical-callable.test.mjs (44); add this worktree as sixth optional pin to compare-observed-calls-reference.mjs (2 new independent triples, 12 total).
 - 7715c4965ff9cf0fb61ca88135c8959caabd487f: same coexistence command (126).
+
+Ordered local writes and strict sparse defaults wire:
+- 6a0ffb339c1259946e8bdffd8a58b01ea94a9dac: bun test experiments/durable-follow-up/lexical-callable.test.mjs (45); add this worktree as seventh pin to compare-observed-calls-reference.mjs (2 new independent triples, 14 total).
+- d688d758 remains independently checked above (44 linked/native), not yet a lexical-init wire pin here.
+- b4dd9c39008233566ac0dfdd681b1f0584b3e4fb: same coexistence command (127).
