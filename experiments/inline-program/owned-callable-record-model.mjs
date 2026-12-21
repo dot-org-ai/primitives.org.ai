@@ -24,7 +24,7 @@ export function callableRecordModel(tape, fault) {
     } else if(op==='call') {
       const desc=descriptors[fault==='coalesce-call-targets'?0:id]
       const result=k+(fault==='call-slot-dispatch'&&props.has('offset')?props.get('offset'):desc.offset)
-      trace.push(desc.bodyMarker,result)
+      if(desc.bodyMarker!==null) trace.push(desc.bodyMarker); trace.push(result)
       journal.push(['call',id,k,desc.bodyMarker,result])
     } else assert.fail('invalid operation')
   }
@@ -34,7 +34,7 @@ export function callableRecordModel(tape, fault) {
 function native(tape) {
   const names=new Map(),trace=[]
   for(const [op,name,key,val] of tape) {
-    if(op==='make') names.set(name, function(arg){ trace.push(val); return arg+key })
+    if(op==='make') names.set(name, function(arg){ if(val!==null) trace.push(val); return arg+key })
     else if(op==='alias') names.set(name,names.get(key))
     else if(op==='write') names.get(name)[key]=val
     else if(op==='read') trace.push(names.get(name)[key])
