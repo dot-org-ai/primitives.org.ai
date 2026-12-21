@@ -883,3 +883,4 @@ replay refuses moving the hole to the other index while preserving length
 and slot count. 7e240168 separately verifies own allSettled record field
 projection to the live binding. No arbitrary sparse construction,
 array objects crossing wire, general lookup or proof.
+Subsequent 8ed4cb9 confirms declared live allSettled reason to bounded array-hole Function integration over mixed wire.

@@ -580,3 +580,4 @@ Array hole and allSettled field projection under ~/projects/.esm-proof-audit:
 - 07463631c55d0694f4457a1c6b602b739d4191f7: bun test experiments/durable-follow-up/portable-step-state.test.mjs (60; 60 with challenge-array-hole-index.patch).
 - d8eea06d47ea54e744dc6399afdcc344ccd9ce4a: same coexistence command (36).
 - 7e240168f9e0bba98b141cd054e20d08dfb2b92d: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (43).
+Subsequent 8ed4cb963e3ba2e4efed9b0ad797f2ea5549b63b under same audit root: same coexistence command (36).
