@@ -786,3 +786,5 @@ Async namespace fanout and abrupt close detached gates:
 - a6bd5625de845640a7f87a324e28a32867c1dec3: bun test experiments/durable-follow-up/namespace-async.test.mjs (2 with challenge-namespace-fanout-init-order.patch).
 - b919015ce22bd9fc357270f7de496c38e84ad300: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (9).
 - a7964c29f76e5791d9ab5af28a3b1ed26e17883b: bun test experiments/durable-follow-up/portable-for-await.test.mjs (2).
+
+Scoped for-await wire gate: 2d1ecd95d9a1a6d455bbd0515edba439abfcb3f7, same coexistence command (53 with challenge-for-await-cross-close-owner.patch).

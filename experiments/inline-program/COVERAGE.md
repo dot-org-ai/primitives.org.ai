@@ -1337,3 +1337,19 @@ throw winning over close throw, and rejected next not closing. Both eligible
 paths remain waiting before close reply. Pure for-await journal function
 does not accept a caller-computed pending completion snapshot. Conformance
 only; no broad module/iterator equivalence or custody claim.
+
+### Mixed wire for-await scopes and current matrix note
+2d1ecd9 (53 with independent control): the genuine close grants for break
+and body-failure lanes have identical ID/kind and differ solely by owner.
+Attempting break's grant on body-failure lane refuses, leaving every session's
+reconstructed state, journal lengths, and completion publication unchanged.
+Native outcomes still separate close rejection, prior body rejection, rejected
+next (no close), successful early break and legacy exhausting reader.
+
+The opening matrix describes the 571b9d1 baseline, not the current aggregate
+of isolated experiment branches. These subsequent profiles do not establish
+arbitrary ECMAScript coercion/proxies, unrestricted closure and class semantics,
+general module/host loading and scheduler equivalence, unrestricted iterator
+and async-generator protocols, or TypeScript source-language parity. No
+Test262 parity, source provenance, production proof, or authorization/custody
+claim follows from local wire or profile conformance.

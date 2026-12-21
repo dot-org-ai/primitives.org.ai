@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 9f6f79e..f023e69 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -5586,6 +5586,15 @@ test('owned for-await requests gate serial next, body and awaited close on local
+         assert.deepEqual(completed.map(([owner])=>owner),['next'])
+         await assert.rejects(async()=>rpc.deliver('break',initial[0].grant),/wrong iterator operation receipt/)
+         await assert.rejects(async()=>rpc.deliver('break',progress[2].grant),/wrong iterator operation receipt/)
++
++        const sessionView=()=>copy([...owners].map(([owner,{journal,state}])=>[owner,{journal,state}]))
++        const snapshot=sessionView(), frontier=copy(completed)
++        const {owner:discardA,...closeA}=progress[0].grant
++        const {owner:discardB,...closeB}=progress[2].grant
++        assert.deepEqual(closeA,closeB)
++        await assert.rejects(async()=>rpc.deliver('body',progress[0].grant),/wrong iterator operation receipt/)
++        assert.deepEqual(sessionView(),snapshot)
++        assert.deepEqual(completed,frontier)
+       }
+       progress=await Promise.all(progress.map((edge)=>edge.grant?rpc.deliver(edge.grant.owner,edge.grant):edge))
+     }
