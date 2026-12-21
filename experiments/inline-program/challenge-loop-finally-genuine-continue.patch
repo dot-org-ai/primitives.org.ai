@@ -1,0 +1,29 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 40e77ba..06fde7b 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -1086,7 +1086,8 @@ test('one checked handler stack unwinds two distinct finally scopes on nested fa
+ test('pending loop control unwinds an owned cleanup before breaking or activating a fresh iteration', () => {
+   const files = new URL('./lexical-callable-fixtures/loop-finally/', import.meta.url)
+   const entry = './entry.mjs', owner = './producer.mjs'
+-  for (const mode of ['break', 'continue', 'body-reject', 'cleanup-reject']) {
++  let previousContinue
++  for (const mode of ['continue', 'break', 'body-reject', 'cleanup-reject']) {
+     const sources = Object.fromEntries(['entry', 'producer', 'barrel', 'side'].map(name => ['./' + name + '.mjs',
+       readFileSync(new URL(name + (name === 'producer' && mode === 'continue' ? '-continue' : '') + '.mjs', files), 'utf8')]))
+     const paired = compileNamespaceSourceMapping(sources, entry), { envelope } = paired
+@@ -1116,6 +1117,14 @@ test('pending loop control unwinds an owned cleanup before breaking or activatin
+     assert.equal(records[6].after.capturedParameters[0].value, 7)
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 7) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[7])
++    if (mode==='continue') previousContinue=structuredClone(pending.bodyCompletion)
++    if (mode==='break') {
++      assert.equal(previousContinue.kind,'continue')
++      const changed=structuredClone(witness)
++      // Actual same-iteration continuation from the adjacent authored source.
++      changed.prefix[6].after.asyncClosureFrames[0].bodyCompletion=previousContinue
++      assert.throws(()=>replayLinkedModulePrefix(envelope,changed,options),/prefix mismatch/)
++    }
+     const forged = structuredClone(witness)
+     forged.prefix[6].after.asyncClosureFrames[0].iteration = 3
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)

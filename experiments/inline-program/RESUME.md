@@ -1007,3 +1007,8 @@ Bounded handler stack and checker-only resizable declarations:
 - 25b17a584e299cc3c4c3c247abc8db94cfc3bb24: bun test experiments/durable-follow-up/portable-byte-view.test.mjs (3 with challenge-resize-history-bytes.patch).
 - e82ecbd75a27189d48d917fcc4524356aefab57d: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (40).
 - f1474abe5bf9c635d3dcb4e55196b7abe32659a2: same coexistence command (103).
+
+Loop control across awaited finally and corresponding predecessor/resize wire:
+- 0447633ecb748d712f5332b0828c080d52909897: bun test experiments/durable-follow-up/lexical-callable.test.mjs (28 with challenge-loop-finally-genuine-continue.patch).
+- 7ed292882524436264d131a5cebed06cd818120e: same coexistence command (104).
+- d5ce2f12e8d5cb71fcb0e64e2307b4e911dce970: same coexistence command (105).
