@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/portable-map.test.mjs b/experiments/durable-follow-up/portable-map.test.mjs
+index ae8b566..b6fa7ec 100644
+--- a/experiments/durable-follow-up/portable-map.test.mjs
++++ b/experiments/durable-follow-up/portable-map.test.mjs
+@@ -58,6 +58,11 @@ test('same-shaped object keys differ by identity and a source alias updates one
+  assert.deepEqual(runMap(plan),expected)
+  assert.throws(()=>lowerMap(source.replace('alias=a','alias=injected')),/Outside/)
+  assert.throws(()=>lowerMap(source.replace("m.set(a,'a')","m.set(a,b)")),/Outside/)
++ const otherPlan=JSON.parse(JSON.stringify(lowerMap(source.replace('alias=a','alias=b'))))
++ const other=new Map().set(a,'a').set(b,'b').set(b,'update')
++ assert.deepEqual(runMap(otherPlan),[other.size,other.get(a),other.get(b),other.get(b),other.has(b),
++   [...other.keys()].map(key=>({kind:'object-key',id:key===a?0:1}))])
++ assert.notDeepEqual(runMap(otherPlan),expected)
+  const forged=structuredClone(plan);forged.writes[0][1]=['ref',20]
+  assert.throws(()=>runMap(forged),/Outside/)
+ })

@@ -977,3 +977,9 @@ Pending numeric return and Map detached gates:
 - a20d5544062690cb88540cf7e9aa11a0c9c14b4b: bun test experiments/durable-follow-up/portable-map.test.mjs (2 with challenge-map-zero-payload-update.patch).
 - 3b95768f940105c7b228009b69a287701315f7e0: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (35).
 - 07a3e56223b37531615db0965f97aab0631901e9: same coexistence command (94).
+
+Source throw vs equal return, and local Map object identity:
+- ec383c94d16673f41238c30fabbd72665a540f13: bun test experiments/durable-follow-up/lexical-callable.test.mjs (23 with challenge-equal-scalar-completion-kind.patch).
+- 2eb518c1a8e5d4f7431fbed6325f34d372e8b24b: bun test experiments/durable-follow-up/portable-map.test.mjs (2 with challenge-map-alternate-identical-key.patch).
+- 88256849689f9819a484eb31dc8d4fe7c482b96f: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (36).
+- d5b5701215454ec9bedf0526e82e003083ecc2ec: same coexistence command (95).

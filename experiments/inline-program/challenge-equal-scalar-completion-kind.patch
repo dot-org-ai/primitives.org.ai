@@ -1,0 +1,26 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 8b16c73..b28ae21 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -857,6 +857,7 @@ test('numeric try return is pending across cleanup and finally return replaces e
+ test('an authored numeric throw is distinct from equal return and from both fixture rejection sites', () => {
+   const files = new URL('./lexical-callable-fixtures/finally-throw/', import.meta.url)
+   const entry = './entry.mjs', owner = './producer.mjs'
++  let genuineReturn
+   for (const [style, mode, status] of [['return', 'ok', 'ok'], ['throw', 'ok', 'SourceThrow'],
+     ['recover', 'ok', 'ok'], ['replace', 'ok', 'SourceThrow'], ['throw', 'cleanup', 'FixtureRejection'],
+     ['throw', 'body', 'FixtureRejection'], ['replace', 'body', 'SourceThrow']]) {
+@@ -893,6 +894,13 @@ test('an authored numeric throw is distinct from equal return and from both fixt
+     assert.equal(records.at(-1).after.capturedParameters[0].value, 7)
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 3) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
++    if(style==='return')genuineReturn=structuredClone(pending)
++    if(style==='throw'&&mode==='ok'){
++      assert.equal(pending.value,genuineReturn.value)
++      const equalScalar=structuredClone(witness)
++      equalScalar.prefix[2].after.asyncClosureFrames[0].bodyCompletion=genuineReturn
++      assert.throws(()=>replayLinkedModulePrefix(envelope,equalScalar,options),/prefix mismatch/)
++    }
+     if (pending.kind === 'throw') {
+       const forged = structuredClone(witness)
+       forged.prefix[2].after.asyncClosureFrames[0].bodyCompletion.origin.site = 2
