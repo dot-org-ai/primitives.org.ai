@@ -1193,3 +1193,9 @@ Raw rest and adjacent BigInt checkpoint:
 - 559ec184f4638b89541779bfc8a9b44cdc0cbdc0: bun test experiments/durable-follow-up/lexical-callable.test.mjs (63); ledger bun check-rest-count-raw-control.mjs ~/projects/.esm-proof-audit/559ec184 (return-equals variant and native raw rest observation).
 - d822905452c19135f72b607a145e3a03e32c83d0: same coexistence command (151); actual checked BigInt wire output; rest wire not established at this revision.
 - node check-typed-port-publication.mjs rerun (25 native, 50 unavailable, 3 malformed, 2 killed mutants; unchanged finite scope).
+
+Indexed raw rest and partial ArraySetLength failure:
+- eb58dc84caef0a5aebd8f95bc225100e3ab46661: bun test experiments/durable-follow-up/lexical-callable.test.mjs (64); from ledger bun check-rest-presence-control.mjs ~/projects/.esm-proof-audit/eb58dc84 (independent read-equals/presence-differs).
+- cca0598c26733a6e84d96d4e495bb15940905da6: same coexistence command (152; previous raw counts, not indexed presence).
+- d992ea7adbf00aa110f0f82f77976dc764734689: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (7); from ledger bun check-protected-array-partial-control.mjs ~/projects/.esm-proof-audit/d992ea7 (changed payloads retained/deleted and both lock choices).
+- 051734683180c75cf63fcb653bd79cfba9bcd98a: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (51).
