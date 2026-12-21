@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
-import {readFileSync} from 'node:fs'
-import {resolve} from 'node:path'
+import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs'
+import {execFileSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {resolve,join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {cacheRelation} from './check-intrinsic-import-cache-source.mjs'
 
@@ -17,6 +19,19 @@ const modes=[
   [readFixture('success'),relay]
 ]
 modes[2][0][relay]=modes[2][0][relay].replace('Promise.resolve(10)','Promise.reject(42)')
+function checkNative(source,actual){
+  const root=mkdtempSync(join(tmpdir(),'authored-deferred-dag-'))
+  try{
+    mkdirSync(join(root,'success'))
+    // Copy only the fixed seven admitted fixture files and the closed native
+    // runner. The only independent text change is Promise.reject(42) above.
+    for(const [name,text] of Object.entries(source))writeFileSync(join(root,'success',name),text)
+    writeFileSync(join(root,'native.mjs'),readFileSync(new URL('native.mjs',base)))
+    const native=JSON.parse(execFileSync('node',['--max-old-space-size=32',join(root,'native.mjs')],
+      {timeout:2000,maxBuffer:8192,env:{PATH:process.env.PATH}}))
+    assert.deepEqual({trace:actual.trace.map(([,v])=>v),latest:actual.output.value},native)
+  }finally{rmSync(root,{recursive:true,force:true})}
+}
 const runs=[]
 const drain=(envelope,port)=>{
   const stepper=createLinkedModuleStepper(envelope,port),prefix=[]
@@ -28,6 +43,7 @@ for(const [source,origin] of modes){
   const envelope=lowerLinkedModuleEnvelope(compileStaticGraph(source,entry,{dynamic:'intrinsic-dag-branches'}))
   const plain=drain(lowerLinkedModuleEnvelope(compileStaticGraph(subtree,target,{asyncDag:'intrinsic-dependency-dag'})))
   const wrapped=drain(envelope,port),signals=wrapped.prefix.flatMap(r=>r.signals)
+  checkNative(source,wrapped.result)
   const cache=cacheRelation([target,target,target])
   assert.deepEqual(wrapped.prefix.filter(r=>r.job.kind==='import-start').map(r=>r.job.url),cache.evaluations)
   assert.deepEqual(signals.filter(s=>s.kind==='intrinsic-import-dag-step').map(s=>s.job),plain.prefix.map(r=>r.job))
