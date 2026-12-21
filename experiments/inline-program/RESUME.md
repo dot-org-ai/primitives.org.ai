@@ -1210,3 +1210,8 @@ Owned rest forwarding and array indexed definitions:
 - aa39d3bbbb01b588ce86029ff68da113c8d8efa7: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (8).
 - 644699aa8fa51e9ced6abca8bd25c4378d181c9c: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (52).
 - b6b6b7e0dde9df1decbbca41b4ee5674a391f169: same coexistence command (155; adds earlier strict original argument slots, not the new rest forwarding or indexed array definitions).
+
+Common parameter frame and prior wires:
+- 1fee9476cf0526d20f2ed3c841506644c4ab4bbe: bun test experiments/durable-follow-up/lexical-callable.test.mjs (67); ledger bun check-common-parameter-frame-control.mjs ~/projects/.esm-proof-audit/1fee9476 (independent native alpha-renamed raw/default event projection).
+- 4cf2c951c33d5e31f1bbce79b3118a8809f10c6e: same coexistence command (156; prior rest forwarding).
+- 18f3a7528d59aba7db800d378abb0e6cecdbf9f9: same coexistence command (157; prior indexed array definitions and lock, not the new frame).
