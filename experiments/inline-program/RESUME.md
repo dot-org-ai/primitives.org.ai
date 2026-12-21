@@ -884,3 +884,5 @@ Computed compound write engine diagnostic: node and bun each run computed-compou
 Same-turn wire and standards computed compound write detached gates:
 - 194a0bc66e23db506216462251671f0e19810f9c: same coexistence command (68 with challenge-same-turn-foreign-receipt.patch).
 - f4db5863ec2a248d584ed03851395e57af77fb0a: bun test experiments/durable-follow-up/portable-accessor.test.mjs (4 with challenge-computed-key-lookalike-receiver.patch).
+
+Computed compound assignment wire detached gate: 111236be6528bca23b8fb5d7a445d7bbf447e8e3, same coexistence command (69 with challenge-computed-wire-read-write-receipt.patch).

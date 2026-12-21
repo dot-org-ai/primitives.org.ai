@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index b10e8ae..2d8376f 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -7331,6 +7331,16 @@ test('registered computed compound writes retain one converted property referenc
+     assert.throws(()=>finish(plan,bad,{id:0,value:5}),/Outside/)
+     await assert.rejects(async()=>rpc.resume('write',a.receipt,bad),/no caller key, receiver or RHS/)
+     await assert.rejects(async()=>rpc.resume('write',b.receipt),/foreign property grant/)
++
++    const freezeView=()=>copy([...waiting])
++    const beforeForeign=freezeView()
++    const {owner:writeOwner,...writeGrant}=a.receipt
++    const {owner:readOwner,...readGrant}=d.receipt
++    assert.deepEqual(writeGrant,readGrant)
++    await assert.rejects(async()=>rpc.resume('write',d.receipt),/foreign property grant/)
++    await assert.rejects(async()=>rpc.resume('read',a.receipt),/foreign property grant/)
++    assert.deepEqual(freezeView(),beforeForeign)
++    assert.deepEqual(writes,[])
+     await assert.rejects(async()=>rpc.resume('conversion-throw',a.receipt),/no owned property grant/)
+     assert.deepEqual(writes,[])
+     const [write,reject,read,plain]=await Promise.all([a,b,d,e].map(({receipt})=>rpc.resume(receipt.owner,receipt)))

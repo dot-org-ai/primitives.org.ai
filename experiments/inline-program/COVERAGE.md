@@ -1576,3 +1576,26 @@ fulfill/reject, leaving authentic receiver unchanged. Bun agrees on a
 single coercion; the separate pure diagnostic still shows Node repeating it
 on fulfillment. No broad engine equivalence or arbitrary object coercion
 proof, no new computed-write wire claim here.
+
+### Standards-directed computed write carried through local wire
+111236b (69 with extra control). The genuine read and write receipts
+match exactly after stripping only owner; cross-present each to the other
+owner and both reject without changing captured states, receipts or write
+log. Authentic one-coercion success matches Bun; Node v26.9.0 is explicitly
+a divergence diagnostic (excess coercion on success), not the normative
+oracle. Pinned ECMA-262 rule sequence remains documented above. Wire passes
+a scalar result and trace only; no caller key/receiver/RHS.
+
+### Read-only Lean candidate review
+No Lean or equivalent standalone theorem checker located on PATH or in the
+previous local toolchain paths; no install/download. Read-through of
+ShortCircuitEffects.lean finds the intended proof structure is source
+structural induction plus associativity over the inductive Effects tree.
+The function-valued suspension branch needs the pointwise induction
+hypothesis and function extensionality; kernel elaboration/termination
+and tactic rewrites still need actual checking. Both models share the
+abstract select predicate, so the theorem would prove sequencing for that
+predicate, not independently verify JavaScript coercion rules. The modeled
+suspend takes a completion directly, so transport ticket matching/custody
+is outside the theorem. Finite native 60 and symbolic 27/three mutants
+rechecked; candidate still unchecked and model-only.
