@@ -42,7 +42,7 @@ export async function ownOrderControls(dir){
       const key=k=>tokens.get(k)??primitive(k)
       const active=new Map()
       for(const [op,k] of ops)if(op==='delete')active.delete(key(k));else active.set(key(k),7)
-      assert.deepEqual(bridge.ordinaryOwnPropertyKeys(active.keys()),expected.map(key))
+      assert.deepEqual(bridge.ordinaryOwnPropertyKeys(active.keys(),scope.isSymbol),expected.map(key))
     }
     checked++
   }
