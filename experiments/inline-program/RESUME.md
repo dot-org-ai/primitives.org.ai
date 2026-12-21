@@ -2189,3 +2189,32 @@ Separate exact independent baselines: finally **322/322** and executor
 unsettled schedules (`~/v6-reverify.3tvC2I/computed-finally-full.log`,
 `~/v6-reverify.3tvC2I/computed-executor-full.log`). Bounded conformance,
 not general parity or formal proof. Local only; original WIP untouched.
+
+## Registered owned then method, accessor and nested adoption
+
+RPC integration locally at `45480a10430dd15a6b4ea005ec8ea93e8df54f81`.
+Method/accessor pins `aaa18f5c130a536acb66cb26b353809d0fd8e8cd` /
+`a83daf88684ed335b6ad4929b63e398064a64640`; nested pins
+`4840943fbdd25f71beb099881e649be1b164b004` /
+`bec1c1e1a9c0a5cad522a8840bb0aaa0bd672fa3`. Focused 1/1; fresh mixed
+**295/295**, zero failures, 99.44s
+(`~/esm-v5-recovered.xEu01C/adoption-mixed-full.log`).
+
+Nine controlled Node-native sources match exact independent Program
+reference and adapter values and traces. Strict TS 5.9.3 checkJs-only
+JSDoc annotation removal matches exact authored bytes. The cases distinguish
+synchronous Get, queued method call with intended receiver, accessor
+throw/noncallable no-call behavior, and nested Get plus later queued inner
+call. Inner rejection and inner Get failure win; duplicate later resolver
+attempts remain inert. Two ignored late-rejection variants with identical
+public and private traces are refused by exact registry bytes. Foreign
+profile and externally supplied resolver are rejected before registered
+execution. Resolver, private descriptor, transitions and queues withheld.
+
+Newer nested lane keeps all prior method/accessor bytes and traces exact.
+Prior finally and executor vectors remain byte-identical through both
+lowering paths and run in the same actual socketless Cap’n Web batch.
+Separate independent baselines **324/324** each
+(`~/v6-reverify.3tvC2I/owned-thenable-full.log`,
+`~/v6-reverify.3tvC2I/owned-nested-thenable-full.log`).
+Bounded conformance only. Local work; original WIP untouched, no push.
