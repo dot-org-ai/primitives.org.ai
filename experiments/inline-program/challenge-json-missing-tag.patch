@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/json-import.test.mjs b/experiments/durable-follow-up/json-import.test.mjs
+index 16b705c..63156ba 100644
+--- a/experiments/durable-follow-up/json-import.test.mjs
++++ b/experiments/durable-follow-up/json-import.test.mjs
+@@ -45,6 +45,10 @@ test('static JSON attribute gates exact in-memory bytes and reuses namespace and
+     const rpc = RPC(http('https://fixture.invalid/json-bundle'))
+     assert.deepEqual(await rpc.capabilities(), [jsonImportFormat])
+     await assert.rejects(async () => rpc.run(forged), /JSON import\/attribute/)
++
++    const missingTag = structuredClone(plan)
++    missingTag.imports[1].splice(1,1)
++    await assert.rejects(async () => rpc.run(missingTag), /JSON import\/attribute/)
+     assert.deepEqual(published, [])
+     assert.deepEqual(await rpc.run(plan), expected)
+   } finally { globalThis.fetch = saved }

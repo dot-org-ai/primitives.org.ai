@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 674ea7c..2dfc0ac 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2841,6 +2841,12 @@ test('object rest copies after paused defaults and preserves only shallow refere
+     const reply={step:after.step,kind:'resolve',value:8}
+     const forged=clone(after.checkpoint)
+     forged.heap.rest.properties.at(-1).reference=1
++
++    if(!excludeScore){
++      const recopy=clone(after.checkpoint)
++      recopy.heap.rest.properties.find(p=>p.key==='score').value=99
++      assert.throws(()=>resumeSteppedPauseFunction(plan,recopy,reply),/Outside/)
++    }
+     assert.throws(()=>resumeSteppedPauseFunction(plan,forged,reply),/Outside/)
+     assert.deepEqual(resumeSteppedPauseFunction(plan,clone(after.checkpoint),reply),expected)
+   }

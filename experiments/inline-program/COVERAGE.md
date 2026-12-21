@@ -1120,3 +1120,16 @@ alone or changes a later field through an alias; that later read sees the
 new value; prototype/computed/rest excluded. Namespace wire confirms
 the separate reflection reader coexists with the legacy profile. No
 general host metadata, destructuring semantics, or code proof.
+
+### Closed JSON attribute profile and shallow rest snapshots
+
+9994e3ad (1 native and local fixture wire), d82b551 (11 typed), 4dcf50a
+(78 Values). Held-out missing wire attribute is rejected with no trace
+publication; native missing/unsupported checks produce no observations.
+Same bundled file reused across imports has stable identities; two files
+holding identical bytes remain distinct. For rest, independently replacing the
+copied scalar 7 with the live source's later 99 fails reconstructive replay;
+that distinction complements the existing valid heap-reference retarget
+negative. Native fixture sees the new value from before the copy, not the
+later rewrite, and the existing shallow object identity. These are bounded
+controls, not general JSON loading, object copy semantics, or proof.
