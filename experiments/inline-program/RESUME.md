@@ -1159,3 +1159,7 @@ Standalone lexical array-binding defaults:
 - a54b328d18435e44c5311a7ec72bb68e3863cb00: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (6); additional native/portable standalone [9,13], a,b markers and self-read refusal.
 - 0dcb42a4445f4db7890cf372e86e1d290e4d6534: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (50).
 - b0659ac35997703b7ce939edfd09379eaf61a774: same coexistence command (143), including checked standalone and earlier raw-JS forward paths kept distinct.
+
+Nullable tuple defaults:
+- bf85692847d314f495c51416655eefb46dacb474: bun test experiments/durable-follow-up/lexical-callable.test.mjs (57); from ledger, bun check-nullable-default-control.mjs ~/projects/.esm-proof-audit/bf856928 (held-out false default and preserved supplied slots).
+- b564a700a8a4d864833382963ef7e59ee04add51: same coexistence command (144).
