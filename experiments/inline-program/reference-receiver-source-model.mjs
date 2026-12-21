@@ -23,13 +23,14 @@ export function evalReceiverTape(tape, fault) {
       assert(fn)
       const n=tag==='member'?arg:key
       log.push(['call',fn.id,receiver,n])
-      if(fn.field!==null&&receiver===undefined) {
+      const usesReceiver=fn.field!==null&&(!Array.isArray(n)||n[0]<n[1])
+      if(usesReceiver&&receiver===undefined) {
         log.push(['throw','TypeError'])
         publicTrace.push('TypeError')
       } else {
-        const property=fn.field===null?0:own.get(receiver).get(fn.field)
-        if(fn.field!==null) log.push(['this-read',receiver,fn.field,property])
-        const r=fn.captured+n+property
+        const property=usesReceiver?own.get(receiver).get(fn.field):0
+        if(usesReceiver) log.push(['this-read',receiver,fn.field,property])
+        const r=fn.captured+(Array.isArray(n)?fn.field!==null&&!usesReceiver?n[0]:n[0]+n[1]:n)+property
         log.push(['return',r])
         publicTrace.push(r)
       }
