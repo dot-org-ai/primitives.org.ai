@@ -1365,3 +1365,7 @@ Independent abrupt translation challenge:
 - Ledger node check-abrupt-translation-obligations.mjs (128 native terminal controls, four killed model mutants); bun check-abrupt-translation-obligations.mjs ~/projects/.esm-proof-audit/59aade00 (two real witness/2 artifacts with equal public outputs and distinct pending throws).
 - 893578dbfb0e7acc17bab5c3e5d501870ab01ac0: same coexistence command (195; actual witness/1 before separately registered wire admission). New witness/2 is not transported here.
 - ABRUPT-TRANSLATION-OBLIGATIONS.md has exact model/relation preconditions and sequencing obligations; no proof kernel, parser/runner correctness, or arbitrary semantics theorem claim.
+
+Next async witness audit prep:
+- Ledger node check-continuation-substitution-model.mjs (12,800 source/target finite transition comparisons, 704 accepted, 5 killed mutants). ASYNC-CONTINUATION-SUBSTITUTION.md defines capture-avoiding owner/activation/site/occurrence relation, cleanup precedence and prefix obligations; no proof or runtime/admission claim.
+- 14550bec6e2eec19ca6fba9cd1aaec41157a8785 detached exact witness/2 wire rerun started, pending full suite validation.
