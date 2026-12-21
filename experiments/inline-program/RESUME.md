@@ -468,3 +468,8 @@ Finally alignment and Promise.all gates under ~/projects/.esm-proof-audit:
 - 0e5e9429cc56dfd7e3544e4f564d5332a1e7253c: same coexistence command (27).
 - 6cd615490dc8bfb3cb04bdef28e8cfaf3a4bc89b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (38; 38 with challenge-promise-all-winner.patch).
 - c2c271da5a93cb8c9c23e070daa9c7d63a208ec0: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (27).
+
+Aggregate all wire and local race, under ~/projects/.esm-proof-audit:
+- ebb341fa9e2132fa4731f2e55bd9f758f4e83acf: same coexistence command (28).
+- 68aefb5e8992ba30dd71b6cce15635aedac5a857: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (28).
+- 9832d9cc19681aa49dcdc3a549c584da43c6d95a: bun test experiments/durable-follow-up/portable-step-state.test.mjs (39; 39 also with challenge-race-loser-substitution.patch).

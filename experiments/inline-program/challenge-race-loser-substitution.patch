@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 9fae5c7..d03d03d 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1552,6 +1552,16 @@ test('fixed Promise.race records winner before the loser job and retains it', as
+       if(state.frame.reaction) {
+         jobs.push(state.frame.reaction)
+         assert.throws(()=>stepExplicitState(plan,clone(state),{kind:'resolve',value:0,step:0}),/Outside/)
++        const reaction = state.frame.reaction
++        if (reaction.kind === 'race-input' && reaction.phase === 1) {
++          const loserAsWinner = clone(state)
++          loserAsWinner.frame.reaction.winner = {kind:right,value:6}
++          assert.throws(()=>stepExplicitState(plan,loserAsWinner),/Outside/)
++          const alteredLoser = clone(state)
++          alteredLoser.frame.reaction.inputs[1].value = 17
++          assert.throws(()=>stepExplicitState(plan,alteredLoser),/Outside/)
++        }
++
+       }
+       const next=stepExplicitState(plan,clone(state))
+       if(next.kind==='pause'){edge=next;break}

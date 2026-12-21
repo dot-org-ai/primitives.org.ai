@@ -703,3 +703,10 @@ reply. Independent checks reject second rejection payload replacing first
 winner, and reject unsupported operation on nonprojected index during
 admission. c2c271d separately covers bounded Module aggregate jobs.
 No general array or iterator support, external authority, or proof.
+
+ebb341f tests fixed Promise.all over mixed wire. Separate exact Module and
+Values pins admit fixed two-input Promise.race and preserve first queued
+winner while processing the losing input. Independent replay control both
+substitutes the loser settlement as winner and alters the loser's buffered
+argument; either rejects. Pinned settled fixtures only, not wall-clock races
+or general iterators, authority, or proof. Race wire was pending at gate.
