@@ -3181,3 +3181,21 @@ pass; the distinct full-no-JIT attempt crashed at startup. One fresh
 default broad success plus one worker default broad success after the
 change do not establish the root cause of the previous intermittent error.
 No new runtime code, coverage claim, or publication in the independent audit.
+
+### Independent resizable byte views, default Bun
+
+Exact primitives `40d6a59a9e0be8f3fb96ae7388f2daf0407bc171` /
+RPC `b4b137311678afc3d2207d7dd361b7e5b890357c`; fresh isolated default
+Bun **362/362** across 71 files, focused **7/7** including the authored-mock
+checker on the same runtime, `~/esm-v5-recovered.xEu01C/resizable-audit.Yxld5F/{default-bun.broad,focused.log}`.
+Six strict TypeScript 5.9.3 authored fixtures are emitted and checked with
+native Node, independent byte-cell model and existing local MessageChannel
+runner. Shrinking to offset 1 leaves the tracking view in bounds but empty;
+shrinking to 0 makes it out of bounds. Public projection can be identical,
+but private event history and exact bytes differ and cross-lane bytes are
+refused. Fixed/length tracking separated, discarded storage stays lost on
+regrow (new zeros), no raw backing/view handles returned. Oversize grow and
+unsupported transfer refused. This is closed-fixture evidence, not general
+Resizable ArrayBuffer/DataView parity, trusted restore, or mixed registry
+admission. The earlier checker symptom did not recur in this default run;
+this is not a root-cause claim. Independent audit changed only this ledger.
