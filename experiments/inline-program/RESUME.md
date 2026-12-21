@@ -1368,4 +1368,4 @@ Independent abrupt translation challenge:
 
 Next async witness audit prep:
 - Ledger node check-continuation-substitution-model.mjs (12,800 source/target finite transition comparisons, 704 accepted, 5 killed mutants). ASYNC-CONTINUATION-SUBSTITUTION.md defines capture-avoiding owner/activation/site/occurrence relation, cleanup precedence and prefix obligations; no proof or runtime/admission claim.
-- 14550bec6e2eec19ca6fba9cd1aaec41157a8785 detached exact witness/2 wire rerun started, pending full suite validation.
+- 14550bec6e2eec19ca6fba9cd1aaec41157a8785 detached exact witness/2 wire: same coexistence command (196).
