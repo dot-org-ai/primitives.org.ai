@@ -1509,3 +1509,7 @@ Pending extracted sibling intrinsic Promise seam audit:
 - Exact detached `954112f33dd5ef662eb04cec9f4219fea2d2be98` at `~/projects/.esm-proof-audit/954112f3`: focused `owned-record.test.mjs` independently **15/15**, including /14 actual local Cap'n Web, emitted TS and native/replay.
 - `bun check-super-property-reference.mjs ~/projects/.esm-proof-audit/954112f3`: four real projected Super cases and sixteen independent native controls. Original receiver differs from HomeObject, start is lexically bound parent's prototype and actual Base target distinct from override. Detachment preserves HOME/lookup start but supplies undefined receiver; base method that ignores receiver succeeds, base actual receiver read fails TypeError without publication. Held-out genuine equal-valued receiver swap preserves scalar outputs but changes exact prefix, so replay refuses. Closed parent lookup/one-level graph; no arbitrary super mutation, accessor or formal proof.
 - Prior exact /13 mixed `69d7c3c2e114a0073f82c0c14b81381e16204af2` at `~/projects/.esm-proof-audit/69d7c3c2`: coexistence command independently **216/216**, 0 failures (60.88s), actual derived newTarget/this over mixed wire; not later /14 mixed.
+
+### Consolidated lexical super
+
+- Exact /14 mixed `b2cc651b2cbccbfc70316e6eb5d09870a198b9d4` detached at `~/projects/.esm-proof-audit/b2cc651b`: exact coexistence command independently **217/217**, 0 failures (66.39s). Confirms local mixed lexical super, not /15.
