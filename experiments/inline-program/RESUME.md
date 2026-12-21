@@ -848,3 +848,7 @@ Symbol wire, source evidence boundary, and literal callable graph detached gates
 Lexical callable capture and mixed registered wire detached gates:
 - ec78a827312b05c5518fe3b69dcfe8da0fc48bed: bun test experiments/durable-follow-up/lexical-callable.test.mjs (1 with challenge-lexical-equal-capture-cross.patch).
 - 6769a40635fca0b7c0dccefe8cfeab1c1e2e7af3: same coexistence command (61).
+
+Canonical parameter factory detached gates:
+- f19fae0653a40b396fd2c180d1738ced105c66b1: same coexistence command (62 with challenge-factory-equal-capture-alias-registration.patch).
+- 0d1df6b8c5a903de870fb0e1ebfb3858cf78674e: bun test experiments/durable-follow-up/lexical-callable.test.mjs (3).

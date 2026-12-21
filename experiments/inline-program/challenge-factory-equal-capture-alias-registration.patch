@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index a5e6662..7e6e12b 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -6645,6 +6645,11 @@ test('registered parameter factory creates fresh closures for repeated arguments
+     const rpc=RPC(http('https://fixture.invalid/parameter-factory'))
+     await assert.rejects(async()=>rpc.call('factory',profile,forged),/artifact differs/)
+     await assert.rejects(async()=>rpc.call('factory',profile,changed.envelope),/artifact differs/)
++
++    const replacedAlias=compile({...source,'./entry.mjs':source['./entry.mjs'].replace('observe(alias())','observe(third())')},entry)
++    assert.notDeepEqual(replacedAlias.envelope,pair.envelope)
++    assert.deepEqual(run(replacedAlias.envelope,{exportRead:port}),run(pair.envelope,{exportRead:port}))
++    await assert.rejects(async()=>rpc.call('factory',profile,replacedAlias.envelope),/artifact differs/)
+     await assert.rejects(async()=>rpc.call('factory',previousReader.requiredLinkedEnvelopeCapability(previous.envelope),pair.envelope),
+       /incorrect parameter factory owner or reader/)
+     await assert.rejects(async()=>rpc.call('factory',profile,pair.envelope,pair.manifest),/cannot attach closure or source mapping/)

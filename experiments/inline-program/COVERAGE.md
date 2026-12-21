@@ -1490,3 +1490,13 @@ trace, answer and diagnostic initial uninitialized cell IDs, not raw capture
 values or functions as handles. Source mapping cannot authorize execution.
 This is a held-out conformance/admission test, not proof of arbitrary closure
 conversion or typed publication.
+
+### Canonical lexical factory identities and equal-capture alternate
+f19fae0 (62 mixed wire with extra), 0d1df6b (3 native/linked). Independent
+coherent source edit calls the genuine third activation instead of re-exported
+alias to the first; both capture 7 and exact local result/trace agrees, but
+registered original refuses the alternate artifact before publication.
+Native genuine fixture distinguishes true alias, false equality for separate
+same-argument activations, and TDZ with no early trace; wire agrees and
+has no typed output on TDZ. Not general closures, source provenance,
+arbitrary language proof, or host custody.
