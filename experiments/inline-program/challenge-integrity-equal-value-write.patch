@@ -1,0 +1,29 @@
+diff --git a/experiments/durable-follow-up/portable-accessor.test.mjs b/experiments/durable-follow-up/portable-accessor.test.mjs
+index 10afc5c..e0fd752 100644
+--- a/experiments/durable-follow-up/portable-accessor.test.mjs
++++ b/experiments/durable-follow-up/portable-accessor.test.mjs
+@@ -171,8 +171,8 @@ test('object integrity transitions distinguish existing write, new property, and
+    try{delete o.p;}catch(error){drop=error instanceof TypeError;}
+    return [write,add,drop,status,value,Object.keys(o),Object.hasOwn(o,'q')];
+  }`
+- function native(mode){
+-   const o={p:3}
++ function native(mode,initial=3){
++   const o={p:initial}
+    Object[mode](o)
+    let write=false,add=false,drop=false
+    try{o.p=8}catch(error){write=error instanceof TypeError}
+@@ -186,6 +186,13 @@ test('object integrity transitions distinguish existing write, new property, and
+    const plan=JSON.parse(JSON.stringify(lowerIntegrity(source(mode))))
+    assert.deepEqual(runIntegrity(plan),native(mode))
+  }
++ for(const mode of ['seal','freeze']){
++   const equalWrite=lowerIntegrity(source(mode).replace('{p:3}','{p:8}'))
++   const expected=native(mode,8)
++   assert.equal(expected[0],mode==='freeze')
++   assert.equal(expected[4],8)
++   assert.deepEqual(runIntegrity(equalWrite),expected)
++ }
+  assert.throws(()=>lowerIntegrity(source('setPrototypeOf')),/Outside/)
+  assert.throws(()=>runIntegrity({...lowerIntegrity(source('seal')),mode:'other'}),/Outside/)
+ })

@@ -899,3 +899,8 @@ Owned scalar reply, prior argument wire, and descriptor detached gates:
 - 39f655d0246867a8b5f8bd916f2361f3da57f799: bun test experiments/durable-follow-up/portable-accessor.test.mjs (5).
 - 2796c537e8f43fb97c436d988ad2986c78898689: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (24).
 Reply seam independent oracle: node check-closure-reply-boundaries.mjs (189 + 4 malformed controls).
+
+Owned scalar reply wire and strict object integrity detached gates:
+- 798c34a58e3d34410448110894179a67edda8141: same coexistence command (72 with challenge-scalar-reply-cross-reject-lane.patch).
+- ad56b94afd3972f508577ba57a82aa12c2cc7616: bun test experiments/durable-follow-up/portable-accessor.test.mjs (6 with challenge-integrity-equal-value-write.patch).
+- bf24c686fbadf46a5059811aa593cbe0dd4f1735: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (25).

@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 9ba8380..f55d904 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -7595,6 +7595,13 @@ test('owned scalar fixture replies join immutable closure arguments without gran
+           await assert.rejects(async()=>rpc.result(edge.receipt.owner),/queued jobs/)
+         }
+         await assert.rejects(async()=>rpc.advance('reverse',edges[1].receipt),/foreign scalar fixture receipt/)
++
++        const sessionState=()=>copy([...live].map(([n,{machine,receipt}])=>[n,receipt,machine.snapshot()]))
++        const snapshot=sessionState()
++        assert.equal(edges[0].receipt.cursor,edges[1].receipt.cursor)
++        await assert.rejects(async()=>rpc.advance('reject-right',edges[0].receipt),/foreign scalar fixture receipt/)
++        assert.deepEqual(sessionState(),snapshot)
++        assert.deepEqual(published,[])
+         await assert.rejects(async()=>rpc.advance('reverse',edges[0].receipt,{value:'9'}),/no caller scalar reply/)
+       }
+       if(i===3){

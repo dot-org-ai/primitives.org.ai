@@ -1639,3 +1639,13 @@ the safe-integer admission must be checked on the final sum. No proof
 extension, no new-reply wire claim here. Descriptor fixture checks strict
 write/delete attributes and inspection without invoking the getter, not
 general reflection or accessor parity.
+
+### Scalar await actual wire and strict own integrity operations
+798c34a (72 augmented local wire), ad56b94 (6 augmented native/core),
+bf24c68 (25 typed). Same-cursor valid success receipt fails on scheduled
+reject lane before either snapshot/receipt or publication changes; genuine
+trace and replies agree with native and rejection has no result port.
+Independent native equal-value write (existing value 8, attempt 8) succeeds
+on sealed writable property but throws on frozen property despite identical
+final value. Prototype retains distinct completion/flags; no inference about
+deep freeze or general reflection. Scope and proof boundary unchanged.
