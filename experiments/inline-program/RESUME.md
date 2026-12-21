@@ -1513,3 +1513,8 @@ Pending extracted sibling intrinsic Promise seam audit:
 ### Consolidated lexical super
 
 - Exact /14 mixed `b2cc651b2cbccbfc70316e6eb5d09870a198b9d4` detached at `~/projects/.esm-proof-audit/b2cc651b`: exact coexistence command independently **217/217**, 0 failures (66.39s). Confirms local mixed lexical super, not /15.
+
+### Lexical private class brand
+
+- Exact detached `abb0ea5b92a71dad3cc64d33b35daa7f4e0b2192` at `~/projects/.esm-proof-audit/abb0ea5b`, focused `owned-record.test.mjs` independently **16/16**, including /15 supported local wire and native/checked-emitted examples.
+- `bun check-linked-private-brand.mjs ~/projects/.esm-proof-audit/abb0ea5b`: four actual source/linked cases and sixteen independent native controls. Lexical declaration token, not private spelling or public/selected scalar equality, distinguishes class brands. Matching borrowed receiver works; wrong brand and an unbranded object with inherited method produce outer effects then TypeError/no publication. Held-out matching-class substitute produces same exact prior trace yet succeeds; old prefix cannot substitute. Target selected journal has no private value field and snapshot no private key, not a general confidentiality or noninterference claim. No formal proof, generalized brand reflection or cross-platform release.
