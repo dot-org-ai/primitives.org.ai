@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-generator.test.mjs b/experiments/durable-follow-up/portable-generator.test.mjs
+index ea1f45e..67a5b34 100644
+--- a/experiments/durable-follow-up/portable-generator.test.mjs
++++ b/experiments/durable-follow-up/portable-generator.test.mjs
+@@ -167,6 +167,14 @@ test('delegated throw yields in the inner catch or escapes to outer cleanup and
+       assert.deepEqual(next.result,expected)
+       assert.deepEqual(next.state.observations,tape)
+       if(kind==='throw'&&next.state.frame.delegate){
++
++        const otherOwner=stepGenerator(plan,clone(state),control('throw',8,state))
++        assert.deepEqual(otherOwner.state.observations,[])
++        assert.equal(otherOwner.state.frame.delegate.frame.cell,next.state.frame.delegate.frame.cell)
++        const substitution=clone(next.state)
++        substitution.frame.delegate=clone(otherOwner.state.frame.delegate)
++        assert.throws(()=>stepGenerator(plan,substitution,control('return',9,next.state)),/Outside/)
++        assert.deepEqual(next.state.observations,[])
+         const forged=clone(next.state);forged.frame.delegate.frame.error=17
+         assert.throws(()=>stepGenerator(plan,forged,control('next',0,next.state)),/Outside/)
+       }

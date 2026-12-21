@@ -748,3 +748,8 @@ Canonical namespace and delegated generator detached gates:
 - 161f7422e3274a80456ee9148ddcf6535b1aa588: bun test experiments/durable-follow-up/exported-namespace.test.mjs (1).
 - 823c85ff9d2ade41f123a6f5b7c46b50e088171f: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (3).
 - 6fb908b5e9653b2cd0eedebc244654c8ff388f3d: bun test experiments/durable-follow-up/portable-generator.test.mjs (5 with challenge-delegate-real-pending-frame.patch).
+
+Delegated throw and mixed-wire detached gates:
+- e504b19bbc9ad1fd8475c7323b14fe415bfb80f6: same coexistence command (46 with challenge-delegated-wire-sibling-frame.patch).
+- 485671cf9c14d53cac5cba748328ab03ac923d5c: bun test experiments/durable-follow-up/portable-generator.test.mjs (6 with challenge-delegated-other-catch.patch).
+- 63a76bd56d48846e631e34e3cbe945a6b7e66d65: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (4).

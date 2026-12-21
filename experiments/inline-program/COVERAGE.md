@@ -1258,3 +1258,14 @@ the entire genuine alternate frame into the original journal fails.
 This does not cover forwarded throw or generic delegation/namespace use;
 the specified profile deliberately refuses throw through its delegate.
 Conformance only, no proof or deployment.
+
+### Bounded delegated throw through actual mixed wire
+e504b19 (46 wire), 485671cf (6 native/step), 63a76bd (4 typed).
+Substituting the inner catch frame genuinely obtained by throwing 8 instead of
+6 on the same source and input is refused: live cell is unchanged but that
+catch belongs to a different journal. Separately, presenting a real sibling
+lane's checkpoint (same scalar) alongside a valid ticket is refused by wire
+before cursor or cleanup publication changes. Native controls distinguish
+inner handler, outer catch after inner cleanup, and escaping throw; exact
+typed emit is used. Local fixture authority only; no general generator or
+security/custody claim and no implementation proof.

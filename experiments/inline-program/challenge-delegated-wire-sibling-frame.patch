@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 7bf2e12..8675c0f 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -4881,6 +4881,11 @@ test('owned wire generator runs typed yield, caught throw and active return with
+     assert.deepEqual(observed,[['b',10],['a',9]])
+     const allSuspended=await Promise.all(delegateTickets.map((ticket)=>rpc.step(ticket.owner,ticket,'next',99)))
+     const cursors=allSuspended.map((reply,i)=>check(reply,i+3,'next',99))
++    const siblingFrame=copy(runs.get('outer').state)
++    assert.equal(siblingFrame.frame.delegate.frame.cell,runs.get('inner').state.frame.delegate.frame.cell)
++    const beforeRejected={published:copy(observed),cursor:runs.get('inner').cursor}
++    await assert.rejects(async()=>rpc.step('inner',cursors[0],'throw',6,siblingFrame),/no caller checkpoint/)
++    assert.deepEqual({published:observed,cursor:runs.get('inner').cursor},beforeRejected)
+     const bad=copy(runs.get('inner').state);bad.frame.delegate.frame.cell=17
+     await assert.rejects(async()=>rpc.step('inner',cursors[0],'throw',6,bad),/no caller checkpoint/)
+     await assert.rejects(async()=>rpc.step('inner',cursors[1],'throw',6),/wrong generator ticket/)
