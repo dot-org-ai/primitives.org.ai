@@ -2954,3 +2954,38 @@ These are trusted, deterministic inert mocks, conditional scoped
 source/IR/trace evidence, and proof of neither production authority,
 general async/error behavior, full TypeScript, nor kernel verification.
 No external request, upstream material, fixture grant, or code edit.
+
+## Independent audit: unchecked original effectful branch candidate
+
+Exact primitives `1ced194d32d61298e334ab45d29fc79d7cb0c96d` /
+RPC `0a8ef1b6bec6170a6ed0a230bedcec0a84d2e9f6`. Fresh archive-focused JS
+scope replay **1/1** (8 other tests filtered), independent of existing
+**345/345** paired full log (`~/v6-reverify.3tvC2I/original-branch-lean-full.log`).
+Registry remains separate and unchanged at **308/308**; no runtime source
+diff or production linkage.
+
+The exact canonical **389-byte** original branch keeps typed source
+certificate and admitted dependency pins. Evidence compares the original
+independent mock reference with actual Cap’n Web MessageChannel runner
+effects as operation + typed text argument, return, and fuel. Both
+branches can return O7 while the chosen operations differ. The scope
+checker verifies bounded scalar strings (≤64 UTF-16 units, paired
+surrogates), expected tick count and agreement with the supplied
+deterministic successful mock result; separate synthetic probes reject
+over-bound, unpaired-surrogate and non-text input. Actual labels and
+occurrences are observed, but the certificate treats annotations as opaque
+(only nonempty label and positive safe occurrence required); a renamed
+label is deliberately not a falsification of its projected theorem.
+
+Independent exact-byte direct runner replay: O7 completes in **8**
+ticks, O8 in **9**; one less fuel (**7/8**) rejects for budget, observes
+the initial request only, and performs **no selected operation**. This
+request-only prefix is concrete evidence; the candidate theorem
+`oneTickBelow` only concludes no returned observation (`none`), not
+no effect. The `preserveAtBound` candidate is a conditional equality over
+its one-branch model and a supplied fulfilled trusted mock. No failure,
+real host, fuel termination generally, parser fidelity, decoder/runner
+refinement, transport, declaration provenance or authority theorem.
+Receiver’s mock allowlist remains independent; certification cannot
+permit a denied operation. No genuine Lean kernel/run, no registry
+admission, no production/runtime change, no publication.
