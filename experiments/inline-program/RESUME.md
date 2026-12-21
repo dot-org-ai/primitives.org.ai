@@ -3583,3 +3583,35 @@ variant is never run natively and tests actual restricted lowering, not
 language-wide parsing semantics. Cycles are a separate next boundary;
 none claimed in this agreed first composition. Pin sent to candidate
 worker; no linker/registry/runtime edits or authority change by audit.
+
+### Closed structural three-module audit and cyclic independent control
+
+Exact neutral `d8795425f1031288437c0e14e2c1d25e9148f17d` /
+RPC `e5f20d7ea40f6392142790a5215e30bdf9c20ea2`, clean archive
+focus 2/2 and prepared broad 411/411 (91 files). Vendored held files/oracle
+byte-match c79f1886. Independently showed historical static compiler
+rejects full authored source but unchanged static runner accepts only the
+carrier's copied scalar/export markers with no observations; the new
+restricted structural execution, not the shell marker, drives calls and
+real owner-side writes. Historical equivalence is link-carrier behavior,
+not whole-source evaluation. A latent constant-false importer write is
+refused specifically as read-only; injected observation in marker and
+foreign claimed setter write are also refused. Exact source reads
+4→6 via the selected defining cell, equal-value alternate path cannot
+reuse proof, copied local remains 4. No broad linker/new host resolver
+or platform API. Logs
+`~/esm-v5-recovered.xEu01C/closed-link-audit.ZuwjUy/{focus,independent-negative}.log`.
+
+Independent cyclic control local branch `codex/cyclic-live-independent`
+`8eb046c53ef0692c300bd1619eb34826bcdcd6a1` at
+`~/esm-v5-recovered.xEu01C/cyclic-live-oracle.e7Pjlh/prim`; module-missing
+red then 3/3 per Node/Bun against three fresh authored graphs. Peer hoisted
+function is callable before entry evaluates; early imported read is TDZ,
+not absent export or explicit source throw, even if failure trace [1]
+matches distinct source throw17. Deferred read after init/update uses
+same live defining slot 4/6 and trace [1,4,6]. Wrong supplying cell,
+premature init/read, or confused failure origin rejected by independent
+evidence even if terminal held. Native corroborates effects/error
+classification, not private frame. Candidate worker has pin. No arbitrary
+cycle, top-level await, source compiler, dynamic resolver, admission or
+runtime changes by audit.
