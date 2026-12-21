@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 01e7a1d..0d42f89 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -2856,6 +2856,16 @@ test('Promise.all wire profiles own input jobs and preserve first rejection', as
+       assert.deepEqual(outcome,{result,observations:[8]})
+     }
+     const prefixPins=[0,2,3,6,8,9]
++    const publishedBeforeInspection = published.length
++    const functionOnly=copy(modules[9])
++    const aggregate=functionOnly.modules.find(({url})=>url==='./m1.js').steps.find(([op])=>settledAggregateMode(op))
++    aggregate[1][0][1]=null
++    assert.deepEqual(functionReduce({mode:'any',inputs:aggregate[1]},2,{functionScalars:true})
++      .completion.payload.errors[0],null)
++    await assert.rejects(async()=>rpc.prefixes(functionOnly,anyCap))
++    await assert.rejects(async()=>rpc.prefixes(modules[9],settledCap))
++    assert.equal(published.length,publishedBeforeInspection)
++
+     const wires=await Promise.all(prefixPins.map((i)=>rpc.prefixes(modules[i],i<3?cap:i<5?raceCap:i<7?settledCap:anyCap)))
+     for(const {descriptor,prefixes} of wires){
+       const native=await Promise[descriptor.mode](descriptor.inputs.map(([ok,v])=>ok?Promise.resolve(v):Promise.reject(v)))

@@ -733,3 +733,10 @@ runs 28 fixtures with different admitted numeric pairs, confirms identical
 0/1/2-prefix reducer results across exact commits and one native-matching
 completion. Finite conformance, not generalized Promise proof; no shared
 reducer integration wire pin yet when tested.
+
+723dac5 wire compares exact local Module states and both pure reducers for
+admitted aggregate prefixes, remaining counts and one completion. Independent
+inspection control injects null into a rejected any input: admitted by the
+wider Function reducer but rejected by Module wire inspection; an allSettled
+capability on valid any also rejects and neither adds publication. This is
+per-artifact domain and version validation; no authority or theorem follows.

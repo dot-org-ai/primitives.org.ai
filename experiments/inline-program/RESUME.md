@@ -489,3 +489,7 @@ Shared aggregate reducer under ~/projects/.esm-proof-audit:
 - 3aca490882a660077ec32f6260d4f377629b34dd: bun test experiments/durable-follow-up/{settled-aggregate,linked-ring,linked-capability,reference-scc}.test.mjs (31).
 - 1b54851ddac7a57e357099f7305a9153c4a968c6: bun test experiments/durable-follow-up/portable-step-state.test.mjs (43).
 - From ledger: bun challenge-aggregate-native-alt.mjs ~/projects/.esm-proof-audit/{3aca490,1b54851} (28 cases).
+
+Shared aggregate mixed wire 723dac58e76142f97d4db4ae42864d9aea56cb47,
+detached under ~/projects/.esm-proof-audit/723dac5: same coexistence
+command (28; 28 also with challenge-wire-aggregate-domain.patch).
