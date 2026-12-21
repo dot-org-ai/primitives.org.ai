@@ -2081,3 +2081,29 @@ Independent mixed error-domain suite, **not** a registered mixed gate:
 `60559bc43fc2bfee6d9e75ec99522892b9e33f7e`, **317/317**
 (`~/v6-reverify.3tvC2I/mixed-completion-full.log`). Local evidence only;
 original WIP untouched. Nothing pushed, merged, or deployed.
+
+## Registered mixed typed errors and opaque owned identities
+
+RPC integration locally at `403e97f615571139afbb1a1b5f06d92d8cf598ae`.
+Mixed exact pins `fbd88eec29b5e8e9a67cb4f148e02803a2a2271d` /
+`60559bc43fc2bfee6d9e75ec99522892b9e33f7e` and opaque identity pins
+`a58b6b9c5272e2d133d441edd856f4d58ea261c5` /
+`fb75827c1fba2dce173947588c59e45c916eba2c`. Focused 1/1; fresh mixed
+**291/291**, zero failures, 98.34s
+(`~/esm-v5-recovered.xEu01C/errors-mixed-full.log`).
+
+Twelve strict TS 5.9.3 byte-exact emit, native, independent reference and
+adapter cases preserve present false/null/undefined/zero, owned error
+identity and distinct owned record/same-description symbol through lexical
+catch. No transparent private payload; public error projection is only
+the specified kind/name/cause. False and null paths have identical public
+outcome but distinct bytes and cannot replace one another in the registry.
+Prior nested and lexical-catch bytes and traces remain exact across both
+new codecs, in the same real socketless Cap’n Web batch. Separate owned
+identity suite **318/318** (`~/v6-reverify.3tvC2I/owned-identities-full.log`).
+
+Independent custom iterator, **not** a registered mixed gate:
+`41d10cd0852e588cad3aad6595fea391c86e0510` /
+`db6e2ea0024d4e51e9dd92c5308804f2e02c064e`, **319/319**
+(`~/v6-reverify.3tvC2I/custom-sync-iterator-full.log`). Local evidence only;
+original WIP untouched. No push, merge, or deployment.
