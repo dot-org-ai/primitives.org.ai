@@ -1,0 +1,24 @@
+diff --git a/experiments/durable-follow-up/linked-ring.test.mjs b/experiments/durable-follow-up/linked-ring.test.mjs
+index f37c623..3035e6c 100644
+--- a/experiments/durable-follow-up/linked-ring.test.mjs
++++ b/experiments/durable-follow-up/linked-ring.test.mjs
+@@ -1471,6 +1471,19 @@ test('intrinsic awaited binding initializes or updates only on successful owned
+       prefix.push(step)
+     }
+     assert.deepEqual(prefix[0].after.cells.find(({ id }) => id === port.cell).contents, before)
++    const withPrematureValue=structuredClone(prefix[0])
++    withPrematureValue.after.cells.find(({id})=>id===port.cell).contents={kind:'number',value:42}
++    assert.throws(()=>replayLinkedModulePrefix(plan,{
++      format:linkedReplayWitnessFormat,envelope:plan,prefix:[withPrematureValue],
++    },options),/prefix mismatch/)
++    if(!success){
++      const wroteOnReject=structuredClone(prefix[1])
++      wroteOnReject.after.cells.find(({id})=>id===port.cell).contents={kind:'number',value:42}
++      assert.throws(()=>replayLinkedModulePrefix(plan,{
++        format:linkedReplayWitnessFormat,envelope:plan,prefix:[prefix[0],wroteOnReject],
++      },options),/prefix mismatch/)
++    }
++
+     assert.deepEqual(prefix[1].after.cells.find(({ id }) => id === port.cell).contents,
+       success ? { kind: 'number', value: 42 } : before)
+     assert.equal(prefix[1].signals.filter(({ kind: tag, cell }) => tag === kind && cell === port.cell).length, success ? 1 : 0)

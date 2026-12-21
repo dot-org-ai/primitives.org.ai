@@ -551,3 +551,7 @@ Supervised overlap wire and bounded heap under ~/projects/.esm-proof-audit:
 Heap checkpoints under ~/projects/.esm-proof-audit:
 - 49bd02237be140b368a2fc7a98ebc94b87b14830: same coexistence command (30).
 - 4855f428f01e22397b45b9411c42fb0b72fb7240: bun test experiments/durable-follow-up/portable-step-state.test.mjs (55; 55 again with challenge-heap-equal-valued-retarget.patch).
+
+Awaited cell binding and heap wire under ~/projects/.esm-proof-audit:
+- b89e15a510b6f4404e81063335a19ac9e6c01c4c: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (40; linked-ring 35 with challenge-await-binding-early-write.patch).
+- 7837993b07b7a2a7efab4848a524c0243e5c7393 and 71d1e6605bfb1cf505695b29f66984873ec9cd18: same coexistence command (31 each, two-object then awaited-binding mixed).

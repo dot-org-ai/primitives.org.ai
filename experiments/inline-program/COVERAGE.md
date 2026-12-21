@@ -839,3 +839,10 @@ from its authentic object to the other existing equal-valued object while
 leaving heap IDs/properties/reference unchanged; replay refuses. Wire
 predates the two-object fixture. Module live-cell await was not ready at
 this gate. Not general heap semantics or host object capability.
+
+b89e15a distinguishes TDZ/uninitialized bind from initialized old value
+during assignment wait, then updates only on successful resume. Independent
+replay refuses injecting 42 both into the pre-resume state and into a
+rejected resume. 7837993 verifies scoped two-object own-reference wire;
+71d1e66 verifies awaited binding alongside heap fixtures. No general
+Module dataflow or runtime authority claim.
