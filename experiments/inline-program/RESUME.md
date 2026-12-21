@@ -2218,3 +2218,28 @@ Separate independent baselines **324/324** each
 (`~/v6-reverify.3tvC2I/owned-thenable-full.log`,
 `~/v6-reverify.3tvC2I/owned-nested-thenable-full.log`).
 Bounded conformance only. Local work; original WIP untouched, no push.
+
+## Registered bare async return and return await
+
+RPC integration locally at `32a584e4ce6d66652842d14b365711181e065bec`.
+Exact primitives `7de96bb34f6b9a39e49eb184244c55e7eaa22917` /
+RPC `092ad13d51bbc37e32e20c9c9966f6c681149829`.
+Focused 1/1; fresh mixed **296/296**, zero failures, 101.89s
+(`~/esm-v5-recovered.xEu01C/return-mixed-full.log`).
+
+Nine Node-native fixtures match both exact Program interpreters. Strict
+TS 5.9.3 checkJs JSDoc syntax and grouping strip to exact native/compiled
+source. Direct return does not retain the async catch frame; return await
+holds it across adoption, then releases it before fulfillment/recovery,
+including a synchronously throwing then getter. Owner result/latest remain
+unpublished within the frame. Valid wrong bytes change an unchosen catch
+without changing public result and are refused; private catch frame,
+async transitions, pending state and queue stay internal. Foreign profile
+and caller-provided async frame are refused.
+
+Preceding owned accessor and nested thenable vectors stay byte-identical
+through the new compiler and execute in the same actual socketless Cap’n Web
+batch as new return vectors. Independent **324/324**
+(`~/v6-reverify.3tvC2I/computed-return-await-full.log`).
+Bounded conformance only, no full semantics or proof claim. Local work;
+original WIP untouched, nothing pushed, merged or deployed.
