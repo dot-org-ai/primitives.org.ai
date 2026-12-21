@@ -2030,3 +2030,28 @@ Separate independent suites, **not** registered mixed gates:
   `~/v6-reverify.3tvC2I/await-finally-full.log`.
 
 Original WIP and shadow clones untouched; nothing pushed.
+
+## Registered mixed synchronous and awaited finally
+
+RPC integration local branch codex/graphdl-registered-v5-recovered at
+`cd1b1b078ef00494d81c3c6c52964ce57b684508`. Exact sync primitive/RPC pins
+`388bb831a8b64bfc9d60a7344f8233141a0178ce` / `3b09a4a3d326fce61f7dfc3467fda7531bb9b471`;
+exact awaited pins `e985b25b6d3d729a23a93995ed4ed8c850283a13` /
+`beceb74f572e8b70d8f365b10dd79af58aef86f7`. Focused 1/1; fresh mixed
+**289/289**, zero failures, 95.56s (`~/esm-v5-recovered.xEu01C/finally-mixed-full.log`).
+
+Eight strict TypeScript 5.9.3 output vectors match bounded native fixtures
+and both exact implementations. Sync cleanup preserves or replaces the
+pending completion; awaited cleanup alternates body and cleanup in order
+and preserves the real rejection origin. The registry rejects valid alternate
+bytes with the same outward rejection (99), cross-profile bytes, and external
+receipt injection. The prior loop regenerates byte-identically with both
+pinned compilers and passed through the same socketless Cap’n Web request.
+Private phase, cursor, steps, pending state, and queue stay local.
+
+Separate independent nested cleanup suite: **315/315**, primitives
+`948e3588126e2c9a841fe326d062c29120e48a52` / RPC
+`575abf00265df31bbbb96d05e4acbfc36500ba0c`,
+`~/v6-reverify.3tvC2I/double-finally-full.log`. Nested cleanup is not part
+of this registered mixed gate. Local controlled evidence, not general
+language semantics or formal proof; original WIP untouched and no push.
