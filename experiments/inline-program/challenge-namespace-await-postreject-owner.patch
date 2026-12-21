@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/namespace-async.test.mjs b/experiments/durable-follow-up/namespace-async.test.mjs
+index 207494a..5c73262 100644
+--- a/experiments/durable-follow-up/namespace-async.test.mjs
++++ b/experiments/durable-follow-up/namespace-async.test.mjs
+@@ -246,6 +246,11 @@ test('one namespace graph runs independent held await owners even when entry rej
+       if (fixture === 'reject' && next.job.kind === 'pause' && next.job.url === owners[0]) {
+         assert.equal(next.after.modules.find(({ url }) => url === './entry.mjs').status, 'FixtureRejection')
+         assert.deepEqual(next.after.suspendedAwaits, [{ owner: owners[1], occurrence: 1 }])
++
++        const wrong=structuredClone(next)
++        wrong.after.suspendedAwaits[0].owner=owners[0]
++        assert.throws(()=>replayLinkedModulePrefix(plan,{format:linkedReplayWitnessFormat,envelope:plan,
++          prefix:[...prefix,wrong]},options),/Linked replay prefix mismatch/)
+         assert.throws(() => machine.result(), /suspended owners/)
+       }
+       observations.push(...next.signals.filter(({ kind }) => kind === 'observe').map(({ value }) => value.value))

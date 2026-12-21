@@ -799,3 +799,9 @@ Base/derived typed class and base wire detached gates:
 - 376f6edeb42a2648f2a745d4fccc03dba2971128: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (11).
 - 2c939c025a34c008722c03cda02583d2c9f45e50: bun test experiments/durable-follow-up/portable-class.test.mjs (2 with challenge-derived-super-shift.patch).
 - deac93bc799ce3f2888a831ec71fc083d2e3961f: same coexistence command (55, base only).
+
+Parallel namespace, private classes, earlier derived wire detached gates:
+- d33c1ab6e91e9308abdf54a8f6430b75f0bd6322: bun test experiments/durable-follow-up/namespace-async.test.mjs (4 with challenge-namespace-await-postreject-owner.patch).
+- 05a64b95181eea7f4089a8a5606d9a390260a419: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (12).
+- 1e9952762d53609ef82bbdac484c3f739cab9eb7: bun test experiments/durable-follow-up/portable-class.test.mjs (3).
+- be2662512b6b0dd9ae87a70f2a25fec17efcd7e6: same coexistence command (55, derived class wire, no private claim).

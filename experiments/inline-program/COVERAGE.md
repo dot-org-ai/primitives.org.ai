@@ -1375,3 +1375,15 @@ phase order base-field/base-body/derived-field/derived-body. Early this is
 refused by source admission, not demonstrated as runtime uninitialized-this
 TDZ for this prototype. Base wire rejects wrong owner/no caller heap and
 matches argument rejection without allocation. Not generic class proof.
+
+### Parallel namespace awaits, private brands, and earlier derived wire
+d33c1ab6 (4 augmented), 05a64b9 (12 typed), 1e99527 (3 native/step),
+be26625 (55 derived wire). Independent held prefix after priced rejects
+changes sole pending owner from rated to the genuine but already failed
+priced, leaving occurrence and all scalar and status data unchanged.
+Reconstruction refuses. Authentic sibling progresses and entry exports no
+value on reject, matching native comparison. Class fixtures distinguish
+separate brands for equal private spelling/value, catch wrong-brand TypeError,
+and refuse malformed brand fields in plan; this is not general runtime
+branding, prototype reflection, or proof. Earlier derived wire is separate
+from the private class proof-of-concept.
