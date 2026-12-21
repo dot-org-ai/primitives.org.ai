@@ -1107,3 +1107,16 @@ keys unchanged except for the additional name. Scoped lexical controls
 distinguish ReferenceError for TDZ, TypeError after evaluating const-write
 RHS, and successful initialization to null, with forged early initialization
 rejected. No generic namespace descriptors/Reflect nor lexical-scope proof.
+
+### Logical metadata and ordered own destructuring
+Detached 9cd28f7f (1), 58756a4 (41 mixed wire), 915f7575 (77).
+Independent metadata control supplies the genuinely existing logical
+bundle:/entry.mjs URL as an extra operand on the dependency URL read.
+Both local and fixture wire reject; no payload-selected URL, and the
+original trace has only logical URLs. Native comparison normalizes fixture
+file URLs rather than claiming host URL equivalence. Own destructuring
+matches native when a paused first default either leaves a present null
+alone or changes a later field through an alias; that later read sees the
+new value; prototype/computed/rest excluded. Namespace wire confirms
+the separate reflection reader coexists with the legacy profile. No
+general host metadata, destructuring semantics, or code proof.

@@ -685,3 +685,8 @@ Independent importer ownership and member receiver gates (detached):
 Scoped lexical and namespace reflection gates (detached):
 - 93d3261db3ca5ffbab210a5b249787d1b13d0ddc: bun test experiments/durable-follow-up/namespace-esm.test.mjs (2, also 2 with challenge-namespace-explicit-over-star.patch).
 - 86cd1ca06d44b79129e71dacdcb0fa3448370d72: bun test experiments/durable-follow-up/portable-step-state.test.mjs (76).
+
+Logical metadata, namespace mixed wire and ordered destructuring gates (detached):
+- 9cd28f7f710a47dd1f0109c83e26ba53a84ce22d: bun test experiments/durable-follow-up/import-meta.test.mjs (1, also with challenge-import-meta-sibling-url.patch).
+- 58756a409a5dcc91a0b1da252b16e5f7e732ab5f: same coexistence command (41).
+- 915f7575f9058ba4694aefc4075e5c71d6031043: bun test experiments/durable-follow-up/portable-step-state.test.mjs (77).

@@ -1,0 +1,26 @@
+diff --git a/experiments/durable-follow-up/import-meta.test.mjs b/experiments/durable-follow-up/import-meta.test.mjs
+index fbe5873..0eac149 100644
+--- a/experiments/durable-follow-up/import-meta.test.mjs
++++ b/experiments/durable-follow-up/import-meta.test.mjs
+@@ -43,6 +43,13 @@ test('module identity is stable and its only host metadata is the logical bundle
+   const forged = structuredClone(envelope)
+   forged.modules[0].steps[0][1].push('file:///outside.mjs')
+   assert.throws(() => createLinkedModuleStepper(forged), /Invalid linked import.meta/)
++
++  const foreign = structuredClone(envelope)
++  const depOp = foreign.modules.find(({url})=>url==='./dep.mjs').steps
++    .find(([, operand])=>operand?.[0]==='import-meta-url')
++  depOp[1].push('bundle:/entry.mjs')
++  assert.equal(registry.readUrl('./entry.mjs'), 'bundle:/entry.mjs')
++  assert.throws(() => createLinkedModuleStepper(foreign), /Invalid linked import.meta/)
+   class Endpoint extends RpcTarget {
+     capabilities() { return [linkedImportMetaFormat] }
+     run(plan) {
+@@ -60,6 +67,7 @@ test('module identity is stable and its only host metadata is the logical bundle
+     const rpc = RPC(http('https://fixture.invalid/logical-import-meta'))
+     assert.deepEqual(await rpc.capabilities(), [linkedImportMetaFormat])
+     await assert.rejects(async () => rpc.run(forged), /Invalid linked import.meta/)
++    await assert.rejects(async () => rpc.run(foreign), /Invalid linked import.meta/)
+     assert.deepEqual(await rpc.run(envelope), expected)
+   } finally { globalThis.fetch = saved }
+ })
