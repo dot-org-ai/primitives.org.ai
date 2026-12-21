@@ -1119,3 +1119,7 @@ Synchronous numeric unwind and UTF-16 iteration:
 - 6184103bc3c274e56696cc712150a5e890f853c5: bun test experiments/durable-follow-up/portable-string-iterator.test.mjs (2, with challenge-string-iterator-boundary-triples.patch and 216 additional native cases).
 - c742304025e91c4268c5d48cf9280982d98990a5: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (48).
 - afbb19190b5f009a9487251a747c561c3e98b253: same coexistence command (134).
+
+Synchronous finally and previous numeric call-unwind wire:
+- 39baadef5febb6b93394f232fc7191409826956a: bun test experiments/durable-follow-up/lexical-callable.test.mjs (51); thirteenth pin to compare-observed-calls-reference.mjs (2 additional source/model/target/native triples, 26 total).
+- 92184008c731b83d9749187e14169408c2247f20: same coexistence command (135).
