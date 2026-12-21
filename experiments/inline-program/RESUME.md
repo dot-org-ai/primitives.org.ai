@@ -3490,3 +3490,37 @@ two accepted different declaration slots with equal values. Native does not
 prove private provenance; the candidate must identify its own AST/IR
 slot and receiver, and may not borrow oracle output as evidence. Worker
 given pin/contract. No candidate/main/wire/admission changes in this audit.
+
+### Reusable lexical exact audit and independent async custody checkpoint
+
+Neutral primitives `3f813f7b8ad69b54655db83d6b31fceda746470c` /
+RPC lowerer `69b53906eb7e518f61502dcb25e3450b64b0bea2`: exact isolated
+focus 2/2, prepared broad 405/405. Oracle and four fixtures match parent
+independent pin byte-for-byte. Independent extra negative:
+use-before-declaration and expired block local fail source lowering;
+only an in-scope local validates after its own declaration, and a raw
+bad scalar reference placed in an unexecuted true arm fails the neutral
+reader preflight on false input. The actual candidate tests likewise
+reject a non-taken missing method and accept its empty-branch control.
+Alpha rename/nested and true shadow are admitted structural lowering.
+Replacing a genuine shadow declaration with equally valued outer slot is
+valid different bytes, not equivalent input evidence; ownership forgery
+fails validation and replacement fails exact fixture dispatch. Actual
+local Cap’n Web MessageChannel uses exact lane bytes and projects only
+result/trace; no historical registration, API or backing-wire change.
+Logs `~/esm-v5-recovered.xEu01C/reusable-lexical-audit.P7soni/{focus,independent-negative}.log`.
+This does not assert all function lifecycle semantics, arbitrary JS or
+whole-compiler proof.
+
+Separate async independent branch `codex/async-lexical-independent`,
+`36ce09410db9de7a52b27bd5a846c560ff5868cd` at
+`~/esm-v5-recovered.xEu01C/async-lexical-oracle.3v3e8v/prim`.
+Focused Node/Bun 3/3 each; eight deterministic authored native cases and
+withheld pulse before-observation/unsettled check. Outer vs true shadow
+produce same public normal result yet update different retained bindings;
+method pulse and explicit method throw both expose 17 but only fulfilled
+pulse reaches branch. Wrong cross-slot write, early write/observation and
+substituted entry-await token fail private evidence while same public
+projection is preserved. Public native observation cannot prove private
+binding or scheduling. Exact pin sent to independent candidate worker;
+no runtime API, production trust, restore, interpreter admission or push.
