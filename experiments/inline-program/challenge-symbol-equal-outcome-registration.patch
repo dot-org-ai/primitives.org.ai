@@ -1,0 +1,25 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 7d4e5e1..3477d3e 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -6510,6 +6510,11 @@ test('registered Symbol runs project local identity and keyFor without exporting
+     assert.throws(()=>run(malformed),/Outside/)
+     await assert.rejects(async()=>rpc.compare('first-session',profile,malformed),/artifact differs/)
+     await assert.rejects(async()=>rpc.compare('first-session',profile,other),/artifact differs/)
++
++    const sameOutcome=compile(typed('typed-fixture').replace('b: symbol = Symbol("typed-fixture")','b: symbol = Symbol("independent")'))
++    assert.notDeepEqual(sameOutcome,same)
++    assert.deepEqual(run(sameOutcome),run(same))
++    await assert.rejects(async()=>rpc.compare('first-session',profile,sameOutcome),/artifact differs/)
+     await assert.rejects(async()=>rpc.compare('second-session',profile,same),/artifact differs/)
+     await assert.rejects(async()=>rpc.compare('first-session',profile,same,{key:'typed-fixture'}),/no caller Symbol registry/)
+     assert.deepEqual(calls,[])
+@@ -6520,6 +6525,8 @@ test('registered Symbol runs project local identity and keyFor without exporting
+     assert.deepEqual(copy(a),native('typed-fixture'));assert.deepEqual(copy(b),native('typed-other'))
+     assert.deepEqual(copy(a.comparisons),[false,true,false]);assert.deepEqual(copy(b.comparisons),[false,false,false])
+     assert.deepEqual(copy(a.keys),copy(b.keys))
++    assert.deepEqual(Object.keys(a).sort(),['comparisons','keys'])
++    assert.deepEqual(Object.keys(a.keys[0]),['kind'])
+     assert.deepEqual(calls,['first-session','second-session'])
+   }finally{globalThis.fetch=saved}
+ })

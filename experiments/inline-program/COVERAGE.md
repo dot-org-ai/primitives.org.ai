@@ -1466,3 +1466,15 @@ distinct; same registry key aliases within each execution; empty registered key
 is not the undefined marker from keyFor(local). No raw symbols or process-wide
 registry observation in portable profile; no Symbol wire claim in these pins.
 Coverage still scoped, no Test262 run or kernel-checked implementation proof.
+
+### Symbol wire metadata and source evidence/authority separation
+ebafb4e (60 wire augmented), dd604a7 (59 wire augmented), 585bbb69
+(2 local callable+mapping). Symbol alternate literal description validly
+compiles and produces identical projected output but cannot pass the
+other artifact registration; pristine result only has comparisons and
+projected keys, no raw identity or registry handles. Source shifted by a
+comment verifies against its own text and has exactly the original envelope,
+but caller-supplied genuinely valid evidence still refuses on receiver wire
+before publication. No provenance or compiler-correctness proof. Callable
+fixture only invokes a verified literal nullary cell after owned await and
+publishes a scalar, not a function object or arbitrary JS. No new proof claim.

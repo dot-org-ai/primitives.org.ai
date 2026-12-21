@@ -839,3 +839,8 @@ Primitive v2 wire and Symbol local/typed detached gates:
 - 4f0e6827d1e37f8de0ed258ac3d7c7da27518f55: same coexistence command (58 with challenge-wire-hex-mixed-primitive.patch).
 - f4a91fa46a75bc393d952ed260777ac9bdc783fe: bun test experiments/durable-follow-up/portable-symbol.test.mjs (1 with challenge-symbol-empty-key.patch).
 - 1b4931e9399bf48ea131567ded89da6c1b746921: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (18).
+
+Symbol wire, source evidence boundary, and literal callable graph detached gates:
+- ebafb4ef805ca8435dd0aaf5052712e3e2567f88: same coexistence command (60 with challenge-symbol-equal-outcome-registration.patch).
+- dd604a73b95ee72a7be297c3551197dc8714854b: same coexistence command (59 with challenge-shifted-evidence-not-authority.patch).
+- 585bbb69bf1b6c74a45bb13c3fb7fc4d0c1d94ba: bun test experiments/durable-follow-up/{linked-namespace-callable,linked-source-manifest}.test.mjs (2).

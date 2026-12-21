@@ -1,0 +1,23 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 375b959..4dfa3c5 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -6405,7 +6405,9 @@ test('out-of-band source mapping proves correspondence but cannot grant receiver
+   forged.manifest.sites.find(({kind})=>kind==='await').owner='./side.mjs'
+   assert.throws(()=>verify(source,entry,forged),/site mismatch/)
+   assert.throws(()=>verify(source,entry,{...candidate,trace:[['./side.mjs',99]]}),/Invalid source mapping pair/)
+-  const shifted=compile({...source,'./priced.mjs':'// move tracked offset\n'+source['./priced.mjs']},entry)
++  const shiftedSource={...source,'./priced.mjs':'// move tracked offset\n'+source['./priced.mjs']}
++  const shifted=compile(shiftedSource,entry)
++  assert.deepEqual(verify(shiftedSource,entry,shifted),shifted.manifest)
+   assert.deepEqual(shifted.envelope,candidate.envelope)
+   assert.throws(()=>verify(source,entry,shifted),/site mismatch/)
+   assert.equal(describe(candidate.envelope).capability,profile)
+@@ -6439,6 +6441,7 @@ test('out-of-band source mapping proves correspondence but cannot grant receiver
+     await assert.rejects(async()=>rpc.execute('unregistered',profile,candidate.envelope,candidate.manifest),/source evidence cannot authorize/)
+     await assert.rejects(async()=>rpc.execute('original',profile,alternate.envelope),/artifact differs/)
+     await assert.rejects(async()=>rpc.execute('original',profile,candidate.envelope,forged.manifest),/source evidence cannot authorize/)
++    await assert.rejects(async()=>rpc.execute('original',profile,shifted.envelope,shifted.manifest),/source evidence cannot authorize/)
+     await assert.rejects(async()=>rpc.execute('original',profile,{...candidate.envelope,trace:[['./side.mjs',99]]}),/artifact differs/)
+     assert.deepEqual(publications,[])
+     const before=requests
