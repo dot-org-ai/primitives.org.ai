@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index cbf51ea..26dbbbf 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2581,8 +2581,10 @@ test('paused finally loop jump can replace pending JS return or throw', async ()
+       assert.deepEqual([a.label,a.step],[label,b.step])
+       assert.deepEqual(a.checkpoint.loopPending,{record:{kind:abrupt,value:i+1},target:null})
+       const bad=clone(a.checkpoint);bad.loopPending.record.value=999
++      const substituted=clone(a.checkpoint);substituted.loopPending.record.kind=abrupt==='return'?'throw':'return'
+       const reply={kind:'resolve',step:a.step,value:21+i}
+       assert.throws(()=>resumeSteppedPauseFunction(plan,bad,reply),/Outside/)
++      assert.throws(()=>resumeSteppedPauseFunction(plan,substituted,reply),/Outside/)
+       a=resumeSteppedPauseFunction(plan,clone(a.checkpoint),reply)
+       b=resumePauseFunction(plan,clone(b.checkpoint),reply)
+     }

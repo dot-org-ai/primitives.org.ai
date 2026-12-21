@@ -1027,3 +1027,17 @@ contiguous optional chain, and catchability/finally replay in the
 bounded profile. Independently replacing the genuine TypeError with
 another well-formed language tag (ReferenceError) in pending cleanup
 completion rejects. These are detached fixture suites, not broad proof.
+
+### Dependent module stage and paused completion replacement
+
+Detached 08ccb0c (39 wire), 69178089 (49 Module), 56690a8 (4 typed),
+3bc00dc (71 Values). The stage is known to the graph but cannot receive
+a successful reply until its prerequisite fulfills; rejection does not grant
+readiness. Local native controls compare pending owners, traces and outcomes.
+This is script- and profile-specific, not general host scheduling or authority.
+Typed awaited loop cleanup can replace a pending JS return with break and a
+pending JS throw with continue; native and routed runners agree. Independent
+replay mutation holds step, payload and target fixed and changes only pending
+completion kind (return↔throw); both mismatched records reject despite otherwise
+valid shape. Reproduce with challenge-loop-completion-kind.patch at 3bc00dc.
+Conformance only; no machine-check of the implementation.

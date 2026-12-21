@@ -655,3 +655,9 @@ Open DAG and grouped optional access under ~/projects/.esm-proof-audit:
 - 40039d493aa57c308cc607ef705239e1e8be17c0: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (48).
 - 24151ca1a01bc79b543066ae111cbef2bbf6f4c4: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (3).
 - db309929a835d9b7e1ee9f1090b2070a39bb83e1: bun test experiments/durable-follow-up/portable-step-state.test.mjs (70; 70 also with challenge-optional-error-tag.patch).
+
+Dependent open DAG and typed paused completion override (same detached-worktree root):
+- 08ccb0ce5bae1f96c2d50faa89f88d9e36f4ee46: same Cap’n Web coexistence command (39).
+- 691780897854fe66513277488e211671c1ed2946: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (49).
+- 56690a8074732b776453b77076a85e3641647c0c: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (4).
+- 3bc00dc80c9bfb6409c88ce2be64fc21512ab053: bun test experiments/durable-follow-up/portable-step-state.test.mjs (71; also 71 with challenge-loop-completion-kind.patch applied).
