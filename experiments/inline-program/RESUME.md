@@ -874,3 +874,9 @@ Async body/caller wire, logical accessor wire, parallel closure detached gates:
 - 62a9d21779917e7751702a5943da006a2ccf9adc: same coexistence command (67).
 - 9c2433f2b6142efac6e7126116c38fcdd50e5833: same coexistence command (67 with challenge-logical-accessor-skip-foreign-receipt.patch).
 - 0a4721eb8abe42ff25706244121d985757dc56cb: bun test experiments/durable-follow-up/lexical-callable.test.mjs (7 with challenge-parallel-async-closure-phase-swap.patch).
+
+Same-turn queue and scoped computed read detached gates:
+- 8fba1d83a9c5e993d89a2336faee8465cfedd107: bun test experiments/durable-follow-up/lexical-callable.test.mjs (8 with challenge-same-turn-queued-order.patch).
+- b2a48cb813bbe443f880c4935e6f166e5fa31080: bun test experiments/durable-follow-up/portable-accessor.test.mjs (3).
+- c7379744ea85468c8df0ee9adc53c25fe46dd837: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (22).
+Computed compound write engine diagnostic: node and bun each run computed-compound-order-native.mjs; see COVERAGE for intentional exclusion.

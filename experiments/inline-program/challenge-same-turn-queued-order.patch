@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 5debaa3..834fdc0 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -267,6 +267,14 @@ test('one host turn stages both deliveries before FIFO body and caller microtask
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 3) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
+     assert.throws(() => replayLinkedModulePrefix(envelope, witness, { exportRead, fixtureReplies: batch(reject) }), /prefix mismatch/)
++
++    const serialResult=runLinkedModuleEnvelope(envelope,{exportRead,fixtureReplies:batch(reject)})
++    assert.deepEqual({status:serialResult.status,output:serialResult.output},{status:result.status,output:result.output})
++    const swapped=structuredClone(witness)
++    const ordered=swapped.prefix[2].after.queue
++    assert.equal(ordered.length,2)
++    ordered.reverse()
++    assert.throws(()=>replayLinkedModulePrefix(envelope,swapped,options),/prefix mismatch/)
+   }
+   assert.throws(() => createLinkedModuleStepper(envelope, { exportRead, fixtureReplyBatch: batch(false).slice(0, 1) }), /fixture replies/)
+   assert.throws(() => createLinkedModuleStepper(envelope, { exportRead, fixtureReplyBatch: [batch(false)[0], batch(false)[0]] }), /stale owner/)

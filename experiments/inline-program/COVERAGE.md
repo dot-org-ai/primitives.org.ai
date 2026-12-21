@@ -1543,3 +1543,23 @@ and write log stay unchanged. Typed results preserve false versus 0. In
 parallel closure, swapping the genuine settled and held phases between
 real activations preserves scalar/owner/state counts but replay rejects on
 all delivery order/rejection fixtures. No generic scheduling or proof.
+
+### Same-turn async queue and computed property coercion
+8fba1d83 (8 augmented), b2a48cb (3), c737974 (22). Serial host deliveries
+and same-turn batch reach identical status/output, not equivalent queues.
+Reverse exactly the two genuine queued records after the second delivery
+and replay rejects for both fulfilled and rejecting modes. Native observations
+cover delivery checkpoints and first microtask ordering.
+
+Pin ECMA-262 17.0 (2026): [computed expression key](https://262.ecma-international.org/17.0/index.html#sec-evaluate-property-access-with-expression-key)
+creates the reference with the original name, [GetValue](https://262.ecma-international.org/17.0/index.html#sec-getvalue)
+normalizes that reference's name before the getter, and
+[compound evaluation](https://262.ecma-international.org/17.0/index.html#sec-assignment-operators-runtime-semantics-evaluation)
+uses that reference for GetValue before RHS and [PutValue](https://262.ecma-international.org/17.0/index.html#sec-putvalue)
+after RHS. Thus for this ordinary-object case the pinned normative sequence
+means one observable coercion. On the authored fixed diagnostic, Node v26.9.0
+observed string/get/RHS/string/set after success, Bun 1.3.4
+string/get/RHS/set; both observed one coercion and no write on RHS rejection.
+This observed engine divergence is not ambiguity in those algorithms.
+Keep computed compound **writes** excluded; modeled computed read has an
+independently tested string hint/get/RHS trace. No implementation change or proof.
