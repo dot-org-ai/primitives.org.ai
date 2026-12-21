@@ -1269,3 +1269,14 @@ before cursor or cleanup publication changes. Native controls distinguish
 inner handler, outer catch after inner cleanup, and escaping throw; exact
 typed emit is used. Local fixture authority only; no general generator or
 security/custody claim and no implementation proof.
+
+### Async generator initial pending queue and quoted name identity
+f17063d6 (1 augmented), 08a4772 (47 wire), aaee9bc1 (1 native/linked).
+Native holds both next promises pending before releasing dependency; result
+order agrees with owned queued next. Independently exchanging in the genuine
+queue from a different scalar next using the same ID/order fails journal
+replay, as does re-delivering the exact same fixture reply value.
+Quoted escape spelling that decodes to the same binding accepts the same
+registration, unlike effect-equivalent but structurally retargeted valid plan
+which only the unpinned reader accepts. General asynchronous scheduling and
+request kinds, origin authentication, and code proof are outside this gate.

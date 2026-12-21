@@ -1,0 +1,23 @@
+diff --git a/experiments/durable-follow-up/portable-async-generator.test.mjs b/experiments/durable-follow-up/portable-async-generator.test.mjs
+index 7892074..7a9407a 100644
+--- a/experiments/durable-follow-up/portable-async-generator.test.mjs
++++ b/experiments/durable-follow-up/portable-async-generator.test.mjs
+@@ -21,12 +21,18 @@ test('async generator queues competing next requests without stealing fixture or
+   const step=(kind,fields)=>{const next=stepAsyncGenerator(plan,clone(state),event(kind,fields));state=next.state;return next}
+   step('next',{id:0,value:90})
+   assert.deepEqual(step('tick').request,{step:0,label:'load'})
++  const waiting=clone(state)
++  const alternative=stepAsyncGenerator(plan,waiting,event('next',{id:1,value:99})).state
+   step('next',{id:1,value:91})
++  const withDifferentQueuedNext=clone(state)
++  withDifferentQueuedNext.queue=clone(alternative.queue)
++  assert.throws(()=>stepAsyncGenerator(plan,withDifferentQueuedNext,event('fixture-resolve',{step:0,value:5})),/Outside/)
+   assert.deepEqual(state.results,[])
+   assert.throws(()=>stepAsyncGenerator(plan,clone(state),event('next',{id:2,value:92})),/Outside/)
+   const bad=clone(state);bad.queue.reverse()
+   assert.throws(()=>stepAsyncGenerator(plan,bad,event('fixture-resolve',{step:0,value:5})),/Outside/)
+   step('fixture-resolve',{step:0,value:5})
++  assert.throws(()=>stepAsyncGenerator(plan,clone(state),event('fixture-resolve',{step:0,value:5})),/Outside/)
+   assert.throws(()=>stepAsyncGenerator(plan,clone(state),event('fixture-resolve',{step:0,value:6})),/Outside/)
+   step('tick');assert.equal(state.jobs[0].kind,'yield-reaction')
+   step('tick');assert.equal(state.results.length,0)

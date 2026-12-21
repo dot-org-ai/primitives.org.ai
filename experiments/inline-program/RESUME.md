@@ -753,3 +753,8 @@ Delegated throw and mixed-wire detached gates:
 - e504b19bbc9ad1fd8475c7323b14fe415bfb80f6: same coexistence command (46 with challenge-delegated-wire-sibling-frame.patch).
 - 485671cf9c14d53cac5cba748328ab03ac923d5c: bun test experiments/durable-follow-up/portable-generator.test.mjs (6 with challenge-delegated-other-catch.patch).
 - 63a76bd56d48846e631e34e3cbe945a6b7e66d65: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (4).
+
+Async generator request queue and quoted export detached gates:
+- f17063d6b33cdf0169decb2474d2e80f9b8c79c2: bun test experiments/durable-follow-up/portable-async-generator.test.mjs (1 with challenge-async-generator-alternate-queued-request.patch).
+- 08a4772018de295423a1ee6d08305bf25df84821: same coexistence command (47).
+- aaee9bc1ff8510a73393dcc319fa0f0cc42c146c: bun test experiments/durable-follow-up/quoted-export.test.mjs (1).
