@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index df33545..a0228b4 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2620,6 +2620,14 @@ test('two escaped closures have independent captures and one aliased identity ac
+     const reply={step:edge.step,kind:'resolve',value}
+     const forged=clone(state);forged.frame.closureCall.cell=1-forged.frame.closureCall.cell
+     assert.throws(()=>resumeSteppedPauseFunction(plan,forged,reply),/Outside/)
++    if (i === 0) {
++      // Both cells are 4; the other closure, environment, cell and base are coherent.
++      const wrongOwner=clone(state)
++      const adjacent=state.closures.records[1]
++      wrongOwner.frame.closureCall={closure:adjacent.id,environment:adjacent.environment,
++        cell:adjacent.cell,base:state.frame.closureCall.base}
++      assert.throws(()=>resumeSteppedPauseFunction(plan,wrongOwner,reply),/Outside/)
++    }
+     edge=resumeSteppedPauseFunction(plan,clone(state),reply)
+   }
+   assert.equal(distinct.size,3)

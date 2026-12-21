@@ -1041,3 +1041,17 @@ replay mutation holds step, payload and target fixed and changes only pending
 completion kind (return↔throw); both mismatched records reject despite otherwise
 valid shape. Reproduce with challenge-loop-completion-kind.patch at 3bc00dc.
 Conformance only; no machine-check of the implementation.
+
+### Two escaped closure activations (f796adc / e423109)
+
+Exact detached Values 72/72 and typed handoff 5/5. Independent replay
+control substitutes the adjacent existing closure, environment AND cell as a
+coherent triple at the first pause while the two captures are both 4, leaving
+the base, step, alias map and supplied value untouched. Replay rejects;
+numeric equivalence of current captures does not authorize switching activation.
+The unmodified continuation matches actual native fixture result 14 and
+observations true, false, 10, 18, 4; three pause occurrences are distinct.
+The typed suite executes the emitted artifact and preserves separate checker
+errors for bad parameter type and inaccessible capture. Bounded to the admitted
+factory/call shape: no general lexical environment semantics, host retention
+or authority, or machine-checked implementation proof.

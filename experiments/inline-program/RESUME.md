@@ -661,3 +661,7 @@ Dependent open DAG and typed paused completion override (same detached-worktree 
 - 691780897854fe66513277488e211671c1ed2946: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (49).
 - 56690a8074732b776453b77076a85e3641647c0c: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (4).
 - 3bc00dc80c9bfb6409c88ce2be64fc21512ab053: bun test experiments/durable-follow-up/portable-step-state.test.mjs (71; also 71 with challenge-loop-completion-kind.patch applied).
+
+Bounded escaped closure environment audit:
+- f796adcd2fbbb5619bfda7651669348b8e3f9c9b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (72, pristine and with challenge-closure-aligned-adjacent.patch).
+- e42310972f46c8bf812295180915aecbfc770ad4: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (5).
