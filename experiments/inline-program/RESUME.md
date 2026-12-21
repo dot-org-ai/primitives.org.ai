@@ -452,3 +452,9 @@ Intrinsic adoption gate under ~/projects/.esm-proof-audit:
 Adoption cohorts under ~/projects/.esm-proof-audit:
 - 863f1258f3f45e29679cae38cf161fe76831d4da: same coexistence command (26).
 - 7b9288eaca9a6416faed9977f4c087653a7236d8: bun test experiments/durable-follow-up/portable-step-state.test.mjs (36; 36 with challenge-adopted-rejection-kind.patch).
+
+Rejected adoption and finally, under ~/projects/.esm-proof-audit:
+- 294d4e6b1b0897e850c0ebe73ebe15d80a316959: same coexistence command (26).
+- 0cafd35228f08f816d28b807fad67e13451d5b27: bun test experiments/durable-follow-up/{typescript-promise-adoption,typescript-function-port}.test.mjs (1 each in separate runs).
+- b7504d80426ac10f20fcae414d7ee521ef990bfb: bun test experiments/durable-follow-up/portable-step-state.test.mjs (37; 37 with challenge-finally-scalar-substitution.patch).
+- a9aa4b7c4320c63b93ee1e0aee27778c676992be: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (25).

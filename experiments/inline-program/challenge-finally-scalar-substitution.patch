@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 5327233..e057cb5 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1475,6 +1475,12 @@ test('intrinsic finally preserves or replaces settlement with native reaction ti
+     const kinds=[]
+     for (let i=0; i<50 && !state.outcome; i++) {
+       if (state.frame.reaction) kinds.push(state.frame.reaction.kind)
++      if (state.frame.reaction?.kind === 'resume-await' && !abrupt) {
++        const substituted = clone(state)
++        substituted.frame.reaction.settled.value = 99
++        assert.throws(() => stepExplicitState(plan, substituted), /Outside/)
++      }
++
+       state=stepExplicitState(plan,clone(state)).state
+     }
+     assert.deepEqual(kinds, abrupt ? ['then','then','resume-await'] :

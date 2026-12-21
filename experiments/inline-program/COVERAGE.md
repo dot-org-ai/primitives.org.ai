@@ -680,3 +680,11 @@ establish arbitrary thenable assimilation or general microtask equivalence.
 control changes only the settled tag from reject to resolve during forward;
 the same job ID and scalar do not make that altered state valid. Rejected
 adoption was not in the audited wire or pinned Module ref at this gate.
+
+294d4e6 verifies rejected adoption over wire; a9aa4b7 passes bounded Module
+rejection adoption separately. 0cafd35 verifies exact TS emission through
+owned adoption and direct-throw controls. b7504d8 checks Promise finally
+normal/abrupt outcomes and native pulse timing. Independently substituting
+the normal cleanup value 99 onto the final internal resume rejects, whether
+the original input fulfilled or rejected; valid execution still matches
+native. No generic Promise semantics or portable authority claim.
