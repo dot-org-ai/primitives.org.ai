@@ -2002,3 +2002,31 @@ at this checkpoint: primitives `9d4a117ae02455cf0447f94d391b917f6481142e`,
 RPC `8753ed04204e55006a272249125ddd7e67ad863d`; reported and durable
 `~/v6-reverify.3tvC2I/loop-full.log` confirms 312/312 across 53 files (69.59s).
 Original old WIP and shadow clones untouched; nothing pushed.
+
+### Registered repeated for-of suspension site
+
+Recovered integration branch `codex/graphdl-registered-v5-recovered` is now
+`e377f2e2c352b6b2f5c23a7f4ee64a7b0019e2d9` in `~/esm-v5-recovered.xEu01C/rpc`.
+Pins from the local read-only shadow clones: primitives
+`9d4a117ae02455cf0447f94d391b917f6481142e` and RPC
+`8753ed04204e55006a272249125ddd7e67ad863d`. Focused 1/1; fresh full mixed
+manifest **288/288**, zero failures (Bun 1.3.4, reported 90.14s;
+`~/esm-v5-recovered.xEu01C/loop-mixed-full.log`).
+
+Four strict TS 5.9.3 byte-exact fixtures match native and both Program
+interpreters. One static site generates fresh dynamic occurrences. Mutation
+changes the next read to 9; break prevents extra reads; skip breaks before
+opening an await; rejection leaves no export; exhaustion reaches the third
+value. The same actual registered socketless batch preserves the previous
+cursor vector byte-for-byte, rejects valid cross-owner/profile substitutions
+and receipt injection, and withholds private cursor/continuation state.
+
+Separate independent suites, **not** registered mixed gates:
+- Synchronous loop cleanup: primitives `388bb831a8b64bfc9d60a7344f8233141a0178ce`,
+  RPC `3b09a4a3d326fce61f7dfc3467fda7531bb9b471`, **313/313**,
+  `~/v6-reverify.3tvC2I/finally-full.log`.
+- Awaited cleanup: primitives `e985b25b6d3d729a23a93995ed4ed8c850283a13`,
+  RPC `beceb74f572e8b70d8f365b10dd79af58aef86f7`, **314/314**,
+  `~/v6-reverify.3tvC2I/await-finally-full.log`.
+
+Original WIP and shadow clones untouched; nothing pushed.
