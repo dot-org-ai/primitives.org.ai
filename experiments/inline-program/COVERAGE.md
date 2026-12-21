@@ -1146,3 +1146,17 @@ plan, admitted with changed object identity result, not rejection; validation
 does not attest the provenance of the artifact or prove its source equivalence.
 Array tests cover admitted elisions/holes/later reads after a paused default,
 not arbitrary iterator protocols, host loading or code proof.
+
+### Receiver-side registration vs structural/byte identity and bounded array rest
+
+88f14773 (42, independently augmented wire), 7f92984f (42 earlier wire),
+and 8588a6c (80 native/stepped Values) pass detached. Added field claiming
+the unchanged owner fails receiver structural equality with no runner
+or publication. Reversing entry and host object-key insertion order
+changes JSON serialization order but does not change record structure;
+this is accepted and runs once using the stored artifact. This does not
+generalize to changing embedded JSON bytes, and neither registration nor
+structural equality authenticates the caller or proves source provenance.
+Native admitted array rest distinguishes a present own undefined produced
+from a source hole, and later reads after a paused default. No arbitrary
+iterators, deployment, or proof of the implementation.

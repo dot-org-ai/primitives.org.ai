@@ -701,3 +701,8 @@ Canonical JSON provider, mixed wire and array iterator detached gates:
 - 158a942dc5c7d48ec48aafa1454f78577656f47f: same coexistence command (42).
 - c2e26d9d41c78adcdf862613ee9e7d2f0ec0d3ba: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (12).
 - c079c0efcd0eca874b7bbf47be8883c27f9ee485: bun test experiments/durable-follow-up/portable-step-state.test.mjs (79).
+
+Receiver registration, earlier mixed policy, and array rest gates (detached):
+- 88f14773c373ab640f5ddfc44df057554fe1a1a4: same coexistence command (42 with challenge-registration-structural.patch).
+- 7f92984f7ea57ad19481d9e2472bd5f6019de989: same coexistence command (42).
+- 8588a6cb1825815e9dd64f2b8dcdf245a56e539b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (80).

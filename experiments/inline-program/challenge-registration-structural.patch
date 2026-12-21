@@ -1,0 +1,28 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 1b1f080..f54f36b 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -4564,6 +4564,10 @@ test('owned JSON bytes and import metadata negotiate separate readers in one loc
+     assert.deepEqual(published,[])
+     assert.equal(linkedRuns,3,'three invalid unpinned attempts were dispatched before their interpreters refused')
+     const beforePinned=linkedRuns
++
++    const changedShape=copy(linked)
++    changedShape.host.claimedOwner='json-fixture'
++    await assert.rejects(async()=>rpc.checkRegistered('json-fixture',linkedJson,changedShape),/artifact differs/)
+     await assert.rejects(async()=>rpc.checkRegistered('json-fixture',linkedJson,retarget),/artifact differs/)
+     await assert.rejects(async()=>rpc.checkRegistered('json-fixture',linkedJson,alternate),/artifact differs/)
+     await assert.rejects(async()=>rpc.checkRegistered('another-owner',linkedJson,linked),/unregistered artifact owner/)
+@@ -4586,5 +4590,12 @@ test('owned JSON bytes and import metadata negotiate separate readers in one loc
+     assert.deepEqual(m.trace.map(([,v])=>v),native(metaDir))
+     assert.deepEqual(p,{status:'ok',trace:[['./entry.mjs',2]]})
+     assert.deepEqual(published.sort(),[json,linkedJson,linkedJson,linkedJson,meta,plain,'registered:'+linkedJson].sort())
++
++    const reordered=Object.fromEntries(Object.entries(linked).reverse())
++    reordered.host=Object.fromEntries(Object.entries(linked.host).reverse())
++    assert.notEqual(JSON.stringify(reordered),JSON.stringify(linked))
++    const registrationRuns=linkedRuns
++    assert.deepEqual(await rpc.checkRegistered('json-fixture',linkedJson,reordered),d)
++    assert.equal(linkedRuns,registrationRuns+1)
+   }finally{globalThis.fetch=saved}
+ })
