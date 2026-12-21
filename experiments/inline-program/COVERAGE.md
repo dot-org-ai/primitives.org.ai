@@ -1909,3 +1909,7 @@ The bounded strict/default frame preserves supplied tuple separately from defaul
 ### Named early return and prior strict/default wire
 
 Independent equal-result fixture changes the later branch offset so early and fallthrough return 13 at the same first input. Native traces still distinguish helper arguments 3 vs 2. Linked branch local initializes only on the selected early arm, and reading it from the fallthrough is refused before execution. The earlier 91fbcf6 wire checkpoint covers common raw-actual/defaulted-formal behavior, not this early-return grammar. Separate bounded Number/String primitive coercion and unchanged checked emit suites pass; neither general object coercion nor new wire or theorem is implied.
+
+### Fallthrough conditional write and earlier early-return wire
+
+An independent alternate returns 13 on both paths at inputs 1 and 2 while native and linked traces show a write only in the selected arm (7→8); the common continuation reads 8 either way. A selected write to an unavailable target is refused at compile admission, not treated as an observable successful join. The executable standards matrix has this extra finite row. The exact 36130ab wire checkpoint transports the prior scoped early-return feature, not fallthrough optional writes.

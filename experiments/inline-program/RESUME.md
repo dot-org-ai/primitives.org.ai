@@ -1225,3 +1225,8 @@ Named early return, prior common-frame wire, and bounded conversions:
 Local standards breadth inventory:
 - Node v26.9.0 and Bun 1.3.4 available; no Lean, Lake, Elan, Coq/Rocq, Agda or Z3 on checked PATH. No vetted Test262 corpus or metadata surfaced in bounded local repository/dependency scan; recorded reference bc82ccc not locally resolved. No installation or network.
 - See STANDARDS-FIXTURE-MATRIX.md. Ledger `node ecma-fixture-matrix.mjs --verify > /tmp/esm-standards-matrix.json` reran eight closed local coverage rows, not official Test262. Explicit normative anchor hints, exact local checks, phase/exclusion list and no-proof boundary.
+
+Fallthrough write and earlier early-return wire:
+- 6dc984c79b1ac25291ff5a13467f7a385a102938: bun test experiments/durable-follow-up/lexical-callable.test.mjs (69); ledger bun check-fallthrough-equal-result.mjs ~/projects/.esm-proof-audit/6dc984c7 (same result/different write and absent-target negative).
+- 36130ab0afa9f54d44783d2a6337ac76be13fde1: same coexistence command (159; prior scoped early return, not fallthrough).
+- node ecma-fixture-matrix.mjs --verify (9 authored rows, no official Test262).
