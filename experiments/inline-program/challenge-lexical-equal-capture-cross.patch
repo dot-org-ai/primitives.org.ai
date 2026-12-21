@@ -1,0 +1,22 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index d7524bd..23e2739 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -25,5 +25,17 @@ test('same nullary body closes over two owned cells; a namespace route invokes t
+   const forged = structuredClone(envelope)
+   forged.modules.find(({ url }) => url === './a.mjs').steps.find(([tag]) => tag === 'eval-default-callable')[2][1] = './b.mjs:closed'
+   assert.throws(() => runLinkedModuleEnvelope(forged), /Invalid linked defining/)
++
++  const equalSource={...sources,'./b.mjs':sources['./b.mjs'].replace('11','7')}
++  const equal=compileNamespaceSourceMapping(equalSource,entry)
++  const port={exportRead:{module:entry,export:'answer',type:'number',cell:entry+':answer'}}
++  assert.equal(runLinkedModuleEnvelope(equal.envelope,port).output.value,7)
++  const crossed=structuredClone(equal.envelope)
++  const left=crossed.modules.find(({url})=>url==='./a.mjs').steps.find(([tag])=>tag==='eval-default-callable')[2]
++  const right=crossed.modules.find(({url})=>url==='./b.mjs').steps.find(([tag])=>tag==='eval-default-callable')[2]
++  ;[left[1],right[1]]=[right[1],left[1]]
++  assert.throws(()=>runLinkedModuleEnvelope(crossed,port),/Invalid linked defining/)
++  assert.throws(()=>runLinkedModuleEnvelope(equal.envelope,{exportRead:{...port.exportRead,cell:'./b.mjs:closed'}}),
++    /cell provenance mismatch/)
+   assert.throws(() => compileNamespaceSourceMapping({ ...sources, './a.mjs': sources['./a.mjs'].replace('const', 'let') }, entry), /immutable scalar capture/)
+ })

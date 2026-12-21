@@ -844,3 +844,7 @@ Symbol wire, source evidence boundary, and literal callable graph detached gates
 - ebafb4ef805ca8435dd0aaf5052712e3e2567f88: same coexistence command (60 with challenge-symbol-equal-outcome-registration.patch).
 - dd604a73b95ee72a7be297c3551197dc8714854b: same coexistence command (59 with challenge-shifted-evidence-not-authority.patch).
 - 585bbb69bf1b6c74a45bb13c3fb7fc4d0c1d94ba: bun test experiments/durable-follow-up/{linked-namespace-callable,linked-source-manifest}.test.mjs (2).
+
+Lexical callable capture and mixed registered wire detached gates:
+- ec78a827312b05c5518fe3b69dcfe8da0fc48bed: bun test experiments/durable-follow-up/lexical-callable.test.mjs (1 with challenge-lexical-equal-capture-cross.patch).
+- 6769a40635fca0b7c0dccefe8cfeab1c1e2e7af3: same coexistence command (61).

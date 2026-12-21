@@ -1478,3 +1478,15 @@ but caller-supplied genuinely valid evidence still refuses on receiver wire
 before publication. No provenance or compiler-correctness proof. Callable
 fixture only invokes a verified literal nullary cell after owned await and
 publishes a scalar, not a function object or arbitrary JS. No new proof claim.
+
+### Lexical capture exact owner and scalar-only call publication
+ec78a827 (1 native/linked with added control), 6769a40 (61 local registered
+wire). Identical nullary bodies capture separate module-owned immutable cells;
+native reference returns [7,11,7] observation order and numeric answer 11.
+With both captured values made 7, swapping both genuine typed cells between
+owners still rejects. Attempting to read a raw closed cell through the typed
+answer port rejects provenance even though both cells contain 7. Wire exposes
+trace, answer and diagnostic initial uninitialized cell IDs, not raw capture
+values or functions as handles. Source mapping cannot authorize execution.
+This is a held-out conformance/admission test, not proof of arbitrary closure
+conversion or typed publication.
