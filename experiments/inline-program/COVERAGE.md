@@ -1500,3 +1500,13 @@ Native genuine fixture distinguishes true alias, false equality for separate
 same-argument activations, and TDZ with no early trace; wire agrees and
 has no typed output on TDZ. Not general closures, source provenance,
 arbitrary language proof, or host custody.
+
+### Mutable closure factory equal-value ownership and initial RegExp
+f9480f3 (63 augmented wire), c8c5b40 (4 native/linked), bf2c094 (1 native/step).
+Held-out source really executes second then first instead of first then second;
+both own cells start 7 and gain the same delta; public trace [10,10,13] and
+answer 13 stay identical. Submitting its genuine observation prefix under the
+original plan fails replay; original registration refuses the alternate
+otherwise admitted artifact. Native exact fixtures also distinguish scoped
+RegExp aliases and fresh literal state; no RegExp wire claim on these pins.
+Lean still not on PATH, no download attempted. Conformance only.

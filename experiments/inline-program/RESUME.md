@@ -852,3 +852,8 @@ Lexical callable capture and mixed registered wire detached gates:
 Canonical parameter factory detached gates:
 - f19fae0653a40b396fd2c180d1738ced105c66b1: same coexistence command (62 with challenge-factory-equal-capture-alias-registration.patch).
 - 0d1df6b8c5a903de870fb0e1ebfb3858cf78674e: bun test experiments/durable-follow-up/lexical-callable.test.mjs (3).
+
+Mutable closure factory and initial RegExp detached gates:
+- f9480f3de5581070672e5e0762373151744933b4: same coexistence command (63 with challenge-mutable-factory-equal-reorder.patch).
+- c8c5b40f750dddd324bfc59279402fa9584b676a: bun test experiments/durable-follow-up/lexical-callable.test.mjs (4).
+- bf2c094dbd585cfb317a0f5f4be5079c7cac5245: bun test experiments/durable-follow-up/portable-regexp.test.mjs (1; no RegExp wire claim).

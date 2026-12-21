@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index f55e810..2f5bc41 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -6720,6 +6720,15 @@ test('owned mutable closure factories preserve distinct cells at equal values wi
+   try{
+     const rpc=RPC(http('https://fixture.invalid/mutable-parameter-factory'))
+     await assert.rejects(async()=>rpc.mutable('original',profile,shifted.envelope),/artifact differs/)
++
++    const reordered=compile({...source,[entry]:source[entry].replace(
++      'observe(first())\nobserve(second())','observe(second())\nobserve(first())')},entry)
++    const reorderedStepper=stepper(reordered.envelope,binding)
++    const reorderedStep=reorderedStepper.step()
++    assert.deepEqual(reorderedStepper.result(),checkpoint.result())
++    assert.notDeepEqual(reordered.envelope,base.envelope)
++    assert.throws(()=>replay(base.envelope,{...proof,prefix:[reorderedStep]},binding),/prefix mismatch/)
++    await assert.rejects(async()=>rpc.mutable('original',profile,reordered.envelope),/artifact differs/)
+     await assert.rejects(async()=>rpc.mutable('alternate',profile,base.envelope),/artifact differs/)
+     await assert.rejects(async()=>rpc.mutable('original',profile,base.envelope,wronglyOwned),/no caller mutation/)
+     await assert.rejects(async()=>rpc.mutable('original',oldReader.requiredLinkedEnvelopeCapability(prior.envelope),base.envelope),/wrong mutable factory reader/)
