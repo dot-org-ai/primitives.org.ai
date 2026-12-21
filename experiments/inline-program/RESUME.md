@@ -1188,3 +1188,8 @@ Owned undefined ESM and earlier scalar-reply/2 wire:
 Independent closed typed-port model/bridge:
 - node check-typed-port-publication.mjs (25 input pairs vs native, 50 unavailable, 3 malformed, 2 deliberately killed mutations).
 - In disposable exact 33386a1722c922d31cc890bd978c8e77422ed24f checkout, apply trace-typed-port-wire.patch relative to experiments/durable-follow-up, run coexistence with normal local fixture staging (optionally add bun test -t 'ready ESM undefined feeds'), capture both streams to a log; from ledger, node compare-typed-port-wire.mjs LOG (five projected real wire lanes, asserted pending rejection, actual ready tagged result). Observation logging only. Restore original fixture afterwards; neither process adds host authority.
+
+Raw rest and adjacent BigInt checkpoint:
+- 559ec184f4638b89541779bfc8a9b44cdc0cbdc0: bun test experiments/durable-follow-up/lexical-callable.test.mjs (63); ledger bun check-rest-count-raw-control.mjs ~/projects/.esm-proof-audit/559ec184 (return-equals variant and native raw rest observation).
+- d822905452c19135f72b607a145e3a03e32c83d0: same coexistence command (151); actual checked BigInt wire output; rest wire not established at this revision.
+- node check-typed-port-publication.mjs rerun (25 native, 50 unavailable, 3 malformed, 2 killed mutants; unchanged finite scope).
