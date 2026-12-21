@@ -2055,3 +2055,29 @@ Separate independent nested cleanup suite: **315/315**, primitives
 `~/v6-reverify.3tvC2I/double-finally-full.log`. Nested cleanup is not part
 of this registered mixed gate. Local controlled evidence, not general
 language semantics or formal proof; original WIP untouched and no push.
+
+## Registered mixed nested awaited cleanup and lexical catch
+
+RPC integration locally at `1e6fc5453e876bebac651734636a1a05d19a0abc`.
+Nested exact pins `948e3588126e2c9a841fe326d062c29120e48a52` /
+`575abf00265df31bbbb96d05e4acbfc36500ba0c` and lexical catch pins
+`3bd7c45da37d41b5d83ea0d3bf59115a2f1a53ad` /
+`689eeb57632e199f6b75033ea5ff003ea2f80ede`. Focused 1/1; fresh mixed
+**290/290** with zero failures, 97.28s
+(`~/esm-v5-recovered.xEu01C/catch-mixed-full.log`).
+
+Nine strict TS 5.9.3 emit/native/independent-reference/adapter fixtures pin
+body → inner → outer chronology, replacement of pending completions, and
+retained numeric catch binding which is released before finally. Receipts
+with equal outward reasons (43 within catch, 99 across cleanup profiles)
+but different bytes/chronology fail registration; private continuation
+fields are withheld. Both older /3 and /4 regenerate byte-identically
+on both newer compilers, with identical receiver traces, and coexist in
+one actual socketless Cap’n Web batch. Separate lexical catch suite
+**316/316** (`~/v6-reverify.3tvC2I/lexical-catch-full.log`).
+
+Independent mixed error-domain suite, **not** a registered mixed gate:
+`fbd88eec29b5e8e9a67cb4f148e02803a2a2271d` /
+`60559bc43fc2bfee6d9e75ec99522892b9e33f7e`, **317/317**
+(`~/v6-reverify.3tvC2I/mixed-completion-full.log`). Local evidence only;
+original WIP untouched. Nothing pushed, merged, or deployed.
