@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index ad95b08..d7d8642 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1443,6 +1443,13 @@ test('rejected adoption differs from direct throw by two owned turns', async ()
+       if (state.frame.reaction) {
+         jobs.push(state.frame.reaction)
+         assert.throws(() => stepExplicitState(plan, clone(state), {kind:'reject',value:'external',step:0}), /Outside/)
++        if (state.frame.reaction.kind === 'forward-adoption') {
++          const wrongKind = clone(state)
++          assert.equal(wrongKind.frame.reaction.settled.kind, 'reject')
++          wrongKind.frame.reaction.settled.kind = 'resolve'
++          assert.throws(() => stepExplicitState(plan, wrongKind), /Outside/)
++        }
++
+       }
+       state = stepExplicitState(plan,clone(state)).state
+     }

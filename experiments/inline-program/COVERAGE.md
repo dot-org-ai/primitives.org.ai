@@ -673,3 +673,10 @@ substitutes the preceding authentic stage at both new job boundaries and
 offers an external rejection on the same site; neither validates. Module
 4208850 separately passes its bounded adoption tests. The fixtures do not
 establish arbitrary thenable assimilation or general microtask equivalence.
+
+863f125 tests fulfilled adoption against scalar control on in-process wire.
+7b9288e separately checks rejected adoption versus direct throw in Values
+(two additional owned turns with native pulse fixture). Independent state
+control changes only the settled tag from reject to resolve during forward;
+the same job ID and scalar do not make that altered state valid. Rejected
+adoption was not in the audited wire or pinned Module ref at this gate.
