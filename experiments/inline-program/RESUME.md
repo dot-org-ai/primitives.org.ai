@@ -1086,3 +1086,7 @@ Typed expression tree normalization, conditionals on wire, sparse defaults:
 - a662ecb5de1c62fa94d4055b2cb75fdd97ecbf7a: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (4 with challenge-defaults-presence-vs-payload.patch).
 - b10da6b9fb4220e66d030ce5504a8a0e5cf8333d: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (46).
 - ac60514aa34cdfdaa35a4f12a07dfef9141ab7e4: same coexistence command (125).
+
+Ordered lexical binding and normalized expression wire:
+- d688d758cbbef656b7854e9f61d3181465d7ee52: bun test experiments/durable-follow-up/lexical-callable.test.mjs (44); add this worktree as sixth optional pin to compare-observed-calls-reference.mjs (2 new independent triples, 12 total).
+- 7715c4965ff9cf0fb61ca88135c8959caabd487f: same coexistence command (126).

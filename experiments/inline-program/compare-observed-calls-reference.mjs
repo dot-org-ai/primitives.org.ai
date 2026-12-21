@@ -50,9 +50,19 @@ function sourceModel(text,side){
   const name=t[i++];if(!/^[a-z]+$/.test(name)||fns.has(name)||fns.size>=4)throw Error('Outside declaration')
   take('=','(','n',')','=>')
   let first, result
-  if(eat('{')){first=expression();take(';','return');result=expression();take('}')}
+  const bindings=[]
+  if(eat('{')){
+   if(t[i]!=='const'&&t[i]!=='let'){first=expression();take(';')}
+   while(eat('const')||eat('let')){
+    const binding=t[i++]
+    if(!/^[a-z][a-zA-Z]*$/.test(binding??'')||binding==='n'||bindings.some(x=>x[0]===binding)||bindings.length>=2)
+     throw Error('Outside source binding')
+    take('=');bindings.push([binding,expression()]);take(';')
+   }
+   take('return');result=expression();take('}')
+  }
   else result=expression()
-  fns.set(name,{first,result})
+  fns.set(name,{first,result,bindings})
  }
  const top=[]
  while(t[i]==='observe')top.push(expression())
@@ -61,24 +71,30 @@ function sourceModel(text,side){
  if(i!==t.length)throw Error('Outside top-level source')
  const trace=[Number(sideTokens[2])], entered=[]
  let steps=0
- function evaluate(x,n,active=[]){
+ function evaluate(x,n,active=[],env=new Map()){
   if(++steps>128)throw Error('Outside evaluation budget')
   if(Number.isSafeInteger(x))return x
   const [op,a,b]=x
-  if(op==='name'&&a==='n'&&Number.isSafeInteger(n))return n
-  if(op==='plus')return evaluate(a,n,active)+evaluate(b,n,active)
-  if(op==='less')return evaluate(a,n,active)<evaluate(b,n,active)
-  if(op==='choose')return evaluate(evaluate(a,n,active)?b:x[3],n,active)
-  if(op==='seq'){evaluate(a,n,active);return evaluate(b,n,active)}
+  if(op==='name'){
+   if(a==='n'&&Number.isSafeInteger(n))return n
+   if(env.has(a)&&Number.isSafeInteger(env.get(a)))return env.get(a)
+   throw Error('Source local unavailable before initialization: '+a)
+  }
+  if(op==='plus')return evaluate(a,n,active,env)+evaluate(b,n,active,env)
+  if(op==='less')return evaluate(a,n,active,env)<evaluate(b,n,active,env)
+  if(op==='choose')return evaluate(evaluate(a,n,active,env)?b:x[3],n,active,env)
+  if(op==='seq'){evaluate(a,n,active,env);return evaluate(b,n,active,env)}
   if(op==='call'){
-   const value=evaluate(b,n,active)
+   const value=evaluate(b,n,active,env)
    if(a==='observe'){assert(Number.isSafeInteger(value));trace.push(value);return undefined}
    const fn=fns.get(a)
    if(!fn||active.includes(a)||active.length>=4)throw Error('Outside call graph')
    const stack=[...active,a]
    entered.push(a)
-   if(fn.first)evaluate(fn.first,value,stack)
-   return evaluate(fn.result,value,stack)
+   const locals=new Map()
+   if(fn.first)evaluate(fn.first,value,stack,locals)
+   for(const [name,init] of fn.bindings)locals.set(name,evaluate(init,value,stack,locals))
+   return evaluate(fn.result,value,stack,locals)
   }
   throw Error('Outside observed-call evaluation')
  }
@@ -114,18 +130,18 @@ for(const flip of [false,true]){
 assert.throws(()=>sourceModel(baseline[entry].replace('observe(50)','unapproved(50)'),baseline[side]),/Outside call graph/)
 console.log('2 independent observed-call parser/model/target/native comparisons, incl equal result/different visible order')
 
-for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[process.argv[5],'conditional'],[process.argv[6],'expression']]){
+for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[process.argv[5],'conditional'],[process.argv[6],'expression'],[process.argv[7],'local']]){
  if(!pin)continue
- const paired=kind==='paired', conditional=kind==='conditional', expression=kind==='expression'
+ const paired=kind==='paired', conditional=kind==='conditional', expression=kind==='expression', local=kind==='local'
  const dagRoot=join(resolve(pin),'experiments/durable-follow-up')
  const dagLoad=f=>import(pathToFileURL(join(dagRoot,f)).href)
  const {compileNamespaceSourceMapping:compile,verifyNamespaceSourceMapping:verify}=await dagLoad('linked-source-manifest.mjs')
  const {createLinkedModuleStepper:step}=await dagLoad('linked-module-envelope.mjs')
- const folder=join(dagRoot,'lexical-callable-fixtures',expression?'expression-call':conditional?'conditional-call':paired?'paired-calls':'call-dag')
+ const folder=join(dagRoot,'lexical-callable-fixtures',local?'local-call':expression?'expression-call':conditional?'conditional-call':paired?'paired-calls':'call-dag')
  const original=Object.fromEntries([entry,side].map(f=>[f,readFileSync(join(folder,f),'utf8')]))
  const oldDag=compile(original,entry)
  for(const flip of [false,true]){
-  const [oldOrder,newOrder]=expression?['g(h(n + 2))','h(g(n + 2))']:conditional?['g(n + 5) + h(n + 7)','h(n + 7) + g(n + 5)']:paired?['g(n + 2) + h(n + 1)','h(n + 1) + g(n + 2)']:
+  const [oldOrder,newOrder]=local?['const value = g(n + 1); let next = h(value + value); return next + value','const prior = g(n + 1); let next = h(prior + prior); return next + prior']:expression?['g(h(n + 2))','h(g(n + 2))']:conditional?['g(n + 5) + h(n + 7)','h(n + 7) + g(n + 5)']:paired?['g(n + 2) + h(n + 1)','h(n + 1) + g(n + 2)']:
    ['leaf((observe(60), n + 3)) + (observe(70), 9)','(observe(70), 9) + leaf((observe(60), n + 3))']
   assert.equal(original[entry].split(oldOrder).length,2)
   const source={...original,[entry]:flip?original[entry].replace(oldOrder,newOrder):original[entry]}
@@ -142,7 +158,16 @@ for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[pro
   const output=m.result(), projection={trace:model.trace,latest:model.latest}
   assert.deepEqual({trace:output.trace.map(([,x])=>x),latest:output.output.value},projection)
   assert.deepEqual(internal,model.entered)
-  if(expression){
+  if(local){
+   assert.deepEqual(model.trace,[9,2,14,30,3,16,33,1,12])
+   assert.deepEqual(internal,['f','g','h','f','g','h','f','g','h'])
+   assert.equal(model.latest,27)
+   for(const bad of ['value','next']){
+    const invalid={...source,[entry]:original[entry].replace('g(n + 1)','g('+bad+' + 1)')}
+    assert.throws(()=>sourceModel(invalid[entry],invalid[side]),/before initialization/)
+    assert.throws(()=>compile(invalid,entry),/Local used before initialization/)
+   }
+  }else if(expression){
    assert.deepEqual(model.trace,flip?[9,3,2,19,4,9,18,2,1]:[9,3,2,19,4,13,18,2,1])
    assert.deepEqual(internal,flip?['f','g','h','f','g','h','f','g','h']:['f','g','h','f','h','g','f','g','h'])
    assert.equal(model.latest,17)
@@ -169,5 +194,5 @@ for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[pro
    assert.deepEqual(native,projection)
   }finally{rmSync(dir,{recursive:true,force:true})}
  }
- console.log(expression?'2 normalized expression source/model/target/native comparisons; nested arguments reverse effect and visit order at equal result':conditional?'2 conditional source/model/target/native comparisons; modified dormant arm changes only selected effects':paired?'2 paired-call parser/model/target/native comparisons; equal result, sibling visitation and visible order differ':'2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
+ console.log(local?'2 lexical binding source/model/target/native comparisons; single evaluation, forward/self reads refused':expression?'2 normalized expression source/model/target/native comparisons; nested arguments reverse effect and visit order at equal result':conditional?'2 conditional source/model/target/native comparisons; modified dormant arm changes only selected effects':paired?'2 paired-call parser/model/target/native comparisons; equal result, sibling visitation and visible order differ':'2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
 }
