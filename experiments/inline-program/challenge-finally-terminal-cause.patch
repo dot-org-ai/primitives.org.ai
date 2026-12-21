@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 0c9e81c..541c9b0 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -801,6 +801,15 @@ test('owned awaited finally preserves body rejection unless the cleanup also rej
+     assert.equal(records.filter(({ job }) => job.kind === 'resume-async-closure-caller').length, 1)
+     const prefix = records.slice(0, 3), witness = { format: linkedReplayWitnessFormat, envelope, prefix }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
++    if(mode==='both'){
++      const full={format:linkedReplayWitnessFormat,envelope,prefix:records}
++      const changed=structuredClone(full)
++      const terminal=changed.prefix.flatMap(r=>r.signals).find(x=>x.kind==='finish-closure-finally')
++      assert.equal(terminal.completion.site,2)
++      assert.equal(result.status,'FixtureRejection')
++      terminal.completion.site=1
++      assert.throws(()=>replayLinkedModulePrefix(envelope,changed,options),/prefix mismatch/)
++    }
+     const forged = structuredClone(witness)
+     forged.prefix[2].after.asyncClosureFrames[0].bodyCompletion = { kind: 'fixture-rejection', site: 2 }
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)

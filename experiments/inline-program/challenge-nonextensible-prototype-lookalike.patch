@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-accessor.test.mjs b/experiments/durable-follow-up/portable-accessor.test.mjs
+index fc1d62e..2310038 100644
+--- a/experiments/durable-follow-up/portable-accessor.test.mjs
++++ b/experiments/durable-follow-up/portable-accessor.test.mjs
+@@ -467,6 +467,13 @@ test('prototype replacement affects lookup, refuses cycle and preserves frozen l
+  const artifact=JSON.parse(JSON.stringify(lowerPrototypeChange(source)))
+  assert.deepEqual(runPrototypeChange(artifact),
+    [before,changed,inherited,leaf.p,base.p,alt.p,cycle,same,refused,Object.getPrototypeOf(leaf)===alt])
++ // Same data is not same prototype, even when the receiver is nonextensible.
++ const lookalike=source.replace('alt={p:4}','alt={p:2}')
++ const one={p:2},two={p:2},frozen=Object.preventExtensions(Object.create(two))
++ assert.equal(Reflect.setPrototypeOf(frozen,two),true)
++ assert.equal(Reflect.setPrototypeOf(frozen,one),false)
++ assert.deepEqual(runPrototypeChange(JSON.parse(JSON.stringify(lowerPrototypeChange(lookalike)))),
++  [2,true,2,8,2,2,true,true,false,true])
+  assert.throws(()=>lowerPrototypeChange(source.replace('leaf,alt','leaf,Object.prototype')),/Outside/)
+  assert.throws(()=>runPrototypeChange({...artifact,newPrototype:0}),/Outside/)
+ })

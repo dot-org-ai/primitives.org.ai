@@ -965,3 +965,9 @@ Loop branch control, backward-loop wire, Reflect.set wire detached gates:
 - 89da83d56c14b6dad67d04809c0491a0f5711352: bun test experiments/durable-follow-up/lexical-callable.test.mjs (20 with challenge-loop-control-equality.patch).
 - 56b83c3714f1cbdd0287bef9c2476a771b7dc768: same coexistence command (89).
 - 8c2f123476e287d2eac1eddc88a686592d1cbe1c: same coexistence command (90).
+
+Awaited cleanup, loop control wire and prototype identity detached gates:
+- fd4244257f1f9f4375d799e9e792bc897f9155e6: bun test experiments/durable-follow-up/lexical-callable.test.mjs (21 with challenge-finally-terminal-cause.patch).
+- 9a9ee4adfa2cf0a8222e085fcce40b5847bf1ebf: bun test experiments/durable-follow-up/portable-accessor.test.mjs (15 with challenge-nonextensible-prototype-lookalike.patch).
+- 0941ccad5a97f4f48118c408bd17f4f7eae06e76: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (34).
+- 1bb7b07a3df4dc6a0064e943d2801eb3545717cd: same coexistence command (91).
