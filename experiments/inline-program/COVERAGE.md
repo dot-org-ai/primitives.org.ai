@@ -846,3 +846,10 @@ replay refuses injecting 42 both into the pre-resume state and into a
 rejected resume. 7837993 verifies scoped two-object own-reference wire;
 71d1e66 verifies awaited binding alongside heap fixtures. No general
 Module dataflow or runtime authority claim.
+
+89eaba44 checks awaited chain against real live binding on successful
+resume, not earlier chain jobs. 0bd76ce/7a6075a verify a two-node numeric
+cycle locally and over wire. Independent structurally valid-looking swap
+of all named bindings between equal-valued nodes, leaving both authentic
+cycle edges unchanged, fails checkpoint replay. No general heap topology
+or host capability. Wire 7a6075a predates awaited-chain evidence.

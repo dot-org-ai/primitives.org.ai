@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index d8c80c1..0a2389b 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2102,6 +2102,10 @@ test('two-node heap cycle is numeric and replayable across an actual source paus
+   assert.deepEqual(clone(edge.checkpoint).heap.objects.map(x=>x.reference.target),[1,0])
+   const reply={kind:'resolve',value:9,step:edge.step}
+   assert.deepEqual(resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply),expected)
++  const swapped=clone(edge.checkpoint)
++  assert.deepEqual(swapped.heap.bindings,[0,1,1])
++  swapped.heap.bindings=[1,0,0]
++  assert.throws(()=>resumeSteppedPauseFunction(plan,swapped,reply),/Outside/)
+   for(const target of [0,2]){
+     const bad=clone(edge.checkpoint)
+     bad.heap.objects[0].reference.target=target

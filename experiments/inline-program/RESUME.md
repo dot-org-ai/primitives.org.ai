@@ -555,3 +555,8 @@ Heap checkpoints under ~/projects/.esm-proof-audit:
 Awaited cell binding and heap wire under ~/projects/.esm-proof-audit:
 - b89e15a510b6f4404e81063335a19ac9e6c01c4c: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (40; linked-ring 35 with challenge-await-binding-early-write.patch).
 - 7837993b07b7a2a7efab4848a524c0243e5c7393 and 71d1e6605bfb1cf505695b29f66984873ec9cd18: same coexistence command (31 each, two-object then awaited-binding mixed).
+
+Awaited chain and cyclic heap under ~/projects/.esm-proof-audit:
+- 89eaba44dcc40416b6b94c57727155de4c9c85b5: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (41).
+- 0bd76ce2d138c2dbbe2e9b0654b78b2422fdd59b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (56; 56 with challenge-heap-cycle-renaming.patch).
+- 7a6075a851e70d2cca6bafbfabb1a4d45fd6280b: same coexistence command (32).
