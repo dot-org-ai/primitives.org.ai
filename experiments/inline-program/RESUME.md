@@ -1381,3 +1381,4 @@ Actual direct-async commuting bridge and finite decision:
 
 Pending extracted sibling intrinsic Promise seam audit:
 - Ledger node check-sibling-promise-source-model.mjs runs independent authored source-level FIFO and native controls (four visible cases and two deliberate mutants). Expected sibling visible order [1,2,22,11,99]. Actual reducer/SCC pin is pending; no new registration or wire evidence until separate exact checks.
+- 4f6db663770fcf73710165774f46244bed52dfb5: bun test experiments/durable-follow-up/intrinsic-reaction-interleave.test.mjs (1); ledger bun check-sibling-promise-reference-bridge.mjs ~/projects/.esm-proof-audit/4f6db663 (3 source-lowered reference compositions, exact FIFO/stage/scalar projection, native success/reject/recover). Ledger node check-sibling-promise-source-model.mjs reran (4 native-observable controls, 2 killed mutants). No new linked wire; earlier 4caea3f and 863f125 retain their separately tested scope.
