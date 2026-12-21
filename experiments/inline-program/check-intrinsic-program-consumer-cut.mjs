@@ -9,6 +9,8 @@ const {lowerLinkedModuleEnvelope,createLinkedModuleStepper}=await load('linked-m
 const {inspectIntrinsicTlaProgramCutAdapter}=await load('intrinsic-tla-program-cut-adapter.mjs')
 const {readIntrinsicTlaProgramCut,encodeIntrinsicTlaProgramCut,createIntrinsicTlaProgramReference}=await import(
   pathToFileURL(resolve(process.env.ORDINARY_PROGRAM_CUT_ROOT,'intrinsic-tla-program-cut.mjs')))
+const oldReader=process.env.OLD_INTRINSIC_CUT_ROOT?
+  await import(pathToFileURL(resolve(process.env.OLD_INTRINSIC_CUT_ROOT,'intrinsic-tla-program-cut.mjs'))):null
 const entry='./entry.mjs', core='./core.mjs', owner='./await.mjs', side='./side.mjs'
 const cell=owner+':ready', dest=core+':outcome'
 const read=kind=>Object.fromEntries([entry,core,owner,side].map(n=>[n,readFileSync(new URL('intrinsic-tla-program-fixtures/'+kind+'/'+n,base),'utf8')]))
@@ -20,6 +22,7 @@ for(const [fulfilled,v,sideValue] of [[true,0,13],[false,0,13],[true,13,0],[fals
   src[owner]=src[owner].replace('(7)','('+v+')')
   src[side]=src[side].replace('mark = 9','mark = '+sideValue)
   const env=compile(src),bytes=encodeIntrinsicTlaProgramCut(env)
+  if(oldReader)assert.deepEqual(bytes,oldReader.encodeIntrinsicTlaProgramCut(env))
   const snapshot=bytes.slice(), a=createIntrinsicTlaProgramReference(bytes)
   const b=inspectIntrinsicTlaProgramCutAdapter(bytes,{readIntrinsicTlaProgramCut:value=>{
     assert.equal(value,bytes)
