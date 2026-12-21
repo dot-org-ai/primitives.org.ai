@@ -9,7 +9,7 @@ import {pathToFileURL} from 'node:url'
 function sourceModel(text,side){
  if(text.length>2048||side.length>128)throw Error('Outside source budget')
  const tokenize=s=>{
-  const all=[], re=/\s+|'\.\/side\.mjs'|=>|[a-z][a-zA-Z]*|[0-9]{1,4}|[{}();,=+]/gy
+  const all=[], re=/\s+|'\.\/side\.mjs'|=>|[a-z][a-zA-Z]*|[0-9]{1,4}|[{}();,=+<?:]/gy
   while(re.lastIndex<s.length){
    const at=re.lastIndex,m=re.exec(s);if(!m)throw Error('Outside observed-call source at '+at)
    if(!/^\s/.test(m[0]))all.push(m[0])
@@ -25,11 +25,13 @@ function sourceModel(text,side){
  function take(...xs){for(const x of xs)if(!eat(x))throw Error('Outside observed-call source: expected '+x)}
  function expression(){
   if(++depth>24)throw Error('Outside expression depth')
-  let e=atom()
-  while(eat('+'))e=['plus',e,atom()]
+  let e=sum()
+  if(eat('<'))e=['less',e,sum()]
+  if(eat('?')){const selected=expression();take(':');e=['choose',e,selected,expression()]}
   depth--
   return e
  }
+ function sum(){let e=atom();while(eat('+'))e=['plus',e,atom()];return e}
  function atom(){
   if(eat('(')){
    const e=expression(),seq=eat(',')?['seq',e,expression()]:e
@@ -65,6 +67,8 @@ function sourceModel(text,side){
   const [op,a,b]=x
   if(op==='name'&&a==='n'&&Number.isSafeInteger(n))return n
   if(op==='plus')return evaluate(a,n,active)+evaluate(b,n,active)
+  if(op==='less')return evaluate(a,n,active)<evaluate(b,n,active)
+  if(op==='choose')return evaluate(evaluate(a,n,active)?b:x[3],n,active)
   if(op==='seq'){evaluate(a,n,active);return evaluate(b,n,active)}
   if(op==='call'){
    const value=evaluate(b,n,active)
@@ -110,17 +114,18 @@ for(const flip of [false,true]){
 assert.throws(()=>sourceModel(baseline[entry].replace('observe(50)','unapproved(50)'),baseline[side]),/Outside call graph/)
 console.log('2 independent observed-call parser/model/target/native comparisons, incl equal result/different visible order')
 
-for(const [pin,paired] of [[process.argv[3],false],[process.argv[4],true]]){
+for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[process.argv[5],'conditional']]){
  if(!pin)continue
+ const paired=kind==='paired', conditional=kind==='conditional'
  const dagRoot=join(resolve(pin),'experiments/durable-follow-up')
  const dagLoad=f=>import(pathToFileURL(join(dagRoot,f)).href)
  const {compileNamespaceSourceMapping:compile,verifyNamespaceSourceMapping:verify}=await dagLoad('linked-source-manifest.mjs')
  const {createLinkedModuleStepper:step}=await dagLoad('linked-module-envelope.mjs')
- const folder=join(dagRoot,'lexical-callable-fixtures',paired?'paired-calls':'call-dag')
+ const folder=join(dagRoot,'lexical-callable-fixtures',conditional?'conditional-call':paired?'paired-calls':'call-dag')
  const original=Object.fromEntries([entry,side].map(f=>[f,readFileSync(join(folder,f),'utf8')]))
  const oldDag=compile(original,entry)
  for(const flip of [false,true]){
-  const [oldOrder,newOrder]=paired?['g(n + 2) + h(n + 1)','h(n + 1) + g(n + 2)']:
+  const [oldOrder,newOrder]=conditional?['g(n + 5) + h(n + 7)','h(n + 7) + g(n + 5)']:paired?['g(n + 2) + h(n + 1)','h(n + 1) + g(n + 2)']:
    ['leaf((observe(60), n + 3)) + (observe(70), 9)','(observe(70), 9) + leaf((observe(60), n + 3))']
   assert.equal(original[entry].split(oldOrder).length,2)
   const source={...original,[entry]:flip?original[entry].replace(oldOrder,newOrder):original[entry]}
@@ -137,7 +142,11 @@ for(const [pin,paired] of [[process.argv[3],false],[process.argv[4],true]]){
   const output=m.result(), projection={trace:model.trace,latest:model.latest}
   assert.deepEqual({trace:output.trace.map(([,x])=>x),latest:output.output.value},projection)
   assert.deepEqual(internal,model.entered)
-  if(paired){
+  if(conditional){
+   assert.deepEqual(model.trace,flip?[9,4,9,10,8,32,3]:[9,4,9,8,10,32,3])
+   assert.deepEqual(internal,flip?['f','g','f','both','h','g','f','g']:['f','g','f','both','g','h','f','g'])
+   assert.equal(model.latest,8)
+  }else if(paired){
    assert.deepEqual(internal.slice(0,3),flip?['f','h','g']:['f','g','h'])
    assert.deepEqual(model.trace.slice(1,4),flip?[4,5,23]:[5,4,23])
    assert.equal(model.latest,40)
@@ -156,5 +165,5 @@ for(const [pin,paired] of [[process.argv[3],false],[process.argv[4],true]]){
    assert.deepEqual(native,projection)
   }finally{rmSync(dir,{recursive:true,force:true})}
  }
- console.log(paired?'2 paired-call parser/model/target/native comparisons; equal result, sibling visitation and visible order differ':'2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
+ console.log(conditional?'2 conditional source/model/target/native comparisons; modified dormant arm changes only selected effects':paired?'2 paired-call parser/model/target/native comparisons; equal result, sibling visitation and visible order differ':'2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
 }
