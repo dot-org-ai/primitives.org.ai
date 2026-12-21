@@ -3524,3 +3524,32 @@ substituted entry-await token fail private evidence while same public
 projection is preserved. Public native observation cannot prove private
 binding or scheduling. Exact pin sent to independent candidate worker;
 no runtime API, production trust, restore, interpreter admission or push.
+
+### Owned-await intake audit and separate nested completion oracle
+
+Exact primitives `7d0de6117a7b4e6c5eecef53357d6dab193609ef` /
+RPC `980109e5775228e92d6a0ca470eced2276f7aa0e`: archived focus 2/2
+and prepared broad 407/407; independent oracle/authored modules byte-match
+36ce0941. Separate direct neutral negative probe rejects invalid version,
+extra descriptor, non-bool input, wrong phase, altered site/owner/hash/
+occurrence, foreign invocation, extra/unadmitted settlement, duplicate
+start, stale method receipt and duplicate caller advance. Valid receipt
+still yields one final observer 11. Scope is exact structurally compared
+process-local fixture ticket (not authentication, unguessability, restored
+checkpoint, or cross-process replay defense). Fixture endpoint owns flags,
+canonical bytes and settlement; there is no new public descriptor policy.
+Actual local MessageChannel keeps publication after separate caller
+activation, no raw frames. Logs `~/esm-v5-recovered.xEu01C/owned-await-audit.62A6QV/{focus,independent-negative}.log`.
+
+Independent next reference local branch `codex/nested-completion-independent`
+commit `5166a3d1542ecc7bbe6e6da59642e8b11a16c4c3` at
+`~/esm-v5-recovered.xEu01C/nested-completion-oracle.Dy2fsU/prim`,
+test-first RED then 3/3 Node/Bun and 12 held authored native combinations.
+Withheld pulse proves pre-release observable silence; normal preserves
+pending return11 as outer base 6→7. Preserve/override/reject throw17 share
+outward value but differ origin; base12 control produces normal return17
+vs rejection replacing it with throw17 of equal payload but different
+completion kind/observation. Outer exactly once after inner selection,
+wrong pulse site, early mutation/publication and wrong selected origin
+fail the independent witness with public held. Candidate worker received
+pin and controls; no candidate/runtime/registry modifications by audit.
