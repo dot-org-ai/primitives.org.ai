@@ -1221,3 +1221,7 @@ Named early return, prior common-frame wire, and bounded conversions:
 - 91fbcf6ed56e32c8dcf23dcdfc59f144ebc22c26: same coexistence command (158; prior common parameter frame, not named early return).
 - 02ac9f9150358a906eff56d2b83617c534ba168f: bun test experiments/durable-follow-up/portable-numeric.test.mjs (5).
 - 18d30473c176ecc8bbeb57a42bb3d750a7525793: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (53).
+
+Local standards breadth inventory:
+- Node v26.9.0 and Bun 1.3.4 available; no Lean, Lake, Elan, Coq/Rocq, Agda or Z3 on checked PATH. No vetted Test262 corpus or metadata surfaced in bounded local repository/dependency scan; recorded reference bc82ccc not locally resolved. No installation or network.
+- See STANDARDS-FIXTURE-MATRIX.md. Ledger `node ecma-fixture-matrix.mjs --verify > /tmp/esm-standards-matrix.json` reran eight closed local coverage rows, not official Test262. Explicit normative anchor hints, exact local checks, phase/exclusion list and no-proof boundary.

@@ -1,0 +1,11 @@
+# Local standards coverage: evidence and gaps
+
+Research references remain ECMA-262 17.0 and TC39 Test262 `bc82ccc` as recorded in COVERAGE.md. The Test262 revision is a reference, not a locally verified checkout. A read-only filename scan of the relevant project repository, its existing dependency root (depth 3), and project checkout names (depth 2) found no vetted Test262 corpus/metadata; `bc82ccc` does not resolve in rpc.do's local Git object database. This is a bounded inventory, not a machine-wide absence claim. No downloads, dependency installation or official tests executed.
+
+`node ecma-fixture-matrix.mjs --verify > /tmp/esm-standards-matrix.json` executes eight named preexisting closed local harnesses. It generates machine-readable rows with feature, grammar, normative anchor hints, exact artifact worktree and harness, evidence, and exclusions. Anchor hints are pointers for later primary-edition checks, not new claims of official fixture correspondence. Native expectations are either in the named control or in its specifically indicated pinned suite; wire coverage is separate and the typed port is a project contract. No package/repo publication is implied.
+
+Next coverage gates, in order:
+1. Verify exact official metadata and spec section anchors against a separately authorized read-only pinned snapshot. Keep metadata review distinct from permission to execute code. For each candidate file record exact path/revision, harness/includes, strictness/module/async flags, feature flags, and negative phase/type.
+2. Pick closed high-signal positive and phase-negative cases for parameter initialization/TDZ, namespace link/evaluate boundaries, and abrupt completion crossing suspension. Match admission/parse/early/link/runtime negatives separately; an unsupported syntax refusal does not establish the specified runtime exception.
+3. Expand to controlled job queues and module cycles, host-free core built-ins, and generated malformed cases only after scope review. Tag needed host facilities (realm creation, dynamic module resolution, timers, etc.) separately. Do not count deliberately unmodeled host semantics against an unspecified baseline.
+4. Add another independent source interpreter/refinement lemma; keep bounded native differentials, official conformance, and checked formal proof distinct, none inferred from the others.
