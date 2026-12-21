@@ -590,3 +590,7 @@ Truncate/regrow and Module string port under ~/projects/.esm-proof-audit:
 Typed string port and dynamic length under ~/projects/.esm-proof-audit:
 - e99685b65cb8d741f83b0514ce494ea75efcd860: same coexistence command (37).
 - a4fb8964549d913922055a50f0025186be263f90: bun test experiments/durable-follow-up/portable-step-state.test.mjs (62; 62 with challenge-length-cap-after-await.patch).
+
+Boolean conversion and typed routing under ~/projects/.esm-proof-audit:
+- e50d056f2fca538c3be7c699af69bfb93b1342f1: bun test experiments/durable-follow-up/portable-step-state.test.mjs (63; 63 with challenge-boolean-length-rhs-reject.patch).
+- 167f00c392b327ab2da0432fc0e726457f2dac7a and fa820d2adc93a53a9436ea5b35b76eaf5e5d757e: same coexistence command (37 each).

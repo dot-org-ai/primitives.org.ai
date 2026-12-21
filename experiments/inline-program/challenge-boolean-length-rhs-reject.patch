@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index b5828bb..e5884b1 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2306,6 +2306,13 @@ test('array length converts boolean and null without changing the assignment res
+     let edge=startSteppedPauseFunction(plan,4)
+     if(edge.label==='rhs'){
+       assert.equal(edge.checkpoint.heap.objects[0].length,3)
++      const reject={step:edge.step,kind:'reject',value:'stopped'}
++      const rejected=stepExplicitState(plan,clone(edge.checkpoint),reject).state
++      assert.equal(rejected.heap.objects[0].length,3)
++      assert.deepEqual(rejected.tape,[])
++      assert.deepEqual(resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reject),
++        {result:{kind:'throw',value:'stopped'},observations:[4]})
++
+       const reply={step:edge.step,kind:'resolve',value:1}
+       const forged=clone(edge.checkpoint)
+       forged.heap.objects[0].length=1

@@ -898,3 +898,13 @@ outside the bounded profile. Independent awaited control resolves the same
 request with -1 and with 4: negative reaches source catch/cleanup path;
 4 (native legal) refuses without invoking source catch or changing the
 original checkpoint. No assertion of broad coercion or general array bounds.
+
+e50d056 verifies Boolean/null assignment preserves the expression result
+separately from numeric length. Independent rejected awaited RHS leaves
+length 3 and internal tape empty, then exposes only the legitimate cleanup
+observation [4] and original throw. 167f00c checks earlier typed Boolean
+handoff and error boundary; fa820d2 routes actual Module Boolean into
+synchronous Values and selects the stepped fixture. The stepped scalar
+interface and host reply are still integer, not direct typed step. Wire
+asserts observable result/tape for the fixture; no delivery durability,
+general coercion, or proof claim.
