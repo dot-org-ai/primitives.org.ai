@@ -717,3 +717,10 @@ inputs still fulfill and missing fields are not projected. Independent
 Values control substitutes the other record's reason (null versus 6)
 during final resume; replay rejects either direction. No first-class
 settled records, arbitrary iterables or general proof claimed.
+
+2aac8c5 tests allSettled tagged-record/scalar wire profiles. Separate Module
+and Values any pins cover first fulfillment or ordered aggregate rejection
+of two fixed inputs. Independently splicing the genuine final AggregateError
+resume into the checkpoint still waiting for the second input rejects,
+while the honest ordered two-reason completion passes. Tagged error data
+is not a general JS Error object. any wire not landed at this audit.

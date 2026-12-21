@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index e5a63f7..1a844e7 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1623,6 +1623,15 @@ test('fixed Promise.any fulfills with the first winner or tags ordered double re
+       if(next.kind==='pause'){edge=next;break}
+       state=next.state
+     }
++    if (left === 'reject' && right === 'reject') {
++      let early = startExplicitState(plan,0)
++      for (let step=0; step<30 && early.frame.reaction?.phase !== 1; step++)
++        early=stepExplicitState(plan,clone(early)).state
++      assert.equal(early.frame.reaction.kind,'any-input')
++      const premature=clone(early)
++      premature.frame.reaction=clone(jobs[2])
++      assert.throws(()=>stepExplicitState(plan,premature),/Outside/)
++    }
+     assert.deepEqual(jobs.map(({kind})=>kind),['any-input','any-input','resume-await'])
+     assert.equal(jobs[0].winner,null)
+     assert.deepEqual(jobs[1].winner,left==='resolve'?{kind:'resolve',value:null}:null)
