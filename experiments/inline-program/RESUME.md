@@ -2243,3 +2243,34 @@ batch as new return vectors. Independent **324/324**
 (`~/v6-reverify.3tvC2I/computed-return-await-full.log`).
 Bounded conformance only, no full semantics or proof claim. Local work;
 original WIP untouched, nothing pushed, merged or deployed.
+
+## Registered simultaneous async owners and single deferred import target
+
+RPC integration locally at `40b74dc1fc07bb1919840b30327dde364b97f490`.
+Simultaneous exact pins `437955cf671a69868e486e5bacd395d3ab8446c3` /
+`3e3dbdddbc7f0ac86f858337a9984703e23c0dd5`; deferred target pins
+`b0f2aefc8e421d21ddadd4b938ced0f549cc9eb3` /
+`ae9fc9a39bc618d2e2d7b203bd963e13c48faef6`.
+Focused 1/1; fresh mixed **297/297**, zero failures, 101.92s
+(`~/esm-v5-recovered.xEu01C/simultaneous-mixed-full.log`).
+
+One two-owner bounded Promise cut and two deferred success/failure cases
+match both independent Program interpreters and Node-native traces. Strict
+TS 5.9.3 checkJs source equality checked; JSDoc-only overlays in the
+simultaneous case strip to exact original bytes. Queue order and per-input
+catch frame are private; bare 42 and awaited catch recovery 54 retain
+distinct slots. Two importers and one late cache reader share one target
+evaluation, with unused module unstarted; pending waiters and cached
+namespace/error identity stay private. Same-public valid byte alternatives
+(changed dormant catch or unused module literal) and caller-supplied frame
+are refused. Prior bare/await exact bytes and traces coexist in the same
+actual socketless Cap’n Web batch.
+
+Node v26.9.0 is the deferred native oracle only. Fresh Bun 1.3.4 differs:
+in success Node begin marks [1,2,3] but Bun [1,3,8]; in failure Node
+identity booleans [true,true,true], Bun [false,false,true]; latest 9 in
+both. Do not infer Bun parity or general ESM ordering from this cut.
+Separate independent baselines **324/324** simultaneous and **325/325**
+deferred (`~/v6-reverify.3tvC2I/mixed-async-return-full.log`,
+`~/v6-reverify.3tvC2I/deferred-import-full.log`). Local only, no push,
+merge, or deployment.
