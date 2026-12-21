@@ -2274,3 +2274,32 @@ Separate independent baselines **324/324** simultaneous and **325/325**
 deferred (`~/v6-reverify.3tvC2I/mixed-async-return-full.log`,
 `~/v6-reverify.3tvC2I/deferred-import-full.log`). Local only, no push,
 merge, or deployment.
+
+## Registered neutral serial and shared deferred import DAGs
+
+RPC integration locally at `39ca8337b739fe3d36c685fc3d0af413797aa7a3`.
+Serial exact pins `c7750b9f2b6b13e5ca876bd1d7772b5b25b52af3` /
+`76b8ad7602cfc9527a807c65e039f8bb777417ac`; shared pins
+`b40134bd9890c460c1424a42e5c2b04450516974` /
+`2089ab56d936b46c7cc9bd84e0ac414efa6bf6e5`.
+Focused 1/1; fresh mixed **298/298**, zero failures, 101.23s
+(`~/esm-v5-recovered.xEu01C/dags-mixed-full.log`).
+
+Four strict TS 5.9.3 checkJs cases use the same native/compiled local modules.
+Bounded Node v26.9.0 is the oracle only for visible observation order and
+published results; internal intrinsic turns, terminal origins, cell
+initialization, waiters and namespace identities compare only the two exact
+Program interpreters. Serial load orders leaf then relay; shared roots join
+one active dependency execution, keep successful root namespaces separate,
+and retain common leaf rejection origin privately. Same-public wrong bytes
+changing an unused module are rejected; substituted profiles and external
+resolver/graph arguments confer no authority. No private scheduler/namespace
+state leaves the projection.
+
+Prior single-target success and failure remain byte- and trace-exact under
+both codecs; serial also stays exact under shared. All coexist in the same
+actual socketless Cap’n Web batch. Separate independent suites 326/326 serial and 327/327 shared
+(`~/v6-reverify.3tvC2I/deferred-intrinsic-dag-full.log`,
+`~/v6-reverify.3tvC2I/deferred-shared-roots-full.log`).
+No Bun parity, general ESM topology, or host-loader claim. Local only;
+nothing pushed, merged, or deployed.
