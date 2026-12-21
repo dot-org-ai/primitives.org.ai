@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { interpret } from './closure-source-reference.mjs'
+import {parseClosureSource} from './closure-source-parser.mjs'
 
 const root = join(resolve(process.argv[2] ?? ''), 'experiments/durable-follow-up')
 const load = file => import(pathToFileURL(join(root,file)).href)
@@ -27,7 +28,7 @@ for (const [fixture,mode,opposite,values] of cases) {
   const body=[awaited,['if',guard,[[mode]],[]],update]
   const loop=cleanup ? [['try',body,null,[['await','cleanup',2],['set','next',['+','next','cleanup']]]]] : body
   const replies=values.map((value,i)=>({owner,site:cleanup?i%2+1:1,occurrence:i+1,fulfilled:true,value}))
-  const expected=interpret([next,['repeat',3,loop],finish],replies)
+
   const dir=join(root,'lexical-callable-fixtures',fixture)
   const source=Object.fromEntries(['entry','producer','barrel','side'].map(name=>['./'+name+'.mjs',
     readFileSync(join(dir,name+(cleanup&&mode==='continue'&&name==='producer'?'-continue':'')+'.mjs'),'utf8')]))
@@ -36,6 +37,9 @@ for (const [fixture,mode,opposite,values] of cases) {
     assert.equal(source[owner].split(swap).length,2)
     source[owner]=source[owner].replace(swap,'if (delta < reply)')
   }
+  const parsed=parseClosureSource(source[owner])
+  const expected=interpret(parsed.body,replies,'',{...parsed,markers:[parsed.initial,3]})
+  assert.deepEqual(expected,interpret([next,['repeat',3,loop],finish],replies))
   const {envelope}=compileNamespaceSourceMapping(source,entry)
   const machine=createLinkedModuleStepper(envelope,{exportRead:{module:entry,export:'latest',type:'number',cell:entry+':latest'},fixtureReplies:replies})
   const events=[],checkpoints=[],trace=[]

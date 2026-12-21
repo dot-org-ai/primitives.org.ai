@@ -38,7 +38,7 @@ export function interpret(body, replies, mutant = '', frame = {}) {
         if (!reply || reply.site !== site || reply.occurrence !== index + 1) throw Error('Unexpected modeled await')
         requests.push(site)
         events.push({ site, iteration, occurrence: index + 1 })
-        if (reply.fulfilled) env.set(name, { value: reply.value })
+        if (reply.fulfilled) { if (name !== null) env.set(name, { value: reply.value }) }
         else completion = { kind: 'throw', origin: 'fixture', site, value: reply.value }
       } else if (op === 'return') completion = { kind: 'return', value: read(env, args[0]) }
       else if (op === 'throw') completion = { kind: 'throw', origin: 'source', site: args[1], value: read(env, args[0]) }

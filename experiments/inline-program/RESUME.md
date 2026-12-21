@@ -1038,3 +1038,6 @@ Independent bounded loop/guard oracle:
 Direct async/mixed initiation independent source model:
 - f504628135b3b719a63ee36f3af6480b75c8dbae: bun test experiments/durable-follow-up/lexical-callable.test.mjs (33). From this ledger: bun compare-closure-initiation-reference.mjs ~/projects/.esm-proof-audit/f5046281 (4 source/target/native triples). Previous loop and handler harnesses remain 4 and 5 triples.
 - 42cacbeca48a851cf6eb96213bddbe40133fa623: same coexistence command (112).
+
+Independent source grammar integration:
+- node --check closure-source-parser.mjs; rerun compare-closure-source-reference.mjs and compare-closure-loop-reference.mjs on 13676e9c, and compare-closure-initiation-reference.mjs on f5046281. All 13 triples still pass using independently parsed actual producer text (sync side fixture remains a manual reference). Additional source drift, malformed expression, and trailing statement controls in source harness.

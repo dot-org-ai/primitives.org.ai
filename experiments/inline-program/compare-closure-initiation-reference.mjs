@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { interpret } from './closure-source-reference.mjs'
+import {parseClosureSource} from './closure-source-parser.mjs'
 
 const root = join(resolve(process.argv[2] ?? ''), 'experiments/durable-follow-up')
 const load = file => import(pathToFileURL(join(root,file)).href)
@@ -25,8 +26,9 @@ for(const fixture of ['direct-graph','mixed-graph']) {
     const text={...sources,[owner]:sources[owner].replace('pause(1)',fulfilled?'pause(1)':'pause(0)')}
     const {envelope}=compileNamespaceSourceMapping(text,entry)
     const machine=createLinkedModuleStepper(envelope,{exportRead:publication})
-    const model=interpret([['await','ignored',1],['set','x',['+','x','delta']],['return','x']],
-      [{site:1,occurrence:1,fulfilled}], '', {argument:9,capture:7,markers:[4,sync?.output??3],reportCapture:true})
+    const parsed=parseClosureSource(text[owner])
+    const model=interpret(parsed.body,
+      [{site:1,occurrence:1,fulfilled}], '', {...parsed,markers:[parsed.initial,sync?.output??3],reportCapture:true})
     const start=machine.step(), body=machine.step(), caller=machine.step()
     assert.deepEqual([start.job.kind,body.job.kind,caller.job.kind],
       ['start','resume-async-closure','resume-async-closure-caller'])

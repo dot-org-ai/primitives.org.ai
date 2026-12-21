@@ -4,11 +4,12 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { interpret, programs, cases } from './closure-source-reference.mjs'
+import {parseClosureSource} from './closure-source-parser.mjs'
 
 const repo = resolve(process.argv[2] ?? '')
 const root = join(repo, 'experiments/durable-follow-up')
 const load = filename => import(pathToFileURL(join(root, filename)).href)
-const { compileNamespaceSourceMapping } = await load('linked-source-manifest.mjs')
+const { compileNamespaceSourceMapping, verifyNamespaceSourceMapping } = await load('linked-source-manifest.mjs')
 const { createLinkedModuleStepper } = await load('linked-module-envelope.mjs')
 const entry = './entry.mjs', owner = './producer.mjs'
 let comparisons = 0
@@ -16,11 +17,14 @@ for (const [name, mode, values, rejectSites] of cases) {
   const fixture = join(root, 'lexical-callable-fixtures', name)
   const sources = Object.fromEntries(['entry', 'producer', 'barrel', 'side']
     .map(file => ['./' + file + '.mjs', readFileSync(join(fixture, file + '.mjs'), 'utf8')]))
-  const { envelope } = compileNamespaceSourceMapping(sources, entry)
+  const paired = compileNamespaceSourceMapping(sources, entry)
+  const { envelope } = paired
   const fixtureReplies = values.map((value, i) => ({
     owner, site: i + 1, occurrence: i + 1, fulfilled: !rejectSites.includes(i + 1), value,
   }))
-  const source = interpret(programs[name], fixtureReplies)
+  const parsed=parseClosureSource(sources[owner])
+  const source = interpret(parsed.body, fixtureReplies,'',{...parsed,markers:[parsed.initial,3]})
+  assert.deepEqual(source,interpret(programs[name],fixtureReplies))
   const machine = createLinkedModuleStepper(envelope, {
     exportRead: { module: entry, export: 'latest', type: 'number', cell: entry + ':latest' }, fixtureReplies,
   })
@@ -45,6 +49,25 @@ for (const [name, mode, values, rejectSites] of cases) {
     { timeout: 2000, maxBuffer: 8192, env: { PATH: process.env.PATH } }))
   assert.deepEqual(native, { awaits: source.requests.length, trace: source.observed, checkpoints: source.checkpoints,
     ...(source.output === undefined ? { reason: source.completion.value } : { latest: source.output }) })
+  if(name==='handler-composition'&&mode==='throw'){
+    const previous=sources[owner]
+    assert.equal(previous.split('next + outer + 1').length,2)
+    const drifted={...sources,[owner]:previous.replace('next + outer + 1','next + outer + 2')}
+    const changed=parseClosureSource(drifted[owner])
+    assert.equal(interpret(changed.body,fixtureReplies,'',changed).output,7)
+    const fresh=compileNamespaceSourceMapping(drifted,entry)
+    assert.notDeepEqual(fresh.envelope,envelope)
+    const newRunner=createLinkedModuleStepper(fresh.envelope,{
+      exportRead:{module:entry,export:'latest',type:'number',cell:entry+':latest'},fixtureReplies,
+    })
+    for(let i=0;i<32&&newRunner.step();i++)assert(i<31)
+    assert.equal(newRunner.result().output.value,7)
+    assert.throws(()=>verifyNamespaceSourceMapping(drifted,entry,paired))
+    const malformed=previous.replace('next + outer + 1','next + outer + ;')
+    assert.throws(()=>parseClosureSource(malformed),/Outside bounded closure source/)
+    assert.throws(()=>compileNamespaceSourceMapping({...sources,[owner]:malformed},entry))
+    assert.throws(()=>parseClosureSource(previous+'\nobserve(1)'),/Outside bounded closure source/)
+  }
   comparisons++
 }
 const events = values => values.map((value, i) => ({ site: i + 1, occurrence: i + 1, fulfilled: true, value }))
