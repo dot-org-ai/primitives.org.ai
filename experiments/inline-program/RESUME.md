@@ -1167,3 +1167,7 @@ Nullable tuple defaults:
 Canonical ordinary Boolean/null returns:
 - 87775ce8daf9e611b3111abbc247a77c11a609ad: bun test experiments/durable-follow-up/lexical-callable.test.mjs (58); from ledger, bun check-present-scalar-control.mjs ~/projects/.esm-proof-audit/87775ce8 (independent uninitialized → present null; wrong output type refuses).
 - 6c58785c004bb970e24ffd84ed3e6e2f6aebd0a8: bun test experiments/durable-follow-up/typescript-static-linker.test.mjs (8). No new wire result in this checkpoint.
+
+Canonical typed-call consumption and earlier scalar-output wire:
+- 8cb0472f390edea0e2844c7bf15f2f2f6ee833e6: bun test experiments/durable-follow-up/lexical-callable.test.mjs (59); from ledger, bun check-strict-scalar-call-control.mjs ~/projects/.esm-proof-audit/8cb0472f (independent supported Boolean branch and mismatched null guard).
+- 3e52595014aef36482631ffac8a4d2c0985f64b1: same coexistence command (145). Scalar-output lane pins 87775ce8; not 8cb0472f consumption.
