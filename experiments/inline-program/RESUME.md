@@ -1291,3 +1291,7 @@ Exact later-arm loop-owner closure:
 Cross-family current evidence and per-case owner wire:
 - 756f61f94fdb395f78d166584910b55585d8f3a6: same coexistence command (176; current per-case loop owners, earlier owner continue and lexical block break co-resident).
 - node ecma-fixture-matrix.mjs --verify (14 locally authored exact rows; no official Test262). CURRENT-COVERAGE.md distinguishes historical gaps vs currently closed subsets, unavailable/outside scope, source/transport/reference evidence and unchecked theorem candidates.
+
+Owned target through awaited finally and prior nested wire:
+- 400371a1b6fb9db16c76b8297ea787f4c621cfe1: bun test experiments/durable-follow-up/lexical-callable.test.mjs (82); ledger bun check-async-loop-pending-transfer.mjs ~/projects/.esm-proof-audit/400371a1 (real rival completion and genuine stale frame, both directions, no completed result).
+- 119df77b2160a47361d49e74f17629033859efb4: same coexistence command (177; prior synchronous nested inner/outer targets, not new async cleanup).

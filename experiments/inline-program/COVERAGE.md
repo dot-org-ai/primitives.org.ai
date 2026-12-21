@@ -1959,3 +1959,7 @@ f7e7386e matches the bounded native case in which an outer counted loop consumes
 ### Explicit switch-arm loop targets close the prior admission gap
 
 3fa56010 admits the exact later-arm continue counterexample recorded at b86a73d0, with no source change. Independent control reruns identical sources on both pins: f7e7386e rejects the later arm; 3fa56010 matches native suffix and equal terminal results for both first and later continue and consumes the actual labeled owner at ordinal 0 or 1. Invalid labels remain rejected. The pinned native exact suite also distinguishes owner break from owner continue in different arms, and refuses a forged invalid owner. 65b4530 transports the earlier lexical-block break only, not either loop owner profile.
+
+### Pending async labeled control is not transferable
+
+400371a1 retains the actual pending labeled break or continue through an awaited cleanup under a bounded owned loop and authentic occurrence. Independent same-site/ordinal challenge swaps real pending break and real pending continue from rival authored plans; both reject on replay despite identical target spelling and dynamic coordinates. A genuine earlier same-site frame also cannot replace the later one in either plan. A valid prefix remains incomplete and produces no output. This is exact replay/continuation evidence, not authentication or arbitrary nested async label behavior. The separate 119df77 wire covers earlier synchronous inner/outer targets only.
