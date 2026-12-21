@@ -3553,3 +3553,33 @@ completion kind/observation. Outer exactly once after inner selection,
 wrong pulse site, early mutation/publication and wrong selected origin
 fail the independent witness with public held. Candidate worker received
 pin and controls; no candidate/runtime/registry modifications by audit.
+
+### Exact nested-finally cut and independent ESM live-slot oracle
+
+Pinned neutral `87019c86cc3466c4a0d564acc822bf6645b6be1b` / RPC
+`f5c8bdfa1afe9433127ee3f7e73c8e6f471529e8`: clean archive /1-/3
+focus **6/6**, prepared broad **409/409**, 90 files. Independent vendored
+native/oracle sources match 5166a3d exactly. New direct probe: reject
+without finally mode or with duplicate region; wrong invocation,
+owner, site, added region receipt rejected with state unchanged. Altering
+the detached pending return17 snapshot to throw with wrong region does
+not alter actual authorization: valid resume/caller gives return17 once.
+Tests check private nested completion and ordered one outer write alongside
+native projection and local exact MessageChannel; no public registration,
+general try/catch/finally or host scheduling/restore proof. Logs
+`~/esm-v5-recovered.xEu01C/owned-finally-audit.NgQlbx/{focus,independent-negative}.log`.
+
+Next independent fixtures+relation `c79f1886087da4ff29ab7edaa2e5c5ae505d26ac`
+at `~/esm-v5-recovered.xEu01C/esm-live-oracle.XpwE8S/prim`,
+`codex/esm-live-slots-independent`; test-first module-missing red and
+Node/Bun **3/3** each, 4 fresh native closed graph cases. One entry and
+barrel route imports from state; alternate alias selects distinct same-valued
+slot, both read 4 before provider update and 6 after. Independent role-level
+path, receiver, reads, ordered setter writes and observations disambiguate
+equal outputs and reject stale copies or fabricated importer write. Abrupt
+on first method leaves original cells and observations unchanged. Native
+state namespace inspection is test driver, not external API. Import-write
+variant is never run natively and tests actual restricted lowering, not
+language-wide parsing semantics. Cycles are a separate next boundary;
+none claimed in this agreed first composition. Pin sent to candidate
+worker; no linker/registry/runtime edits or authority change by audit.
