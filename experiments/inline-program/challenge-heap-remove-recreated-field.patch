@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index d1b5569..716d9b9 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2189,6 +2189,11 @@ test('assignment recreates a deleted own field only after its paused RHS succeed
+     const after=resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply)
+     assert.equal(after.label,'after')
+     assert.deepEqual(after.checkpoint.heap.objects[0],{id:0,field:'score',value:computed?7:null})
++    const missingAfterWrite=clone(after.checkpoint)
++    missingAfterWrite.heap.objects[0]={id:0,field:'score',present:false}
++    assert.throws(()=>resumeSteppedPauseFunction(plan,missingAfterWrite,
++      {step:after.step,kind:'resolve',value:1}),/Outside/)
++
+     const tape=[]
+     const native=async(cell)=>{
+       try{const a={score:cell},b=a;delete a.score

@@ -868,3 +868,11 @@ field deletion, distinguishing absence and present null. Independent
 inverse control pauses before deletion and forges the present null field
 absent; replay refuses, while genuine resume observes true before delete
 and returns false after delete. No general property access or host objects.
+
+a3443ff gates bounded aggregate projection at the binding resume; 09d4c67
+tests successful recreation and no recreation on rejected RHS. Independent
+inverse control erases the already-recreated field from the later pause's
+checkpoint; refuses even when the legitimate recreated value is null as
+well as numeric. 16b5cba verifies declared projected scalar feeding paused
+recreation end to end without early publication. Bounded, not general
+properties/heap/Promise semantics.
