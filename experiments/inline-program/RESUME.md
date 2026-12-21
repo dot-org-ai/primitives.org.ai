@@ -2303,3 +2303,32 @@ actual socketless Cap’n Web batch. Separate independent suites 326/326 serial 
 `~/v6-reverify.3tvC2I/deferred-shared-roots-full.log`).
 No Bun parity, general ESM topology, or host-loader claim. Local only;
 nothing pushed, merged, or deployed.
+
+## Registered neutral deferred SCC with root-sensitive initialization
+
+RPC integration locally at `d786be5d4bec39b9d23922183ccf60cce084e362`.
+Exact pins `73d0a386c52526ea8285c3003b310b726876e97e` /
+`ab96b582111f8ea7b417c19c3af55851f2c04357`.
+Focused 1/1; fresh mixed **299/299**, zero failures, 107.63s
+(`~/esm-v5-recovered.xEu01C/component-mixed-full.log`).
+
+Both strict TS 5.9.3 checkJs source sets have identical authored members
+except the target entry's first import, selecting the opposite DFS root.
+The right-root path publishes target scalar 100 and reads initialized 7;
+the left-root path hits a TDZ ReferenceError privately originating on right,
+publishes no target scalar, and has uninitialized target export. The
+importer itself still reports 300 after catching. Two exact Program
+interpreters agree on private chronology, cached identity and terminal
+origin. Node v26.9.0 validates only native observable effects and results.
+Fresh Bun 1.3.4 shows different success observation order, and in failing
+case omits external observations 3,33 and reports cached identity
+[false,false] rather than Node [true,true]. It agrees on target result/
+error name and importer result. No general Bun or hidden native event claim.
+
+Same-public dormant target edit produces valid different Program bytes
+but is refused, as are swapped profiles and supplied SCC root. Prior
+serial and shared (success and failure) stay byte- and trace-exact and
+run in the same actual socketless Cap’n Web batch. No private origin,
+cells or scheduler fields cross the port. Independent SCC **328/328**
+(`~/v6-reverify.3tvC2I/deferred-component-full.log`). Local work only;
+nothing pushed, merged or deployed.
