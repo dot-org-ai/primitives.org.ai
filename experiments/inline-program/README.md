@@ -80,3 +80,13 @@ queue or replay authority. Local diagnostics compare receiver roles,
 allocation once across suspension, default argument positions, and scalar
 publication after settlement. This bounded admission is intentionally
 not full v5/v6, ESM, or a second production implementation.
+
+The v6 subset `portable-program/closed-linked-owned-multi-resume/1` uses
+the same reader, frame, arithmetic, sparse spread and intrinsic continuation
+reducer. Two static sites and aggregate instruction/reaction budgets are
+validated independently of the reported state. A queued resume owns its
+module/site/occurrence and is checked against the preserved PC before it
+can advance. The sparse array is allocated once and the receiver survives
+both suspensions. Rejection at site one blocks the intermediate write and
+spread; rejection at site two retains that prefix, but neither publishes
+the scalar result. The v5 bytes and its diagnostic outcomes are unchanged.
