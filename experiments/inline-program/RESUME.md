@@ -2332,3 +2332,34 @@ run in the same actual socketless Cap’n Web batch. No private origin,
 cells or scheduler fields cross the port. Independent SCC **328/328**
 (`~/v6-reverify.3tvC2I/deferred-component-full.log`). Local work only;
 nothing pushed, merged or deployed.
+
+## Registered active eager and deferred roots
+
+RPC integration locally at `3c72187fa5d9e3323ef691a593d4e7868825859b`.
+Exact pins `5a9c3430d3bb2db4445b9f9d16414c78f3a14c5b` /
+`51e0a60988b5fbd9fe69d21cc227e8f4b2e1bb37`.
+Focused 1/1; fresh mixed **300/300**, zero failures, 104.43s
+(`~/esm-v5-recovered.xEu01C/eager-mixed-full.log`).
+
+Strict TS 5.9.3 checkJs verifies exact success and failure source sets.
+Node v26.9.0 is the native oracle for visible effects and values only.
+Both independent Program interpreters agree precisely: eager starts leaf;
+deferred joins the active evaluation with one leaf start. Both roots keep
+the specified rejection (leaf origin is part of this profile's public
+rejection projection), while cells, parked work, cache and scheduling stay
+private. Failure publishes no success scalar for entry/target. Different dormant
+eager body bytes with equal public/private behavior, switched profile bytes
+and externally supplied root are refused. Prior SCC root/TDZ vectors stay
+byte- and trace-exact, in the same socketless Cap’n Web batch.
+
+Fresh Bun 1.3.4 comparison is not parity: success values match (50/8) but
+observation order differs; failure Node reports entry/target 42/42 and
+trace [20,3,21], Bun serializes entry as an empty object with target 42
+and trace [20,3,21,30]. Independent eager gate **329/329**
+(`~/v6-reverify.3tvC2I/eager-deferred-full.log`).
+
+Separate **331/331** bounded topology contract sweep, **not registered**:
+`e44a34d22e863c05f09707956e8198e5c54477ae` /
+`b274f014e8e210c27d5c78c878bb580e80b151e6`,
+`~/v6-reverify.3tvC2I/deferred-dag-contract-full.log`.
+No host resolver authority or full semantics claim. Local work only.
