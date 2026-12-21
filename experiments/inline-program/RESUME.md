@@ -3695,3 +3695,40 @@ on original 6f1d7c9. Exact finite event-order checker passes focused
 It rejects every adjacent inversion in stipulated phase projection and
 wrong terminal events; full source/runtime alignment independently needed.
 No candidate changes, resolver, protocol changes, admission or proof claim.
+
+### Structural TLA private composition audit
+
+Exact neutral `4f0cd087b506d4caa65d0955f4a3a520b3ef7c54` /
+RPC `795e2927abc1df15cb78d8b9cb93adedde7287ca`: clean archive focused
+**6/6**, including typed source→exact neutral bytes→actual local
+Cap’n Web MessageChannel and native split. Separate local MessageChannel
+probe held sibling [1], sent a malformed receipt-shaped object and checked
+no delivery was consumed; valid reject then returned [1]/17 exactly once,
+and a subsequent valid label was refused. Private replay leaves sibling
+done with no entry evaluation/call/read/publish. Important: candidate has
+a label-only delivery API, not a receipt or authentication contract. This
+checks malformed input/non-consumption, not receipt identity. Kept canonical
+local fixture and closed test effects only.
+
+Prepared default broad log is **411 pass / 8 fail of 419**, not green.
+All eight failures occurred in older intrinsic Promise/TLA tests at
+destructuring with the same TypeError message; prepared isolated ring under
+same checkpoint **44/44**. Cause not confirmed; not a proof of regression
+or default suite stability. Logs
+`~/esm-v5-recovered.xEu01C/structural-tla-audit.PfI2bH/{focus,independent-wire}.log`
+and `~/v6-reverify.3tvC2I/structural-tla-{full,ring}.log`.
+
+Most tractable substantial compiler next wave: one binder and typed
+lexical call-graph lowerer for ordinary local function declarations,
+closure creation, statically named bounded nonrecursive calls and owned
+method calls in a common block IR, using existing typed completion
+records rather than another exact ESM scheduler. Use a novel two-closure
+program with shared or distinct mutable captures and a branch that
+forwards an abrupt completion; alpha-renaming and harmless block nesting
+must preserve binding/trace with no new template. Independent checks
+prove phase-scoped relation that each validated read/write addresses the
+corresponding declaration under frame renaming; check source→IR slot
+binding, neutral execution/trace, and wire acceptance separately.
+Counterexample: equal outward result with swapped distinct captures,
+or disallowed callee in dormant branch. Exclude arbitrary recursion,
+eval/host, main/runtime admission and broad language proof.
