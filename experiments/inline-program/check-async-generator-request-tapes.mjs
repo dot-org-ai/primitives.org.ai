@@ -58,10 +58,12 @@ async function nativeTape(tape) {
   return {effects,results}
 }
 
-for(const tape of [
-  [['next',90],['return',0],['next',88],['return',null]],
-  [['next',90],['next',88],['return',null],['return',0]]
-]){
-  assert.deepEqual(await nativeTape(tape),sourceTape(tape))
+if(process.argv[1]?.endsWith('/check-async-generator-request-tapes.mjs')){
+  for(const tape of [
+    [['next',90],['return',0],['next',88],['return',null]],
+    [['next',90],['next',88],['return',null],['return',0]]
+  ]){
+    assert.deepEqual(await nativeTape(tape),sourceTape(tape))
+  }
+  console.log('2 authored 4-request tapes: FIFO settlement, cleanup held, 0/null remain distinct')
 }
-console.log('2 authored 4-request tapes: FIFO settlement, cleanup held, 0/null remain distinct')
