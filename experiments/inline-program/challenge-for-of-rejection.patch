@@ -1,0 +1,30 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 99b284e..3b81782 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2948,14 +2948,14 @@ test('authored custom iterator closes early, preserves abrupt initializer, and s
+ test('bounded for-of closes on break and throw but not continue to exhaustion', async () => {
+   const {startSteppedPauseFunction,resumeSteppedPauseFunction}=await import('./portable-step-state.mjs')
+   const options={functionPort:true,settledAwait:true}
+-  for(const [jump,closeThrows] of [['break',false],['break',true],['continue',true],['throw',true]]){
++  for(const [jump,closeThrows,reject] of [['break',false],['break',true],['continue',true],['throw',true],['continue',true,true]]){
+     const source="export async function run(cell){try{let i=0; const iter={ [Symbol.iterator](){return this;}, next(){return i++ < 2 ? {done:false,value:3} : {done:true};}, return(){observe(42);"+
+       (closeThrows?'throw 7;':'return {};')+"}}; for(const v of iter){observe(v);cell=await pause('body');"+jump+
+       (jump==='throw'?' cell;':';')+"}return cell;}finally{observe(cell);}}"
+     const plan=clone(lowerPause(source,options))
+     const tape=[],labels=[]
+     const observe=v=>tape.push(v)
+-    const pause=async label=>{labels.push(label);return 8}
++    const pause=async label=>{labels.push(label);if(reject)throw 'body-rejected';return 8}
+     const native=async(cell)=>{
+       try{let i=0;const iter={ [Symbol.iterator](){return this}, next(){return i++<2?{done:false,value:3}:{done:true}},
+         return(){observe(42);if(closeThrows)throw 7;return {}}}
+@@ -2970,7 +2970,7 @@ test('bounded for-of closes on break and throw but not continue to exhaustion',
+       assert.equal(edge.label,label)
+       assert.deepEqual([edge.checkpoint.frame.customIterator.index,edge.checkpoint.frame.customIterator.done,
+         edge.checkpoint.frame.customIterator.closed],[i+1,false,false])
+-      const reply={step:edge.step,kind:'resolve',value:8}
++      const reply={step:edge.step,kind:reject?'reject':'resolve',value:reject?'body-rejected':8}
+       if(previous!==undefined)assert.throws(()=>resumeSteppedPauseFunction(plan,clone(edge.checkpoint),{...reply,step:previous}),/Outside/)
+       previous=edge.step
+       const bad=clone(edge.checkpoint);bad.frame.customIterator.closed=true

@@ -1202,3 +1202,14 @@ Elan's local tree or inspected project dependency/Homebrew locations; no
 downloads or installs. Next authorized kernel gate: run lean on the file,
 fix elaboration if needed, and inspect preserve's axioms before calling it
 machine-checked.
+
+### Default callable instantiation and for-of close
+
+c09305a mixed wire 44, 0b06a3de 1 augmented default callable, c58ed3f
+82 native/stepped. Independently renaming the consumer's import binding
+preserves native and model traces; naming the function declaration itself
+with identical body preserves native behavior but the prototype explicitly
+rejects it (anonymous declarations only), so this is confirmed unsupported.
+A rejected loop-body pause before scheduled continue still closes once; the
+throwing closer does not replace the rejected body completion. Native and
+stepped agree. Conformance only, no general linker/iterator proof.

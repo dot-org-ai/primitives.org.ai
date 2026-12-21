@@ -1,0 +1,37 @@
+diff --git a/experiments/durable-follow-up/default-callable.test.mjs b/experiments/durable-follow-up/default-callable.test.mjs
+index d733a5e..34de843 100644
+--- a/experiments/durable-follow-up/default-callable.test.mjs
++++ b/experiments/durable-follow-up/default-callable.test.mjs
+@@ -1,6 +1,6 @@
+ import assert from 'node:assert/strict'
+ import { test } from 'node:test'
+-import { readFileSync } from 'node:fs'
++import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+ import { fileURLToPath } from 'node:url'
+ import { execFileSync } from 'node:child_process'
+ import { compileStaticGraph, runStaticGraph, defaultCallableGraphFormat, namespaceGraphFormat } from './static-esm-graph.mjs'
+@@ -33,6 +33,24 @@ test('an indirect default function is callable during cyclic instantiation, whil
+       assert.deepEqual(runStaticGraph(plan), expected)
+       plans.push({ plan, expected })
+       if (variant === 'hoisted') {
++
++        const renamed={...src,'./entry.mjs':src['./entry.mjs'].replace('function ()','function answer ()')}
++        const tmp=mkdtempSync('/tmp/named-default-')
++        try {
++          for(const [f,body] of Object.entries(renamed)) writeFileSync(tmp+'/'+f,body)
++          const nativeRenamed=JSON.parse(execFileSync('node',['--max-old-space-size=32','--input-type=module','-e',
++           'const trace=[];globalThis.observe=x=>trace.push(x);await import("./entry.mjs");console.log(JSON.stringify(trace))'],
++           {cwd:tmp,timeout:2000,maxBuffer:8192,env:{PATH:process.env.PATH}}))
++          assert.deepEqual(nativeRenamed,[2,7,3,4])
++          assert.throws(()=>compile(renamed),/Expected bounded anonymous default function/)
++          const renamedImport={...src,'./consumer.mjs':src['./consumer.mjs'].replaceAll('callable','alternative')}
++          for(const [f,body] of Object.entries(renamedImport)) writeFileSync(tmp+'/'+f,body)
++          const nativeAlias=JSON.parse(execFileSync('node',['--max-old-space-size=32','--input-type=module','-e',
++            'const trace=[];globalThis.observe=x=>trace.push(x);await import("./entry.mjs");console.log(JSON.stringify(trace))'],
++            {cwd:tmp,timeout:2000,maxBuffer:8192,env:{PATH:process.env.PATH}}))
++          assert.deepEqual(nativeAlias,nativeRenamed)
++          assert.deepEqual(runStaticGraph(compile(renamedImport)),expected)
++        } finally {rmSync(tmp,{recursive:true})}
+         assert.throws(() => compile({ ...src, './consumer.mjs': src['./consumer.mjs'].replace('callable()', 'callable') }), /Invalid module operand/)
+         assert.throws(() => compile({ ...src, './consumer.mjs': src['./consumer.mjs'].replace('callable()', 'callable(1)') }), /nullary/)
+         assert.throws(() => runStaticGraph({ ...plan, format: namespaceGraphFormat }))

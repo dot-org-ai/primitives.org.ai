@@ -723,3 +723,8 @@ run lean ShortCircuitEffects.lean, then run on a scratch copy ending in
 Verified existing finite evidence independently with
 `node bounded-continuation-native.mjs` (60) and
 `node symbolic-short-circuit.mjs` (27 + three mutant rejections).
+
+Default function instantiation and bounded for-of detached gates:
+- c09305ae8caa5a81d7bc9d20a0d28ad463c42a15: same coexistence command (44).
+- 0b06a3defac5b8197447e8eb70785041671a14ed: bun test experiments/durable-follow-up/default-callable.test.mjs (1 with challenge-default-name.patch).
+- c58ed3f84d384a1cbd17c604f26924958988c3ee: bun test experiments/durable-follow-up/portable-step-state.test.mjs (82 baseline and with challenge-for-of-rejection.patch).
