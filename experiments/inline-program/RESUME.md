@@ -1127,3 +1127,7 @@ Synchronous finally and previous numeric call-unwind wire:
 Shared finally selector and UTF-16 String wire:
 - b9f640d30b5c8207daad77bc8d43a098700ba791: bun test experiments/durable-follow-up/lexical-callable.test.mjs (52); from ledger bun check-finally-completion-table.mjs ~/projects/.esm-proof-audit/b9f640d3 (36 kind pairs, 3 deliberate mutant selectors).
 - 840c573d8018e1b0a2370ec83e0f65bb38efb650: same coexistence command (136).
+
+Shared numeric catch selection, rethrow origin and previous finally wire:
+- cd71f2290e0b65cca916988864cba8534aeda4df: bun test experiments/durable-follow-up/lexical-callable.test.mjs (53); from ledger bun check-catch-selection-table.mjs ~/projects/.esm-proof-audit/cd71f229 (27 policy/record pairs), fourteenth optional pin to compare-observed-calls-reference.mjs (2 rethrow triples, 28 total).
+- 8a0b4c71de998770b0ac6342c2a433fe1cc3c30b: same coexistence command (138).
