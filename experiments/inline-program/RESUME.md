@@ -2425,3 +2425,68 @@ covers two consumers of one active or terminal cached owner (15 states,
 Certificates compare exact modeled and interpreter checkpoints; native
 evidence remains the previously scoped observable Node checks, not proof
 of native hidden jobs, all ESM, or arbitrary input. Local only.
+
+## Independent neutral / registered critical-path audit
+
+Exact neutral inventory: RPC `cfe72dd5069dfd717dd7422d0d9269e56c11ac7b` with
+primitives `2962c992cda9179d4b079d14c80f299652e35476`. Fresh local archive-only
+metadata check **2/2**, zero skips; exact full neutral run observed at
+**335/335** (`~/v6-reverify.3tvC2I/neutral-conformance-full.log`). The working
+neutral checkout already had successor adapter edits, so the fresh metadata
+check used archives of both pins and disables Git lazy fetch/replace objects.
+Separately registered RPC `673eb8e35f99f396f5a4ba978e88a0aa11bcf4b7` is tracked
+clean; fresh existing registered evidence **302/302**, zero failures
+(`~/esm-v5-recovered.xEu01C/certificates-mixed-full.log`). These are different
+test populations; counts are not a combined score or fractions of ECMAScript.
+
+Manifest readback: **10 rows, 25 unique wire format labels, 8 adapter suites,
+9 reference files** (including the legacy branch contract). Coverage tests
+enumerate actual adapter filenames/reference cut files, require reader
+functions, reject a metadata-only/null-Program object per format, and check
+the named historical registered TLA lane and required Git blobs at
+`2b38602631d51435559aaadc58cc2d2fcfa1185e`. The suite-source assertions
+confirm markers, not native execution; the paired suites and their direct
+logs supply execution evidence. The test asserts no Test262 run and scoped
+proof-obligation statuses; it does not calculate completeness, pin an exact
+format count as a permanent expectation, prove that every positive format is
+covered by a particular native engine, or exercise the latest registry via
+historical Git readback. Later registration must be cited from the separate
+mixed-wire suite. Certificates in that suite are optional diagnostics,
+not admission rights. Distinguish fixture-loopback from production execution,
+and TypeScript checkJs overlays from emitted-source equivalence.
+
+No trusted local proof kernel or executable Test262 harness/corpus was found
+in PATH, normal per-user toolchain/cache locations, local package prefixes or
+the relevant checkout/project filenames; this is scoped absence, not a claim
+about every disk path. Test262 `bc82ccc` remains a reference only. No downloads
+or arbitrary native source execution used. An adjacent bounded witness
+checkpoint primitives `0926745f` / RPC `7855c75c` exists (observed **335/335**
+separate log): its checker and generator share a transition implementation,
+and its handwritten tail-parametric lemma applies after bounded admission,
+not to JavaScript frontend lowering. Independent runner comparisons help,
+but are not kernel checking.
+
+Priority order:
+1. **Semantic critical path:** specify one compositional versioned portable
+   machine and source model, with reference/binding, ordered effects, then
+   abrupt/call frames and queued suspension rules; prove a narrow
+   source-to-machine simulation before growing the composition. Current
+   positive fixture slices are evidence, not a composition rule.
+2. **Proof execution blocker:** prepare a small kernel lemma on the existing
+   exact-Number ordinary fragment. A vetted pinned kernel is needed to run it.
+   Distinguish reducer-vs-reference, checker soundness, decoder preservation
+   and AST/lowering preservation; a kernel alone does not solve those.
+3. **Independent corpus blocker:** the pinned corpus/harness and a reviewed
+   case-selection/isolation policy are not available in the scoped workspace.
+   Start with approved local reviewed cases bound to grammar features and
+   explicit accept/reject/unsupported classifications; avoid importing
+   ambient loaders or test harness authority. Test262 falsifies claims; it
+   cannot prove translation or all semantics.
+4. **Breadth work after foothold:** add distinct ECMAScript values/coercions,
+   object and realm identity, ESM linking/cycles/dynamic resolution, async
+   jobs and TS erase vs typecheck semantics. Keep host capabilities and
+   resource exhaustion explicit and separate. More fixture transports and
+   counters are useful regression support, not this critical path.
+
+Read-only audit of source, exact neutral metadata replay, and scope ledger
+only; no code edits, publication, deployment or expanded authority.
