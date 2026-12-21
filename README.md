@@ -61,6 +61,7 @@ Every package under `packages/` has an [executable contract](./verification/READ
 |---------|-------------|
 | [`digital-workers`](./packages/digital-workers) | Unified interface for AI agents and human workers |
 | [`digital-tasks`](./packages/digital-tasks) | Task queues with dependencies, priorities, and lifecycle management |
+| [`worklists`](./packages/worklists) | Ordered views of a worker’s assignments and available tasks |
 | [`digital-tools`](./packages/digital-tools) | Tool definitions compatible with MCP and function calling |
 
 ### Human-AI Collaboration

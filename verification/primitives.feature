@@ -588,3 +588,9 @@ Feature: Primitive contracts
     Given a worker record with an identity, status and optional agent settings
     When the worker, agent and human schemas validate the record
     Then only recognized workers qualify and agents also need a model and autonomy flag
+
+  @model(c575608053a5bad7d8694e6cef8ab886fc37229175d1c4156c3a563a199c91d5)
+  Scenario: worklists/assignment-and-pool
+    Given one task has a tenant, a current assignment and a readiness condition
+    When a human or agent reads their worklist alongside a second tenant with the same task ID
+    Then the worker sees their outstanding assignment or eligible pool work only in their tenant
