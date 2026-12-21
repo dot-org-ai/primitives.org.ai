@@ -975,3 +975,10 @@ Exact serialized artifacts pass pinned static linker and in-process RPC.
 Independent mutation puts a bad string argument in the erased companion
 alone: typecheck reports TS2345 before emission/transport. No typed
 runtime cycle or general TS/ESM refinement proof follows.
+
+fafecf58 verifies one-await open SCC under new explicit profile, including
+native pre-suspend observations, defer/release ordering, and rejection
+without output. Wrong await owner is refused. Independent replay sets
+root pending count to zero before tail settles and rejects that snapshot;
+rejection has no root/entry observations or export. Not generic async SCC,
+durable external settlement, or a linking/runtime proof.

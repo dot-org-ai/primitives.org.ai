@@ -1,0 +1,29 @@
+diff --git a/experiments/durable-follow-up/linked-ring.test.mjs b/experiments/durable-follow-up/linked-ring.test.mjs
+index 2cff3b1..4f9849c 100644
+--- a/experiments/durable-follow-up/linked-ring.test.mjs
++++ b/experiments/durable-follow-up/linked-ring.test.mjs
+@@ -1693,6 +1693,12 @@ test('one-await open SCC waits for its DFS-tail body before releasing the cyclic
+     const paused = initial.signals.filter(({ kind }) => kind === 'observe').map(({ value }) => value.value)
+     assert.deepEqual(paused, [2, 2, 3])
+     assert.equal(initial.after.records.find(({ id }) => id === './root.js').pending, 1)
++    const premature=structuredClone(initial)
++    premature.after.records.find(({id})=>id==='./root.js').pending=0
++    assert.throws(()=>replayLinkedModulePrefix(plan,{
++      format:linkedReplayWitnessFormat,envelope:plan,prefix:[premature],
++    },options),/prefix mismatch/)
++
+     assert.equal(initial.after.cells.find(({ id }) => id === './root.js:val').contents.kind, 'uninitialized')
+     prefix.push(initial)
+     for (let next; (next = machine.step()); prefix.push(next)) {
+@@ -1702,6 +1708,11 @@ test('one-await open SCC waits for its DFS-tail body before releasing the cyclic
+       fileURLToPath(new URL('./ring-esm-fixtures/native-async-open.mjs', import.meta.url)), fixture],
+     { timeout: 2000, maxBuffer: 8192, env: { PATH: process.env.PATH } }))
+     const { output, status, trace } = machine.result()
++    if(fixture==='async-open-reject') {
++      assert.equal(output,undefined)
++      assert.equal(trace.some(([sender])=>sender==='./root.js'||sender==='./c.js'),false)
++    }
++
+     assert.deepEqual({ paused, trace: trace.map(([, value]) => value),
+       ...(status === 'ok' ? { latest: output.value } : { reason: status === 'FixtureRejection' ? 'fixture' : status }) }, native)
+     assert.deepEqual(machine.result(), runLinkedModuleEnvelope(plan, options))

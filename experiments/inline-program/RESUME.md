@@ -624,3 +624,8 @@ detached ~/projects/.esm-proof-audit/b4cc538e:
 INLINE_PROGRAM_FIXTURE_ROOT="$HOME/projects/.esm-proof-audit/bb8a779/experiments/inline-program" bun test experiments/durable-follow-up/{typescript-frontend,typescript-static-linker}.test.mjs
 (22; linker alone 7 with challenge-erased-type-module-diagnostic.patch).
 Pinned linker object 929d8174ded22f919832c1468a6b0929e9b9bdbb.
+
+Canonical one-await open SCC fafecf5851ce6b1e31b74eef483887f07cf4eda9:
+detached ~/projects/.esm-proof-audit/fafecf58.
+bun test experiments/durable-follow-up/{linked-ring,linked-capability,linked-stepping,reference-scc,reexport-esm}.test.mjs
+(50; linked-ring 40 with challenge-async-open-parent-wait.patch).
