@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/typescript-static-linker.test.mjs b/experiments/durable-follow-up/typescript-static-linker.test.mjs
+index c43f1a1..1924b9c 100644
+--- a/experiments/durable-follow-up/typescript-static-linker.test.mjs
++++ b/experiments/durable-follow-up/typescript-static-linker.test.mjs
+@@ -420,6 +420,10 @@ test('effectful module with an erased type-only cycle never evaluates unless a r
+     const control = { ...sources,
+       './state.ts': sources['./state.ts'].replace('import type { Count }', 'import { type Count }'),
+     }
++    const wrongOnlyInErasedModule={...sources,
++      './types.ts':sources['./types.ts'].replace('observe(91)','observe("not a number")')}
++    assert.throws(()=>emitTypeScriptModuleArtifact(wrongOnlyInErasedModule),
++      error=>error.phase==='typecheck' && error.codes.includes(2345))
+     const outputs = [sources, control].map((graph) => emitTypeScriptModuleArtifact(graph))
+     const [erased, preserved] = outputs
+     assert.deepEqual(erased.checkerGraph.sourceEdges.filter((edge) => edge.kind === 'type-declaration')

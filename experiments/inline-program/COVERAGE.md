@@ -966,3 +966,12 @@ async step/false topology reject. An independent replay check changes one
 member's derived CycleRoot from barrel to itself without changing its
 requests or events; rejects. Prior 105 finite explicit-precedence model
 checks are separate, not a proof of this implementation.
+
+b4cc538e verifies the checker follows the two type-declaration edges
+even though the emitted Module contains no type-only companion. The
+preserved empty import includes the effectful companion and observes
+91 before state 7 and entry 7; erased path only observes state/entry.
+Exact serialized artifacts pass pinned static linker and in-process RPC.
+Independent mutation puts a bad string argument in the erased companion
+alone: typecheck reports TS2345 before emission/transport. No typed
+runtime cycle or general TS/ESM refinement proof follows.

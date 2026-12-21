@@ -618,3 +618,9 @@ Canonical synchronous open SCC 9acd0a4b9825b4b4f2a5375146206659695de3a4,
 detached ~/projects/.esm-proof-audit/9acd0a4b:
 bun test experiments/durable-follow-up/{reexport-esm,linked-capability,linked-ring,linked-stepping}.test.mjs
 (45; reexport-esm alone 2 with challenge-sync-open-cycle-root.patch).
+
+Type-only cycle b4cc538e3de352c5d3e2c18e19fa592dfa82d555,
+detached ~/projects/.esm-proof-audit/b4cc538e:
+INLINE_PROGRAM_FIXTURE_ROOT="$HOME/projects/.esm-proof-audit/bb8a779/experiments/inline-program" bun test experiments/durable-follow-up/{typescript-frontend,typescript-static-linker}.test.mjs
+(22; linker alone 7 with challenge-erased-type-module-diagnostic.patch).
+Pinned linker object 929d8174ded22f919832c1468a6b0929e9b9bdbb.
