@@ -1338,3 +1338,7 @@ Authored checker, admission, runtime and publication negatives:
 - 31df528119006d2383d044b6ab18a7becc0ed9bd: same coexistence command (188; ordinary hoist and lexical TDZ).
 - 7a4e9a6fb10ec144b9d4bb41ef8216d24874c85e: same coexistence command (189; adds live own enumeration).
 - node ecma-phase-negative-matrix.mjs --verify-wire-logs reran four checker/lowering/runtime rows and checked two freshly collected exact wire-suite logs; --verify-wire instead runs full suites again. See PHASE-NEGATIVE-MATRIX.md for bounded phase distinctions, exact recipes and artifact references. No official Test262 or theorem.
+
+Live captured let and prior hoist-vs-TDZ wire:
+- 46a1863e94d880d5979a834e0c9fc443ff6b6623: bun test experiments/durable-follow-up/lexical-callable.test.mjs (91); ledger bun check-live-hoisted-capture-control.mjs ~/projects/.esm-proof-audit/46a1863e (same values/different effects, real prior invocation read replay rejected).
+- ceccc4f389a05735c9cc31a9947a54b03b631153: same coexistence command (190; earlier private nested function hoist vs lexical TDZ). No new captured-write wire claim.
