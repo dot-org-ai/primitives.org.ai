@@ -483,3 +483,4 @@ allSettled wire and local any, detached under ~/projects/.esm-proof-audit:
 - 2aac8c524af057fddcf851ec807cd144ab68b6d0: same coexistence command (28).
 - 5e964a983133594caaf18c2d909bac48580cc7bf: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (30).
 - fb017c24ab1eeea66d036fefe73fdb4672b46db0: bun test experiments/durable-follow-up/portable-step-state.test.mjs (41; 41 also with challenge-any-premature-aggregate.patch).
+Subsequent 96fae9486e2209c1bf4a853aa7e0da6a73c27b6e under same audit root: same coexistence command (28; includes bounded any).

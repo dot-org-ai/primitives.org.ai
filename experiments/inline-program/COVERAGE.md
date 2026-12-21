@@ -724,3 +724,4 @@ of two fixed inputs. Independently splicing the genuine final AggregateError
 resume into the checkpoint still waiting for the second input rejects,
 while the honest ordered two-reason completion passes. Tagged error data
 is not a general JS Error object. any wire not landed at this audit.
+Subsequent 96fae94 closes the bounded any mixed-wire gap in these fixtures.
