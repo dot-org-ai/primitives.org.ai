@@ -1287,3 +1287,7 @@ Labeled continue through switch:
 Exact later-arm loop-owner closure:
 - 3fa5601062742f0af82bfceebd07f90a0aba4255: bun test experiments/durable-follow-up/lexical-callable.test.mjs (80); independent ledger bun check-loop-label-suffix-control.mjs ~/projects/.esm-proof-audit/3fa56010 --later-arm. Same script without --later-arm at f7e7386e still reproduces bounded admission gap.
 - 65b453013b6728255cecc8ab2cf7c7ed867597d0: same coexistence command (174; earlier lexical-block break, not loop-owner labels).
+
+Cross-family current evidence and per-case owner wire:
+- 756f61f94fdb395f78d166584910b55585d8f3a6: same coexistence command (176; current per-case loop owners, earlier owner continue and lexical block break co-resident).
+- node ecma-fixture-matrix.mjs --verify (14 locally authored exact rows; no official Test262). CURRENT-COVERAGE.md distinguishes historical gaps vs currently closed subsets, unavailable/outside scope, source/transport/reference evidence and unchecked theorem candidates.

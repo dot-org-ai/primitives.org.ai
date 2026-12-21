@@ -1,5 +1,7 @@
 # Portable Program parity coverage ledger
 
+[Current cross-family evidence and exclusions](CURRENT-COVERAGE.md). The entries below are historical at their exact pins.
+
 Research target: [ECMA-262 17.0](https://262.ecma-international.org/17.0/) and
 [TC39 Test262 bc82ccc](https://github.com/tc39/test262/commit/bc82ccc) as references.
 Neither suite equivalence nor Test262 execution is claimed. Baseline compiler
