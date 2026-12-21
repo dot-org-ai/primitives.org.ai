@@ -710,3 +710,8 @@ Receiver registration, earlier mixed policy, and array rest gates (detached):
 IteratorClose and separate typed array rest detached gates:
 - e1cdff16e729301204bbdd8f871e3e4b3507abfc: bun test experiments/durable-follow-up/portable-step-state.test.mjs (81 baseline and with challenge-iterator-exhausted-abrupt.patch).
 - 3f7b5cb8f23038d81d3f796ae05b68383ac1d1a4: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (13).
+
+Blocked dynamic wait and typed IteratorClose detached gates:
+- 2208d24c6153705be1ebf01a5cb5538aca2bb726: same coexistence command (43).
+- a77a39b2560d4d62494bb16980fed48bf5c84b25: bun test experiments/durable-follow-up/linked-dynamic.test.mjs (5 with challenge-wait-cycle-rotation.patch).
+- 458c7485fd7df124f714cb21c56b829aed62c05d: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (14).

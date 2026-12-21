@@ -1172,3 +1172,16 @@ the only observation. Replay additionally refuses a journal claiming close
 already ran during the owned default pause. 3f7b5cb (13) validates typed array
 rest and hole densification, not the newer custom IteratorClose. No generic
 iterator protocol, receiver lifetime, or language-wide implementation proof.
+
+### Bounded blocked import wait witness / typed IteratorClose
+
+2208d24 (43 local wire), a77a39b2 (5 linked dynamic with extra control),
+458c748 (14 typed). Rotating the exact same directed cycle edges retains
+a cycle but changes the diagnostic's first edge; prefix reconstruction
+rejects it rather than accepting arbitrary cycle ordering. The blocked
+diagnostic/inspection is not a completion or continuation authority.
+Noncycle and legacy operations settle in the very same raw batch, with only
+those owners published. Native shows pending at the fixture observation
+cutoff, not a general deadlock proof. Typed close tests execute emitted
+ESM profile and retain original abrupt initializer where modeled. No
+general dynamic deadlock or ECMAScript correctness proof.

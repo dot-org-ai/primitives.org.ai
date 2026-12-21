@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/linked-dynamic.test.mjs b/experiments/durable-follow-up/linked-dynamic.test.mjs
+index 79073f9..1615788 100644
+--- a/experiments/durable-follow-up/linked-dynamic.test.mjs
++++ b/experiments/durable-follow-up/linked-dynamic.test.mjs
+@@ -257,6 +257,11 @@ test('quiescent dynamic import cycle reports blocked, with a checked wait graph
+   assert.equal(replay.next, null)
+   assert.deepEqual(replay.result, result)
+   const forged = structuredClone(second)
++  const rotated=structuredClone(second)
++  const edges=rotated.after.blockedWaitCycle
++  edges.push(edges.shift()) // same edges, still a cycle, but wrong diagnostic anchor
++  assert.throws(() => replayLinkedModulePrefix(plan, { format: linkedReplayWitnessFormat, envelope: plan,
++    prefix: [first, rotated] }), /prefix mismatch/)
+   forged.after.blockedWaitCycle.pop()
+   assert.throws(() => replayLinkedModulePrefix(plan, { format: linkedReplayWitnessFormat, envelope: plan, prefix: [first, forged] }),
+     /prefix mismatch/)
