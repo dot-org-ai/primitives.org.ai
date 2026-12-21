@@ -932,3 +932,8 @@ Frozen own setter wire and nonconfigurable SameValue detached gates:
 - de3667affc79df0abae798a0f7f9101bf68f4ebd: same coexistence command (80).
 - 0e5b06d6fed0813a49bb331d5d37c4570b10bacd: bun test experiments/durable-follow-up/portable-accessor.test.mjs (11 with challenge-same-value-sign.patch).
 - d8b59ae37aee7039fb25465d1a1e90c0336fd4cc: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (29).
+
+Sequential closure and OwnPropertyKeys detached gates:
+- c156b876b9d5f417de335d85c9db4fcff42ec7a9: same coexistence command (81).
+- 4d0537dada7288c83828493d2394595a91a2ef23: bun test experiments/durable-follow-up/lexical-callable.test.mjs (15 with challenge-staged-premature-capture.patch).
+- 39bbc640eb6f065c6aef61028bf8f161f669f95c: bun test experiments/durable-follow-up/portable-accessor.test.mjs (11 with challenge-own-keys-signed-index.patch).

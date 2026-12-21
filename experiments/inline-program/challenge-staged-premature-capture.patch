@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 279050c..8b144fb 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -539,6 +539,13 @@ test('one async closure owns sequential reply occurrences without losing its loc
+       const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 3) }
+       assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
+       const forged = structuredClone(witness)
++      if (reject === 0) {
++        const premature = structuredClone(witness)
++        // The genuine final capture is not valid after only the first reaction.
++        premature.prefix[2].after.capturedParameters[0] = structuredClone(records.at(-1).after.capturedParameters[0])
++        assert.throws(() => replayLinkedModulePrefix(envelope, premature, options), /prefix mismatch/)
++        assert.equal(witness.prefix[2].after.capturedParameters[0].value, 7)
++      }
+       forged.prefix[2].after.asyncClosureFrames[0].occurrence = 1
+       assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)
+     }

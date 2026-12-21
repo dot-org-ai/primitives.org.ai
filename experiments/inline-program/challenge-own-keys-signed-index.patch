@@ -1,0 +1,22 @@
+diff --git a/experiments/durable-follow-up/portable-accessor.test.mjs b/experiments/durable-follow-up/portable-accessor.test.mjs
+index 1872884..72f1840 100644
+--- a/experiments/durable-follow-up/portable-accessor.test.mjs
++++ b/experiments/durable-follow-up/portable-accessor.test.mjs
+@@ -345,5 +345,17 @@ test('own names and Reflect keys distinguish canonical indices, strings and symb
+  assert.deepEqual(runOwnKeys(lowerOwnKeys(source.replace("d=Symbol.for('same')","d=Symbol.for('other')"))).slice(0,3),expected.slice(0,3))
+  assert.equal(runOwnKeys(lowerOwnKeys(source.replace("d=Symbol.for('same')","d=Symbol.for('other')")))[3],false)
+  assert.throws(()=>lowerOwnKeys(source.replace("'01'","'10'")),/Outside/)
++ // A signed-zero string is not an array index; canonical "0" moves ahead of all other indices.
++ for(const key of ['-0','0']){
++  const changed=source.replace("'01'",JSON.stringify(key))
++  const fresh={}
++  for(const [k,enumerable] of [['z',true],[a,true],['10',true],[key,true],[b,true],['2',false],[c,true],
++    ['4294967295',true],['4294967294',true]])Object.defineProperty(fresh,k,{value:0,enumerable})
++  const native=[Object.getOwnPropertyNames(fresh),Object.keys(fresh),
++   Reflect.ownKeys(fresh).map(k=>k===a?'a':k===b?'b':k===c?'c':k),true]
++  assert.deepEqual(runOwnKeys(JSON.parse(JSON.stringify(lowerOwnKeys(changed)))),native)
++  assert.equal(native[0][0],key==='0'?'0':'2')
++  if(key==='-0')assert.deepEqual(native[0].slice(3),['z','-0','4294967295'])
++ }
+  assert.throws(()=>lowerOwnKeys(source.replace('Reflect.ownKeys','Reflect.get')),/Outside/)
+ })
