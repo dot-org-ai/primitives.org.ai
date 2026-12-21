@@ -1199,3 +1199,8 @@ Indexed raw rest and partial ArraySetLength failure:
 - cca0598c26733a6e84d96d4e495bb15940905da6: same coexistence command (152; previous raw counts, not indexed presence).
 - d992ea7adbf00aa110f0f82f77976dc764734689: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (7); from ledger bun check-protected-array-partial-control.mjs ~/projects/.esm-proof-audit/d992ea7 (changed payloads retained/deleted and both lock choices).
 - 051734683180c75cf63fcb653bd79cfba9bcd98a: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (51).
+
+Strict named arguments and earlier feature wire:
+- 7b5ee0c79642b3e38ce3b58cbc489e7503707453: bun test experiments/durable-follow-up/lexical-callable.test.mjs (65); ledger bun check-strict-arguments-native-control.mjs ~/projects/.esm-proof-audit/7b5ee0c7 (held-out mutation and alternate callers).
+- 70be1d12408efb4888dce253885bacd0f33b5481: same coexistence command (153; indexed rest).
+- dd0d2b35469e702eb4f011f3a45ffe0592336eb6: same coexistence command (154; adds protected array partial deletion; neither wire contains the new strict arguments feature).
