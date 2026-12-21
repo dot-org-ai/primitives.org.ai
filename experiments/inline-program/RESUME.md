@@ -2363,3 +2363,35 @@ Separate **331/331** bounded topology contract sweep, **not registered**:
 `b274f014e8e210c27d5c78c878bb580e80b151e6`,
 `~/v6-reverify.3tvC2I/deferred-dag-contract-full.log`.
 No host resolver authority or full semantics claim. Local work only.
+
+## Optional structural and finite process diagnostics; no new admission
+
+RPC integration locally at `3aed6c7d272f0c08e082264fdf9bbd4fff939066`.
+Exact structural pins `e44a34d22e863c05f09707956e8198e5c54477ae` /
+`b274f014e8e210c27d5c78c878bb580e80b151e6`; process pins
+`5214b964b864c8db192afc58c863aa756cf8a066` /
+`9631e1da86968216bc8037c018bf26e194ab33d9`.
+Focused 1/1; fresh mixed **301/301**, zero failures, 103.99s
+(`~/esm-v5-recovered.xEu01C/process-audit-mixed-full.log`).
+
+Six already-registered exact simple/serial/shared success/failure artifacts
+remain byte- and trace-identical under both audit revisions. A test-only
+preflight checks ordered graph, typed structural and finite process evidence.
+Wrong order, alias, pre-init read, premature success and post-failure cell
+publication stop before any submission or fetch. A coherent dormant-module
+alternate passes both diagnostics and has the same reference/adapter trace
+but fails actual receiver registry byte identity. Some authorized originals
+run unaudited in the same socketless batch. No diagnostic wire command,
+new authority, required dependency, or private diagnostic output.
+
+Separate exact structural **331/331** (including 4,096 four-record graphs
+in two edge orders) and finite-process **332/332** baselines:
+`~/v6-reverify.3tvC2I/deferred-dag-contract-full.log`,
+`~/v6-reverify.3tvC2I/deferred-process-refinement-full.log`. The process
+model caps the closure at four modules, four edges/four numeric cells and
+4,096 states, with both outcomes at modeled intrinsic awaits. Lifting
+preserves ordered module phases and cell-init presence only, permitting
+unobserved transitions. It does not establish values, private identity,
+native microtask order, timing, SCC scope or arbitrary source behavior.
+Prior exact native observable conformance remains separately tested.
+Local work only; original WIP untouched, no push, merge or deployment.
