@@ -1235,3 +1235,9 @@ Counted-loop independent source and previous wire:
 - cbb241cda6a0de99e25fba0cc86e3fb3e2851634: bun test experiments/durable-follow-up/lexical-callable.test.mjs (70); ledger bun check-counted-loop-equal-result.mjs ~/projects/.esm-proof-audit/cbb241cd (equal return, ordinal counts 0/3/3/1, excluded scope read).
 - 916df2fb582239a1d39ecf4466f106fb9b26836b and 64fc50864dc14c35be586f9c873af22974dea7aa: same coexistence command, prior fallthrough and checked primitive conversion respectively; not counted-loop wire.
 - node ecma-fixture-matrix.mjs --verify (10 authored rows; no official Test262).
+
+Synchronous controlled loop and bounded primitive truthiness:
+- 27c09e15c04bc01e23bfd32e93d2fc5f65d41592: bun test experiments/durable-follow-up/lexical-callable.test.mjs (71); ledger bun check-controlled-loop-equal-result.mjs ~/projects/.esm-proof-audit/27c09e15 (same return, alternate threshold and native control ordinals, bad init).
+- 83b2ce77482b62fe116b77f09b118ac3595ad6a3: same coexistence command (162; prior counted loop only).
+- 1cf3a0796f6df02a3ee78e99cbe998b775f23bdc: bun test experiments/durable-follow-up/portable-numeric.test.mjs (6).
+- eee0d7cde2df3e4cd470f2604a1a474d11a9de25: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (54).

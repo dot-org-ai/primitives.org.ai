@@ -1917,3 +1917,7 @@ An independent alternate returns 13 on both paths at inputs 1 and 2 while native
 ### Structural counted loop with same terminal result
 
 Independent alternate uses the same final return for inputs producing 0, 3, 3 (capped), and 1 iterations. Native observable arguments and independent ordinal/countdown projection match the structural portable loop; referencing the iteration variable after the loop fails admission. Exact 916df2f wire evidence is for the previous fallthrough write only. Exact 64fc508 covers checked bounded primitive Number/String conversions on wire, not the loop or general JS coercion.
+
+### Synchronous loop controls versus counted-loop wire
+
+Independent equal-return variant changes the break threshold and uses the same return across all callers. Native and portable controls still distinguish a continued iteration (counter advances), the first later break (no subsequent iteration), and completed bounded loops. Native effect trace and separately computed iteration/control ordinals match for 0/2/2/3 visits; nonzero initialization is outside the profile. 83b2ce7 transports the previous counted-loop profile, not this control extension. Separate primitive and checked TS truthiness/typeof (1cf3a07/eee0d7c) pass bounded cases, not general object semantics or a proof.
