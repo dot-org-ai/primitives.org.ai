@@ -1279,3 +1279,7 @@ Labeled switch and exact special Number wire:
 - 8e3839253e574f4e62cbb1f7df1e3bf93a586a9c: bun test experiments/durable-follow-up/lexical-callable.test.mjs (78); ledger bun check-labeled-switch-equal-result.mjs ~/projects/.esm-proof-audit/8e383925 (same result, distinct effect suffix, rename/bad target).
 - aae3e76044a134bedbcd8e594356a5b68dad9d34: same coexistence command (172; prior same-name CaseBlock).
 - c09b06d46252cbf2d685dc806c737a815ff30203: same coexistence command (173; actual Scalar/3). Ledger bun check-exact-number-presence.mjs ~/projects/.esm-proof-audit/14c622e (additional stepped missing vs NaN and signed zero representations). No labeled wire claim.
+
+Labeled continue through switch:
+- f7e7386e5244697234d5be29884ecd56795288d0: bun test experiments/durable-follow-up/lexical-callable.test.mjs (79); ledger bun check-loop-label-suffix-control.mjs ~/projects/.esm-proof-audit/f7e7386e (held-out renamed same-result, different native effects and profile restriction on alternate arm).
+- Earlier 8e3839253e574f4e62cbb1f7df1e3bf93a586a9c is labeled **block break**, not loop continue; ledger check-labeled-switch-equal-result.mjs reran at that pin. No new wire in this checkpoint.
