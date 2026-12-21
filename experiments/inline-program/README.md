@@ -66,3 +66,17 @@ Local inspection has pending-cell, ready queue and reference diagnostics;
 public output is a typed Number result/rejection and ordered Number
 observations only. Run the separate reference test with
 `node --test experiments/inline-program/intrinsic-tla-program-cut.test.mjs`.
+
+The separate `portable-program/closed-linked-owned-resume/1` cut admits
+a strict subset of unchanged linked owned-class/array composition v5:
+one class receiver, two private pre-await arrays (empty and one hole),
+one intrinsic reaction and a scoped property update after successful
+resume. A data-only reference holds the actual local allocations and
+evaluates the existing method/default expression trees without importing
+an execution engine. Ordered spread reads use fresh private cursors over
+the retained arrays; this does not claim a cursor itself survives the await.
+The Number result/observation menu reveals no handle, field, array slot,
+queue or replay authority. Local diagnostics compare receiver roles,
+allocation once across suspension, default argument positions, and scalar
+publication after settlement. This bounded admission is intentionally
+not full v5/v6, ESM, or a second production implementation.

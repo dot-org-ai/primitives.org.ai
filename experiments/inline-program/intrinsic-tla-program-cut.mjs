@@ -1,3 +1,5 @@
+import { exactProgramData as exact, boundedProgramNumber as number, decodeCompactProgram } from './closed-program-data.mjs'
+
 // Closed pair + independent side module. The existing linked payload is not
 // translated to another IR or allowed to select a caller/receipt.
 export const intrinsicTlaProgramCutFormat = 'portable-program/closed-linked-intrinsic-tla/1'
@@ -11,15 +13,6 @@ const rejection = ['intrinsic-rejection', 'number']
 const dependencies = []
 const fail = detail => { throw Error('Invalid intrinsic TLA Program: ' + detail) }
 const need = (ok, detail) => { if (!ok) fail(detail) }
-const number = value => Number.isInteger(value) && value >= 0 && value <= 9999 && !Object.is(value, -0)
-function exact(actual, expected) {
-  if (Array.isArray(expected)) return Array.isArray(actual) && actual.length === expected.length &&
-    expected.every((item, i) => exact(actual[i], item))
-  if (expected && typeof expected === 'object') return actual && typeof actual === 'object' && !Array.isArray(actual) &&
-    Object.keys(actual).length === Object.keys(expected).length &&
-    Object.keys(expected).every(key => Object.hasOwn(actual, key) && exact(actual[key], expected[key]))
-  return Object.is(actual, expected)
-}
 const module = (url, requests, cells, aliases, exports, steps) => ({ url, requests, cells, aliases, namespaces: [], exports, steps })
 
 function admit(program) {
@@ -44,13 +37,7 @@ function admit(program) {
 }
 
 export function readIntrinsicTlaProgramCut(bytes) {
-  need(ArrayBuffer.isView(bytes) && bytes instanceof Uint8Array && bytes.byteLength > 0 && bytes.byteLength <= 4096, 'byte bound')
-  let text, packet
-  try {
-    text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
-    packet = JSON.parse(text)
-    need(JSON.stringify(packet) === text, 'non-compact JSON')
-  } catch { fail('expected compact UTF-8 JSON') }
+  const packet = decodeCompactProgram(bytes, fail)
   need(exact(packet, { format: intrinsicTlaProgramCutFormat, result, rejection, effects, dependencies, limits, program: packet?.program }),
     'unsupported result, effect menu, dependency or budget')
   admit(packet.program)
