@@ -1958,3 +1958,20 @@ primitives 3/3 and focused adapter 3/3. Durable suite log:
 `~/v6-reverify.3tvC2I/final.log`. These results are separate from the
 registered mixed v5 result above; registered mixed v6 remains unverified
 at this checkpoint.
+
+### Registered mixed v6 continuation verification
+
+Same recovered integration branch now at exact
+`beb3139fc2d7fedd9a5efdf7303c9264824f77b3` (parent registered v5 `919c076`).
+Pinned primitives `638334c3331408bcab613a46ed0f915c5da5adf6` and RPC
+`f90e067b3979d99e6bfde7bf9108c325d1542d9d`. Focused 1/1; fresh full
+pinned-manifest suite **286/286**, zero failures (Bun 1.3.4, reported
+89.66s; log `~/esm-v5-recovered.xEu01C/v6-full.log`). Strict checked TS
+5.9.3 emits all three v6 source fixtures byte-for-byte. Separate primitives
+and linked interpreters agree on the exact v6 byte vectors and private frames:
+first rejection never opens site 8; second rejection retains the first
+write/spread without an export; success settles through both sites.
+The registered socketless Cap’n Web batch preserves the v5 vector and
+refuses valid cross-owner vectors and injected receipts. Private step/heap/queue
+state stays off wire. No cursor restoration or general proof claim.
+Original old WIP and independent live-cursor branch untouched; nothing pushed.
