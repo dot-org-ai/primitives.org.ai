@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 
 // Model vector inputs separately from cursor state. The optional custom
 // protocol here is used only to expose order in authored native controls.
-export function iteratorBindingModel(vector,{rest,abrupt}) {
+export function iteratorBindingModel(vector,{rest,abrupt,instrumentElisionValue=false}) {
   const trace=[]
   let cursor=0,done=false
   function step(readValue){
@@ -19,7 +19,7 @@ export function iteratorBindingModel(vector,{rest,abrupt}) {
   try {
     out.a=step(true)
     if(out.a===undefined){trace.push(['default','a']);out.a=4}
-    step(false)
+    step(instrumentElisionValue)
     out.b=step(true)
     if(out.b===undefined){
       trace.push(['default','b'])
@@ -62,11 +62,19 @@ export function bindingControls(){
   for(const input of [[],[undefined],[0,8],[undefined,2,undefined,7,undefined],[7,2,0,11],[,5,,12]])
   for(const rest of [false,true])for(const abrupt of [false,true]){
     const pattern={rest,abrupt}
-    assert.deepEqual(iteratorBindingModel(input,pattern),native(input,pattern))
+    const observed=native(input,pattern)
+    const baseline=iteratorBindingModel(input,pattern)
+    if(process.versions.bun) {
+      const bunObserved=iteratorBindingModel(input,{...pattern,instrumentElisionValue:true})
+      assert.deepEqual(observed,bunObserved)
+      const stripElisionRead=rows=>rows.filter(x=>!(x[0]==='read'&&x[1]===1))
+      assert.deepEqual({...observed,trace:stripElisionRead(observed.trace)},
+        {...baseline,trace:stripElisionRead(baseline.trace)})
+    }else assert.deepEqual(baseline,observed)
     n++
   }
   const held=iteratorBindingModel([undefined,7,undefined,8],{rest:true,abrupt:true})
   assert.deepEqual(held.trace,[['step',0],['read',0],['default','a'],['step',1],['step',2],['read',2],['default','b'],['close']])
   return n
 }
-if(process.argv[1]?.endsWith('/check-iterator-binding-source-model.mjs')) console.log(bindingControls()+' finite native iterator-binding controls')
+if(process.argv[1]?.endsWith('/check-iterator-binding-source-model.mjs')) console.log(bindingControls()+ ' finite native iterator-binding controls ('+(process.versions.bun?'Bun elision-value read':'Node no elision-value read')+')')
