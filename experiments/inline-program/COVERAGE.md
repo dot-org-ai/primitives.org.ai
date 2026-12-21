@@ -740,3 +740,12 @@ inspection control injects null into a rejected any input: admitted by the
 wider Function reducer but rejected by Module wire inspection; an allSettled
 capability on valid any also rejects and neither adds publication. This is
 per-artifact domain and version validation; no authority or theorem follows.
+
+Pending race fixture separates delivery from owned reaction and compares
+arrival order across bounded native fixtures. Module retains a loser drain
+in the modeled scheduler; Function detaches loser rather than reopening
+terminal outcome. Optional 2e1444f drain is a separate owner-checked audit
+record, not Function resume. Independent native control resolves second
+input then rejects first; detached Function keeps second winner 5 and one
+cleanup [8] despite late reject. cfc21a0 covers initial mixed-wire lifetime
+distinction, not separate terminal audit custody or crash recovery.

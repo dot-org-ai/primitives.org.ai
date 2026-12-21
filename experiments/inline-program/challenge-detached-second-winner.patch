@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 3e7db4b..69189cb 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1720,7 +1720,14 @@ test('separate terminal loser drain records one delivery without touching Functi
+   const options={functionPort:true,settledAwait:true}
+   const plan=lowerPause("export async function run(cell){try{return await Promise.race([pause('a'), pause('b')]);}finally{observe(await pause('cleanup'));}}",options)
+   const first=runToEdge(plan,startExplicitState(plan,0,{raceOwner:'invocation-one'}))
+-  const [winner,loser]=first.requests
++  const [loser,winner]=first.requests
++  const deferred = () => { let resolve,reject; const promise = new Promise((a,b) => { resolve=a; reject=b }); return {promise,resolve,reject} }
++  const [left,right] = [deferred(),deferred()]
++  const native = Promise.race([left.promise,right.promise])
++  right.resolve(5)
++  left.reject('late')
++  assert.equal(await native,5)
++
+   const cleanup=runToEdge(plan,stepExplicitState(plan,clone(first.state),{step:winner.step,kind:'resolve',value:5}).state)
+   const delivery={owner:'invocation-one',step:loser.step,kind:'reject',value:'late'}
+   assert.throws(()=>startDetachedRaceDrain(plan,clone(cleanup.state)),/Outside/)

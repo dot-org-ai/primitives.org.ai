@@ -493,3 +493,8 @@ Shared aggregate reducer under ~/projects/.esm-proof-audit:
 Shared aggregate mixed wire 723dac58e76142f97d4db4ae42864d9aea56cb47,
 detached under ~/projects/.esm-proof-audit/723dac5: same coexistence
 command (28; 28 also with challenge-wire-aggregate-domain.patch).
+
+Pending race lifetimes under ~/projects/.esm-proof-audit:
+- 64f17aaa4d02529554af8b838c9daf771fbc865c: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (32).
+- 1222a8168b6da2539d6ee2f6565a0d839ca53a4a and 2e1444f8e3b3968ad728f363ed34b3abb6709661: bun test experiments/durable-follow-up/portable-step-state.test.mjs (44/45; 45 at 2e1444f with challenge-detached-second-winner.patch).
+- cfc21a0c64fca0690a7208ceab5419923194def8: same coexistence command (29).
