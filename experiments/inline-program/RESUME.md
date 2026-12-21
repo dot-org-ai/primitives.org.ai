@@ -971,3 +971,9 @@ Awaited cleanup, loop control wire and prototype identity detached gates:
 - 9a9ee4adfa2cf0a8222e085fcce40b5847bf1ebf: bun test experiments/durable-follow-up/portable-accessor.test.mjs (15 with challenge-nonextensible-prototype-lookalike.patch).
 - 0941ccad5a97f4f48118c408bd17f4f7eae06e76: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (34).
 - 1bb7b07a3df4dc6a0064e943d2801eb3545717cd: same coexistence command (91).
+
+Pending numeric return and Map detached gates:
+- 5db81769b0318fc112ba9e935beb5ea002345115: bun test experiments/durable-follow-up/lexical-callable.test.mjs (22 with challenge-finally-early-override-value.patch).
+- a20d5544062690cb88540cf7e9aa11a0c9c14b4b: bun test experiments/durable-follow-up/portable-map.test.mjs (2 with challenge-map-zero-payload-update.patch).
+- 3b95768f940105c7b228009b69a287701315f7e0: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (35).
+- 07a3e56223b37531615db0965f97aab0631901e9: same coexistence command (94).

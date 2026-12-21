@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 0b5d4f1..63b6f27 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -846,6 +846,12 @@ test('numeric try return is pending across cleanup and finally return replaces e
+     assert.equal(result.output?.value ?? null, expected)
+     const prefix = records.slice(0, 3), witness = { format: linkedReplayWitnessFormat, envelope, prefix }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
++    if (style==='override' && mode==='ok') {
++      const early=structuredClone(witness)
++      assert.equal(result.output.value,5)
++      early.prefix[2].after.asyncClosureFrames[0].bodyCompletion.value=result.output.value
++      assert.throws(()=>replayLinkedModulePrefix(envelope,early,options),/prefix mismatch/)
++    }
+     const forged = structuredClone(witness)
+     forged.prefix[2].after.asyncClosureFrames[0].bodyCompletion = { kind: 'return', value: 19 }
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)

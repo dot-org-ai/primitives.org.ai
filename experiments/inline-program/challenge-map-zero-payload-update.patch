@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/portable-map.test.mjs b/experiments/durable-follow-up/portable-map.test.mjs
+index c902182..030ae23 100644
+--- a/experiments/durable-follow-up/portable-map.test.mjs
++++ b/experiments/durable-follow-up/portable-map.test.mjs
+@@ -39,3 +39,16 @@ test('Map SameValueZero, insertion order, and key type survive portable lowering
+  forged.writes[0][1]=['number',NaN]
+  assert.throws(()=>runMap(forged),/Outside/)
+ })
++
++test('signed zero as a key normalizes while value sign changes on same-key updates',()=>{
++ const plan=lowerMap(`export function run(){
++  const m=new Map();m.set(-0,0);m.set('0',0);m.set(0,-0);
++  return [m.size,m.get(-0),m.get('0'),Array.from(m.keys())];
++ }`)
++ const native=new Map().set(-0,0).set('0',0).set(0,-0)
++ const keys=[...native.keys()]
++ assert.equal(Object.is(keys[0],0),true)
++ assert.equal(Object.is(native.get(0),-0),true)
++ assert.equal(Object.is(native.get('0'),0),true)
++ assert.deepEqual(runMap(JSON.parse(JSON.stringify(plan))),[native.size,{kind:'negative-zero'},0,keys])
++})
