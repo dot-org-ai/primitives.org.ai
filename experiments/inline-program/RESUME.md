@@ -3664,3 +3664,34 @@ or evidence to reorder specs. External namespace/observations checked
 natively; internal model phases require actual candidate evidence.
 Candidate worker received exact pin and explicit split; no runtime,
 registry, host resolver or scheduler change by audit.
+
+### Pinned fanout evaluation ordering versus host mechanics
+
+For the already-linked acyclic graph in the fixed
+[ECMA-262 2026 §16.2.1.6.1.3.1](https://262.ecma-international.org/17.0/#sec-innermoduleevaluation),
+entry recurses on provider then sibling in requested-module order. An
+independent TLA provider starts with zero pending dependencies, suspends at
+its await, then traversal continues to the synchronous sibling. Entry's
+pending async count blocks its body even though the live cell already
+has its eventual value. [§16.2.1.6.1.3.4](https://262.ecma-international.org/17.0/#sec-async-module-execution-fulfilled)
+marks provider evaluated, then gathers and executes ready parents.
+[§16.2.1.6.1.3.5](https://262.ecma-international.org/17.0/#sec-async-module-execution-rejected)
+propagates rejection through async parents; independent sibling is not
+an async parent and its completed side effect is not rolled back.
+
+The fixture delays delivery until a later host turn; spec traversal
+requires the sibling before provider continuation for this stipulated
+evaluation and cannot be replaced by a serial await of each dependency.
+Node behavior corroborates this and Bun's recorded serial-looking
+observation differs, without diagnosing cause or generalizing beyond local
+versions and held graph. Module loading/record identity, wall time,
+harness callback/checkpoint timing and test tickets are distinct from
+evaluation; [§9.5.5](https://262.ecma-international.org/17.0/#sec-hostenqueuepromisejob)
+preserves order of enqueued Promise jobs, not macrotask counts or wall time.
+
+Independent oracle branch adds `7c8fcf9194f6f54f57c34134dc6001304b0e4530`
+on original 6f1d7c9. Exact finite event-order checker passes focused
+1/1 Node and Bun (pure data; not asserting both native schedules match).
+It rejects every adjacent inversion in stipulated phase projection and
+wrong terminal events; full source/runtime alignment independently needed.
+No candidate changes, resolver, protocol changes, admission or proof claim.
