@@ -1069,3 +1069,17 @@ without collapsing them, then independently swap the existing values of both
 iteration cells without altering owner IDs. Both reject at each pause. Scope
 is that exact admitted shape, and a replay conformance audit, not proof of
 general lexical environments, failure identity or runtime authority.
+
+### Joined owned dynamic import and optional direct call
+
+Detached aeb05c2 (40 coexistence), 14bc4ffc (3 Module) and 71f99e0 (74
+Values). Native joined import control compares success and rejection; one
+target evaluation is shared while each request has its own completion.
+Independent replay swaps just the siblings' settled/queued status immediately
+before the second catch; no count/target change, and both success/rejection
+prefixes reject. Independent optional-call control uses a non-null numeric
+callee and rejected argument: native catches the argument rejection rather
+than TypeError; stepped run stops for the argument and then routes its
+rejection through catch/finally without committing the assignment (4,4).
+Profile-specific conformance; not general import ownership, reference calls,
+durable completion, or implementation correctness proof.

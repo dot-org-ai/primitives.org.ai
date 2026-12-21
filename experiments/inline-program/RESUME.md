@@ -671,3 +671,8 @@ Caught dynamic import and bounded for-let gates (detached worktree root unchange
 - 10133956d193fc06e665cda63b4d27573034eda4: bun test experiments/durable-follow-up/linked-dynamic.test.mjs (2).
 - 4c5b3f1fd2a611c0d35f0c81b4f2ceaaae163fb3: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (6).
 - d09dfef8b83a28355ab8b138564d056277503e5f: bun test experiments/durable-follow-up/portable-step-state.test.mjs (73, also 73 with challenge-iteration-owner-order.patch).
+
+Joined import and optional direct call detached gates:
+- aeb05c2430437d15b90f09a47ba4325b6d2b1a32: same coexistence command (40).
+- 14bc4ffcf1e29afbe8aaa75e4c4d94277bd1943d: bun test experiments/durable-follow-up/linked-dynamic.test.mjs (3, also with challenge-joined-request-state.patch).
+- 71f99e039ceadecdcbf132d0ed7311908f214a85: bun test experiments/durable-follow-up/portable-step-state.test.mjs (74, also with challenge-optional-argument-reject.patch).

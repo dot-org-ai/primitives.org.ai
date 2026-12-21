@@ -1,0 +1,24 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index f4d84a3..589388c 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2696,6 +2696,19 @@ test('optional direct call captures callee before awaited argument or skips it o
+     }
+     if(target==='null') assert.deepEqual(labels,[])
+     if(target==='cell') assert.deepEqual(labels,['arg'])
++
++    if(target==='cell'){
++      const nativeReject=async cell=>{
++        try{return await cell?.(cell=await Promise.reject('argument'))}
++        catch(error){assert.equal(error,'argument');return cell}
++      }
++      assert.equal(await nativeReject(4),4)
++      const blocked=startSteppedPauseFunction(plan,4)
++      assert.equal(blocked.label,'arg')
++      assert.deepEqual(resumeSteppedPauseFunction(plan,clone(blocked.checkpoint),
++        {step:blocked.step,kind:'reject',value:'argument'}),
++        {result:{kind:'return',value:77},observations:[4,4]})
++    }
+     if(target==='c') assert.deepEqual(labels,['arg','body'])
+     assert.deepEqual(edge,{result:{kind:'return',value},observations:tape})
+   }

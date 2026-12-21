@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/linked-dynamic.test.mjs b/experiments/durable-follow-up/linked-dynamic.test.mjs
+index 5853a79..ede81ac 100644
+--- a/experiments/durable-follow-up/linked-dynamic.test.mjs
++++ b/experiments/durable-follow-up/linked-dynamic.test.mjs
+@@ -145,6 +145,12 @@ test('two owned dynamic imports join one pending evaluation and settle independe
+       { alias: 'first', state: 'pending' }, { alias: 'second', state: 'pending' },
+     ])
+     assert.deepEqual(prefix[5].after.joinedImports.requests.map(({ state }) => state), ['settled', 'queued'])
++
++    const swapped = structuredClone(prefix.slice(0, 6))
++    const [first, second] = swapped[5].after.joinedImports.requests
++    ;[first.state, second.state] = [second.state, first.state]
++    assert.throws(() => replayLinkedModulePrefix(plan,
++      { format: linkedReplayWitnessFormat, envelope: plan, prefix: swapped }, options))
+     assert.equal(prefix[5].after.observationCount, fulfilled ? 3 : 2)
+     const pending = initial.signals.filter(({ kind }) => kind === 'observe').map(({ value }) => value.value)
+     const native = JSON.parse(execFileSync('node', ['--max-old-space-size=32',
