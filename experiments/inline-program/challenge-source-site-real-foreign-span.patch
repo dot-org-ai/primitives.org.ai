@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/linked-source-manifest.test.mjs b/experiments/durable-follow-up/linked-source-manifest.test.mjs
+index 08ec976..8bb414e 100644
+--- a/experiments/durable-follow-up/linked-source-manifest.test.mjs
++++ b/experiments/durable-follow-up/linked-source-manifest.test.mjs
+@@ -48,6 +48,13 @@ test('recompiled source statements map to checked linked await and JSON sites wi
+   assert.throws(() => verifyNamespaceSourceMapping(sources, entry, fakeOwner), /site mismatch/)
+   const changedBytes = { ...sources, './settings.json': '{"count":5}' }
+   assert.throws(() => verifyNamespaceSourceMapping(changedBytes, entry, pair), /envelope mismatch/)
++  const exchanged=structuredClone(pair)
++  const [priced,rated]=exchanged.manifest.sites.filter(({kind})=>kind==='await')
++  assert.notEqual(priced.start,rated.start)
++  assert.equal(sources[priced.module].slice(priced.start,priced.end),sources[rated.module].slice(rated.start,rated.end))
++  ;[priced.start,rated.start]=[rated.start,priced.start]
++  ;[priced.end,rated.end]=[rated.end,priced.end]
++  assert.throws(()=>verifyNamespaceSourceMapping(sources,entry,exchanged),/site mismatch/)
+   const changedOffset = { ...sources, './priced.mjs': '// shift tracked positions\n' + sources['./priced.mjs'] }
+   assert.throws(() => verifyNamespaceSourceMapping(changedOffset, entry, pair), /site mismatch/)
+   assert.throws(() => runLinkedModuleEnvelope(pair.envelope, { manifest: pair.manifest }), /Invalid owned namespace fixture replies/)

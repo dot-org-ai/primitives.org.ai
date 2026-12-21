@@ -828,3 +828,9 @@ Static class wire, composed host JSON, and bounded numeric detached gates:
 - 0a8741f2bd695bb0d218e52d5b305c9fb18553eb: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (16).
 
 Actual numeric wire detached gate: e0774583f718ffbc9c08ddb96e430a854412a34e, same coexistence command (57 with challenge-wire-opposite-zero-registration.patch).
+
+Source mapping, transitive JSON wire and numeric v2 detached gates:
+- b05b8b7d37169eee56dc3f5f77ef5daf5c48d465: bun test experiments/durable-follow-up/linked-source-manifest.test.mjs (1 with challenge-source-site-real-foreign-span.patch).
+- 991fee5e32dc88acc5245c762741257fea7e32e8: same coexistence command (58).
+- 4dd0ef64c321ea231eadd1795950b94d99772b57: bun test experiments/durable-follow-up/portable-numeric.test.mjs (4).
+- be34f87a8c34ee69fbf424ad629d172c3c14a18a: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (17).

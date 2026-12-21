@@ -1442,3 +1442,15 @@ Malformed numeric decimal '-00' refuses as plan input, not a numeric outcome.
 Native cases also check exact decimal BigInt strings, NaN, signed infinities,
 and language throws TypeError versus RangeError. No generic special-number
 wire guarantees beyond the tagged profile, nor source proof or authorization.
+
+### Source sites compared by recompilation, transitive JSON wire, primitive v2
+b05b8b7d (1 augmented), 991fee5 (58 wire), 4dd0ef6 (4 numeric), be34f87
+(17 typed). Independent evidence swaps the genuine UTF-16 span offsets
+between distinct producers whose source slices have identical await text.
+Checking rejects despite same token string and unchanged owners/artifact.
+Reordered input map still compiles to same witness. This validates consistency
+against supplied text by using the existing compiler, not independent
+translation proof or authenticated source provenance; mapping cannot grant
+host authority. Numeric v2 comparison preserves the tested exact mixed
+primitive/BigInt semantics and older reader remains separate; no v2 wire
+claim in this gate.
