@@ -1,0 +1,29 @@
+diff --git a/experiments/durable-follow-up/portable-generator.test.mjs b/experiments/durable-follow-up/portable-generator.test.mjs
+index ce80f80..0be95b7 100644
+--- a/experiments/durable-follow-up/portable-generator.test.mjs
++++ b/experiments/durable-follow-up/portable-generator.test.mjs
+@@ -51,6 +51,7 @@ test('owned generator throw enters catch only after suspension and may yield aga
+     ['start',caught,[['throw',6],['next',0]]],
+     ['caught',caught,[['next',0],['throw',6],['next',9],['next',0]]],
+     ['competing',caught,[['next',0],['throw',6],['throw',9]]],
++    ['forced-catch-return',caught,[['next',0],['throw',6],['return',9],['next',0]]],
+     ['uncaught',uncaught,[['next',0],['throw',6],['next',0]]],
+   ]){
+     const tape=[]
+@@ -70,6 +71,16 @@ test('owned generator throw enters catch only after suspension and may yield aga
+       const next=stepGenerator(plan,clone(state),request)
+       assert.deepEqual(next.result,expected)
+       assert.deepEqual(next.state.observations,tape)
++      if(kind==='throw'&&!next.result.done){
++        const swapped=clone(next.state)
++        assert.deepEqual([swapped.frame.error,swapped.frame.cell],[6,4])
++        ;[swapped.frame.error,swapped.frame.cell]=[swapped.frame.cell,swapped.frame.error]
++        assert.throws(()=>stepGenerator(plan,swapped,control('return',9,next.state)),/Outside/)
++      }
++      if(caseName==='forced-catch-return'&&kind==='return'){
++        assert.deepEqual(next.result,{done:true,value:9})
++        assert.deepEqual(next.state.observations,[4])
++      }
+       if(caseName==='caught'&&kind==='throw'){
+         assert.equal(next.state.frame.error,6)
+         assert.equal(next.state.frame.status,'yield')

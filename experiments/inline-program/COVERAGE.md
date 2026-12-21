@@ -1225,3 +1225,13 @@ real program counter 0 and scalar cell 4 before forced return. Both replay
 directions reject; native shows cleanup only after the first next. TypeScript
 emit is handed through unchanged in the pinned profile. Not general generator
 throw/yield delegation, compiler equivalence, or code proof.
+
+### Generator injected throw / retained catch state
+
+a737f92 (3 native/stepped) and 37d145f (2 typed) pass detached. Independent
+case swaps original cell 4 and caught scalar 6, each individually valid,
+without changing the journal or step; refused on attempted forced return.
+Genuine forced return 9 at the catch yield returns 9 and runs finally
+with original cell 4: assignment has not resumed. Actual native comparison,
+including baseline suspendedStart and no-catch cases. Profile-specific,
+not arbitrary generator/throw semantics or production proof.
