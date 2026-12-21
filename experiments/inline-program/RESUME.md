@@ -2723,3 +2723,37 @@ overapproximates tag/arrival order without native scheduling, payload/effect
 claims or fairness. Separate paired **341/341**
 (`~/v6-reverify.3tvC2I/aggregate-scheduler-refinement-full.log`).
 No general Promise proof, runtime or kernel claim. Local work only.
+
+## Optional owned thenable scheduler diagnostic before existing registry
+
+RPC integration locally at `5acd46e4b87443610fb50c617c27ca8de46f65af`. Exact primitives
+`00b7df63574124401ea947b8d4a78cd8f598636d` / RPC
+`f98e9fc84c2e436383e3c085d135ac33e59c9699`.
+Focused 1/1; fresh mixed **308/308**, zero failures, 112.14s
+(`~/esm-v5-recovered.xEu01C/thenable-scheduler-mixed-full.log`).
+
+Nine prior exact authored thenable/accessor/nested fixture vectors retain
+strict TS 5.9.3 JSDoc-stripped source, native visible observations and
+neutral/linked traces. Diagnostic checks synchronous Get, capture and
+queued call, nested private effects and one-shot resolve/reject lineage.
+Missing Get/capture queue, reordered nested job, missing private effect,
+or early owner/public cell changes refuse before any wire call with the
+same final result. A valid alternate ignored-reject operand leaves both
+runtime traces unchanged but changes bytes and diagnostic observations;
+exact receiver still refuses. Original audited and unaudited bytes run in
+same actual socketless batch. No diagnostic command, admission, caller
+authority or private witness travels.
+
+Separate finite latch graph **27 states/65 edges** on the closed one-shot
+model; no arbitrary host thenables, native jobs, fairness/termination or
+kernel claim. Separate exact **341/341**
+(`~/v6-reverify.3tvC2I/thenable-scheduler-refinement-full.log`).
+
+Test262 readiness only: exact RPC
+`189105f2587fe577a1878aa191acb1f50d36e7d4` archive metadata test **1/1**,
+separate full checkpoint **342/342**. Twelve hand-authored inert test
+metadata specimens yield two manual exact-shape reviews, six blocked,
+one unmapped, three metadata reviews, **zero execution admission, zero
+executed**. Body sentinel remains outside the YAML parser and unexecuted;
+no corpus, harness, full upstream revision, or Test262 conformance
+evidence. No downloads/publication; local work only.
