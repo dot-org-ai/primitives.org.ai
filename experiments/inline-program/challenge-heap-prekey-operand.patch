@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index eb408ec..169aa98 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -3563,6 +3563,12 @@ for(const mode of ['alias','reference','cycle','computed']) test(`bounded heap i
+     if(computed){
+       assert.deepEqual(edge.checkpoint.frame.heapTarget,{id:0,key:'score'})
+       assert.deepEqual(edge.checkpoint.cells,{entry:5})
++      const counterBefore=published.length
++      const eagerRhs=copy(edge.checkpoint)
++      eagerRhs.frame.operands=[4]
++      await assert.rejects(async()=>rpc.resume(cap,eagerRhs,reply),/Outside/)
++      assert.equal(published.length,counterBefore)
++
+       for(const target of [{id:1,key:'score'},{id:0,key:'missing'}]){
+         const bad=copy(edge.checkpoint);bad.frame.heapTarget=target
+         await assert.rejects(async()=>rpc.resume(cap,bad,reply),/Outside/)

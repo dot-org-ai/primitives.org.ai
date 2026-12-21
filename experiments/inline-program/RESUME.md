@@ -561,3 +561,8 @@ Awaited chain and cyclic heap under ~/projects/.esm-proof-audit:
 - 0bd76ce2d138c2dbbe2e9b0654b78b2422fdd59b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (56; 56 with challenge-heap-cycle-renaming.patch).
 - 7a6075a851e70d2cca6bafbfabb1a4d45fd6280b: same coexistence command (32).
 Subsequent ce3e5d79a8c0dfbe45f0d7d1608f0de51f774d27 under same root: same coexistence command (32).
+
+Computed target and adopted binding under ~/projects/.esm-proof-audit:
+- b11a484f909f16a849a0ac45f1564f57ad95b52e: bun test experiments/durable-follow-up/portable-step-state.test.mjs (57).
+- 1dba5de5b1636961b611fdd1c782549a4a042616: same coexistence command (33; 33 with challenge-heap-prekey-operand.patch).
+- 9ef6c704ada9d724b0d2e66611cfd69e1e6148b7: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (42).

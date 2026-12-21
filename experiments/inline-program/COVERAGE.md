@@ -854,3 +854,10 @@ of all named bindings between equal-valued nodes, leaving both authentic
 cycle edges unchanged, fails checkpoint replay. No general heap topology
 or host capability. Wire 7a6075a predates awaited-chain evidence.
 Subsequent ce3e5d7 closes the bounded awaited-chain/heap mixed wire gap by using the declared scalar Module result port as the Function input.
+
+b11a484 and 1dba5de verify scoped computed own-key target is pinned before
+paused RHS. Independent wire mutation leaves that target valid but replaces
+the RHS operand with the pre-key side-effect value; resume refuses without
+publication. 9ef6c70 separately verifies awaited Module binding identity
+across bounded intrinsic adoption. No broad properties, host handles
+or adopted-binding wire coverage implied by 1dba5de.
