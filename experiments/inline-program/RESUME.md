@@ -1163,3 +1163,7 @@ Standalone lexical array-binding defaults:
 Nullable tuple defaults:
 - bf85692847d314f495c51416655eefb46dacb474: bun test experiments/durable-follow-up/lexical-callable.test.mjs (57); from ledger, bun check-nullable-default-control.mjs ~/projects/.esm-proof-audit/bf856928 (held-out false default and preserved supplied slots).
 - b564a700a8a4d864833382963ef7e59ee04add51: same coexistence command (144).
+
+Canonical ordinary Boolean/null returns:
+- 87775ce8daf9e611b3111abbc247a77c11a609ad: bun test experiments/durable-follow-up/lexical-callable.test.mjs (58); from ledger, bun check-present-scalar-control.mjs ~/projects/.esm-proof-audit/87775ce8 (independent uninitialized → present null; wrong output type refuses).
+- 6c58785c004bb970e24ffd84ed3e6e2f6aebd0a8: bun test experiments/durable-follow-up/typescript-static-linker.test.mjs (8). No new wire result in this checkpoint.
