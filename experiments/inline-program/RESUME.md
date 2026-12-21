@@ -1148,3 +1148,9 @@ Bounded scalar tuple defaults:
 - a2d29c94b2ad6d8451490f740ce9dc337b105ca4: bun test experiments/durable-follow-up/lexical-callable.test.mjs (55); sixteenth pin to compare-observed-calls-reference.mjs (2 new independent triples, 32 total).
 - node check-bounded-queue-simulation.mjs rerun (243978 finite input pairs, 3 mutant controls). No available proof kernel on PATH, no Lean check.
 - f0043ae29fb43d5a5672f7c816b520be4aca9eb6: same coexistence command (141).
+
+Parameter TDZ and array-destructuring checker boundary:
+- 1c9d3475aeb4541a8ce33258c93f711ca14eda53: bun test experiments/durable-follow-up/lexical-callable.test.mjs (56); seventeenth optional pin to compare-observed-calls-reference.mjs (2 new independent parsed-source/model/target/native triples, 34 total).
+- 2bdba9242673d39137aae41a13b8e834636505f2: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (5).
+- a33448c73259132834f8db8e35350f8033120f5c: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (49).
+- 15a525cc2762aab3b508a2fe86b04a82c18b6916: same coexistence command (142).

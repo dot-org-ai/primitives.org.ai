@@ -46,9 +46,9 @@ function sourceModel(text,side){
   if(/^[0-9]+$/.test(x??''))return Number(x)
   if(!/^[a-z][a-zA-Z]*$/.test(x??''))throw Error('Outside atom')
   if(!eat('('))return ['name',x]
-  const args=[expression()]
-  if(eat(','))args.push(expression())
-  take(')');return ['call',x,args]
+  const args=[]
+  if(!eat(')')){args.push(expression());if(eat(','))args.push(expression());take(')')}
+  return ['call',x,args]
  }
  function statements(stop,level=0){
   const list=[]
@@ -59,9 +59,12 @@ function sourceModel(text,side){
     take('{');const body=statements('}',level+1);take('}')
     let binding,handler,cleanup
     if(eat('catch')){
-     take('(');binding=t[i++]
-     if(!/^[a-z][a-zA-Z]*$/.test(binding??'')||binding==='n')throw Error('Outside catch binding')
-     take(')','{');handler=statements('}',level+1);take('}')
+     if(eat('(')){
+      binding=t[i++]
+      if(!/^[a-z][a-zA-Z]*$/.test(binding??'')||binding==='n')throw Error('Outside catch binding')
+      take(')')
+     }
+     take('{');handler=statements('}',level+1);take('}')
     }
     if(eat('finally')){take('{');cleanup=statements('}',level+1);take('}')}
     if(!handler&&!cleanup)throw Error('Outside try statement')
@@ -85,10 +88,14 @@ function sourceModel(text,side){
   return list
  }
  take('import',"'./side.mjs'")
- const fns=new Map()
+ const fns=new Map(), globals=new Map()
  while(eat('const')){
   const name=t[i++];if(!/^[a-z]+$/.test(name)||fns.has(name)||fns.size>=7)throw Error('Outside declaration')
-  take('=','(')
+  take('=')
+  if(/^[0-9]+$/.test(t[i]??'')){globals.set(name,{kind:'const',value:Number(t[i++])});continue}
+  const named=eat('function')
+  if(named)take(name)
+  take('(')
   const param=()=>{
    const name=t[i++]
    if(!/^[a-z]+$/.test(name??''))throw Error('Outside parameter')
@@ -96,8 +103,8 @@ function sourceModel(text,side){
   }
   const params=[param()]
   if(eat(','))params.push(param())
-  if(new Set(params.map(x=>x[0])).size!==params.length||params[0][1])throw Error('Outside parameters')
-  take(')','=>')
+  if(new Set(params.map(x=>x[0])).size!==params.length)throw Error('Outside parameters')
+  take(')');if(!named)take('=>')
   let result, body=[]
   if(eat('{')){body=statements('}');take('}')}
   else result=expression()
@@ -133,10 +140,12 @@ function sourceModel(text,side){
    entered.push(a)
    if(fn.params.length===2){
     rawArguments.push([a,values])
-    tuples.push([a,values.filter(v=>v!==undefined)])
+    const projected=[...values]
+    while(projected.length&&projected.at(-1)===undefined)projected.pop()
+    tuples.push([a,projected.map(x=>x===undefined?null:x)])
    }
    try{
-    const params=new Map(fn.params.map(([name])=>[name,{kind:'const'}]))
+    const params=new Map([...globals,...fn.params.map(([name])=>[name,{kind:'const'}])])
     for(const [i,[name,initializer]] of fn.params.entries()){
      let bound=values[i]
      if(bound===undefined){
@@ -172,7 +181,7 @@ function sourceModel(text,side){
     if(init&&pending&&!(pending instanceof SourceReturn)){
      const caught=new Map(locals)
      if(pending instanceof SourceNumericThrow)numericAbrupt.push(['catch-number',catchName,pending.value])
-     caught.set(catchName,{kind:'let',value:pending instanceof SourceNumericThrow?pending.value:undefined})
+     if(catchName)caught.set(catchName,{kind:'let',value:pending instanceof SourceNumericThrow?pending.value:undefined})
      pending=completion(()=>runStatements(init,caught,n,active))
     }
     if(cleanup){
@@ -244,18 +253,18 @@ for(const flip of [false,true]){
 assert.throws(()=>sourceModel(baseline[entry].replace('observe(50)','unapproved(50)'),baseline[side]),/Outside call graph/)
 console.log('2 independent observed-call parser/model/target/native comparisons, incl equal result/different visible order')
 
-for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[process.argv[5],'conditional'],[process.argv[6],'expression'],[process.argv[7],'local'],[process.argv[8],'write'],[process.argv[9],'shadow'],[process.argv[10],'caught'],[process.argv[11],'caught-const'],[process.argv[12],'caught-number'],[process.argv[13],'unwind'],[process.argv[14],'finally'],[process.argv[16],'tuple'],[process.argv[17],'defaults']]){
+for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[process.argv[5],'conditional'],[process.argv[6],'expression'],[process.argv[7],'local'],[process.argv[8],'write'],[process.argv[9],'shadow'],[process.argv[10],'caught'],[process.argv[11],'caught-const'],[process.argv[12],'caught-number'],[process.argv[13],'unwind'],[process.argv[14],'finally'],[process.argv[16],'tuple'],[process.argv[17],'defaults'],[process.argv[18],'parameter-tdz']]){
  if(!pin)continue
- const paired=kind==='paired', conditional=kind==='conditional', expression=kind==='expression', local=kind==='local', write=kind==='write', shadow=kind==='shadow', caught=kind==='caught', constant=kind==='caught-const', numeric=kind==='caught-number', unwind=kind==='unwind', cleanup=kind==='finally', tuple=kind==='tuple', defaults=kind==='defaults'
+ const paired=kind==='paired', conditional=kind==='conditional', expression=kind==='expression', local=kind==='local', write=kind==='write', shadow=kind==='shadow', caught=kind==='caught', constant=kind==='caught-const', numeric=kind==='caught-number', unwind=kind==='unwind', cleanup=kind==='finally', tuple=kind==='tuple', defaults=kind==='defaults', parameterTdz=kind==='parameter-tdz'
  const dagRoot=join(resolve(pin),'experiments/durable-follow-up')
  const dagLoad=f=>import(pathToFileURL(join(dagRoot,f)).href)
  const {compileNamespaceSourceMapping:compile,verifyNamespaceSourceMapping:verify}=await dagLoad('linked-source-manifest.mjs')
  const {createLinkedModuleStepper:step}=await dagLoad('linked-module-envelope.mjs')
- const folder=join(dagRoot,'lexical-callable-fixtures',defaults?'tuple-default':tuple?'tuple-call':cleanup?'sync-finally':unwind?'unwind-number':numeric?'caught-number':constant?'caught-const':caught?'caught-tdz':shadow?'local-shadow':write?'local-set':local?'local-call':expression?'expression-call':conditional?'conditional-call':paired?'paired-calls':'call-dag')
+ const folder=join(dagRoot,'lexical-callable-fixtures',parameterTdz?'parameter-tdz':defaults?'tuple-default':tuple?'tuple-call':cleanup?'sync-finally':unwind?'unwind-number':numeric?'caught-number':constant?'caught-const':caught?'caught-tdz':shadow?'local-shadow':write?'local-set':local?'local-call':expression?'expression-call':conditional?'conditional-call':paired?'paired-calls':'call-dag')
  const original=Object.fromEntries([entry,side].map(f=>[f,readFileSync(join(folder,f),'utf8')]))
  const oldDag=compile(original,entry)
  for(const flip of [false,true]){
-  const [oldOrder,newOrder]=defaults?['pair(g(value + 1), zero(0))','pair(g(value + 1), 0)']:tuple?['fail(value + 2)','fail(value + 1)']:cleanup?['try { return h(value + 2) } finally','try { throw h(value + 2) } finally']:unwind?[
+  const [oldOrder,newOrder]=parameterTdz?['pair(void 0, g(value + 10))','pair(void 0, g(value + 11))']:defaults?['pair(g(value + 1), zero(0))','pair(g(value + 1), 0)']:tuple?['fail(value + 2)','fail(value + 1)']:cleanup?['try { return h(value + 2) } finally','try { throw h(value + 2) } finally']:unwind?[
    'middle(value + 2) + h(n + 30)','h(n + 30) + middle(value + 2)',
   ]:numeric?[
    'catch (reason) { return g(reason + 1) }','catch (failure) { return g(failure + 1) }',
@@ -284,7 +293,19 @@ for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[pro
   const output=m.result(), projection={trace:model.trace,latest:model.latest}
   assert.deepEqual({trace:output.trace.map(([,x])=>x),latest:output.output.value},projection)
   assert.deepEqual(internal,model.entered)
-  if(defaults){
+  if(parameterTdz){
+   assert.deepEqual(model.trace,flip?[9,32,37,3,11,11,13,42,47,2,10]:[9,32,37,3,11,11,12,42,47,2,10])
+   assert.equal(model.latest,10)
+   assert.deepEqual(model.rawArguments,[['pair',[]],['pair',[8]],['pair',[undefined,flip?18:17]],['pair',[7]]])
+   assert.deepEqual(model.defaults,[['pair',1,3],['pair',1,3]])
+   assert.deepEqual(callAudits.flatMap(events=>events.filter(x=>x[0]==='argument-tuple')
+    .map(([,id,values])=>[id.split(':').at(-1),values])),model.tuples)
+   for(const failed of [callAudits[0],callAudits[2]]){
+    assert.deepEqual(failed.filter(x=>x[0].includes('parameter-reference-error')).map(x=>x[0]),
+     ['throw-parameter-reference-error','catch-parameter-reference-error'])
+    assert(!failed.some(x=>x[0]==='observe'&&x[1].endsWith(':pair')))
+   }
+  }else if(defaults){
    assert.deepEqual(model.trace,flip?[9,3,11,19,3,0,8,4,12,21,2,0]:
     [9,3,11,19,3,0,0,8,4,12,21,2,0,0])
    assert.equal(model.latest,7)
@@ -420,7 +441,7 @@ for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[pro
    assert.deepEqual(native,projection)
   }finally{rmSync(dir,{recursive:true,force:true})}
  }
- console.log(defaults?'2 ordered defaults parser/model/target/native comparisons; source omission differs from void zero but projects same default decision':tuple?'2 ordered tuple parser/model/target/native comparisons; equal throw payload, different prior effects':cleanup?'2 synchronous finally parser/model/target/native comparisons; identical pending scalar/visible effects, distinct completion kind':unwind?'2 unwind parser/model/target/native comparisons; later sibling is suppressed only on throw-first branch':numeric?'2 numeric throw parser/model/target/native comparisons; exact caught scalar and rename':constant?'2 caught const parser/model/target/native comparisons; RHS precedes TypeError and no write':caught?'2 caught TDZ parser/model/target/native comparisons; source error caught before callee entry':shadow?'2 scoped shadow parser/model/target/native comparisons; rename and TDZ boundary verified':write?'2 local-write source/model/target/native comparisons; same markers/results after operand rewrite; const write refused':local?'2 lexical binding source/model/target/native comparisons; single evaluation, forward/self reads refused':expression?'2 normalized expression source/model/target/native comparisons; nested arguments reverse effect and visit order at equal result':conditional?'2 conditional source/model/target/native comparisons; modified dormant arm changes only selected effects':paired?'2 paired-call parser/model/target/native comparisons; equal result, sibling visitation and visible order differ':'2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
+ console.log(parameterTdz?'2 later-parameter TDZ source/model/target/native comparisons; supplied argument effects happen before failed binding':defaults?'2 ordered defaults parser/model/target/native comparisons; source omission differs from void zero but projects same default decision':tuple?'2 ordered tuple parser/model/target/native comparisons; equal throw payload, different prior effects':cleanup?'2 synchronous finally parser/model/target/native comparisons; identical pending scalar/visible effects, distinct completion kind':unwind?'2 unwind parser/model/target/native comparisons; later sibling is suppressed only on throw-first branch':numeric?'2 numeric throw parser/model/target/native comparisons; exact caught scalar and rename':constant?'2 caught const parser/model/target/native comparisons; RHS precedes TypeError and no write':caught?'2 caught TDZ parser/model/target/native comparisons; source error caught before callee entry':shadow?'2 scoped shadow parser/model/target/native comparisons; rename and TDZ boundary verified':write?'2 local-write source/model/target/native comparisons; same markers/results after operand rewrite; const write refused':local?'2 lexical binding source/model/target/native comparisons; single evaluation, forward/self reads refused':expression?'2 normalized expression source/model/target/native comparisons; nested arguments reverse effect and visit order at equal result':conditional?'2 conditional source/model/target/native comparisons; modified dormant arm changes only selected effects':paired?'2 paired-call parser/model/target/native comparisons; equal result, sibling visitation and visible order differ':'2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
 }
 
 if(process.argv[15]){
