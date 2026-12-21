@@ -1171,3 +1171,4 @@ Canonical ordinary Boolean/null returns:
 Canonical typed-call consumption and earlier scalar-output wire:
 - 8cb0472f390edea0e2844c7bf15f2f2f6ee833e6: bun test experiments/durable-follow-up/lexical-callable.test.mjs (59); from ledger, bun check-strict-scalar-call-control.mjs ~/projects/.esm-proof-audit/8cb0472f (independent supported Boolean branch and mismatched null guard).
 - 3e52595014aef36482631ffac8a4d2c0985f64b1: same coexistence command (145). Scalar-output lane pins 87775ce8; not 8cb0472f consumption.
+- 6413c9ea40dff15679df9f26c39960be6f92c841: same coexistence command (146). Independent additional check (1 targeted) in check-cross-scalar-receipt.patch, paths relative to experiments/durable-follow-up; apply only in a disposable copy of this exact revision for rerun. Restore the original test afterwards.
