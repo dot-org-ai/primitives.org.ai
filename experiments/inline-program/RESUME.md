@@ -1023,3 +1023,8 @@ Continuation graph handler integration and sparse array spread:
 - ae5012517e819c95105f2bdeac921ff6120c942b: bun test experiments/durable-follow-up/lexical-callable.test.mjs (30 with challenge-continuation-real-inner-stack.patch).
 - 2452b83a1d82b2f019573194abe048ce635983ca: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (1).
 - e16fd965579105be5c60b67dbf0102c0bb278646: same coexistence command (107).
+
+Legacy bytes compatibility, unified owned handler wire and sparse spread:
+- 13676e9c7db8c73e455eba731e404df6932058dd: bun test experiments/durable-follow-up/lexical-callable.test.mjs (31).
+- 07237fc0dccfcff0e3a9c8d97b9e5d104f32bbde: same coexistence command (109).
+- cbbb24099217c01c02854bab357b835dc85867ac: same coexistence command (110).
