@@ -1172,3 +1172,9 @@ Canonical typed-call consumption and earlier scalar-output wire:
 - 8cb0472f390edea0e2844c7bf15f2f2f6ee833e6: bun test experiments/durable-follow-up/lexical-callable.test.mjs (59); from ledger, bun check-strict-scalar-call-control.mjs ~/projects/.esm-proof-audit/8cb0472f (independent supported Boolean branch and mismatched null guard).
 - 3e52595014aef36482631ffac8a4d2c0985f64b1: same coexistence command (145). Scalar-output lane pins 87775ce8; not 8cb0472f consumption.
 - 6413c9ea40dff15679df9f26c39960be6f92c841: same coexistence command (146). Independent additional check (1 targeted) in check-cross-scalar-receipt.patch, paths relative to experiments/durable-follow-up; apply only in a disposable copy of this exact revision for rerun. Restore the original test afterwards.
+
+Exact UTF-16 string output/consumption and scalar reply v2:
+- 9c4af1e6e509817b958da8fa51788e45889e7613: bun test experiments/durable-follow-up/lexical-callable.test.mjs (60).
+- 2a2c937a0af2accbaf2d6fd81aa6ffee9e4dc6d7: bun test experiments/durable-follow-up/typescript-static-linker.test.mjs (9).
+- 6d78982b4cd3d86f569359d2e66d6113134f6b3a: bun test experiments/durable-follow-up/portable-step-state.test.mjs (83); ledger bun check-undefined-same-result-control.mjs ~/projects/.esm-proof-audit/6d78982 (3 extra same-result native controls).
+- 576cbb55bd04b3b9de0960f829b1e41926823925: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (16).
