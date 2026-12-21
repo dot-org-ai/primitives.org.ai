@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-array-spread.test.mjs b/experiments/durable-follow-up/portable-array-spread.test.mjs
+index 2179598..6a45949 100644
+--- a/experiments/durable-follow-up/portable-array-spread.test.mjs
++++ b/experiments/durable-follow-up/portable-array-spread.test.mjs
+@@ -54,6 +54,14 @@ test('built-in Array.values reads current length and holes, with sticky done aft
+     .map(v=>v===undefined?{kind:'undefined'}:v)
+   assert.deepEqual(finishLiveArrayIterator(plan,JSON.parse(JSON.stringify(frame)),{id:0,value}),expected)
+  }
++ const short=finishLiveArrayIterator(plan,frame,{id:0,value:2})
++ const long=finishLiveArrayIterator(plan,frame,{id:0,value:3})
++ const undef={kind:'undefined'}
++ // Same undefined payload represents a live hole at index 1, but later done cannot revive.
++ assert.deepEqual(short.slice(1,3),[undef,false])
++ assert.deepEqual(short.slice(5),[undef,true,undef,true])
++ assert.deepEqual(long.slice(1,3),[undef,false])
++ assert.deepEqual(long.slice(5),[9,false,8,false])
+  assert.throws(()=>finishLiveArrayIterator(plan,{...frame,index:0},{id:0,value:4}),/Outside/)
+  assert.throws(()=>finishLiveArrayIterator(plan,frame,{id:0,value:5}),/Outside/)
+  assert.throws(()=>lowerLiveArrayIterator(source.replace('source.values()','source.keys()')),/Outside/)

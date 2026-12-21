@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index b45e9c9..441be77 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -1438,6 +1438,15 @@ test('an ordinary source call graph uses ordered operands and returns through th
+     ['enter', g, 5], ['return', g, 10], ['return', f, 14]])
+   assert.deepEqual(calls[1].events, [['enter', entry + ':h', 2], ['argument', g, 5], ['enter', g, 5],
+     ['return', g, 10], ['literal', entry + ':h', 9], ['return', entry + ':h', 19]])
++  // Same registered callable namespace and argument; intentionally select a different source callee.
++  const alternate={...sources,[entry]:sources[entry].replace('latest = f(2)','latest = g(2)')}
++  const changed=compileNamespaceSourceMapping(alternate,entry)
++  assert.throws(()=>verifyNamespaceSourceMapping(alternate,entry,paired))
++  const selected=createLinkedModuleStepper(changed.envelope,options), alternateCalls=[]
++  for(let r;(r=selected.step());)alternateCalls.push(...r.signals.filter(x=>x.kind==='bounded-ordinary-call'))
++  assert.deepEqual(alternateCalls.at(-1).events,[['enter',g,2],['return',g,7]])
++  assert.equal(selected.result().output.value,2+5)
++  assert.deepEqual(selected.result().trace,result.trace)
+   const forged = structuredClone(envelope)
+   forged.modules.find(({ url }) => url === entry).steps.find(op => op[2]?.[0] === 'bounded-ordinary-caller')[2][1] = f
+   assert.throws(() => createLinkedModuleStepper(forged, options), /initialized linked ordinary leaf/)

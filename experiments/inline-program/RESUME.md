@@ -1056,3 +1056,9 @@ Bounded recursion, retained closure and Symbol spread wire:
 - 0ac8696e8a507b224285cb9d560156a4a5207e19: bun test experiments/durable-follow-up/lexical-callable.test.mjs (37); from ledger bun compare-bounded-recursive-reference.mjs ~/projects/.esm-proof-audit/0ac8696e (6 independent recursive reductions; native baseline external observation only).
 - 1028ed1281c5ac637db0c61791ea4fe47e844913: same coexistence command (116).
 - aad71e7fae7a76f9db2aa36d1d8a22bdb1271908: same coexistence command (117).
+
+Bounded recursive wire, ordinary source call and Array.values:
+- 6d41610abe0c0928c2af8ec68f0d2509ac397c9a: bun test experiments/durable-follow-up/lexical-callable.test.mjs (38 with challenge-ordinary-genuine-callee-switch.patch).
+- 23c56c4a8f2b8a6a417ea8b45918773ccea8c3a1: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (2 with challenge-array-sticky-done-and-hole.patch).
+- 5cd088d25fe5916293e5bc14aa30ebc10ff2d450: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (44).
+- 4d6cd5ad451073248aa5d269f570ce423be76fbc: same coexistence command (118).

@@ -1783,3 +1783,7 @@ from these pins; local only.
 
 - Bounded recursive closure: independent exact fixture source reader + direct recursion (no target reducer) compares both operand-order audit traces with explicit stack, baseline n=3/1 and held-out n=0/2; rejects decrement zero and n=4. Native checkpoint only observes baseline external scalar/marker traces. Separate unchecked frame-stack lemma plan in ContinuationMachineProofPlan.md, no machine/link/refinement proof.
 - Actual wire for retained second await passes with no callable published and wrong-stage permit refused. Symbol spread wire separately verifies projected local/registry identity labels, not keys or handles. Neither wire pin tests new recursion.
+
+- Ordinary bounded source call: independent changed source selects genuine g rather than f at same root input, latest becomes 7, prior observable trace unchanged, last target audit is g only and old exact mapping refuses. Native baseline only; no inference of internal audit from native or theorem of arbitrary call stacks.
+- Bounded Array.values: both length 2 and 3 replies first yield a live hole (undefined/done=false); length 2 exhausts before regrowth and later returns undefined/done=true, length 3 stays live and observes appended 8. Existing native comparison plus independent precise projections, typed profile only, no arbitrary iterator claim.
+- Bounded recursive actual wire passes native observables and modeled frame audit separately. Does not include newer ordinary-call/Array.values wire at this pin.
