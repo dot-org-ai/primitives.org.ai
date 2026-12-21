@@ -3062,3 +3062,24 @@ an observed prefix, not a rollback guarantee, billing event, or generic
 maximum tick count. Existing linked format unchanged. Paired baseline
 **346/346** (`~/v6-reverify.3tvC2I/counted-while-cut-final-full.log`).
 No kernel, generalized semantics, publication or expanded authority.
+
+### Existing counted control and labeled switch admissions, optional diagnostics
+
+RPC mixed integration `95e822aa4cf4555aa3659f761e6e8bcec5d4efa8`, fresh manifest-staged
+**310/310**, `~/esm-v5-recovered.xEu01C/counted-controls-mixed-full.log`.
+Focus independently archived 1/1 each:
+controlled for `7dc6105052ed4e2951b6fbf942af68546bfbe8ea` primitives /
+`88d5fad81d4ad659f104f84929bc1e0776555c46` RPC; labeled switch
+`d6e8c1900417354a21c3ec40061d2b98c2c1c2df` /
+`aeea7d770d157a0c34c7e16d2a199f90decede48` (strict TS 5.9.3 checkJs
+with JSDoc-only overlay and exact removal before source comparison).
+Both older vectors equal the candidate bytes and full manifests. Native
+authored fixtures, old/new reader and independent model agree on public
+value/trace, with independent ordered private calls and selected cases.
+A wrongly targeted break and changed loop control are refused prewire, as
+are falsely attributed claims. Same-public different bytes (different
+compact object key order, not a semantic mutation) pass the optional check
+but fail exact registration at the receiver. Both admitted inputs execute
+checked and unchecked in one existing socketless HTTP Cap’n Web batch,
+returning only latest and trace. No runtime/API change, new capability,
+kernel proof, or generalized control semantics.
