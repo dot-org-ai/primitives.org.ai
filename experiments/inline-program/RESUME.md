@@ -1204,3 +1204,9 @@ Strict named arguments and earlier feature wire:
 - 7b5ee0c79642b3e38ce3b58cbc489e7503707453: bun test experiments/durable-follow-up/lexical-callable.test.mjs (65); ledger bun check-strict-arguments-native-control.mjs ~/projects/.esm-proof-audit/7b5ee0c7 (held-out mutation and alternate callers).
 - 70be1d12408efb4888dce253885bacd0f33b5481: same coexistence command (153; indexed rest).
 - dd0d2b35469e702eb4f011f3a45ffe0592336eb6: same coexistence command (154; adds protected array partial deletion; neither wire contains the new strict arguments feature).
+
+Owned rest forwarding and array indexed definitions:
+- 08107dcb5ec982df44c43a33ff78016b0bb991e5: bun test experiments/durable-follow-up/lexical-callable.test.mjs (66); ledger bun check-rest-forward-native-control.mjs ~/projects/.esm-proof-audit/08107dcb (independent shadow/name and evaluated prefix).
+- aa39d3bbbb01b588ce86029ff68da113c8d8efa7: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (8).
+- 644699aa8fa51e9ced6abca8bd25c4378d181c9c: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (52).
+- b6b6b7e0dde9df1decbbca41b4ee5674a391f169: same coexistence command (155; adds earlier strict original argument slots, not the new rest forwarding or indexed array definitions).
