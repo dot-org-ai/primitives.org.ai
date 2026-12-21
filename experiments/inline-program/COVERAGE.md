@@ -772,3 +772,12 @@ reassigns the early right rejection to the pending left slot; validation
 refuses before status is projected, including two-rejection cases, and
 buffered observation tape remains empty. Scoped fixtures, not broad
 pending Promise semantics or durable host custody.
+
+83ca633/56d16e7 verify shared pending transition design with distinct
+Module and Function payload admission and loser lifetime. Independent
+wire inspection reverses a returned partial slot vector client-side;
+a fresh read has original [empty,right] order and no publication.
+A string rejection accepted by Function fixture profile is refused on
+shared-prefix Module wire, also without publication. 5d585ee separately
+tests bounded Module input count generalization; not a claim of unbounded
+iterables, shared custody or newer mixed-wire coverage.

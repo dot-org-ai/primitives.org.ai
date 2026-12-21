@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 95583af..d10ea9a 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -3172,6 +3172,16 @@ test('pending race preserves arrival ownership across distinct Module and Functi
+       assert.deepEqual(prefixes.filter((p)=>p.completion).map((p)=>p.completion),[await native])
+     }
+     await assert.rejects(async()=>rpc.prefix('race',[[1,true,7],[1,false,42]]),/Invalid/)
++    const countBefore=published.length
++    const partial=await rpc.prefix('allSettled',[[1,false,7]])
++    assert.deepEqual(partial.state.slots,[null,{fulfilled:false,payload:7}])
++    partial.state.slots.reverse()
++    assert.deepEqual((await rpc.prefix('allSettled',[[1,false,7]])).state.slots,
++      [null,{fulfilled:false,payload:7}])
++    assert.equal(functionReduce('allSettled',[[1,false,'fixture-only']],{functionReplies:true}).completion,null)
++    await assert.rejects(async()=>rpc.prefix('allSettled',[[1,false,'fixture-only']]),/Invalid/)
++    assert.equal(published.length,countBefore)
++
+     assert.equal(published.length,20)
+   }finally{globalThis.fetch=saved}
+ })

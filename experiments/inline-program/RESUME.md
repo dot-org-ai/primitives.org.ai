@@ -514,3 +514,8 @@ Pending all and allSettled under ~/projects/.esm-proof-audit:
 - 30ca42ae20645f5a83dc7b7edc1228900b5211e9: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (35).
 - a0f71cb0691f6c16fc8284c09f7d0b0bfa0e32da: bun test experiments/durable-follow-up/portable-step-state.test.mjs (48; 48 again with challenge-pending-allsettled-status-slot.patch).
 - 5ad0c12b6f56159a4d29a67ce529f8ad9863404c: same coexistence command (29).
+
+Shared pending state and bounded count under ~/projects/.esm-proof-audit:
+- 83ca633eaa4b8b572ebb610e4b8989e859508a49: same coexistence command (29; 29 also with challenge-pending-prefix-domain.patch).
+- 56d16e7054d6224a5ff7b555509eda8e15fc31fe: bun test experiments/durable-follow-up/portable-step-state.test.mjs (49).
+- 5d585ee16b031aa20c680173599643993eabca47: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc,settled-aggregate}.test.mjs (38).
