@@ -775,3 +775,9 @@ Composed namespace/callable and async catch owner detached gates:
 - 3e79c79f4a425496b6138fe37ef32bdf9612e086: bun test experiments/durable-follow-up/namespace-callable.test.mjs (1).
 - a3d8aeea7f108f9f112659f762ca8b88c4afe858: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (7).
 - 41000d5edf0738e475dbe52f83bbec317d430d34: bun test experiments/durable-follow-up/portable-async-generator.test.mjs (4 with challenge-async-catch-same-reason-owner.patch).
+
+Async namespace, for-await, and async catch wire detached gates:
+- c585185c92715fc95098d2607d87bc1188ae4122: bun test experiments/durable-follow-up/namespace-async.test.mjs (1 with challenge-namespace-async-eager-real-value.patch).
+- 1a1fd1623fba82ce0f152f50e3731a3aaae8cea2: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (8).
+- 19f646e931d1ee2f6ca267335d9d383e1f3af82e: bun test experiments/durable-follow-up/portable-for-await.test.mjs (1).
+- da0e3e68e0f3eab628e22ff822ac820ea777329b: same coexistence command (51).

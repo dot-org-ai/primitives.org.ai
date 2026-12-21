@@ -1314,3 +1314,14 @@ both sources; active-next case publishes the catch result under ID 0 and queued
 throw publishes under ID 1. Changing only the result ID to its other real
 request's ID cannot be replayed. Not arbitrary composed semantics, async
 custody, or machine proof.
+
+### Owned async namespace output and for-await gates
+c585185c (1 native/core+local reader with extra), 1a1fd16 (8 typed),
+19f646e (1 native), da0e3e6 (51 async-catch coexistence wire).
+Independent prefix mutation records eventual producer value 8 while still
+paused, with dependency, owner, scheduler and identity unchanged. Replay
+rejects both fulfillment and rejection plans before exposing result; genuine
+native/pause states unchanged, successful output only after the producer and
+none on rejection. For-await case serializes next/close, with awaited close
+on break not exhaustion; separate generator catch wire remains scoped.
+No general iterator interoperability, package deploy or proof.

@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/namespace-async.test.mjs b/experiments/durable-follow-up/namespace-async.test.mjs
+index 3871151..86195a3 100644
+--- a/experiments/durable-follow-up/namespace-async.test.mjs
++++ b/experiments/durable-follow-up/namespace-async.test.mjs
+@@ -33,6 +33,12 @@ test('owned top-level async producer updates live namespace data before downstre
+     assert.equal(initial.after.modules.find(({ url }) => url === './producer.mjs').status, 'paused')
+     assert.deepEqual(initial.after.cells.find(({ id }) => id === './producer.mjs:count').contents, { kind: 'number', value: 1 })
+     assert.throws(() => machine.result(), /queued jobs/)
++
++    const eager = structuredClone(initial)
++    eager.after.cells.find(({id})=>id==='./producer.mjs:count').contents.value=8
++    assert.throws(() => replayLinkedModulePrefix(plan, { format: linkedReplayWitnessFormat, envelope: plan, prefix: [eager] }, port),
++      /Linked replay prefix mismatch at 0/)
++    assert.throws(() => machine.result(), /queued jobs/)
+     const continuation = machine.step()
+     assert.equal(continuation.job.url, './producer.mjs')
+     assert.deepEqual(replayLinkedModulePrefix(plan, { format: linkedReplayWitnessFormat, envelope: plan, prefix: [initial] }, port).next,
