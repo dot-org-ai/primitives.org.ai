@@ -1348,3 +1348,7 @@ Captured vs callable TDZ, previous live-cell wire and fresh-object coercion:
 - b0cc398c49bc1e61e15e80cd31216bdf3da35a3f: same coexistence command (191; previous live capture, not new captured TDZ).
 - 64473a119b8204fa468c9af74fbf3fc7b59c9f19: bun test experiments/durable-follow-up/portable-accessor.test.mjs -t 'ordinary ToPrimitive fallback' (1).
 - 1472c16990ef824c7381e9bfe03bf42f171e1e3e: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs -t 'typed ordinary coercion observes' (1).
+
+Recovered captured TDZ and earlier failure wire:
+- 3c17baf094e95bd2be3afe7258fb41e0942d42ee: bun test experiments/durable-follow-up/lexical-callable.test.mjs (93); ledger bun check-captured-tdz-recovery-control.mjs ~/projects/.esm-proof-audit/3c17baf0 (varied offsets, retained prior effects and exactly one helper return; also a phase matrix row).
+- 4ff7ebca2b45e9006468e579fd31ceac806b29f4: same coexistence command (192; previous captured vs callable TDZ, not recovery).

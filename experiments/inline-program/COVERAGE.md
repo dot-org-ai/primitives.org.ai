@@ -2001,3 +2001,7 @@ An independent alternate varies the write increment and helper offset while pres
 ### Captured binding TDZ vs callable binding TDZ
 
 Independent same-prefix control adds marker 11 before each failure: native Node and linked agree on [9,11], ReferenceError and no export. The modeled journal alone records helper entry for a hoisted ready callable whose captured cell is uninitialized; the before-call lexical callable failure has no helper entry. This does not imply native exposes engine frames. Wire b0cc398 covers the earlier live hoisted captured write, not this TDZ extension. Separate two targeted bounded ordinary ToPrimitive cases compare hint-dependent own method order, receiver read, and TypeError after two nonprimitive outputs using fresh local objects and unchanged checked emit; no ambient/host mutation or proof claim.
+
+### Same helper recovers after captured TDZ
+
+Independent varied write/offset, same result 11, and extra earlier observation match native. The same modeled helper identifier enters twice on each call: first enters with the lexical cell uninitialized and throws with no helper return; the catch reports the input, initializes and writes that cell, and only the second entry successfully returns. This is a synchronous authored model/trace comparison; native observables do not reveal internal entry records. Exact 4ff7ebc wire covers the earlier captured-versus-callable TDZ failure comparison, not recovery. Prior benign 1472c16 targeted own-object ToPrimitive evidence unchanged.
