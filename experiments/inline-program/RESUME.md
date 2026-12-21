@@ -954,3 +954,9 @@ Guarded join/guard wire and Reflect lookup detached gates:
 - 381562ee19586f85c3cc5f28e1c2be1483269290: same coexistence command (85).
 - 3b0b6533684dbe401dbab932d6654edfb43dfee3: bun test experiments/durable-follow-up/portable-accessor.test.mjs (13 with challenge-reflect-get-swapped-sources.patch).
 - 6404841c41a5c75e6d2fee7a02151587bcdc4e61: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (32).
+
+Backward source loop, joined wire and Reflect write detached gates:
+- bed85574fbbe4f317b19f248e3c883986c63a2aa: bun test experiments/durable-follow-up/lexical-callable.test.mjs (19 with challenge-loop-later-fuel.patch).
+- bf9a340c283f3dbe52f5e3ce8ccda640312838f7: bun test experiments/durable-follow-up/portable-accessor.test.mjs (14).
+- f191a989506e7978e07c1a654ef73400516b2a0b: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (33).
+- f665b45b82e59cff22fe8cef9e296787b0240052: same coexistence command (87).

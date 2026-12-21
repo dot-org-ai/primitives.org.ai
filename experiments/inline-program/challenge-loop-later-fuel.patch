@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 68a7015..f0fa8c1 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -712,6 +712,16 @@ test('bounded source loops repeat the same authorized site with fresh occurrence
+     assert.equal(records.at(-1).after.capturedParameters[0].value, reject ? 7 : bound === 2 ? 17 : 18)
+     const prefix = records.slice(0, 3), witness = { format: linkedReplayWitnessFormat, envelope, prefix }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
++    if (bound===3&&!reject) {
++      const premature=structuredClone(witness)
++      const edge=premature.prefix[2].signals.find(({kind})=>kind==='closure-loop-backedge')
++      assert.deepEqual([edge.occurrence,edge.fuelRemaining],[2,2])
++      edge.fuelRemaining=loops[1].fuelRemaining // genuine fuel for occurrence 3, with occurrence 2 unchanged
++      assert.throws(()=>replayLinkedModulePrefix(envelope,premature,options),/prefix mismatch/)
++      assert.throws(()=>createLinkedModuleStepper(envelope,{exportRead,fixtureReplies:[
++        fixtureReplies[0],fixtureReplies[2],fixtureReplies[1],
++      ]}),/inactive or stale/)
++    }
+     const forged = structuredClone(witness)
+     forged.prefix[2].after.asyncClosureFrames[0].occurrence = 1
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)
