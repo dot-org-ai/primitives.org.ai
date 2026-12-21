@@ -706,3 +706,7 @@ Receiver registration, earlier mixed policy, and array rest gates (detached):
 - 88f14773c373ab640f5ddfc44df057554fe1a1a4: same coexistence command (42 with challenge-registration-structural.patch).
 - 7f92984f7ea57ad19481d9e2472bd5f6019de989: same coexistence command (42).
 - 8588a6cb1825815e9dd64f2b8dcdf245a56e539b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (80).
+
+IteratorClose and separate typed array rest detached gates:
+- e1cdff16e729301204bbdd8f871e3e4b3507abfc: bun test experiments/durable-follow-up/portable-step-state.test.mjs (81 baseline and with challenge-iterator-exhausted-abrupt.patch).
+- 3f7b5cb8f23038d81d3f796ae05b68383ac1d1a4: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (13).

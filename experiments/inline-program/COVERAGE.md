@@ -1160,3 +1160,15 @@ structural equality authenticates the caller or proves source provenance.
 Native admitted array rest distinguishes a present own undefined produced
 from a source hole, and later reads after a paused default. No arbitrary
 iterators, deployment, or proof of the implementation.
+
+### Authored bounded IteratorClose and separate typed array rest
+
+e1cdff16: 81 native/Values cases (also independently augmented).
+Early normal close can replace result with close throw; early close while a
+default is already throwing still calls return, but keeps original throw.
+Extra native control exhausts before default then rejects the default; no
+return observation, original throw survives, and unchanged outer cell 4 is
+the only observation. Replay additionally refuses a journal claiming close
+already ran during the owned default pause. 3f7b5cb (13) validates typed array
+rest and hole densification, not the newer custom IteratorClose. No generic
+iterator protocol, receiver lifetime, or language-wide implementation proof.

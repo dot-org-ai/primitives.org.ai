@@ -1,0 +1,26 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 30c4e99..f80d53e 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2918,7 +2918,7 @@ test('array rest drains live slots and turns source holes into own undefined val
+ test('authored custom iterator closes early, preserves abrupt initializer, and skips close when exhausted', async () => {
+   const {startSteppedPauseFunction,resumeSteppedPauseFunction}=await import('./portable-step-state.mjs')
+   const options={functionPort:true,settledAwait:true}
+-  for(const [limit,closeThrows,reject] of [[1,false,false],[1,true,false],[1,true,true],[0,true,false]]){
++  for(const [limit,closeThrows,reject] of [[1,false,false],[1,true,false],[1,true,true],[0,true,false],[0,true,true]]){
+     const source="export async function run(cell){try{let i=0; const iter={ [Symbol.iterator](){return this;}, next(){return i++ < "+
+       limit+" ? {done:false,value:undefined} : {done:true};}, return(){observe(42);"+
+       (closeThrows?'throw 7;':'return {};')+"}}; ([cell=await pause('default')]=iter); return cell;}finally{observe(cell);}}"
+@@ -2937,6 +2937,12 @@ test('authored custom iterator closes early, preserves abrupt initializer, and s
+     assert.equal(edge.label,'default')
+     assert.equal(edge.checkpoint.frame.customIterator.done,limit===0)
+     const reply={step:edge.step,kind:reject?'reject':'resolve',value:reject?'initializer':8}
++    if(limit===0&&reject){
++      assert.deepEqual(tape,[4]) // no return() observation, even for an abrupt default
++      assert.deepEqual(expected,{kind:'throw',value:'initializer'})
++    }
++    const premature=clone(edge.checkpoint);premature.frame.customIterator.closed=true
++    assert.throws(()=>resumeSteppedPauseFunction(plan,premature,reply),/Outside/)
+     const forged=clone(edge.checkpoint);forged.frame.customIterator.done=!forged.frame.customIterator.done
+     assert.throws(()=>resumeSteppedPauseFunction(plan,forged,reply),/Outside/)
+     assert.deepEqual(resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply),{result:expected,observations:tape})
