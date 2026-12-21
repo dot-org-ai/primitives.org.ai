@@ -1000,3 +1000,12 @@ and duplicate owner receipts reject. Independent reverse-delivery control
 changes the initial owned queue to reverse host order; replay refuses even
 though reverse delivery using the proper host input is admitted. Not a
 general ECMAScript microtask scheduler, live host authority, or proof.
+
+93c1589 integrates both scripted host delivery orders and independent
+sibling continuation after tail rejection. Independent counterfactual uses
+valid reader/profile and a bound host-grant slot, but supplies a different
+same-profile plan admitted for another owner. Exact plan check rejects
+before publication and legitimate batch succeeds. c85476d/fb3094c
+separately establish scoped optional own-field and computed-key presence:
+null receiver bypasses key suspension, missing and own null remain distinct
+internally. No general optional-object semantics or owner authentication.

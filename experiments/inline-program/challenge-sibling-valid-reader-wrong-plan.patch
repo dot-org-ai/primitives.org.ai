@@ -1,0 +1,14 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 67768a9..a15fb37 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -4123,6 +4123,9 @@ test('open SCC wire sessions isolate serial tail and root ownership across a mix
+     coupled.modules.find(({url})=>url==='./sibling.js').requests.push('./root.js')
+     await assert.rejects(async()=>rpc.start(siblingCap,coupled,3),/independently awaiting entry sibling/)
+     await assert.rejects(async()=>rpc.start(siblingCap,plans[3],3,grants[4]),/only owner can set delivery grant/)
++    await assert.rejects(async()=>rpc.start(siblingCap,plans[5],3),/plan not admitted for owner/)
++    assert.deepEqual(published,[])
++
+     assert.deepEqual(published,[])
+     const before=requests
+     const started=await Promise.all([...plans.map((p,i)=>rpc.start(i<3?cap:siblingCap,p,i)),rpc.sibling()])
