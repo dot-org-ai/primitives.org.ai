@@ -1252,3 +1252,8 @@ Post-test zero threshold and lexical typeof:
 - ec865e39e3dc0dde401d494238ad50b2f4a67263: same coexistence command (165; prior while, not do-while).
 - 95d585130cb8d2979d296ef3e6559736ea8838cc: bun test experiments/durable-follow-up/portable-values.test.mjs (15).
 - 012c251e6ba5709c581284d315f99ebb6b770c70: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (55); comparing local Node and Bun stdout for typescript-typeof-native.control.mjs yields byte identity.
+
+Switch with earlier lexical typeof/post-test wire:
+- 06f4a0f77f34a49ef5ff23ed9100e4c7f17ac58d: bun test experiments/durable-follow-up/lexical-callable.test.mjs (74); ledger bun check-switch-equal-result-control.mjs ~/projects/.esm-proof-audit/06f4a0f7 (equal output, differing effect/case, once-only discriminant).
+- 64f37811415410b98c27e977f442deac46f8e046: same coexistence command (167; closed lexical typeof).
+- d668579f06ca6cfc1dd52bd2a338fc48067fd048: same coexistence command (166; earlier do-while). No new switch wire at these revisions.

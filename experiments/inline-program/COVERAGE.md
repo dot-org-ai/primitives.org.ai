@@ -1929,3 +1929,7 @@ An independent source variant compiles both source loops with the same return 5 
 ### Post-test zero threshold and typeof lexical boundaries
 
 Independent genuine source control sets both pre/post-test functions' final return to 5. At zero, native and linked traces distinguish pre-test's final observation only from the additional post-test body observation and actual 0→−1 counter write. Exact prior ec865e3 wire carries bounded while, not the new post-test form. Native Node and Bun both report unresolvable `typeof` as "undefined" without an ambient own property, direct read and TDZ as ReferenceError (outer initialized value retained), initialized null as "object", explicit undefined as "undefined". Checked TS refuses the unresolved and TDZ sources before emit; valid initialized source emits unchanged. Portable raw Values' runtime distinction and TS checked diagnostics are separate from general parity or implementation proof.
+
+### Bounded switch and prior wire checkpoints
+
+An independent authored switch specimen gives fallthrough and direct case the same return 5 but distinct native observable traces and case paths. Native counts one discriminant evaluation per call; portable trace and one switch-select per call match; default and break remain distinct. This does not cover arbitrary effectful case expressions or switch lexical declarations. The earlier exact wires 64f3781 and d668579 transport closed lexical typeof and the bounded post-test do-while; neither transports the new switch. No proof or production claim.
