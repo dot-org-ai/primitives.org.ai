@@ -38,3 +38,38 @@ for(const [fulfilled,rightValue] of [[true,9],[true,4],[false,9]]){
  assert.deepEqual(independent[1].allocations.map(a=>a.capture),[4])
 }
 console.log('3 independent parser/source allocation projections matched linked target')
+
+// Optional second pin supports a closure retained from first to second owned await.
+if(process.argv[3]){
+ const nextRoot=join(resolve(process.argv[3]),'experiments/durable-follow-up')
+ const importNext=file=>import(pathToFileURL(join(nextRoot,file)).href)
+ const {compileNamespaceSourceMapping:compile}=await importNext('linked-source-manifest.mjs')
+ const {createLinkedModuleStepper:make}=await importNext('linked-module-envelope.mjs')
+ const producer='./producer.mjs'
+ const sources=Object.fromEntries([entry,producer,'./barrel.mjs','./side.mjs'].map(file=>[
+  file,readFileSync(join(nextRoot,'lexical-callable-fixtures/retained-reply',file),'utf8'),
+ ]))
+ const parsed=parseClosureSource(sources[producer])
+ const plan=compile(sources,entry).envelope
+ for(const [fulfilled,second] of [[true,1],[true,2],[false,1]]){
+  const replies=[{site:1,occurrence:1,fulfilled:true,value:2},{site:2,occurrence:2,fulfilled,...(fulfilled?{value:second}:{})}]
+  const model=interpret(parsed.body,replies,'',{...parsed,reportCapture:true,reportAllocations:true})
+  const machine=make(plan,{exportRead:{module:entry,export:'latest',type:'number',cell:entry+':latest'},
+   fixtureReplies:replies.map(r=>({owner:producer,...r}))})
+  const records=[]
+  for(let i=0;i<24;i++){
+   const r=machine.step()
+   if(!r)break
+   assert(i<23)
+   records.push(r)
+  }
+  const parked=records.find(r=>r.signals.some(s=>s.kind==='allocate-nested-callable'))
+  const held=parked.after.asyncClosureFrames[0].nested
+  assert.deepEqual(model.allocations,[{name:held.name,capture:held.value,occurrence:held.occurrence}])
+  assert.equal(held.allocatedAt,1)
+  assert.equal(parked.after.capturedParameters[0].value,parsed.capture)
+  assert.equal(records.at(-1).after.capturedParameters[0].value,model.capture)
+  assert.equal(machine.result().output?.value,model.output)
+ }
+ console.log('3 independent retained closure parser/source projections matched linked target')
+}

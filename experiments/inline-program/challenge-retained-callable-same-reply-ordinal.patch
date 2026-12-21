@@ -1,0 +1,53 @@
+diff --git a/experiments/durable-follow-up/lexical-callable-fixtures/retained-reply/native.mjs b/experiments/durable-follow-up/lexical-callable-fixtures/retained-reply/native.mjs
+index d662786..efe5c21 100644
+--- a/experiments/durable-follow-up/lexical-callable-fixtures/retained-reply/native.mjs
++++ b/experiments/durable-follow-up/lexical-callable-fixtures/retained-reply/native.mjs
+@@ -10,7 +10,7 @@ for (let occurrence = 1; occurrence <= limit; occurrence++) {
+   if (jobs.length !== occurrence || done) throw Error('Expected loop occurrence')
+   checkpoints.push([...trace])
+   if (mode === 'reject' && occurrence === 2) { jobs[occurrence - 1].reject('fixture'); break }
+-  jobs[occurrence - 1].resolve([2, 1, 5][occurrence - 1])
++  jobs[occurrence - 1].resolve([2, Number(process.argv[3] ?? 1), 5][occurrence - 1])
+ }
+ try { console.log(JSON.stringify({ checkpoints, trace, latest: (await load).latest, awaits: jobs.length })) }
+ catch (reason) { console.log(JSON.stringify({ checkpoints, trace, reason, awaits: jobs.length })) }
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index ba6a51b..2e1bb30 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -1359,15 +1359,15 @@ test('a fresh nested callable survives the next owned await without escaping its
+     readFileSync(new URL(name + '.mjs', files), 'utf8')]))
+   const paired = compileNamespaceSourceMapping(sources, entry), { envelope } = paired
+   assert.match(requiredLinkedEnvelopeCapability(envelope), /\+retained-reply-call$/)
+-  for (const reject of [false, true]) {
++  for (const [reject,second] of [[false,1],[false,2],[true,1]]) {
+     const options = { exportRead: { module: entry, export: 'latest', type: 'number', cell: entry + ':latest' },
+       fixtureReplies: [{ owner, site: 1, occurrence: 1, fulfilled: true, value: 2 },
+-        { owner, site: 2, occurrence: 2, fulfilled: !reject, ...(!reject ? { value: 1 } : {}) }] }
++        { owner, site: 2, occurrence: 2, fulfilled: !reject, ...(!reject ? { value: second } : {}) }] }
+     const machine = createLinkedModuleStepper(envelope, options), records = []
+     for (let rec; (rec = machine.step());) records.push(rec)
+     const result = machine.result()
+     const native = JSON.parse(execFileSync('node', ['--max-old-space-size=32',
+-      fileURLToPath(new URL('native.mjs', files)), reject ? 'reject' : 'fulfill'],
++      fileURLToPath(new URL('native.mjs', files)), reject ? 'reject' : 'fulfill', String(second)],
+     { timeout: 2000, maxBuffer: 8192, env: { PATH: process.env.PATH } }))
+     assert.deepEqual({ trace: result.trace.map(([, value]) => value),
+       ...(result.output ? { latest: result.output.value } : { reason: 'fixture' }) },
+@@ -1382,8 +1382,15 @@ test('a fresh nested callable survives the next owned await without escaping its
+     const forged = structuredClone(prefix)
+     forged[parked].after.asyncClosureFrames[0].nested.occurrence = 2
+     assert.throws(() => replayLinkedModulePrefix(envelope, { format: linkedReplayWitnessFormat, envelope, prefix: forged }, options), /prefix mismatch/)
++    if(second===2){
++      const witness={format:linkedReplayWitnessFormat,envelope,prefix:structuredClone(records)}
++      const jobs=witness.prefix.filter(({job})=>job.kind==='deliver-namespace-fixture')
++      assert.deepEqual(jobs.map(x=>x.job.value),[2,2])
++      jobs[1].job=structuredClone(jobs[0].job)
++      assert.throws(()=>replayLinkedModulePrefix(envelope,witness,options),/prefix mismatch/)
++    }
+     const terminalBody = records.find(({ job }) => job.kind === 'resume-async-closure' && job.site === 2)
+-    assert.equal(terminalBody.after.capturedParameters[0].value, reject ? 7 : 10)
++    assert.equal(terminalBody.after.capturedParameters[0].value, reject ? 7 : 9+second)
+     assert.equal(terminalBody.after.asyncClosureFrames[0].nested, undefined)
+   }
+ })

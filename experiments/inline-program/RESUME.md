@@ -1045,3 +1045,9 @@ Independent source grammar integration:
 Nested closure allocation and source-owned choice wire:
 - f132dda46f2df158d2704ce13a13699287d0e71d: bun test experiments/durable-follow-up/lexical-callable.test.mjs (35 with challenge-nested-allocation-equal-payload.patch); from this ledger bun compare-closure-allocation-reference.mjs ~/projects/.esm-proof-audit/f132dda (3 independent parser/model/linked projections).
 - f0e1d31e958b551cc8f98456d6778910c64618f2: same coexistence command (114).
+
+Retained reply-local callable and bounded spread symbols:
+- 2425f5ce03072c41a113ad98b867ab679f1e7f17: bun test experiments/durable-follow-up/lexical-callable.test.mjs (36 with challenge-retained-callable-same-reply-ordinal.patch). Independent oracle: bun compare-closure-allocation-reference.mjs ~/projects/.esm-proof-audit/f132dda ~/projects/.esm-proof-audit/2425f5ce (3 direct and 3 retained projections).
+- 04ce3e812d4765a1c42b46dbf9e3522131419d3b: bun test experiments/durable-follow-up/portable-accessor.test.mjs (17).
+- c4e46249bf70de17f84d937ee7c11e9c28378e6a: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (43).
+- a2207790e3522787c14c3f01e988346edf1ce2eb: same coexistence command (115).
