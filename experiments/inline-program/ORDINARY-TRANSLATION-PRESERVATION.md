@@ -29,10 +29,15 @@ an inadequate run budget or out-of-range executed primitive does not become a
 catchable source throw. To compare the current runner with *native JS*, require
 a valid admitted argument and budget, and require every **executed** addition
 to stay safe. An untaken arm need not have safe evaluated arithmetic.
-In particular, numeric type alone is insufficient: valid safe integer input
-MAX_SAFE_INTEGER to `return n+1` has a native Number result but the historical
-runner raises its overflow guard. Mathematical Int as a stand-in additionally
-needs a signed-zero representation or a domain/observation that excludes it.
+Numeric type alone is insufficient: outside this exact entry contract,
+JS computes a Number for MAX_SAFE_INTEGER + 1 while a safe-integer model
+rejects it. The historical /1-/2 runner explicitly admits integers from
+0 to 3 (signed negative zero also satisfies that predicate); literals are
+bounded at 9999 and AST nodes at 20. A conservative arithmetic bound even
+with duplicated local reads is (21 * 9999) * 21, far below the safe-integer
+limit. Budget validity remains a separate entry condition. Mathematical Int
+as a stand-in needs a signed-zero representation or a domain/observation
+that excludes that distinction.
 
 The observation relation records numeric/Boolean values including signed zero,
 selected conditional branch if instrumented, and, for the abrupt body, pending
@@ -76,9 +81,9 @@ separately establish parser and evaluator correspondence from actual code.
 ## Counterexample and negative control
 
 With initializer `const slot = n + 0`, the two returns
-`n < 4 ? n : slot + 1` and `n < 4 ? n : slot + 2` agree at argument 3:
-both return 3 without evaluating the differing branch. They disagree at 4:
-5 versus 6. An output-only validator would accept this accidental match.
+`n < 3 ? n : slot + 1` and `n < 3 ? n : slot + 2` agree at argument 2:
+both return 2 without evaluating the differing branch. They disagree at 3:
+4 versus 5. An output-only validator would accept this accidental match.
 A correct derivation check refuses cross-pairing even when the tested argument
 agrees. Equal at *all* inputs is not by itself a valid witness either: a target
 can be extensionally equal yet have changed the typed protected-throw trace.
