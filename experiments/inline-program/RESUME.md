@@ -2839,3 +2839,74 @@ Keep three counts separate:
   verified official pin is metadata only, not an available corpus.
 
 No code change, publication, upstream retrieval, or additional authority.
+
+## Independent proof plan: original effectful GraphDL branch
+
+Read-only review of original primitives
+`c95dff31436015190d225e576a31b9d7db02b6e1` and RPC
+`ca9031cafcf4cd55ed49c0c1dfae30ace82e3bdb`. This is the original
+`inline-branch-fixture/1` effectful artifact, not the later pure ordinary
+numeric GraphDL profile. Existing worker owns implementation; this is
+proof scoping only, not a new test, feature, registry admission or kernel run.
+
+**Smallest sound relation.** Freeze the normalized selected authored source,
+the exact three-op pins and the single admitted Program tuple. The source
+declaration must denote only: await request; store the reply; strictly
+compare own `item.id` to literal O7; return exactly one chosen operation
+with its own field argument. Check AST shape independently from production
+lowering and deterministically bind it to the admitted tuple; source
+extraction checks name/language/type/length, not all of GraphDL or TS.
+Separately check the Program decoder; original comparison admitted a
+structured object, not canonical serialized byte authentication.
+
+Use a deterministic fixture environment parameter `id ∈ {O7,O8}` and
+a total-singleton mock send law:
+
+- `request@1` is arity 0; returns one fulfilled record with own inert
+  String fields `id` and `note:'review'`; no getters, Proxy, behavior on
+  lookup, or thenable result.
+- `opportunities.current@1` and `ai.reconnectRequest@1` are arity 1;
+  return one fulfilled String equal to that supplied argument.
+- Only the chosen pair materializes. O7 trace is
+  `request [] → opportunities.current ['O7']`, result O7.
+  O8 trace is `request [] → ai.reconnectRequest ['review']`, result review.
+  No other branch, capability, operation, field selector or local.
+  Compiler performs neither send. The mock binding is held by the receiver;
+  actual request data from a real business, network I/O, errors, reentrancy
+  and mismatched reply shapes are outside this law.
+
+**Operational premise/check.** Use a bounded progress derivation with
+request enqueue/fulfillment before bind, branch compare, argument
+projection, chosen enqueue/fulfillment and return. Require one ordered
+send per call with the site labels `request#1` and chosen `op#1`,
+occurrence 1; the reference sees only op/args, so prove a trace projection
+that drops scheduling/site metadata, not equality to an internal queue it
+doesn't have. The interpreter's command argument includes op/args/label/
+occurrence, not the dependency version string; pin equality and the
+receiver's exact mock dispatch binding are separate premises.
+
+Reading the pinned `runPlan` tick sites gives 8 ticks for O7 and 9 for O8:
+bind and request 2; when plus equality and its two operands 4; then
+selected call and argument 2, plus the final return instruction only for
+the false arm. Budget 20 in the original fixture is sufficient; smaller
+budgets can record request before failing, so don't describe budget failure
+as pre-effect denial. The theorem is conditional on fulfilled total mock
+sends (and inert instrumentation), not a general asynchronous termination,
+fairness, exactly-once, or all-error model. Original successful tests cover
+both explicit IDs only; malformed Program and unsupported ID at receiver
+are shown to send no fixture effects, not that the wire request never
+reached receiver.
+
+**Authority boundary.** A source/lowering/execution checker may establish
+this conditional trace claim locally and should refuse wrong arity, op,
+field, path/label/occurrence, reply type, reorder, or same-final-value
+counterfeit evidence before voluntary checked submission. It cannot grant
+or replace authorized Program, owner/profile, or mock binding. Original
+experimental endpoint called its own `admit` and independently checked
+ID. The newer test registry stores a receiver-owned structured clone and
+checks owner/profile/exact artifact (including byte arrays where registered)
+before providing its registered clone to the runner. Evidence is neither
+proof of authority nor an RPC capability/credential; valid evidence for
+a different artifact never qualifies registration. Keep unaudited
+authorized controls separate. Not production registration or general
+sandbox safety. No external tests, runtime edits, or materialization.
