@@ -22,7 +22,17 @@ export function modelIntrinsicDiamond(entry, graph) {
     if(st[id].status!=='blocked'||st[id].pending!==0) return
     st[id].status='ready'
     if(graph[id].before!==undefined) trace.push(graph[id].before)
-    ready.push(id)
+    if(graph[id].jobs.length) ready.push(id)
+    else complete(id)
+  }
+  function complete(id) {
+    const profile=graph[id]
+    st[id].status='ok'
+    if(profile.after!==undefined) trace.push(profile.after)
+    for(const p of parents[id]) if(st[p].status==='blocked') {
+      st[p].pending--
+      open(p)
+    }
   }
   function fail(id,reason,origin) {
     if(st[id].status==='failed') return
@@ -42,12 +52,7 @@ export function modelIntrinsicDiamond(entry, graph) {
       fail(id,profile.reason,id)
     } else {
       settled.push(id)
-      s.status='ok'
-      if(profile.after!==undefined) trace.push(profile.after)
-      for(const p of parents[id]) if(st[p].status==='blocked') {
-        st[p].pending--
-        open(p)
-      }
+      complete(id)
     }
     frames.push({id,job:job??'settle',ready:[...ready],state:structuredClone(st)})
   }
