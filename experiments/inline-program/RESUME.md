@@ -3277,3 +3277,26 @@ Actual runtime remains closed number-only imported reads; no raw parsed
 object, record identity guarantee from linked runtime, fetch, loader or
 new admission. Prior resolve/reject/alternate and standalone fixture held.
 No public API/runtime changes; nothing pushed.
+
+### Independent namespace reexports and finite ResolveExport witness
+
+Namespace pair `17bf7f1b8ef47253fbecdbb4d7d982de938d7352` /
+`37a99dbf6323cf1c9468880e0a6faa46a5043220`, exact archived focus 1/1
+(`~/esm-v5-recovered.xEu01C/namespace-reexport-audit.w3fcqg/focused.log`),
+prepared broad 390/390. Normal historical fixture independently byte-matches
+the existing mixed reader-only route, but that route admits by format, not
+by exact registered content; no new registry introduced. The historical
+actual exact quoted route uses a different x-y vector, not this Unicode
+one. Archived scoped native and local MessageChannel traces agree on
+defining namespace identity, same-cell live mutation, decoded UTF-16 key
+order, and distinct namespace through a star barrel despite same public
+values; these artifacts were not added to mixed admissions.
+
+Finite pair `96f60b7c85196c21cb39c64aae38df1ccec7c27a` /
+`7b6dd358f554390b8b6f5f8aa7328aef8986b744`, exact archived focus 1/1
+(`~/esm-v5-recovered.xEu01C/star-resolution-certificate-audit.BRgICD/focused.log`),
+prepared broad 392/392. Enumerates 512 fixed three-module graphs and 1536
+queries with 420 resolved, 1110 missing, 6 ambiguous, 888 repeat queries,
+three-pair maximum in the fixed cut. Exact artifact witness refuses wrong
+origin/traversal; executable finite evidence, not proof kernel or general
+linking semantics, runtime API, or admission. No runtime edits/publication.
