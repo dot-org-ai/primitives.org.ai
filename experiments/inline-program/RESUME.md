@@ -1369,3 +1369,7 @@ Independent abrupt translation challenge:
 Next async witness audit prep:
 - Ledger node check-continuation-substitution-model.mjs (12,800 source/target finite transition comparisons, 704 accepted, 5 killed mutants). ASYNC-CONTINUATION-SUBSTITUTION.md defines capture-avoiding owner/activation/site/occurrence relation, cleanup precedence and prefix obligations; no proof or runtime/admission claim.
 - 14550bec6e2eec19ca6fba9cd1aaec41157a8785 detached exact witness/2 wire: same coexistence command (196).
+
+Direct async selected-owner structural witness:
+- d044e387e440bcff19e54fcd5c2016dd1bc028a8: bun test experiments/durable-follow-up/async-translation-witness.test.mjs (1); ledger bun check-async-witness-selected-owner.mjs ~/projects/.esm-proof-audit/d044e387 (equal-result dormant mutation, active divergence, wrong owner/site/lexical selector, actual stale receipt, unaffected sibling scope).
+- node check-continuation-substitution-model.mjs reran (12,800). ASYNC-CONTINUATION-SUBSTITUTION.md now specifies the shortest live commuting-square proof/bridge step, not a claim it was done. No new wire or formal kernel.
