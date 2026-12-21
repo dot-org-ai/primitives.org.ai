@@ -1,6 +1,6 @@
 {
   "name": "worklists",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Project assigned and claimable tasks for a worker from a snapshot of work.",
   "type": "module",
   "main": "./dist/index.js",
@@ -11,7 +11,11 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist", "src", "README.md"],
+  "files": [
+    "dist",
+    "src",
+    "README.md"
+  ],
   "sideEffects": false,
   "scripts": {
     "build": "tsc",
