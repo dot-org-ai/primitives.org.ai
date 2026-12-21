@@ -1327,3 +1327,9 @@ Shared var and prior private three wire, plus safe bounded fromEntries:
 - f1c5f52465e5abc60dc465fd54b030f83c72aa65: same coexistence command (185; prior two and three private captures).
 - ce79d9ea04ca7328f5cc6959e5b76adb3388583c: bun test experiments/durable-follow-up/portable-accessor.test.mjs -t 'Object.fromEntries consumes bounded' (1).
 - 362ee97da386b7f211506362497e9bc73d155979: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs -t 'typed Object.fromEntries emits unchanged' (1). No fromEntries/var wire at these pins.
+
+Braced var and prior capture wire, fresh-object enumeration:
+- 80970872eeedaefb601c488f1e704ceb80de11ad: bun test experiments/durable-follow-up/lexical-callable.test.mjs (89); ledger bun check-braced-var-hoist-control.mjs ~/projects/.esm-proof-audit/80970872 (native shared prefix then hoisted undefined vs TDZ/no publication).
+- a2a405edc74820bd574ea95e8dde9656e8045d8c: same coexistence command (186; actual old var-vs-let closure wire).
+- e7bee8a1eb0c7569e9d9dafb17f46c1939e51fea: bun test experiments/durable-follow-up/portable-accessor.test.mjs -t 'snapshot own strings' (1).
+- 99b10e2e80ffb74cd3af5a6a34485130567c1966: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs -t 'snapshot keys but consult' (1). No new enumeration/ordinary hoist wire here.
