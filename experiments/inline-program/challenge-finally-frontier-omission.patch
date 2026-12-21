@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index cd68dc5..8093751 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1480,6 +1480,10 @@ test('intrinsic finally preserves or replaces settlement with native reaction ti
+         assert.deepEqual(job.frontier, [{kind:'restore-original', settlement:{kind:method,value:4}}, {kind:'adopt-promise'}])
+         const forged = clone(state)
+         forged.frame.reaction.frontier.reverse()
++        const premature = clone(state)
++        premature.frame.reaction.frontier.shift()
++        assert.throws(() => stepExplicitState(plan, premature), /Outside/)
++
+         assert.throws(() => stepExplicitState(plan,forged), /Outside/)
+         assert.throws(() => stepExplicitState(plan,clone(state),{kind:'resolve',value:0,step:0}), /Outside/)
+         const next = stepExplicitState(plan,clone(state)).state.frame.reaction

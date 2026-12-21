@@ -688,3 +688,10 @@ normal/abrupt outcomes and native pulse timing. Independently substituting
 the normal cleanup value 99 onto the final internal resume rejects, whether
 the original input fulfilled or rejected; valid execution still matches
 native. No generic Promise semantics or portable authority claim.
+
+f45eb8c separately checks bounded Module finally and restoration; b4f1cff
+exposes same-frontier Values restore and adoption explicitly. Independent
+replay control drops the restore action while retaining adoption; it rejects
+for normal cleanup of either initial settlement. ad7ef15 checks terminal
+wire conformance but not exact cross-reader frontier alignment. No general
+Promise semantics or proof claim.

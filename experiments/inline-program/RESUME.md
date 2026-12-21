@@ -458,3 +458,8 @@ Rejected adoption and finally, under ~/projects/.esm-proof-audit:
 - 0cafd35228f08f816d28b807fad67e13451d5b27: bun test experiments/durable-follow-up/{typescript-promise-adoption,typescript-function-port}.test.mjs (1 each in separate runs).
 - b7504d80426ac10f20fcae414d7ee521ef990bfb: bun test experiments/durable-follow-up/portable-step-state.test.mjs (37; 37 with challenge-finally-scalar-substitution.patch).
 - a9aa4b7c4320c63b93ee1e0aee27778c676992be: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (25).
+
+Finally frontier under ~/projects/.esm-proof-audit:
+- f45eb8c902c45c5e8d295e3dd37d6882da50710d: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (26).
+- b4f1cffdec4a3ba19cb9ae84285dcedb67c85d7e: bun test experiments/durable-follow-up/portable-step-state.test.mjs (37, also 37 with challenge-finally-frontier-omission.patch).
+- ad7ef15bfd36fb39104764a95d4ea77feefa9fe5: same coexistence command (27, terminal outcomes only for finally alignment).
