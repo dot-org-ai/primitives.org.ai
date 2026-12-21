@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/namespace-async.test.mjs b/experiments/durable-follow-up/namespace-async.test.mjs
+index 20b83d4..4b363bb 100644
+--- a/experiments/durable-follow-up/namespace-async.test.mjs
++++ b/experiments/durable-follow-up/namespace-async.test.mjs
+@@ -196,6 +196,14 @@ test('one namespace graph contract composes two writers, exact UTF-16 keys, and
+   assert.equal(runLinkedModuleEnvelope(syncPlan, port).output.value, 8)
+   assert.deepEqual(sync.namespaceConsumers, [])
+   assert.throws(() => runLinkedModuleDispatch({ descriptor: info, envelope: syncPlan }, port), /descriptor mismatch/)
++
++  const plausible=structuredClone(info)
++  plausible.namespaceConsumers[0].producer='./rated.mjs'
++  plausible.namespaceConsumers[0].cell='./rated.mjs:rating'
++  assert.throws(()=>runLinkedModuleDispatch({descriptor:plausible,envelope:asyncPlan},port),/descriptor mismatch/)
++  assert.throws(()=>createLinkedModuleStepper(asyncPlan,{ exportRead:{
++    ...port.exportRead,cell:'./rated.mjs:rating',
++  }}),/cell provenance mismatch/)
+   assert.throws(() => createLinkedModuleStepper({ ...asyncPlan, format: linkedNamespaceAsyncFormat }), /Unknown or unreachable/)
+ 
+   class Endpoint extends RpcTarget {

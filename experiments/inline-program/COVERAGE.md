@@ -1353,3 +1353,14 @@ general module/host loading and scheduler equivalence, unrestricted iterator
 and async-generator protocols, or TypeScript source-language parity. No
 Test262 parity, source provenance, production proof, or authorization/custody
 claim follows from local wire or profile conformance.
+
+### Common bounded namespace descriptor and base class allocation
+09b6359 (54 mixed wire), c0c7e0a3 (3 with extra), 2711f37f (1 class).
+Independent control claims the real synchronous rated producer and its valid
+number cell in place of the awaited price producer. Claimed descriptor fails
+re-derivation and separately the exact port read refuses same-typed wrong
+cell. Common capability covers two admitted DAG variants with optional
+single-owner pause, not arbitrary async namespace topology. Native class
+fixture matches equal scalar values and distinct referents, with two
+allocated IDs, no heap at argument await, and no caller snapshot accepted
+by this API. Not inheritance/private/static/generic class parity; no proof.

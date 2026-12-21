@@ -788,3 +788,8 @@ Async namespace fanout and abrupt close detached gates:
 - a7964c29f76e5791d9ab5af28a3b1ed26e17883b: bun test experiments/durable-follow-up/portable-for-await.test.mjs (2).
 
 Scoped for-await wire gate: 2d1ecd95d9a1a6d455bbd0515edba439abfcb3f7, same coexistence command (53 with challenge-for-await-cross-close-owner.patch).
+
+Common namespace descriptor and initial bounded class detached gates:
+- 09b635980425a0ca64568f715381bc7b68a4ecfd: same coexistence command (54).
+- c0c7e0a35f3faee7ed6fa1d6dfb2c57413552244: bun test experiments/durable-follow-up/namespace-async.test.mjs (3 with challenge-namespace-same-type-foreign-producer.patch).
+- 2711f37f1cc9a4813e49e32813a4d9260a861f20: bun test experiments/durable-follow-up/portable-class.test.mjs (1).
