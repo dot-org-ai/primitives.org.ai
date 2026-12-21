@@ -41,3 +41,14 @@ types/effects to the existing RPC runner and test-only batch transport.
 This experiment does not settle package placement or any durable runtime
 guarantee. Run the local isolated check with
 `node --test experiments/inline-program/ordinary-program-cut.test.mjs`.
+
+The opt-in `portable-program/closed-linked-ordinary-abrupt/1` cut preserves
+the same linked payload and public effect menu, but admits one
+`finally-return` after lexical initialization, with one numeric
+`throw-number` protected operand. The cleanup owns a Number result that
+replaces the pending throw. The local inspection API records actual
+initialization, throw, entry with the pending completion, branch, cleanup
+return, and caller observation/publication in order. These events are
+diagnostic, not a declared provider menu and not part of the public result.
+Returned scalar equality alone cannot certify this profile. Pure bytes
+still require the separate original profile.

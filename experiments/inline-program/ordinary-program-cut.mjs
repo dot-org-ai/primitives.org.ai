@@ -1,6 +1,7 @@
 // Versioned transport-neutral conformance slice. The payload is an existing
 // linked instruction artifact, not a second language or a compiler receipt.
 export const ordinaryProgramCutFormat = 'portable-program/closed-linked-ordinary/1'
+export const abruptProgramCutFormat = 'portable-program/closed-linked-ordinary-abrupt/1'
 const linkedFormat = 'portable-linked-module-namespace-graph/2'
 const entry = './entry.mjs', choose = entry + ':choose', latest = entry + ':latest'
 const fields = ['entry', 'format', 'modules']
@@ -20,7 +21,7 @@ const number = v => Number.isInteger(v) && v >= 0 && v <= 9999 && !Object.is(v, 
 const lexicalName = v => typeof v === 'string' && /^[a-z][a-z0-9]{0,23}$/.test(v) &&
   !['choose', 'arguments', 'eval', 'observe', 'pause', 'undefined'].includes(v)
 
-function admit(envelope) {
+function admit(envelope, abrupt) {
   need(keys(envelope, fields) && envelope.format === linkedFormat && envelope.entry === entry && vector(envelope.modules, 1), 'entry or graph profile')
   const root = envelope.modules[0]
   need(keys(root, moduleFields) && root.url === entry && equal(root.requests, []) && equal(root.aliases, []) &&
@@ -33,13 +34,23 @@ function admit(envelope) {
     equal(publish, ['init', latest, ['call-recursive', choose, 3]]), 'caller effect/result menu')
   const tree = fn[2][1]
   let count = 0
-  function type(node, local, depth) {
+  function type(node, local, depth, position = 'expression') {
     need(Array.isArray(node) && ++count <= limits.expressionNodes && depth <= limits.expressionDepth, 'expression budget')
     const [op, first, second, third] = node
     const child = n => type(n, local, depth + 1)
     if (op === 'let' && depth === 0 && vector(node, 4) && lexicalName(first)) {
-      need(type(second, undefined, depth + 1) === 'number' && type(third, first, depth + 1) === 'number', 'lexical initialization')
+      need(type(second, undefined, depth + 1) === 'number' &&
+        type(third, first, depth + 1, abrupt ? 'finally' : 'expression') === 'number', 'lexical initialization')
       return 'number'
+    }
+    if (position === 'finally') {
+      need(op === 'finally-return' && vector(node, 3), 'expected one replacing cleanup')
+      need(type(first, local, depth + 1, 'throw') === 'completion' && child(second) === 'number', 'protected/cleanup typing')
+      return 'number'
+    }
+    if (position === 'throw') {
+      need(op === 'throw-number' && vector(node, 2) && child(first) === 'number', 'expected protected numeric throw')
+      return 'completion'
     }
     if (depth === 0) fail('expected one lexical scope')
     if (op === 'number' && vector(node, 2) && number(first) ||
@@ -69,42 +80,71 @@ export function readOrdinaryProgramCut(bytes) {
   } catch {
     fail('expected bounded compact UTF-8 JSON')
   }
-  need(keys(value, ['format', 'result', 'effects', 'dependencies', 'limits', 'program']) && value.format === ordinaryProgramCutFormat &&
+  need(keys(value, ['format', 'result', 'effects', 'dependencies', 'limits', 'program']) && [ordinaryProgramCutFormat, abruptProgramCutFormat].includes(value.format) &&
     equal(value.result, result) && equal(value.effects, menu) && equal(value.dependencies, dependencies) &&
     keys(value.limits, Object.keys(limits)) && Object.keys(limits).every(key => value.limits[key] === limits[key]), 'incompatible result, effects, dependencies or limits')
-  admit(value.program)
+  admit(value.program, value.format === abruptProgramCutFormat)
   return value
 }
 
-export function encodeOrdinaryProgramCut(envelope) {
+export function encodeOrdinaryProgramCut(envelope, format = ordinaryProgramCutFormat) {
   // The same parsed bytes used by both readers carry only the portable
   // linked payload, declared menus, and bounds. No registration data.
-  admit(envelope) // Preserve Number meaning before JSON can erase a sign or shape.
-  const bytes = new TextEncoder().encode(JSON.stringify({ format: ordinaryProgramCutFormat, result, effects: menu,
+  need([ordinaryProgramCutFormat, abruptProgramCutFormat].includes(format), 'unsupported profile')
+  admit(envelope, format === abruptProgramCutFormat) // Preserve Number meaning before JSON can erase a sign or shape.
+  const bytes = new TextEncoder().encode(JSON.stringify({ format, result, effects: menu,
     dependencies, limits, program: envelope }))
   readOrdinaryProgramCut(bytes)
   return bytes
 }
 
-export function interpretOrdinaryProgramCut(bytes) {
-  const { program } = readOrdinaryProgramCut(bytes)
+export function inspectOrdinaryProgramCut(bytes) {
+  const { program, format } = readOrdinaryProgramCut(bytes)
+  const abrupt = format === abruptProgramCutFormat
   const [definition, observe, publish] = program.modules[0].steps
+  const events = []
+  const record = (kind, ...payload) => { if (abrupt) events.push([kind, ...payload]) }
   const call = supplied => {
+    record('enter', choose, supplied)
     const evaluate = (node, frame) => {
       const [op, a, b, c] = node
       if (op === 'let') {
         const initialized = evaluate(b, frame)
+        record('initialize-local', choose, a, initialized)
         return evaluate(c, { ...frame, local: initialized })
+      }
+      if (op === 'finally-return') {
+        const [pendingKind, pendingPayload] = a
+        need(pendingKind === 'throw-number', 'unexpected protected operation')
+        const pending = { kind: 'throw', reason: 'number', value: evaluate(pendingPayload, frame) }
+        record('throw-number', choose, pending.value)
+        record('enter-finally', choose, pending)
+        const cleanup = { kind: 'return', value: evaluate(b, frame) }
+        record('return-finally', choose, cleanup.value)
+        return cleanup.value
       }
       if (op === 'number') return a
       if (op === 'argument') return frame.actual
       if (op === 'local') return frame.local
-      if (op === 'choose') return evaluate(evaluate(a, frame) ? b : c, frame)
+      if (op === 'choose') {
+        const selected = evaluate(a, frame)
+        record('branch', choose, selected)
+        return evaluate(selected ? b : c, frame)
+      }
       const left = evaluate(a, frame), right = evaluate(b, frame)
       return op === 'add' ? left + right : left < right
     }
-    return evaluate(definition[2][1], { actual: supplied })
+    const result = evaluate(definition[2][1], { actual: supplied })
+    record('return', choose, result)
+    return result
   }
-  const effects = [['observe', call(observe[1][2])]]
-  return { result: call(publish[2][2]), effects }
+  const observed = call(observe[1][2])
+  record('caller-observe', entry, observed)
+  const result = call(publish[2][2])
+  record('caller-publish', latest, result)
+  return { outcome: { result, effects: [['observe', observed]] }, internal: events }
+}
+
+export function interpretOrdinaryProgramCut(bytes) {
+  return inspectOrdinaryProgramCut(bytes).outcome
 }

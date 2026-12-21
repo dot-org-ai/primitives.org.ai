@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import test from 'node:test'
-import { encodeOrdinaryProgramCut, interpretOrdinaryProgramCut, readOrdinaryProgramCut } from './ordinary-program-cut.mjs'
+import { abruptProgramCutFormat, inspectOrdinaryProgramCut, encodeOrdinaryProgramCut, interpretOrdinaryProgramCut, readOrdinaryProgramCut } from './ordinary-program-cut.mjs'
 
 const module = './entry.mjs', choose = module + ':choose', latest = module + ':latest'
 function fixture() {
@@ -42,4 +42,22 @@ test('independent conformance reader interprets only the existing bounded expres
   const duplicate = new TextDecoder().decode(bytes).replace('{"format":','{"format":"forged","format":')
   assert.throws(() => readOrdinaryProgramCut(new TextEncoder().encode(duplicate)), /Invalid closed ordinary Program/)
   assert.throws(() => readOrdinaryProgramCut(new Uint8Array(4097)), /byte budget/)
+})
+
+test('abrupt profile preserves the protected completion as diagnostic data, not an effect', () => {
+  const ordinary = fixture(), abrupt = structuredClone(ordinary)
+  const root = abrupt.modules[0].steps[0][2][1]
+  root[3] = ['finally-return', ['throw-number', ['add', ['local', 'prior'], ['number', 10]]], root[3]]
+  const encoded = encodeOrdinaryProgramCut(abrupt, abruptProgramCutFormat)
+  const a = inspectOrdinaryProgramCut(encoded)
+  root[3][1][1][2] = ['number', 20]
+  const alternate = encodeOrdinaryProgramCut(abrupt, abruptProgramCutFormat)
+  const b = inspectOrdinaryProgramCut(alternate)
+  assert.deepEqual(a.outcome, interpretOrdinaryProgramCut(encodeOrdinaryProgramCut(ordinary)))
+  assert.deepEqual(a.outcome, b.outcome)
+  assert.deepEqual(a.internal.filter(([kind]) => kind === 'throw-number').map(event => event[2]), [12, 15])
+  assert.deepEqual(b.internal.filter(([kind]) => kind === 'throw-number').map(event => event[2]), [22, 25])
+  assert.deepEqual(a.internal.filter(([kind]) => kind === 'caller-publish'), [['caller-publish', latest, 12]])
+  assert.throws(() => encodeOrdinaryProgramCut(ordinary, abruptProgramCutFormat), /replacing cleanup/)
+  assert.throws(() => encodeOrdinaryProgramCut(abrupt), /unadmitted expression/)
 })
