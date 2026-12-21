@@ -918,3 +918,12 @@ Boolean reply journal intact, but replaces Boolean assignment result
 with corresponding numeric 0/1; validation refuses both. bd86e43c
 locally separates real null Module data from lifecycle marker; not
 mixed null wire at this gate. Bounded conformance, not runtime proof.
+
+db6d7a9 checks actual fulfilled Module null versus rejected null with no
+export, including declared versioned scalar route. cdfa4cac verifies
+raw null distinct from waiting/undefined; independently both a reply with
+its value field omitted and an accepted-history record later missing that
+field reject. d1d139d checks canonical string conversion without changing
+the assignment expression. Independent native Node accepts length
+"4294967295" (outside profile) and throws RangeError for "4294967296".
+No general string conversion, source parity or proof.

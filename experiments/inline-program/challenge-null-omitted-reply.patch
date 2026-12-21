@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 083c96c..6162a81 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2416,6 +2416,16 @@ test('typed scalar owned reply distinguishes null from unsettled and preserves o
+     assert(Object.isFrozen(accepted))
+     const next=resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply)
+     assert.deepEqual(next.checkpoint.replies,[reply])
++    if(type==='null'){
++      const {value: _nullValue,...missing}=reply
++      assert.throws(()=>resumeSteppedPauseFunction(plan,clone(edge.checkpoint),missing),/Outside/)
++      const missingHistory=clone(next.checkpoint)
++      delete missingHistory.replies[0].value
++      assert.throws(()=>resumeSteppedPauseFunction(plan,missingHistory,
++        {kind:'resolve',step:next.step,value:1}),/Outside/)
++      assert.equal(next.checkpoint.replies[0].value,null)
++    }
++
+     const native=[4,null,8];const rhs=await Promise.resolve(value)
+     const assigned=(native.length=rhs)
+     const done={kind:'resolve',step:next.step,value:1}

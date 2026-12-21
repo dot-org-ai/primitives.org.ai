@@ -599,3 +599,8 @@ Versioned raw Boolean and null lifecycle under ~/projects/.esm-proof-audit:
 - a31896ad95acd3faee8f675504102b8dd2972b11: same coexistence command (37).
 - 518c027c1e8054bdc993b2614602c04375daca71 (directory 518c027): bun test experiments/durable-follow-up/portable-step-state.test.mjs (64; 64 with challenge-bool-assignment-numeric-substitution.patch).
 - bd86e43c94317570227450e6efcf607466954784: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (44).
+
+Nullable scalar and canonical length strings under ~/projects/.esm-proof-audit:
+- db6d7a9868fd801fdc068aa21c13172d99893532: same coexistence command (38).
+- cdfa4cac908bde99d2c2caf89741e8c72e936882: bun test experiments/durable-follow-up/portable-step-state.test.mjs (66, also 66 with challenge-null-omitted-reply.patch).
+- d1d139d5a11bf74d82b6eeb44521d02ce8dde2f4: same Values command (65).
