@@ -3100,3 +3100,22 @@ independent check but were refused by the exact byte registry. Original
 checked/unchecked inputs traversed one socketless local HTTP batch with only
 the old public projection. No new runtime surface, authority, proof-kernel
 claim, broad JS parity, or publication.
+
+### Existing closure TDZ and recovery: optional origin/identity checks
+
+RPC mixed integration `f2289c04f7234629269cf8a7d4bab81283080779`, fresh manifest-staged **312/312**
+(`~/esm-v5-recovered.xEu01C/hoisted-capture-mixed-full.log`).
+Exact archived closure evidence `ef39c545cd7f8c8880f5f70166b4f1fb45e2857d` /
+`958378bb1cb90588530bb83c162e50341d96ff49` focused 1/1. Old callable
+and capture TDZ expose identical ReferenceError and trace, while their
+internal origins differ. Recovery exposes 11; a forged foreign helper
+identity with the same public value/trace fails before any submission,
+as do switched TDZ origin tags. Existing exact bytes/manifests work with
+or without diagnostics in a single real local batch; a same-observation
+compact property reorder did not gain receiver admission. No new API.
+Separate finite lexical quotient `3d938c7f04fb10c71b47ab1106e8e540e8bf4ecc` /
+`f4382b71e3916b9b536ce3be4265152e54db1fc3` focused 1/1: actual
+trace projection checks let/var, recover/recover, two TDZ kinds, and
+let/recover across fixed two-owner bounds (64/49/6/56 states respectively).
+Rejects foreign reads, read-before-write, and swapped TDZ profile; not a
+wire admission, native scheduling proof, or general JavaScript semantics.
