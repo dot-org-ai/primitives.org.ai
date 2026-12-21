@@ -2662,3 +2662,35 @@ Separate exact independent **341/341**
 execution boundaries are a conditional executable relation only, not
 composition of runtime language profiles or production semantic proof.
 No real Lean kernel was run or claimed. Local only.
+
+## Optional exact /4 mixed-loop and finite checkpoint diagnostics
+
+RPC integration locally at `bbe5b2691ebedfe064b2e189bba758424b777e43`. Exact core pins
+`a56472a458395aac22b201a4e8f5894494fff1ee` /
+`dd48260041f5d456452c2c0d892c777a1dc7848e`; finite pins
+`32aa980652fbe0b35df3b9a1735dcc217bcffb97` /
+`3d045e0eb75fc55c70e9b3919fd65e4f2fe94888`.
+Focused 1/1; fresh mixed **306/306**, zero failures, 103.25s
+(`~/esm-v5-recovered.xEu01C/mixed-loop-diagnostic-full.log`).
+
+The four already registered /4 body/cleanup success/reject vectors keep
+exact bytes, strict TS 5.9.3 emission matching authored JS, native observable
+Node behavior, and identical separately implemented Program traces. Core
+evidence tracks exact pending reason/phase, writes, same live cursor, and
+ordered events. Optional preflight stops false unchanged-public origin,
+pending occurrence, cursor, phase and early publication before any network
+submission. A separately valid body-99 artifact and cleanup-99 registered
+artifact have the same typed terminal but distinct private origin; the
+coherent alternate passes diagnostics and fails receiver byte registration.
+Unaudited old artifacts still execute in the same actual socketless batch;
+no external evidence command, permission or private witness output.
+
+Independent finite check: **27 states, 27 transitions, six terminals**;
+keeps concrete slot values and branch tests, abstracts numeric replies
+to two outcomes while retaining origin phase/occurrence, and stutters
+around modeled non-resume internal work. Its lift is not exact numeric
+effects, native scheduler timing, source proof, or general termination.
+Separate exact baselines **341/341** core and finite
+(`~/v6-reverify.3tvC2I/mixed-loop-core-full.log`,
+`~/v6-reverify.3tvC2I/mixed-loop-refinement-full.log`). No kernel, runtime
+API, publication or authority change.
