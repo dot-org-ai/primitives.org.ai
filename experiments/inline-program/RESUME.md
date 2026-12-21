@@ -1184,3 +1184,7 @@ Owned undefined ESM and earlier scalar-reply/2 wire:
 - 5833fe24db48853c8907c3f20d811de70fe244cc: bun test experiments/durable-follow-up/typescript-static-linker.test.mjs (10).
 - 0172a9b6f65cd4a75c195b598d93a02d907914f5: same coexistence command (149); tagged fixture undefined, not canonical ESM undefined.
 - 33386a1722c922d31cc890bd978c8e77422ed24f: same coexistence command (150); independently patched case passed (1) using check-ready-undefined-wire.patch relative to experiments/durable-follow-up in disposable exact revision. Canonical ready undefined→scalar/2; same label/ordinal cross-lane receipts rejected, no publication before correct settlement.
+
+Independent closed typed-port model/bridge:
+- node check-typed-port-publication.mjs (25 input pairs vs native, 50 unavailable, 3 malformed, 2 deliberately killed mutations).
+- In disposable exact 33386a1722c922d31cc890bd978c8e77422ed24f checkout, apply trace-typed-port-wire.patch relative to experiments/durable-follow-up, run coexistence with normal local fixture staging (optionally add bun test -t 'ready ESM undefined feeds'), capture both streams to a log; from ledger, node compare-typed-port-wire.mjs LOG (five projected real wire lanes, asserted pending rejection, actual ready tagged result). Observation logging only. Restore original fixture afterwards; neither process adds host authority.
