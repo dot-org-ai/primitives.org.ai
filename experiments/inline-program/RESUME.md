@@ -2757,3 +2757,49 @@ one unmapped, three metadata reviews, **zero execution admission, zero
 executed**. Body sentinel remains outside the YAML parser and unexecuted;
 no corpus, harness, full upstream revision, or Test262 conformance
 evidence. No downloads/publication; local work only.
+
+## Independent Test262 metadata/provenance and authored-mock AST audit
+
+Exact RPC metadata/provenance `40842227dfc211b0b6afae25de8d5ea84e9a7e3c`
+archive replay **2/2**; exact authored-mock AST
+`f8ad6a51e0f8712c33d8a53cb378b7cb63bb1888` archive replay **3/3**, with
+installed YAML/TypeScript, zero skips. Separate complete paired logs show
+**343/343** and **344/344** (`~/v6-reverify.3tvC2I/test262-provenance-full.log`,
+`~/v6-reverify.3tvC2I/test262-mock-syntax-full.log`). Registered branch
+`5acd46e4b87443610fb50c617c27ca8de46f65af` remains tracked-clean and separate
+**308/308**, not Test262 evidence; no registered/runtime edit.
+
+Official tc39/test262 same-abbreviation GitHub compare (`bc82ccc...bc82ccc`)
+returned identical, zero files/commits, with base and merge-base both
+`bc82ccc08eb9fd9445c755205e1b012bb6115b56`; the exact provenance origin
+is the corresponding [official commit](https://github.com/tc39/test262/commit/bc82ccc08eb9fd9445c755205e1b012bb6115b56).
+Metadata lookup only: no upstream files requested. The official object was
+absent in all three scoped local Git repositories with lazy fetch,
+replacement objects and protocols disabled; no Test262/eshost harness
+was found in scoped PATH/local dependency checks. No actual corpus admitted
+or run; lack of corpus is a blocker to actual corpus coverage, not mock work.
+
+Reviewed literal argument boundaries: input requires an absolute vetted
+local directory, full lowercase commit and repository pin, sorted unique
+canonical test/*.js paths with no traversal, and reviewed size and SHA-256.
+Shell-free Git plumbing uses literal pathspecs and full fixed IDs in argv,
+requires one committed 100644 blob and strict UTF-8, with bounded reads/time,
+no replace/lazy fetch/allowed protocol and no checkout or worktree-body
+source. Limits: 512 reviewed paths, 256 KiB per blob, 2 MiB total.
+Validated test replays reject abbreviated/missing commits, wrong sorting,
+duplicate, traversal, bad size/digest and links without any YAML parser
+call; dirty worktree text does not supersede committed blob. Git/PATH and
+the vetted local snapshot are trusted; no authorship or execution approval
+inferred. Official path remains metadata-only and never invokes AST pass.
+
+Only the separate author-owned mock policy, behind the same verified
+blob gate, can do a bounded TypeScript JavaScript AST read (8,192 source
+units before parse; at most 512 visited nodes and depth 32 during walk),
+then existing bounded pure/closed direct-ESM shape projectors. No emit,
+typecheck, resolver, general loader, native execution, or Test262 harness
+calls. Verified four explicit sibling module slots, not import-directed
+reads; unmatched ops, missing companion, host/harness names, disallowed
+static/dynamic imports and parse/size/depth failures do not gain admission.
+Fourteen synthetic sources: 2 syntax matches, 8 unsupported, 1 metadata
+denial and 3 companion rows, **0 admitted and 0 executed**. Evidence is
+readiness only, not parser fidelity or conformance. Local ledger only.
