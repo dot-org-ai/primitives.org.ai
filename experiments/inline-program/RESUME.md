@@ -2133,3 +2133,30 @@ Separate exact independent baselines: sync **319/319** and async **321/321**
 `~/v6-reverify.3tvC2I/async-iterator-full.log`). These bounded fixtures do not
 establish general iterator/JS parity or formal proof. Local only; original
 WIP untouched, no push, merge or deployment.
+
+## Registered computed Promise all, allSettled, race and any
+
+RPC integration locally at `98a05d8306d024de57ef7350485cba46078bc64c`.
+Initial aggregate exact pins `82b2dc94104b201c76cb5eb32244306e76a81693` /
+`8f97a0596c42866baa12f5b8b4208fbf9cffbf73`; any pins
+`24e237537d8d655421bd5a81aa227c80d18e8578` /
+`3a780358ca2f83c68909637467b8853e7df27fbc`. Focused 1/1; fresh mixed
+**293/293**, zero failures, 104.13s
+(`~/esm-v5-recovered.xEu01C/computed-mixed-full.log`).
+
+Ten controlled sources are checked by strict TS 5.9.3 checkJs and produce
+matching Node-native and independent Program values and traces. Probes
+separate index-slot arrival, early settlement, catch turns and publication.
+Fully rejected any uses an admitted scalar reason-index or Boolean
+AggregateError name projection; no AggregateError object, slots, or queue
+escapes. A changed losing reason with identical public Boolean and effects
+passes both interpreters but fails the exact byte registry. Older aggregate
+bytes are unchanged in the new any codec; prior sync, native async and
+async-from-sync iterator artifacts remain exact and execute in the same
+socketless Cap’n Web batch. No alternate source authority or external slots.
+
+Separate exact independent baselines: **322/322** per revision
+(`~/v6-reverify.3tvC2I/computed-aggregate-full.log`,
+`~/v6-reverify.3tvC2I/computed-any-full.log`). Bounded local conformance,
+not general Promise parity or formal proof. Original WIP untouched; no
+push, merge, or deployment.
