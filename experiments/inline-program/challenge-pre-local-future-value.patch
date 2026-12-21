@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 36f4648..04d54f1 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -495,6 +495,11 @@ test('a scoped numeric local initialized before await survives only in its owned
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 1) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[1])
+     const forged = structuredClone(witness), frames = forged.prefix[0].after.asyncClosureFrames
++    const eager=structuredClone(witness)
++    const later=records[4].after.asyncClosureFrames[0].local
++    assert.equal(later.value,7)
++    eager.prefix[0].after.asyncClosureFrames[0].local=structuredClone(later)
++    assert.throws(()=>replayLinkedModulePrefix(envelope,eager,options),/prefix mismatch/)
+     ;[frames[0].local.value, frames[1].local.value] = [frames[1].local.value, frames[0].local.value]
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)
+   }

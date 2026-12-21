@@ -921,3 +921,9 @@ Scoped local control, conditional wire, and frozen accessor detached gates:
 - 22a152143483b321876c1aa5cdc9706169c82f49: same coexistence command (76 conditional wire).
 - a97649f9f990ca14ae5072e75d5d9ee4b5b8e035: bun test experiments/durable-follow-up/portable-accessor.test.mjs (8).
 - 30ecd957346845b8091d53d617bea5ce2117041f: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (27).
+
+Pre-await retained local and frozen computed setter detached gates:
+- 3b6d17144ba0077dae66d4d24f2d9a5f0f2a79f7: same coexistence command (79).
+- c7bab2964043da331df3184afc32d9fdf10ba455: bun test experiments/durable-follow-up/lexical-callable.test.mjs (14 with challenge-pre-local-future-value.patch).
+- 4208f1fe3e5de29aa82f4ac2c7075cfa57d39daf: bun test experiments/durable-follow-up/portable-accessor.test.mjs (9 with challenge-frozen-premature-setter.patch).
+- d7a6835feb559ae097c819e413dd5b28db4fba18: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (28).

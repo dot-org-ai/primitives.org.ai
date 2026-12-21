@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-accessor.test.mjs b/experiments/durable-follow-up/portable-accessor.test.mjs
+index ef034c3..0d01eaf 100644
+--- a/experiments/durable-follow-up/portable-accessor.test.mjs
++++ b/experiments/durable-follow-up/portable-accessor.test.mjs
+@@ -287,6 +287,14 @@ test('frozen computed accessor retains receiver across awaited compound write',a
+    assert.deepEqual({result,trace},await native(fail,reject))
+  }
+  const pre=beginFrozenAccessor(plan,false)
++
++ const future=finishFrozenAccessor(plan,pre,{id:0,value:8})
++ assert.equal(future.result[2],14)
++ const early={...pre,captured:future.result[2],trace:future.trace.slice(0,-1)}
++ assert.throws(()=>finishFrozenAccessor(plan,early,{id:0,value:8}),/Outside/)
++ assert.throws(()=>finishFrozenAccessor(plan,early,{id:0,reject:9}),/Outside/)
++ assert.equal(pre.captured,2)
++ assert(!pre.trace.includes('set'))
+  assert.throws(()=>finishFrozenAccessor(plan,{...pre,captured:6},{id:0,value:8}),/Outside/)
+  assert.throws(()=>finishFrozenAccessor(plan,{...pre,reference:{receiver:1,key:'q'}},{id:0,value:8}),/Outside/)
+ })

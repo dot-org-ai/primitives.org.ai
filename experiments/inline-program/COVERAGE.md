@@ -1689,3 +1689,14 @@ native setter mutation of captured state using receiver data, while assignment
 to frozen ordinary data throws and descriptor still references a setter.
 Earlier conditional wire does not imply scoped-local or frozen setter wire
 support. Bounded conformance only, no proof or publication.
+
+### Pre-await owned local and frozen computed setter
+3b6d171 (79 wire), c7bab296 (14 augmented), 4208f1f (9 augmented), d7a6835
+(28 typed). Copy actual later local value 7 into earlier held left
+activation where it was initialized to 3, keeping the rest intact:
+reconstructive replay rejects for fulfillment and rejection. Separately move
+genuine successful frozen-setter captured value and setter trace into still
+awaiting frame; both fulfill/reject confirmations refuse before mutation.
+Authentic Bun comparison matches pinned single-coercion sequence, not the
+known separate Node behavior. No frozen-computed wire or generic proof
+from these pins; local only.
