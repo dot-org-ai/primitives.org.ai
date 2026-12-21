@@ -1268,3 +1268,9 @@ CaseBlock TDZ and previous effectful-switch/logical wires:
 - aee69b248802fbfc12c22e3e4bd4dd42e60c21b3: bun test experiments/durable-follow-up/lexical-callable.test.mjs (76); ledger bun check-caseblock-shadow-control.mjs ~/projects/.esm-proof-audit/aee69b24 (native shadowing gap plus portable alpha rename, preceding effects, failed output).
 - 50899940f374b133a1fa190eaad09ca078eaa061: same coexistence command (169; prior effectful case tests).
 - 102579d2a1f0d8e49ecdcc30aa29df2fd3c75bb8: same coexistence command (170; adds typed logical operands). No CaseBlock wire claim.
+
+CaseBlock shadow/Scalar/3:
+- 7f7e6a3486ab9958c6942323d558c767af25db3e: bun test experiments/durable-follow-up/lexical-callable.test.mjs (77); ledger bun check-caseblock-discriminant-control.mjs ~/projects/.esm-proof-audit/7f7e6a34 (outer x in discriminant/post-switch, inner x TDZ at search with prior successful output).
+- cc4b47b7a694e0e7749067265859d3b35dc9004b: same coexistence command (171; earlier non-shadowing CaseBlock wire).
+- 14c622e6198e7dfbe8ce78ad57e4ab98a22c9618: bun test experiments/durable-follow-up/portable-step-state.test.mjs (86).
+- 1df50be496a0a440fef2de11ed16e3f521266b59: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (18; Scalar/3 tags, not new wire).
