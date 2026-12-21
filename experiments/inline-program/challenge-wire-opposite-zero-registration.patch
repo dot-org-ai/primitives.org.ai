@@ -1,0 +1,47 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 23a5bd3..ea9a65a 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -6201,6 +6201,7 @@ test('registered typed numeric artifacts preserve BigInt precision and exception
+     ['positive-infinity','1 / 0',()=>1/0],
+     ['mixed','1n + (2 as unknown as bigint)',()=>1n+2],
+     ['zero-divisor','1n / 0n',()=>1n/0n],
++    ['positive-zero','0 / 2',()=>0/2],
+   ]
+   const plans=new Map(cases.map(([name,expr])=>[name,lower(typed(expr))]))
+   const profile=plans.get('exact').format,observed=[]
+@@ -6223,7 +6224,8 @@ test('registered typed numeric artifacts preserve BigInt precision and exception
+   const asNative=(f)=>{
+     try{
+       const value=f()
+-      return {kind:'normal',value:{type:typeof value,value:Object.is(value,-0)?'-0':String(value)}}
++      return {kind:'normal',value:{type:typeof value,value:Object.is(value,-0)?'-0':
++        typeof value==='number'&&Number.isFinite(value)?value:String(value)}}
+     }catch(error){return {kind:'throw',name:error.name}}
+   }
+   const saved=globalThis.fetch,endpoint=new Endpoint()
+@@ -6237,6 +6239,12 @@ test('registered typed numeric artifacts preserve BigInt precision and exception
+     assert.equal(requests,0)
+     await assert.rejects(async()=>rpc.numeric('exact',profile,forged),/artifact differs/)
+     await assert.rejects(async()=>rpc.numeric('exact',profile,plans.get('negative-zero')),/artifact differs/)
++
++    await assert.rejects(async()=>rpc.numeric('negative-zero',profile,plans.get('positive-zero')),/artifact differs/)
++    await assert.rejects(async()=>rpc.numeric('positive-zero',profile,plans.get('negative-zero')),/artifact differs/)
++    const badDecimal={format:profile,code:['number','-00']}
++    assert.throws(()=>run(badDecimal),/Outside/)
++    await assert.rejects(async()=>rpc.numeric('negative-zero',profile,badDecimal),/artifact differs/)
+     await assert.rejects(async()=>rpc.numeric('exact',old.format,plans.get('exact')),/unregistered artifact owner or profile/)
+     await assert.rejects(async()=>rpc.numeric('mixed',profile,plans.get('mixed'),{coerce:true}),/no caller operation extension/)
+     assert.deepEqual(observed,[])
+@@ -6246,7 +6254,10 @@ test('registered typed numeric artifacts preserve BigInt precision and exception
+     assert.deepEqual(all.pop(),{done:false,value:31})
+     assert.deepEqual(all,cases.map(([, ,native])=>asNative(native)))
+     assert.deepEqual(all.slice(0,6).map(({value})=>value.value),['9007199254740997','-3','-0','NaN','-Infinity','Infinity'])
+-    assert.deepEqual(all.slice(6),[{kind:'throw',name:'TypeError'},{kind:'throw',name:'RangeError'}])
++    assert.deepEqual(all.slice(6,8),[{kind:'throw',name:'TypeError'},{kind:'throw',name:'RangeError'}])
++    assert(Object.is(Number(all[2].value.value),-0))
++    assert(Object.is(Number(all[8].value.value),0))
++    assert(!Object.is(Number(all[2].value.value),Number(all[8].value.value)))
+     assert.deepEqual(observed,cases.map(([owner])=>owner))
+   }finally{globalThis.fetch=saved}
+ })

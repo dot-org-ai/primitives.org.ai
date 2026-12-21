@@ -1431,3 +1431,14 @@ native in resolve/reject. Held-out numeric 0/-2 vs 0/2, not just literals,
 retains opposite signed zeros after tagged record JSON round trip and
 decodes with Object.is matching native. This is numeric core/typed, not
 Cap'n Web numeric proof or broad JS coercion, origin, or authority claim.
+
+### Actual registered numeric wire
+e077458 (57 with extra independent wire control). Register native-checked
+positive zero via 0/2 separately from -0. Both cross actual local Cap'n Web
+batch using the ordinary finite-number value versus explicit '-0' sentinel.
+Decoded Object.is distinguishes both signs, and swapping either otherwise
+valid artifact into the other's registration refuses before runner/publication.
+Malformed numeric decimal '-00' refuses as plan input, not a numeric outcome.
+Native cases also check exact decimal BigInt strings, NaN, signed infinities,
+and language throws TypeError versus RangeError. No generic special-number
+wire guarantees beyond the tagged profile, nor source proof or authorization.

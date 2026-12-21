@@ -826,3 +826,5 @@ Static class wire, composed host JSON, and bounded numeric detached gates:
 - 52176e2c06ee98ad33c2b4fc34e322ee771d5e0e: bun test experiments/durable-follow-up/namespace-async.test.mjs (6).
 - a6c4f486e3066d647632ed8b8c1a998b3281aa74: bun test experiments/durable-follow-up/portable-numeric.test.mjs (2 with challenge-generated-negative-zero-roundtrip.patch).
 - 0a8741f2bd695bb0d218e52d5b305c9fb18553eb: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (16).
+
+Actual numeric wire detached gate: e0774583f718ffbc9c08ddb96e430a854412a34e, same coexistence command (57 with challenge-wire-opposite-zero-registration.patch).
