@@ -1131,3 +1131,7 @@ Shared finally selector and UTF-16 String wire:
 Shared numeric catch selection, rethrow origin and previous finally wire:
 - cd71f2290e0b65cca916988864cba8534aeda4df: bun test experiments/durable-follow-up/lexical-callable.test.mjs (53); from ledger bun check-catch-selection-table.mjs ~/projects/.esm-proof-audit/cd71f229 (27 policy/record pairs), fourteenth optional pin to compare-observed-calls-reference.mjs (2 rethrow triples, 28 total).
 - 8a0b4c71de998770b0ac6342c2a433fe1cc3c30b: same coexistence command (138).
+
+Dependency-free queued delivery model:
+- From ledger: node check-bounded-queue-simulation.mjs (243978 exhaustive finite source/target input pairs and 3 deliberate mutants discriminated).
+- BoundedQueueSimulation.lean is a small, unchecked Lean candidate, not an implementation theorem. Lean, Lake, Elan, Rocq/Coq, Agda and Z3 are not available on this Mac PATH (no new installation or network). Exact assumptions and observable relation in ContinuationMachineProofPlan.md.
