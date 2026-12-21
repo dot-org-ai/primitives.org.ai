@@ -937,3 +937,8 @@ Sequential closure and OwnPropertyKeys detached gates:
 - c156b876b9d5f417de335d85c9db4fcff42ec7a9: same coexistence command (81).
 - 4d0537dada7288c83828493d2394595a91a2ef23: bun test experiments/durable-follow-up/lexical-callable.test.mjs (15 with challenge-staged-premature-capture.patch).
 - 39bbc640eb6f065c6aef61028bf8f161f669f95c: bun test experiments/durable-follow-up/portable-accessor.test.mjs (11 with challenge-own-keys-signed-index.patch).
+
+Bounded three-stage derivation and own-key wire detached gates:
+- 6248ede7619e83263e8da07791c4fefaa808f55b: bun test experiments/durable-follow-up/lexical-callable.test.mjs (16 with challenge-stage-third-as-second.patch).
+- c156b876b9d5f417de335d85c9db4fcff42ec7a9: predecessor coexistence (81); the two-stage case also passes in the newer core and wire suites.
+- dc1a527a99628ca2baa42f6718d38f5740c2a739: same coexistence command (82).

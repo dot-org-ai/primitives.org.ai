@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index ee1d347..ea367b6 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -587,6 +587,15 @@ test('ordered stage list supports a third occurrence; intermediate rejection pre
+     ] }), /fixture replies/)
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 5) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[5])
++    if (!reject) {
++      // Actual same-owner records, not invalid payload shapes.
++      const late = records.find(r=>r.job.kind==='deliver-namespace-fixture' && r===records.filter(x=>x.job.kind==='deliver-namespace-fixture').at(-1))
++      const secondIndex = witness.prefix.map(r=>r.job.kind).lastIndexOf('deliver-namespace-fixture')
++      assert(secondIndex>0 && late && late!==witness.prefix[secondIndex])
++      const substituted=structuredClone(witness)
++      substituted.prefix[secondIndex].job=structuredClone(late.job)
++      assert.throws(()=>replayLinkedModulePrefix(envelope,substituted,options),/prefix mismatch/)
++    }
+   }
+   const forged = structuredClone(envelope), factory = forged.modules.find(({ url }) => url === owner)
+     .steps.find(([, , op]) => op?.[0] === 'factory-create')
