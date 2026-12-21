@@ -651,3 +651,10 @@ first reaction at the same site, and separately offers an external rejection;
 both fail replay and the genuine continuation remains correct.
 9ebc2fd covers earlier two-arm intrinsic wire, not multi-stage Values or a
 future multi-stage Module. These are runtime conformance checks only.
+
+Original inline and ESM baseline (RPC 571b9d1 with primitives bb8a779) rerun
+from restored committed files: compile without effects, local and wire
+agreement, live aliases, and 1,092 bounded reference traces. These are
+fixture traces, not general proof. Detached Module c68af030 now verifies
+two bounded intrinsic stages before resume; latest mixed wire remained
+earlier 9ebc2fd at this check.

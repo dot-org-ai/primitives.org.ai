@@ -428,3 +428,13 @@ subdirectories under ~/projects/.esm-proof-audit and the existing local
 RPC dependency tree; no push/deploy.
 - 3002b8a2281eb9ac942deebd6c00e3a11627a779: bun test experiments/durable-follow-up/portable-step-state.test.mjs (33; 33 with challenge-stale-owned-stage.patch).
 - 9ebc2fd955c116cc2eefea09af322f44016badd2: same coexistence command (26).
+
+Historical baseline restored solely from committed objects in detached
+worktrees under ~/projects/.esm-proof-audit:
+- RPC 571b9d1200daba67677bec423cc57422bcc75ebb at 571b9d1.
+- Primitives bb8a779c056bcf100ac02ad636acb924cc0f44cb at bb8a779.
+- From 571b9d1 run:
+  INLINE_PROGRAM_FIXTURE_ROOT="$HOME/projects/.esm-proof-audit/bb8a779/experiments/inline-program" INLINE_PROGRAM_YAML="$HOME/.bun/install/cache/yaml@2.9.1@@@1/browser/dist/index.js" bun test experiments/durable-follow-up/{inline-graphdl,esm}.test.mjs
+  (3 pass; uses installed YAML cache, no install or copied temp state).
+- Module c68af0302c19537bd4c9247c6e55683ae211434c at c68af030:
+  bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (22).
