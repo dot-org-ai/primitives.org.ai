@@ -725,3 +725,11 @@ resume into the checkpoint still waiting for the second input rejects,
 while the honest ordered two-reason completion passes. Tagged error data
 is not a general JS Error object. any wire not landed at this audit.
 Subsequent 96fae94 closes the bounded any mixed-wire gap in these fixtures.
+
+3aca490 and 1b54851 use the shared ordered-prefix reduction within their
+common admitted scalar profile. Separate Values admission covers extra
+null/Boolean inputs where permitted. Independent alternate native matrix
+runs 28 fixtures with different admitted numeric pairs, confirms identical
+0/1/2-prefix reducer results across exact commits and one native-matching
+completion. Finite conformance, not generalized Promise proof; no shared
+reducer integration wire pin yet when tested.

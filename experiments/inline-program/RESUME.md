@@ -484,3 +484,8 @@ allSettled wire and local any, detached under ~/projects/.esm-proof-audit:
 - 5e964a983133594caaf18c2d909bac48580cc7bf: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (30).
 - fb017c24ab1eeea66d036fefe73fdb4672b46db0: bun test experiments/durable-follow-up/portable-step-state.test.mjs (41; 41 also with challenge-any-premature-aggregate.patch).
 Subsequent 96fae9486e2209c1bf4a853aa7e0da6a73c27b6e under same audit root: same coexistence command (28; includes bounded any).
+
+Shared aggregate reducer under ~/projects/.esm-proof-audit:
+- 3aca490882a660077ec32f6260d4f377629b34dd: bun test experiments/durable-follow-up/{settled-aggregate,linked-ring,linked-capability,reference-scc}.test.mjs (31).
+- 1b54851ddac7a57e357099f7305a9153c4a968c6: bun test experiments/durable-follow-up/portable-step-state.test.mjs (43).
+- From ledger: bun challenge-aggregate-native-alt.mjs ~/projects/.esm-proof-audit/{3aca490,1b54851} (28 cases).
