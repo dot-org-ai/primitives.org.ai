@@ -1753,3 +1753,7 @@ from these pins; local only.
 
 - Bounded loop finally: break/continue remain distinct pending completions through the same owned cleanup site and ordinal. Independently substituted the genuine pending continue from adjacent authored source at the same iteration/site/occurrence into break checkpoint; reconstruction rejected. Native runs verify break exits only after cleanup, continue activates next iteration, and body/cleanup rejection behavior. Not evidence of general loops or arbitrary finally composition.
 - Local registered wire: verified double-finally stack and separately fixed/tracking resize, with checker sidecar unable to grant runtime authority. No new loop-finally transport claim at either pinned revision.
+
+- Shared graph normalization: independently fed all three direct step inputs, obtaining set/continue/set with retained local 7/7/12, terminal target null at budget, native final 19. Full replay rejects a genuine same-site third delivery copied into second slot. The pure step helper's bounds do not authenticate replay or host replies; profile consistency is not an arbitrary graph or compiler-proof claim.
+- Native and typed bounded spread: copies enumerable own data, reads source getter once, replaces target setter without invoking it. No generic object-copy theorem.
+- Actual loop-finally wire independently passed pending control and fresh iteration permit; no assertion that the newer normalized graph or object spread is exercised at this pin.

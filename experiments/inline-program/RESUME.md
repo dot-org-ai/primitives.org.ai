@@ -1012,3 +1012,9 @@ Loop control across awaited finally and corresponding predecessor/resize wire:
 - 0447633ecb748d712f5332b0828c080d52909897: bun test experiments/durable-follow-up/lexical-callable.test.mjs (28 with challenge-loop-finally-genuine-continue.patch).
 - 7ed292882524436264d131a5cebed06cd818120e: same coexistence command (104).
 - d5ce2f12e8d5cb71fcb0e64e2307b4e911dce970: same coexistence command (105).
+
+Owner-neutral bounded graph, loop-finally wire and object spread:
+- adc76281ee1460a0234caec88e494f1d98fd2bb4: bun test experiments/durable-follow-up/lexical-callable.test.mjs (29 with challenge-control-graph-full-fuel.patch).
+- e960daa423b439eb1991af47fc85366badf6dce4: bun test experiments/durable-follow-up/portable-accessor.test.mjs (16).
+- d00de08af3b96350925fc8511ba1a351181c42c6: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (41).
+- 308893b0bf28981a1e8ca0ca337300d30ff42b37: same coexistence command (106).

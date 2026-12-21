@@ -1,0 +1,26 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index c6214a4..eed2532 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -1152,8 +1152,21 @@ test('same checked graph composes loop backedge, guarded continue and an ordered
+   assert.deepEqual(records.flatMap(({ signals }) => signals.filter(({ kind }) => kind === 'closure-loop-control'))
+     .map(({ action, before, after }) => [action, before, after]),
+   [['set', 3, 7], ['continue', 7, 7], ['set', 7, 12]])
++  let local=3,site=graph.entry
++  const direct=fixtureReplies.map(({occurrence,value:reply,fulfilled})=>{
++    const edge=stepClosureControl(delta,{site,occurrence,argument:2,local,fulfilled,reply})
++    ;({local,next:site}=edge)
++    return [edge.next,edge.action,local]
++  })
++  assert.deepEqual(direct,[[1,'set',7],[1,'continue',7],[null,'set',12]])
++  assert.equal(7+local,native.latest)
+   const prefix = records.slice(0, 5)
+   assert.deepEqual(replayLinkedModulePrefix(envelope, { format: linkedReplayWitnessFormat, envelope, prefix }, options).next, records[5])
+   assert.throws(() => stepClosureControl(delta, { site: 1, occurrence: 4, argument: 2, local: 12, fulfilled: true, reply: 1 }), /graph step/)
++  const all={format:linkedReplayWitnessFormat,envelope,prefix:structuredClone(records)}
++  const deliveries=all.prefix.filter(rec=>rec.job.kind==='deliver-namespace-fixture')
++  assert.equal(deliveries[1].job.site,deliveries[2].job.site)
++  deliveries[1].job=structuredClone(deliveries[2].job)
++  assert.throws(()=>replayLinkedModulePrefix(envelope,all,options),/prefix mismatch/)
+   assert.throws(() => stepClosureControl(delta, { site: 2, occurrence: 1, argument: 2, local: 3, fulfilled: true, reply: 1 }), /graph step/)
+ })
