@@ -1051,3 +1051,8 @@ Retained reply-local callable and bounded spread symbols:
 - 04ce3e812d4765a1c42b46dbf9e3522131419d3b: bun test experiments/durable-follow-up/portable-accessor.test.mjs (17).
 - c4e46249bf70de17f84d937ee7c11e9c28378e6a: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (43).
 - a2207790e3522787c14c3f01e988346edf1ce2eb: same coexistence command (115).
+
+Bounded recursion, retained closure and Symbol spread wire:
+- 0ac8696e8a507b224285cb9d560156a4a5207e19: bun test experiments/durable-follow-up/lexical-callable.test.mjs (37); from ledger bun compare-bounded-recursive-reference.mjs ~/projects/.esm-proof-audit/0ac8696e (6 independent recursive reductions; native baseline external observation only).
+- 1028ed1281c5ac637db0c61791ea4fe47e844913: same coexistence command (116).
+- aad71e7fae7a76f9db2aa36d1d8a22bdb1271908: same coexistence command (117).
