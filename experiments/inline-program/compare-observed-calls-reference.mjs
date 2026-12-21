@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {readFileSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import {pathToFileURL} from 'node:url'
+
+// Independent exact fixture grammar. No target AST, emitted graph, or call reducer.
+function sourceModel(text,side){
+ if(text.length>2048||side.length>128)throw Error('Outside source budget')
+ const tokenize=s=>{
+  const all=[], re=/\s+|'\.\/side\.mjs'|=>|[a-z][a-zA-Z]*|[0-9]{1,4}|[{}();,=+]/gy
+  while(re.lastIndex<s.length){
+   const at=re.lastIndex,m=re.exec(s);if(!m)throw Error('Outside observed-call source at '+at)
+   if(!/^\s/.test(m[0]))all.push(m[0])
+  }
+  if(all.length>256)throw Error('Outside token budget')
+  return all
+ }
+ const t=tokenize(text),sideTokens=tokenize(side)
+ assert.deepEqual(sideTokens,['observe','(',sideTokens[2],')'])
+ assert(/^[0-9]+$/.test(sideTokens[2]))
+ let i=0,depth=0
+ const eat=x=>t[i]===x?(i++,true):false
+ function take(...xs){for(const x of xs)if(!eat(x))throw Error('Outside observed-call source: expected '+x)}
+ function expression(){
+  if(++depth>24)throw Error('Outside expression depth')
+  let e=atom()
+  while(eat('+'))e=['plus',e,atom()]
+  depth--
+  return e
+ }
+ function atom(){
+  if(eat('(')){
+   const e=expression(),seq=eat(',')?['seq',e,expression()]:e
+   take(')');return seq
+  }
+  const x=t[i++]
+  if(/^[0-9]+$/.test(x??''))return Number(x)
+  if(!/^[a-z][a-zA-Z]*$/.test(x??''))throw Error('Outside atom')
+  if(!eat('('))return ['name',x]
+  const arg=expression()
+  take(')');return ['call',x,arg]
+ }
+ take('import',"'./side.mjs'")
+ const fns=new Map()
+ while(eat('const')){
+  const name=t[i++];if(!/^[a-z]+$/.test(name)||fns.has(name)||fns.size>=3)throw Error('Outside declaration')
+  take('=','(','n',')','=>')
+  let first, result
+  if(eat('{')){first=expression();take(';','return');result=expression();take('}')}
+  else result=expression()
+  fns.set(name,{first,result})
+ }
+ const top=[]
+ while(t[i]==='observe')top.push(expression())
+ take('export','const','latest','=')
+ const ending=expression()
+ if(i!==t.length)throw Error('Outside top-level source')
+ const trace=[Number(sideTokens[2])]
+ let steps=0
+ function evaluate(x,n,active=[]){
+  if(++steps>128)throw Error('Outside evaluation budget')
+  if(Number.isSafeInteger(x))return x
+  const [op,a,b]=x
+  if(op==='name'&&a==='n'&&Number.isSafeInteger(n))return n
+  if(op==='plus')return evaluate(a,n,active)+evaluate(b,n,active)
+  if(op==='seq'){evaluate(a,n,active);return evaluate(b,n,active)}
+  if(op==='call'){
+   const value=evaluate(b,n,active)
+   if(a==='observe'){assert(Number.isSafeInteger(value));trace.push(value);return undefined}
+   const fn=fns.get(a)
+   if(!fn||active.includes(a)||active.length>=2)throw Error('Outside call graph')
+   const stack=[...active,a]
+   if(fn.first)evaluate(fn.first,value,stack)
+   return evaluate(fn.result,value,stack)
+  }
+  throw Error('Outside observed-call evaluation')
+ }
+ for(const s of top)evaluate(s)
+ return {trace,latest:evaluate(ending)}
+}
+const root=join(resolve(process.argv[2]??''),'experiments/durable-follow-up')
+const load=file=>import(pathToFileURL(join(root,file)).href)
+const {compileNamespaceSourceMapping,verifyNamespaceSourceMapping}=await load('linked-source-manifest.mjs')
+const {runLinkedModuleEnvelope}=await load('linked-module-envelope.mjs')
+const dir=join(root,'lexical-callable-fixtures/effect-call'), entry='./entry.mjs', side='./side.mjs'
+const baseline=Object.fromEntries([entry,side].map(f=>[f,readFileSync(join(dir,f),'utf8')]))
+const old=compileNamespaceSourceMapping(baseline,entry)
+for(const flip of [false,true]){
+ const text=flip?baseline[entry].replace('(observe(40), 4) + g((observe(50), n + 2))',
+ 'g((observe(50), n + 2)) + (observe(40), 4)'):baseline[entry]
+ const model=sourceModel(text,baseline[side]), source={...baseline,[entry]:text}
+ const {envelope}=compileNamespaceSourceMapping(source,entry)
+ const out=runLinkedModuleEnvelope(envelope,{exportRead:{module:entry,export:'latest',type:'number',cell:entry+':latest'}})
+ assert.deepEqual({trace:out.trace.map(([,v])=>v),latest:out.output.value},model)
+ const tmp=mkdtempSync(join(tmpdir(),'observed-call-source-'))
+ try{
+  for(const [f,s] of Object.entries(source))writeFileSync(join(tmp,f),s)
+  writeFileSync(join(tmp,'native.mjs'),readFileSync(join(dir,'native.mjs')))
+  const native=JSON.parse(execFileSync('node',['--max-old-space-size=32',join(tmp,'native.mjs')],
+   {timeout:2000,maxBuffer:8192,env:{PATH:process.env.PATH}}))
+  assert.deepEqual(native,model)
+ }finally{rmSync(tmp,{recursive:true,force:true})}
+ assert.equal(model.latest,13)
+ assert.deepEqual(model.trace.slice(1,5),flip?[50,5,40,14]:[40,50,5,14])
+ if(flip)assert.throws(()=>verifyNamespaceSourceMapping(source,entry,old))
+}
+assert.throws(()=>sourceModel(baseline[entry].replace('observe(50)','unapproved(50)'),baseline[side]),/Outside call graph/)
+console.log('2 independent observed-call parser/model/target/native comparisons, incl equal result/different visible order')
