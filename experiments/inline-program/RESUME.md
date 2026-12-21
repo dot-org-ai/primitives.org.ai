@@ -2989,3 +2989,43 @@ refinement, transport, declaration provenance or authority theorem.
 Receiver’s mock allowlist remains independent; certification cannot
 permit a denied operation. No genuine Lean kernel/run, no registry
 admission, no production/runtime change, no publication.
+
+## Independent auditing of distinct Plan, lexical, and TLA resource units
+
+Exact RPC `083bc50102d493b74dbdb970fb62534fc4d7ef43` / primitives
+`1ced194d32d61298e334ab45d29fc79d7cb0c96d`. Fresh archive-only focused
+replay **3/3**, zero failures (9 filtered: original effectful Plan,
+pure lexical guard, intrinsic scheduler tests). Separate full scoped paired
+log **345/345** (`~/v6-reverify.3tvC2I/program-resource-audit-full.log`).
+Registered checkout remains tracked clean and **308/308** distinct;
+no Plan executor or production source diff in this audit revision.
+
+- **Plan runtime:** evaluator ticks count visited instructions and
+  evaluated expression nodes only, 8 on guarded-return O7 and 9 on
+  fallback O8 for the exact 389-byte fixture. Independent both-ID archive
+  probe observes zero-fuel cutoff → 0 dispatches; one below → earlier
+  request only; exact-fuel mock late handler failure → 2 dispatches and
+  no returned value; exact-fuel fulfilled mock → 2 dispatches and a value.
+  Late failure sends the selected handler first and receives its
+  local synthetic `{ok:false}` reply, whereas cutoff never invokes that
+  handler. Both have no publication, not the same trace. Relabeling either
+  failure as the other with otherwise unchanged observation is refused
+  by the auditor. Handler-failure attribution in the independent auditor
+  consumes trace/status supplied by this controlled harness; it is not a
+  general external-failure oracle.
+- **Lexical author admission:** used 14/20 authored expression nodes
+  (both branches counted once), depth 3/6 (zero-based), 3/3 linked
+  instructions, 2/2 declared call sites, 1 observation cap. A bigger
+  expression is refused during admission; these are not evaluation ticks.
+- **Intrinsic TLA scheduler:** 3/3 owned queued turns (start, resume,
+  settle) and 1/1 admitted intrinsic site. Fulfill observes 5 and
+  publishes at settlement; rejection observes 2 and never publishes,
+  both against observation cap 5. Earlier phases are pending rather
+  than unsuccessful; a forged jobs cap is decoder denial, not measured
+  interruption. Scheduler turn count does not price inner expression work.
+
+These units are neither equivalent nor additive. No claim that cutoff or
+mock failure undoes an external effect, accounts for remote billing, or
+proves rollback, exactly-once, arbitrary host behavior, or general runtime
+bounds. No kernel, new limits/authority, runtime edits, external request
+or publication. Ledger-only reconciliation.
