@@ -1274,3 +1274,8 @@ CaseBlock shadow/Scalar/3:
 - cc4b47b7a694e0e7749067265859d3b35dc9004b: same coexistence command (171; earlier non-shadowing CaseBlock wire).
 - 14c622e6198e7dfbe8ce78ad57e4ab98a22c9618: bun test experiments/durable-follow-up/portable-step-state.test.mjs (86).
 - 1df50be496a0a440fef2de11ed16e3f521266b59: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (18; Scalar/3 tags, not new wire).
+
+Labeled switch and exact special Number wire:
+- 8e3839253e574f4e62cbb1f7df1e3bf93a586a9c: bun test experiments/durable-follow-up/lexical-callable.test.mjs (78); ledger bun check-labeled-switch-equal-result.mjs ~/projects/.esm-proof-audit/8e383925 (same result, distinct effect suffix, rename/bad target).
+- aae3e76044a134bedbcd8e594356a5b68dad9d34: same coexistence command (172; prior same-name CaseBlock).
+- c09b06d46252cbf2d685dc806c737a815ff30203: same coexistence command (173; actual Scalar/3). Ledger bun check-exact-number-presence.mjs ~/projects/.esm-proof-audit/14c622e (additional stepped missing vs NaN and signed zero representations). No labeled wire claim.
