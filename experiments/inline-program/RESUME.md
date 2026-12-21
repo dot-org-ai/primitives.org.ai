@@ -942,3 +942,9 @@ Bounded three-stage derivation and own-key wire detached gates:
 - 6248ede7619e83263e8da07791c4fefaa808f55b: bun test experiments/durable-follow-up/lexical-callable.test.mjs (16 with challenge-stage-third-as-second.patch).
 - c156b876b9d5f417de335d85c9db4fcff42ec7a9: predecessor coexistence (81); the two-stage case also passes in the newer core and wire suites.
 - dc1a527a99628ca2baa42f6718d38f5740c2a739: same coexistence command (82).
+
+Guarded closure, ordered three-stage wire, and inherited receiver detached gates:
+- e7a0f2c12a4bdc04e1af22c7c62648b76bcdea01: bun test experiments/durable-follow-up/lexical-callable.test.mjs (17 with challenge-guarded-await-equality.patch).
+- 4159c4b95457e5651420f22a34ed2a0eb0ccd225: same coexistence command (84).
+- 0d3bd60839216c59bc7b8f453a192d608204b6e3: bun test experiments/durable-follow-up/portable-accessor.test.mjs (12).
+- 099787c8761e88c41c1cb2660c4783f99005a85e: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (31).

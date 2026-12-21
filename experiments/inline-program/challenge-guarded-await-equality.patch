@@ -1,0 +1,55 @@
+diff --git a/experiments/durable-follow-up/lexical-callable-fixtures/branch-await/native.mjs b/experiments/durable-follow-up/lexical-callable-fixtures/branch-await/native.mjs
+index d92f7e8..066257f 100644
+--- a/experiments/durable-follow-up/lexical-callable-fixtures/branch-await/native.mjs
++++ b/experiments/durable-follow-up/lexical-callable-fixtures/branch-await/native.mjs
+@@ -8,8 +8,9 @@ const checkpoints = []
+ for (let i = 0; i < 64 && jobs.length < 1; ++i) await new Promise(setImmediate)
+ if (jobs.length !== 1 || done) throw Error('Expected initial await')
+ checkpoints.push([...trace])
+-const take = process.argv[2] !== 'skip'
+-jobs[0].resolve(take ? 2 : 4)
++const mode=process.argv[2]
++const take = mode !== 'skip' && mode !== 'equal'
++jobs[0].resolve(mode === 'equal' ? 3 : take ? 2 : 4)
+ if (take) {
+   for (let i = 0; i < 64 && jobs.length < 2; ++i) await new Promise(setImmediate)
+   if (jobs.length !== 2 || done) throw Error('Expected guarded await')
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 14174a0..25f1391 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -604,9 +604,10 @@ test('guarded await is activated only by the taken source edge', () => {
+   assert.deepEqual(site.captureWrite.branch, ['await-if', ['less', ['read', 'reply'], ['read', 'local']], 'second'])
+   const exportRead = { module: entry, export: 'latest', type: 'number', cell: entry + ':latest' }
+   const second = { owner, occurrence: 2, fulfilled: true, value: 5 }
+-  for (const mode of ['skip', 'take', 'reject']) {
+-    const first = { owner, occurrence: 1, fulfilled: true, value: mode === 'skip' ? 4 : 2 }
+-    const fixtureReplies = mode === 'skip' ? [first] : [first,
++  for (const mode of ['skip', 'equal', 'take', 'reject']) {
++    const skip = mode === 'skip' || mode === 'equal'
++    const first = { owner, occurrence: 1, fulfilled: true, value: mode === 'equal' ? 3 : skip ? 4 : 2 }
++    const fixtureReplies = skip ? [first] : [first,
+       mode === 'reject' ? { owner, occurrence: 2, fulfilled: false } : second]
+     const options = { exportRead, fixtureReplies }, machine = createLinkedModuleStepper(envelope, options), records = []
+     for (let r; (r = machine.step());) records.push(r)
+@@ -621,13 +622,16 @@ test('guarded await is activated only by the taken source edge', () => {
+     assert.deepEqual({ checkpoints, trace: result.trace.map(([, value]) => value), awaits: checkpoints.length,
+       ...(result.output ? { latest: result.output.value } : { reason: 'fixture' }) }, native)
+     assert.equal(records[2].signals.find(({ kind }) => kind === 'guarded-closure-edge').selected,
+-      mode === 'skip' ? 'complete' : 'suspend')
+-    assert.deepEqual(records[2].after.suspendedAwaits, mode === 'skip' ? [] : [{ owner, occurrence: 2 }])
+-    assert.equal(records.at(-1).after.capturedParameters[0].value, mode === 'skip' ? 10 : mode === 'take' ? 15 : 7)
++      skip ? 'complete' : 'suspend')
++    assert.deepEqual(records[2].after.suspendedAwaits, skip ? [] : [{ owner, occurrence: 2 }])
++    assert.equal(records.at(-1).after.capturedParameters[0].value, skip ? 10 : mode === 'take' ? 15 : 7)
++    if (mode === 'equal') assert.throws(() => createLinkedModuleStepper(envelope, {
++      exportRead, fixtureReplies: [first, second],
++    }), /inactive or stale/)
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 3) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
+     const forged = structuredClone(witness)
+-    forged.prefix[2].signals.find(({ kind }) => kind === 'guarded-closure-edge').selected = mode === 'skip' ? 'suspend' : 'complete'
++    forged.prefix[2].signals.find(({ kind }) => kind === 'guarded-closure-edge').selected = skip ? 'suspend' : 'complete'
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)
+   }
+   assert.throws(() => createLinkedModuleStepper(envelope, { exportRead,
