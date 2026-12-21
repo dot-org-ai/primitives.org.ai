@@ -1,0 +1,76 @@
+diff --git a/experiments/durable-follow-up/lexical-callable-fixtures/loop-control/native.mjs b/experiments/durable-follow-up/lexical-callable-fixtures/loop-control/native.mjs
+index 0f3a4f4..ab2ed32 100644
+--- a/experiments/durable-follow-up/lexical-callable-fixtures/loop-control/native.mjs
++++ b/experiments/durable-follow-up/lexical-callable-fixtures/loop-control/native.mjs
+@@ -1,8 +1,8 @@
+ const trace = [], jobs = [], checkpoints = []
+ globalThis.observe = (value) => trace.push(value)
+ globalThis.pause = () => new Promise((resolve, reject) => jobs.push({ resolve, reject }))
+-const mode = process.argv[2], limit = mode === 'continue' ? 3 : 2
+-const load = mode === 'break' ? import('./entry.mjs') : import('./entry-continue.mjs')
++const mode = process.argv[2], limit = mode === 'continue' || mode === 'equal' ? 3 : 2
++const load = mode === 'break' || mode === 'equal' ? import('./entry.mjs') : import('./entry-continue.mjs')
+ let done = false
+ load.then(() => { done = true }, () => { done = true })
+ for (let occurrence = 1; occurrence <= limit; occurrence++) {
+@@ -10,7 +10,7 @@ for (let occurrence = 1; occurrence <= limit; occurrence++) {
+   if (jobs.length !== occurrence || done) throw Error('Expected loop occurrence')
+   checkpoints.push([...trace])
+   if (mode === 'reject' && occurrence === 2) { jobs[occurrence - 1].reject('fixture'); break }
+-  jobs[occurrence - 1].resolve([2, 1, 5][occurrence - 1])
++  jobs[occurrence - 1].resolve([2, mode === 'equal' ? 2 : 1, 5][occurrence - 1])
+ }
+ try { console.log(JSON.stringify({ checkpoints, trace, latest: (await load).latest, awaits: jobs.length })) }
+ catch (reason) { console.log(JSON.stringify({ checkpoints, trace, reason, awaits: jobs.length })) }
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 04a83bf..0951e30 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -726,19 +726,25 @@ test('bounded source loops repeat the same authorized site with fresh occurrence
+ test('bounded awaited break exits and continue skips local arithmetic before fresh occurrence', () => {
+   const files = new URL('./lexical-callable-fixtures/loop-control/', import.meta.url)
+   const entry = './entry.mjs', owner = './producer.mjs'
+-  for (const mode of ['break', 'continue', 'reject']) {
++  let savedThird
++  for (const mode of ['continue', 'break', 'reject', 'equal']) {
++    const breakSource = mode === 'break' || mode === 'equal'
+     const sources = Object.fromEntries(['entry', 'producer', 'barrel', 'side'].map(name => ['./' + name + '.mjs',
+-      readFileSync(new URL(name + (name === 'producer' && mode !== 'break' ? '-continue' : '') + '.mjs', files), 'utf8')]))
++      readFileSync(new URL(name + (name === 'producer' && !breakSource ? '-continue' : '') + '.mjs', files), 'utf8')]))
+     const paired = compileNamespaceSourceMapping(sources, entry), { envelope } = paired
+     assert.match(requiredLinkedEnvelopeCapability(envelope), /\+bounded-loop\+loop-control$/)
+     const mapping = verifyNamespaceSourceMapping(sources, entry, paired)
+     assert.deepEqual(mapping.sites.find(({ kind }) => kind === 'factory-create').captureWrite.repeat,
+-      ['repeat', 3, 'i', [mode === 'break' ? 'break' : 'continue', ['less', ['read', 'reply'], ['read', 'argument']]]])
++      ['repeat', 3, 'i', [breakSource ? 'break' : 'continue', ['less', ['read', 'reply'], ['read', 'argument']]]])
+     const exportRead = { module: entry, export: 'latest', type: 'number', cell: entry + ':latest' }
+-    const fixtureReplies = [2, 1, 5].slice(0, mode === 'continue' ? 3 : 2).map((value, index) => ({
++    const fixtureReplies = [2, mode === 'equal' ? 2 : 1, 5].slice(0, mode === 'continue' || mode === 'equal' ? 3 : 2).map((value, index) => ({
+       owner, site: 1, occurrence: index + 1, fulfilled: !(mode === 'reject' && index === 1),
+       ...(mode === 'reject' && index === 1 ? {} : { value }),
+     }))
++    if (mode === 'continue') savedThird=fixtureReplies[2]
++    if (mode === 'break') assert.throws(()=>createLinkedModuleStepper(envelope,{
++      exportRead,fixtureReplies:[...fixtureReplies,savedThird],
++    }),/inactive or stale/)
+     const options = { exportRead, fixtureReplies }, machine = createLinkedModuleStepper(envelope, options), records = []
+     for (let r; (r = machine.step());) records.push(r)
+     const result = machine.result(), observations = [], checkpoints = []
+@@ -754,7 +760,7 @@ test('bounded awaited break exits and continue skips local arithmetic before fre
+     const controls = records.flatMap(({ signals }) => signals.filter(({ kind }) => kind === 'closure-loop-control'))
+     assert.deepEqual(controls.map(({ action, before, after }) => [action, before, after]),
+       mode === 'break' ? [['set', 3, 5], ['break', 5, 5]] :
+-        mode === 'continue' ? [['set', 3, 5], ['continue', 5, 5], ['set', 5, 10]] : [['set', 3, 5]])
++        mode === 'continue' ? [['set', 3, 5], ['continue', 5, 5], ['set', 5, 10]] : mode === 'equal' ? [['set',3,5],['set',5,7],['set',7,12]] : [['set', 3, 5]])
+     const prefix = records.slice(0, 5), witness = { format: linkedReplayWitnessFormat, envelope, prefix }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[5])
+     const forged = structuredClone(witness)
+@@ -762,7 +768,7 @@ test('bounded awaited break exits and continue skips local arithmetic before fre
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)
+     assert.throws(() => createLinkedModuleStepper(envelope, { exportRead, fixtureReplies: [fixtureReplies[0],
+       { ...fixtureReplies[1], site: 2 }, ...fixtureReplies.slice(2)] }), /inactive or stale/)
+-    if (mode !== 'continue') assert.throws(() => createLinkedModuleStepper(envelope, { exportRead, fixtureReplies:
++    if (mode === 'break' || mode === 'reject') assert.throws(() => createLinkedModuleStepper(envelope, { exportRead, fixtureReplies:
+       [...fixtureReplies, { owner, site: 1, occurrence: 3, fulfilled: true, value: 5 }] }), /inactive or stale/)
+   }
+ })

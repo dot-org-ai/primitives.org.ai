@@ -960,3 +960,8 @@ Backward source loop, joined wire and Reflect write detached gates:
 - bf9a340c283f3dbe52f5e3ce8ccda640312838f7: bun test experiments/durable-follow-up/portable-accessor.test.mjs (14).
 - f191a989506e7978e07c1a654ef73400516b2a0b: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (33).
 - f665b45b82e59cff22fe8cef9e296787b0240052: same coexistence command (87).
+
+Loop branch control, backward-loop wire, Reflect.set wire detached gates:
+- 89da83d56c14b6dad67d04809c0491a0f5711352: bun test experiments/durable-follow-up/lexical-callable.test.mjs (20 with challenge-loop-control-equality.patch).
+- 56b83c3714f1cbdd0287bef9c2476a771b7dc768: same coexistence command (89).
+- 8c2f123476e287d2eac1eddc88a686592d1cbe1c: same coexistence command (90).
