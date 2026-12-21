@@ -1246,3 +1246,9 @@ Shared bounded for/while, prior control and truthiness wire:
 - c80cee808a8886f3a0247fc77f97a73ef6d56816: bun test experiments/durable-follow-up/lexical-callable.test.mjs (72); ledger bun check-loop-order-separation.mjs ~/projects/.esm-proof-audit/c80cee80 (equal outputs, reverse effect order, native counters).
 - c4fa192c173384bd1aa0706d47819feab863f7a9: same coexistence command (163; prior synchronous break/continue).
 - 2e0c744c897d4517bb3d17f42df9a7a7ffa7d293: same coexistence command (164; adds checked primitive truthiness/typeof alongside earlier wire; no while).
+
+Post-test zero threshold and lexical typeof:
+- 6f8f509a66bf6787cb67cad9fbcb94a71c5c6b16: bun test experiments/durable-follow-up/lexical-callable.test.mjs (73); ledger bun check-zero-post-test-control.mjs ~/projects/.esm-proof-audit/6f8f509a (equal return; while skips and do-while performs actual 0→−1).
+- ec865e39e3dc0dde401d494238ad50b2f4a67263: same coexistence command (165; prior while, not do-while).
+- 95d585130cb8d2979d296ef3e6559736ea8838cc: bun test experiments/durable-follow-up/portable-values.test.mjs (15).
+- 012c251e6ba5709c581284d315f99ebb6b770c70: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (55); comparing local Node and Bun stdout for typescript-typeof-native.control.mjs yields byte identity.
