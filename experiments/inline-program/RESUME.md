@@ -1310,3 +1310,9 @@ Owned iteration scope and earlier equality/capture wire:
 - 870454c83a18a4030c43d992580b132192c81cb4: bun test experiments/durable-follow-up/lexical-callable.test.mjs (85); ledger bun check-iteration-await-scope-control.mjs ~/projects/.esm-proof-audit/870454c8 (identical reply/same site, actual stale allocation replay refusal).
 - 09c99e6b9258105c128e0a5b60989b3b6487cb99: same coexistence command (180; actual equality wire).
 - ca3ee7bf863fc7a6d1de09a0a593d68b5b0bb205: same coexistence command (181; earlier synchronous capture wire). Neither adds current async capture.
+
+Retained private iteration pair and Scalar/4:
+- 0313ced2aba786cee85da8b1bab27b1b28a88c16: bun test experiments/durable-follow-up/lexical-callable.test.mjs (86); ledger bun check-retained-pair-private-slots.mjs ~/projects/.esm-proof-audit/0313ced2 (slot-value swaps before success/reject).
+- 5b254af6b8a51ffb70cfd51d59aa9888bc4c75fb: same coexistence command (182; earlier one-at-a-time capture).
+- 324450020e28edb5301299fc172b866da2635e2e: bun test experiments/durable-follow-up/portable-step-state.test.mjs (87); ledger bun check-bigint-zero-presence.mjs ~/projects/.esm-proof-audit/3244500 (native 0n truthiness, nullishness, strict comparison and absence).
+- 17dc9877b8a46e77c0ee110e8c4a3f6a8b73d28b: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (19). No retained pair or Scalar/4 wire at these particular pins.
