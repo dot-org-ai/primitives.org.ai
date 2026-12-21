@@ -1230,3 +1230,8 @@ Fallthrough write and earlier early-return wire:
 - 6dc984c79b1ac25291ff5a13467f7a385a102938: bun test experiments/durable-follow-up/lexical-callable.test.mjs (69); ledger bun check-fallthrough-equal-result.mjs ~/projects/.esm-proof-audit/6dc984c7 (same result/different write and absent-target negative).
 - 36130ab0afa9f54d44783d2a6337ac76be13fde1: same coexistence command (159; prior scoped early return, not fallthrough).
 - node ecma-fixture-matrix.mjs --verify (9 authored rows, no official Test262).
+
+Counted-loop independent source and previous wire:
+- cbb241cda6a0de99e25fba0cc86e3fb3e2851634: bun test experiments/durable-follow-up/lexical-callable.test.mjs (70); ledger bun check-counted-loop-equal-result.mjs ~/projects/.esm-proof-audit/cbb241cd (equal return, ordinal counts 0/3/3/1, excluded scope read).
+- 916df2fb582239a1d39ecf4466f106fb9b26836b and 64fc50864dc14c35be586f9c873af22974dea7aa: same coexistence command, prior fallthrough and checked primitive conversion respectively; not counted-loop wire.
+- node ecma-fixture-matrix.mjs --verify (10 authored rows; no official Test262).

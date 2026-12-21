@@ -1913,3 +1913,7 @@ Independent equal-result fixture changes the later branch offset so early and fa
 ### Fallthrough conditional write and earlier early-return wire
 
 An independent alternate returns 13 on both paths at inputs 1 and 2 while native and linked traces show a write only in the selected arm (7→8); the common continuation reads 8 either way. A selected write to an unavailable target is refused at compile admission, not treated as an observable successful join. The executable standards matrix has this extra finite row. The exact 36130ab wire checkpoint transports the prior scoped early-return feature, not fallthrough optional writes.
+
+### Structural counted loop with same terminal result
+
+Independent alternate uses the same final return for inputs producing 0, 3, 3 (capped), and 1 iterations. Native observable arguments and independent ordinal/countdown projection match the structural portable loop; referencing the iteration variable after the loop fails admission. Exact 916df2f wire evidence is for the previous fallthrough write only. Exact 64fc508 covers checked bounded primitive Number/String conversions on wire, not the loop or general JS coercion.
