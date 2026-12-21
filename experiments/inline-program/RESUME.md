@@ -1950,3 +1950,11 @@ spread undefined. Rejection keeps observation 10, with no export. Registered
 exact bytes and no private state on the public wire; no production/host
 receipt/whole-language proof. Separate v6 heads were observed locally but were
 not edited or verified in this recovery. Nothing pushed.
+
+Separate v6 re-verification (reported by the independent v6 worker): exact
+primitives `638334c3331408bcab613a46ed0f915c5da5adf6` and RPC adapter
+`f90e067b3979d99e6bfde7bf9108c325d1542d9d`. Durable suite 310/310;
+primitives 3/3 and focused adapter 3/3. Durable suite log:
+`~/v6-reverify.3tvC2I/final.log`. These results are separate from the
+registered mixed v5 result above; registered mixed v6 remains unverified
+at this checkpoint.
