@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/reexport-esm.test.mjs b/experiments/durable-follow-up/reexport-esm.test.mjs
+index dc1cbbb..ccb8eec 100644
+--- a/experiments/durable-follow-up/reexport-esm.test.mjs
++++ b/experiments/durable-follow-up/reexport-esm.test.mjs
+@@ -127,3 +127,16 @@ test('cyclic re-export preserves explicit precedence and defining-cell identity
+     for (const { plan, expected } of successful) assert.deepEqual(await rpc.run(plan), expected)
+   } finally { globalThis.fetch = fetch }
+ })
++
++test('independent unique star cannot rescue an unresolved explicit cycle', () => {
++  const src={
++    './entry.js':"import { value } from './barrel.js'; observe(value);",
++    './barrel.js':"export * from './leaf.js'; export { value } from './proxy.js';",
++    './proxy.js':"export { value } from './barrel.js';",
++    './leaf.js':'export const value=4;',
++  }
++  assert.throws(()=>compileStaticGraph(src,'./entry.js',{reexports:true}),/Missing named export/)
++  const allowed={...src,'./barrel.js':"export * from './leaf.js';"}
++  assert.deepEqual(runStaticGraph(compileStaticGraph(allowed,'./entry.js',{reexports:true})),
++    {status:'ok',trace:[['./entry.js',4]]})
++})

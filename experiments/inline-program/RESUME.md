@@ -604,3 +604,8 @@ Nullable scalar and canonical length strings under ~/projects/.esm-proof-audit:
 - db6d7a9868fd801fdc068aa21c13172d99893532: same coexistence command (38).
 - cdfa4cac908bde99d2c2caf89741e8c72e936882: bun test experiments/durable-follow-up/portable-step-state.test.mjs (66, also 66 with challenge-null-omitted-reply.patch).
 - d1d139d5a11bf74d82b6eeb44521d02ce8dde2f4: same Values command (65).
+
+Cyclic re-export static baseline e6c7d898e8349379a726be7034b86d4d8017cd07,
+detached ~/projects/.esm-proof-audit/e6c7d898:
+bun test experiments/durable-follow-up/reexport-esm.test.mjs (2; 3 with
+challenge-reexport-unique-star-no-fallback.patch).

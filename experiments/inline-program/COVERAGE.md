@@ -927,3 +927,22 @@ field reject. d1d139d checks canonical string conversion without changing
 the assignment expression. Independent native Node accepts length
 "4294967295" (outside profile) and throws RangeError for "4294967296".
 No general string conversion, source parity or proof.
+
+e6c7d898 verifies native and static portable cyclic re-export precedence,
+missing link failures and TDZ before observation, including in-process
+static RPC. Independent fixture leaves a unique valid star candidate;
+explicit two-hop cycle still fails, while removing explicit edge resolves
+the star and observes 4. Canonical queued is still unsupported: compile
+with asyncDag queued rejects Async cycles unsupported, and lowering the
+static-reexports artifact rejects No linked successor adapter.
+
+Proof candidate (not checked): for finite admitted immutable export
+tables, resolver state is (module key, export name, visited pair set).
+An explicit route, if present, is the only recursion and must preserve
+missing/cycle result without a star fallback. Otherwise walk only admitted
+star requests (excluding default), comparing successful defining-cell
+identities, not values. Structural induction on the number of unvisited
+pairs, with separate finite star-loop induction, can relate source link
+resolution to canonical-cell lowering after fixing a bijection of
+defining bindings. This is a linking lemma candidate; it says nothing
+about TDZ, evaluation, host effects or runtime verification.
