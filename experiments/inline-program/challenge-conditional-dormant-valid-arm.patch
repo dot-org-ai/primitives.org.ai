@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 484c3bf..bf8dd48 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -422,6 +422,15 @@ test('typed conditional reads only its selected branch while all AST arms are ad
+   assert.deepEqual(records.flatMap(({ signals }) => signals.filter(({ kind }) => kind === 'write-parameter-cell'))
+     .map(({ after, reads }) => [after, reads]),
+   [[26, ['reply', 'argument', 'argument']], [10, ['argument', 'reply', 'argument']]])
++  const dormantSource={...sources,'./left.mjs':sources['./left.mjs'].replace('reply + 10','reply + 12')}
++  const dormant=compileNamespaceSourceMapping(dormantSource,entry)
++  assert.notDeepEqual(dormant.envelope,envelope)
++  assert.deepEqual(runLinkedModuleEnvelope(dormant.envelope,options),result)
++  assert.throws(()=>verifyNamespaceSourceMapping(sources,entry,dormant),/envelope mismatch/)
++  const alternateInput={...options,fixtureReplyBatch:options.fixtureReplyBatch.map(row=>
++    row.owner==='./left.mjs'?{...row,value:0}:row)}
++  assert.notDeepEqual(runLinkedModuleEnvelope(dormant.envelope,alternateInput).trace,
++    runLinkedModuleEnvelope(envelope,alternateInput).trace)
+   // A comparison is not a numeric arm; an unchosen unknown call still fails admission.
+   assert.throws(() => compileNamespaceSourceMapping({ ...sources,
+     './left.mjs': sources['./left.mjs'].replace('reply + 10', 'reply < 10') }, entry), /bounded lexical factory/)

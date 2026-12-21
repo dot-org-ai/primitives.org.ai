@@ -910,3 +910,8 @@ Common numeric IR, composed object state and earlier integrity detached gates:
 - 8b50af42ebdaf579e96b6edb21e680f5109860f0: bun test experiments/durable-follow-up/portable-accessor.test.mjs (7).
 - bdb7ebe040236311e4a2b9fd19db2c10e673cca0: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (26).
 - 2cc626c0cc2e457e002076f21110ec05e9a1b5af: same coexistence command (73; earlier integrity wire).
+
+Common conditional IR and adjacent grouped/own-state detached wire gates:
+- 20ce96f7c93412a7ac194339521b29d94d4a76a3: bun test experiments/durable-follow-up/lexical-callable.test.mjs (12 with challenge-conditional-dormant-valid-arm.patch).
+- 1fac33d0c29b4e9a7ea18b985ab2696ac8fbca5f: same coexistence command (75 composed own-state).
+- 357c51d20436fa91af66597135d16122328e0a32: same coexistence command (74 grouped expression).

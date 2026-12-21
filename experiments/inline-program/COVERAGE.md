@@ -1664,3 +1664,17 @@ authorization. Earlier Lean model is still unchecked and only covers simpler
 bounded helper; not a proof of this tree reduction. Native emitted JS tests
 compose nonenumerable descriptor with seal/freeze. Older wire only tests
 separate integrity/descriptor lanes.
+
+### Shared conditional IR and composed own-state wire
+20ce96f7 (12 augmented), 1fac33d (75 composed descriptor/integrity wire),
+357c51d (74 grouped IR wire). Genuine source change only dormant +10→+12
+preserves current observable output, but source-site verification against
+original source rejects as different envelope. Switching the genuine left
+reply to 0 makes the two dormant alternatives selected and the traces
+differ. Nonselected invalid operations still reject before execution;
+selected-only read trace matches the audited native case. Grouped IR wire
+pin predates this conditional-only gate. Remaining large gaps include
+unified general host/module/effect semantics across independently bounded
+profiles, full versioned Test262 coverage, and neither Lean candidate is
+kernel-checked or linked by refinement to runtime code. No generic closure
+or object readiness claim from these checks.
