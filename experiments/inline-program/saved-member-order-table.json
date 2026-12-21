@@ -1,0 +1,320 @@
+[
+  {
+    "initial": "old",
+    "replacement": "old",
+    "argThrows": false,
+    "value": 12,
+    "log": [
+      [
+        "get",
+        "old"
+      ],
+      [
+        "argument",
+        "old"
+      ],
+      [
+        "invoke",
+        "old",
+        7
+      ]
+    ]
+  },
+  {
+    "initial": "old",
+    "replacement": "old",
+    "argThrows": true,
+    "error": "argument",
+    "log": [
+      [
+        "get",
+        "old"
+      ],
+      [
+        "argument",
+        "old"
+      ]
+    ]
+  },
+  {
+    "initial": "old",
+    "replacement": "new",
+    "argThrows": false,
+    "value": 12,
+    "log": [
+      [
+        "get",
+        "old"
+      ],
+      [
+        "argument",
+        "new"
+      ],
+      [
+        "invoke",
+        "old",
+        7
+      ]
+    ]
+  },
+  {
+    "initial": "old",
+    "replacement": "new",
+    "argThrows": true,
+    "error": "argument",
+    "log": [
+      [
+        "get",
+        "old"
+      ],
+      [
+        "argument",
+        "new"
+      ]
+    ]
+  },
+  {
+    "initial": "old",
+    "replacement": "scalar",
+    "argThrows": false,
+    "value": 12,
+    "log": [
+      [
+        "get",
+        "old"
+      ],
+      [
+        "argument",
+        "scalar"
+      ],
+      [
+        "invoke",
+        "old",
+        7
+      ]
+    ]
+  },
+  {
+    "initial": "old",
+    "replacement": "scalar",
+    "argThrows": true,
+    "error": "argument",
+    "log": [
+      [
+        "get",
+        "old"
+      ],
+      [
+        "argument",
+        "scalar"
+      ]
+    ]
+  },
+  {
+    "initial": "new",
+    "replacement": "old",
+    "argThrows": false,
+    "value": 12,
+    "log": [
+      [
+        "get",
+        "new"
+      ],
+      [
+        "argument",
+        "old"
+      ],
+      [
+        "invoke",
+        "new",
+        7
+      ]
+    ]
+  },
+  {
+    "initial": "new",
+    "replacement": "old",
+    "argThrows": true,
+    "error": "argument",
+    "log": [
+      [
+        "get",
+        "new"
+      ],
+      [
+        "argument",
+        "old"
+      ]
+    ]
+  },
+  {
+    "initial": "new",
+    "replacement": "new",
+    "argThrows": false,
+    "value": 12,
+    "log": [
+      [
+        "get",
+        "new"
+      ],
+      [
+        "argument",
+        "new"
+      ],
+      [
+        "invoke",
+        "new",
+        7
+      ]
+    ]
+  },
+  {
+    "initial": "new",
+    "replacement": "new",
+    "argThrows": true,
+    "error": "argument",
+    "log": [
+      [
+        "get",
+        "new"
+      ],
+      [
+        "argument",
+        "new"
+      ]
+    ]
+  },
+  {
+    "initial": "new",
+    "replacement": "scalar",
+    "argThrows": false,
+    "value": 12,
+    "log": [
+      [
+        "get",
+        "new"
+      ],
+      [
+        "argument",
+        "scalar"
+      ],
+      [
+        "invoke",
+        "new",
+        7
+      ]
+    ]
+  },
+  {
+    "initial": "new",
+    "replacement": "scalar",
+    "argThrows": true,
+    "error": "argument",
+    "log": [
+      [
+        "get",
+        "new"
+      ],
+      [
+        "argument",
+        "scalar"
+      ]
+    ]
+  },
+  {
+    "initial": "scalar",
+    "replacement": "old",
+    "argThrows": false,
+    "error": "TypeError",
+    "log": [
+      [
+        "get",
+        "scalar"
+      ],
+      [
+        "argument",
+        "old"
+      ]
+    ]
+  },
+  {
+    "initial": "scalar",
+    "replacement": "old",
+    "argThrows": true,
+    "error": "argument",
+    "log": [
+      [
+        "get",
+        "scalar"
+      ],
+      [
+        "argument",
+        "old"
+      ]
+    ]
+  },
+  {
+    "initial": "scalar",
+    "replacement": "new",
+    "argThrows": false,
+    "error": "TypeError",
+    "log": [
+      [
+        "get",
+        "scalar"
+      ],
+      [
+        "argument",
+        "new"
+      ]
+    ]
+  },
+  {
+    "initial": "scalar",
+    "replacement": "new",
+    "argThrows": true,
+    "error": "argument",
+    "log": [
+      [
+        "get",
+        "scalar"
+      ],
+      [
+        "argument",
+        "new"
+      ]
+    ]
+  },
+  {
+    "initial": "scalar",
+    "replacement": "scalar",
+    "argThrows": false,
+    "error": "TypeError",
+    "log": [
+      [
+        "get",
+        "scalar"
+      ],
+      [
+        "argument",
+        "scalar"
+      ]
+    ]
+  },
+  {
+    "initial": "scalar",
+    "replacement": "scalar",
+    "argThrows": true,
+    "error": "argument",
+    "log": [
+      [
+        "get",
+        "scalar"
+      ],
+      [
+        "argument",
+        "scalar"
+      ]
+    ]
+  }
+]
