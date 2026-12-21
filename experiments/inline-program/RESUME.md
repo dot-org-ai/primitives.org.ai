@@ -3243,3 +3243,20 @@ with same-output alternate bytes refused in their local MessageChannel
 test. No arbitrary RegExp, new admission or runtime API. Logs
 `~/esm-v5-recovered.xEu01C/{compound-audit.1eOu16,regexp-audit.ZbqdeU}/focused.log`
 and `~/v6-reverify.3tvC2I/{compound-key,regexp}-full.log`.
+
+### Existing entries/values own-key enumeration diagnostic
+
+Mixed RPC integration `c8d180b918a9b06708ad7ac2847b0ceb5f3c98f4`, fresh **312/312**
+(`~/esm-v5-recovered.xEu01C/enumeration-mixed-full.log`). Exact
+primitives `9478c11412d80767b612ffa38249f1b9eb25a28e` / RPC
+`e6fdeab2bc3aae04bc3ca43d7c83a6fde06f86e3`: independent pinned focus
+1/1 at `~/esm-v5-recovered.xEu01C/enumeration-audit.AN8e56/focused.log`,
+prepared broad 388/388. Typed source lowers byte-identically to existing
+mixed fixture. Initial integer-first snapshot and live own descriptors
+distinguish deletion/non-enumerable/Symbol exclusion from a getter's
+newly added key. False read of a deleted key retains the claimed public
+projection but stops prewire. Equal-output alternate bytes with changed
+hidden/deleted/Symbol/added payload values fail existing registration.
+Old checked/unchecked own entries and related values/from/spread preserved
+in one local batch. No JSON.stringify semantic coverage (only fixture
+transport/serialization), no API or new route/admission, nothing published.
