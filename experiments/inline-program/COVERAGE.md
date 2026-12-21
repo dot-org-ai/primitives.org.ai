@@ -644,3 +644,10 @@ ignored as unreachable. Pinned Values tests distinguish an explicit
 language throw from checked numeric overflow; the latter is refused as a
 host/model boundary fault, not caught by source catch. No generic Promise or
 cross-runtime refinement proof.
+
+3002b8a verifies bounded two-stage Values throw/recovery before awaiting
+cleanup. Additional control replaces the second reaction with the authentic
+first reaction at the same site, and separately offers an external rejection;
+both fail replay and the genuine continuation remains correct.
+9ebc2fd covers earlier two-arm intrinsic wire, not multi-stage Values or a
+future multi-stage Module. These are runtime conformance checks only.

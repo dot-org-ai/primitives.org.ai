@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 12e3e7a..2502ba5 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1325,6 +1325,14 @@ test('two owned stages replay a throw and recovery before cleanup', async () =>
+       assert.throws(() => stepExplicitState(plan, clone(state), reply), /Outside/)
+       const forged = clone(state)
+       forged.frame.reaction.phase++
++      if (jobs.length === 2) {
++        const stale = clone(state)
++        stale.frame.reaction = clone(jobs[0])
++        assert.throws(() => stepExplicitState(plan, stale), /Outside/)
++        const forgedRejection = { ...reply, kind:'reject', value:'external' }
++        assert.throws(() => stepExplicitState(plan, clone(state), forgedRejection), /Outside/)
++      }
++
+       assert.throws(() => stepExplicitState(plan, forged), /Outside/)
+     }
+     const next = stepExplicitState(plan, clone(state))

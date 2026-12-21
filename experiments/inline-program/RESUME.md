@@ -416,3 +416,15 @@ Two-arm intrinsic recipe gate under /tmp/esm-branches-audit.RyZUCW/:
 - 4caea3ffd4be92f34290e5e13fe70b2c0fa78fbc: same coexistence command (26).
 - 5d4ed9df4c1f361d4f2fd5e08ef38b55520aad6b: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (21).
 - 6512cc7e526cf17e515bd9499e183a6834329b26: bun test experiments/durable-follow-up/portable-step-state.test.mjs (32; 32 with challenge-intrinsic-dormant-recipe.patch).
+
+### Durable local worktree recovery
+
+Historical /tmp and /private/var/folders audit paths above may be pruned.
+Recreate those detached worktrees by their exact pins, not the path names.
+Ledger is now ~/projects/.esm-proof-audit/ledger on
+codex/esm-proof-coverage-resume, descended from exact prior
+87984c2c5438ad404ea7271433af3f63c93486e4. New audits use short-pin
+subdirectories under ~/projects/.esm-proof-audit and the existing local
+RPC dependency tree; no push/deploy.
+- 3002b8a2281eb9ac942deebd6c00e3a11627a779: bun test experiments/durable-follow-up/portable-step-state.test.mjs (33; 33 with challenge-stale-owned-stage.patch).
+- 9ebc2fd955c116cc2eefea09af322f44016badd2: same coexistence command (26).
