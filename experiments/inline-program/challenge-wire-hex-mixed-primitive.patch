@@ -1,0 +1,23 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index b7620b7..9608e25 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -6219,6 +6219,9 @@ test('registered typed numeric artifacts preserve BigInt precision and exception
+     ['ordered-decimal','9007199254740993n','<','"9007199254740994"',()=>9007199254740993n<"9007199254740994"],
+     ['big-fraction','2n','<','"2.5"',()=>2n<"2.5"],['number-fraction','2','<','"2.5"',()=>2<"2.5"],
+     ['lexical','"10"','<','"2"',()=>"10"<"2"],
++
++    ['hex-big','9007199254740993n','==','"0x20000000000001"',()=>9007199254740993n=="0x20000000000001"],
++    ['hex-number','9007199254740992','==','"0x20000000000001"',()=>9007199254740992=="0x20000000000001"],
+   ]
+   const comparisons=new Map(pairs.map(([owner,left,op,right])=>{
+     const expression=owner==='lexical'?`${left} ${op} ${right}`:op==='=='
+@@ -6286,7 +6289,7 @@ test('registered typed numeric artifacts preserve BigInt precision and exception
+     assert.deepEqual(all.pop(),{done:false,value:31})
+     const outcomes=all.splice(cases.length)
+     assert.deepEqual(outcomes,pairs.map(([, , , ,native])=>({kind:'normal',value:{type:'boolean',value:native()}})))
+-    assert.deepEqual(outcomes.map(({value})=>value.value),[false,true,true,true,false,true,true])
++    assert.deepEqual(outcomes.map(({value})=>value.value),[false,true,true,true,false,true,true,true,true])
+     assert.deepEqual(comparisonRuns,pairs.map(([owner])=>owner))
+     assert.deepEqual(all,cases.map(([, ,native])=>asNative(native)))
+     assert.deepEqual(all.slice(0,6).map(({value})=>value.value),['9007199254740997','-3','-0','NaN','-Infinity','Infinity'])

@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/portable-symbol.test.mjs b/experiments/durable-follow-up/portable-symbol.test.mjs
+index 85c20fa..62b97a8 100644
+--- a/experiments/durable-follow-up/portable-symbol.test.mjs
++++ b/experiments/durable-follow-up/portable-symbol.test.mjs
+@@ -13,6 +13,12 @@ test('symbols compare by identity, not equal descriptions; registry is modeled s
+   assert.deepEqual(runSymbol(artifact),[a===b,c===d,a===c,tag(Symbol.keyFor(a)),tag(Symbol.keyFor(c))])
+   assert.deepEqual(runSymbol(lowerSymbol(source.replace("d=Symbol.for('fixture')","d=Symbol.for('other')"))),
+     [false,false,false,{kind:'undefined'},'fixture'])
++  const blank=Symbol(''), another=Symbol(''), interned=Symbol.for(''), same=Symbol.for('')
++  const native=[blank===another,interned===same,blank===interned,tag(Symbol.keyFor(blank)),tag(Symbol.keyFor(interned))]
++  assert.deepEqual(native,[false,true,false,{kind:'undefined'},''])
++  const empty=lowerSymbol(source.replaceAll("'fixture'","''"))
++  assert.deepEqual(runSymbol(empty),native)
++  assert.deepEqual(runSymbol(empty),native)
+   assert.throws(()=>lowerSymbol(source.replace('Symbol.for','Symbol.other')),/Outside/)
+   assert.throws(()=>lowerSymbol(source.replace('a===b','a==b')),/Outside/)
+   const evil=JSON.parse(JSON.stringify(artifact))

@@ -1454,3 +1454,15 @@ translation proof or authenticated source provenance; mapping cannot grant
 host authority. Numeric v2 comparison preserves the tested exact mixed
 primitive/BigInt semantics and older reader remains separate; no v2 wire
 claim in this gate.
+
+### Primitive cross-type comparison wire and bounded Symbol identity
+4f0e682 (58 wire, augmented), f4a91fa (1 native/step augmented), 1b4931e
+(18 typed). Native hex string '0x20000000000001' compares equal both to exact
+BigInt 9007199254740993n and to rounded Number 9007199254740992 by their
+different coercions. Typed lowering and registered local wire preserve these
+completions alongside seven prior discriminators and legacy arithmetic.
+Independent Symbol variant uses equal empty descriptions/keys: locals stay
+distinct; same registry key aliases within each execution; empty registered key
+is not the undefined marker from keyFor(local). No raw symbols or process-wide
+registry observation in portable profile; no Symbol wire claim in these pins.
+Coverage still scoped, no Test262 run or kernel-checked implementation proof.

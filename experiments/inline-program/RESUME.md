@@ -834,3 +834,8 @@ Source mapping, transitive JSON wire and numeric v2 detached gates:
 - 991fee5e32dc88acc5245c762741257fea7e32e8: same coexistence command (58).
 - 4dd0ef64c321ea231eadd1795950b94d99772b57: bun test experiments/durable-follow-up/portable-numeric.test.mjs (4).
 - be34f87a8c34ee69fbf424ad629d172c3c14a18a: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (17).
+
+Primitive v2 wire and Symbol local/typed detached gates:
+- 4f0e6827d1e37f8de0ed258ac3d7c7da27518f55: same coexistence command (58 with challenge-wire-hex-mixed-primitive.patch).
+- f4a91fa46a75bc393d952ed260777ac9bdc783fe: bun test experiments/durable-follow-up/portable-symbol.test.mjs (1 with challenge-symbol-empty-key.patch).
+- 1b4931e9399bf48ea131567ded89da6c1b746921: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (18).
