@@ -1009,3 +1009,12 @@ before publication and legitimate batch succeeds. c85476d/fb3094c
 separately establish scoped optional own-field and computed-key presence:
 null receiver bypasses key suspension, missing and own null remain distinct
 internally. No general optional-object semantics or owner authentication.
+
+Added reviewable structural induction for a finite expression grammar with
+ordered observations, uniquely labeled awaits, value/throw and fixed
+short-circuit conditions. Strengthened statement relates arbitrary
+enclosing continuations and their reply suffixes; malformed reply labels
+stutter. The handwritten mathematical proof is not kernel-checked. Native
+differential 60 bounded continuation scenarios and prior 27 symbolic
+branch cases validate separate finite models only. No parser/runner
+refinement, runtime check, host ordering, loops or proof claim.

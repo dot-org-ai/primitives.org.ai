@@ -643,3 +643,9 @@ Concurrent sibling wire and optional ports under ~/projects/.esm-proof-audit:
 - 93c1589fd8fe77e77a7f2893a37f04814c3c8dc6: same coexistence command (39; 39 with challenge-sibling-valid-reader-wrong-plan.patch).
 - c85476de2e528a6ba14392c1269e9ad72ccd85c6: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (1).
 - fb3094c0d47500f63a72d606c9819c6e86fbfa70: bun test experiments/durable-follow-up/portable-step-state.test.mjs (69).
+
+Short-circuit continuation abstract model: ShortCircuitContinuation.md.
+Run node bounded-continuation-native.mjs (60) and
+node symbolic-short-circuit.mjs (27). Tool inventory located /usr/bin/swift
+but no Lean/Lake, Coq/Rocq, Agda, Isabelle, Idris, ACL2, OCaml, Z3 or cvc5
+on PATH; no identified theorem kernel in local toolchain directories.
