@@ -1028,3 +1028,6 @@ Legacy bytes compatibility, unified owned handler wire and sparse spread:
 - 13676e9c7db8c73e455eba731e404df6932058dd: bun test experiments/durable-follow-up/lexical-callable.test.mjs (31).
 - 07237fc0dccfcff0e3a9c8d97b9e5d104f32bbde: same coexistence command (109).
 - cbbb24099217c01c02854bab357b835dc85867ac: same coexistence command (110).
+
+Independent bounded source-rule oracle:
+- From this directory: bun compare-closure-source-reference.mjs ~/projects/.esm-proof-audit/13676e9c (5 model/target/native triples, 3 deliberate mutants detected). RPC pin 13676e9c7db8c73e455eba731e404df6932058dd. node --check closure-source-reference.mjs validates ESM syntax without dependency installation.
