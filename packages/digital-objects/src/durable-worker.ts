@@ -319,6 +319,32 @@ export class DurableOwner<Env = unknown> extends DurableObject<Env> {
     return this.#get(type, id)
   }
 
+  /** The gateway must verify each key belongs to this owner before dispatch.
+   * Read the head and every row synchronously after a single read grant.
+   * Preserve the caller's ordering, including duplicates, tombstones and misses. */
+  async getMany(route: Route, keys: { type: string, id: string }[]): Promise<{
+    committed: Head, rows: (Version | null)[]
+  }> {
+    const maximum = this.maxBatchSize
+    if (!Number.isInteger(maximum) || maximum <= 0) throw Error('batch_disabled')
+    if (!Array.isArray(keys) || !keys.length || keys.length > Math.min(maximum, 64)) throw Error('invalid_batch')
+    const requested = Array.from(keys, key => {
+      if (!key || !validLabel(key.type) || !validLabel(key.id) ||
+          Object.keys(key).sort().join(',') !== 'id,type') throw Error('invalid_batch')
+      return { type: key.type, id: key.id }
+    })
+    await this.#grant(route, 'read')
+    const committed = this.#head(route)
+    let bytes = Buffer.byteLength(JSON.stringify({ committed, rows: [] }))
+    const rows = requested.map(({ type, id }, i) => {
+      const row = this.#get(type, id)
+      bytes += Buffer.byteLength(JSON.stringify(row)) + (i ? 1 : 0)
+      if (bytes > 1 << 20) throw Error('batch_too_large')
+      return row
+    })
+    return { committed, rows }
+  }
+
   async links(route: Route, type: string, id: string): Promise<Delta[]> {
     await this.#grant(route, 'read')
     return this.#links(type, id)

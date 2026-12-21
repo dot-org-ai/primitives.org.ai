@@ -371,6 +371,52 @@ test('cursor counts for 64 writes and a full replay',async()=>{
   }
 })
 
+test('one read grant returns an ordered set of current versions at the same guarded head', async () => {
+  const { owner, route } = await setup('trial')
+  const first = { type: create.type, id: create.id }
+  const second = { ...first, id: 'second' }
+  const missing = { type: 'Another', id: first.id }
+  const empty = await owner.getMany(route, [first])
+  expect(empty).toEqual({ committed: await owner.head(route), rows: [null] })
+  await owner.mutateBatch(route, [
+    create, command('second', { ...second, data: '{}' }), command('remove', { deleted: 1, expected: '1' }),
+  ], route.gen)
+  const before = await owner.telemetry(route)
+  const { committed, rows } = await owner.getMany(route, [second, missing, first, second])
+  const after = await owner.telemetry(route)
+  expect(after.usage.grants - before.usage.grants).toBe(2) // read + observer
+  expect(after.sql.rowsWritten).toBe(before.sql.rowsWritten)
+  expect(committed).toEqual(before.committed)
+  const history = await owner.history(route)
+  expect(rows).toEqual([history[1], null, history[2], history[1]])
+  expect(rows[2]?.deleted).toBe(1)
+  await owner.mutate(route, command('new', second))
+  await expect(owner.mutate(route, command('late', { expectedHead: committed }))).rejects.toThrow('head_conflict')
+})
+
+test('multi-read rejects disabled, malformed, oversized, ungranted and fenced requests', async () => {
+  const key = { type: create.type, id: create.id }
+  const disabled = await setup()
+  await expect(disabled.owner.getMany(disabled.route, [key])).rejects.toThrow('batch_disabled')
+  const { owner, route, directory } = await setup('batch')
+  const read = (keys: typeof key[]) => owner.getMany(route, keys)
+  expect((await read(Array(64).fill(key))).rows).toEqual(Array(64).fill(null))
+  for (const malformed of [[], Array(65).fill(key), new Array(1), [key, null], [{ ...key, id: '' }],
+    [{ ...key, type: '\u0000' }], [{ ...key, route }]]) {
+    await expect(read(malformed)).rejects.toThrow('invalid_batch')
+  }
+  const receipt = await owner.mutate(route, { ...create, content: '€'.repeat(120_000) })
+  await expect(read([key, key, key])).rejects.toThrow('batch_too_large')
+  await directory.grant({ ...route, epoch: 2 })
+  await expect(read([key])).rejects.toThrow('forbidden')
+  await directory.grant(route, { ...receipt, digest: sha256('alternate') })
+  await expect(read([key])).rejects.toThrow('owner_rollback')
+  await directory.grant(route)
+  await owner.ack(route, receipt)
+  await owner.fence(route, receipt)
+  await expect(read([key])).rejects.toThrow('fenced')
+})
+
 test('batch opt-in, explicit generation, bounded inputs and one authenticated session', async () => {
   const disabled = await setup()
   await expect(disabled.owner.mutateBatch(disabled.route,[create],1)).rejects.toThrow('batch_disabled')
