@@ -3331,3 +3331,27 @@ stable identity check. This does not admit sibling same basenames, raw
 metadata object/cross-module identity, Node file URL equivalence or a
 resolver. No metadata implementation changes. Exact focus logs
 `~/esm-v5-recovered.xEu01C/{live-fanout-audit.n4MttH,star-negatives-audit.5lH77i}/focused.log`.
+
+### Explicit resource management: versioned, unadmitted candidate
+
+Exact primitives `15956770be6fcd9156ad4bce1b7a89662f4c6a44` / RPC
+`bed0d02dd66b96f3f299c4a6d220e6030be50c22`, independent archive
+focus 1/1 (`~/esm-v5-recovered.xEu01C/disposal-audit.jarCov/focused.log`),
+prepared broad 394/394. Verified the [fixed 17th edition (2026)](https://262.ecma-international.org/17.0/)
+does not contain the queried AwaitUsingDeclaration or DisposeResources
+terms; [TC39 proposal](https://tc39.es/proposal-explicit-resource-management/)
+and [rolling draft, presently titled ECMAScript 2027](https://tc39.es/ecma262/#sec-disposeresources)
+contain the disposal algorithms. Rolling/engine/tool behavior does not widen
+the fixed language scope.
+
+TS 5.9.3 recognizes and type-checks using/await using with its disposable
+library. ESNext preserves syntax and portable source admission rejects it
+(including minimal null controls); ES2022 rewrites into helper calls but
+the actual emitted source fails the module size gate, which does not verify
+the helper subset. Native Node 26.9.0 and Bun 1.3.4 each match the independent
+data-only model for 32 authored cases per emit mode, including LIFO,
+partial acquisition, awaited completion, and suppression nesting. These
+are native controls only; no portable lowering/execution/Cap’n Web transport
+or registry exists for this candidate. Timing for null, sync fallback,
+getter capture, host resources and generic scheduler behavior unverified.
+No runtime changes or version/admission expansion.
