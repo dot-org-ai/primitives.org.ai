@@ -815,3 +815,8 @@ Dependent namespace, inherited private slots, and preceding super wire detached 
 - 35a91e60e7fdd4eff7fb3211e97b5081ea9ac26a: bun test experiments/durable-follow-up/portable-class.test.mjs (5 with challenge-inherited-private-equal-values.patch).
 - fcbb2a743ea55b37d1528ef1428312dbdc457462: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (14).
 - 77328d6d16845bdf47454992a79ba57c0e6984ba: same coexistence command (56; prior super receiver wire).
+
+Inherited class wire, dependent namespace wire, and static class detached gates:
+- 9528b418ca4777e42651bfd5a2732b1c72102a3e: same coexistence command (56 with challenge-inherited-equal-artifact-wire.patch).
+- 64627601e13d49ce6831023e44e628fa4c6f0367: same coexistence command (56).
+- 4fd9f867be62a138a88b0bbb21189082e1c53046: bun test experiments/durable-follow-up/portable-class.test.mjs (6).

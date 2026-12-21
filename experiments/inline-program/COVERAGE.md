@@ -1409,3 +1409,14 @@ and native values agree. That check does not infer separate slots from value
 inequality alone. Namespace verifies second producer gated by transitive first
 prerequisite; prior super wire does not establish inherited-private wire
 support. No generic inheritance, branding, scheduler equivalence or proof.
+
+### Inherited private class and dependent namespace mixed wires
+9528b41 and 6462760 both 56 local wire; 4fd9f86 6 native/class. Alternate
+admissible typed private artifact produces [11,11] with distinct class
+brands internally but cannot run at equal-valued [7,7] registration;
+registration rejects before runner, and real wire result contains only
+reads and scalar trace (no receiver or brand objects). Shared namespace
+wire mixes native dependent and parallel outcomes, holds second dependent
+until eligible, and never publishes rejected exports. Separate static class
+fixture observes ordered initialization and abrupt suppression of allocation;
+not claimed on these wire revisions. No proof/general host authority.

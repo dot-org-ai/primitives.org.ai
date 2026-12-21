@@ -1,0 +1,27 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 1a1c319..e8f6ec9 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -5926,6 +5926,13 @@ test('owned class argument must settle before allocation and only scalar receive
+     await assert.rejects(async()=>rpc.inherited('inherited',privateProfile,inheritance),/unregistered artifact owner or profile/)
+     await assert.rejects(async()=>rpc.inherited('inherited',inheritedProfile,inheritance,{brands:[0,0]}),/no external inherited brand descriptor/)
+     assert.deepEqual(inheritedRuns,[])
++
++    const equalAlternative=compileInherited(4,4)
++    const heldOut=inheritedReader.runPrivateInheritance(equalAlternative)
++    assert.deepEqual(heldOut.result,[11,11])
++    assert.deepEqual(heldOut.heap,[{id:0,slots:[{brand:0,value:11},{brand:1,value:11}]}])
++    await assert.rejects(async()=>rpc.inherited('inherited-shift',inheritedProfile,equalAlternative),/artifact differs/)
++    assert.deepEqual(inheritedRuns,[])
+     const startRequests=requests
+     const [a,b,c,d,e,f,g,h,p,brandSame,brandAlt,own,ownShift]=await Promise.all([...owners.map((owner)=>rpc.open(owner,
+       superOwners.has(owner)?superProfile:derivedPlans.has(owner)?newer:profile,
+@@ -5948,6 +5955,8 @@ test('owned class argument must settle before allocation and only scalar receive
+       return {reads:new B(arg).read(),trace}
+     }
+     assert.deepEqual([own,ownShift],[nativeInherited(4,2),nativeInherited(0,4)])
++    assert.deepEqual(Object.keys(ownShift).sort(),['reads','trace'])
++    assert(ownShift.reads.every(x=>typeof x==='number'))
+     assert.deepEqual(inheritedRuns,[[9,11],[7,7]])
+     function nativeBrand(first,second){
+       class A { #x=first; static read(o){return o.#x} }
