@@ -1305,3 +1305,8 @@ Nested async coordinates and equality:
 Fresh per-iteration captures and prior nested async wire:
 - ae2b7a00e8cb93f98cb1cf8c50c04caaa90c4ecc: bun test experiments/durable-follow-up/lexical-callable.test.mjs (84); ledger bun check-iteration-capture-freshness.mjs ~/projects/.esm-proof-audit/ae2b7a00 (three calls, two private captured counter values, native observations).
 - 8756cbe7d13ca221d19fbe27fdc41f9fc2dac85a: same coexistence command (179; bounded nested async wire; not iteration capture).
+
+Owned iteration scope and earlier equality/capture wire:
+- 870454c83a18a4030c43d992580b132192c81cb4: bun test experiments/durable-follow-up/lexical-callable.test.mjs (85); ledger bun check-iteration-await-scope-control.mjs ~/projects/.esm-proof-audit/870454c8 (identical reply/same site, actual stale allocation replay refusal).
+- 09c99e6b9258105c128e0a5b60989b3b6487cb99: same coexistence command (180; actual equality wire).
+- ca3ee7bf863fc7a6d1de09a0a593d68b5b0bb205: same coexistence command (181; earlier synchronous capture wire). Neither adds current async capture.

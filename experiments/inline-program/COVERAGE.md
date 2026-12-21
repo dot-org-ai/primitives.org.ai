@@ -1971,3 +1971,7 @@ Independent e1c868ec tape continues the same real inner target at all four combi
 ### Per-iteration captured cells and prior nested cleanup wire
 
 Independent alpha rename and separate second projection exercise three successive invocations; each retains 0 and 1 through post-loop callback calls, not the final 2, and matches native trace and return 15. Binding journal remains invocation-local and rejects substituting an arbitrary argument capture. These callbacks are retained past their iteration but called within the same function activation; arbitrary closure escape or identity is not established. The 8756cbe wire pin transports the prior bounded two-owner async cleanup, not the new iteration-capture profile.
+
+### Owned same-site iteration await and previous wire profiles
+
+An independent actual-runtime tape supplies the identical reply value at both occurrences of one lexical await site. Native and linked still read private 0 then 1 after resume; a genuine earlier nested callable allocation substituted into the current frame (without changing its current occurrence) fails prefix replay. An honest pending prefix yields no completed result, and only the correct eventual runs match native. This is a bounded activation-after-await profile, not general escaping callbacks or durability. 09c99e6 transports the separate scalar equality relations, and ca3ee7b adds earlier synchronous per-iteration callbacks; no asynchronous iteration-capture wire is implied.
