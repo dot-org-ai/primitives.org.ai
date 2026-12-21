@@ -1420,3 +1420,14 @@ wire mixes native dependent and parallel outcomes, holds second dependent
 until eligible, and never publishes rejected exports. Separate static class
 fixture observes ordered initialization and abrupt suppression of allocation;
 not claimed on these wire revisions. No proof/general host authority.
+
+### Static class wire, canonical JSON plus async, bounded numeric
+8547791 (56 mixed wire), 52176e2c (6 native/linked including local JSON
+fixture wire), a6c4f48 (2 numeric augmented), 0a8741f (16 typed).
+Static class abrupt initialization suppresses receiver publication as
+tested. Canonical JSON host composition is source-scoped, and wrong host
+alias/policy rejects before publishing; genuine namespace trace matches
+native in resolve/reject. Held-out numeric 0/-2 vs 0/2, not just literals,
+retains opposite signed zeros after tagged record JSON round trip and
+decodes with Object.is matching native. This is numeric core/typed, not
+Cap'n Web numeric proof or broad JS coercion, origin, or authority claim.

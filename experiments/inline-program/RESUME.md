@@ -820,3 +820,9 @@ Inherited class wire, dependent namespace wire, and static class detached gates:
 - 9528b418ca4777e42651bfd5a2732b1c72102a3e: same coexistence command (56 with challenge-inherited-equal-artifact-wire.patch).
 - 64627601e13d49ce6831023e44e628fa4c6f0367: same coexistence command (56).
 - 4fd9f867be62a138a88b0bbb21189082e1c53046: bun test experiments/durable-follow-up/portable-class.test.mjs (6).
+
+Static class wire, composed host JSON, and bounded numeric detached gates:
+- 8547791e1a21ba0862128d8f0412b73b5265a10f: same coexistence command (56).
+- 52176e2c06ee98ad33c2b4fc34e322ee771d5e0e: bun test experiments/durable-follow-up/namespace-async.test.mjs (6).
+- a6c4f486e3066d647632ed8b8c1a998b3281aa74: bun test experiments/durable-follow-up/portable-numeric.test.mjs (2 with challenge-generated-negative-zero-roundtrip.patch).
+- 0a8741f2bd695bb0d218e52d5b305c9fb18553eb: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (16).

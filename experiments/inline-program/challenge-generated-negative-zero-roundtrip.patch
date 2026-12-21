@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-numeric.test.mjs b/experiments/durable-follow-up/portable-numeric.test.mjs
+index 96c7bd0..80cef42 100644
+--- a/experiments/durable-follow-up/portable-numeric.test.mjs
++++ b/experiments/durable-follow-up/portable-numeric.test.mjs
+@@ -12,6 +12,13 @@ test('BigInt and Number arithmetic preserve type, precision and normal special v
+   assert.deepEqual(model('2n===2'),normal({type:'boolean',value:2n===2}))
+   assert.deepEqual(model('1/-0'),normal({type:'number',value:'-Infinity'}))
+   assert.deepEqual(model('-0'),normal({type:'number',value:'-0'}))
++
++  for(const [expression,native] of [['0/-2',0/-2],['0/2',0/2]]){
++    const record=JSON.parse(JSON.stringify(model(expression)))
++    const decoded=Number(record.value.value)
++    assert.equal(Object.is(decoded,native),true)
++    assert.equal(Object.is(decoded,-native),false)
++  }
+   assert.deepEqual(model('0/0'),normal({type:'number',value:'NaN'}))
+   assert.deepEqual(model('(0/0)===(0/0)'),normal({type:'boolean',value:false}))
+ })
