@@ -3404,3 +3404,36 @@ checks. False origin, wrong return receiver, duplicate close and early
 publication refused even when terminal held. Publication marker is
 post-binding evidence, not native ESM behavior. No new wire, authority,
 candidate admission, repository publication, or claim of parity.
+
+### Independent imported constructor rerun and custom-iterator proof plan
+
+Exact primitives `6a0c13c3042499f17bd8ac34c75c220365febb3a` /
+RPC `c43d2b20508374134e6250b19eca3346a103f773`: isolated focus 1/1
+(`~/esm-v5-recovered.xEu01C/imported-ctor-audit.qHN5wl/focused.log`),
+prepared worker broad 402/402. RPC delta is only evidence doc and test;
+production/fixture registration unchanged. Exact /4 bytes for strict
+TS emitted seven/zero/failure fixtures cross the old descriptor dispatcher
+in local MessageChannel; no new platform registry. Independent evidence
+confirms actual producer resume/settle, owned same receiver, sparse hole
+versus dense undefined and explicit-versus-absent count. Same public
+terminal with false producer, early allocation or reordered constructor
+refused. Reject42 leaves consumer untouched. Native pulse is not asserted
+as a Linked phase, and no general source/runtime proof is claimed.
+
+Accessible locally now: Node/Bun and system Python 3; no Lean/lake/elan,
+Coq/Rocq, Agda, Idris, Dafny, Why3, Z3/cvc5 or TLC found on PATH; common
+Lean/Z3/TLA local locations checked read-only. No offline proof kernel
+was confirmed. Useful immediate check is an independently encoded
+data-only bounded transition certificate over the existing closed oracle
+and exact actual candidate bytes; an optional second Python checker
+is executable evidence, not a theorem prover. If a trusted local Lean
+kernel and pinned version are later authorized/available, formalize a
+finite source and plan small-step relation with inert effects, and prove
+forward simulation by phase induction (not by two runner outputs alone).
+Keep authored source-to-IR correspondence, decoder bytes/shape, checked
+phase transitions, and registered endpoint acceptance four distinct gates.
+Require at most one close, iterator receiver identity, correct default
+evaluation (undefined/exhaustion only), same pending completion precedence,
+no partial publish, and no effect after invalid admission. Report proof
+scope as the typed relation only until parser/decoder/executor linkage is
+separately shown. No installs/runtime edits in this audit.
