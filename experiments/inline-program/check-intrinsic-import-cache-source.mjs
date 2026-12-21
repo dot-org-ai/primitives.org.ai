@@ -42,10 +42,14 @@ if(process.argv[1]?.endsWith('/check-intrinsic-import-cache-source.mjs')){
     assert.deepEqual(first.map(x=>x.value),[7,7,7])
     assert.deepEqual(globalThis.proofImportEvents,['good:start',7])
     const badIds=['bad','bad','other','bad']
-    const errorOf=(p,index)=>p.then(value=>assert.fail('request '+index+' fulfilled: '+Object.keys(value).join(',')),e=>e)
-    const bad=[...badIds.slice(0,3).map((id,i)=>importers[i].request('./'+id+'.mjs'))]
-    const errors=await Promise.all(bad.map(errorOf))
-    bad.push(right.request('./bad.mjs'));errors.push(await errorOf(bad[3],3))
+    const bad=badIds.slice(0,3).map((id,i)=>importers[i].request('./'+id+'.mjs'))
+    const initial=await Promise.allSettled(bad)
+    bad.push(right.request('./bad.mjs'))
+    const repeated=(await Promise.allSettled([bad[3]]))[0]
+    const outcomes=[...initial,repeated]
+    assert.deepEqual(outcomes.map(r=>r.status),badIds.map(()=> 'rejected'),
+      'failed-module statuses, in request order (including late repeat)')
+    const errors=outcomes.map(x=>x.reason)
     const expectedBad=cacheRelation(badIds)
     assert.deepEqual(matrix(bad),expectedBad.equalPromises)
     assert.deepEqual(matrix(errors),expectedBad.equalResults)
