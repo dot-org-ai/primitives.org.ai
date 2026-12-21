@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 4a5249f..e4e0a47 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -166,6 +166,15 @@ test('bounded async closure resumes its own body before its module caller can pu
+     assert.equal(caller.job.kind, 'resume-async-closure-caller')
+     assert.deepEqual(caller.after.asyncClosureFrames, [])
+     assert.deepEqual(replayLinkedModulePrefix(envelope, { format: linkedReplayWitnessFormat, envelope, prefix: [start, body] }, options).next, caller)
++
++    if(fulfilled){
++      const early=structuredClone(body)
++      const future=caller.after.cells.find(({id})=>id===options.exportRead.cell).contents
++      assert.equal(future.kind,'number')
++      early.after.cells.find(({id})=>id===options.exportRead.cell).contents=structuredClone(future)
++      assert.throws(()=>replayLinkedModulePrefix(envelope,{format:linkedReplayWitnessFormat,envelope,prefix:[start,early]},options),
++        /Linked replay prefix mismatch at 1/)
++    }
+     const native = JSON.parse(execFileSync('node', ['--max-old-space-size=32',
+       fileURLToPath(new URL('native.mjs', files)), fulfilled ? 'resolve' : 'reject'],
+     { timeout: 2000, maxBuffer: 8192, env: { PATH: process.env.PATH } }))

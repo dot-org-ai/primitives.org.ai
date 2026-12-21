@@ -863,3 +863,9 @@ Suspended mutable capture, accessor, earlier RegExp wire detached gates:
 - 61aa6f0b817cfa15fe3c6ee35c9d89ccb78f7956: bun test experiments/durable-follow-up/portable-accessor.test.mjs (1 with challenge-accessor-premature-setter.patch).
 - 9dc3513da1a423a8e9a0e3a520c8cb27a7e9c835: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (20).
 - 79b951d39c8df13fcddfe329c8fa890c307676d8: same coexistence command (64).
+
+Async closure guard, logical accessor typed/core and earlier accessor wire detached gates:
+- 78fa4791030b90009fd63eb561495c1641547468: bun test experiments/durable-follow-up/lexical-callable.test.mjs (6 with challenge-async-closure-publish-before-caller.patch).
+- b90ce8784b4ba7c365671aa0696dc3e2fd3b4b1a: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (21).
+- c814cc79aaea24fdced856e4f80ba1f60f33bdc1: bun test experiments/durable-follow-up/portable-accessor.test.mjs (2).
+- 1366d4d4ae27fd38379f140d22e38f491c2ce758: same coexistence command (66; earlier accessor reader).

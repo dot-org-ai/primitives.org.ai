@@ -1521,3 +1521,14 @@ that pre-applied setter, leaving authentic state unchanged. Native comparator
 retains getter before RHS, setter only on fulfillment, no RHS after getter throw.
 Earlier local RegExp wire confirms bounded alias/lastIndex handling; no claim for
 arbitrary regex or accessor/closure parity, source proof, or host authority.
+
+### Async closure caller gate and logical own accessor
+78fa4791 (6 augmented), b90ce87 (21 typed), c814cc7 (2 native/core),
+1366d4d (66 earlier accessor wire). Inject the genuinely later typed export
+cell into the authentic body-complete checkpoint before the distinct caller
+job, keeping remaining state unchanged: reconstructive replay rejects
+index 1. Guard rejects a shadowed fixture name in source and plan; it is
+not general lexical resolution. Logical native/typed paths retain false/0
+on nullish skip and handle null, no setter or RHS when skipped, one getter.
+Earlier wire tests compound accessor order, not new logical operator wire
+parity here. Test evidence only, local.
