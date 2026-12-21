@@ -1301,3 +1301,7 @@ Nested async coordinates and equality:
 - e7d19c44d37156f347a61ba0cecfddacbcf985fe: same coexistence command (178; previous single labeled async cleanup).
 - 04c64e93244bb33a4d6447cabfd273bfaee80e53: bun test experiments/durable-follow-up/portable-numeric.test.mjs (7).
 - d3b4dd4852e09f64c5ca45389b1091409b89c2ac: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (56); separate exact Number presence ledger control reran unchanged. Neither current nested async nor shared equality is implied on wire here.
+
+Fresh per-iteration captures and prior nested async wire:
+- ae2b7a00e8cb93f98cb1cf8c50c04caaa90c4ecc: bun test experiments/durable-follow-up/lexical-callable.test.mjs (84); ledger bun check-iteration-capture-freshness.mjs ~/projects/.esm-proof-audit/ae2b7a00 (three calls, two private captured counter values, native observations).
+- 8756cbe7d13ca221d19fbe27fdc41f9fc2dac85a: same coexistence command (179; bounded nested async wire; not iteration capture).
