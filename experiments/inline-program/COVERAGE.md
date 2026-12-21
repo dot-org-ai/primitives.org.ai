@@ -1055,3 +1055,17 @@ The typed suite executes the emitted artifact and preserves separate checker
 errors for bad parameter type and inaccessible capture. Bounded to the admitted
 factory/call shape: no general lexical environment semantics, host retention
 or authority, or machine-checked implementation proof.
+
+### Caught dynamic evaluation identity and per-iteration lexical capture
+
+Detached exact e21a0d9 (40 wire) and 10133956 (2 linked dynamic): bounded
+native/scheduler control distinguishes repeated import of one cached failure
+from another module producing that same error kind, and reuses successful
+namespace identity. Not generic dynamic import, resolution, or all catch types.
+Detached 4c5b3f1 (6 typed) and d09dfef (73 Values) checked the admitted two-iteration
+for-let shape; native per-iteration values differ from the var/shared-cell
+counterfactual. Independent checkpoint controls reverse two valid bindings
+without collapsing them, then independently swap the existing values of both
+iteration cells without altering owner IDs. Both reject at each pause. Scope
+is that exact admitted shape, and a replay conformance audit, not proof of
+general lexical environments, failure identity or runtime authority.

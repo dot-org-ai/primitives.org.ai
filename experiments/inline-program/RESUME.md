@@ -665,3 +665,9 @@ Dependent open DAG and typed paused completion override (same detached-worktree 
 Bounded escaped closure environment audit:
 - f796adcd2fbbb5619bfda7651669348b8e3f9c9b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (72, pristine and with challenge-closure-aligned-adjacent.patch).
 - e42310972f46c8bf812295180915aecbfc770ad4: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (5).
+
+Caught dynamic import and bounded for-let gates (detached worktree root unchanged):
+- e21a0d99786ae65dff294861abb4ab3cb18f183a: same coexistence command (40).
+- 10133956d193fc06e665cda63b4d27573034eda4: bun test experiments/durable-follow-up/linked-dynamic.test.mjs (2).
+- 4c5b3f1fd2a611c0d35f0c81b4f2ceaaae163fb3: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (6).
+- d09dfef8b83a28355ab8b138564d056277503e5f: bun test experiments/durable-follow-up/portable-step-state.test.mjs (73, also 73 with challenge-iteration-owner-order.patch).

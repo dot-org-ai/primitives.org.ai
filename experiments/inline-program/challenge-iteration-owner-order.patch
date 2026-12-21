@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index ebbdaa4..3e75c60 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2657,6 +2657,14 @@ test('two bounded for-let captures remain independent after the loop', async ()
+     const reply={step:edge.step,kind:'resolve',value}
+     const bad=clone(edge.checkpoint);bad.closures.bindings[1]=0
+     assert.throws(()=>resumeSteppedPauseFunction(plan,bad,reply),/Outside/)
++
++    const rebound=clone(edge.checkpoint)
++    rebound.closures.bindings.reverse()
++    assert.throws(()=>resumeSteppedPauseFunction(plan,rebound,reply),/Outside/)
++    const wrongCapture=clone(edge.checkpoint)
++    const cells=wrongCapture.closures.cells
++    ;[cells[0].value,cells[1].value]=[cells[1].value,cells[0].value]
++    assert.throws(()=>resumeSteppedPauseFunction(plan,wrongCapture,reply),/Outside/)
+     edge=resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply)
+   }
+   assert.deepEqual(edge,expected)
