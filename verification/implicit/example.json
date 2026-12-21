@@ -1,0 +1,9 @@
+{
+  "Company": {
+    "email": "VerifiedEmailAddress",
+    "enrich(domain)": "Company"
+  },
+  "Entitlement": {
+    "grant(payment)": "Entitlement"
+  }
+}

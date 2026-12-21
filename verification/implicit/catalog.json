@@ -1,0 +1,27 @@
+{
+  "id": "implicit@1",
+  "types": {
+    "EmailAddress": { "base": "string", "ensures": { "format": "email" } },
+    "VerifiedEmailAddress": {
+      "base": "EmailAddress",
+      "ensures": { "deliverable": true, "maxAge": "30d" },
+      "defaults": { "provider": "mail" }
+    }
+  },
+  "operations": {
+    "Company.enrich": {
+      "input": { "domain": "Domain" },
+      "output": "Company",
+      "requires": { "validDomain": true, "account": false },
+      "ensures": { "sameDomain": true, "sourced": true, "maxAge": "90d" },
+      "defaults": { "provider": "directory" }
+    },
+    "Entitlement.grant": {
+      "input": { "payment": "Payment" },
+      "output": "Entitlement",
+      "guards": { "settled": true, "authorized": true },
+      "ensures": { "oneGrant": true, "retrySafe": true, "tenantIsolation": true },
+      "otherwise": { "deniedNoEffect": true }
+    }
+  }
+}

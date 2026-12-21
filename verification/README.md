@@ -25,6 +25,11 @@ pnpm --filter digital-objects test:owner
 pnpm verify:workerd
 ```
 
+The [implicit spec example](./implicit/README.md) expands a compact GraphDL
+definition, checks whether a local edit preserves inherited guarantees and
+compiles the obligations into Digital Specs. Run `pnpm verify:implicit` after
+building `@graphdl/core`.
+
 The [business example](./business/README.md) runs one operating model
 against two playbooks and two startups. It verifies the shared requirements
 and each startup's offer terms separately, then replays both together.
