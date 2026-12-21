@@ -19,7 +19,13 @@ export function parseClosureSource(source) {
   function word(){const s=peek();if(!s||!/^([A-Za-z][A-Za-z0-9]*)$/.test(s)||reserved.has(s))refuse(at);at++;return s}
   function integer(){const s=peek();if(!s||!/^(0|[1-9][0-9]{0,3})$/.test(s))refuse(at);at++;return Number(s)}
   function syntax(f){if(++depth>24)refuse('depth');const out=f();depth--;return out}
-  function atom(){if(eat('(')){const e=expr();take(')');return e}return /^[0-9]/.test(peek()??'')?integer():word()}
+  function atom(){
+    if(eat('(')){const e=expr();take(')');return e}
+    if(/^[0-9]/.test(peek()??''))return integer()
+    const name=word()
+    if(eat('(')){take(')');return ['call',name]}
+    return name
+  }
   function sum(){let e=atom();while(eat('+'))e=['+',e,atom()];return e}
   function expr(){return syntax(()=>{let e=sum();if(eat('<'))e=['<',e,sum()];if(eat('?')){const yes=expr();take(':');e=['?',e,yes,expr()]}return e})}
   function awaitSite(){
@@ -32,7 +38,11 @@ export function parseClosureSource(source) {
   function branch(){return peek()==='{'?block():stmt()}
   function stmt(){return syntax(()=>{
     if(eat('let')){const n=word();take('=');return [['let',n,expr()]]}
-    if(eat('const')){const n=word();take('=');return [['await',n,awaitSite()]]}
+    if(eat('const')){
+      const n=word();take('=')
+      if(peek()==='await')return [['await',n,awaitSite()]]
+      sequence('(',')','=>');return [['closure',n,word()]]
+    }
     if(peek()==='await')return [['await',null,awaitSite()]]
     if(eat('return')){
       const value=expr()

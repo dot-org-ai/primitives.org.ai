@@ -1041,3 +1041,7 @@ Direct async/mixed initiation independent source model:
 
 Independent source grammar integration:
 - node --check closure-source-parser.mjs; rerun compare-closure-source-reference.mjs and compare-closure-loop-reference.mjs on 13676e9c, and compare-closure-initiation-reference.mjs on f5046281. All 13 triples still pass using independently parsed actual producer text (sync side fixture remains a manual reference). Additional source drift, malformed expression, and trailing statement controls in source harness.
+
+Nested closure allocation and source-owned choice wire:
+- f132dda46f2df158d2704ce13a13699287d0e71d: bun test experiments/durable-follow-up/lexical-callable.test.mjs (35 with challenge-nested-allocation-equal-payload.patch); from this ledger bun compare-closure-allocation-reference.mjs ~/projects/.esm-proof-audit/f132dda (3 independent parser/model/linked projections).
+- f0e1d31e958b551cc8f98456d6778910c64618f2: same coexistence command (114).

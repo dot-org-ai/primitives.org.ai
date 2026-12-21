@@ -1,0 +1,54 @@
+diff --git a/experiments/durable-follow-up/lexical-callable-fixtures/nested-reply/native.mjs b/experiments/durable-follow-up/lexical-callable-fixtures/nested-reply/native.mjs
+index b6eac7f..8290cdf 100644
+--- a/experiments/durable-follow-up/lexical-callable-fixtures/nested-reply/native.mjs
++++ b/experiments/durable-follow-up/lexical-callable-fixtures/nested-reply/native.mjs
+@@ -9,7 +9,7 @@ const checkpoints = [], sameTurn = process.argv[3] === 'same-turn'
+ let firstMicrotask
+ for (const owner of process.argv[2] === 'forward' ? [0, 1] : [1, 0]) {
+   checkpoints.push([...trace])
+-  jobs[owner][process.argv[2] === 'reject-right' && owner === 1 ? 'reject' : 'resolve'](process.argv[2] === 'reject-right' && owner === 1 ? 'fixture' : [4, 9][owner])
++  jobs[owner][process.argv[2] === 'reject-right' && owner === 1 ? 'reject' : 'resolve'](process.argv[2] === 'reject-right' && owner === 1 ? 'fixture' : [4, Number(process.argv[4] ?? 9)][owner])
+   if (!sameTurn) await new Promise(setImmediate)
+ }
+ if (sameTurn) await new Promise(resolve => queueMicrotask(() => { firstMicrotask = [...trace]; resolve() }))
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index cfccae8..7c46836 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -1328,9 +1328,9 @@ test('an owned resume allocates and calls a new lexical closure over that invoca
+   assert.match(requiredLinkedEnvelopeCapability(envelope), /\+nested-reply-call\+/)
+   const sites = verifyNamespaceSourceMapping(sources, entry, paired).sites.filter(({ kind }) => kind === 'factory-create')
+   assert.deepEqual(sites.map(({ captureWrite }) => [captureWrite.nested, captureWrite.captures]), [['read', 'incoming'], ['read', 'incoming']])
+-  for (const reject of [false, true]) {
++  for (const [reject,rightValue] of [[false,9],[false,4],[true,9]]) {
+     const options = { exportRead: { module: entry, export: 'latest', type: 'number', cell: entry + ':latest' },
+-      fixtureReplyBatch: [{ owner: './right.mjs', occurrence: 1, fulfilled: !reject, ...(!reject ? { value: 9 } : {}) },
++      fixtureReplyBatch: [{ owner: './right.mjs', occurrence: 1, fulfilled: !reject, ...(!reject ? { value: rightValue } : {}) },
+         { owner: './left.mjs', occurrence: 1, fulfilled: true, value: 4 }] }
+     const machine = createLinkedModuleStepper(envelope, options), records = []
+     for (let rec; (rec = machine.step());) records.push(rec)
+@@ -1341,13 +1341,22 @@ test('an owned resume allocates and calls a new lexical closure over that invoca
+       return s.module
+     }))
+     assert.deepEqual(allocations, reject ? ['./left.mjs'] : ['./right.mjs', './left.mjs'])
++    if(!reject && rightValue===4){
++      const delivery=records.filter(r=>r.job.kind==='deliver-namespace-fixture')
++      assert.equal(delivery.length,2)
++      assert.equal(delivery[0].job.value,delivery[1].job.value)
++      const forged={format:linkedReplayWitnessFormat,envelope,prefix:structuredClone(records)}
++      const target=forged.prefix.filter(r=>r.job.kind==='deliver-namespace-fixture')
++      target[0].job=structuredClone(target[1].job)
++      assert.throws(()=>replayLinkedModulePrefix(envelope,forged,options),/prefix mismatch/)
++    }
+     const result = machine.result()
+     const native = JSON.parse(execFileSync('node', ['--max-old-space-size=32',
+-      fileURLToPath(new URL('native.mjs', files)), reject ? 'reject-right' : 'reverse', 'same-turn'],
++      fileURLToPath(new URL('native.mjs', files)), reject ? 'reject-right' : 'reverse', 'same-turn', String(rightValue)],
+     { timeout: 2000, maxBuffer: 8192, env: { PATH: process.env.PATH } }))
+     assert.deepEqual({ trace: result.trace.map(([, value]) => value),
+       ...(result.output ? { latest: result.output.value } : { reason: 'fixture' }) },
+     { trace: native.trace, ...(native.latest !== undefined ? { latest: native.latest } : { reason: native.reason }) })
+-    assert.deepEqual(records[4].after.capturedParameters.map(({ value }) => value), reject ? [11, 11] : [11, 20])
++    assert.deepEqual(records[4].after.capturedParameters.map(({ value }) => value), reject ? [11, 11] : [11, 11+rightValue])
+   }
+ })
