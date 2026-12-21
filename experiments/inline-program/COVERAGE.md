@@ -1364,3 +1364,14 @@ single-owner pause, not arbitrary async namespace topology. Native class
 fixture matches equal scalar values and distinct referents, with two
 allocated IDs, no heap at argument await, and no caller snapshot accepted
 by this API. Not inheritance/private/static/generic class parity; no proof.
+
+### Derived super phases / typed base and derived / base-only wire
+5c907cf (10 typed), 376f6ed (11 typed), 2c939c0 (2 augmented native/step),
+deac93b (55 mixed wire, base class only). Independent authored derived
+variation changes super(delta+2) to super(delta+9). Native trace is empty
+until the manually released constructor-argument gate; receiver remains
+absent in lowered begin frame. After release at 4, both compute [16,28] and
+phase order base-field/base-body/derived-field/derived-body. Early this is
+refused by source admission, not demonstrated as runtime uninitialized-this
+TDZ for this prototype. Base wire rejects wrong owner/no caller heap and
+matches argument rejection without allocation. Not generic class proof.

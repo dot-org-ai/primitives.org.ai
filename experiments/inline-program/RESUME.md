@@ -793,3 +793,9 @@ Common namespace descriptor and initial bounded class detached gates:
 - 09b635980425a0ca64568f715381bc7b68a4ecfd: same coexistence command (54).
 - c0c7e0a35f3faee7ed6fa1d6dfb2c57413552244: bun test experiments/durable-follow-up/namespace-async.test.mjs (3 with challenge-namespace-same-type-foreign-producer.patch).
 - 2711f37f1cc9a4813e49e32813a4d9260a861f20: bun test experiments/durable-follow-up/portable-class.test.mjs (1).
+
+Base/derived typed class and base wire detached gates:
+- 5c907cf0f3941a45d02ae00c83b39625d9523bd5: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (10).
+- 376f6edeb42a2648f2a745d4fccc03dba2971128: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (11).
+- 2c939c025a34c008722c03cda02583d2c9f45e50: bun test experiments/durable-follow-up/portable-class.test.mjs (2 with challenge-derived-super-shift.patch).
+- deac93bc799ce3f2888a831ec71fc083d2e3961f: same coexistence command (55, base only).

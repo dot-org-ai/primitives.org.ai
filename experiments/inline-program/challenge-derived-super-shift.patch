@@ -1,0 +1,28 @@
+diff --git a/experiments/durable-follow-up/portable-class.test.mjs b/experiments/durable-follow-up/portable-class.test.mjs
+index c3b298b..ba263d8 100644
+--- a/experiments/durable-follow-up/portable-class.test.mjs
++++ b/experiments/durable-follow-up/portable-class.test.mjs
+@@ -67,6 +67,23 @@ test('super initializes base fields and runs base constructor before derived fie
+     assert.deepEqual(actual.result,[obj.base,obj.derived])
+     assert.deepEqual(actual.trace,trace)
+   }
++  const variant=lowerDerivedClass(input.replace('super(delta+2)','super(delta+9)'))
++  let release
++  const waiting=new Promise(resolve=>{release=resolve})
++  trace.length=0
++  class Shifted extends Base {
++    derived=(trace.push('derived-field'),this.base+7)
++    constructor(delta){super(delta+9);trace.push('derived-body');this.derived=this.derived+5}
++  }
++  const nativePending=(async()=>new Shifted(await waiting))()
++  assert.deepEqual(trace,[])
++  assert.deepEqual(beginDerivedClass(variant).heap,[])
++  release(4)
++  const shifted=await nativePending
++  const modeled=finishDerivedClass(variant,{id:0,value:4})
++  assert.deepEqual(modeled.result,[shifted.base,shifted.derived])
++  assert.deepEqual(modeled.result,[16,28])
++  assert.deepEqual(modeled.trace,trace)
+   assert.throws(()=>lowerDerivedClass(input.replace('super(delta+2);this.derived=this.derived+5;',
+     'this.derived=this.derived+5;super(delta+2);')),/Outside/)
+   assert.throws(()=>lowerDerivedClass(input.replace('derived=this.base+7','base=this.base+7')),/Outside/)
