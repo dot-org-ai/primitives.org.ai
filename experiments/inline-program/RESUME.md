@@ -886,3 +886,9 @@ Same-turn wire and standards computed compound write detached gates:
 - f4db5863ec2a248d584ed03851395e57af77fb0a: bun test experiments/durable-follow-up/portable-accessor.test.mjs (4 with challenge-computed-key-lookalike-receiver.patch).
 
 Computed compound assignment wire detached gate: 111236be6528bca23b8fb5d7a445d7bbf447e8e3, same coexistence command (69 with challenge-computed-wire-read-write-receipt.patch).
+
+Shared closure transition gate: 7f2d5c83cb0107a430b8b2a63d0f611b45c84028.
+bun test experiments/durable-follow-up/lexical-callable.test.mjs (9,
+with challenge-closure-argument-swap.patch), plus node
+check-closure-addition-boundaries.mjs here (180 + four controls). Candidate
+ClosureAddition.lean has not been elaborated or kernel-checked.

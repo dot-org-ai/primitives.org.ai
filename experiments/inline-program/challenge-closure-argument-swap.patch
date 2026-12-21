@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index cadcee7..1e0e57e 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -312,6 +312,11 @@ test('one lowering carries distinct scalar operands through suspended call frame
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: prefix.slice(0, 1) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, prefix[1])
+     const forged = structuredClone(witness)
++    const swapped=structuredClone(witness)
++    const [left,right]=swapped.prefix[0].after.asyncClosureFrames
++    ;[left.argument,right.argument]=[right.argument,left.argument]
++    assert.deepEqual([left.argument,right.argument],[5,2])
++    assert.throws(()=>replayLinkedModulePrefix(envelope,swapped,options),/prefix mismatch/)
+     forged.prefix[0].after.asyncClosureFrames[0].argument = 5
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)
+   }

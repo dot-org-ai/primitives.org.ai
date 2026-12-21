@@ -1599,3 +1599,27 @@ predicate, not independently verify JavaScript coercion rules. The modeled
 suspend takes a completion directly, so transport ticket matching/custody
 is outside the theorem. Finite native 60 and symbolic 27/three mutants
 rechecked; candidate still unchecked and model-only.
+
+### Shared captured-cell addition: mathematical bridge, not a runtime theorem
+
+7f2d5c83 (9 native/linked with extra control). Swap the two real pending
+scalar arguments 2 and 5, preserving the exact set of arguments and both
+closure owners. Replay rejects under both fulfillment and rejection;
+genuine histories match native. Existing pure JavaScript helper has no
+scheduler or RPC semantics.
+
+After descriptor and input validation reduces the operand to integer d in
+[0,9999], with captured integer c in [-M,M], M=2^53-1, mathematical theorem:
+a fulfilled step with c+d in [-M,M] returns c+d and write (c,c+d); with
+sum outside, it rejects as invalid rather than proposing a write. A valid
+rejected completion produces no write regardless of what its hypothetical
+sum would be. IEEE-754 integers and their in-range integer sum are exact;
+mathematical Int abstracts signed zero. Both signed-zero directions are
+separately checked with Object.is. The model treats two already distinct
+cells as pair updates; final pair commutes, not observation logs or
+delivery order. The immutable-argument and target-owner checks live
+outside the arithmetic lemma. The finite BigInt oracle independently
+checks 180 branches plus two invalid inputs and two signed-zero checks,
+including overflows. ClosureAddition.lean encodes a candidate; no local
+kernel check, install, source-to-runtime refinement, or proof over Number
+observations.
