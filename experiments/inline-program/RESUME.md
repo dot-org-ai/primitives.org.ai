@@ -1975,3 +1975,30 @@ The registered socketless Cap’n Web batch preserves the v5 vector and
 refuses valid cross-owner vectors and injected receipts. Private step/heap/queue
 state stays off wire. No cursor restoration or general proof claim.
 Original old WIP and independent live-cursor branch untouched; nothing pushed.
+
+### Registered live Array cursor across intrinsic suspension
+
+Recovered integration branch `codex/graphdl-registered-v5-recovered` is now
+`a996f5559232943bfee9978453b98e6ff1861cf4` in `~/esm-v5-recovered.xEu01C/rpc`.
+Pin primitives `d7d4862e6f65883303b53478d4c10717fa030cde` and RPC
+`7cc070f0bc386bd0c75dd470ae2f0bd702090758` from the read-only local clones
+`~/v6-reverify.3tvC2I/{primGit,rpcgit}` using manifest env
+`CURSOR_PRIMITIVES_REPO` and `CURSOR_RPC_REPO`. Prerequisite
+`PRIMITIVES_REPO` still points at the original primitives object database.
+Focused 1/1; fresh full manifest **287/287**, zero failures (Bun 1.3.4,
+reported 90.16s; `~/esm-v5-recovered.xEu01C/cursor-full.log`).
+
+Same Program bytes reach both independent and linked interpreters, matching
+all private steps. Checked TS 5.9.3 emits byte-exact archived source for
+three native 9/0/reject controls. An existing cursor's same array extends
+from length 1 to 2 on resume and the cursor reads its next index; failure
+retains index/length 1 and publishes no export. Actual registered Cap’n Web
+one-batch wire withholds all private state, preserves the prior v6 lane and
+byte vector, and refuses admitted cross-registration substitutes as well as
+external receipts. No production endpoint, restoration, or formal proof.
+
+Separate independent bounded repeated-await for-of cut, not registered mixed
+at this checkpoint: primitives `9d4a117ae02455cf0447f94d391b917f6481142e`,
+RPC `8753ed04204e55006a272249125ddd7e67ad863d`; reported and durable
+`~/v6-reverify.3tvC2I/loop-full.log` confirms 312/312 across 53 files (69.59s).
+Original old WIP and shadow clones untouched; nothing pushed.
