@@ -957,3 +957,12 @@ route outcomes are valid, cell tokens are unique canonical identities and
 alternatives are already resolved. This verifies finite model cases only,
 not arbitrary graph traversal, caching, implementation refinement, or
 runtime evaluation. Prior linking lemma remains a candidate.
+
+9acd0a4b supersedes prior adapter-unavailable note for the new explicit
+synchronous open-SCC profile, not the generic queued profile. Actual
+canonical envelope execution and its in-process wire agree with native
+cyclic precedence/TDZ; missing explicit resolution fails at link. Mutated
+async step/false topology reject. An independent replay check changes one
+member's derived CycleRoot from barrel to itself without changing its
+requests or events; rejects. Prior 105 finite explicit-precedence model
+checks are separate, not a proof of this implementation.

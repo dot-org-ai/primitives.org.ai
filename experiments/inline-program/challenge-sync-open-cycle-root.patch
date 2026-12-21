@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/reexport-esm.test.mjs b/experiments/durable-follow-up/reexport-esm.test.mjs
+index 7b01ec3..fd2c819 100644
+--- a/experiments/durable-follow-up/reexport-esm.test.mjs
++++ b/experiments/durable-follow-up/reexport-esm.test.mjs
+@@ -115,6 +115,12 @@ test('cyclic re-export preserves explicit precedence and defining-cell identity
+       const machine = createLinkedModuleStepper(envelope), first = machine.step()
+       assert.deepEqual(replayLinkedModulePrefix(envelope, { format: linkedReplayWitnessFormat, envelope, prefix: [] }).next, first)
+       assert.equal(first.after.modules.find(({ url }) => url === './left.js').cycleRoot, './barrel.js')
++      const forgedRoot=structuredClone(first)
++      forgedRoot.after.modules.find(({url})=>url==='./left.js').cycleRoot='./left.js'
++      assert.throws(()=>replayLinkedModulePrefix(envelope,{
++        format:linkedReplayWitnessFormat,envelope,prefix:[forgedRoot],
++      }),/prefix mismatch/)
++
+       assert.throws(() => createLinkedModuleStepper({ ...envelope, format: linkedEnvelopeFormat }), /closed two-module SCC/)
+       const forged = structuredClone(envelope)
+       forged.modules.find(({ url }) => url === './right.js').steps.push(['pause', 1])

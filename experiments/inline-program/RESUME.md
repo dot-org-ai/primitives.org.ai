@@ -613,3 +613,8 @@ challenge-reexport-unique-star-no-fallback.patch).
 Finite linker model: node checked-bounded-export-precedence.mjs from the
 durable ledger experiments/inline-program directory. No Lean/Lake, Coq, or
 Z3 executable found on PATH or Lean shims; no dependency install.
+
+Canonical synchronous open SCC 9acd0a4b9825b4b4f2a5375146206659695de3a4,
+detached ~/projects/.esm-proof-audit/9acd0a4b:
+bun test experiments/durable-follow-up/{reexport-esm,linked-capability,linked-ring,linked-stepping}.test.mjs
+(45; reexport-esm alone 2 with challenge-sync-open-cycle-root.patch).
