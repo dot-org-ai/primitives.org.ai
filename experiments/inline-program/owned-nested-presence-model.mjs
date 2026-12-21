@@ -13,7 +13,7 @@ export function nestedModel(tape) {
       assert(prior===undefined||prior?.ref!==undefined)
       if(prior===undefined) {
         const id=allocate()
-        journal.push(['install',scope.get(holder),key,id])
+        journal.push(['install',scope.get(holder),key,id,parent.has(key)?'undefined':'missing'])
         parent.set(key,{ref:id})
       }
       scope.set(arg,parent.get(key).ref)
