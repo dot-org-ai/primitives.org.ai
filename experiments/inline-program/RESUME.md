@@ -463,3 +463,8 @@ Finally frontier under ~/projects/.esm-proof-audit:
 - f45eb8c902c45c5e8d295e3dd37d6882da50710d: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (26).
 - b4f1cffdec4a3ba19cb9ae84285dcedb67c85d7e: bun test experiments/durable-follow-up/portable-step-state.test.mjs (37, also 37 with challenge-finally-frontier-omission.patch).
 - ad7ef15bfd36fb39104764a95d4ea77feefa9fe5: same coexistence command (27, terminal outcomes only for finally alignment).
+
+Finally alignment and Promise.all gates under ~/projects/.esm-proof-audit:
+- 0e5e9429cc56dfd7e3544e4f564d5332a1e7253c: same coexistence command (27).
+- 6cd615490dc8bfb3cb04bdef28e8cfaf3a4bc89b: bun test experiments/durable-follow-up/portable-step-state.test.mjs (38; 38 with challenge-promise-all-winner.patch).
+- c2c271da5a93cb8c9c23e070daa9c7d63a208ec0: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (27).

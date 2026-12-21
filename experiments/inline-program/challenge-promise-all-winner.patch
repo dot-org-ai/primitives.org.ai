@@ -1,0 +1,27 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index d0d94c9..eddfe3e 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1512,12 +1512,22 @@ test('fixed Promise.all input jobs retain position and first queued rejection',
+       let cell=2
+       const expected=await Promise.all([Promise[left](cell=cell+1),Promise[right](cell=cell*2)])
+         .then(a=>({kind:'return',value:a[index]}),value=>({kind:'throw',value}))
++      const invalidUnselected = clone(plan)
++      invalidUnselected.instructions.find(([op]) => op === 'awaitAllIndex')[1][1-index] = 'external'
++      assert.throws(() => startExplicitState(invalidUnselected,2), /Outside/)
+       let state=startExplicitState(plan,2)
+       const jobs=[]
+       let edge
+       for(let i=0;i<60;i++){
+         if(state.frame.reaction) {
+           jobs.push(state.frame.reaction)
++          if (left === 'reject' && right === 'reject' && state.frame.reaction.kind === 'resume-await') {
++            const laterWinner = clone(state)
++            assert.equal(laterWinner.frame.reaction.settled.value, 3)
++            laterWinner.frame.reaction.settled.value = 6
++            assert.throws(() => stepExplicitState(plan,laterWinner), /Outside/)
++          }
++
+           assert.throws(()=>stepExplicitState(plan,clone(state),{kind:'resolve',value:0,step:0}),/Outside/)
+         }
+         const next=stepExplicitState(plan,clone(state))

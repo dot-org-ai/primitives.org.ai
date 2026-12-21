@@ -695,3 +695,11 @@ replay control drops the restore action while retaining adoption; it rejects
 for normal cleanup of either initial settlement. ad7ef15 checks terminal
 wire conformance but not exact cross-reader frontier alignment. No general
 Promise semantics or proof claim.
+
+0e5e942 advances wire finally evidence from terminal outcomes to aligned
+frontier and timing fixtures. 6cd6154 separately verifies bounded Values
+Promise.all scalar projection and ordered input reactions, never external
+reply. Independent checks reject second rejection payload replacing first
+winner, and reject unsupported operation on nonprojected index during
+admission. c2c271d separately covers bounded Module aggregate jobs.
+No general array or iterator support, external authority, or proof.
