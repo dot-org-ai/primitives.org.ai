@@ -1215,3 +1215,9 @@ Common parameter frame and prior wires:
 - 1fee9476cf0526d20f2ed3c841506644c4ab4bbe: bun test experiments/durable-follow-up/lexical-callable.test.mjs (67); ledger bun check-common-parameter-frame-control.mjs ~/projects/.esm-proof-audit/1fee9476 (independent native alpha-renamed raw/default event projection).
 - 4cf2c951c33d5e31f1bbce79b3118a8809f10c6e: same coexistence command (156; prior rest forwarding).
 - 18f3a7528d59aba7db800d378abb0e6cecdbf9f9: same coexistence command (157; prior indexed array definitions and lock, not the new frame).
+
+Named early return, prior common-frame wire, and bounded conversions:
+- b3931eac4b074ece7c473d80d86c7c4ce67c5be8: bun test experiments/durable-follow-up/lexical-callable.test.mjs (68); ledger bun check-same-return-scope-control.mjs ~/projects/.esm-proof-audit/b3931eac (same result and distinct effect/scope).
+- 91fbcf6ed56e32c8dcf23dcdfc59f144ebc22c26: same coexistence command (158; prior common parameter frame, not named early return).
+- 02ac9f9150358a906eff56d2b83617c534ba168f: bun test experiments/durable-follow-up/portable-numeric.test.mjs (5).
+- 18d30473c176ecc8bbeb57a42bb3d750a7525793: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (53).

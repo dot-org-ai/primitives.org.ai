@@ -1905,3 +1905,7 @@ The bounded rest-forward evaluator consumes the invocation's own raw rest slice 
 ### Shared parameter frame: raw actuals vs initialized formals
 
 The bounded strict/default frame preserves supplied tuple separately from defaulted values. Independent native alpha rename and different default arithmetic show omission and explicit undefined both initialize second formal to 9 while preserving raw [2] versus [2,undefined-tag]; explicit zero is supplied and has no default event. Native arguments.length and original slot presence still differ, and traces/export agree. This is not the earlier default-only normalized tuple observation and not a general arguments implementation. Separate 4cf2c95 and 18f3a75 wire checkpoints transport prior owned rest forwarding and indexed array definitions respectively (the latter coexists with prior wiring); neither claims the new frame behavior or a proof.
+
+### Named early return and prior strict/default wire
+
+Independent equal-result fixture changes the later branch offset so early and fallthrough return 13 at the same first input. Native traces still distinguish helper arguments 3 vs 2. Linked branch local initializes only on the selected early arm, and reading it from the fallthrough is refused before execution. The earlier 91fbcf6 wire checkpoint covers common raw-actual/defaulted-formal behavior, not this early-return grammar. Separate bounded Number/String primitive coercion and unchanged checked emit suites pass; neither general object coercion nor new wire or theorem is implied.
