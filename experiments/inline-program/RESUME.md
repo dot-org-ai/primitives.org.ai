@@ -3615,3 +3615,26 @@ evidence even if terminal held. Native corroborates effects/error
 classification, not private frame. Candidate worker has pin. No arbitrary
 cycle, top-level await, source compiler, dynamic resolver, admission or
 runtime changes by audit.
+
+### Exact cyclic structural lexical cut audit
+
+Pinned neutral `56a5c5f1f7e2d59b4b8515e1bde908badc62c4de` / RPC
+`cbe2f16a05270f00c6f6e8956a13dea1b407c0bf`, clean two-family focus
+**4/4**, prepared broad **413/413**, 92 files. Independent byte checks
+confirm exact cyclic oracle+six fixture modules; prepared TS 5.9.3
+throwing peer's inferred void emits the expected TS2345 diagnostics
+separately from native runtime throw17. Historical linker sees a
+declaration-only carrier with callable sentinel and no effects. Separate
+bounded cyclic interpreter instantiates peer callable, leaves entry cell
+uninitialized before owner eval, produces genuine early runtime read TDZ
+or explicit throw17 with equal trace [1], and reads 4 then 6 when deferred.
+Moved source declaration yields same exact carrier and tested TDZ.
+
+Independent negative: foreign-slot write fails decoding, while moving an
+otherwise own write before its one lexical initializer passes reader shape
+checks and is refused during execution via a local invalid-init-phase error.
+This is not preflight validation for every temporal order and not a
+native ReferenceError parity claim outside the held cases. Artifacts and
+actual native/wire observations are bounded; no runtime/registration
+edits by audit. Logs
+`~/esm-v5-recovered.xEu01C/closed-cycle-audit.jrPR17/{focus,independent-controls}.log`.
