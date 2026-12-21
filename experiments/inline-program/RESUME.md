@@ -1321,3 +1321,9 @@ Ready BigInt/4 actual wire and three retained captures:
 - ff70189276d8fe855b80945b0c089f426c7405b4: same coexistence command (184; genuine checked ESM BigInt → Values). Ledger bun check-bigint-equal-output-branches.mjs ~/projects/.esm-proof-audit/3244500 (independent equal result, 0n vs 0 tapes, positive direct skip).
 - 61efcc626b459b29ac81514b29af5d753eae9ec8: bun test experiments/durable-follow-up/lexical-callable.test.mjs (87; three captures).
 - 93197bd707a5da0b9463f81742313340ac1c8f26: same coexistence command (183; earlier pair wire, not three).
+
+Shared var and prior private three wire, plus safe bounded fromEntries:
+- ec2cc45d543c41be72828eb4d7437105f667e3c0: bun test experiments/durable-follow-up/lexical-callable.test.mjs (88); ledger bun check-var-let-owned-capture.mjs ~/projects/.esm-proof-audit/ec2cc45d (native [2,2] vs [0,1], genuine opposite plan swap rejected).
+- f1c5f52465e5abc60dc465fd54b030f83c72aa65: same coexistence command (185; prior two and three private captures).
+- ce79d9ea04ca7328f5cc6959e5b76adb3388583c: bun test experiments/durable-follow-up/portable-accessor.test.mjs -t 'Object.fromEntries consumes bounded' (1).
+- 362ee97da386b7f211506362497e9bc73d155979: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs -t 'typed Object.fromEntries emits unchanged' (1). No fromEntries/var wire at these pins.
