@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/portable-map.test.mjs b/experiments/durable-follow-up/portable-map.test.mjs
+index 88efbfa..f6fd06c 100644
+--- a/experiments/durable-follow-up/portable-map.test.mjs
++++ b/experiments/durable-follow-up/portable-map.test.mjs
+@@ -88,6 +88,12 @@ test('live Map iterator skips deleted key and sees append/reinsert after owned p
+    [first,it.next().value,it.next().value,it.next().value,it.next().done])
+  assert.throws(()=>finishMapIterator(plan,{...initial,cursor:0},{id:0,value:key}),/Outside/)
+  assert.throws(()=>finishMapIterator(plan,initial,{id:1,value:key}),/Outside/)
++ // Reconstructed post-resume iterator has skipped b’s tombstone and visited
++ // c at slot 2; its cursor 3 cannot replace the genuine pre-reply cursor 1.
++ const later={...initial,cursor:3}
++ assert.throws(()=>finishMapIterator(plan,later,{id:0,value:key}),/Outside/)
++ assert.deepEqual(finishMapIterator(plan,initial,{id:0,value:key}),['a','c','b',9,true])
++ assert.throws(()=>finishMapIterator(plan,initial,{id:0,value:'c'}),/Outside/)
+  const changed=structuredClone(plan);changed.values[4]=99
+  assert.throws(()=>finishMapIterator(changed,initial,{id:0,value:key}),/Outside/)
+  assert.throws(()=>lowerMapIterator(source.replace('m.keys()','m.entries()')),/Outside/)

@@ -983,3 +983,9 @@ Source throw vs equal return, and local Map object identity:
 - 2eb518c1a8e5d4f7431fbed6325f34d372e8b24b: bun test experiments/durable-follow-up/portable-map.test.mjs (2 with challenge-map-alternate-identical-key.patch).
 - 88256849689f9819a484eb31dc8d4fe7c482b96f: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (36).
 - d5b5701215454ec9bedf0526e82e003083ecc2ec: same coexistence command (95).
+
+Awaited source catch, Map object keys and live Map iteration:
+- 6b54d657928b55a9e152d74adde42156b3436964: bun test experiments/durable-follow-up/portable-map.test.mjs (3 with challenge-map-later-cursor.patch).
+- dffc7417bc27a94421f39db9fc03ba6eea0f4a8d: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (37).
+- 71fb50e69fa4e36ce4be5e19a189801d9af2dc6b: same coexistence command (97).
+- 86f8f9016d3d8e49ba7acb83b93b98fc264cc509: same coexistence command (98).
