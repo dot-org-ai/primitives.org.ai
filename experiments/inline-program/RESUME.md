@@ -3752,3 +3752,27 @@ Prepared structural-TLA broad rerun at the current pinned workline
 `structural-tla-full-rerun.log` ends 419/419, distinct from the original
 411/419 log. No stabilization fix identified in exact refs yet; a green
 rerun does not erase the earlier default failures or identify their cause.
+
+### SCC tuple-dispatch robustness and independent broad replay
+
+Exact RPC `be9534da8a830c09d002be912f3a72ab91ea00b6` with unchanged
+primitives `4f0cd087b506d4caa65d0955f4a3a520b3ef7c54`: clean isolated
+archive ring **44/44**, default broad **419/419** across 94 files
+(91.58s); prepared worker broad **419/419** independently. Logs
+`~/esm-v5-recovered.xEu01C/scc-position-audit.yKpxxd/{controls,ring,broad}.log`
+and `~/v6-reverify.3tvC2I/structural-tla-position-full.log`.
+Only runtime dispatch read changed: five existing instruction operands
+are read by slot rather than array iteration/destructuring. Existing
+opcode-specific array/length/operand/profile validation precedes the
+internal structuredClone and dispatch; no intake, format, scheduling
+or expected result changed. Independently refused malformed null,
+array-like, missing/extra/incorrect operands, and out-of-profile await;
+mutating the caller's original tuple after creation did not change the
+cloned executed observation.
+
+Prior detached pre-TLA pair **405/413** reproduces the same eight
+old instruction-destructure TypeErrors, so symptom predates structural
+TLA source/runner addition. Earlier unpatched default rerun **419/419**
+also demonstrates intermittence. The patch avoids one dispatch
+iteration path; paired greens do not establish a Bun/JSC root cause
+or universal stability. No audit runtime, admission, or API edit.
