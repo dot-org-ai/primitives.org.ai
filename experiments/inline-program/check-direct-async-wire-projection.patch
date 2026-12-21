@@ -1,0 +1,14 @@
+--- coexistence.test.mjs
++++ coexistence.test.mjs
+@@ -20487,6 +20487,11 @@
+       assert.deepEqual({...terminal[index],checkpoints,awaits:checkpoints.length},native(modes.get(name)))
+     }
+     assert.deepEqual(terminal.map(result=>result.latest),[10,18,undefined])
++    console.log('ACTUAL_ASYNC_WIRE_PROJECTION '+JSON.stringify(terminal.map((row,index)=>{
++      const trace=[],checkpoints=[]
++      for(const step of history[index]){if(step.delivered)checkpoints.push([...trace]);trace.push(...step.observations)}
++      return {...row,checkpoints,awaits:checkpoints.length}
++    })))
+     assert.deepEqual(published,['lt','ge'])
+   }finally{globalThis.fetch=saved}
+ })

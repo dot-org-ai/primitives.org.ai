@@ -72,7 +72,7 @@ function project(after){
 const phases=['deliver-namespace-fixture','resume-async-closure','resume-async-closure-caller']
 function compare(replies){
  const opts={fixtureReplies:replies,exportRead}, m=createLinkedModuleStepper(envelope,opts)
- const model=init(), records=[], observed=[]
+ const model=init(), records=[], observed=[], checkpoints=[]
  let bridgeStarted=false, compared=0
  for(let i=0;i<64;i++){
   const before=m.snapshot()
@@ -89,6 +89,7 @@ function compare(replies){
    assert.deepEqual(observed,model.trace)
    const reply=replies.find(r=>r.owner===owner)
    assert.equal(row.job.occurrence,reply.occurrence)
+   if(phase===0)checkpoints.push(model.trace.map(([,v])=>v))
    advance(model,owner,['delivery','body','caller'][phase],reply)
    assert.deepEqual(project(row.after),model.state)
    const writes=row.signals.filter(s=>s.kind==='write-parameter-cell')
@@ -116,7 +117,10 @@ function compare(replies){
  assert.deepEqual(outcome.trace,model.trace)
  assert.equal(outcome.status,model.failed?'FixtureRejection':'ok')
  assert.equal(outcome.output?.value,model.failed?undefined:model.state[left].visible)
- return {opts,records,outcome}
+ return {opts,records,outcome,projection:{
+  trace:model.trace.map(([,v])=>v),checkpoints,awaits:checkpoints.length,
+  ...(model.failed?{reason:'fixture'}:{latest:model.state[left].visible}),
+ }}
 }
 const reply=(owner,value)=>({owner,occurrence:1,fulfilled:value!==null,...(value!==null?{value}:{})})
 const bounded=Array.from({length:10},(_,n)=>n)
@@ -143,5 +147,7 @@ assert.equal(replayLinkedModulePrefix(envelope,witnessForReplay,authored.opts).r
 const stale={...authored.opts,fixtureReplies:[{...reply(left,4),occurrence:2},reply(right,9)]}
 assert.throws(()=>createLinkedModuleStepper(envelope,stale),/inactive or stale|fixture/i)
 assert.throws(()=>replayLinkedModulePrefix(envelope,witnessForReplay,stale),/inactive or stale|fixture/i)
+if(process.argv.includes('--wire-projection')) console.log('INDEPENDENT_ASYNC_PROJECTION '+JSON.stringify(
+  [4,1,null].map(value=>compare([reply(left,value),reply(right,9)]).projection)))
 if(process.argv.includes('--certificate'))console.log(JSON.stringify({format:'finite-direct-async-projection/1',scope:'d044e387 known pair; left 0-9 or reject, right 0-9',checked}))
 console.log('111 scripted runs (666 exact projected steps), equal source/model observations, stale first occurrence refused')

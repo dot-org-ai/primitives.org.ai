@@ -2021,3 +2021,7 @@ The earlier witness/2 wire gap closes at exact 14550bec: independently reran the
 ### Direct async selected-owner witness
 
 d044e387 narrowly checks a typed direct-closure continuation before receiver use. Independent equal-result/dormant-arm source mutation fails exact witness at reply 4 despite equal visible output, and diverges at reply 1. Owner/site/lexical-selector substitution refuses; an incorrect dynamic occurrence also refuses independently of accepted static diagnostics. Changing the sibling owner can still verify the selected declaration while requiring a distinct exact source map. Validation scope is not execution authority or scheduler/semantics proof. See ASYNC-CONTINUATION-SUBSTITUTION.md for the next real-state bridge obligation.
+
+### Direct async source/target pause-resume projection
+
+An independent bounded source machine now commutes with actual d044e387 owner frames at all six delivery/body/caller stages for 111 scripted runs (including an exhaustive 110-entry finite reply table and replay control). It checks captured value before caller write, untouched sibling, actual selected read roles, rejection effects/no export, and stale occurrence refusal. The finite offline table checks declared cardinality and every case and rejects four report mutations. Exact fb0d5eb instrumentation separately compares three actual wire-observable projections (branches and rejection) to the source-side predictions with no source changes. No arbitrary scheduling, complete capture substitution, kernel proof, or new authorization at either seam.
