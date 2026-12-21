@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 0e05c1e..c5bc7c7 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -5100,6 +5100,11 @@ test('owned async generator queues two wire requests until its own fixture settl
+     assert.deepEqual(edges.map(({results})=>results),[[],[]])
+     assert.deepEqual(references.map(({results})=>results),[[],[]])
+     const lt=edges[0].ticket,rt=edges[1].ticket
++    const beforeMutations=copy([...active])
++    await assert.rejects(async()=>rpc.deliver('right',rt,receipts[0]),/wrong async generator receipt/)
++    await assert.rejects(async()=>rpc.tick('right',rt),/Outside/)
++    assert.deepEqual([...active],beforeMutations)
++    assert.deepEqual(journal,[])
+     await assert.rejects(async()=>rpc.deliver('left',lt,receipts[1]),/wrong async generator receipt/)
+     await assert.rejects(async()=>rpc.deliver('left',rt,receipts[0]),/wrong async generator cursor/)
+     await assert.rejects(async()=>rpc.deliver('left',lt,receipts[0],1000),/external reply/)

@@ -758,3 +758,8 @@ Async generator request queue and quoted export detached gates:
 - f17063d6b33cdf0169decb2474d2e80f9b8c79c2: bun test experiments/durable-follow-up/portable-async-generator.test.mjs (1 with challenge-async-generator-alternate-queued-request.patch).
 - 08a4772018de295423a1ee6d08305bf25df84821: same coexistence command (47).
 - aaee9bc1ff8510a73393dcc319fa0f0cc42c146c: bun test experiments/durable-follow-up/quoted-export.test.mjs (1).
+
+Owned asynchronous generator typed and wire detached gates:
+- c813be74c0d59893dcd3af5650c2c217fe27db7f: same coexistence command (48 with challenge-async-generator-right-before-release.patch).
+- f17063d6b33cdf0169decb2474d2e80f9b8c79c2: bun test experiments/durable-follow-up/portable-async-generator.test.mjs (1 pristine).
+- 4d29e3d2a097bbf19d858652610646a926c1584e: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (5).

@@ -1280,3 +1280,14 @@ Quoted escape spelling that decodes to the same binding accepts the same
 registration, unlike effect-equivalent but structurally retargeted valid plan
 which only the unpinned reader accepts. General asynchronous scheduling and
 request kinds, origin authentication, and code proof are outside this gate.
+
+### Owned async generator queued next over local transport
+
+c813be7 (48 wire), f17063d6 (1 pristine native/step), 4d29e3d (5 typed).
+Both receipts carry the same step and label; independent reverse direction
+tries genuine left receipt on right, followed by right scheduler tick before
+its reply. Both refuse and deep comparison of both active sessions and
+publication journal remains unchanged. After genuine left delivery, only
+left complete values publish and right native comparator remains pending;
+both resume inputs and cleanup agree when own deliveries arrive. Local
+fixture only, not generic scheduling, custody or a proof of code.
