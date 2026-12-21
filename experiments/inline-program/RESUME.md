@@ -1544,3 +1544,8 @@ Pending extracted sibling intrinsic Promise seam audit:
 ### Consolidated own-key ordering
 
 - Exact /18 mixed `b1be5777f461ab64f5d7e7731ed9cb9940da9f3a` detached at `~/projects/.esm-proof-audit/b1be5777`: exact coexistence command independently **221/221**, 0 failures (61.15s). Not /19 mixed.
+
+### Bounded data descriptor transitions
+
+- Exact detached `7ac9e4e96e3cce338348b51d809795c90355482c` at `~/projects/.esm-proof-audit/7ac9e4e`: focused `owned-record.test.mjs owned-data-descriptor.test.mjs` **21/21**, includes /19 local wire+native+replay.
+- `bun check-linked-data-descriptor.mjs ~/projects/.esm-proof-audit/7ac9e4e`: **520** direct normalized descriptor helper rows vs independent model (including SameValue signed zero/NaN/undefined; that breadth is helper-only), **268** authored native define/strict mutation controls, **6** actual linked projections. SameValue redefinition differs from strict write refusal; own nonconfigurable delete fails, inherited delete succeeds without removing parent; prior effects/data unchanged after refused operations. Denied redefining value or enumerability yields identical public outcomes and byte-identical projected replay prefix. Replay accepts the common projection under either independently supplied envelope; not artifact identity/provenance. Strict Set reason yields a different prefix rejected on replay. No arbitrary descriptor coercion/ambient Object operations/formal proof claim.
