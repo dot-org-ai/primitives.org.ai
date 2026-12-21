@@ -539,3 +539,7 @@ Sequential combined and overlapping Values, under ~/projects/.esm-proof-audit:
 Overlap under ~/projects/.esm-proof-audit:
 - e8a1e3d644e9f133978380170e61aeeeafee2fdb: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (38; linked-ring 33 with challenge-module-overlap-early-late-resume.patch).
 - ab283d8196af6f4251adace50b87b1d5e0f9144e and 603f779e4d80906066667b539e82ec0914d9c579: same coexistence command (29 each, Values-only then combined overlap).
+
+Supervised early overlap rejection under ~/projects/.esm-proof-audit:
+- cd64c3b3bc16e5ce8f6e6069929a21fcd0fbe355: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (39); also node --unhandled-rejections=strict --max-old-space-size=32 experiments/durable-follow-up/ring-esm-fixtures/native-pending-groups-rejection.mjs.
+- f2018c6636ff41c1de0b47b16f45ab39491e9858: bun test experiments/durable-follow-up/portable-step-state.test.mjs (53, also 53 with challenge-overlap-rejection-reason.patch).

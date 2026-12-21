@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index c9b4184..14e8da3 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1998,6 +1998,11 @@ test('future overlap rejection stays latent until its own await and then crosses
+   for(let i=0;i<50;i++){
+     if(state.frame.reaction?.settled.kind==='reject'){
+       assert.deepEqual(state.frame.reaction.settled,{kind:'reject',value:'future'})
++      const changedReason=clone(state)
++      changedReason.frame.reaction.settled.value='substitute'
++      assert.throws(()=>stepExplicitState(plan,changedReason),/Outside/)
++      assert.deepEqual(state.tape,[5])
++
+       assert.deepEqual(state.tape,[5])
+       assert.throws(()=>stepExplicitState(plan,clone(state),future),/Outside/)
+       caught=true

@@ -815,3 +815,11 @@ current group. Independent replay refuses splicing A's authentic resume
 right after B settles, and later refuses splicing final module settlement
 where B's distinct await resume must occur. ab283d8 and 603f779 verify
 bounded overlap on mixed wire. No arbitrary await order or durable custody.
+
+cd64c3b/f2018c6 verify latent future-group rejection until its own await.
+Strict Node comparator uses explicit supervision of B's native rejection;
+it does not replace or consume awaited B and is not a claim about modeled
+host notification timing. Independent Values replay edits rejection
+reason after A has advanced and tape is [5]; altered internal state rejects,
+original path matches the native catch/finally. Wire 603f779 predates
+this rejection gate.
