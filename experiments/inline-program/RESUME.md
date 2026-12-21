@@ -575,3 +575,8 @@ Aggregate projection/recreation under ~/projects/.esm-proof-audit:
 - a3443ffe23c497f89c90b26d82e0da96a9f2c8bd: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (43).
 - 09d4c6707cfd0d81f8ee1d7ad1d4a10f8d22115e: bun test experiments/durable-follow-up/portable-step-state.test.mjs (59; 59 with challenge-heap-remove-recreated-field.patch).
 - 16b5cba78aae29d596cced40ce6273467021a012: same coexistence command (35).
+
+Array hole and allSettled field projection under ~/projects/.esm-proof-audit:
+- 07463631c55d0694f4457a1c6b602b739d4191f7: bun test experiments/durable-follow-up/portable-step-state.test.mjs (60; 60 with challenge-array-hole-index.patch).
+- d8eea06d47ea54e744dc6399afdcc344ccd9ce4a: same coexistence command (36).
+- 7e240168f9e0bba98b141cd054e20d08dfb2b92d: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (43).

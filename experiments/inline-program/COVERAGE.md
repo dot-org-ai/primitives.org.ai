@@ -876,3 +876,10 @@ checkpoint; refuses even when the legitimate recreated value is null as
 well as numeric. 16b5cba verifies declared projected scalar feeding paused
 recreation end to end without early publication. Bounded, not general
 properties/heap/Promise semantics.
+
+0746363/d8eea06 test array deletion as a hole preserving length and alias
+identity, with genuine resume writing the intended index. Independent
+replay refuses moving the hole to the other index while preserving length
+and slot count. 7e240168 separately verifies own allSettled record field
+projection to the live binding. No arbitrary sparse construction,
+array objects crossing wire, general lookup or proof.

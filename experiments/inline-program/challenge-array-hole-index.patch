@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index aabd7e5..36e7c93 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2225,6 +2225,10 @@ test('array hole preserves fixed length and shared alias through pause', async (
+     slots:[{present:false},{present:true,value:3}]}]})
+   const reply={step:edge.step,kind:'resolve',value:7}
+   assert.deepEqual(resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply),expected)
++  const shifted=clone(edge.checkpoint)
++  shifted.heap.objects[0].slots.reverse()
++  assert.equal(shifted.heap.objects[0].length,2)
++  assert.throws(()=>resumeSteppedPauseFunction(plan,shifted,reply),/Outside/)
+   for(const mutate of [(x)=>{x.length=1},(x)=>{x.slots[0]={present:true,value:null}},(x)=>{x.id=1}]){
+     const bad=clone(edge.checkpoint);mutate(bad.heap.objects[0])
+     assert.throws(()=>resumeSteppedPauseFunction(plan,bad,reply),/Outside/)
