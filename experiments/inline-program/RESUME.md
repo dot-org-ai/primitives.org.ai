@@ -681,3 +681,7 @@ Independent importer ownership and member receiver gates (detached):
 - f4574ff32044cf3fbeaa56065f24c7d05a93dc5b: bun test experiments/durable-follow-up/linked-dynamic.test.mjs (4, also 4 with challenge-importer-cell-order.patch).
 - 50184a813abd175bc1f355e8a3a6bccad7da4e1d: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (8).
 - 6b17ea31ec32470712ea56b94d5e1592eaf363e7: bun test experiments/durable-follow-up/portable-step-state.test.mjs (75).
+
+Scoped lexical and namespace reflection gates (detached):
+- 93d3261db3ca5ffbab210a5b249787d1b13d0ddc: bun test experiments/durable-follow-up/namespace-esm.test.mjs (2, also 2 with challenge-namespace-explicit-over-star.patch).
+- 86cd1ca06d44b79129e71dacdcb0fa3448370d72: bun test experiments/durable-follow-up/portable-step-state.test.mjs (76).

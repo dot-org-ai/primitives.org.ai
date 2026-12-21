@@ -1096,3 +1096,14 @@ Member/aliased receiver sees the argument write through original object
 identity, while extraction supplies no receiver and throws unless caught.
 Typed this annotation erases without changing behavior. No general
 member/reference semantics, dynamic graph scheduling or code-level proof.
+
+### Namespace reflection and scoped lexical initialization
+
+93d3261d (2 native/fixture wire) and 86cd1ca (76 Values) pass detached.
+Independent native variation retains both conflicting stars and adds an
+explicit re-export of clash; same profile now includes clash in Object.keys
+in sorted order, with both read-only TypeErrors, live alpha and post-write
+keys unchanged except for the additional name. Scoped lexical controls
+distinguish ReferenceError for TDZ, TypeError after evaluating const-write
+RHS, and successful initialization to null, with forged early initialization
+rejected. No generic namespace descriptors/Reflect nor lexical-scope proof.

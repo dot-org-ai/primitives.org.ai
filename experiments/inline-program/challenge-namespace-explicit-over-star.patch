@@ -1,0 +1,33 @@
+diff --git a/experiments/durable-follow-up/namespace-esm.test.mjs b/experiments/durable-follow-up/namespace-esm.test.mjs
+index b25ba6a..231f61a 100644
+--- a/experiments/durable-follow-up/namespace-esm.test.mjs
++++ b/experiments/durable-follow-up/namespace-esm.test.mjs
+@@ -1,5 +1,5 @@
+ import { execFileSync } from 'node:child_process'
+-import { readFileSync } from 'node:fs'
++import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+ import { fileURLToPath } from 'node:url'
+ import { test } from 'node:test'
+ import assert from 'node:assert/strict'
+@@ -73,6 +73,21 @@ test('namespace own keys sort resolved exports; strict assignment fails without
+     fileURLToPath(new URL('./namespace-esm-fixtures/native-reflection.mjs', import.meta.url))],
+   { timeout: 2000, maxBuffer: 8192, env: { PATH: process.env.PATH } }))
+   assert.deepEqual(native, expected.trace.map(([, value]) => value))
++
++  const alternate = {...src, './barrel.mjs': src['./barrel.mjs'] + "\nexport { clash } from './other.mjs';"}
++  const rootPath = mkdtempSync('/tmp/namespace-explicit-')
++  try {
++    for (const [f, body] of Object.entries(alternate)) writeFileSync(rootPath + '/' + f, body)
++    const anotherNative = JSON.parse(execFileSync('node', ['--max-old-space-size=32', '--input-type=module', '-e',
++      'const tape=[]; globalThis.observe=x=>tape.push(x); await import("./entry.mjs"); console.log(JSON.stringify(tape))'],
++      { cwd: rootPath, timeout: 2000, maxBuffer: 8192, env: { PATH: process.env.PATH } }))
++    const alternatePlan = compile(alternate)
++    assert.equal(alternatePlan.format, plan.format)
++    const actual = runStaticGraph(alternatePlan)
++    assert.equal(actual.status, 'ok')
++    assert.deepEqual(actual.trace.map(([, value])=>value), anotherNative)
++    assert.deepEqual(anotherNative, [2,'alpha,beta,clash,default,zebra',8,true,true,8,'alpha,beta,clash,default,zebra'])
++  } finally { rmSync(rootPath,{recursive:true}) }
+   const tdzDir = new URL('./namespace-esm-fixtures/reflection-tdz/', import.meta.url)
+   const tdzPlan = compile(Object.fromEntries(['entry.mjs', 'reader.mjs'].map((file) =>
+     ['./' + file, readFileSync(new URL(file, tdzDir), 'utf8')])))
