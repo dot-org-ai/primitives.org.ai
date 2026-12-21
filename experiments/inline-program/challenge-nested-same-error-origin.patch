@@ -1,0 +1,56 @@
+diff --git a/experiments/durable-follow-up/lexical-callable-fixtures/nested/native.mjs b/experiments/durable-follow-up/lexical-callable-fixtures/nested/native.mjs
+index e1a5259..e56786c 100644
+--- a/experiments/durable-follow-up/lexical-callable-fixtures/nested/native.mjs
++++ b/experiments/durable-follow-up/lexical-callable-fixtures/nested/native.mjs
+@@ -12,7 +12,7 @@ for (const [index, site] of sites.entries()) {
+   if (jobs.length !== index + 1 || done) throw Error('Expected next nested scope')
+   checkpoints.push([...trace])
+   if (mode === 'cleanup-reject' && site === 2) jobs[index].reject(11)
+-  else if (mode === 'body-reject' && site === 1) jobs[index].reject(13)
++  else if (mode === 'body-reject' && site === 1) jobs[index].reject(7)
+   else if (mode === 'catch-reject' && site === 3) jobs[index].reject('outer-await')
+   else jobs[index].resolve([4, 5, 2][site - 1])
+ }
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index bde8dde..8666b28 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -991,6 +991,7 @@ test('catch and finally compose with one later site on both protected-body paths
+ test('inner awaited finally unwinds before the outer catch binds the pending completion', () => {
+   const files = new URL('./lexical-callable-fixtures/nested/', import.meta.url)
+   const entry = './entry.mjs', owner = './producer.mjs'
++  let sourceCause
+   for (const mode of ['return', 'throw', 'body-reject', 'cleanup-reject', 'override', 'catch-reject']) {
+     const suffix = ['return', 'override'].includes(mode) ? '-' + mode : ''
+     const sources = Object.fromEntries(['entry', 'producer', 'barrel', 'side'].map(name => ['./' + name + '.mjs',
+@@ -1004,7 +1005,7 @@ test('inner awaited finally unwinds before the outer catch binds the pending com
+       const fulfilled = !(mode === 'body-reject' && site === 1 || mode === 'cleanup-reject' && site === 2 ||
+         mode === 'catch-reject' && site === 3)
+       return { owner, site, occurrence: index + 1, fulfilled,
+-        ...(fulfilled ? { value: [4, 5, 2][site - 1] } : site === 1 ? { value: 13 } : site === 2 ? { value: 11 } : {}) }
++        ...(fulfilled ? { value: [4, 5, 2][site - 1] } : site === 1 ? { value: 7 } : site === 2 ? { value: 11 } : {}) }
+     })
+     const options = { exportRead, fixtureReplies }, machine = createLinkedModuleStepper(envelope, options), records = []
+     for (let r; (r = machine.step());) records.push(r)
+@@ -1026,10 +1027,20 @@ test('inner awaited finally unwinds before the outer catch binds the pending com
+     else {
+       assert.deepEqual(records[4].after.asyncClosureFrames[0].handlers, [])
+       assert.deepEqual(caught, mode === 'cleanup-reject' ? { kind: 'fixture-rejection', site: 2, value: 11 } :
+-        mode === 'body-reject' ? { kind: 'fixture-rejection', site: 1, value: 13 } :
++        mode === 'body-reject' ? { kind: 'fixture-rejection', site: 1, value: 7 } :
+           { kind: 'throw', value: 7, origin: { kind: 'source', site: 1 } })
+       assert.equal(records[4].after.cells.find(({ id }) => id === exportRead.cell).contents.kind, 'uninitialized')
+     }
++    if(mode==='throw')sourceCause=structuredClone(caught)
++    if(mode==='body-reject'){
++      assert.equal(caught.value,sourceCause.value)
++      const equal={format:linkedReplayWitnessFormat,envelope,prefix:structuredClone(records.slice(0,5))}
++      equal.prefix[4].signals.find(sig=>sig.kind==='enter-closure-catch').caught=sourceCause
++      assert.throws(()=>replayLinkedModulePrefix(envelope,equal,options),/prefix mismatch/)
++      const future={format:linkedReplayWitnessFormat,envelope,prefix:structuredClone(records.slice(0,3))}
++      future.prefix[2].after.asyncClosureFrames[0].handlers=structuredClone(records[4].after.asyncClosureFrames[0].handlers)
++      assert.throws(()=>replayLinkedModulePrefix(envelope,future,options),/prefix mismatch/)
++    }
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 3) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
+     const forged = structuredClone(witness)

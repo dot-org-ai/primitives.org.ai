@@ -995,3 +995,9 @@ Composed catch/finally, live Map transport and overlapping byte views:
 - dec3e4f3ea35f6206e546818db1ed4c0317536a1: bun test experiments/durable-follow-up/portable-byte-view.test.mjs (1 with challenge-byte-view-overlap.patch).
 - 5d7c69652b000d05ed7cedc560326e9ab297c754: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (38).
 - 33b1657b2f6d3438b8974bdf0af580cb91ceb887: same coexistence command (99).
+
+Nested awaited handlers and bounded DataView:
+- ba0622d2ee5cae853dcf28de3c32fd67a19ab429: bun test experiments/durable-follow-up/lexical-callable.test.mjs (26 with challenge-nested-same-error-origin.patch).
+- 914ec30e939bc90a56d282f7deefe1a77c4ab9fe: bun test experiments/durable-follow-up/portable-byte-view.test.mjs (2 with challenge-dataview-negative-input-endian.patch).
+- 062a4058c3da42cf602e0e2481a6bb7d7dbae6dd: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (39).
+- 9a13e051fd6f40b9a2a322ba5515e3897736f515: same coexistence command (102).
