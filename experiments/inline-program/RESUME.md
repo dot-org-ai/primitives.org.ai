@@ -2634,3 +2634,31 @@ of unresolved promises, arbitrary promises/awaits, host scheduling, parser
 accuracy, JS runtime refinement or wire authority. No genuine Lean kernel
 found on scoped local PATH, none run or installed; every JS report still
 says `kernelChecked:false`. No downloads, publication, or approval claim.
+
+## Optional cross-profile evidence composition before existing registry
+
+RPC integration locally at `281ce6a5b40d3b9e4ed5a94a3f2af0dcc205e5c9`. Exact composition RPC
+`66419606bc8e2cf968907c715c61b99678074ae0`, paired primitives
+`7348909779bfd5d8579805a4729235a7617774f5`.
+All five decoder/witness dependency blobs are byte-identical to the
+already staged `c8afdade` copies. Focused 1/1; fresh mixed **305/305**, zero
+failures, 103.16s (`~/esm-v5-recovered.xEu01C/composition-mixed-full.log`).
+
+New guard adds independently supplied source/linked artifact/execution
+pieces above prior per-profile verification. Genuine incompatible pieces
+fail before any network submission, including equal-public pure vs abrupt,
+intrinsic vs GraphDL, same-format different authored source, relabeled
+bytes, substituted linked plan, and a stale same-byte exact source
+description (inline and direct comments). Matching newly verified comment
+evidence still produces identical bytes; a malicious label is not an
+attestation. Same-output alternate ordinary/abrupt and valid changed
+direct intrinsic verify locally but cannot bypass exact registry identity.
+Audited and unaudited four existing original vectors share one actual
+socketless batch; no new language profile, runtime dependency, dispatch
+command, authority, or private payload.
+
+Separate exact independent **341/341**
+(`~/v6-reverify.3tvC2I/composition-evidence-full.log`). Source/linked/byte/
+execution boundaries are a conditional executable relation only, not
+composition of runtime language profiles or production semantic proof.
+No real Lean kernel was run or claimed. Local only.
