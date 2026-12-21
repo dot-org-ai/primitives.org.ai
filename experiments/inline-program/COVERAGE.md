@@ -1235,3 +1235,14 @@ Genuine forced return 9 at the catch yield returns 9 and runs finally
 with original cell 4: assignment has not resumed. Actual native comparison,
 including baseline suspendedStart and no-catch cases. Profile-specific,
 not arbitrary generator/throw semantics or production proof.
+
+### Cross-lane generator receipt and live callable reassignment
+
+25bb66b (45 mixed wire) and a6e0742f (1 native/linked) pass with held-out
+counterfactuals. At the same cursor after A caught throw and B returned, B's
+real terminal ticket is refused on A; both cursors and publication stay
+unchanged, then original continuations still succeed. This checks local
+fixture lane isolation, not authentication, secrecy, or durable custody.
+Owner's genuine alternative callable return point changes 11 to 17; pre-write
+observations stay 7 and both post-write aliases read 17, matching separately
+run Node files and canonical runner. Not arbitrary callable bodies or proof.

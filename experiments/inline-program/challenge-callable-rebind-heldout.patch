@@ -1,0 +1,31 @@
+diff --git a/experiments/durable-follow-up/default-callable.test.mjs b/experiments/durable-follow-up/default-callable.test.mjs
+index 898bc36..9332d5a 100644
+--- a/experiments/durable-follow-up/default-callable.test.mjs
++++ b/experiments/durable-follow-up/default-callable.test.mjs
+@@ -1,7 +1,7 @@
+ import { lowerLinkedModuleEnvelope, requiredLinkedEnvelopeCapability, linkedDefaultCallableFormat, createLinkedModuleStepper, runLinkedModuleEnvelope, replayLinkedModulePrefix, linkedReplayWitnessFormat, linkedEnvelopeFormat } from './linked-module-envelope.mjs'
+ import assert from 'node:assert/strict'
+ import { test } from 'node:test'
+-import { readFileSync } from 'node:fs'
++import { readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+ import { fileURLToPath } from 'node:url'
+ import { execFileSync } from 'node:child_process'
+ import { compileStaticGraph, runStaticGraph, defaultCallableGraphFormat, namespaceGraphFormat } from './static-esm-graph.mjs'
+@@ -54,6 +54,17 @@ test('an indirect default function is callable during cyclic instantiation, whil
+       assert.deepEqual(replayLinkedModulePrefix(envelope, { format: linkedReplayWitnessFormat, envelope, prefix: [] }).next, first)
+       assert.deepEqual(machine.result(), expected)
+       if (variant === 'rebound') {
++
++        const variation={...src,'./owner.mjs':src['./owner.mjs'].replace('() => 11','() => 17')}
++        const tmp=mkdtempSync('/tmp/callable-rebind-')
++        try {
++          for(const [f,body] of Object.entries(variation)) writeFileSync(tmp+'/'+f,body)
++          const changed=JSON.parse(execFileSync('node',['--max-old-space-size=32','--input-type=module','-e',
++            'const trace=[];globalThis.observe=x=>trace.push(x);await import("./entry.mjs");console.log(JSON.stringify(trace))'],
++            {cwd:tmp,timeout:2000,maxBuffer:8192,env:{PATH:process.env.PATH}}))
++          assert.deepEqual(changed,[2,7,7,3,7,17,17,17])
++          assert.deepEqual(runLinkedModuleEnvelope(lowerLinkedModuleEnvelope(compile(variation))).trace.map(([, n])=>n),changed)
++        } finally {rmSync(tmp,{recursive:true})}
+         assert.deepEqual(first.signals.find(({ kind }) => kind === 'write-default-callable'),
+           { kind: 'write-default-callable', module: './owner.mjs', cell: './owner.mjs:choose' })
+         assert.throws(() => compile({ ...src, './entry.mjs': src['./entry.mjs'] + '\ncallable = () => 12;' }),

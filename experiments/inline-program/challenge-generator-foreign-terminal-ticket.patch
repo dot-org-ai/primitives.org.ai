@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 2e7a1cb..b0fe346 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -4847,6 +4847,11 @@ test('owned wire generator runs typed yield, caught throw and active return with
+     const afterCatch=check(a2,0,'throw',6),afterReturn=check(b2,1,'return',7)
+     assert.deepEqual(a2.result,{done:false,value:6})
+     assert.deepEqual(observed,[['b',10]])
++
++    const beforeWrong=[runs.get('a').cursor,runs.get('b').cursor]
++    await assert.rejects(async()=>rpc.step('a',afterReturn,'return',7),/wrong generator ticket/)
++    assert.deepEqual([runs.get('a').cursor,runs.get('b').cursor],beforeWrong)
++    assert.deepEqual(observed,[['b',10]])
+     const [a3,b3]=await Promise.all([rpc.step('a',afterCatch,'next',9),rpc.step('b',afterReturn,'next',8)])
+     check(a3,0,'next',9)
+     check(b3,1,'next',8)

@@ -738,3 +738,7 @@ Canonical default hoisting and generator detached gates:
 Owned generator caught throw detached gates:
 - a737f92d29c361c71b29c8096d80dcbea974e4f1: bun test experiments/durable-follow-up/portable-generator.test.mjs (3 baseline and with challenge-generator-caught-cell-swap.patch).
 - 37d145f7cc1950d5463ee5b17189fd8eccf70480: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (2).
+
+Owned generator wire and live module callable detached gates:
+- 25bb66be3b7f4bcafa2ea6b762d34a826b1b8290: same coexistence command (45 with challenge-generator-foreign-terminal-ticket.patch).
+- a6e0742fe127bdfc70c31d547ef9e2af12f4c738: bun test experiments/durable-follow-up/default-callable.test.mjs (1 with challenge-callable-rebind-heldout.patch).
