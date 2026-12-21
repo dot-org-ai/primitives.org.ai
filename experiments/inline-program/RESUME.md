@@ -1143,3 +1143,8 @@ Canonical fixture bridge from bounded abstract queue:
 Explicit ordered two-argument calls:
 - 11279efdbf101ef4e6eafd6d9f5234373bd7b1db: bun test experiments/durable-follow-up/lexical-callable.test.mjs (54); fifteenth pin to compare-observed-calls-reference.mjs (2 new independent source/model/target/native triples; 30 total).
 - 6a94bda9992c8adf32b755a5b1b63fbf863adb94: same coexistence command (140).
+
+Bounded scalar tuple defaults:
+- a2d29c94b2ad6d8451490f740ce9dc337b105ca4: bun test experiments/durable-follow-up/lexical-callable.test.mjs (55); sixteenth pin to compare-observed-calls-reference.mjs (2 new independent triples, 32 total).
+- node check-bounded-queue-simulation.mjs rerun (243978 finite input pairs, 3 mutant controls). No available proof kernel on PATH, no Lean check.
+- f0043ae29fb43d5a5672f7c816b520be4aca9eb6: same coexistence command (141).
