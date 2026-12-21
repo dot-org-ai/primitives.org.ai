@@ -1678,3 +1678,14 @@ unified general host/module/effect semantics across independently bounded
 profiles, full versioned Test262 coverage, and neither Lean candidate is
 kernel-checked or linked by refinement to runtime code. No generic closure
 or object readiness claim from these checks.
+
+### Scoped local statements, conditional wire, and live frozen accessor
+a4b0da64 (13 augmented), 22a1521 (76 conditional wire), a97649f (8 native/core),
+30ecd95 (27 typed). Valid changed reassignment in dormant right-side branch
+has no effect with original fulfill/reject deliveries but source mapping
+refuses the alternative envelope under the original text. Right reply 4
+selects that statement and genuine traces diverge. The frozen fixture matches
+native setter mutation of captured state using receiver data, while assignment
+to frozen ordinary data throws and descriptor still references a setter.
+Earlier conditional wire does not imply scoped-local or frozen setter wire
+support. Bounded conformance only, no proof or publication.

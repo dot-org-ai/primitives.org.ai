@@ -1,0 +1,30 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 75782ad..57cfad9 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -440,6 +440,10 @@ test('nested async lexical let is initialized once; only the taken local stateme
+   assert.match(requiredLinkedEnvelopeCapability(envelope), /\+scoped-local-program$/)
+   const manifest = verifyNamespaceSourceMapping(sources, entry, paired)
+   assert.deepEqual(manifest.sites.filter(({ kind }) => kind === 'factory-create').map(({ captureWrite }) => captureWrite.local), ['next', 'next'])
++  const dormantSource={...sources,'./right.mjs':sources['./right.mjs'].replace('next = next + delta','next = next + 1')}
++  const alternate=compileNamespaceSourceMapping(dormantSource,entry)
++  assert.notDeepEqual(alternate.envelope,envelope)
++  assert.throws(()=>verifyNamespaceSourceMapping(sources,entry,alternate),/envelope mismatch/)
+   for (const reject of [false, true]) {
+     const options = { exportRead: { module: entry, export: 'latest', type: 'number', cell: entry + ':latest' },
+       fixtureReplyBatch: [{ owner: './right.mjs', occurrence: 1, fulfilled: !reject, ...(!reject ? { value: 9 } : {}) },
+@@ -456,6 +460,14 @@ test('nested async lexical let is initialized once; only the taken local stateme
+     const writes = records.flatMap(({ signals }) => signals.filter(({ kind }) => kind === 'write-parameter-cell'))
+     const left = [{ kind: 'let', value: 2 }, { kind: 'set', value: 6 }], right = [{ kind: 'let', value: 9 }]
+     assert.deepEqual(writes.map(({ localWrites }) => localWrites), reject ? [left] : [right, left])
++
++    assert.deepEqual(runLinkedModuleEnvelope(alternate.envelope,options),result)
++    if(!reject){
++      const enabling={...options,fixtureReplyBatch:options.fixtureReplyBatch.map(r=>
++        r.owner==='./right.mjs'?{...r,value:4}:r)}
++      assert.notDeepEqual(runLinkedModuleEnvelope(alternate.envelope,enabling).trace,
++        runLinkedModuleEnvelope(envelope,enabling).trace)
++    }
+     assert.deepEqual(records[4].after.capturedParameters.map(({ value }) => value), reject ? [13, 11] : [13, 20])
+   }
+   assert.throws(() => compileNamespaceSourceMapping({ ...sources,

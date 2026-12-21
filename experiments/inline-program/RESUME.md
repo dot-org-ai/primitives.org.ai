@@ -915,3 +915,9 @@ Common conditional IR and adjacent grouped/own-state detached wire gates:
 - 20ce96f7c93412a7ac194339521b29d94d4a76a3: bun test experiments/durable-follow-up/lexical-callable.test.mjs (12 with challenge-conditional-dormant-valid-arm.patch).
 - 1fac33d0c29b4e9a7ea18b985ab2696ac8fbca5f: same coexistence command (75 composed own-state).
 - 357c51d20436fa91af66597135d16122328e0a32: same coexistence command (74 grouped expression).
+
+Scoped local control, conditional wire, and frozen accessor detached gates:
+- a4b0da64ad73e3b41123e2342290ef3ed1a80ef1: bun test experiments/durable-follow-up/lexical-callable.test.mjs (13 with challenge-scoped-local-dormant-reassignment.patch).
+- 22a152143483b321876c1aa5cdc9706169c82f49: same coexistence command (76 conditional wire).
+- a97649f9f990ca14ae5072e75d5d9ee4b5b8e035: bun test experiments/durable-follow-up/portable-accessor.test.mjs (8).
+- 30ecd957346845b8091d53d617bea5ce2117041f: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (27).
