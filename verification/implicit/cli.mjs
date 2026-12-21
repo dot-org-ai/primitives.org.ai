@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { parseDocument, stringify } from 'yaml'
 import { isDeepStrictEqual } from 'node:util'
-import { collapse, edit, expand } from './contract.mjs'
+import { buildDependencyGraph } from '../../packages/graphdl/dist/index.js'
+import { collapse, dataGraph, edit, expand } from './contract.mjs'
 import { compile } from './compile.mjs'
 
 function parse(text) {
@@ -26,10 +27,17 @@ function run([mode = 'expand', path, ...args]) {
   }
   if (args.length) throw Error('Unexpected arguments')
   if (mode === 'collapse' && expanded) return stringify(source)
+  if (mode === 'graph') {
+    const graph = dataGraph(source)
+    const entities = Object.fromEntries(
+      Array.from(graph.entities, ([name, noun]) => [name, Object.fromEntries(noun.fields)])
+    )
+    return JSON.stringify({ entities, edges: buildDependencyGraph(graph).edges }, null, 2) + '\n'
+  }
   if (mode === 'feature') return compile(source).gherkin
   if (mode === 'expand') return JSON.stringify(expand(source), null, 2) + '\n'
   if (mode === 'plan') return JSON.stringify(compile(source), null, 2) + '\n'
-  throw Error('Expected expand, collapse (from a view), feature, plan, edit or reset')
+  throw Error('Expected expand, graph, collapse (from a view), feature, plan, edit or reset')
 }
 
 try {

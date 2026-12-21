@@ -58,3 +58,18 @@ test('the expanded document can be edited without freezing any untouched default
     1
   )
 })
+
+test('graph inspection separates reference, scalar and behavior', () => {
+  const doc =
+    'Company: {email: VerifiedEmailAddress, owner: Person, enrich(domain): Company}\nPerson: {name: string}'
+  const result = run(['graph', '-'], doc)
+  assert.equal(result.status, 0, result.stderr)
+  const graph = JSON.parse(result.stdout)
+  assert.equal(graph.entities.Company.email.type, 'string')
+  assert.equal(graph.entities.Company.email.scalarType, 'VerifiedEmailAddress')
+  assert.deepEqual(
+    graph.edges.map((e) => e.to),
+    ['Person']
+  )
+  assert.deepEqual(Object.keys(graph.entities.Company), ['email', 'owner'])
+})

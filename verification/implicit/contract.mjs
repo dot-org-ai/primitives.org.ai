@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { Graph } from '../../packages/graphdl/dist/index.js'
+import { Graph, bindScalarTypes } from '../../packages/graphdl/dist/index.js'
 import { canonical } from '../../packages/digital-specs/src/verify.mjs'
 import catalog from './catalog.json' with { type: 'json' }
 
@@ -93,17 +93,17 @@ function mapping(value) {
   return value
 }
 
-export function expand(document, registry = catalog) {
+function parseDefinition(document, registry) {
   const source = mapping(canonical(document))
-  const uses = {}
-  const conflicts = []
+  const declarations = new Map()
+  const nouns = {}
   for (const [noun, fields] of Object.entries(source)) {
     if (!/^[A-Z]\w*$/.test(noun)) throw Error('Invalid Noun ' + noun)
-    if (Object.hasOwn(registry.types, noun)) throw Error('Ambiguous Noun and named type ' + noun)
+    nouns[noun] = {}
     for (const [key, raw] of Object.entries(mapping(fields))) {
       const signature = /^([a-z]\w*)\(([a-z]\w*)\)$/.exec(key)
       const id = noun + '.' + (signature?.[1] ?? key)
-      if ((!signature && !/^[a-z]\w*$/.test(key)) || Object.hasOwn(uses, id))
+      if ((!signature && !/^[a-z]\w*$/.test(key)) || declarations.has(id))
         throw Error('Invalid or duplicate use ' + id)
       if (
         typeof raw !== 'string' &&
@@ -114,28 +114,49 @@ export function expand(document, registry = catalog) {
       if (typeof type !== 'string' || !/^(string|[A-Z]\w*)$/.test(type))
         throw Error('Expected one named type for ' + id)
       if (typeof raw !== 'string' && Object.hasOwn(raw, 'with')) mapping(local)
-      const field = Graph({ [noun]: { [key]: type } })
-        .entities.get(noun)
-        .fields.get(key)
-      const parents = new Map()
-      const use = signature
-        ? resolveOperation(id, signature[2], field.type, registry, parents)
-        : resolveField(parents, field.type, registry)
-      const groups = [use.defaults, use.requires, use.guards, use.ensures, use.otherwise].filter(
-        Boolean
-      )
-      const keys = groups.flatMap((group) => Object.keys(group))
-      if (new Set(['type', 'guardFailed', ...keys]).size !== keys.length + 2)
-        throw Error('Ambiguous contract rule for ' + id)
-      for (const [name, value] of Object.entries(local)) {
-        const group = groups.find((g) => Object.hasOwn(g, name))
-        if (!group || typeof group[name] !== typeof value) throw Error('Invalid edit ' + name)
-        group[name] = value
-        use.origins[name] = id
-      }
-      conflicts.push(...compare(id, use, parents))
-      uses[id] = { key, type, ...use }
+      declarations.set(id, { noun, key, type, local, argument: signature?.[2] })
+      if (!signature) nouns[noun][key] = type
     }
+  }
+  const graph = bindScalarTypes(Graph(nouns), registry.types)
+  return { source, declarations, graph }
+}
+
+// Operation signatures are behavior, so they cannot introduce data dependencies.
+export function dataGraph(document, registry = catalog) {
+  return parseDefinition(document, registry).graph
+}
+
+export function expand(document, registry = catalog) {
+  const { source, declarations, graph } = parseDefinition(document, registry)
+  const uses = {}
+  const conflicts = []
+  for (const [id, { noun, key, type, local, argument }] of declarations) {
+    const parents = new Map()
+    let use
+    if (argument) use = resolveOperation(id, argument, type, registry, parents)
+    else {
+      const field = graph.entities.get(noun).fields.get(key)
+      if (field.isRelation) {
+        if (!graph.entities.has(field.relatedType))
+          throw Error('Missing Noun or scalar type ' + type)
+        use = { relation: field.relatedType, ensures: {}, defaults: {}, origins: {} }
+      } else use = resolveField(parents, field.scalarType ?? field.type, registry)
+    }
+    const groups = [use.defaults, use.requires, use.guards, use.ensures, use.otherwise].filter(
+      Boolean
+    )
+    const keys = groups.flatMap((group) => Object.keys(group))
+    if (new Set(['type', 'guardFailed', ...keys]).size !== keys.length + 2)
+      throw Error('Ambiguous contract rule for ' + id)
+    for (const [name, value] of Object.entries(local)) {
+      const group = groups.find((g) => Object.hasOwn(g, name))
+      if (!group || typeof group[name] !== typeof value) throw Error('Invalid edit ' + name)
+      group[name] = value
+      use.origins[name] = id
+    }
+    conflicts.push(...compare(id, use, parents))
+    uses[id] = { key, type, ...use }
   }
   const obligations = compose(uses)
   const contract = { source, registry: hash(registry), uses, conflicts, obligations }

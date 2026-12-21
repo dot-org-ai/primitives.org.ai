@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { expand, edit, collapse, catalog } from './contract.mjs'
+import { buildDependencyGraph, validateGraph } from '../../packages/graphdl/dist/index.js'
+import { dataGraph, expand, edit, collapse, catalog } from './contract.mjs'
 import example from './example.json' with { type: 'json' }
 import { compile } from './compile.mjs'
 
@@ -171,5 +172,34 @@ test('an unchanged local edit can lose a tightened parent claim, and reset resto
   assert.equal(
     compile(reset, changed).contract.obligations['Company.email']['Company.email.maxAge'],
     '14d'
+  )
+})
+
+test('one GraphDL graph resolves declared scalars, genuine Noun edges and separate operations', () => {
+  const mixed = {
+    ...example,
+    Company: { ...example.Company, owner: 'Person' },
+    Person: { name: 'string' },
+  }
+  const graph = dataGraph(mixed)
+  assert.equal(validateGraph(graph).valid, true)
+  const fields = graph.entities.get('Company').fields
+  assert.equal(fields.get('email').scalarType, 'VerifiedEmailAddress')
+  assert.equal(fields.get('email').type, 'string')
+  assert.equal(fields.get('owner').relatedType, 'Person')
+  assert.equal(fields.has('enrich(domain)'), false)
+  assert.equal(graph.entities.get('Entitlement').fields.size, 0)
+  assert.deepEqual(
+    buildDependencyGraph(graph).edges.map((e) => [e.from, e.to]),
+    [['Company', 'Person']]
+  )
+  const { contract } = compile(mixed)
+  assert.equal(contract.uses['Company.owner'].relation, 'Person')
+  assert.equal(contract.obligations['Company.enrich']['Company.owner.type'], 'Person')
+  assert.equal(contract.obligations['Company.enrich']['Company.email.maxAge'], '30d')
+  assert.equal(buildDependencyGraph(dataGraph(example)).edges.length, 0)
+  assert.equal(
+    expand(example).revision,
+    'c7320bcae1ba094c5dc8e7c9554f77de41986f4d957ef3543a1561f77238d7d1'
   )
 })

@@ -23,6 +23,7 @@ pnpm --filter @graphdl/core build
 pnpm verify:implicit
 
 node verification/implicit/cli.mjs expand
+node verification/implicit/cli.mjs graph
 node verification/implicit/cli.mjs feature
 node verification/implicit/cli.mjs plan
 ```
@@ -113,14 +114,59 @@ processor participates.
    and runs only the supported examples. A separate verifier supplies
    expectations, observes results and reads persisted state independently.
 
-This is an opt-in language experiment. GraphDL core currently represents a
-PascalCase field as a relation. Here, the catalog distinguishes a named
-scalar spec, and the host recognizes a single-argument operation key. A name
-shared by a scalar spec and a Noun is rejected. The prototype covers named
-fields, one level of result composition, boolean guarantees and day limits.
-It makes no change to public GraphDL syntax, package exports or deployment.
+## Which names are relationships?
 
-The [api.qa companion](https://github.com/dot-do/api.qa/tree/codex/implicit-specs/examples/implicit)
-pins three contract revisions, checks the executable examples and proves the
-grant decision model in Lean. The host, database, real authority and deployed
-service each need their own evidence.
+The author supplies one [catalog](./catalog.json). The host separates operation
+signatures from data fields, parses all Nouns together and calls
+[`bindScalarTypes`](../../packages/graphdl/src/scalar-types.ts). Try this
+mixed graph.
+
+```sh
+node verification/implicit/cli.mjs graph - <<'YAML'
+Company:
+  email: VerifiedEmailAddress
+  owner: Person
+  enrich(domain): Company
+Person:
+  name: string
+YAML
+```
+
+There is one edge, from `Company.owner` to `Person`. The email field has
+`type: string` and `scalarType: VerifiedEmailAddress`. The operation is
+compiled separately. The data graph has no edge back to `Company`.
+A name declared as both a scalar and a Noun is ambiguous and fails.
+
+This is an opt-in language experiment. `Graph(input)` keeps its current
+meaning. The [scalar binding API](../../packages/graphdl/README.md#named-scalar-types)
+handles representation. The contract layer owns rule inheritance, overrides
+and checks. The example hosts support the three reviewed fixtures. Being
+able to describe a new field gives it no runtime adapter or verification result.
+
+## Run the grant transaction in Lean
+
+The original Node implementation stays the default. The opt-in transaction
+uses [a Lean program](./transaction/Program.lean) to choose the statements,
+parameters, branch after the read, commit point and JSON result. A small
+[Node host](./transaction/host.mjs) passes commands to SQLite. Both use the
+same table, grant keys and schema. To switch back, omit `--transaction`.
+The fixture needs no state migration.
+
+Use Node 22.16+ with [SQLite transaction state](https://nodejs.org/api/sqlite.html#databaseistransaction)
+and Lean 4.24.0. Set `LEAN` to an absolute executable path if needed.
+
+```sh
+pnpm verify:transaction
+```
+
+The [driver tests](./transaction/host.test.mjs) exercise pre-commit and
+post-commit exits, retries, isolation, and a real statement failure with
+rollback. The host uses a private test connection. Failure to launch Lean
+stops the selected path.
+
+The [api.qa companion](https://github.com/dot-do/api.qa/tree/codex/implicit-refinement/examples/implicit)
+checks both implementations with the same 49 local observations. Its
+`--transaction` mode proves the running program's pure command and reply
+logic against an independent model of the allowed SQL statements. The Lean
+I/O loop, Node bridge, SQLite behavior and deployment still require trust
+or separate evidence.

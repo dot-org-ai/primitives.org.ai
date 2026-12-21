@@ -1,13 +1,17 @@
 import table from './grant-table.json' with { type: 'json' }
 
-// Index in order of authority for this tenant, settled payment, existing grant.
-export function grant(db, { tenant, payment, actorTenant, authorized, settled }, beforeCommit) {
+export function prepareLedger(db, { tenant, payment }) {
   if (![tenant, payment].every((value) => typeof value === 'string' && /^[\w-]{1,64}$/.test(value)))
     throw Error('Invalid key')
   db.exec('PRAGMA busy_timeout=5000')
   db.exec(
     'CREATE TABLE IF NOT EXISTS grants (tenant TEXT, payment TEXT, PRIMARY KEY (tenant,payment)) STRICT, WITHOUT ROWID'
   )
+}
+
+// Index in order of authority for this tenant, settled payment, existing grant.
+export function grant(db, { tenant, payment, actorTenant, authorized, settled }, beforeCommit) {
+  prepareLedger(db, { tenant, payment })
   db.exec('BEGIN IMMEDIATE')
   try {
     const permitted = authorized === true && actorTenant === tenant
