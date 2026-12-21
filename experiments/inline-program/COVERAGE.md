@@ -1303,3 +1303,14 @@ a genuine next queue with same ID and payload is rejected, and introducing
 cleanup observation immediately after the active next result but before
 return's owned tick also rejects. Typed/native show ordered rejection and
 queued return, not general async-generator parity or authority/proof.
+
+### One graph namespace and callable, async catch settlement owner
+43250d4 (50 wire), 3e79c79f (1 native/linked), a3d8aee (7 typed), 41000d5
+(4 native/step augmented). Single cyclic graph observes quoted namespace paths,
+namespace distinction, and owner's live callable rebind, not just sibling
+profile coexistence. Registered wire preserves artifact identity. Additional
+native/stepped async control supplies exactly the same rejection scalar through
+both sources; active-next case publishes the catch result under ID 0 and queued
+throw publishes under ID 1. Changing only the result ID to its other real
+request's ID cannot be replayed. Not arbitrary composed semantics, async
+custody, or machine proof.

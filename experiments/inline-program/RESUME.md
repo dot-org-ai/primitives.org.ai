@@ -769,3 +769,9 @@ Unicode names and async-generator rejection/return detached gates:
 - 4b038cc5043d8150f4e3d4c36dbe02e958d1e230: bun test experiments/durable-follow-up/quoted-export.test.mjs (2 with challenge-unicode-native-integer.patch).
 - 45a4e49cc896925b9f35eea4c17956053b073eeb: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (6).
 - 2321a22a30e4c8d4951cc0bb6ab9157bdf7cb6c9: bun test experiments/durable-follow-up/portable-async-generator.test.mjs (3 with challenge-async-generator-early-cleanup.patch).
+
+Composed namespace/callable and async catch owner detached gates:
+- 43250d431a3310e297c1f8ea8dde58966892d94b: same coexistence command (50).
+- 3e79c79f4a425496b6138fe37ef32bdf9612e086: bun test experiments/durable-follow-up/namespace-callable.test.mjs (1).
+- a3d8aeea7f108f9f112659f762ca8b88c4afe858: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (7).
+- 41000d5edf0738e475dbe52f83bbec317d430d34: bun test experiments/durable-follow-up/portable-async-generator.test.mjs (4 with challenge-async-catch-same-reason-owner.patch).

@@ -1,0 +1,25 @@
+diff --git a/experiments/durable-follow-up/portable-async-generator.test.mjs b/experiments/durable-follow-up/portable-async-generator.test.mjs
+index 167c681..e1df012 100644
+--- a/experiments/durable-follow-up/portable-async-generator.test.mjs
++++ b/experiments/durable-follow-up/portable-async-generator.test.mjs
+@@ -125,11 +125,18 @@ test('source catch can yield either fixture rejection or a later queued throw wi
+       resolve(5)
+     }else{
+       step('next',{id:1,value:8})
+-      step('fixture-reject',{step:0,value:'fixture'})
+-      reject('fixture')
++      step('fixture-reject',{step:0,value:'injected'})
++      reject('injected')
+     }
+     while(state.jobs.length){
+       step('tick')
++      const published=state.results.find(entry=>entry.value==='injected')
++      if(published){
++        assert.equal(published.id,origin==='queued'?1:0)
++        const other=clone(state)
++        other.results.find(entry=>entry.value==='injected').id=1-published.id
++        assert.throws(()=>stepAsyncGenerator(plan,other,event('next',{id:2,value:8})),/Outside/)
++      }
+       if(Object.hasOwn(state.frame,'error')){
+         const forged=clone(state);forged.frame.error='swapped'
+         assert.throws(()=>stepAsyncGenerator(plan,forged,event('tick')),/Outside/)
