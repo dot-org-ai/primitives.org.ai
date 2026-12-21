@@ -3355,3 +3355,34 @@ are native controls only; no portable lowering/execution/Cap’n Web transport
 or registry exists for this candidate. Timing for null, sync fallback,
 getter capture, host resources and generic scheduler behavior unverified.
 No runtime changes or version/admission expansion.
+
+### Existing class static and distinct private brands
+
+Exact primitives `80c1feb153a38da48802fca50691ec18f1faeda9` /
+RPC `87defdf5a7840df4b41b5598193f0199d7fd9dbb`; independently
+archived **7/7** (`~/esm-v5-recovered.xEu01C/class-static-audit.yqCQA0/focused.log`),
+worker prepared broad **401/401**, 85 files/85.13s
+(`~/v6-reverify.3tvC2I/class-static-full.log`). Both authored lowered vectors
+independently match exact historical mixed static and private-inheritance
+registration bytes. No new gate: old routes already separate publication,
+allocations and brands, and the independent staged exact MessageChannel
+tests already refuse the equal-success changed dormant throw reason and
+cross-profile bytes.
+
+Scalar equality alone would hide reordered or duplicate init. Here the
+ordered native/portable trace, success two distinct instance allocations,
+abrupt path caught 17 with only first field observation and no class/instance
+publication, and independent private phase/receiver schedule check this
+bounded example. Private inheritance is separate: same receiver, distinct
+base/derived brands with identical source spelling and own slots 9/11. Model
+phase/brand traces are not general source attestation or wire guarantees;
+combined inherited statics, arbitrary constructors, extracted methods,
+class lifetimes across modules and generic ESM unverified.
+
+Proposed next cross-layer evidence: reuse the existing
+`owned-record.test.mjs` awaited imported constructor scalar → owned class
+fields → array/default ESM fixture. Bind typed source/old canonical bytes
+to the real consumer route, then show same-final-scalar premature class
+initialization or wrong producer origin fails before wire. This buys
+evidence at the existing compiler/scheduler/object seam rather than
+counting another isolated syntax feature. No runtime changes/publication.
