@@ -1135,3 +1135,7 @@ Shared numeric catch selection, rethrow origin and previous finally wire:
 Dependency-free queued delivery model:
 - From ledger: node check-bounded-queue-simulation.mjs (243978 exhaustive finite source/target input pairs and 3 deliberate mutants discriminated).
 - BoundedQueueSimulation.lean is a small, unchecked Lean candidate, not an implementation theorem. Lean, Lake, Elan, Rocq/Coq, Agda and Z3 are not available on this Mac PATH (no new installation or network). Exact assumptions and observable relation in ContinuationMachineProofPlan.md.
+
+Canonical fixture bridge from bounded abstract queue:
+- From ledger: bun compare-queued-frame-receipts.mjs ~/projects/.esm-proof-audit/2425f5ce (2 canonical success tapes, 4 invalid tape endpoint distinctions, 1 equal-payload replay mutation). Exact RPC pin 2425f5ce03072c41a113ad98b867ab679f1e7f17.
+- Queue model extracted to bounded-queue-model.mjs without runtime dependencies; node check-bounded-queue-simulation.mjs still passes all 243978 comparisons and 3 mutant controls.
