@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index d957b58..0d4224d 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1820,6 +1820,11 @@ test('pending allSettled projects status by slot after reversed mixed or rejecte
+     assert.throws(()=>resumeSteppedPauseFunction(plan,clone(second.checkpoint),early),/Outside/)
+     const late={step:second.requests[0].step,kind:bothReject?'reject':'resolve',value:bothReject?'left':3}
+     left(late.value)
++    const substituted=clone(second.checkpoint)
++    substituted.requestRace.received[0].step=late.step
++    assert.throws(()=>resumeSteppedPauseFunction(plan,substituted,late),/Outside/)
++    assert.deepEqual(second.checkpoint.tape,[])
++
+     assert.deepEqual(resumeSteppedPauseFunction(plan,clone(second.checkpoint),late),
+       {result:{kind:'return',value:await expected},observations:[]})
+     for(const field of ['value','reason','unknown'])

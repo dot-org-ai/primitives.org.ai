@@ -764,3 +764,11 @@ Independent Values control changes the earlier-arriving nonprojected
 right operand's recorded handle to the still-pending left handle, then
 offers the genuine left reply; replay rejects with the original tape empty.
 No pending all mixed wire at this gate or general external effect claim.
+
+f2a0105 validates pending all wire order and distinct loser policies.
+30ca42ae/a0f71cb and 5ad0c12 verify bounded pending allSettled, including
+reversed receipts and Function status-only projection. Independent replay
+reassigns the early right rejection to the pending left slot; validation
+refuses before status is projected, including two-rejection cases, and
+buffered observation tape remains empty. Scoped fixtures, not broad
+pending Promise semantics or durable host custody.

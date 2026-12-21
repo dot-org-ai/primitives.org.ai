@@ -508,3 +508,9 @@ Pending any wire and pending all local under ~/projects/.esm-proof-audit:
 - 9d60d84e6eaaaffbf4e79e1912f39bbccb2fe0c2: same coexistence command (29).
 - c3d39cfe9cb861a8561546ce4b3e97440e3fdd0c: bun test experiments/durable-follow-up/portable-step-state.test.mjs (47; 47 again with challenge-pending-all-wrong-slot.patch).
 - 6dee48b20133f35f6ddb11dcaeaf4cfdcfac085e: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (34).
+
+Pending all and allSettled under ~/projects/.esm-proof-audit:
+- f2a0105981a5c6f49686402fdb06dd64d5abcf68: same coexistence command (29).
+- 30ca42ae20645f5a83dc7b7edc1228900b5211e9: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (35).
+- a0f71cb0691f6c16fc8284c09f7d0b0bfa0e32da: bun test experiments/durable-follow-up/portable-step-state.test.mjs (48; 48 again with challenge-pending-allsettled-status-slot.patch).
+- 5ad0c12b6f56159a4d29a67ce529f8ad9863404c: same coexistence command (29).
