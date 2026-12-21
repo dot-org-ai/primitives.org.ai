@@ -2490,3 +2490,31 @@ Priority order:
 
 Read-only audit of source, exact neutral metadata replay, and scope ledger
 only; no code edits, publication, deployment or expanded authority.
+
+## Optional independent post-admission small-step relation check
+
+RPC integration locally at `d5ac1b39c1f3f126964b88c573dae167dcb50f3d`.
+Pinned primitives `c8afdade9b1eea445a7125d5fa4f7551d5898caa` /
+RPC `0db08876e386defc82aa6f5543879dcfcb7023d6`.
+Focused 1/1; fresh mixed **303/303**, zero failures, 101.42s
+(`~/esm-v5-recovered.xEu01C/independent-step-mixed-full.log`).
+
+Four prior registered pure/abrupt ordinary and intrinsic TLA success and
+rejection vectors retain exact bytes, independent outcomes and linked
+adapter observations. Node verifies observable intrinsic fixture behavior
+only. A local test-harness check rejects early lexical bind, changed pending
+throw with same terminal scalar, reordered resume/settle and truncated
+witness before network submission. A valid manually written let derivation
+and a separate equal-public abrupt artifact with different private throw
+both pass relation verification but fail receiver byte registration.
+Previously authorized originals run without witness; audited originals
+send only the same prior bytes. No diagnostic witness, command, state or
+capability is exposed over Cap’n Web.
+
+Separate exact independent suite **336/336**
+(`~/v6-reverify.3tvC2I/independent-small-step-checker-full.log`). The relation
+checker is now separate from the successor proposer and checks supplied
+successors and final completion; it still trusts the bounded decoder,
+JavaScript implementation, scalar arithmetic and exact comparator. This is
+post-admission executable evidence, not kernel proof, general source
+lowering preservation or full language/host parity. Local only.
