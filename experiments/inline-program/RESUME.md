@@ -3437,3 +3437,33 @@ evaluation (undefined/exhaustion only), same pending completion precedence,
 no partial publish, and no effect after invalid admission. Report proof
 scope as the typed relation only until parser/decoder/executor linkage is
 separately shown. No installs/runtime edits in this audit.
+
+### Private custom iterator binding candidate replay
+
+RPC `35b52e868e372e8e5344188376f93c2eba17bae9` exact archive independent
+focus 1/1 across 30 closed cases, prior /24+/26 targeted 2/2, prepared broad
+403/403 (87 files, 85.80s). Logs:
+`~/esm-v5-recovered.xEu01C/custom-candidate-audit.SjRZHT/{focus,prior-focus}.log`,
+`~/v6-reverify.3tvC2I/iterator-binding-full.log`. Vendored native and
+oracle files byte-match isolated b4f1c9e5; interpreter does not import
+them. Diff touches only private candidate, test/fixtures and explanatory
+doc; old lowering/Linked dispatch/registration files untouched.
+
+The candidate uses real AST shape matching with three structurally
+lowered finite terminal choices, runtime data validation and composition
+of existing undefined-default and close-precedence helpers. It is not a
+general or independently derived AST binding compiler. Actual private
+receiver and phase/origin evidence catches equal scalar/trace default-vs-
+return throw; deterministic authored native controls cannot themselves
+attest close origin at the output boundary. MessageChannel exact whitelist
+and unsupported opcode zero-run are local evidence, not production
+transport, scope expansion, mathematical proof, or generic destructuring.
+
+Next broader compiler milestone proposed: bounded reusable lexical
+AST statement lowering (slot binding, assignment, if, return/throw, owned
+calls), retaining compatible old plans. Require one previously unlisted
+composition of owned method, captured local and abrupt branch; alpha
+renaming and equivalent nesting should require no new fixture template.
+A same-result wrong lexical owner or statically disallowed dead-branch
+call must be rejected, with effect order and old regression bytes held.
+No implementation in this audit.
