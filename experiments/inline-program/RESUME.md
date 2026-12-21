@@ -586,3 +586,7 @@ Truncate/regrow and Module string port under ~/projects/.esm-proof-audit:
 - 0743814c165b3c2f26dbd2c5dea84159618e7fdd: bun test experiments/durable-follow-up/portable-step-state.test.mjs (61; 61 with challenge-regrown-tail-null.patch).
 - 4a0c1d4016d1bbbce89cc6848e96afcdf78e3a3c: same coexistence command (37).
 - 05fff5b577fc7ea9288289eba48a9f3a00bb911a: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (43).
+
+Typed string port and dynamic length under ~/projects/.esm-proof-audit:
+- e99685b65cb8d741f83b0514ce494ea75efcd860: same coexistence command (37).
+- a4fb8964549d913922055a50f0025186be263f90: bun test experiments/durable-follow-up/portable-step-state.test.mjs (62; 62 with challenge-length-cap-after-await.patch).

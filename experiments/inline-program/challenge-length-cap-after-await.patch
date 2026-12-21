@@ -1,0 +1,22 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index d165ebd..518b802 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2292,4 +2292,17 @@ test('dynamic length distinguishes RangeError from valid lengths outside the pro
+   assert.deepEqual(startSteppedPauseFunction(catchable,4).checkpoint.pending,{kind:'return',value:77})
+   const outside=lowerPause(source('4','catch{return 77;}'),options)
+   assert.throws(()=>startSteppedPauseFunction(outside,4),/Outside/)
++  const dynamic=lowerPause(source("await pause('length')",'catch{return 77;}'),options)
++  const before=startSteppedPauseFunction(dynamic,4)
++  const original=clone(before.checkpoint)
++  const native=[4,null,8]; native.length=4
++  assert.equal(native.length,4)
++  assert.throws(()=>resumeSteppedPauseFunction(dynamic,clone(before.checkpoint),
++    {step:before.step,kind:'resolve',value:4}),/Outside/)
++  assert.deepEqual(before.checkpoint,original)
++  const caught=resumeSteppedPauseFunction(dynamic,clone(before.checkpoint),
++    {step:before.step,kind:'resolve',value:-1})
++  assert.equal(caught.label,'cleanup')
++  assert.deepEqual(caught.checkpoint.pending,{kind:'return',value:77})
++
+ })

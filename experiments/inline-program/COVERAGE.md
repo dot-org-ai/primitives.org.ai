@@ -891,3 +891,10 @@ regrown array length untouched; replay refuses. 05fff5b separately
 verifies versioned allSettled status projection and string export read.
 This wire pin predates that Module addition; no arbitrary arrays/string
 interfaces claimed.
+
+e99685b verifies declared Module status string feeds Values unchanged.
+a4fb896 distinguishes catchable invalid array length from a valid length
+outside the bounded profile. Independent awaited control resolves the same
+request with -1 and with 4: negative reaches source catch/cleanup path;
+4 (native legal) refuses without invoking source catch or changing the
+original checkpoint. No assertion of broad coercion or general array bounds.
