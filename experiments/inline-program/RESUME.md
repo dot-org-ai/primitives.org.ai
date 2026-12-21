@@ -1926,3 +1926,27 @@ Pending extracted sibling intrinsic Promise seam audit:
 - `STATEFUL-PROGRAM-REFINEMENT.md` separates same-byte two-consumer semantics from source-to-artifact correspondence and independent authority, with private object identity, phase/site/occurrence, ordered prefix, raw default/spread inputs and result publication relation. `check-stateful-program-refinement-source.mjs` compares **18** independent held-promise authored native cases each Node/Bun with **72** finite PC/identity/occurrence/early-publication negative state checks. Retained pre-await heap instance, exact same object field after successful resume; rejection leaves prefix only and no public result. Native does not expose portable PCs; the source operation stages a forthcoming exact linked bridge. No arbitrary heap/cursor/receipt/host capability, or theorem.
 - Exact registered intrinsic mixed `2b38602631d51435559aaadc58cc2d2fcfa1185e` independently **284/284**, zero failures (93.05s); actual previously scoped closed intrinsic program byte/causal conformance at registered endpoint. Not consolidated stateful cut.
 - Exact stateful primitives `40c96b470c5357c9e52fbc3967d46906da1c99c8` and rpc.do `02d9df40dce729cae3aaffae4961df13daea73a4` at `~/projects/.esm-proof-audit/02d9df40`: independent three Program-cut adapter suites **7/7**, incl unchanged checked TypeScript and loopback exact bytes. `check-stateful-program-consumer-cut.mjs` compares **5** actual byte-identical paired consumers against the prior independent typed source relation using linked start/resume/settle event evidence. Correct preawait allocation of the single receiver and both arrays remains live; no reallocation, and post-await spreads create fresh cursors with raw [0]/[0,undefined] or corresponding other payloads, not suspended cursors. Rejection retains initial field and prefix, no callee or output; success writes same instance and remains unpublished until settlement. Prior pure/abrupt reader and all prior adapters unchanged; refactored intrinsic reader still produces identical bytes and outcomes in all four held-out vectors tested with OLD_INTRINSIC_CUT_ROOT. This does not confer registration/authority or claim same-source proof from same bytes.
+
+### Recovered registered v5 Cap’n Web run (2026-12-21)
+
+Preserved existing integration worktree and its three tracked edits untouched;
+copied its binary Git diff at exact prior verified mixed wire commit
+`2b38602631d51435559aaadc58cc2d2fcfa1185e` (284/284, paired audit
+`6956d4aa5f81d44dd4286b57027eafd1b57eb0e2`) into an isolated recovered worktree.
+Pinned primitives `40c96b470c5357c9e52fbc3967d46906da1c99c8` and RPC adapter
+`02d9df40dce729cae3aaffae4961df13daea73a4`. Focused rerun passed 1/1; full
+manifest materialization and register/mixed wire runner passed 285/285, zero
+failures (Bun 1.3.4, reported suite time 93.08 s). Exact local integration
+commit `919c076ea882ba9eb59e754051c987285ce69623`,
+`codex/graphdl-registered-v5-recovered`, `~/esm-v5-recovered.xEu01C/rpc`.
+Prior WIP was not cleared. One-command hook override was necessary because
+the unrelated Beads flush hook invokes obsolete `bd sync --flush-only`;
+no shared hook config or Beads state changed.
+
+Both interpreters retain the original private receiver and sparse arrays across
+the single intrinsic await; each post-await spread opens a fresh cursor (not a
+persisted iterator). Native and linked success yield 4/5 for omission versus
+spread undefined. Rejection keeps observation 10, with no export. Registered
+exact bytes and no private state on the public wire; no production/host
+receipt/whole-language proof. Separate v6 heads were observed locally but were
+not edited or verified in this recovery. Nothing pushed.
