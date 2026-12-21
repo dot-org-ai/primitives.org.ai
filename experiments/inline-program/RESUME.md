@@ -498,3 +498,8 @@ Pending race lifetimes under ~/projects/.esm-proof-audit:
 - 64f17aaa4d02529554af8b838c9daf771fbc865c: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (32).
 - 1222a8168b6da2539d6ee2f6565a0d839ca53a4a and 2e1444f8e3b3968ad728f363ed34b3abb6709661: bun test experiments/durable-follow-up/portable-step-state.test.mjs (44/45; 45 at 2e1444f with challenge-detached-second-winner.patch).
 - cfc21a0c64fca0690a7208ceab5419923194def8: same coexistence command (29).
+
+Terminal race audit wire and pending any under ~/projects/.esm-proof-audit:
+- 61bc52f550174a48cd83e05b2dd073a33a9d41ea: same coexistence command (29).
+- 6c201fb391a4928100c69bab7effc6bb36b45025: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (33).
+- ac4ca50d920ebea5438a0d491708350765a8546d: bun test experiments/durable-follow-up/portable-step-state.test.mjs (46; 46 with challenge-pending-any-arrival-errors.patch).

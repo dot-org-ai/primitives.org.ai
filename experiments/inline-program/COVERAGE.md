@@ -749,3 +749,11 @@ record, not Function resume. Independent native control resolves second
 input then rejects first; detached Function keeps second winner 5 and one
 cleanup [8] despite late reject. cfc21a0 covers initial mixed-wire lifetime
 distinction, not separate terminal audit custody or crash recovery.
+
+61bc52f verifies terminal race recording in a separate wire audit lane,
+not terminal Function reopening. Pending any locals 6c201fb3/ac4ca50 maintain
+an active second input after first reject. Independent reverse-arrival
+control verifies [slot-0,slot-1] after slot 1 arrives first and rejects
+substitution of arrival order into the paused cleanup's pending completion.
+Pending any mixed wire had not landed at the gate. In-process owner fixture
+and tagged completions only, not durable custody or general parity.

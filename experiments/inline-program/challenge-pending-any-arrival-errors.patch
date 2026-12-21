@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index f886ef8..43dffec 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1762,6 +1762,14 @@ test('pending Promise.any keeps the other input live and orders total rejection
+     const cleanup=resumeSteppedPauseFunction(plan,clone(next.checkpoint),b)
+     assert.equal(cleanup.label,'cleanup')
+     assert.deepEqual(cleanup.checkpoint.pending,await expected)
++    if (firstIndex === 1 && lastKind === 'reject') {
++      const arrivalOrder = clone(cleanup.checkpoint)
++      assert.deepEqual(arrivalOrder.pending.errors,['slot-0','slot-1'])
++      arrivalOrder.pending.errors.reverse()
++      assert.throws(()=>resumeSteppedPauseFunction(plan,arrivalOrder,
++        {step:cleanup.step,kind:'resolve',value:8}),/Outside/)
++    }
++
+     assert.deepEqual(resumeSteppedPauseFunction(plan,clone(cleanup.checkpoint),{step:cleanup.step,kind:'resolve',value:8}),
+       {result:await expected,observations:[8]})
+   }
