@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 751a3ed..4974922 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -121,6 +121,10 @@ test('retains owned mutable activation over module suspension and does not publi
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: [start] }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, resume)
+     const forged = structuredClone(witness)
++    const swapped=structuredClone(witness)
++    const [left,right]=swapped.prefix[0].after.capturedParameters
++    ;[left.closure,right.closure]=[right.closure,left.closure]
++    assert.throws(()=>replayLinkedModulePrefix(envelope,swapped,options),/prefix mismatch/)
+     forged.prefix[0].after.capturedParameters[0].value = 7
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)
+     cases.push({ envelope, expected, capability })

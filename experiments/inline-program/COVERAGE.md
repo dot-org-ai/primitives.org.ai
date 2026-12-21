@@ -1510,3 +1510,14 @@ original plan fails replay; original registration refuses the alternate
 otherwise admitted artifact. Native exact fixtures also distinguish scoped
 RegExp aliases and fresh literal state; no RegExp wire claim on these pins.
 Lean still not on PATH, no download attempted. Conformance only.
+
+### Mutable capture across suspension, accessor RHS, and RegExp wire
+890bdd55 (5 augmented), 61aa6f0 (1 augmented), 9dc3513 (20 typed),
+79b951d (64 mixed wire). Swapping the genuine closure labels while preserving
+activation shape/scalars at suspend fails reconstructive replay for both outcomes.
+The accessor test puts actual successful future heap/value and setter-log
+into its earlier pause frame; both fulfill and reject completions refuse
+that pre-applied setter, leaving authentic state unchanged. Native comparator
+retains getter before RHS, setter only on fulfillment, no RHS after getter throw.
+Earlier local RegExp wire confirms bounded alias/lastIndex handling; no claim for
+arbitrary regex or accessor/closure parity, source proof, or host authority.

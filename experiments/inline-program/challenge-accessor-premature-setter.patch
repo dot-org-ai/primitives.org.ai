@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/portable-accessor.test.mjs b/experiments/durable-follow-up/portable-accessor.test.mjs
+index f6a2408..0c4b692 100644
+--- a/experiments/durable-follow-up/portable-accessor.test.mjs
++++ b/experiments/durable-follow-up/portable-accessor.test.mjs
+@@ -26,6 +26,11 @@ test('own getter precedes await, pinned reference writes only after successful R
+  assert.deepEqual(paused.heap,[{id:0,v:4}])
+  assert.deepEqual(paused.request,{id:0,label:'rhs'})
+  const ok=finishAccessor(plan,JSON.parse(JSON.stringify(paused)),{id:0,value:5})
++ const early={...paused,heap:structuredClone(ok.heap),trace:[...ok.trace]}
++ assert.throws(()=>finishAccessor(plan,early,{id:0,value:5}),/Outside/)
++ assert.throws(()=>finishAccessor(plan,early,{id:0,reject:42}),/Outside/)
++ assert.deepEqual(paused.trace,['get','rhs'])
++ assert.deepEqual(paused.heap,[{id:0,v:4}])
+  const rejected=finishAccessor(plan,paused,{id:0,reject:42})
+  const skipped=beginAccessor(plan,true)
+  for(const [actual,fail,reject] of [[ok,false,false],[rejected,false,true],[skipped,true,false]]){

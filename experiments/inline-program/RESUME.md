@@ -857,3 +857,9 @@ Mutable closure factory and initial RegExp detached gates:
 - f9480f3de5581070672e5e0762373151744933b4: same coexistence command (63 with challenge-mutable-factory-equal-reorder.patch).
 - c8c5b40f750dddd324bfc59279402fa9584b676a: bun test experiments/durable-follow-up/lexical-callable.test.mjs (4).
 - bf2c094dbd585cfb317a0f5f4be5079c7cac5245: bun test experiments/durable-follow-up/portable-regexp.test.mjs (1; no RegExp wire claim).
+
+Suspended mutable capture, accessor, earlier RegExp wire detached gates:
+- 890bdd55bf5d9159124ac277de174114b7b35f1c: bun test experiments/durable-follow-up/lexical-callable.test.mjs (5 with challenge-mutable-pause-owner-swap.patch).
+- 61aa6f0b817cfa15fe3c6ee35c9d89ccb78f7956: bun test experiments/durable-follow-up/portable-accessor.test.mjs (1 with challenge-accessor-premature-setter.patch).
+- 9dc3513da1a423a8e9a0e3a520c8cb27a7e9c835: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (20).
+- 79b951d39c8df13fcddfe329c8fa890c307676d8: same coexistence command (64).
