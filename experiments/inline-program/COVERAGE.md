@@ -1387,3 +1387,15 @@ separate brands for equal private spelling/value, catch wrong-brand TypeError,
 and refuse malformed brand fields in plan; this is not general runtime
 branding, prototype reflection, or proof. Earlier derived wire is separate
 from the private class proof-of-concept.
+
+### Parallel namespace owned wire and receiver-registered private brands
+Detached 28d428b and 35d3cc1 both pass 56 augmented local wire tests.
+A third valid private-class artifact (7,9 with the same bounded mismatch
+check) computes locally but cannot invoke the private-alt registration for
+9,7; runner/publication remains untouched. A genuine forward invocation's
+ticket is refused on reverse while both have identical cursor and both
+owners held; every server cursor/snapshot and publication is unchanged.
+Genuine scheduler orders still match native; rejecting entry leaves no
+output and sibling completes. Admission is not authentication nor proof
+of source origin. ShortCircuitEffects.lean is still a model-only,
+kernel-unchecked candidate; these additions are conformance, not proof.

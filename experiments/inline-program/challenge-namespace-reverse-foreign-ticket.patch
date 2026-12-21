@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 7136e06..e54e4ec 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -5909,6 +5909,13 @@ test('parallel namespace owners settle in either order and preserve a sibling wr
+       await assert.rejects(async()=>rpc.result(e.ticket.name),/suspended owners/)
+     }
+     await assert.rejects(async()=>rpc.advance('forward',edges[1].ticket),/wrong parallel cursor/)
++
++    const dump=()=>copy([...live].map(([name,{machine,cursor}])=>[name,cursor,machine.snapshot()]))
++    const initialForeign=dump()
++    assert.equal(edges[0].ticket.cursor,edges[1].ticket.cursor)
++    await assert.rejects(async()=>rpc.advance('reverse',edges[0].ticket),/wrong parallel cursor/)
++    assert.deepEqual(dump(),initialForeign)
++    assert.deepEqual(published,[])
+     const history=edges.map((e)=>[e])
+     for(let i=0;i<4;i++){
+       edges=await Promise.all(edges.map(({ticket})=>rpc.advance(ticket.name,ticket)))

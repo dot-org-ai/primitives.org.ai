@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index fbee960..f4e00bc 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -5851,6 +5851,10 @@ test('owned class argument must settle before allocation and only scalar receive
+     assert.throws(()=>privateReader.runPrivateClass(forgedBrand),/Outside/)
+     await assert.rejects(async()=>rpc.privateBrand('private-same',privateProfile,forgedBrand),/artifact differs/)
+     await assert.rejects(async()=>rpc.privateBrand('private-same',privateProfile,changedBrandValues),/artifact differs/)
++
++    const reverseFields=compilePrivate(7,9)
++    assert.deepEqual(privateReader.runPrivateClass(reverseFields).result,[7,9,true])
++    await assert.rejects(async()=>rpc.privateBrand('private-alt',privateProfile,reverseFields),/artifact differs/)
+     await assert.rejects(async()=>rpc.privateBrand('private-same',newer,sameBrandValues),/unregistered artifact owner or profile/)
+     await assert.rejects(async()=>rpc.privateBrand('private-same',privateProfile,sameBrandValues,{brands:[0,0]}),/no external private brand descriptor/)
+     assert.deepEqual(brandRuns,[])
