@@ -880,3 +880,7 @@ Same-turn queue and scoped computed read detached gates:
 - b2a48cb813bbe443f880c4935e6f166e5fa31080: bun test experiments/durable-follow-up/portable-accessor.test.mjs (3).
 - c7379744ea85468c8df0ee9adc53c25fe46dd837: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (22).
 Computed compound write engine diagnostic: node and bun each run computed-compound-order-native.mjs; see COVERAGE for intentional exclusion.
+
+Same-turn wire and standards computed compound write detached gates:
+- 194a0bc66e23db506216462251671f0e19810f9c: same coexistence command (68 with challenge-same-turn-foreign-receipt.patch).
+- f4db5863ec2a248d584ed03851395e57af77fb0a: bun test experiments/durable-follow-up/portable-accessor.test.mjs (4 with challenge-computed-key-lookalike-receiver.patch).

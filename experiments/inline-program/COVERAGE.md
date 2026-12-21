@@ -1563,3 +1563,16 @@ string/get/RHS/set; both observed one coercion and no write on RHS rejection.
 This observed engine divergence is not ambiguity in those algorithms.
 Keep computed compound **writes** excluded; modeled computed read has an
 independently tested string hint/get/RHS trace. No implementation change or proof.
+
+### Same-turn registered wire and standards-directed computed compound write
+194a0bc (68 augmented wire), f4db586 (4 augmented native/step). In reverse
+serial and reverse same-turn lanes at equal cursor/occurrence, genuine serial
+receipt refuses on the same-turn lane and all machine snapshots, receipts and
+publication remain unchanged. Earlier historical exclusion above applies to
+c737974; f4db586 adds a bounded write by explicitly retaining the converted
+Reference Record key, following pinned 17.0 algorithms. A same-key reference
+to added lookalike receiver 1 with the identical field value rejects on
+fulfill/reject, leaving authentic receiver unchanged. Bun agrees on a
+single coercion; the separate pure diagnostic still shows Node repeating it
+on fulfillment. No broad engine equivalence or arbitrary object coercion
+proof, no new computed-write wire claim here.

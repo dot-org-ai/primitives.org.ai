@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 7af7bd9..9dd1e73 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -7196,6 +7196,16 @@ test('parallel async closure bodies honor owned order and publish only successfu
+     for(let step=0;step<6;step++){
+       edges=await Promise.all(edges.map(({receipt})=>rpc.advance(receipt.lane,receipt)))
+       for(const [i,edge] of edges.entries())records[i].push(edge)
++      if(step===0){
++        const [,serial]=edges
++        const sameTurn=edges[4]
++        assert.deepEqual([serial.receipt.cursor,serial.receipt.occurrence],[sameTurn.receipt.cursor,sameTurn.receipt.occurrence])
++        const snapshot=()=>copy([...owners].map(([lane,{machine,receipt}])=>[lane,receipt,machine.snapshot()]))
++        const priorState=snapshot()
++        await assert.rejects(async()=>rpc.advance('same-reverse',serial.receipt),/foreign or stale closure occurrence/)
++        assert.deepEqual(snapshot(),priorState)
++        assert.deepEqual(published,[])
++      }
+       if(step===2){
+         assert.equal(edges[2].entry,'FixtureRejection')
+         assert.deepEqual(edges[2].captures,[7,11])
