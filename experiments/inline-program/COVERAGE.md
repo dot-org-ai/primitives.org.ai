@@ -1921,3 +1921,7 @@ Independent alternate uses the same final return for inputs producing 0, 3, 3 (c
 ### Synchronous loop controls versus counted-loop wire
 
 Independent equal-return variant changes the break threshold and uses the same return across all callers. Native and portable controls still distinguish a continued iteration (counter advances), the first later break (no subsequent iteration), and completed bounded loops. Native effect trace and separately computed iteration/control ordinals match for 0/2/2/3 visits; nonzero initialization is outside the profile. 83b2ce7 transports the previous counted-loop profile, not this control extension. Separate primitive and checked TS truthiness/typeof (1cf3a07/eee0d7c) pass bounded cases, not general object semantics or a proof.
+
+### Shared bounded synchronous for/while evaluator
+
+An independent source variant compiles both source loops with the same return 5 across zero, full, capped and partial visits. The counted-for effect arguments are 1,2,3 for a full loop, while the clamped while yields 3,2,1; native observations and the independently expected counter journals remain distinct (shared reducer does not collapse their order). c80cee80 tests reject alternate unclamped/invalid descriptors. Separate c4fa192 wire covers previous break/continue, and 2e0c744 covers checked bounded primitive truthiness/typeof; these do not transport the new while profile or establish a general loop/object semantics result.

@@ -1241,3 +1241,8 @@ Synchronous controlled loop and bounded primitive truthiness:
 - 83b2ce77482b62fe116b77f09b118ac3595ad6a3: same coexistence command (162; prior counted loop only).
 - 1cf3a0796f6df02a3ee78e99cbe998b775f23bdc: bun test experiments/durable-follow-up/portable-numeric.test.mjs (6).
 - eee0d7cde2df3e4cd470f2604a1a474d11a9de25: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (54).
+
+Shared bounded for/while, prior control and truthiness wire:
+- c80cee808a8886f3a0247fc77f97a73ef6d56816: bun test experiments/durable-follow-up/lexical-callable.test.mjs (72); ledger bun check-loop-order-separation.mjs ~/projects/.esm-proof-audit/c80cee80 (equal outputs, reverse effect order, native counters).
+- c4fa192c173384bd1aa0706d47819feab863f7a9: same coexistence command (163; prior synchronous break/continue).
+- 2e0c744c897d4517bb3d17f42df9a7a7ffa7d293: same coexistence command (164; adds checked primitive truthiness/typeof alongside earlier wire; no while).
