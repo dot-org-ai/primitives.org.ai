@@ -3199,3 +3199,23 @@ unsupported transfer refused. This is closed-fixture evidence, not general
 Resizable ArrayBuffer/DataView parity, trusted restore, or mixed registry
 admission. The earlier checker symptom did not recur in this default run;
 this is not a root-cause claim. Independent audit changed only this ledger.
+
+### Independent coercion family and optional exact ordinary lane
+
+Mixed RPC integration `7e74846db99e66cc2f0b14b71865600c6dcff046`, fresh **312/312** with unchanged
+registrations, `~/esm-v5-recovered.xEu01C/coercion-mixed-full.log`.
+Exact paired primitives `840dee1c5f504aa00f33906451d108d2a1b9df48` /
+RPC `7f6b9e5b2be5987dd46217f688090e9114195bb4`: separate archive
+default Bun **384/384** across 73 files, focus **22/22** historical private
+accessor grammar and typed coercion inside
+`~/esm-v5-recovered.xEu01C/coercion-audit.tMGtEJ/{default-bun.broad,focused.log}`.
+Ordinary source lowers byte-identically to the old registration. Reversed
+private effect order with unchanged public projection rejects prewire;
+truthful same-public N=5 evidence passes the optional check but cannot
+authorize alternate content at receiver. Original checked and unchecked
+calls coexist in its original local batch. Exotic hook read has scoped
+independent TS/Node/reference/MessageChannel evidence only. Throwing hook
+and fulfilled path both return scalar 27, but throw produces only string
+hint and no target Get/RHS or reply authority; success observes hint/Get/RHS
+in order. No codec, admission of exotic or additional runtime API; Map and
+DataView preserved by paired broad suite. No publishing/pushing.
