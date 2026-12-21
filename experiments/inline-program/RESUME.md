@@ -2160,3 +2160,32 @@ Separate exact independent baselines: **322/322** per revision
 `~/v6-reverify.3tvC2I/computed-any-full.log`). Bounded local conformance,
 not general Promise parity or formal proof. Original WIP untouched; no
 push, merge, or deployment.
+
+## Registered computed Promise finally and constructor latch
+
+RPC integration locally at `8ed8a03378ee254c00e86d4a74c8fffce0b7c5b4`.
+Finally pins `b42e379c2409aa4479ec36bc8c497738a06e8902` /
+`d868b1394b48114efdd0c2a126476d643e8688d8`; constructor latch pins
+`2c99fc8f32bcc673eee8ddc9361595a946287cd1` /
+`dc169a587a38dd0479787d5484cf540448bd5fd2`. Focused 1/1; fresh mixed
+**294/294**, zero failures, 105.62s
+(`~/esm-v5-recovered.xEu01C/latch-mixed-full.log`).
+
+Nine source fixtures match Node and both interpreters. TS 5.9.3 strict
+checkJs uses JSDoc-only overlays for specific result-arm and scalar types;
+the test strips annotations plus their grouping parentheses and checks exact
+equality to the source read by Node and compiled into the Program. Checks
+include direct cleanup throw vs scheduled thunk/adopt/forward, retained and
+replacing completion, synchronous first settlement, and late settlement
+and post-settlement throws not replacing the winner. Same-author changed
+bytes fail registration even with identical public output; the ignored
+executor proposal also has identical private trace. Only the public result
+and effects cross the port; no slots, queue or internal chronology.
+
+Previous all/settled/race/any bytes and traces remain unchanged under both
+newer reader/compiler pairs and pass in the same socketless Cap’n Web batch.
+Separate exact independent baselines: finally **322/322** and executor
+**323/323**, including 336 accepted short latch schedules and 4 rejected
+unsettled schedules (`~/v6-reverify.3tvC2I/computed-finally-full.log`,
+`~/v6-reverify.3tvC2I/computed-executor-full.log`). Bounded conformance,
+not general parity or formal proof. Local only; original WIP untouched.
