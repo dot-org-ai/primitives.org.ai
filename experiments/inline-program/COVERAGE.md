@@ -795,3 +795,10 @@ distinct reply IDs. Independent replay refuses both deleting archived
 first-group history and replacing it with authentic live second-group
 state, while a genuine second-group reply works. Module sequential was
 not available at this checkpoint; bounded sequential fixture only.
+
+22b941bf verifies sequential Module groups with one final module
+settlement and next group resuspension. Independent prefix replay identifies
+the authentic late delivery as belonging to occurrence 1 even with
+occurrence 2 active; retagging that same job to occurrence 2 rejects.
+159f669 covers sequential Values wire, not sequential Module mixed wire
+at this gate. Fixture correlation is not durable authority.

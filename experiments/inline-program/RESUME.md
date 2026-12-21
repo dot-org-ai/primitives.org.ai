@@ -527,3 +527,7 @@ Bounded-count Function and Module recheck:
 Bounded-count wire and sequential Function under ~/projects/.esm-proof-audit:
 - aa0942f48f78006d55e6e440906b2a661361038f: same coexistence command (29).
 - 5bc46a5f1b8a52d753fbb7aa2227562a121daba4: bun test experiments/durable-follow-up/portable-step-state.test.mjs (51; 51 also with challenge-sequential-pending-history.patch).
+
+Sequential Module and Values wire, under ~/projects/.esm-proof-audit:
+- 22b941bf472d2391202be982c1b9757ebcc7e586: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (37; linked-ring 32 with challenge-sequential-old-loser-group.patch).
+- 159f6694ab4628d2e6fc9f8c62bcd93f9878800f: same coexistence command (29).

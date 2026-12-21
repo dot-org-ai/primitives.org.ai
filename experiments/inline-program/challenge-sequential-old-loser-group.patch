@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/linked-ring.test.mjs b/experiments/durable-follow-up/linked-ring.test.mjs
+index 0e49ca4..cd811a5 100644
+--- a/experiments/durable-follow-up/linked-ring.test.mjs
++++ b/experiments/durable-follow-up/linked-ring.test.mjs
+@@ -1356,6 +1356,16 @@ test('two sequential pending aggregates retain separate occurrences and a single
+   const unchanged = premature.snapshot()
+   assert.throws(() => premature.step(), /inactive or busy owner/)
+   assert.deepEqual(premature.snapshot(), unchanged)
++  const earlyLoser = replayLinkedModulePrefix(plan, {
++    format:linkedReplayWitnessFormat,envelope:plan,prefix:prefix.slice(0,4),
++  },options)
++  assert.deepEqual(earlyLoser.next,prefix[4])
++  assert.equal(earlyLoser.next.job.occurrence,1)
++  const wrongLoserGroup = structuredClone(prefix.slice(0,5))
++  wrongLoserGroup[4].job.occurrence=2
++  assert.throws(()=>replayLinkedModulePrefix(plan,{
++    format:linkedReplayWitnessFormat,envelope:plan,prefix:wrongLoserGroup,
++  },options),/prefix mismatch/)
+   const forged = structuredClone(prefix.slice(0, 7))
+   forged[6].job.occurrence = 1
+   assert.throws(() => replayLinkedModulePrefix(plan, { format: linkedReplayWitnessFormat, envelope: plan, prefix: forged }, options), /prefix mismatch/)
