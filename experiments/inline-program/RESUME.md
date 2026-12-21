@@ -1018,3 +1018,8 @@ Owner-neutral bounded graph, loop-finally wire and object spread:
 - e960daa423b439eb1991af47fc85366badf6dce4: bun test experiments/durable-follow-up/portable-accessor.test.mjs (16).
 - d00de08af3b96350925fc8511ba1a351181c42c6: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (41).
 - 308893b0bf28981a1e8ca0ca337300d30ff42b37: same coexistence command (106).
+
+Continuation graph handler integration and sparse array spread:
+- ae5012517e819c95105f2bdeac921ff6120c942b: bun test experiments/durable-follow-up/lexical-callable.test.mjs (30 with challenge-continuation-real-inner-stack.patch).
+- 2452b83a1d82b2f019573194abe048ce635983ca: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (1).
+- e16fd965579105be5c60b67dbf0102c0bb278646: same coexistence command (107).

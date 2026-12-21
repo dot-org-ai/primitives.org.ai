@@ -1757,3 +1757,7 @@ from these pins; local only.
 - Shared graph normalization: independently fed all three direct step inputs, obtaining set/continue/set with retained local 7/7/12, terminal target null at budget, native final 19. Full replay rejects a genuine same-site third delivery copied into second slot. The pure step helper's bounds do not authenticate replay or host replies; profile consistency is not an arbitrary graph or compiler-proof claim.
 - Native and typed bounded spread: copies enumerable own data, reads source getter once, replaces target setter without invoking it. No generic object-copy theorem.
 - Actual loop-finally wire independently passed pending control and fresh iteration permit; no assertion that the newer normalized graph or object spread is exercised at this pin.
+
+- Unified finite handler graph: independently transplanted exact prior inner-cleanup stack into later outer cleanup state; replay rejected despite valid stack values. Native and bounded linked suite passes two overriding awaited finally returns. See ContinuationMachineProofPlan.md for exact unchecked simulation/publication obligations and explicit model-to-implementation trust gap.
+- Sparse array spread bounded core test verifies hole densification and shallow owned aliases. No extra wire claim for sparse spread.
+- Actual normalized predecessor transport passes without new wire fields; newer handler integration remains linked-only at this earlier wire pin.

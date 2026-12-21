@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 3070c3a..7ad067c 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -1196,5 +1196,11 @@ test('finite graph handles two awaited cleanup returns without bypassing the out
+     assert.equal(result.output?.value, mode === 'outer-reject' ? undefined : 6)
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 5) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[5])
++    const previous=structuredClone(witness)
++    const actualInner=records[2].after.asyncClosureFrames[0]
++    assert.deepEqual(actualInner.handlers,['outer-finally'])
++    previous.prefix[4].after.asyncClosureFrames[0].handlers=structuredClone(actualInner.handlers)
++    assert.throws(()=>replayLinkedModulePrefix(envelope,previous,options),/prefix mismatch/)
++
+   }
+ })
