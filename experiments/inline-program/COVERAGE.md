@@ -1700,3 +1700,6 @@ awaiting frame; both fulfill/reject confirmations refuse before mutation.
 Authentic Bun comparison matches pinned single-coercion sequence, not the
 known separate Node behavior. No frozen-computed wire or generic proof
 from these pins; local only.
+
+- Frozen computed setter Cap’n Web fixture: exact artifact/reader registration, success-only captured write on matching RHS, and precompletion scalar summaries without receiver handle. Rejection, thrown coercion, or foreign receipt do not write. Bounded owned fixture, not a deployment or general authority proof.
+- Nonconfigurable own data redefinition: bounded native/core and typed controls show SameValue treats NaN as equal and distinguishes signed zero; Reflect returns false where Object throws TypeError. Independent authored alternate source in challenge-same-value-sign.patch starts with -0 in both cases; changing the replacement literal from -0 to +0 flips admission despite numerical equality, preserves existing -0, and round-trips the plan through JSON. No redefinition wire coverage in the frozen-setter pin, no generic descriptor implementation theorem.

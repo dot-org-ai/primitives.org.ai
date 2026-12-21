@@ -1,0 +1,31 @@
+diff --git a/experiments/durable-follow-up/portable-accessor.test.mjs b/experiments/durable-follow-up/portable-accessor.test.mjs
+index 567cd5b..6ae6bdd 100644
+--- a/experiments/durable-follow-up/portable-accessor.test.mjs
++++ b/experiments/durable-follow-up/portable-accessor.test.mjs
+@@ -318,3 +318,26 @@ test('nonconfigurable data redefinition uses SameValue and can lock but cannot u
+  }
+  assert.throws(()=>lowerRedefinition(source('undefined','-0',true)),/Outside/)
+ })
++
++test('independent: SameValue distinguishes an alternate signed-zero source after JSON',async()=>{
++ const {lowerRedefinition,runRedefinition}=await import('./portable-accessor.mjs')
++ for(const literal of ['0','-0']){
++  const source=`export function run(){
++   const o={};
++   Object.defineProperty(o,'p',{value:-0,writable:false,configurable:false});
++   let threw=false;
++   try{Object.defineProperty(o,'p',{value:${literal}});}catch(error){threw=error instanceof TypeError;}
++   const locked=Reflect.defineProperty(o,'p',{writable:false});
++   const unlocked=Reflect.defineProperty(o,'p',{writable:true});
++   const d=Object.getOwnPropertyDescriptor(o,'p');
++   return [threw,locked,unlocked,Object.is(d.value,NaN),Object.is(d.value,-0),d.writable];
++  }`
++  const o=Object.defineProperty({},'p',{value:-0})
++  const next=literal==='0'?0:-0
++  const reflected=Reflect.defineProperty(o,'p',{value:next})
++  assert.equal(reflected,literal==='-0')
++  if(!reflected) assert.throws(()=>Object.defineProperty(o,'p',{value:next}),TypeError)
++  assert.deepEqual(runRedefinition(JSON.parse(JSON.stringify(lowerRedefinition(source)))),
++   [!reflected,true,false,false,true,false])
++ }
++})

@@ -927,3 +927,8 @@ Pre-await retained local and frozen computed setter detached gates:
 - c7bab2964043da331df3184afc32d9fdf10ba455: bun test experiments/durable-follow-up/lexical-callable.test.mjs (14 with challenge-pre-local-future-value.patch).
 - 4208f1fe3e5de29aa82f4ac2c7075cfa57d39daf: bun test experiments/durable-follow-up/portable-accessor.test.mjs (9 with challenge-frozen-premature-setter.patch).
 - d7a6835feb559ae097c819e413dd5b28db4fba18: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (28).
+
+Frozen own setter wire and nonconfigurable SameValue detached gates:
+- de3667affc79df0abae798a0f7f9101bf68f4ebd: same coexistence command (80).
+- 0e5b06d6fed0813a49bb331d5d37c4570b10bacd: bun test experiments/durable-follow-up/portable-accessor.test.mjs (11 with challenge-same-value-sign.patch).
+- d8b59ae37aee7039fb25465d1a1e90c0336fd4cc: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (29).
