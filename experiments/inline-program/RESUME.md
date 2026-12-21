@@ -1100,3 +1100,8 @@ Nested lexical shadow, initializer and write transport:
 - 18dfc2a105f9f0515d733d5db090f0de2a5a7424: bun test experiments/durable-follow-up/lexical-callable.test.mjs (46); add as eighth pin to compare-observed-calls-reference.mjs (2 new native/model/target triples, 16 total).
 - 6e76c0916c4ceacfe613857bf2565cd0464b5303: same coexistence command (128).
 - c37d1b6685ab2ee085c34954e0ed88f3f3649d1a: same coexistence command (129).
+
+Caught runtime lexical TDZ and nullish destructuring:
+- 619bd35cb147caf984c1d41422af900a078049c3: bun test experiments/durable-follow-up/lexical-callable.test.mjs (47); ninth optional pin to compare-observed-calls-reference.mjs (2 additional independent triples, 18 total).
+- 42a5a66918a061ddaffdf81ce118e79783808fe3: bun test experiments/durable-follow-up/portable-accessor.test.mjs (18).
+- 31d633878e482dd204828aecde97f086dde90e54: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (47).
