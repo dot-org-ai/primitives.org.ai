@@ -2694,3 +2694,32 @@ Separate exact baselines **341/341** core and finite
 (`~/v6-reverify.3tvC2I/mixed-loop-core-full.log`,
 `~/v6-reverify.3tvC2I/mixed-loop-refinement-full.log`). No kernel, runtime
 API, publication or authority change.
+
+## Optional indexed aggregate scheduler refinement before existing registry
+
+RPC integration locally at `4d5ae545a20d1bd0dc43718b23f105a8da321937`. Exact primitives
+`2e14ed0d7689a239700678227094d7fdc95a0dfc` / RPC
+`14ca7bbfa7b58bd0c119493a6fd8621f620bb558`.
+Focused 1/1; fresh mixed **307/307**, zero failures, 108.63s
+(`~/esm-v5-recovered.xEu01C/scheduler-mixed-full.log`).
+
+Ten registered all/race/allSettled/any scalar fixture bytes stay exact in
+the latest checker paired artifacts; strict TS 5.9.3 checkJs, Node-visible
+output/effects and two Program interpreters agree. Independent exact FIFO
+refinement checks per-index slot write, immutable settlement route, losing
+lane work/effects after settlement, sibling settlement, and publication
+after successful dependencies. Reversing slots or FIFO, deleting late
+effect and publishing early while keeping overall outcome unchanged all
+refuse before any submission. A valid audited changed losing reason with
+identical public Boolean still fails registered byte authorization.
+The diagnostic refuses a previously registered executor profile outside
+its scope; that exact artifact executes unchecked along with audited and
+unaudited scalar originals in the same actual socketless batch. No
+diagnostic API, new admission, authority, or private output.
+
+Separate coarser two-index policy graph: 12 edges per mode; states/
+terminals 10/5 all, 13/8 race, 9/4 allSettled, 10/5 any. This graph
+overapproximates tag/arrival order without native scheduling, payload/effect
+claims or fairness. Separate paired **341/341**
+(`~/v6-reverify.3tvC2I/aggregate-scheduler-refinement-full.log`).
+No general Promise proof, runtime or kernel claim. Local work only.
