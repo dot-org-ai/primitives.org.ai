@@ -1,0 +1,27 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 331f99a..338f501 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -946,6 +946,7 @@ test('a scoped catch binds source-throw or numeric fixture-rejection payload and
+ test('catch and finally compose with one later site on both protected-body paths', () => {
+   const files = new URL('./lexical-callable-fixtures/catch-finally/', import.meta.url)
+   const entry = './entry.mjs', owner = './producer.mjs'
++  let earlyCleanup
+   for (const mode of ['return', 'throw', 'fixture', 'catch-reject', 'cleanup-reject', 'override']) {
+     const suffix = ['return', 'override'].includes(mode) ? '-' + mode : ''
+     const sources = Object.fromEntries(['entry', 'producer', 'barrel', 'side'].map(name => ['./' + name + '.mjs',
+@@ -961,6 +962,14 @@ test('catch and finally compose with one later site on both protected-body paths
+       return { owner, site, occurrence: index + 1, fulfilled,
+         ...(fulfilled ? { value: [4, 2, 5][site - 1] } : site === 1 ? { value: 7 } : {}) }
+     })
++    if(mode==='return')earlyCleanup=fixtureReplies.at(-1)
++    if(mode==='throw'){
++      const lateCleanup=fixtureReplies.at(-1)
++      assert.deepEqual({...earlyCleanup,occurrence:3},lateCleanup)
++      assert.throws(()=>createLinkedModuleStepper(envelope,{exportRead,
++        fixtureReplies:[...fixtureReplies.slice(0,-1),earlyCleanup],
++      }),/inactive or stale/)
++    }
+     const options = { exportRead, fixtureReplies }, machine = createLinkedModuleStepper(envelope, options), records = []
+     for (let r; (r = machine.step());) records.push(r)
+     const result = machine.result(), observations = [], checkpoints = []

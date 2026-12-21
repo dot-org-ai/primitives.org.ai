@@ -989,3 +989,9 @@ Awaited source catch, Map object keys and live Map iteration:
 - dffc7417bc27a94421f39db9fc03ba6eea0f4a8d: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (37).
 - 71fb50e69fa4e36ce4be5e19a189801d9af2dc6b: same coexistence command (97).
 - 86f8f9016d3d8e49ba7acb83b93b98fc264cc509: same coexistence command (98).
+
+Composed catch/finally, live Map transport and overlapping byte views:
+- 90d82923df10a3246aabb3c75f00de1b30443e57: bun test experiments/durable-follow-up/lexical-callable.test.mjs (25 with challenge-catch-finally-cross-occurrence.patch).
+- dec3e4f3ea35f6206e546818db1ed4c0317536a1: bun test experiments/durable-follow-up/portable-byte-view.test.mjs (1 with challenge-byte-view-overlap.patch).
+- 5d7c69652b000d05ed7cedc560326e9ab297c754: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (38).
+- 33b1657b2f6d3438b8974bdf0af580cb91ceb887: same coexistence command (99).

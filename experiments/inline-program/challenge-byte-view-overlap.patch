@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/portable-byte-view.test.mjs b/experiments/durable-follow-up/portable-byte-view.test.mjs
+index b97edce..6d11032 100644
+--- a/experiments/durable-follow-up/portable-byte-view.test.mjs
++++ b/experiments/durable-follow-up/portable-byte-view.test.mjs
+@@ -16,6 +16,11 @@ test('byte views alias their one buffer, wrap assignments, and ignore out-of-ran
+  assert.deepEqual(runByteView(plan),{bytes:Array.from(whole),result:[whole[1],whole[2],whole[3],sub[0],sub[1],
+    sub[2]===undefined?{kind:'undefined'}:sub[2],sub.byteOffset,sub.length]})
+  assert.deepEqual(runByteView(lowerByteView(source.replace('257','-257'))).result.slice(0,2),[255,255])
++ const alternate=source.replace('sub[2]=13','sub[0]=13')
++ sub[0]=13
++ assert.deepEqual(Array.from(whole),[0,13,255,0])
++ assert.deepEqual(runByteView(JSON.parse(JSON.stringify(lowerByteView(alternate)))),
++   {bytes:[0,13,255,0],result:[13,255,0,13,255,{kind:'undefined'},1,2]})
+  assert.throws(()=>lowerByteView(source.replace('ArrayBuffer(4)','SharedArrayBuffer(4)')),/Outside/)
+  assert.throws(()=>lowerByteView(source.replace('buffer,1,2','buffer,3,2')),/Outside/)
+  assert.throws(()=>runByteView({...plan,length:129}),/Outside/)
