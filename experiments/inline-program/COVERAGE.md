@@ -1997,3 +1997,7 @@ The six-row executable PHASE-NEGATIVE-MATRIX.md companion separates TypeScript c
 ### Private hoisted closure reads one live local around a write
 
 An independent alternate varies the write increment and helper offset while preserving return 19; native and portable traces observe different live values. Removing helper observation also preserves 19 while suppressing only those effects. Replacing the second call's genuine helper-entry value with the first invocation's real value is rejected by exact synchronous replay. This is a journal control, not a paused frame or general lexical-authority proof. ceccc4f transports the earlier nested hoist-vs-TDZ and compatible preceding readers, not the new live captured write.
+
+### Captured binding TDZ vs callable binding TDZ
+
+Independent same-prefix control adds marker 11 before each failure: native Node and linked agree on [9,11], ReferenceError and no export. The modeled journal alone records helper entry for a hoisted ready callable whose captured cell is uninitialized; the before-call lexical callable failure has no helper entry. This does not imply native exposes engine frames. Wire b0cc398 covers the earlier live hoisted captured write, not this TDZ extension. Separate two targeted bounded ordinary ToPrimitive cases compare hint-dependent own method order, receiver read, and TypeError after two nonprimitive outputs using fresh local objects and unchanged checked emit; no ambient/host mutation or proof claim.

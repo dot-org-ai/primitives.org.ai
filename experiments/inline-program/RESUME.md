@@ -1342,3 +1342,9 @@ Authored checker, admission, runtime and publication negatives:
 Live captured let and prior hoist-vs-TDZ wire:
 - 46a1863e94d880d5979a834e0c9fc443ff6b6623: bun test experiments/durable-follow-up/lexical-callable.test.mjs (91); ledger bun check-live-hoisted-capture-control.mjs ~/projects/.esm-proof-audit/46a1863e (same values/different effects, real prior invocation read replay rejected).
 - ceccc4f389a05735c9cc31a9947a54b03b631153: same coexistence command (190; earlier private nested function hoist vs lexical TDZ). No new captured-write wire claim.
+
+Captured vs callable TDZ, previous live-cell wire and fresh-object coercion:
+- a4de5f0af007b837b261f3a9d959b9117d784d43: bun test experiments/durable-follow-up/lexical-callable.test.mjs (92); ledger bun check-two-tdz-entry-controls.mjs ~/projects/.esm-proof-audit/a4de5f0a (native equal prefixes, model-only entry distinction), also in expanded phase matrix.
+- b0cc398c49bc1e61e15e80cd31216bdf3da35a3f: same coexistence command (191; previous live capture, not new captured TDZ).
+- 64473a119b8204fa468c9af74fbf3fc7b59c9f19: bun test experiments/durable-follow-up/portable-accessor.test.mjs -t 'ordinary ToPrimitive fallback' (1).
+- 1472c16990ef824c7381e9bfe03bf42f171e1e3e: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs -t 'typed ordinary coercion observes' (1).
