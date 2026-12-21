@@ -3141,3 +3141,25 @@ does not make it the same registered byte contract, so no forced mixed
 admission and no integration code changed (312/312 last mixed).
 MessageChannel fixtures are local conformance, not trusted checkpoint
 restore, generalized Map semantics, live authority, or publication.
+
+### DataView exact focused green; full Bun suite not green
+
+Primitives `98acd3e225797f6ffee6f23d258e3d07668749e2` /
+RPC `b067bb007b1d19473e278a5961be22aa3d875219` exact archives:
+**3/3** local DataView focus under Bun 1.3.4, `~/esm-v5-recovered.xEu01C/dataview-audit.APgV3L/current.focus`.
+This covers shared backing bytes, endian interpretation, catchable range
+faults and exact bounded authored typed fixture projection, separate from
+any mixed-registry admission or restored checkpoint.
+Two ordinary broad runs **359/360** with the inert authored-mock (not
+Test262 corpus) classifier reaching intrinsic evidence and throwing
+`TypeError: undefined is not a function` at the destructuring in
+`small-step-checker.mjs:10` (`data-view-full{,-rerun}.log`).
+An independent broad run of the immediate pre-DataView RPC/primitives
+`be3e64cc3af0a13d92976c7b79ec58d838bcdd24 / 6e2a7aa2bc8c84073a0d6805a9e43fe657504d0f`
+reproduced the same error and call chain (`dataview-audit.APgV3L/prior.broad`);
+its counts are not comparable because archived git metadata and staged
+fixture dependencies were not supplied. Historical same prior pin had a
+green 357 in the prepared worktree. This rules out the symptom being
+exclusive to the DataView additions, but does not establish whether order,
+JIT, fixture staging, or another interaction is causal. No runtime changes
+made; no workaround/whole-suite claim.
