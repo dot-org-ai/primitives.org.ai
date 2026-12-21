@@ -1080,3 +1080,9 @@ Paired sibling calls and previous DAG wire:
 Conditional calls and paired-call transport:
 - 2685a34b761e394ad90883b10e53d82e0756f9d0: bun test experiments/durable-follow-up/lexical-callable.test.mjs (42); add ~/projects/.esm-proof-audit/2685a34b as fourth pin to compare-observed-calls-reference.mjs from preceding command (2 new triples, 8 total).
 - 9641cc4c9948266911ecbe0d3ae622802c73e2e1: same coexistence command (124).
+
+Typed expression tree normalization, conditionals on wire, sparse defaults:
+- 6739d92fd781640a893fd6dfe9e69e7b63480565: bun test experiments/durable-follow-up/lexical-callable.test.mjs (43); fifth optional pin to compare-observed-calls-reference.mjs (2 further native/model/target triples; 10 total).
+- a662ecb5de1c62fa94d4055b2cb75fdd97ecbf7a: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (4 with challenge-defaults-presence-vs-payload.patch).
+- b10da6b9fb4220e66d030ce5504a8a0e5cf8333d: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (46).
+- ac60514aa34cdfdaa35a4f12a07dfef9141ab7e4: same coexistence command (125).

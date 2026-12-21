@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/portable-array-spread.test.mjs b/experiments/durable-follow-up/portable-array-spread.test.mjs
+index 4424780..c566041 100644
+--- a/experiments/durable-follow-up/portable-array-spread.test.mjs
++++ b/experiments/durable-follow-up/portable-array-spread.test.mjs
+@@ -105,6 +105,10 @@ test('sparse spread drives ordered defaults and dense rest without mapping stric
+  const expected=[collect(...sparse),collect(...nulls),collect()].map(row=>row.map(v=>v===undefined?{kind:'undefined'}:v))
+  const plan=JSON.parse(JSON.stringify(lowerDefaultsFromSpread(input)))
+  assert.deepEqual(runDefaultsFromSpread(plan),expected)
++ const [holes,nullValues,omitted]=runDefaultsFromSpread(plan)
++ assert.deepEqual(holes,[{kind:'undefined'},{kind:'undefined'},5,2,true,true,true,4,true,8])
++ assert.deepEqual(nullValues,[null,null,null,2,true,true,true,4,true,8])
++ assert.deepEqual(omitted,[{kind:'undefined'},{kind:'undefined'},5,0,false,true,false,0,false,8])
+  assert.throws(()=>lowerDefaultsFromSpread(input.replace('b=a+3','b=b+3')),/Outside/)
+  assert.throws(()=>lowerDefaultsFromSpread(input.replace('const prior=arguments[0]','const prior=arguments.callee')),/Outside/)
+  assert.throws(()=>runDefaultsFromSpread({...plan,first:null}),/Outside/)

@@ -114,18 +114,18 @@ for(const flip of [false,true]){
 assert.throws(()=>sourceModel(baseline[entry].replace('observe(50)','unapproved(50)'),baseline[side]),/Outside call graph/)
 console.log('2 independent observed-call parser/model/target/native comparisons, incl equal result/different visible order')
 
-for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[process.argv[5],'conditional']]){
+for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[process.argv[5],'conditional'],[process.argv[6],'expression']]){
  if(!pin)continue
- const paired=kind==='paired', conditional=kind==='conditional'
+ const paired=kind==='paired', conditional=kind==='conditional', expression=kind==='expression'
  const dagRoot=join(resolve(pin),'experiments/durable-follow-up')
  const dagLoad=f=>import(pathToFileURL(join(dagRoot,f)).href)
  const {compileNamespaceSourceMapping:compile,verifyNamespaceSourceMapping:verify}=await dagLoad('linked-source-manifest.mjs')
  const {createLinkedModuleStepper:step}=await dagLoad('linked-module-envelope.mjs')
- const folder=join(dagRoot,'lexical-callable-fixtures',conditional?'conditional-call':paired?'paired-calls':'call-dag')
+ const folder=join(dagRoot,'lexical-callable-fixtures',expression?'expression-call':conditional?'conditional-call':paired?'paired-calls':'call-dag')
  const original=Object.fromEntries([entry,side].map(f=>[f,readFileSync(join(folder,f),'utf8')]))
  const oldDag=compile(original,entry)
  for(const flip of [false,true]){
-  const [oldOrder,newOrder]=conditional?['g(n + 5) + h(n + 7)','h(n + 7) + g(n + 5)']:paired?['g(n + 2) + h(n + 1)','h(n + 1) + g(n + 2)']:
+  const [oldOrder,newOrder]=expression?['g(h(n + 2))','h(g(n + 2))']:conditional?['g(n + 5) + h(n + 7)','h(n + 7) + g(n + 5)']:paired?['g(n + 2) + h(n + 1)','h(n + 1) + g(n + 2)']:
    ['leaf((observe(60), n + 3)) + (observe(70), 9)','(observe(70), 9) + leaf((observe(60), n + 3))']
   assert.equal(original[entry].split(oldOrder).length,2)
   const source={...original,[entry]:flip?original[entry].replace(oldOrder,newOrder):original[entry]}
@@ -142,7 +142,11 @@ for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[pro
   const output=m.result(), projection={trace:model.trace,latest:model.latest}
   assert.deepEqual({trace:output.trace.map(([,x])=>x),latest:output.output.value},projection)
   assert.deepEqual(internal,model.entered)
-  if(conditional){
+  if(expression){
+   assert.deepEqual(model.trace,flip?[9,3,2,19,4,9,18,2,1]:[9,3,2,19,4,13,18,2,1])
+   assert.deepEqual(internal,flip?['f','g','h','f','g','h','f','g','h']:['f','g','h','f','h','g','f','g','h'])
+   assert.equal(model.latest,17)
+  }else if(conditional){
    assert.deepEqual(model.trace,flip?[9,4,9,10,8,32,3]:[9,4,9,8,10,32,3])
    assert.deepEqual(internal,flip?['f','g','f','both','h','g','f','g']:['f','g','f','both','g','h','f','g'])
    assert.equal(model.latest,8)
@@ -165,5 +169,5 @@ for(const [pin,kind] of [[process.argv[3],'dag'],[process.argv[4],'paired'],[pro
    assert.deepEqual(native,projection)
   }finally{rmSync(dir,{recursive:true,force:true})}
  }
- console.log(conditional?'2 conditional source/model/target/native comparisons; modified dormant arm changes only selected effects':paired?'2 paired-call parser/model/target/native comparisons; equal result, sibling visitation and visible order differ':'2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
+ console.log(expression?'2 normalized expression source/model/target/native comparisons; nested arguments reverse effect and visit order at equal result':conditional?'2 conditional source/model/target/native comparisons; modified dormant arm changes only selected effects':paired?'2 paired-call parser/model/target/native comparisons; equal result, sibling visitation and visible order differ':'2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
 }
