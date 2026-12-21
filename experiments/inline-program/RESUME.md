@@ -1095,3 +1095,8 @@ Ordered local writes and strict sparse defaults wire:
 - 6a0ffb339c1259946e8bdffd8a58b01ea94a9dac: bun test experiments/durable-follow-up/lexical-callable.test.mjs (45); add this worktree as seventh pin to compare-observed-calls-reference.mjs (2 new independent triples, 14 total).
 - d688d758 remains independently checked above (44 linked/native), not yet a lexical-init wire pin here.
 - b4dd9c39008233566ac0dfdd681b1f0584b3e4fb: same coexistence command (127).
+
+Nested lexical shadow, initializer and write transport:
+- 18dfc2a105f9f0515d733d5db090f0de2a5a7424: bun test experiments/durable-follow-up/lexical-callable.test.mjs (46); add as eighth pin to compare-observed-calls-reference.mjs (2 new native/model/target triples, 16 total).
+- 6e76c0916c4ceacfe613857bf2565cd0464b5303: same coexistence command (128).
+- c37d1b6685ab2ee085c34954e0ed88f3f3649d1a: same coexistence command (129).
