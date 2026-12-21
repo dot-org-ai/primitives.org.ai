@@ -1,0 +1,24 @@
+--- coexistence.test.mjs
++++ coexistence.test.mjs
+@@ -15844,11 +15844,21 @@
+     assert.deepEqual(published,['false','string'])
+     for(const left of lefts.slice(2))assert.deepEqual(left.recorded,left.delivered)
+     await assert.rejects(async()=>rpc.advance('null',initial[2].receipt),/wrong scalar2 permit/)
++    const beforeSwaps=[...published]
++    assert.equal(lefts[2].receipt.ordinal,lefts[3].receipt.ordinal)
++    assert.equal(lefts[2].label,lefts[3].label)
++    await assert.rejects(async()=>rpc.advance(lefts[3].receipt.owner,lefts[2].receipt),/wrong scalar2 permit/)
++    await assert.rejects(async()=>rpc.advance(lefts[2].receipt.owner,lefts[3].receipt),/wrong scalar2 permit/)
++    assert.deepEqual(published,beforeSwaps)
++    assert.deepEqual(lefts[3].recorded.value,{kind:'undefined'})
++    assert.equal(lefts[2].recorded.value,null)
+     const settled=copy(await Promise.all(lefts.slice(2).map(({receipt})=>rpc.advance(receipt.owner,receipt))))
+     assert.deepEqual(settled.map(({delivered:{type,value}})=>[type,value]),
+       [['string','é😀'],['boolean',false],['undefined',{kind:'undefined'}]])
+     assert.deepEqual(lefts.map((left,i)=>({labels:[initial[i].label,...(left.label?[left.label]:[])],
+       terminal:left.terminal??settled[i-2].terminal})),expected)
++    assert.deepEqual(lefts[0].terminal,settled[1].terminal)
++    assert.notEqual(initial[0].label,lefts[3].label)
+     assert.deepEqual(published,owners)
+   }finally{globalThis.fetch=saved}
+ })
