@@ -2910,3 +2910,47 @@ proof of authority nor an RPC capability/credential; valid evidence for
 a different artifact never qualifies registration. Keep unaudited
 authorized controls separate. Not production registration or general
 sandbox safety. No external tests, runtime edits, or materialization.
+
+## Independent audit: original effectful branch certificate and mock boundary
+
+Exact certificate RPC `e8079dc17173f22208c5caf765a877abfc0b0e1f` /
+primitives `00b7df63574124401ea947b8d4a78cd8f598636d`: fresh exact local
+archive focused **1/1** (8 other tests filtered); original RPC
+`ca9031cafcf4cd55ed49c0c1dfae30ace82e3bdb` / primitives
+`c95dff31436015190d225e576a31b9d7db02b6e1` endpoint replay **1/1**.
+The fixture YAML and independent reference contract blobs match exactly
+between primitive pins. Fresh local comparisons confirm the original
+and audited compilers produce the same compact **389-byte** vector.
+Separate full paired checkpoint **345/345**
+(`~/v6-reverify.3tvC2I/original-branch-certificate-full.log`), not a
+new registry count; existing registered **308/308** unchanged.
+
+Independent instrumentation of exact archived `runPlan` confirms minimum
+fuel **8 for O7 / 9 for O8** in both revisions for original note review and
+same-public-result synthetic note O7. Each admitted request and chosen
+operation has its own static label ending `#1` and occurrence 1. The
+reference's op/argument pairs are the projection that omits this metadata.
+At one less fuel the single mock request has already occurred, but the
+terminal call has not. Fuel and site metadata are observed independently;
+the certificate's projection checks op, arity/argument type and branch,
+not label/fuel, completion or general TypeScript typechecking.
+
+The certificate uses an independent bounded parser/projector to check
+the exact selected declaration/syntax and spans, then checks exact compact
+JSON, fixed three declared operation pins and both terminal typed argument
+projections before original admission. Same-length swapped-op bytes,
+different field, mislabeled certificate and numeric counterfeits fail.
+The actual private MessageChannel mock tests both same-return branches
+by giving O7/O8 the shared note O7, which is deliberately distinct from
+the legacy endpoint's fixed review note; next operation identities remain
+distinct. A mocked receiver can refuse the selected operation independently
+of a valid certificate; request already occurred and the forbidden call
+does not enter the mock trace. The test-local endpoint exposes trace only
+to its test and has its own allowlist. It is not an exported or already
+registered endpoint; no new wrapper/endpoint was added to the registry.
+The older registered pure/abrupt/TLA artifacts are different profiles.
+
+These are trusted, deterministic inert mocks, conditional scoped
+source/IR/trace evidence, and proof of neither production authority,
+general async/error behavior, full TypeScript, nor kernel verification.
+No external request, upstream material, fixture grant, or code edit.
