@@ -710,3 +710,10 @@ winner while processing the losing input. Independent replay control both
 substitutes the loser settlement as winner and alters the loser's buffered
 argument; either rejects. Pinned settled fixtures only, not wall-clock races
 or general iterators, authority, or proof. Race wire was pending at gate.
+
+aea0015 compares fixed race and all on mixed wire. 3eca87a and 995edaf
+separately cover allSettled within the fixed input profile: two rejected
+inputs still fulfill and missing fields are not projected. Independent
+Values control substitutes the other record's reason (null versus 6)
+during final resume; replay rejects either direction. No first-class
+settled records, arbitrary iterables or general proof claimed.

@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 88d95fa..4120a42 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1587,6 +1587,13 @@ test('allSettled projects only present fields and fulfills even after two reject
+           if(state.frame.reaction){
+             jobs.push(state.frame.reaction)
+             assert.throws(()=>stepExplicitState(plan,clone(state),{kind:'resolve',value:0,step:0}),/Outside/)
++            if (left === 'reject' && right === 'reject' && field === 'reason' &&
++                state.frame.reaction.kind === 'resume-await') {
++              const substitute = clone(state)
++              substitute.frame.reaction.settled.value = native[1-index].reason
++              assert.throws(()=>stepExplicitState(plan,substitute),/Outside/)
++            }
++
+           }
+           const next=stepExplicitState(plan,clone(state))
+           if(next.kind==='pause'){edge=next;break}

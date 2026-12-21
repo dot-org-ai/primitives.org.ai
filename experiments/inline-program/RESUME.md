@@ -473,3 +473,8 @@ Aggregate all wire and local race, under ~/projects/.esm-proof-audit:
 - ebb341fa9e2132fa4731f2e55bd9f758f4e83acf: same coexistence command (28).
 - 68aefb5e8992ba30dd71b6cce15635aedac5a857: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (28).
 - 9832d9cc19681aa49dcdc3a549c584da43c6d95a: bun test experiments/durable-follow-up/portable-step-state.test.mjs (39; 39 also with challenge-race-loser-substitution.patch).
+
+Race wire and allSettled, under ~/projects/.esm-proof-audit:
+- aea0015c8abb55b97f81631be68616ccc57a3e3a: same coexistence command (28).
+- 3eca87adff6316071a56ac56a54a61eb34ff726d: bun test experiments/durable-follow-up/portable-step-state.test.mjs (40; 40 also with challenge-allsettled-other-record.patch).
+- 995edafcbdaa4506c9e9073273ba8d74f70ccf8f: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (29).
