@@ -1,0 +1,24 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index d17beb1..3afcb69 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -390,6 +390,19 @@ test('typed numeric tree preserves grouped operand order and normalizes legacy e
+   assert.deepEqual({ trace: result.trace.map(([, value]) => value), latest: result.output.value },
+     { trace: native.trace, latest: native.latest })
+   assert.deepEqual(records[4].after.capturedParameters.map(({ value }) => value), [16, 30])
++  const reassociated={...sources,'./left.mjs':sources['./left.mjs'].replace('delta + (reply + 3)','(delta + reply) + 3')}
++  const other=compileNamespaceSourceMapping(reassociated,entry)
++  assert.notDeepEqual(other.envelope,envelope)
++  assert.deepEqual(runLinkedModuleEnvelope(other.envelope,options),result)
++  assert.throws(()=>verifyNamespaceSourceMapping(sources,entry,other),/envelope mismatch/)
++  const max=Number.MAX_SAFE_INTEGER
++  const recipe=t=>['numeric-expression','delta','reply',t]
++  const grouped=recipe(tree[0]), otherTree=recipe(['add',['add',['read','argument'],['read','reply']],['number',3]])
++  for(const plan of [grouped,otherTree]){
++    assert.equal(stepClosureAddition(plan,max-9,2,'fulfill',4).value,max)
++    assert.throws(()=>stepClosureAddition(plan,max-8,2,'fulfill',4),/Invalid modeled scalar update/)
++    assert.deepEqual(stepClosureAddition(plan,max,2,'reject'),{kind:'reject'})
++  }
+   const malformed = structuredClone(envelope)
+   malformed.modules.find(({ url }) => url === './left.mjs').steps.find(([, , op]) => op?.[0] === 'factory-create')[2][2][3][0] = 'subtract'
+   assert.throws(() => createLinkedModuleStepper(malformed, options), /defining callable/)

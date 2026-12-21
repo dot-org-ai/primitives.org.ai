@@ -1649,3 +1649,18 @@ Independent native equal-value write (existing value 8, attempt 8) succeeds
 on sealed writable property but throws on frozen property despite identical
 final value. Prototype retains distinct completion/flags; no inference about
 deep freeze or general reflection. Scope and proof boundary unchanged.
+
+### Shared arithmetic tree and own-state composition
+5ad5df27 (11 augmented), 8b50af4 (7), bdb7ebe (26), 2cc626c (73 earlier wire).
+Genuine source re-association a+(b+3)→(a+b)+3 remains admitted and yields the
+same bounded fixture result, but distinct tree/envelope refuses correspondence
+to the original text. For both trees, captured MAX_SAFE_INTEGER-9 with bound
+operands 2,4 reaches MAX_SAFE_INTEGER exactly; starting one higher refuses
+update, and a validated rejection proposes no write. An admitted binary
+tree of 15 nodes has at most 8 leaves, each 0–9999; every subtree sum stays
+within 79992. This is arithmetic scoped to immutable bounded leaves and does
+not imply general Number associativity, signed-zero correspondence, or
+authorization. Earlier Lean model is still unchecked and only covers simpler
+bounded helper; not a proof of this tree reduction. Native emitted JS tests
+compose nonenumerable descriptor with seal/freeze. Older wire only tests
+separate integrity/descriptor lanes.

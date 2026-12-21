@@ -904,3 +904,9 @@ Owned scalar reply wire and strict object integrity detached gates:
 - 798c34a58e3d34410448110894179a67edda8141: same coexistence command (72 with challenge-scalar-reply-cross-reject-lane.patch).
 - ad56b94afd3972f508577ba57a82aa12c2cc7616: bun test experiments/durable-follow-up/portable-accessor.test.mjs (6 with challenge-integrity-equal-value-write.patch).
 - bf24c686fbadf46a5059811aa593cbe0dd4f1735: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (25).
+
+Common numeric IR, composed object state and earlier integrity detached gates:
+- 5ad5df27028d7a5d1f3f7e9c3067faa89d89a132: bun test experiments/durable-follow-up/lexical-callable.test.mjs (11 with challenge-closure-expression-grouping-boundary.patch).
+- 8b50af42ebdaf579e96b6edb21e680f5109860f0: bun test experiments/durable-follow-up/portable-accessor.test.mjs (7).
+- bdb7ebe040236311e4a2b9fd19db2c10e673cca0: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (26).
+- 2cc626c0cc2e457e002076f21110ec05e9a1b5af: same coexistence command (73; earlier integrity wire).
