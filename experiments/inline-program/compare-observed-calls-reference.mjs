@@ -45,7 +45,7 @@ function sourceModel(text,side){
  take('import',"'./side.mjs'")
  const fns=new Map()
  while(eat('const')){
-  const name=t[i++];if(!/^[a-z]+$/.test(name)||fns.has(name)||fns.size>=3)throw Error('Outside declaration')
+  const name=t[i++];if(!/^[a-z]+$/.test(name)||fns.has(name)||fns.size>=4)throw Error('Outside declaration')
   take('=','(','n',')','=>')
   let first, result
   if(eat('{')){first=expression();take(';','return');result=expression();take('}')}
@@ -57,7 +57,7 @@ function sourceModel(text,side){
  take('export','const','latest','=')
  const ending=expression()
  if(i!==t.length)throw Error('Outside top-level source')
- const trace=[Number(sideTokens[2])]
+ const trace=[Number(sideTokens[2])], entered=[]
  let steps=0
  function evaluate(x,n,active=[]){
   if(++steps>128)throw Error('Outside evaluation budget')
@@ -70,15 +70,16 @@ function sourceModel(text,side){
    const value=evaluate(b,n,active)
    if(a==='observe'){assert(Number.isSafeInteger(value));trace.push(value);return undefined}
    const fn=fns.get(a)
-   if(!fn||active.includes(a)||active.length>=2)throw Error('Outside call graph')
+   if(!fn||active.includes(a)||active.length>=4)throw Error('Outside call graph')
    const stack=[...active,a]
+   entered.push(a)
    if(fn.first)evaluate(fn.first,value,stack)
    return evaluate(fn.result,value,stack)
   }
   throw Error('Outside observed-call evaluation')
  }
  for(const s of top)evaluate(s)
- return {trace,latest:evaluate(ending)}
+ return {trace,latest:evaluate(ending),entered}
 }
 const root=join(resolve(process.argv[2]??''),'experiments/durable-follow-up')
 const load=file=>import(pathToFileURL(join(root,file)).href)
@@ -90,7 +91,7 @@ const old=compileNamespaceSourceMapping(baseline,entry)
 for(const flip of [false,true]){
  const text=flip?baseline[entry].replace('(observe(40), 4) + g((observe(50), n + 2))',
  'g((observe(50), n + 2)) + (observe(40), 4)'):baseline[entry]
- const model=sourceModel(text,baseline[side]), source={...baseline,[entry]:text}
+ const {entered:_audit,...model}=sourceModel(text,baseline[side]), source={...baseline,[entry]:text}
  const {envelope}=compileNamespaceSourceMapping(source,entry)
  const out=runLinkedModuleEnvelope(envelope,{exportRead:{module:entry,export:'latest',type:'number',cell:entry+':latest'}})
  assert.deepEqual({trace:out.trace.map(([,v])=>v),latest:out.output.value},model)
@@ -108,3 +109,43 @@ for(const flip of [false,true]){
 }
 assert.throws(()=>sourceModel(baseline[entry].replace('observe(50)','unapproved(50)'),baseline[side]),/Outside call graph/)
 console.log('2 independent observed-call parser/model/target/native comparisons, incl equal result/different visible order')
+
+if(process.argv[3]){
+ const dagRoot=join(resolve(process.argv[3]),'experiments/durable-follow-up')
+ const dagLoad=f=>import(pathToFileURL(join(dagRoot,f)).href)
+ const {compileNamespaceSourceMapping:compile,verifyNamespaceSourceMapping:verify}=await dagLoad('linked-source-manifest.mjs')
+ const {createLinkedModuleStepper:step}=await dagLoad('linked-module-envelope.mjs')
+ const folder=join(dagRoot,'lexical-callable-fixtures/call-dag')
+ const original=Object.fromEntries([entry,side].map(f=>[f,readFileSync(join(folder,f),'utf8')]))
+ const oldDag=compile(original,entry)
+ for(const flip of [false,true]){
+  const source={...original,[entry]:flip?original[entry].replace('leaf((observe(60), n + 3)) + (observe(70), 9)',
+    '(observe(70), 9) + leaf((observe(60), n + 3))'):original[entry]}
+  const model=sourceModel(source[entry],source[side])
+  const m=step(compile(source,entry).envelope,{exportRead:{module:entry,export:'latest',type:'number',cell:entry+':latest'}})
+  const internal=[]
+  for(let i=0;i<32;i++){
+   const r=m.step()
+   if(!r)break
+   assert(i<31)
+   for(const signal of r.signals)if(signal.kind==='bounded-ordinary-call')
+    internal.push(...signal.events.filter(x=>x[0]==='enter').map(x=>x[1].split(':').at(-1)))
+  }
+  const output=m.result(), projection={trace:model.trace,latest:model.latest}
+  assert.deepEqual({trace:output.trace.map(([,x])=>x),latest:output.output.value},projection)
+  assert.deepEqual(internal,model.entered)
+  assert.deepEqual(internal.slice(0,4),['top','f','g','leaf'])
+  assert.deepEqual(model.trace.slice(4,7),flip?[70,60,7]:[60,7,70])
+  assert.equal(model.latest,25)
+  if(flip)assert.throws(()=>verify(source,entry,oldDag))
+  const dir=mkdtempSync(join(tmpdir(),'observed-dag-'))
+  try{
+   for(const [file,text] of Object.entries(source))writeFileSync(join(dir,file),text)
+   writeFileSync(join(dir,'native.mjs'),readFileSync(join(folder,'native.mjs')))
+   const native=JSON.parse(execFileSync('node',['--max-old-space-size=32',join(dir,'native.mjs')],
+    {timeout:2000,maxBuffer:8192,env:{PATH:process.env.PATH}}))
+   assert.deepEqual(native,projection)
+  }finally{rmSync(dir,{recursive:true,force:true})}
+ }
+ console.log('2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
+}

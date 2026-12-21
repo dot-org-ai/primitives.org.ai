@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-array-spread.test.mjs b/experiments/durable-follow-up/portable-array-spread.test.mjs
+index 3cfc0fd..4f78cfb 100644
+--- a/experiments/durable-follow-up/portable-array-spread.test.mjs
++++ b/experiments/durable-follow-up/portable-array-spread.test.mjs
+@@ -80,6 +80,14 @@ test('argument spread drains between awaited leading mutation and trailing push'
+    [result.length,result[0],1 in result,result[1]===undefined,result[2]===null,
+     result[3],result[4],source.length,source[3]])
+  }
++ // Independent native counterfactual: a trailing push before spread adds a sixth argument.
++ const alt=[,null,6], collect=(...args)=>args
++ const wrong=collect((alt[2]=15),(alt.push(8),9),...alt)
++ assert.deepEqual(wrong,[15,9,undefined,null,15,8])
++ const actual=finishArgumentSpread(plan,frame,{id:0,value:15})
++ assert.equal(actual[0],5)
++ assert.deepEqual(actual.slice(5),[15,9,4,8])
++ assert.throws(()=>lowerArgumentSpread(input.replace("...source,(alias.push(8),9)","(alias.push(8),9),...source")),/Outside/)
+  assert.throws(()=>finishArgumentSpread(plan,{...frame,initialThird:15},{id:0,value:15}),/Outside/)
+  assert.throws(()=>finishArgumentSpread(plan,frame,{id:1,value:0}),/Outside/)
+  assert.throws(()=>lowerArgumentSpread(input.replace('...source','...foreign')),/Outside/)

@@ -1066,3 +1066,9 @@ Bounded recursive wire, ordinary source call and Array.values:
 Ordered observable ordinary call effects:
 - f80eb9eb4d94331ef9d8b6a34701de484897c0c1: bun test experiments/durable-follow-up/lexical-callable.test.mjs (39). From ledger bun compare-observed-calls-reference.mjs ~/projects/.esm-proof-audit/f80eb9eb (2 actual-source independent model/target/native triples).
 - 4ba4078ef0e6cd62a46bafc0ce76c46fb3cee038: same coexistence command (119).
+
+Bounded call DAG, observable call wire and argument spread:
+- 29fbf9bce81f900c58d17396442a5318696556fd: bun test experiments/durable-follow-up/lexical-callable.test.mjs (40); from ledger bun compare-observed-calls-reference.mjs ~/projects/.esm-proof-audit/f80eb9eb ~/projects/.esm-proof-audit/29fbf9bc (2 observed-call and 2 DAG independent source-model/target/native triples).
+- abce727a49f083bee9044a6482308f5b68a088c2: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (3 with challenge-trailing-push-before-spread.patch).
+- b4b6511103ae8111f4dceebc671a64413b99af22: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (45).
+- ef2e1f83e2ed4989e05fa1e3670870370b70d4d6: same coexistence command (121).
