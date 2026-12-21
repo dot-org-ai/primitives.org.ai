@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/portable-accessor.test.mjs b/experiments/durable-follow-up/portable-accessor.test.mjs
+index 8256aa0..439e192 100644
+--- a/experiments/durable-follow-up/portable-accessor.test.mjs
++++ b/experiments/durable-follow-up/portable-accessor.test.mjs
+@@ -398,6 +398,15 @@ test('two-hop lookup separates a getter receiver from its starting object',async
+  const artifact=JSON.parse(JSON.stringify(lowerReflectGet(source)))
+  assert.deepEqual(runReflectGet(artifact),[before,leaf.view,mid.view,base.view,Object.keys(leaf),Object.keys(mid)])
+  assert.deepEqual(runReflectGet(lowerReflectGet(source.replace('other={data:9}','other={data:0}')))[0],[5,0,5])
++ // Swapping two valid numeric sources must swap the ordinary and explicit getter
++ // results but retain the ordinary lookup for Reflect.get of the data property.
++ const swapped=source.replace('mid.data=5','mid.data=9').replace('other={data:9}','other={data:5}')
++ const nativeBase={data:2,get view(){return this.data}}
++ const nativeMid=Object.assign(Object.create(nativeBase),{data:9})
++ const nativeLeaf=Object.create(nativeMid),nativeOther={data:5}
++ const swappedBefore=[nativeLeaf.view,Reflect.get(nativeLeaf,'view',nativeOther),Reflect.get(nativeLeaf,'data',nativeOther)]
++ assert.deepEqual(swappedBefore,[9,5,9])
++ assert.deepEqual(runReflectGet(JSON.parse(JSON.stringify(lowerReflectGet(swapped))))[0],swappedBefore)
+  assert.throws(()=>lowerReflectGet(source.replace("Reflect.get(leaf,'view',other)","Reflect.get(leaf,'view',base)")),/Outside/)
+  assert.throws(()=>runReflectGet({...artifact,receiver:'host'}),/Outside/)
+ })

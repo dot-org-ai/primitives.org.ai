@@ -1,0 +1,48 @@
+diff --git a/experiments/durable-follow-up/lexical-callable-fixtures/join-await/native.mjs b/experiments/durable-follow-up/lexical-callable-fixtures/join-await/native.mjs
+index d3b83a4..2128bd3 100644
+--- a/experiments/durable-follow-up/lexical-callable-fixtures/join-await/native.mjs
++++ b/experiments/durable-follow-up/lexical-callable-fixtures/join-await/native.mjs
+@@ -11,7 +11,7 @@ for (const [index, site] of sites.entries()) {
+   if (jobs.length !== index + 1 || done) throw Error('Expected next active await')
+   checkpoints.push([...trace])
+   if (reject && site === 2) { jobs[index].reject('fixture'); break }
+-  jobs[index].resolve(site === 1 ? (take ? 2 : 4) : site === 2 ? 5 : 1)
++  jobs[index].resolve(site === 1 ? (take ? 2 : 4) : 1)
+ }
+ try { console.log(JSON.stringify({ checkpoints, trace, latest: (await load).latest, awaits: jobs.length })) }
+ catch (reason) { console.log(JSON.stringify({ checkpoints, trace, reason, awaits: jobs.length })) }
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index 9797707..8d1c6ba 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -645,12 +645,20 @@ test('skip and taken edges join one stable source site at different dynamic occu
+   const site = verifyNamespaceSourceMapping(sources, entry, paired).sites.find(({ kind }) => kind === 'factory-create')
+   assert.deepEqual(site.captureWrite.sites, [[1, 'first'], [2, 'second'], [3, 'final']])
+   const exportRead = { module: entry, export: 'latest', type: 'number', cell: entry + ':latest' }
++  let skipReplies
+   for (const mode of ['skip', 'take', 'reject']) {
+     const first = { owner, occurrence: 1, site: 1, fulfilled: true, value: mode === 'skip' ? 4 : 2 }
+-    const second = { owner, occurrence: 2, site: 2, fulfilled: true, value: 5 }
++    const second = { owner, occurrence: 2, site: 2, fulfilled: true, value: 1 }
+     const final = { owner, occurrence: mode === 'skip' ? 2 : 3, site: 3, fulfilled: true, value: 1 }
+     const fixtureReplies = mode === 'skip' ? [first, final] : mode === 'take' ? [first, second, final] :
+       [first, { owner, occurrence: 2, site: 2, fulfilled: false }]
++    if(mode==='skip')skipReplies=fixtureReplies
++    if(mode==='take'){
++      const skipJoin=skipReplies[1]
++      assert.deepEqual({...skipJoin,site:2},second)
++      assert.throws(()=>createLinkedModuleStepper(envelope,{exportRead,fixtureReplies:[first,skipJoin,final]}),/inactive or stale/)
++      assert.throws(()=>createLinkedModuleStepper(envelope,{exportRead,fixtureReplies:[skipReplies[0],second]}),/inactive or stale/)
++    }
+     const options = { exportRead, fixtureReplies }, machine = createLinkedModuleStepper(envelope, options), records = []
+     for (let r; (r = machine.step());) records.push(r)
+     const result = machine.result(), observations = [], checkpoints = []
+@@ -666,7 +674,7 @@ test('skip and taken edges join one stable source site at different dynamic occu
+     assert.deepEqual(records.filter(({ job }) => job.kind === 'deliver-namespace-fixture')
+       .map(({ job }) => [job.occurrence, job.site]), mode === 'skip' ? [[1, 1], [2, 3]] : mode === 'take' ? [[1, 1], [2, 2], [3, 3]] : [[1, 1], [2, 2]])
+     assert.equal(records[2].after.capturedParameters[0].value, 7)
+-    assert.equal(records.at(-1).after.capturedParameters[0].value, mode === 'skip' ? 11 : mode === 'take' ? 16 : 7)
++    assert.equal(records.at(-1).after.capturedParameters[0].value, mode === 'skip' ? 11 : mode === 'take' ? 12 : 7)
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 3) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
+     const forged = structuredClone(witness)

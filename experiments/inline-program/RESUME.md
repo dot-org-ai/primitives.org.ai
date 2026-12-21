@@ -948,3 +948,9 @@ Guarded closure, ordered three-stage wire, and inherited receiver detached gates
 - 4159c4b95457e5651420f22a34ed2a0eb0ccd225: same coexistence command (84).
 - 0d3bd60839216c59bc7b8f453a192d608204b6e3: bun test experiments/durable-follow-up/portable-accessor.test.mjs (12).
 - 099787c8761e88c41c1cb2660c4783f99005a85e: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (31).
+
+Guarded join/guard wire and Reflect lookup detached gates:
+- f257ed6546d124d3718b73e6479811ff3da4dfea: bun test experiments/durable-follow-up/lexical-callable.test.mjs (18 with challenge-join-same-payload.patch).
+- 381562ee19586f85c3cc5f28e1c2be1483269290: same coexistence command (85).
+- 3b0b6533684dbe401dbab932d6654edfb43dfee3: bun test experiments/durable-follow-up/portable-accessor.test.mjs (13 with challenge-reflect-get-swapped-sources.patch).
+- 6404841c41a5c75e6d2fee7a02151587bcdc4e61: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (32).
