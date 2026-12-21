@@ -1359,3 +1359,9 @@ Exact recovery wire and independent translator challenge:
 - e3366ce141567bc5decc9bd49286b5acb36fc0ff: bun test experiments/durable-follow-up/ordinary-translation-witness.test.mjs (1); ledger node check-expression-translation-challenges.mjs (5 independent finite same-result counterfactuals) and bun check-ordinary-witness-counterfactuals.mjs ~/projects/.esm-proof-audit/e3366ce (all 5 actual emitted structural challenges and declaration-only scope control). No source eval, formal compiler proof or execution authority.
 
 Pending independent repetition: witness/2 59aade0027b82f1341b1b8d065c1ce264f4e14 separate source/target projections, and 893578dbfb0e7acc17bab5c3e5d501870ab01ac0 witness/1 receiver fixture. Do not equate structural or model evidence with proof; full wire check running.
+
+Independent abrupt translation challenge:
+- 59aade0027b82f1341b1b1b8d065c1ce264f4e14: bun test experiments/durable-follow-up/ordinary-translation-witness.test.mjs (2).
+- Ledger node check-abrupt-translation-obligations.mjs (128 native terminal controls, four killed model mutants); bun check-abrupt-translation-obligations.mjs ~/projects/.esm-proof-audit/59aade00 (two real witness/2 artifacts with equal public outputs and distinct pending throws).
+- 893578dbfb0e7acc17bab5c3e5d501870ab01ac0: same coexistence command (195; actual witness/1 before separately registered wire admission). New witness/2 is not transported here.
+- ABRUPT-TRANSLATION-OBLIGATIONS.md has exact model/relation preconditions and sequencing obligations; no proof kernel, parser/runner correctness, or arbitrary semantics theorem claim.
