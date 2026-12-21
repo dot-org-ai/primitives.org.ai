@@ -3219,3 +3219,27 @@ and fulfilled path both return scalar 27, but throw produces only string
 hint and no target Get/RHS or reply authority; success observes hint/Get/RHS
 in order. No codec, admission of exotic or additional runtime API; Map and
 DataView preserved by paired broad suite. No publishing/pushing.
+
+### Computed compound reference and independent RegExp cut
+
+Mixed RPC integration `8bc9dfa50304223ad3fb55974902588d0071367a`, fresh **312/312**
+(`~/esm-v5-recovered.xEu01C/compound-mixed-full.log`). Compound authored
+artifact byte-identical to prior actual mixed write lane. False saved key
+with identical projected result stops prewire; an alternate throw reason
+fits the same successful public outcome but is denied by the existing lane.
+Exact succeeded via the same runtime and registered route. RHS reject and
+key throw never call setter. Narrow Bun 1.3.4 trace matches the saved
+reference model; Node 26.9.0 adds a second string coercion before the setter
+on success, while reject and throw traces match. This is an observed engine
+difference against the pinned reference order, not a broad parity claim.
+Compound primitives `3a7877033f1aa1278129b7fc6f90ae92a880ca94` /
+RPC `af9b5081c4e34f714e8a05452098d0e71b528b08`: independent exact focus
+1/1, prepared broad 385/385. RegExp primitives
+`bbd62559777fef0474c413d0580ee846a66c8d3e` /
+RPC `66026b347ce051d18b89925f4e792c1e13e1d5c6`: exact focus 1/1,
+prepared broad 387/387. Existing mixed RegExp vectors have fewer
+observations, so new literal g/y alias/fresh/reset vectors independent only,
+with same-output alternate bytes refused in their local MessageChannel
+test. No arbitrary RegExp, new admission or runtime API. Logs
+`~/esm-v5-recovered.xEu01C/{compound-audit.1eOu16,regexp-audit.ZbqdeU}/focused.log`
+and `~/v6-reverify.3tvC2I/{compound-key,regexp}-full.log`.
