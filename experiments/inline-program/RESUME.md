@@ -2107,3 +2107,29 @@ Independent custom iterator, **not** a registered mixed gate:
 `db6e2ea0024d4e51e9dd92c5308804f2e02c064e`, **319/319**
 (`~/v6-reverify.3tvC2I/custom-sync-iterator-full.log`). Local evidence only;
 original WIP untouched. No push, merge, or deployment.
+
+## Registered custom sync, async and async-from-sync iterators
+
+RPC integration locally at `2f9d309f7940080e91109d9fabf57ca83833434c`.
+Sync exact pins `41d10cd0852e588cad3aad6595fea391c86e0510` /
+`db6e2ea0024d4e51e9dd92c5308804f2e02c064e`; async and async-from-sync
+`b9df02827c27d4fbd744632df470b642c1abd64f` /
+`dd1a75142fd70dd2f9eac2f1b6751b81d3803848`. Focused 1/1; fresh mixed
+**292/292**, zero failures, 100.12s
+(`~/esm-v5-recovered.xEu01C/iterators-mixed-full.log`).
+
+Fifteen strict TypeScript 5.9.3 byte-exact fixture emissions match bounded
+Node and Bun native outcomes and both exact interpreters. Checked sync
+close only when required, async method vs consumer turns, async-from-sync
+value unwrapping and value-triggered close, delayed return preserving pending
+control, and winning rejection origin. One real socketless Cap’n Web batch
+preserves a prior registered opaque-identity vector byte-for-byte and with
+unchanged interpreter traces. Foreign owner, substituted valid profile bytes,
+and caller-supplied pending receipt fail without entering the registered
+runner; private iterator, continuation and identity state stays local.
+
+Separate exact independent baselines: sync **319/319** and async **321/321**
+(`~/v6-reverify.3tvC2I/custom-sync-iterator-full.log`,
+`~/v6-reverify.3tvC2I/async-iterator-full.log`). These bounded fixtures do not
+establish general iterator/JS parity or formal proof. Local only; original
+WIP untouched, no push, merge or deployment.
