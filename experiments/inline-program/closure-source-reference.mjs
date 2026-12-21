@@ -1,7 +1,9 @@
 // Independent source-rule oracle. Uses authored ASTs, not target IR or parser.
 const read = (env, exp) => {
   if (Number.isSafeInteger(exp)) return exp
-  if (typeof exp === 'string' && env.has(exp)) return env.get(exp)
+  if (typeof exp === 'string' && env.has(exp)) return env.get(exp).value
+  if (Array.isArray(exp) && exp[0] === '<') return read(env, exp[1]) < read(env, exp[2])
+  if (Array.isArray(exp) && exp[0] === '?') return read(env, exp[read(env, exp[1]) ? 2 : 3])
   if (Array.isArray(exp) && exp[0] === '+') {
     const value = read(env, exp[1]) + read(env, exp[2])
     if (Number.isSafeInteger(value)) return value
@@ -10,30 +12,43 @@ const read = (env, exp) => {
 }
 
 export function interpret(body, replies, mutant = '') {
-  const requests = []
+  const requests = [], events = []
   const normal = { kind: 'normal' }
-  function block(statements, parent) {
+  function block(statements, parent, iteration = null) {
     const env = new Map(parent)
     for (const [op, ...args] of statements) {
       let completion = normal
-      if (op === 'let') env.set(args[0], read(env, args[1]))
+      if (op === 'let') env.set(args[0], { value: read(env, args[1]) })
+      else if (op === 'set' && env.has(args[0])) env.get(args[0]).value = read(env, args[1])
+      else if (op === 'if') completion = block(read(env, args[0]) ? args[1] : args[2], env, iteration)
+      else if (op === 'repeat') {
+        const [limit, loop] = args
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 3) throw Error('Outside modeled loop bound')
+        for (let current = 1; current <= limit; current++) {
+          completion = block(loop, env, current)
+          if (completion.kind === 'break') { completion = normal; break }
+          if (completion.kind === 'continue') completion = normal
+          if (completion.kind !== 'normal') break
+        }
+      } else if ((op === 'break' || op === 'continue') && iteration !== null) completion = { kind: op }
       else if (op === 'await') {
         const [name, site] = args, index = requests.length
         const reply = replies[index]
-        if (!reply || reply.site !== site) throw Error('Unexpected modeled await')
+        if (!reply || reply.site !== site || reply.occurrence !== index + 1) throw Error('Unexpected modeled await')
         requests.push(site)
-        if (reply.fulfilled) env.set(name, reply.value)
+        events.push({ site, iteration, occurrence: index + 1 })
+        if (reply.fulfilled) env.set(name, { value: reply.value })
         else completion = { kind: 'throw', origin: 'fixture', site, value: reply.value }
       } else if (op === 'return') completion = { kind: 'return', value: read(env, args[0]) }
       else if (op === 'throw') completion = { kind: 'throw', origin: 'source', site: args[1], value: read(env, args[0]) }
       else if (op === 'try') {
         const [protectedBody, catcher, cleanup] = args
-        completion = block(protectedBody, env)
+        completion = block(protectedBody, env, iteration)
         if (catcher && completion.kind === 'throw' && !(mutant === 'skip-fixture-catch' && completion.origin === 'fixture')) {
-          completion = block(catcher[1], new Map([...env, [catcher[0], completion.value]]))
+          completion = block(catcher[1], new Map([...env, [catcher[0], { value: completion.value }]]), iteration)
         }
         if (cleanup && !(mutant === 'skip-abrupt-cleanup' && completion.kind !== 'normal')) {
-          const final = block(cleanup, env)
+          const final = block(cleanup, env, iteration)
           if (final.kind !== 'normal' && !(mutant === 'keep-earlier-return' && completion.kind === 'return' && final.kind === 'return')) completion = final
         }
       } else throw Error('Outside modeled statement')
@@ -41,10 +56,10 @@ export function interpret(body, replies, mutant = '') {
     }
     return normal
   }
-  const completion = block(body, new Map([['delta', 2]]))
+  const completion = block(body, new Map([['delta', { value: 2 }], ['x', { value: 7 }]]))
   if (requests.length !== replies.length) throw Error('Unconsumed modeled reply')
   const output = completion.kind === 'return' ? completion.value : undefined
-  return { requests, checkpoints: requests.map(() => [4, 3]), completion, observed: output === undefined ? [4, 3] : [4, 3, output, output], output }
+  return { requests, events, checkpoints: requests.map(() => [4, 3]), completion, observed: output === undefined ? [4, 3] : [4, 3, output, output], output }
 }
 
 const next = ['let', 'next', ['+', 'delta', 1]]

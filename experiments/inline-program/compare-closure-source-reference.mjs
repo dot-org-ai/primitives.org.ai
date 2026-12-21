@@ -24,6 +24,7 @@ for (const [name, mode, values, rejectSites] of cases) {
   const machine = createLinkedModuleStepper(envelope, {
     exportRead: { module: entry, export: 'latest', type: 'number', cell: entry + ':latest' }, fixtureReplies,
   })
+  const {events: _modelEvents, ...projected}=source
   const requests = [], checkpoints = [], observed = []
   for (let k = 0; k < 32; k++) {
     const record = machine.step()
@@ -39,14 +40,14 @@ for (const [name, mode, values, rejectSites] of cases) {
   const completion = result.output ? { kind: 'return', value: result.output.value } :
     { kind: 'throw', origin: result.completion.kind === 'fixture-rejection' ? 'fixture' : 'source',
       site: result.completion.site ?? result.completion.origin?.site, value: result.completion.value }
-  assert.deepEqual({ requests, checkpoints, observed, completion, output: result.output?.value }, source, name + '/' + mode)
+  assert.deepEqual({ requests, checkpoints, observed, completion, output: result.output?.value }, projected, name + '/' + mode)
   const native = JSON.parse(execFileSync('node', ['--max-old-space-size=32', join(fixture, 'native.mjs'), mode],
     { timeout: 2000, maxBuffer: 8192, env: { PATH: process.env.PATH } }))
   assert.deepEqual(native, { awaits: source.requests.length, trace: source.observed, checkpoints: source.checkpoints,
     ...(source.output === undefined ? { reason: source.completion.value } : { latest: source.output }) })
   comparisons++
 }
-const events = values => values.map((value, i) => ({ site: i + 1, fulfilled: true, value }))
+const events = values => values.map((value, i) => ({ site: i + 1, occurrence: i + 1, fulfilled: true, value }))
 const bothCleanups = events([4, 5, 2]), caughtFixture = events([7, 2])
 caughtFixture[0].fulfilled = false
 assert.throws(() => interpret(programs['handler-composition'], bothCleanups, 'skip-abrupt-cleanup'), /Unconsumed/)

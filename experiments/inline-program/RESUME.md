@@ -1031,3 +1031,6 @@ Legacy bytes compatibility, unified owned handler wire and sparse spread:
 
 Independent bounded source-rule oracle:
 - From this directory: bun compare-closure-source-reference.mjs ~/projects/.esm-proof-audit/13676e9c (5 model/target/native triples, 3 deliberate mutants detected). RPC pin 13676e9c7db8c73e455eba731e404df6932058dd. node --check closure-source-reference.mjs validates ESM syntax without dependency installation.
+
+Independent bounded loop/guard oracle:
+- From this directory: bun compare-closure-loop-reference.mjs ~/projects/.esm-proof-audit/13676e9c (4 model/target/native triples, 16 target non-delivery/non-observe steps projected away, stale ordinal refusals). Same RPC pin 13676e9c7db8c73e455eba731e404df6932058dd. Original handler harness remains green (5 triples, 3 deliberate mutants).
