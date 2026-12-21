@@ -853,3 +853,4 @@ cycle locally and over wire. Independent structurally valid-looking swap
 of all named bindings between equal-valued nodes, leaving both authentic
 cycle edges unchanged, fails checkpoint replay. No general heap topology
 or host capability. Wire 7a6075a predates awaited-chain evidence.
+Subsequent ce3e5d7 closes the bounded awaited-chain/heap mixed wire gap by using the declared scalar Module result port as the Function input.
