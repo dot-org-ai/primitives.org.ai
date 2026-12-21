@@ -543,3 +543,7 @@ Overlap under ~/projects/.esm-proof-audit:
 Supervised early overlap rejection under ~/projects/.esm-proof-audit:
 - cd64c3b3bc16e5ce8f6e6069929a21fcd0fbe355: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (39); also node --unhandled-rejections=strict --max-old-space-size=32 experiments/durable-follow-up/ring-esm-fixtures/native-pending-groups-rejection.mjs.
 - f2018c6636ff41c1de0b47b16f45ab39491e9858: bun test experiments/durable-follow-up/portable-step-state.test.mjs (53, also 53 with challenge-overlap-rejection-reason.patch).
+
+Supervised overlap wire and bounded heap under ~/projects/.esm-proof-audit:
+- b1842407b1be1337476d2b2a543713b540eab5a0: same coexistence command (29).
+- 5010113f5c7c0f20117f1540af831f803981d6df: bun test experiments/durable-follow-up/portable-step-state.test.mjs (54; 54 with challenge-heap-split-alias.patch).

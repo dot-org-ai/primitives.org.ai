@@ -823,3 +823,11 @@ host notification timing. Independent Values replay edits rejection
 reason after A has advanced and tape is [5]; altered internal state rejects,
 original path matches the native catch/finally. Wire 603f779 predates
 this rejection gate.
+
+b184240 verifies supervised latent overlap rejection on wire. 5010113
+separately validates a bounded internal scalar-field heap and alias through
+pause. Independent native control distinguishes separate equal-field
+objects from an alias; second allocation is outside this source profile,
+and fabricating an equal-valued second object plus corresponding reference
+in the checkpoint rejects. Internal IDs are not host object identities,
+capabilities, or general object semantics.

@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 41cdfca..d3bd0eb 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2033,6 +2033,14 @@ test('plain heap field writes survive pause and remain visible through an alias'
+   const edge=startSteppedPauseFunction(plan,4)
+   assert.equal(edge.label,'delta')
+   assert.deepEqual(edge.checkpoint.heap,{bindings:[0,0],objects:[{id:0,field:'score',value:4}]})
++  const distinctA={score:4}, distinctB={score:4}
++  assert.notEqual(distinctA,distinctB)
++  assert.throws(()=>lowerPause(source.replace('b=a','b={score:cell}'),options),/Outside/)
++  const splitAlias=clone(edge.checkpoint)
++  splitAlias.heap.objects.push({id:1,field:'score',value:4})
++  splitAlias.heap.bindings[1]=1
++  assert.throws(()=>resumeSteppedPauseFunction(plan,splitAlias,{kind:'resolve',value:7,step:edge.step}),/Outside/)
++
+   assert.deepEqual(edge.checkpoint.frame.operands,[4])
+   const reply={kind:'resolve',value:7,step:edge.step}
+   for(const mutate of [(heap)=>{heap.bindings[1]=1},(heap)=>{heap.objects[0].id=1},(heap)=>{heap.objects[0].value=99}]){
