@@ -1034,3 +1034,7 @@ Independent bounded source-rule oracle:
 
 Independent bounded loop/guard oracle:
 - From this directory: bun compare-closure-loop-reference.mjs ~/projects/.esm-proof-audit/13676e9c (4 model/target/native triples, 16 target non-delivery/non-observe steps projected away, stale ordinal refusals). Same RPC pin 13676e9c7db8c73e455eba731e404df6932058dd. Original handler harness remains green (5 triples, 3 deliberate mutants).
+
+Direct async/mixed initiation independent source model:
+- f504628135b3b719a63ee36f3af6480b75c8dbae: bun test experiments/durable-follow-up/lexical-callable.test.mjs (33). From this ledger: bun compare-closure-initiation-reference.mjs ~/projects/.esm-proof-audit/f5046281 (4 source/target/native triples). Previous loop and handler harnesses remain 4 and 5 triples.
+- 42cacbeca48a851cf6eb96213bddbe40133fa623: same coexistence command (112).

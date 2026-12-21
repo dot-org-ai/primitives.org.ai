@@ -11,7 +11,8 @@ const read = (env, exp) => {
   throw Error('Outside modeled scalar expression')
 }
 
-export function interpret(body, replies, mutant = '') {
+export function interpret(body, replies, mutant = '', frame = {}) {
+  const { argument = 2, capture = 7, markers = [4, 3], reportCapture = false } = frame
   const requests = [], events = []
   const normal = { kind: 'normal' }
   function block(statements, parent, iteration = null) {
@@ -56,10 +57,11 @@ export function interpret(body, replies, mutant = '') {
     }
     return normal
   }
-  const completion = block(body, new Map([['delta', { value: 2 }], ['x', { value: 7 }]]))
+  const x = { value: capture }
+  const completion = block(body, new Map([['delta', { value: argument }], ['x', x]]))
   if (requests.length !== replies.length) throw Error('Unconsumed modeled reply')
   const output = completion.kind === 'return' ? completion.value : undefined
-  return { requests, events, checkpoints: requests.map(() => [4, 3]), completion, observed: output === undefined ? [4, 3] : [4, 3, output, output], output }
+  return { requests, events, checkpoints: requests.map(() => [...markers]), completion, observed: output === undefined ? [...markers] : [...markers, output, output], output, ...(reportCapture ? { capture: x.value } : {}) }
 }
 
 const next = ['let', 'next', ['+', 'delta', 1]]
