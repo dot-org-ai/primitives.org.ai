@@ -757,3 +757,10 @@ control verifies [slot-0,slot-1] after slot 1 arrives first and rejects
 substitution of arrival order into the paused cleanup's pending completion.
 Pending any mixed wire had not landed at the gate. In-process owner fixture
 and tagged completions only, not durable custody or general parity.
+
+9d60d84 independently reruns reversed-arrival pending any wire fixtures.
+c3d39cf and 6dee48b separately verify pending all join/first rejection.
+Independent Values control changes the earlier-arriving nonprojected
+right operand's recorded handle to the still-pending left handle, then
+offers the genuine left reply; replay rejects with the original tape empty.
+No pending all mixed wire at this gate or general external effect claim.

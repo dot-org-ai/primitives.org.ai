@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index badc5a5..65f276e 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1792,6 +1792,14 @@ test('pending all joins reverse fulfillments by slot and detaches on first rejec
+       const last={step:edge.requests[0].step,kind:'resolve',value:3}
+       const forged=clone(edge.checkpoint)
+       forged.requestRace.received[0].value=999
++      if(index===0){
++        assert.deepEqual(edge.checkpoint.tape,[])
++        const wrongSlot=clone(edge.checkpoint)
++        wrongSlot.requestRace.received[0].step=last.step
++        assert.throws(()=>resumeSteppedPauseFunction(plan,wrongSlot,last),/Outside/)
++        assert.deepEqual(edge.checkpoint.tape,[])
++      }
++
+       assert.throws(()=>resumeSteppedPauseFunction(plan,forged,last),/Outside/)
+       edge=resumeSteppedPauseFunction(plan,clone(edge.checkpoint),last)
+     } else assert.deepEqual(edge.checkpoint.requestRace.requests.map(({status})=>status),['detached','settled'])

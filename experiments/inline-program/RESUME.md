@@ -503,3 +503,8 @@ Terminal race audit wire and pending any under ~/projects/.esm-proof-audit:
 - 61bc52f550174a48cd83e05b2dd073a33a9d41ea: same coexistence command (29).
 - 6c201fb391a4928100c69bab7effc6bb36b45025: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (33).
 - ac4ca50d920ebea5438a0d491708350765a8546d: bun test experiments/durable-follow-up/portable-step-state.test.mjs (46; 46 with challenge-pending-any-arrival-errors.patch).
+
+Pending any wire and pending all local under ~/projects/.esm-proof-audit:
+- 9d60d84e6eaaaffbf4e79e1912f39bbccb2fe0c2: same coexistence command (29).
+- c3d39cfe9cb861a8561546ce4b3e97440e3fdd0c: bun test experiments/durable-follow-up/portable-step-state.test.mjs (47; 47 again with challenge-pending-all-wrong-slot.patch).
+- 6dee48b20133f35f6ddb11dcaeaf4cfdcfac085e: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (34).
