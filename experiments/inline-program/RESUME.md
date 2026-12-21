@@ -2598,3 +2598,39 @@ kernel acceptance would establish only the stated inductive model, not
 decoder/AST or runtime/transport refinement. No new tool capability,
 conformance corpus, runtime integration, or approval claimed. Ledger-only
 changes; no publication or downloads.
+
+## Independent audit: unchecked single intrinsic reply candidate
+
+Exact primitives `7348909779bfd5d8579805a4729235a7617774f5` / RPC
+`e185c4b3c9dc1e48779e444d40d4c5bef3c76604`. Fresh exact-archive focused
+JavaScript scope test **1/1** (2 filtered, both fulfillment/rejection
+fixtures executed), with installed local Bun. Surrounding paired full-suite
+log shows **340/340** (`~/v6-reverify.3tvC2I/intrinsic-lean-candidate-full.log`);
+this is distinct from the preceding pure/abrupt checkpoint also at 340.
+Registry branch exact `decc4ce286e361d581c47e5a2a633dc029bcc116` is a real
+worktree and tracked-clean with same manifest/runtime config; known local
+dependency symlink, no config changes or scope-checker imports in runtime.
+Independent fresh registered re-run **304/304** (99.98s)
+(`~/esm-v5-recovered.xEu01C/intrinsic-lean-audit-registered-full.log`).
+No registry/runtime edit or new admission.
+
+Scope is one authored owner, occurrence 1, and one already determined
+typed reply from the bounded Promise.resolve/reject literal; no external
+reply or scheduler authority. Fulfill opens/resumes, initializes owner,
+settles, initializes dependent, publishes. Reject opens/resumes/settles
+and retains rejection without initializing either cell or publishing a
+success Number. The pinned test rejects resume/settle swaps and early owner
+initialization even at same terminal. Nine additional archive-only
+same-terminal negatives reject wrong occurrence and reply value, premature
+dependent and terminal writes in both arms, and fulfillment resume/settle
+reordering. The classifier checks phase/event projection and snapshots,
+not arbitrary scheduler actions or per-rule replay. Bookkeeping and
+other fixture observations project out; independent reconstruction,
+native-visible tests and wire evidence are separate.
+
+Candidate `simulateSuppliedIntrinsic` states a finite conditional path
+under supplied reply/model premises, not fairness, progress/termination
+of unresolved promises, arbitrary promises/awaits, host scheduling, parser
+accuracy, JS runtime refinement or wire authority. No genuine Lean kernel
+found on scoped local PATH, none run or installed; every JS report still
+says `kernelChecked:false`. No downloads, publication, or approval claim.
