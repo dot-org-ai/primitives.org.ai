@@ -2803,3 +2803,39 @@ static/dynamic imports and parse/size/depth failures do not gain admission.
 Fourteen synthetic sources: 2 syntax matches, 8 unsupported, 1 metadata
 denial and 3 companion rows, **0 admitted and 0 executed**. Evidence is
 readiness only, not parser fidelity or conformance. Local ledger only.
+
+## Independent audit: two authored mock portable routes, no Test262 execution
+
+Exact RPC `d9e2a6d5a6221b8df416d06093e2a384f2f29347` and primitives
+`00b7df63574124401ea947b8d4a78cd8f598636d`, archived locally with installed
+vetted dependencies. Fresh targeted intake and provenance replay **3/3**,
+zero skips (primitive cut root explicitly supplied so the optional route
+helper ran; `~/esm-v5-recovered.xEu01C/test262-portable-audit.VhsmZe/portable-routes.log`).
+Paired complete run observed **344/344**
+(`~/v6-reverify.3tvC2I/test262-mock-portable-full.log`).
+Separate tracked-clean registered branch `5acd46e4b87443610fb50c617c27ca8de46f65af`
+**308/308** remains unchanged. No `src` runtime diff in d9e2a6d.
+
+Keep three counts separate:
+
+- Authored-mock inventory: **14 classified, 2 syntax matches, 0 metadata
+  execution admissions, 0 native source bodies executed**. The two hints
+  do not grant authority to run anything.
+- Private test helper with an exact path allowlist rechecks byte size and
+  digest for precisely two authored routes (the intrinsic route includes
+  its three explicitly named verified companions). It compiles the inert
+  GraphDL ordinary fixture and closed intrinsic TLA fixture through
+  the existing scoped compilers and typed decoders, checks each source/IR/
+  independent machine witness and reference, then sends the two exact
+  byte vectors to the existing linked adapter functions over one
+  in-process Cap’n Web MessageChannel. Ordinary observes 7 and returns 12;
+  intrinsic resumes/binds/settles/publishes 7. These are **two portable
+  fixture evaluations**, not two native executions or conformance tests.
+  No network request, listener, registration, new runtime API or admission.
+- Actual upstream Test262 corpus/harness executed: **0 / 0**; neither
+  was fetched. Metadata-blocked runtime negative remains
+  **not run / not matched** with no runtime oracle, and the distinct
+  syntax diagnostic does not count as a passed negative. The prior
+  verified official pin is metadata only, not an available corpus.
+
+No code change, publication, upstream retrieval, or additional authority.
