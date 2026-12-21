@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 7898bba..e675d2c 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2074,6 +2074,10 @@ test('equal scalar fields do not collapse distinct heap IDs or reference aliases
+   ]})
+   const reply={step:edge.step,kind:'resolve',value:3}
+   assert.deepEqual(resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply),expected)
++  const retarget=clone(edge.checkpoint)
++  assert.equal(retarget.heap.objects[0].value,retarget.heap.objects[1].value)
++  retarget.heap.bindings[2]=0
++  assert.throws(()=>resumeSteppedPauseFunction(plan,retarget,reply),/Outside/)
+   for(const target of [1,2,-1]){
+     const forged=clone(edge.checkpoint)
+     forged.heap.objects[1].reference.target=target

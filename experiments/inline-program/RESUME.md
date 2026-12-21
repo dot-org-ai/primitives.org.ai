@@ -547,3 +547,7 @@ Supervised early overlap rejection under ~/projects/.esm-proof-audit:
 Supervised overlap wire and bounded heap under ~/projects/.esm-proof-audit:
 - b1842407b1be1337476d2b2a543713b540eab5a0: same coexistence command (29).
 - 5010113f5c7c0f20117f1540af831f803981d6df: bun test experiments/durable-follow-up/portable-step-state.test.mjs (54; 54 with challenge-heap-split-alias.patch).
+
+Heap checkpoints under ~/projects/.esm-proof-audit:
+- 49bd02237be140b368a2fc7a98ebc94b87b14830: same coexistence command (30).
+- 4855f428f01e22397b45b9411c42fb0b72fb7240: bun test experiments/durable-follow-up/portable-step-state.test.mjs (55; 55 again with challenge-heap-equal-valued-retarget.patch).

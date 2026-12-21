@@ -831,3 +831,11 @@ objects from an alias; second allocation is outside this source profile,
 and fabricating an equal-valued second object plus corresponding reference
 in the checkpoint rejects. Internal IDs are not host object identities,
 capabilities, or general object semantics.
+
+49bd022 wire covers the bounded one-object alias pause. 4855f42 locally
+tests two distinct equal-valued allocations, a backward reference and alias
+write matching native. Independent control retargets the third binding
+from its authentic object to the other existing equal-valued object while
+leaving heap IDs/properties/reference unchanged; replay refuses. Wire
+predates the two-object fixture. Module live-cell await was not ready at
+this gate. Not general heap semantics or host object capability.
