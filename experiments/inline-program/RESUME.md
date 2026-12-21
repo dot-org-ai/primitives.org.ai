@@ -3638,3 +3638,29 @@ native ReferenceError parity claim outside the held cases. Artifacts and
 actual native/wire observations are bounded; no runtime/registration
 edits by audit. Logs
 `~/esm-v5-recovered.xEu01C/closed-cycle-audit.jrPR17/{focus,independent-controls}.log`.
+
+### Independent owned TLA fanout and native-engine split
+
+Corresponding new closed three-module authored model at local
+`6f1d7c9b674213f2a3e987e09d327ca6a4e5f5b9`,
+`codex/tla-fanout-independent` in
+`~/esm-v5-recovered.xEu01C/tla-fanout-oracle.2BXCxM/prim`.
+Module-missing red then Node **3 pass + 1 Bun-only skip**; Bun **4/4**
+including explicit divergent diagnostic. Provider-first static imports:
+provider pre/post scalar equals 6; sibling side=2 and observation 1.
+Neutral witness requires completed provider, not merely initialized scalar,
+before entry evaluates/reads/initializes; observe and externally publish
+latest 11 only after consumer internally succeeds. Owner rejection stops
+consumer without undoing the independent sibling in the reference policy.
+Falsifiers hold projection while forging early method or publication,
+unsettled sibling, wrong owner/phase, or wrong receipt owner.
+
+Actual Node26.9 held-source reference observes sibling [1] while provider
+paused; final success [1,11], rejected provider17 leaves [1] and no
+entry result. Bun1.3.4 sees no sibling before release (including bounded
+extra ~60ms diagnostic), eventually [1,11] on fulfillment but [] on
+rejection. Pinned native discrepancy, not generalized full engine parity
+or evidence to reorder specs. External namespace/observations checked
+natively; internal model phases require actual candidate evidence.
+Candidate worker received exact pin and explicit split; no runtime,
+registry, host resolver or scheduler change by audit.
