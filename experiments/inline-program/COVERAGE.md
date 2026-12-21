@@ -861,3 +861,10 @@ the RHS operand with the pre-key side-effect value; resume refuses without
 publication. 9ef6c70 separately verifies awaited Module binding identity
 across bounded intrinsic adoption. No broad properties, host handles
 or adopted-binding wire coverage implied by 1dba5de.
+
+7a2c139 verifies declared successful Module result after adoption feeding
+the computed heap Function on wire. eb58dd0 separately tests scoped own
+field deletion, distinguishing absence and present null. Independent
+inverse control pauses before deletion and forges the present null field
+absent; replay refuses, while genuine resume observes true before delete
+and returns false after delete. No general property access or host objects.

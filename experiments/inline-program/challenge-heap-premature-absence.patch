@@ -1,0 +1,22 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 6715166..b774c80 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -2169,3 +2169,17 @@ test('deleting an own scalar field is visible through aliases and is not present
+   for(const key of ['constructor','prototype','__proto__','toString'])
+     assert.throws(()=>lowerPause(source.replaceAll('score',key),options),/Outside/)
+ })
++
++test('independent present null cannot be forged absent before deletion runs', async () => {
++  const {startSteppedPauseFunction,resumeSteppedPauseFunction}=await import('./portable-step-state.mjs')
++  const plan=lowerPause("export async function run(cell){try{const a={score:null},b=a; await pause('before'); observe('score' in a); observe(delete b['score']); return 'score' in a;}finally{observe(cell);}}",
++    {functionPort:true,settledAwait:true})
++  const pause=startSteppedPauseFunction(plan,4)
++  assert.deepEqual(pause.checkpoint.heap.objects[0],{id:0,field:'score',value:null})
++  const forged=clone(pause.checkpoint)
++  forged.heap.objects[0]={id:0,field:'score',present:false}
++  const reply={step:pause.step,kind:'resolve',value:1}
++  assert.throws(()=>resumeSteppedPauseFunction(plan,forged,reply),/Outside/)
++  assert.deepEqual(resumeSteppedPauseFunction(plan,clone(pause.checkpoint),reply),
++    {result:{kind:'return',value:false},observations:[true,true,4]})
++})

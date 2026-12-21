@@ -566,3 +566,7 @@ Computed target and adopted binding under ~/projects/.esm-proof-audit:
 - b11a484f909f16a849a0ac45f1564f57ad95b52e: bun test experiments/durable-follow-up/portable-step-state.test.mjs (57).
 - 1dba5de5b1636961b611fdd1c782549a4a042616: same coexistence command (33; 33 with challenge-heap-prekey-operand.patch).
 - 9ef6c704ada9d724b0d2e66611cfd69e1e6148b7: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (42).
+
+Adopted binding/computed heap wire and presence under ~/projects/.esm-proof-audit:
+- 7a2c1395e420139ebd73e1aab12f5db2be61c749: same coexistence command (34).
+- eb58dd0a5f9b23d914618027bfb0206f98c27d08: bun test experiments/durable-follow-up/portable-step-state.test.mjs (58; 59 with challenge-heap-premature-absence.patch).
