@@ -1185,3 +1185,20 @@ those owners published. Native shows pending at the fixture observation
 cutoff, not a general deadlock proof. Typed close tests execute emitted
 ESM profile and retain original abrupt initializer where modeled. No
 general dynamic deadlock or ECMAScript correctness proof.
+
+### Syntax-bearing effect preservation candidate
+
+ShortCircuitEffects.lean is dependency-free Lean 4 candidate, **not checked**.
+The source uses effect trees and bind, while the compiled Code executes with
+an installed continuation frame. Equality is for all modeled finite syntax
+trees and enclosing continuations, so it forces exact ordered observations,
+selected-only suspension labels and reply branches, raw returned operands and
+retained thrown payloads. Two reducing bypass/abrupt witnesses are included.
+No proof that actual parser, IR, interpreter, replay, or RPC refine this model;
+mismatched deliveries, loops, general values, budgets and authority not in
+the Lean model. Node native vs model 60 and finite symbolic 27 plus three
+mutants remain separate evidence. No authorized proof kernel located in PATH,
+Elan's local tree or inspected project dependency/Homebrew locations; no
+downloads or installs. Next authorized kernel gate: run lean on the file,
+fix elaboration if needed, and inspect preserve's axioms before calling it
+machine-checked.

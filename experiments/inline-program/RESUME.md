@@ -715,3 +715,11 @@ Blocked dynamic wait and typed IteratorClose detached gates:
 - 2208d24c6153705be1ebf01a5cb5538aca2bb726: same coexistence command (43).
 - a77a39b2560d4d62494bb16980fed48bf5c84b25: bun test experiments/durable-follow-up/linked-dynamic.test.mjs (5 with challenge-wait-cycle-rotation.patch).
 - 458c7485fd7df124f714cb21c56b829aed62c05d: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (14).
+
+Formal artifact (ledger): ShortCircuitEffects.lean, candidate only.
+No executable Lean located. With an authorized existing Lean 4 installation:
+run lean ShortCircuitEffects.lean, then run on a scratch copy ending in
+`#print axioms ShortCircuitEffects.preserve`; do not infer production proof.
+Verified existing finite evidence independently with
+`node bounded-continuation-native.mjs` (60) and
+`node symbolic-short-circuit.mjs` (27 + three mutant rejections).
