@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/linked-ring.test.mjs b/experiments/durable-follow-up/linked-ring.test.mjs
+index 0dff1bc..73d1f81 100644
+--- a/experiments/durable-follow-up/linked-ring.test.mjs
++++ b/experiments/durable-follow-up/linked-ring.test.mjs
+@@ -1386,6 +1386,13 @@ test('two activated groups can settle B while the module remains awaiting A', ()
+   assert.deepEqual(groups(4).map(({ aggregate, waiting }) => [aggregate.settled, waiting]), [[false, true], [true, false]])
+   assert.deepEqual(prefix[4].after.queue, [])
+   assert.deepEqual(prefix[9].job.payload, [42, 7])
++  const witness = (records) => ({format:linkedReplayWitnessFormat,envelope:plan,prefix:records})
++  assert.throws(()=>replayLinkedModulePrefix(plan,
++    witness([...prefix.slice(0,5),prefix[9]]),options),/prefix mismatch/)
++  assert.deepEqual(replayLinkedModulePrefix(plan,witness(prefix.slice(0,10)),options).next,prefix[10])
++  assert.throws(()=>replayLinkedModulePrefix(plan,
++    witness([...prefix.slice(0,10),prefix[11]]),options),/prefix mismatch/)
++
+   assert.deepEqual(prefix[10].job.payload, [99, 13])
+   assert.equal(prefix[9].after.cells.find(({ id }) => id === './m1.js:val').contents.value, 8)
+   for (const step of prefix.slice(0,-1)) assert.equal(step.after.records.find(({ id }) => id === './m0.js').pending, 1)

@@ -535,3 +535,7 @@ Sequential Module and Values wire, under ~/projects/.esm-proof-audit:
 Sequential combined and overlapping Values, under ~/projects/.esm-proof-audit:
 - c0ca0ebb4a7cb746ac348f6067cfcd52ba785823: same coexistence command (29).
 - 9d3b770f3db52bdefe213ae6bde9d2a37ba72f7c: bun test experiments/durable-follow-up/portable-step-state.test.mjs (52; 52 again with challenge-overlap-future-substitution.patch).
+
+Overlap under ~/projects/.esm-proof-audit:
+- e8a1e3d644e9f133978380170e61aeeeafee2fdb: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (38; linked-ring 33 with challenge-module-overlap-early-late-resume.patch).
+- ab283d8196af6f4251adace50b87b1d5e0f9144e and 603f779e4d80906066667b539e82ec0914d9c579: same coexistence command (29 each, Values-only then combined overlap).

@@ -809,3 +809,9 @@ current await, entry cell and tape against native ordering. Independent
 control replaces current group with the genuine future group's checkpoint
 record and offers the real current reply; rejects without mutating the
 original checkpoint. Overlapping Module/wire not landed at this gate.
+
+e8a1e3d6 verifies passive future Module group settlement while waiting on
+current group. Independent replay refuses splicing A's authentic resume
+right after B settles, and later refuses splicing final module settlement
+where B's distinct await resume must occur. ab283d8 and 603f779 verify
+bounded overlap on mixed wire. No arbitrary await order or durable custody.
