@@ -3386,3 +3386,21 @@ to the real consumer route, then show same-final-scalar premature class
 initialization or wrong producer origin fails before wire. This buys
 evidence at the existing compiler/scheduler/object seam rather than
 counting another isolated syntax feature. No runtime changes/publication.
+
+### Iterator-binding independent test-first checkpoint
+
+Local separate primitives branch `codex/custom-iterator-binding-independent`,
+`b4f1c9e52f301918fd0cade31d317d19d0bd0d33`, in
+`~/esm-v5-recovered.xEu01C/iterator-binding-oracle.MXU5FQ/prim`; parent
+`80c1feb153a38da48802fca50691ec18f1faeda9`. Test-first module-missing
+red logged under checkout, then Node/Bun focused 3/3 each and 30 authored
+native cases matched per engine. Oracle/checker separate from actual
+candidate, proof witness and authored native observations separate.
+Exact prior parser-only probe: custom iterator plus flat binding rejects
+in both /24 and /26; no change to those runtimes. Undefined vs null vs
+exhaustion, next-abrupt/no-close, normal early close, nonobject return, and
+same-outward default-vs-close throw 17 with private precedence/receiver
+checks. False origin, wrong return receiver, duplicate close and early
+publication refused even when terminal held. Publication marker is
+post-binding evidence, not native ESM behavior. No new wire, authority,
+candidate admission, repository publication, or claim of parity.
