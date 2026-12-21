@@ -14,11 +14,11 @@ function orderedRequests(text){
     return [[row[3],row[1]??null,row[2]??row[1]??null]]
   })
 }
-// Evidence for a closed two-node cycle only, no target scheduler imports. The
+// Evidence for one closed two-node cycle with permitted acyclic surrounding modules, no target scheduler imports. The
 // importer selecting a root is external; the verifier consumes static requests.
 export function cycleRequestCertificate(sources,entry){
   const records=Object.keys(sources)
-  assert(records.length===2&&Object.hasOwn(sources,entry))
+  assert((records.length===2||records.length===4)&&Object.hasOwn(sources,entry))
   const seen=new Set(),active=new Set(),edges=[],enter=[],exit=[]
   function visit(id){
     seen.add(id);active.add(id);enter.push(id)
@@ -31,9 +31,12 @@ export function cycleRequestCertificate(sources,entry){
     active.delete(id);exit.push(id)
   }
   visit(entry)
-  assert.equal(enter.length,2)
-  assert.deepEqual(edges.filter(e=>e.disposition==='back').map(e=>e.to),[entry])
-  return {entry,enter,exit,edges}
+  assert.equal(enter.length,records.length)
+  const backs=edges.filter(e=>e.disposition==='back')
+  assert.equal(backs.length,1)
+  const [{from,to:root}]=backs
+  assert(edges.some(e=>e.from===root&&e.to===from&&e.disposition==='visit'))
+  return {entry,root,enter,exit,edges}
 }
 export function checkCycleCertificate(sources,entry,supplied){
   assert.deepEqual(supplied,cycleRequestCertificate(sources,entry))
