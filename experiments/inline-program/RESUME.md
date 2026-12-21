@@ -1154,3 +1154,8 @@ Parameter TDZ and array-destructuring checker boundary:
 - 2bdba9242673d39137aae41a13b8e834636505f2: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (5).
 - a33448c73259132834f8db8e35350f8033120f5c: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (49).
 - 15a525cc2762aab3b508a2fe86b04a82c18b6916: same coexistence command (142).
+
+Standalone lexical array-binding defaults:
+- a54b328d18435e44c5311a7ec72bb68e3863cb00: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (6); additional native/portable standalone [9,13], a,b markers and self-read refusal.
+- 0dcb42a4445f4db7890cf372e86e1d290e4d6534: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (50).
+- b0659ac35997703b7ce939edfd09379eaf61a774: same coexistence command (143), including checked standalone and earlier raw-JS forward paths kept distinct.
