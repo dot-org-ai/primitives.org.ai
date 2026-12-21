@@ -1,0 +1,16 @@
+diff --git a/experiments/durable-follow-up/portable-generator.test.mjs b/experiments/durable-follow-up/portable-generator.test.mjs
+index 44c184c..982215c 100644
+--- a/experiments/durable-follow-up/portable-generator.test.mjs
++++ b/experiments/durable-follow-up/portable-generator.test.mjs
+@@ -33,6 +33,11 @@ test('forced return runs finally only after entry and cannot resume stopped gene
+     const n=native(4)
+     let state=startGenerator(plan,4)
+     if(started){n.next(0);state=stepGenerator(plan,state,control('next',0,state)).state}
++    const wrong=clone(state)
++    wrong.frame.status=started?'start':'yield'
++    assert.equal(wrong.frame.cell,4)
++    assert.equal(wrong.frame.pc,0)
++    assert.throws(()=>stepGenerator(plan,wrong,control('return',7,state)),/Outside/)
+     const stopped=stepGenerator(plan,clone(state),control('return',7,state))
+     assert.deepEqual(stopped.result,n.return(7))
+     assert.deepEqual(stopped.state.observations,tape)

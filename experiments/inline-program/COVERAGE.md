@@ -1213,3 +1213,15 @@ rejects it (anonymous declarations only), so this is confirmed unsupported.
 A rejected loop-body pause before scheduled continue still closes once; the
 throwing closer does not replace the rejected body completion. Native and
 stepped agree. Conformance only, no general linker/iterator proof.
+
+### Canonical default callable and generator entry/cleanup
+
+9265090 (44 wire), 43b7d660 (1 default callable across both readers),
+27cbfcb (1 typed), aedacc7 (2 native/stepped with extra control).
+With exporter still unstarted, the hoisted cell is callable but lexical
+cell remains uninitialized, matching native cyclic evaluation timing.
+Generator independent control swaps only start/yield status with the same
+real program counter 0 and scalar cell 4 before forced return. Both replay
+directions reject; native shows cleanup only after the first next. TypeScript
+emit is handed through unchanged in the pinned profile. Not general generator
+throw/yield delegation, compiler equivalence, or code proof.

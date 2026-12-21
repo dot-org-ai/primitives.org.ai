@@ -728,3 +728,9 @@ Default function instantiation and bounded for-of detached gates:
 - c09305ae8caa5a81d7bc9d20a0d28ad463c42a15: same coexistence command (44).
 - 0b06a3defac5b8197447e8eb70785041671a14ed: bun test experiments/durable-follow-up/default-callable.test.mjs (1 with challenge-default-name.patch).
 - c58ed3f84d384a1cbd17c604f26924958988c3ee: bun test experiments/durable-follow-up/portable-step-state.test.mjs (82 baseline and with challenge-for-of-rejection.patch).
+
+Canonical default hoisting and generator detached gates:
+- 926509005f87eeceab751645ff885750c9f57ba7: same coexistence command (44).
+- 43b7d6600f20540cef134a725ba9fe908efa12e3: bun test experiments/durable-follow-up/default-callable.test.mjs (1).
+- 27cbfcbb391c3e008c960486e16da7ca480d9139: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (1).
+- aedacc78ddcb308fe03529de751cd3d0146d16e6: bun test experiments/durable-follow-up/portable-generator.test.mjs (2 with challenge-generator-entry-status.patch).
