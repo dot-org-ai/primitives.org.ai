@@ -16,6 +16,10 @@ export function projectPolicy(mode,tape,values){
     slots[i]=kind==='fulfilled'?{status:kind,value:values[i]}:{status:kind,reason:values[i]}
     if(mode==='race'&&k===0)settled={fulfilled:kind==='fulfilled',payload:values[i]}
     if(mode==='allSettled'&&k===values.length-1)settled={fulfilled:true,payload:slots.slice()}
+    if(mode==='any'&&!settled){
+      if(kind==='fulfilled')settled={fulfilled:true,payload:values[i]}
+      else if(k===values.length-1)settled={fulfilled:false,payload:{name:'AggregateError',errors:slots.map(s=>s.reason)}}
+    }
     return {arrived:tape.slice(0,k+1).map(([source])=>source),slots:slots.slice(),settled}
   })
 }
@@ -27,7 +31,7 @@ async function run(mode,tape,values){
     if(kind==='rejected')throw values[i]
     return values[i]
   }))
-  const finished=Promise[mode](children).then(payload=>settle.push({fulfilled:true,payload}),payload=>settle.push({fulfilled:false,payload}))
+  const finished=Promise[mode](children).then(payload=>settle.push({fulfilled:true,payload}),payload=>settle.push({fulfilled:false,payload:mode==='any'?{name:payload.name,errors:payload.errors}:payload}))
   children.forEach((child,i)=>child.then(delivered[i].open,delivered[i].open))
   const samples=[]
   for(const [i,kind] of tape){
@@ -42,11 +46,13 @@ async function run(mode,tape,values){
   return samples
 }
 if(process.argv[1]?.endsWith('/check-indexed-promise-policies-source.mjs')){
-  const actual=process.argv[2]?(await import(pathToFileURL(resolve(process.argv[2],
+  const runs=process.argv.includes('--any')?['any']:['allSettled','race']
+  const repo=process.argv[2]?.startsWith('--')?null:process.argv[2]
+  const actual=repo?(await import(pathToFileURL(resolve(repo,
     'experiments/durable-follow-up/settled-aggregate.mjs')))).reducePendingAggregate:null
   const values=[42,0,7],orders=[[0,1,2],[0,2,1],[1,0,2],[1,2,0],[2,0,1],[2,1,0]]
   let natives=0,prefixes=0
-  for(const mode of ['allSettled','race'])for(const order of orders)for(let flags=0;flags<8;flags++){
+  for(const mode of runs)for(const order of orders)for(let flags=0;flags<8;flags++){
     const tape=order.map(i=>[i,flags&(1<<i)?'rejected':'fulfilled'])
     const expected=projectPolicy(mode,tape,values)
     assert.deepEqual(await run(mode,tape,values),expected.map(s=>s.settled))
