@@ -2395,3 +2395,33 @@ unobserved transitions. It does not establish values, private identity,
 native microtask order, timing, SCC scope or arbitrary source behavior.
 Prior exact native observable conformance remains separately tested.
 Local work only; original WIP untouched, no push, merge or deployment.
+
+## Optional SCC and active join certificates; no new admission
+
+RPC integration locally at `673eb8e35f99f396f5a4ba978e88a0aa11bcf4b7`.
+SCC exact pins `f237dea369b381b7b9ab8f99bf2782ec7832fce6` /
+`b7d5417ba25006d0951402d4baa189ec37af443c`; active exact pins
+`2962c992cda9179d4b079d14c80f299652e35476` /
+`6c3ec523cd631f55c4a701268f902d85c928fd18`.
+Focused 1/1; fresh mixed **302/302**, zero failures, 99.37s
+(`~/esm-v5-recovered.xEu01C/certificates-mixed-full.log`).
+
+Exact prior initialized/TDZ SCC and active eager/deferred success/failure
+vectors retain bytes and full neutral/adapter traces under both pinned
+pairs. Optional test-harness guard rejects counterfeit authored root,
+component representative, TDZ lexical origin, active attachment, and
+consumer terminal lineage before any wire submission, while unaudited
+registered originals execute as before. Both valid coherent dormant edits
+certify but fail registered byte identity. Caller-supplied certificate or
+root grants no new wire command, access, or payload. Same actual socketless
+Cap’n Web batch; no certificate state travels.
+
+Separate exact baselines **333/333** each
+(`~/v6-reverify.3tvC2I/deferred-scc-certificate-full.log`,
+`~/v6-reverify.3tvC2I/deferred-active-certificate-full.log`). Bounded SCC
+topology sweep checks 3,072 graph/order/root combinations; active model
+covers two consumers of one active or terminal cached owner (15 states,
+20 transitions) and checks causal delivery, not arbitrary JS execution.
+Certificates compare exact modeled and interpreter checkpoints; native
+evidence remains the previously scoped observable Node checks, not proof
+of native hidden jobs, all ESM, or arbitrary input. Local only.
