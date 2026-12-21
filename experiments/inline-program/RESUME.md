@@ -3083,3 +3083,20 @@ but fail exact registration at the receiver. Both admitted inputs execute
 checked and unchecked in one existing socketless HTTP Cap’n Web batch,
 returning only latest and trace. No runtime/API change, new capability,
 kernel proof, or generalized control semantics.
+
+### Optional pending-owner and capture-cell checks
+
+RPC mixed integration `7b426d1544e320a7c8525e3a0a966255cc53509f`, fresh manifest-staged **311/311**
+(`~/esm-v5-recovered.xEu01C/nested-capture-mixed-full.log`).
+Independent exact archived fixtures: nested labels/finally
+`00a9b0a17b86471cbca331b0a80519da3138431c/a3ebec25ec03f920453a337f583cd4a251cdba1f` 1/1,
+let/var capture `67d401d8e628a63793bdff8515008fff18680ec9/5089b63a46a408a48445e9a13e6ba91b60fc345b` 1/1.
+Six exact old vectors (nested success/cleanup rejection, let and var
+success/rejection), with identical source mapping and manifest, matched the
+existing runners and scoped native fixture. Different pending target or
+retained capture scope with unchanged public result refused before any
+submission. Compact reordered object keys had equal results and passed the
+independent check but were refused by the exact byte registry. Original
+checked/unchecked inputs traversed one socketless local HTTP batch with only
+the old public projection. No new runtime surface, authority, proof-kernel
+claim, broad JS parity, or publication.
