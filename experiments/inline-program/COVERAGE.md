@@ -1953,3 +1953,7 @@ Independent alpha-renamed label witness gives labeled and unlabeled paths identi
 ### Labeled continue through switch
 
 f7e7386e matches the bounded native case in which an outer counted loop consumes the labeled continue originating in its first switch case; the switch-local break resumes only the local suffix. Independent native equal-aggregate control renames the lexical target and holds terminal value fixed, observing distinct suffix behavior and matching the exact outer-loop target event. Moving the continue to the next arm is valid JavaScript and changes the effect order, but this bounded profile rejects it on admission (explicit gap, not runtime mismatch for admitted input). Unknown targets also reject. Prior labeled-block break 8e383925 remains separate and its independent effect witness reran; no new wire or general labeled-control proof.
+
+### Explicit switch-arm loop targets close the prior admission gap
+
+3fa56010 admits the exact later-arm continue counterexample recorded at b86a73d0, with no source change. Independent control reruns identical sources on both pins: f7e7386e rejects the later arm; 3fa56010 matches native suffix and equal terminal results for both first and later continue and consumes the actual labeled owner at ordinal 0 or 1. Invalid labels remain rejected. The pinned native exact suite also distinguishes owner break from owner continue in different arms, and refuses a forged invalid owner. 65b4530 transports the earlier lexical-block break only, not either loop owner profile.

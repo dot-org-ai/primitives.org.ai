@@ -11,6 +11,7 @@ const sources=Object.fromEntries(['entry','side'].map(name=>['./'+name+'.mjs',
   readFileSync(resolve(dir,`lexical-callable-fixtures/for-label/${name}.mjs`),'utf8')]))
 const base=sources[entry].replace(/\bouter\b/g,'again').replace('return total','return g(0 + 0)')
 const outcomes=[]
+const laterArmSupported=process.argv.includes('--later-arm')
 for(const alternate of [false,true]){
  const source=alternate?base.replace('continue again','break').replace('g(total + 2); break','g(total + 2); continue again'):base
  const trace=[9],g=n=>{trace.push(n);return n+5}
@@ -28,7 +29,7 @@ for(const alternate of [false,true]){
  }
  trace.push(f(0));trace.push(f(1))
  const latest=f(3)
- if(alternate){
+ if(alternate&&!laterArmSupported){
   assert.throws(()=>compileNamespaceSourceMapping({...sources,[entry]:source},entry),/Invalid bounded loop continue target or switch arm/)
   outcomes.push({trace,latest})
   continue
@@ -43,11 +44,11 @@ for(const alternate of [false,true]){
     consumes.push(...s.events.filter(([op])=>op==='consume-loop-target').map(e=>e.slice(2)))
  }
  assert.deepEqual(m.result().trace.map(([,v])=>v),trace)
- assert.deepEqual(consumes,[['again',0,'continue'],['again',0,'continue']])
+ assert.deepEqual(consumes,alternate?[['again',1,'continue']]:[['again',0,'continue'],['again',0,'continue']])
  assert.equal(m.result().output.value,latest)
  outcomes.push({trace,latest})
  assert.throws(()=>compileNamespaceSourceMapping({...sources,[entry]:source.replace('continue again','continue nowhere')},entry),/Invalid bounded loop continue target/)
 }
 assert.equal(outcomes[0].latest,outcomes[1].latest)
 assert.notDeepEqual(outcomes[0].trace,outcomes[1].trace)
-console.log('Same native aggregate; changing continue case changes effects and is outside the portable profile')
+console.log(laterArmSupported?'Both case positions preserve the exact owner and native suffix with equal aggregate':'Earlier profile refuses native-valid later arm')

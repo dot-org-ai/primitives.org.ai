@@ -1283,3 +1283,7 @@ Labeled switch and exact special Number wire:
 Labeled continue through switch:
 - f7e7386e5244697234d5be29884ecd56795288d0: bun test experiments/durable-follow-up/lexical-callable.test.mjs (79); ledger bun check-loop-label-suffix-control.mjs ~/projects/.esm-proof-audit/f7e7386e (held-out renamed same-result, different native effects and profile restriction on alternate arm).
 - Earlier 8e3839253e574f4e62cbb1f7df1e3bf93a586a9c is labeled **block break**, not loop continue; ledger check-labeled-switch-equal-result.mjs reran at that pin. No new wire in this checkpoint.
+
+Exact later-arm loop-owner closure:
+- 3fa5601062742f0af82bfceebd07f90a0aba4255: bun test experiments/durable-follow-up/lexical-callable.test.mjs (80); independent ledger bun check-loop-label-suffix-control.mjs ~/projects/.esm-proof-audit/3fa56010 --later-arm. Same script without --later-arm at f7e7386e still reproduces bounded admission gap.
+- 65b453013b6728255cecc8ab2cf7c7ed867597d0: same coexistence command (174; earlier lexical-block break, not loop-owner labels).
