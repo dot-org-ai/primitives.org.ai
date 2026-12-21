@@ -1295,3 +1295,9 @@ Cross-family current evidence and per-case owner wire:
 Owned target through awaited finally and prior nested wire:
 - 400371a1b6fb9db16c76b8297ea787f4c621cfe1: bun test experiments/durable-follow-up/lexical-callable.test.mjs (82); ledger bun check-async-loop-pending-transfer.mjs ~/projects/.esm-proof-audit/400371a1 (real rival completion and genuine stale frame, both directions, no completed result).
 - 119df77b2160a47361d49e74f17629033859efb4: same coexistence command (177; prior synchronous nested inner/outer targets, not new async cleanup).
+
+Nested async coordinates and equality:
+- e1c868ec9e8910260adabba56d6e3aba83712101: bun test experiments/durable-follow-up/lexical-callable.test.mjs (83); ledger bun check-nested-async-coordinate-control.mjs ~/projects/.esm-proof-audit/e1c868ec (real earlier lexical coordinates, same-site/current occurrence and pending target, rejected).
+- e7d19c44d37156f347a61ba0cecfddacbcf985fe: same coexistence command (178; previous single labeled async cleanup).
+- 04c64e93244bb33a4d6447cabfd273bfaee80e53: bun test experiments/durable-follow-up/portable-numeric.test.mjs (7).
+- d3b4dd4852e09f64c5ca45389b1091409b89c2ac: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (56); separate exact Number presence ledger control reran unchanged. Neither current nested async nor shared equality is implied on wire here.
