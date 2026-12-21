@@ -3467,3 +3467,26 @@ renaming and equivalent nesting should require no new fixture template.
 A same-result wrong lexical owner or statically disallowed dead-branch
 call must be rejected, with effect order and old regression bytes held.
 No implementation in this audit.
+
+### Reusable lexical AST lowering: independent test-first falsifiers
+
+Local separate primitives branch `codex/reusable-lexical-independent` at
+`9ddd5fc330920babe7d9ec63adcc70a7f1839876` in
+`~/esm-v5-recovered.xEu01C/lexical-lowering-oracle.rccjhY/prim`.
+Module-missing test-first red; Node26.9/Bun1.3.4 focused 3/3 each. Both
+native engines match six cases over outer mutable capture, alpha-renamed
+nested/unused variants and same-name shadow whose value equals outer.
+Owned receiver + captured cell + abrupt branch yield either trace [11]
+and return 11, or no observation and throw 17 before reading capture.
+Independent declared-role witness distinguishes equal final output/trace,
+rejects foreign receiver or fake capture after throw. Visibility and
+actual accepted syntax remain the separate compiler's responsibility.
+
+An authored latent wrong-method source is never run on native. Require
+allowed braces control and pre-effect actual compiler denial of the unowned
+call even when its branch would not run, not just parser failure. If exact
+same-name shadow syntax is unsupported, document it and instead test
+two accepted different declaration slots with equal values. Native does not
+prove private provenance; the candidate must identify its own AST/IR
+slot and receiver, and may not borrow oracle output as evidence. Worker
+given pin/contract. No candidate/main/wire/admission changes in this audit.
