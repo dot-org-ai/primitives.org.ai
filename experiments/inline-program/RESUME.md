@@ -1123,3 +1123,7 @@ Synchronous numeric unwind and UTF-16 iteration:
 Synchronous finally and previous numeric call-unwind wire:
 - 39baadef5febb6b93394f232fc7191409826956a: bun test experiments/durable-follow-up/lexical-callable.test.mjs (51); thirteenth pin to compare-observed-calls-reference.mjs (2 additional source/model/target/native triples, 26 total).
 - 92184008c731b83d9749187e14169408c2247f20: same coexistence command (135).
+
+Shared finally selector and UTF-16 String wire:
+- b9f640d30b5c8207daad77bc8d43a098700ba791: bun test experiments/durable-follow-up/lexical-callable.test.mjs (52); from ledger bun check-finally-completion-table.mjs ~/projects/.esm-proof-audit/b9f640d3 (36 kind pairs, 3 deliberate mutant selectors).
+- 840c573d8018e1b0a2370ec83e0f65bb38efb650: same coexistence command (136).
