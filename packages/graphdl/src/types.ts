@@ -351,6 +351,8 @@ export interface ParsedField {
   name: string
   /** Field type (string, number, etc.) */
   type: string
+  /** Declared named scalar after binding. Its primitive base is in type. */
+  scalarType?: string
   /** Whether the field is an array */
   isArray: boolean
   /** Whether the field is optional */

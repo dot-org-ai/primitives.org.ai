@@ -127,6 +127,42 @@ getRelationshipFields(schema, 'Post') // [{ name: 'author', ... }]
 }
 ```
 
+#### Named scalar types
+
+The type `VerifiedEmailAddress` can describe a string with extra rules.
+Supply those names explicitly after parsing. Without a catalog, `Graph` keeps
+the existing PascalCase relationship convention.
+
+```typescript
+import { Graph, bindScalarTypes, buildDependencyGraph } from '@graphdl/core'
+
+const types = {
+  EmailAddress: { base: 'string', ensures: { format: 'email' } },
+  VerifiedEmailAddress: { base: 'EmailAddress', ensures: { deliverable: true, maxAge: '30d' } },
+}
+const raw = Graph({
+  Company: { email: 'VerifiedEmailAddress', owner: 'Person' },
+  Person: { name: 'string' },
+})
+const bound = bindScalarTypes(raw, types)
+const email = bound.entities.get('Company')!.fields.get('email')!
+// email.type === 'string', email.scalarType === 'VerifiedEmailAddress'
+// email.isRelation === false
+buildDependencyGraph(bound).edges // Company.owner → Person
+```
+
+`bindScalarTypes` leaves the input graph intact. A new catalog can rebind
+the result. Removing a name restores the original inferred relationship.
+Explicit operators, back-references and generic arguments keep their parsed
+meaning. Only bare named fields, including their array and optional forms,
+are eligible for conversion.
+
+Catalog names start with an uppercase letter and cannot shadow a Noun,
+primitive or type alias. Each base chain must end at a scalar primitive.
+Missing bases and cycles are errors. The host supplies the meaning of the
+named rules and checks the field values. Binding a name by itself establishes
+no claim about an email address.
+
 ### Relationship Operators
 
 Four operators express different relationship semantics:
