@@ -1373,3 +1373,7 @@ Next async witness audit prep:
 Direct async selected-owner structural witness:
 - d044e387e440bcff19e54fcd5c2016dd1bc028a8: bun test experiments/durable-follow-up/async-translation-witness.test.mjs (1); ledger bun check-async-witness-selected-owner.mjs ~/projects/.esm-proof-audit/d044e387 (equal-result dormant mutation, active divergence, wrong owner/site/lexical selector, actual stale receipt, unaffected sibling scope).
 - node check-continuation-substitution-model.mjs reran (12,800). ASYNC-CONTINUATION-SUBSTITUTION.md now specifies the shortest live commuting-square proof/bridge step, not a claim it was done. No new wire or formal kernel.
+
+Actual direct-async commuting bridge and finite decision:
+- d044e387e440bcff19e54fcd5c2016dd1bc028a8: ledger bun check-direct-async-commuting-square.mjs ~/projects/.esm-proof-audit/d044e387 --certificate > /tmp/esm-direct-async-certificate.log. Checks 111 real scripted runs (110 closed-domain + replay control), six projected transitions each, exact before/after frame/cell/owner/read/event observations and stale refusal.
+- Ledger node verify-direct-async-finite-table.mjs /tmp/esm-direct-async-certificate.log confirms all 110 finite scalar projections and rejects four table mutants. Not proof/authority; no arbitrary schedule or activation identity claim. Integration branch still precedes the async witness at this check.
