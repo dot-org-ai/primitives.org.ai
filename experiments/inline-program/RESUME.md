@@ -869,3 +869,8 @@ Async closure guard, logical accessor typed/core and earlier accessor wire detac
 - b90ce8784b4ba7c365671aa0696dc3e2fd3b4b1a: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (21).
 - c814cc79aaea24fdced856e4f80ba1f60f33bdc1: bun test experiments/durable-follow-up/portable-accessor.test.mjs (2).
 - 1366d4d4ae27fd38379f140d22e38f491c2ce758: same coexistence command (66; earlier accessor reader).
+
+Async body/caller wire, logical accessor wire, parallel closure detached gates:
+- 62a9d21779917e7751702a5943da006a2ccf9adc: same coexistence command (67).
+- 9c2433f2b6142efac6e7126116c38fcdd50e5833: same coexistence command (67 with challenge-logical-accessor-skip-foreign-receipt.patch).
+- 0a4721eb8abe42ff25706244121d985757dc56cb: bun test experiments/durable-follow-up/lexical-callable.test.mjs (7 with challenge-parallel-async-closure-phase-swap.patch).

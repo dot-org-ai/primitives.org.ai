@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/coexistence.test.mjs b/experiments/durable-follow-up/coexistence.test.mjs
+index 39b11a7..cf412fc 100644
+--- a/experiments/durable-follow-up/coexistence.test.mjs
++++ b/experiments/durable-follow-up/coexistence.test.mjs
+@@ -7000,6 +7000,12 @@ test('owned accessor wire orders getter, RHS, and success-only setter without ex
+       assert.deepEqual(opened.trace,shouldRequest?['get','rhs']:['get'])
+       assert.deepEqual(opened.receipt,shouldRequest?{owner,id:0,label:'rhs'}:null)
+     }
++    const stateNow=()=>copy([...active].map(([owner,{frame,receipt}])=>[owner,frame,receipt]))
++    const unchanged=stateNow()
++    for(const owner of ['nullish-false','nullish-zero'])
++      await assert.rejects(async()=>rpc.resume(owner,openLogical[2].receipt),/no owned RHS grant/)
++    assert.deepEqual(stateNow(),unchanged)
++    assert.deepEqual(writes,[])
+     await assert.rejects(async()=>rpc.resume('nullish-false',a.receipt),/no owned RHS grant/)
+     await assert.rejects(async()=>rpc.resume('nullish-zero',openLogical[2].receipt),/no owned RHS grant/)
+     await assert.rejects(async()=>rpc.resume('nullish-null',a.receipt),/foreign RHS grant/)

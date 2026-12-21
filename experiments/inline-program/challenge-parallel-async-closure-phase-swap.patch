@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index cc02dc4..7ac75be 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -228,6 +228,13 @@ test('parallel async bodies consume only owned replies and independent activatio
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 3) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[3])
+     const forged = structuredClone(witness)
++    const phaseDrift=structuredClone(witness)
++    const frames=phaseDrift.prefix[2].after.asyncClosureFrames
++    const one=frames.find(({closure})=>closure===owners[0]+':work')
++    const two=frames.find(({closure})=>closure===owners[1]+':work')
++    assert.notEqual(one.phase,two.phase)
++    ;[one.phase,two.phase]=[two.phase,one.phase]
++    assert.throws(()=>replayLinkedModulePrefix(envelope,phaseDrift,options),/prefix mismatch/)
+     forged.prefix[2].job.closure = owners[1] + ':work'
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)
+     assert.throws(() => createLinkedModuleStepper(envelope, { exportRead,

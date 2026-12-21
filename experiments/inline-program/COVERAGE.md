@@ -1532,3 +1532,14 @@ not general lexical resolution. Logical native/typed paths retain false/0
 on nullish skip and handle null, no setter or RHS when skipped, one getter.
 Earlier wire tests compound accessor order, not new logical operator wire
 parity here. Test evidence only, local.
+
+### Async closure body, owned parallel phases, logical accessor grants
+62a9d21 (67 wire), 9c2433f (67 augmented wire), 0a4721eb (7 augmented).
+Wire body completion updates capture but result read still refuses while
+caller job remains, with no successful publication for rejecting run.
+For both false and zero skipped nullable assignments, independent test
+presents actual null-lane grant; both refuse and all owned frames, receipts
+and write log stay unchanged. Typed results preserve false versus 0. In
+parallel closure, swapping the genuine settled and held phases between
+real activations preserves scalar/owner/state counts but replay rejects on
+all delivery order/rejection fixtures. No generic scheduling or proof.
