@@ -695,3 +695,9 @@ JSON attributes / scoped object rest detached gates:
 - 9994e3ad4f2aeee207a3509aa7151bd2531d283d: bun test experiments/durable-follow-up/json-import.test.mjs (1, with challenge-json-missing-tag.patch).
 - d82b5510950d9e88109c4e94c6e7b3edff9b1170: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (11).
 - 4dcf50ac32993586565f3865838ecd7270689ec7: bun test experiments/durable-follow-up/portable-step-state.test.mjs (78, with challenge-rest-recopy.patch).
+
+Canonical JSON provider, mixed wire and array iterator detached gates:
+- 5bb0b10034595e3f37e29490ec351cde57b623f2: bun test experiments/durable-follow-up/json-import.test.mjs (1, also with challenge-canonical-json-provider.patch).
+- 158a942dc5c7d48ec48aafa1454f78577656f47f: same coexistence command (42).
+- c2e26d9d41c78adcdf862613ee9e7d2f0ec0d3ba: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (12).
+- c079c0efcd0eca874b7bbf47be8883c27f9ee485: bun test experiments/durable-follow-up/portable-step-state.test.mjs (79).

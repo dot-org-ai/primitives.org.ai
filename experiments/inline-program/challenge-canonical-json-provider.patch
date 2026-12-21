@@ -1,0 +1,21 @@
+diff --git a/experiments/durable-follow-up/json-import.test.mjs b/experiments/durable-follow-up/json-import.test.mjs
+index 00e7b83..f6b4759 100644
+--- a/experiments/durable-follow-up/json-import.test.mjs
++++ b/experiments/durable-follow-up/json-import.test.mjs
+@@ -67,6 +67,16 @@ test('static JSON attribute gates exact in-memory bytes and reuses namespace and
+     await assert.rejects(async () => rpc.run(forged), /JSON import\/attribute/)
+     await assert.rejects(async () => rpc.run(wrongAttribute), /JSON import\/attribute/)
+     assert.deepEqual(published, [])
++
++    const missing = structuredClone(envelope)
++    missing.host.imports[1].splice(1,1)
++    await assert.rejects(async () => rpc.run(missing), /JSON import\/attribute/)
++    assert.deepEqual(published, [])
++    const retarget = structuredClone(envelope)
++    retarget.host.imports.find((request) => request[3] === 'second')[0] = './other.json'
++    const altered = {...expected, trace:expected.trace.map(([m,v],i)=>[m,i===1?false:v])}
++    assert.deepEqual(runLinkedModuleEnvelope(retarget),altered)
++    assert.deepEqual(await rpc.run(retarget),altered)
+     assert.deepEqual(await rpc.run(plan), expected)
+     assert.deepEqual(await rpc.run(envelope), expected)
+   } finally { globalThis.fetch = saved }

@@ -1133,3 +1133,16 @@ that distinction complements the existing valid heap-reference retarget
 negative. Native fixture sees the new value from before the copy, not the
 later rewrite, and the existing shallow object identity. These are bounded
 controls, not general JSON loading, object copy semantics, or proof.
+
+### Canonical JSON provider and admitted array destructuring
+5bb0b100 canonical (1), 158a942 mixed wire (42), c2e26d9 typed array (12),
+c079c0e stepped (79) pass detached. Standalone 9994e3ad is not canonical;
+canonical evaluator publishes and owns ordering, and the provider derives
+bindings only from the closed predeclared JSON payload, no ambient source
+loader. Separate malformed test deletes the expected attribute on canonical
+wire and gets no observations. Deliberately retargeting 'second' to another
+already admitted module with identical bytes is instead a valid *different*
+plan, admitted with changed object identity result, not rejection; validation
+does not attest the provenance of the artifact or prove its source equivalence.
+Array tests cover admitted elisions/holes/later reads after a paused default,
+not arbitrary iterator protocols, host loading or code proof.
