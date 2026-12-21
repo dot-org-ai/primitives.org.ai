@@ -3300,3 +3300,34 @@ queries with 420 resolved, 1110 missing, 6 ambiguous, 888 repeat queries,
 three-pair maximum in the fixed cut. Exact artifact witness refuses wrong
 origin/traversal; executable finite evidence, not proof kernel or general
 linking semantics, runtime API, or admission. No runtime edits/publication.
+
+### Async live namespace fanout and explicit export-resolution negatives
+
+Exact fanout primitives `c701b5fff77f5e6c541400f6493963946265f4f2` /
+RPC `be9c40ad0bf5ef001478d6f3ed312c0de6e616f7` archive focus 1/1,
+prepared full 393/393. Forward/reverse dependent order with fulfilled/rejected
+pause: two distinct import paths read one mutable originating cell after its
+single update, then initialize distinct consumer export cells. This is a
+live originating read, not perpetual aliasing of those derived consumer
+exports. Failure leaves consumer cells uninitialized; false early readiness
+is rejected despite unchanged terminal result. Reversed rejected variants
+give equal public projection but unequal bytes, refused by the local
+MessageChannel test. Existing mixed namespace/async routes are different
+fixtures; no exact fanout registration found, no forced one.
+
+Explicit negatives primitives `a99fc4d3c5710c231bdf647909b82e1b411f18df` /
+RPC `e34f353c70f12db566e584e6f9c130a5e0044e4e`: exact archive focus 1/1,
+prepared full 391/391. Shared defining origin is not ambiguity, explicit
+indirect precedence wins, equal scalar values do not make distinct origins
+the same, and unresolvable explicit cycle is missing. Strict TS 5.9.3 reports
+TS2308 (conflicting star claims) or TS2303 (cycle), separately from native
+Node's module-resolution SyntaxError with zero observations; neither is a
+runtime evaluation throw in these fixtures. Portable raw cuts reject in
+link/validation before starting effects. No new byte admission.
+
+Existing import.meta is a separate flat closed logical module policy:
+single-component logical identifier, synthetic bundle URL and in-module
+stable identity check. This does not admit sibling same basenames, raw
+metadata object/cross-module identity, Node file URL equivalence or a
+resolver. No metadata implementation changes. Exact focus logs
+`~/esm-v5-recovered.xEu01C/{live-fanout-audit.n4MttH,star-negatives-audit.5lH77i}/focused.log`.
