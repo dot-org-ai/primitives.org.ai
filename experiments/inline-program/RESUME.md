@@ -634,3 +634,7 @@ Typed nullish and two-await open SCC under ~/projects/.esm-proof-audit:
 - 13f8dce182777e13349569774e90c6bd6203ed78: bun test experiments/durable-follow-up/typescript-nullish-port.test.mjs (1).
 - 363bc7f501417be9210598a87367509ab5389355: bun test experiments/durable-follow-up/portable-step-state.test.mjs (67).
 - f4c7462fa7c26d60d6616ff8505c3291bcee2851: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (46; linked-ring 41 with challenge-open-scc-second-owner.patch).
+
+Open SCC wire and independent sibling local under ~/projects/.esm-proof-audit:
+- 9ab5941cfecd89c73bc1839487d55b8eb82c9548: same coexistence command (39).
+- 7121ee9ef4bbebf4f9a8b6783b87223ad6cd7d82: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (47; linked-ring 42 with challenge-open-sibling-initial-queue.patch).

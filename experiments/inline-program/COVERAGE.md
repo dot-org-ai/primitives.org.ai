@@ -991,3 +991,12 @@ bounded Values nullish edges independently. f4c7462f supports serial
 tail then root owners with sibling progress and native trace. Independent
 replay retags the genuine second root queued resume to tail and refuses.
 No claim of generic open SCC, undefined support, or full language proof.
+
+9ab5941 covers independent serial tail/root wire sessions. 7121ee9e separately
+adds scripted host deliveries to two concurrently awaiting owners in local
+open sibling fixture. Native trace confirms independent sibling continues
+after cycle rejection, while importers stay gated. Coupled sibling topology
+and duplicate owner receipts reject. Independent reverse-delivery control
+changes the initial owned queue to reverse host order; replay refuses even
+though reverse delivery using the proper host input is admitted. Not a
+general ECMAScript microtask scheduler, live host authority, or proof.

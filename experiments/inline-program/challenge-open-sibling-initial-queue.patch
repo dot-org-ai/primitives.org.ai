@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/linked-ring.test.mjs b/experiments/durable-follow-up/linked-ring.test.mjs
+index 467ac18..7c432b4 100644
+--- a/experiments/durable-follow-up/linked-ring.test.mjs
++++ b/experiments/durable-follow-up/linked-ring.test.mjs
+@@ -1797,6 +1797,14 @@ test('async open SCC and independent sibling each publish an initial job, with s
+         waits.push([...observations])
+         assert.equal(step.after.records.find(({ id }) => id === './root.js').pending, 1)
+         assert.equal(step.after.records.find(({ id }) => id === './c.js').pending, 3)
++        if(reverse){
++          const swapped=structuredClone(step)
++          swapped.after.queue.reverse()
++          assert.throws(()=>replayLinkedModulePrefix(plan,{
++            envelope:plan,format:linkedReplayWitnessFormat,prefix:[swapped],
++          },options),/prefix mismatch/)
++        }
++
+       }
+     }
+     const { status, output, trace } = machine.result()
