@@ -676,3 +676,8 @@ Joined import and optional direct call detached gates:
 - aeb05c2430437d15b90f09a47ba4325b6d2b1a32: same coexistence command (40).
 - 14bc4ffcf1e29afbe8aaa75e4c4d94277bd1943d: bun test experiments/durable-follow-up/linked-dynamic.test.mjs (3, also with challenge-joined-request-state.patch).
 - 71f99e039ceadecdcbf132d0ed7311908f214a85: bun test experiments/durable-follow-up/portable-step-state.test.mjs (74, also with challenge-optional-argument-reject.patch).
+
+Independent importer ownership and member receiver gates (detached):
+- f4574ff32044cf3fbeaa56065f24c7d05a93dc5b: bun test experiments/durable-follow-up/linked-dynamic.test.mjs (4, also 4 with challenge-importer-cell-order.patch).
+- 50184a813abd175bc1f355e8a3a6bccad7da4e1d: bun test experiments/durable-follow-up/typescript-optional-port.test.mjs (8).
+- 6b17ea31ec32470712ea56b94d5e1592eaf363e7: bun test experiments/durable-follow-up/portable-step-state.test.mjs (75).

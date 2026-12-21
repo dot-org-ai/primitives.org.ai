@@ -1,0 +1,22 @@
+diff --git a/experiments/durable-follow-up/linked-dynamic.test.mjs b/experiments/durable-follow-up/linked-dynamic.test.mjs
+index 29b08ae..521f48f 100644
+--- a/experiments/durable-follow-up/linked-dynamic.test.mjs
++++ b/experiments/durable-follow-up/linked-dynamic.test.mjs
+@@ -200,6 +200,17 @@ test('separate static importers own continuations into one deferred module evalu
+     assert.equal(prefix[6].after.cells.find(({ id }) => id === './right.mjs:val').contents.kind, 'uninitialized')
+     assert.deepEqual(prefix[6].after.cells.find(({ id }) => id === './left.mjs:val').contents, { kind: 'number', value: 4 })
+     assert.deepEqual(prefix[6].after.importerContinuations.map(({ state }) => state), ['settled', 'queued'])
++
++    const shifted = structuredClone(prefix.slice(0, 7))
++    const last = shifted[6]
++    const [left, right] = last.after.importerContinuations
++    ;[left.state, right.state] = [right.state, left.state]
++    const leftCell = last.after.cells.find(({ id }) => id === './left.mjs:val')
++    const rightCell = last.after.cells.find(({ id }) => id === './right.mjs:val')
++    ;[leftCell.contents, rightCell.contents] = [rightCell.contents, leftCell.contents]
++    assert.throws(() => replayLinkedModulePrefix(plan,
++      { format: linkedReplayWitnessFormat, envelope: plan, prefix: shifted }, options),
++    /Linked replay prefix mismatch at 6/)
+     const pending = prefix.slice(0, 2).flatMap(({ signals }) => signals
+       .filter(({ kind }) => kind === 'observe').map(({ value }) => value.value))
+     const native = JSON.parse(execFileSync('node', ['--max-old-space-size=32',

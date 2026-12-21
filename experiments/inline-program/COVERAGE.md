@@ -1083,3 +1083,16 @@ than TypeError; stepped run stops for the argument and then routes its
 rejection through catch/finally without committing the assignment (4,4).
 Profile-specific conformance; not general import ownership, reference calls,
 durable completion, or implementation correctness proof.
+
+### Distinct importer owners and saved member receiver
+
+f4574ff3 (4 linked dynamic including native and fixture wire), 50184a8
+(8 typed) and 6b17ea3 (75 Values). Independent replay moves both the
+settled state and initialized cell contents from the left importer to the
+right immediately after the first catch. Same source alias, shared target,
+and unchanged counts/root wait do not make that prefix admissible;
+reconstruction rejects at step index 6 for both fulfillment and rejection.
+Member/aliased receiver sees the argument write through original object
+identity, while extraction supplies no receiver and throws unless caught.
+Typed this annotation erases without changing behavior. No general
+member/reference semantics, dynamic graph scheduling or code-level proof.
