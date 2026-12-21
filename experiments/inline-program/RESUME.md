@@ -2552,3 +2552,49 @@ Exact independent baselines are 337/337 inline and 338/338 direct, in
 This is executable bounded evidence, not kernel-checked semantics,
 language-wide source preservation, general TypeScript or native hidden
 scheduler proof. Local work only.
+
+## Independent audit: unchecked Lean candidates and exact JS scope alignment
+
+Read-only local archives, paired exactly: pure primitives
+`093011e66a02473fd79900cc16b846f836e6acb7` / RPC
+`4983b05a0825d1a6ffad61795f1d6f2a1f1e5999`; replacing abrupt primitives
+`360760bf26713ec8dd2be4f8d9f8d119ca47f5fa` / RPC
+`98af878cc76c6e2850032f896c88bffd10c44540`. With installed local Bun and
+pinned YAML dependency, fresh focused scope replay **1/1** pure (five
+filtered) and **2/2** successor pure/abrupt (five filtered). Full exact
+logs separately show **339/339** and **340/340** with zero failures
+(`~/v6-reverify.3tvC2I/ordinary-lean-candidate-full.log` and
+`~/v6-reverify.3tvC2I/abrupt-lean-candidate-full.log`). Latest registered
+wire remains the separate **304/304**; no change in admission.
+
+Pure scope projects bounded exact nonnegative integer Number to Nat and
+Boolean, using harness arguments 0 and 3; one root lexical binder, at most
+20 nodes, depth six, literal maximum 9,999, conservative upper bound
+3,999,600 and tighter artifact checks of intermediate addition and both
+conditional arms. Fresh synthetic byte mutations verify the ordinary
+decoder and scope call refuse literal **-0**, -1, 7.5 and 10,000; decoder
+also refuses harness -0. Signed zero is genuinely excluded, not erased
+as Nat zero. No inference about general JS Number, rounding, overflow,
+negative values, NaN, coercion or arbitrary numeric literals.
+
+The JS tool classifies certified syntax/rule names and, for the abrupt
+case, compares a concrete ordered projection of initializer, numeric
+reason, saved pending completion, cleanup return, and caller result. Two
+fixtures have the same public scalar, but crossed evidence and changed
+pending reasons fail. Scope classification is distinct from the separately
+invoked independent relation checker; a structurally in-scope rule name
+is not proof of a valid derivation. Lean `simulate` is conditional on
+supplied `Big` evaluation and uses an arbitrary continuation tail;
+`simulateReplacing` is conditional on supplied pure derivations and is
+a macro-step model. It is not a termination theorem or alignment proof
+for JS microsteps. The retaining-cleanup helper is not an admitted
+trajectory/runtime feature. Neither pair links the candidate or classifier
+into the production `src`/registry or adds authority.
+
+No Lean/lake/elan or alternate kernel was found in the scoped local PATH or
+preceding standard-location inventory. No kernel attempted, installed, or
+approved; the candidate and every JS report say unchecked. Even future
+kernel acceptance would establish only the stated inductive model, not
+decoder/AST or runtime/transport refinement. No new tool capability,
+conformance corpus, runtime integration, or approval claimed. Ledger-only
+changes; no publication or downloads.
