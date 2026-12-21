@@ -110,17 +110,20 @@ for(const flip of [false,true]){
 assert.throws(()=>sourceModel(baseline[entry].replace('observe(50)','unapproved(50)'),baseline[side]),/Outside call graph/)
 console.log('2 independent observed-call parser/model/target/native comparisons, incl equal result/different visible order')
 
-if(process.argv[3]){
- const dagRoot=join(resolve(process.argv[3]),'experiments/durable-follow-up')
+for(const [pin,paired] of [[process.argv[3],false],[process.argv[4],true]]){
+ if(!pin)continue
+ const dagRoot=join(resolve(pin),'experiments/durable-follow-up')
  const dagLoad=f=>import(pathToFileURL(join(dagRoot,f)).href)
  const {compileNamespaceSourceMapping:compile,verifyNamespaceSourceMapping:verify}=await dagLoad('linked-source-manifest.mjs')
  const {createLinkedModuleStepper:step}=await dagLoad('linked-module-envelope.mjs')
- const folder=join(dagRoot,'lexical-callable-fixtures/call-dag')
+ const folder=join(dagRoot,'lexical-callable-fixtures',paired?'paired-calls':'call-dag')
  const original=Object.fromEntries([entry,side].map(f=>[f,readFileSync(join(folder,f),'utf8')]))
  const oldDag=compile(original,entry)
  for(const flip of [false,true]){
-  const source={...original,[entry]:flip?original[entry].replace('leaf((observe(60), n + 3)) + (observe(70), 9)',
-    '(observe(70), 9) + leaf((observe(60), n + 3))'):original[entry]}
+  const [oldOrder,newOrder]=paired?['g(n + 2) + h(n + 1)','h(n + 1) + g(n + 2)']:
+   ['leaf((observe(60), n + 3)) + (observe(70), 9)','(observe(70), 9) + leaf((observe(60), n + 3))']
+  assert.equal(original[entry].split(oldOrder).length,2)
+  const source={...original,[entry]:flip?original[entry].replace(oldOrder,newOrder):original[entry]}
   const model=sourceModel(source[entry],source[side])
   const m=step(compile(source,entry).envelope,{exportRead:{module:entry,export:'latest',type:'number',cell:entry+':latest'}})
   const internal=[]
@@ -134,9 +137,15 @@ if(process.argv[3]){
   const output=m.result(), projection={trace:model.trace,latest:model.latest}
   assert.deepEqual({trace:output.trace.map(([,x])=>x),latest:output.output.value},projection)
   assert.deepEqual(internal,model.entered)
-  assert.deepEqual(internal.slice(0,4),['top','f','g','leaf'])
-  assert.deepEqual(model.trace.slice(4,7),flip?[70,60,7]:[60,7,70])
-  assert.equal(model.latest,25)
+  if(paired){
+   assert.deepEqual(internal.slice(0,3),flip?['f','h','g']:['f','g','h'])
+   assert.deepEqual(model.trace.slice(1,4),flip?[4,5,23]:[5,4,23])
+   assert.equal(model.latest,40)
+  }else{
+   assert.deepEqual(internal.slice(0,4),['top','f','g','leaf'])
+   assert.deepEqual(model.trace.slice(4,7),flip?[70,60,7]:[60,7,70])
+   assert.equal(model.latest,25)
+  }
   if(flip)assert.throws(()=>verify(source,entry,oldDag))
   const dir=mkdtempSync(join(tmpdir(),'observed-dag-'))
   try{
@@ -147,5 +156,5 @@ if(process.argv[3]){
    assert.deepEqual(native,projection)
   }finally{rmSync(dir,{recursive:true,force:true})}
  }
- console.log('2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
+ console.log(paired?'2 paired-call parser/model/target/native comparisons; equal result, sibling visitation and visible order differ':'2 DAG parser/model/target/native comparisons; identical call sequence but independently observable order differs')
 }

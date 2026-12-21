@@ -1072,3 +1072,7 @@ Bounded call DAG, observable call wire and argument spread:
 - abce727a49f083bee9044a6482308f5b68a088c2: bun test experiments/durable-follow-up/portable-array-spread.test.mjs (3 with challenge-trailing-push-before-spread.patch).
 - b4b6511103ae8111f4dceebc671a64413b99af22: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (45).
 - ef2e1f83e2ed4989e05fa1e3670870370b70d4d6: same coexistence command (121).
+
+Paired sibling calls and previous DAG wire:
+- 4de9485c4b38979576443e9199def1591885c614: bun test experiments/durable-follow-up/lexical-callable.test.mjs (41). From ledger: bun compare-observed-calls-reference.mjs ~/projects/.esm-proof-audit/f80eb9eb ~/projects/.esm-proof-audit/29fbf9bc ~/projects/.esm-proof-audit/4de9485c (2 independent triples per profile).
+- 125b45acad05f4cc0a9cde67a93e30f0a94db8c5: same coexistence command (122).
