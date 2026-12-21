@@ -1109,3 +1109,7 @@ Caught runtime lexical TDZ and nullish destructuring:
 Caught const-write and TDZ wire:
 - 3f77277e8ee74640a6bdc37a706f97f1c18c6451: bun test experiments/durable-follow-up/lexical-callable.test.mjs (48); tenth optional pin to compare-observed-calls-reference.mjs (2 new source/model/target/native triples; 20 total).
 - 49657ad3a2fd9e6daf60468b9875227ebe8de999: same coexistence command (131).
+
+Scoped caught number and both lexical error wire profiles:
+- 9d31890831eb2225ade2b6d0933a05ab7a44ba39: bun test experiments/durable-follow-up/lexical-callable.test.mjs (49); eleventh pin to compare-observed-calls-reference.mjs (2 new source/model/target/native triples, 22 total).
+- 50a9f8e8da13020a3916eb229fad85f46955fd62: same coexistence command (133).
