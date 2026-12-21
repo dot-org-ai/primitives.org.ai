@@ -1540,3 +1540,7 @@ Pending extracted sibling intrinsic Promise seam audit:
 - Exact detached `49771df9ec5335c1a8c0bb5d85a32b44e8513cd3` at `~/projects/.esm-proof-audit/49771df9`: `owned-property-key.test.mjs owned-record.test.mjs` independently **21/21**, includes /18 local wire and native.
 - `bun check-linked-own-key-order.mjs ~/projects/.esm-proof-audit/49771df9`: **33** finite native/independent expected/actual helper rows with index boundary through `4294967294`, exact other strings, same-description distinct ordered Symbols, overwrite idempotence and delete/reinsert; **28** exact linked Boolean queries across two valid programs, query publishes index and match not raw keys. Held-out query slot 10 vs 9 yields same complete scalar trace but distinct journal and cross-prefix refusal. Inherited property absent from own query. No generalized Reflect/array return, ambient tokens, Proxy or theorem claim.
 - Prior exact /17 mixed `8e84697f06f00abab21d47e1ea9b4a1992a206ca` at `~/projects/.esm-proof-audit/8e84697f`: exact coexistence command independently **220/220**, 0 failures (62.78s). Not /18 mixed.
+
+### Consolidated own-key ordering
+
+- Exact /18 mixed `b1be5777f461ab64f5d7e7731ed9cb9940da9f3a` detached at `~/projects/.esm-proof-audit/b1be5777`: exact coexistence command independently **221/221**, 0 failures (61.15s). Not /19 mixed.
