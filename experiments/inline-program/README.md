@@ -52,3 +52,17 @@ return, and caller observation/publication in order. These events are
 diagnostic, not a declared provider menu and not part of the public result.
 Returned scalar equality alone cannot certify this profile. Pure bytes
 still require the separate original profile.
+
+The separate `portable-program/closed-linked-intrinsic-tla/1` admits one
+bounded literal intrinsic fulfillment or rejection that initializes an
+own cell only on successful resumption. The checked existing linked
+shape is one closed pair, one independent sibling, and an entry importing
+them in that order. Three jobs separate opening from resumption and
+settlement; the parent reads the released cell only on successful
+settlement. Inputs are direct authored ESM, not GraphDL inline-source
+equivalence. The Program has no external effect dependencies, no caller
+reply script, and no authority, receipt, proof or registration field.
+Local inspection has pending-cell, ready queue and reference diagnostics;
+public output is a typed Number result/rejection and ordered Number
+observations only. Run the separate reference test with
+`node --test experiments/inline-program/intrinsic-tla-program-cut.test.mjs`.
