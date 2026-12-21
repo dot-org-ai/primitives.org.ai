@@ -1,0 +1,18 @@
+diff --git a/experiments/durable-follow-up/portable-byte-view.test.mjs b/experiments/durable-follow-up/portable-byte-view.test.mjs
+index baac19d..639d855 100644
+--- a/experiments/durable-follow-up/portable-byte-view.test.mjs
++++ b/experiments/durable-follow-up/portable-byte-view.test.mjs
+@@ -79,5 +79,13 @@ test('fixed and length-tracking views differ on shrink; regrowth never restores
+  assert.deepEqual(runResizableView(plan),{bytes:Array.from(whole),result:[encode(before),encode(shrunk),encode(grown)]})
+  assert.throws(()=>lowerResizableView(source.replace('resize(4)','resize(9)')),/Outside/)
+  assert.throws(()=>runResizableView({...plan,max:2}),/Outside/)
++ const equalLength=source.replace('buffer.resize(2)','buffer.resize(4)')
++ const notTruncated=runResizableView(JSON.parse(JSON.stringify(lowerResizableView(equalLength))))
++ const nativeControl=new ArrayBuffer(4,{maxByteLength:8})
++ const kept=new Uint8Array(nativeControl)
++ kept[1]=7;kept[3]=99;nativeControl.resize(4);kept[1]=9;kept[1]=8;nativeControl.resize(4)
++ assert.deepEqual(notTruncated.bytes,Array.from(kept))
++ assert.deepEqual(notTruncated.bytes,[0,8,0,99])
++ assert.deepEqual(runResizableView(plan).bytes,[0,8,0,0])
+  assert.throws(()=>lowerResizableView(source.replace('buffer.resize(2)','buffer.transfer(2)')),/Outside/)
+ })

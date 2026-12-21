@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/lexical-callable.test.mjs b/experiments/durable-follow-up/lexical-callable.test.mjs
+index b9ef264..abcfd5d 100644
+--- a/experiments/durable-follow-up/lexical-callable.test.mjs
++++ b/experiments/durable-follow-up/lexical-callable.test.mjs
+@@ -1075,6 +1075,10 @@ test('one checked handler stack unwinds two distinct finally scopes on nested fa
+     assert.equal(records[4].after.cells.find(({ id }) => id === exportRead.cell).contents.kind, 'uninitialized')
+     const witness = { format: linkedReplayWitnessFormat, envelope, prefix: records.slice(0, 5) }
+     assert.deepEqual(replayLinkedModulePrefix(envelope, witness, options).next, records[5])
++    const earlierStack=structuredClone(witness)
++    earlierStack.prefix[4].after.asyncClosureFrames[0].handlers=structuredClone(records[2].after.asyncClosureFrames[0].handlers)
++    assert.deepEqual(earlierStack.prefix[4].after.asyncClosureFrames[0].handlers,['outer-finally'])
++    assert.throws(()=>replayLinkedModulePrefix(envelope,earlierStack,options),/prefix mismatch/)
+     const forged = structuredClone(witness)
+     forged.prefix[4].after.asyncClosureFrames[0].handlers.push('inner-finally')
+     assert.throws(() => replayLinkedModulePrefix(envelope, forged, options), /prefix mismatch/)

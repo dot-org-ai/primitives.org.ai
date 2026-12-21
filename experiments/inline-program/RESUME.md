@@ -1001,3 +1001,9 @@ Nested awaited handlers and bounded DataView:
 - 914ec30e939bc90a56d282f7deefe1a77c4ab9fe: bun test experiments/durable-follow-up/portable-byte-view.test.mjs (2 with challenge-dataview-negative-input-endian.patch).
 - 062a4058c3da42cf602e0e2481a6bb7d7dbae6dd: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (39).
 - 9a13e051fd6f40b9a2a322ba5515e3897736f515: same coexistence command (102).
+
+Bounded handler stack and checker-only resizable declarations:
+- 9cade32709c1b2689f3d300bc011b1ba5d26e7a9: bun test experiments/durable-follow-up/lexical-callable.test.mjs (27 with challenge-outer-finally-prior-stack.patch).
+- 25b17a584e299cc3c4c3c247abc8db94cfc3bb24: bun test experiments/durable-follow-up/portable-byte-view.test.mjs (3 with challenge-resize-history-bytes.patch).
+- e82ecbd75a27189d48d917fcc4524356aefab57d: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (40).
+- f1474abe5bf9c635d3dcb4e55196b7abe32659a2: same coexistence command (103).
