@@ -3163,3 +3163,21 @@ green 357 in the prepared worktree. This rules out the symptom being
 exclusive to the DataView additions, but does not establish whether order,
 JIT, fixture staging, or another interaction is causal. No runtime changes
 made; no workaround/whole-suite claim.
+
+### Independent rerun after checked positional stack read
+
+Exact archived primitives `dead5ceee0fa2d2eda37849faabffc594b43eb29` /
+RPC `b067bb007b1d19473e278a5961be22aa3d875219`, default Bun 1.3.4:
+**360/360** across 70 suites/files (87.38s), fresh focused **5/5**
+(DataView and authored-mock path), **6/6** (ordinary/async translation
+witnesses and intrinsic TLA adapter) at
+`~/esm-v5-recovered.xEu01C/dataview-indexing.C39ueb/default-bun.{broad,focus,witness}`.
+The only primitive source delta replaces destructuring the already checked
+top instruction with explicit indexed reads after Array.isArray; same
+rule/operand slots, transitions, runtime formats and admission unchanged
+by inspection and the existing tests. The alternate baseline-JIT/12s
+diagnostic has a separate 360/360 result, not used as a default-runtime
+pass; the distinct full-no-JIT attempt crashed at startup. One fresh
+default broad success plus one worker default broad success after the
+change do not establish the root cause of the previous intermittent error.
+No new runtime code, coverage claim, or publication in the independent audit.
