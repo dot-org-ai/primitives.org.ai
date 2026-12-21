@@ -1,0 +1,15 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index adac87e..dc04a8a 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1376,6 +1376,10 @@ test('three-stage chain passes rejection through to late recovery before a host
+     {result:{kind:'return',value:expected},observations:[9]})
+   const four = clone(lowerPause(source.replace(expression, expression+'.then(x => x + 1)'), options))
+   assert.equal(startSteppedPauseFunction(four, 5).checkpoint.pending.value, 9)
++  const fifthDormantRecovery = source.replace(expression,
++    expression + '.then(x => x + 1).catch(x => 0)')
++  assert.throws(() => lowerPause(fifthDormantRecovery, options), /Outside/)
++
+   const bad = clone(plan)
+   bad.instructions.find(([op]) => op === 'awaitSettledChain')[2][1][0].op = 'unknown'
+   assert.throws(() => startSteppedPauseFunction(bad, 5), /Outside/)

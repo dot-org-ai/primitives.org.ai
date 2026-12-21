@@ -438,3 +438,8 @@ worktrees under ~/projects/.esm-proof-audit:
   (3 pass; uses installed YAML cache, no install or copied temp state).
 - Module c68af0302c19537bd4c9247c6e55683ae211434c at c68af030:
   bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (22).
+
+Bounded intrinsic N-stage gates, detached under ~/projects/.esm-proof-audit:
+- cfa7418302a0aab91bdab98de97a67d6e79d16ad: same coexistence command (26).
+- b5bd2ec9d703dceeb3b06e9b989bf7c878170f33: bun test experiments/durable-follow-up/portable-step-state.test.mjs (34; 34 with challenge-dormant-fifth-stage.patch).
+- 4bd22b2ec109068665aeeadc392ea3f4cce0fb38 (subdir 4bd22b2e): bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (23).

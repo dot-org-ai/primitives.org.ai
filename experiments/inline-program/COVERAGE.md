@@ -658,3 +658,10 @@ agreement, live aliases, and 1,092 bounded reference traces. These are
 fixture traces, not general proof. Detached Module c68af030 now verifies
 two bounded intrinsic stages before resume; latest mixed wire remained
 earlier 9ebc2fd at this check.
+
+cfa7418 covers mixed wire two-stage reactions, not the newer bounded-N
+pins. b5bd2ec admits at most four Values recipe stages; independently,
+even a dormant catch appended as the fifth stage of a successful chain
+rejects at lowering. 4bd22b2e separately validates bounded stage-owned
+Module chains. These are pinned fixtures, not general Promise/control
+semantics, host authority, or refinement.
