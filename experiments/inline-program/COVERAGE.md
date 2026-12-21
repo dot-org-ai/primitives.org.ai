@@ -781,3 +781,10 @@ A string rejection accepted by Function fixture profile is refused on
 shared-prefix Module wire, also without publication. 5d585ee separately
 tests bounded Module input count generalization; not a claim of unbounded
 iterables, shared custody or newer mixed-wire coverage.
+
+caeecc9 preserves legacy two-input admission while testing three-input
+reverse delivery and rejecting five inputs. Independent control removes
+the middle recorded receipt from the partial checkpoint while keeping
+other fields, then offers the true final input; replay rejects and the
+unmodified checkpoint is unchanged. Module 5d585ee1 ordered-await suite
+reran cleanly. Shared wire 83ca633 predates this bounded-count expansion.

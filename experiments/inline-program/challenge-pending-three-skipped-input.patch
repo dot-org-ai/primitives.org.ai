@@ -1,0 +1,20 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 4db26ec..ed67cc7 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1875,6 +1875,15 @@ test('three pending inputs settle in reverse arrival while retaining original po
+       edge=resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply)
+       if(i>0){
+         assert.deepEqual(edge.requests,requests.slice(0,i))
++        if(i===1){
++          const original=clone(edge.checkpoint)
++          const skipped=clone(edge.checkpoint)
++          skipped.requestRace.received.splice(1,1)
++          const last={step:requests[0].step,kind:mode==='all'?'resolve':'reject',value:mode==='all'?1:'slot-0'}
++          assert.throws(()=>resumeSteppedPauseFunction(plan,skipped,last),/Outside/)
++          assert.deepEqual(edge.checkpoint,original)
++        }
++
+         assert.throws(()=>resumeSteppedPauseFunction(plan,clone(edge.checkpoint),reply),/Outside/)
+         const wrongCount=clone(plan)
+         wrongCount.instructions.find(([op])=>op.endsWith('Requests'))[1].push('extra')

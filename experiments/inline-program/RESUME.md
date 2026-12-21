@@ -519,3 +519,7 @@ Shared pending state and bounded count under ~/projects/.esm-proof-audit:
 - 83ca633eaa4b8b572ebb610e4b8989e859508a49: same coexistence command (29; 29 also with challenge-pending-prefix-domain.patch).
 - 56d16e7054d6224a5ff7b555509eda8e15fc31fe: bun test experiments/durable-follow-up/portable-step-state.test.mjs (49).
 - 5d585ee16b031aa20c680173599643993eabca47: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc,settled-aggregate}.test.mjs (38).
+
+Bounded-count Function and Module recheck:
+- caeecc9e5706bd10c7b2dc3485b305871b638ccd at ~/projects/.esm-proof-audit/caeecc9: bun test experiments/durable-follow-up/portable-step-state.test.mjs (50; 50 again with challenge-pending-three-skipped-input.patch).
+- Module 5d585ee16b031aa20c680173599643993eabca47: exact four suites above rerun (38).
