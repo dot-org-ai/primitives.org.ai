@@ -3260,3 +3260,20 @@ hidden/deleted/Symbol/added payload values fail existing registration.
 Old checked/unchecked own entries and related values/from/spread preserved
 in one local batch. No JSON.stringify semantic coverage (only fixture
 transport/serialization), no API or new route/admission, nothing published.
+
+### Closed transitive JSON namespace: exact optional existing route
+
+Mixed RPC integration `8777575f608ae60cadc553a11d111573b9787755`, fresh **312/312**
+(`~/esm-v5-recovered.xEu01C/json-namespace-mixed-full.log`).
+Exact primitives `38d2816f0d3683933968cbcbffe08e8aa7029f4f` /
+RPC `a87dbaabadb3ab4c1de96d8051d04a0c7daec878`, independent pinned focus
+1/1 and exact archived new/old shared-sidecar compiler byte comparison;
+prepared broad 389/389. Renaming the rated owner's sidecar to a different
+equal fixed JSON record changes private independent owner-to-record
+identity and bytes, but not the linked scalar observations/publication.
+A falsely attributed init signal fails before any submission; truthful
+separate-sidecar evidence does not grant the original actual mixed lane.
+Actual runtime remains closed number-only imported reads; no raw parsed
+object, record identity guarantee from linked runtime, fetch, loader or
+new admission. Prior resolve/reject/alternate and standalone fixture held.
+No public API/runtime changes; nothing pushed.
