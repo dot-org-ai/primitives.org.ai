@@ -1,0 +1,19 @@
+diff --git a/experiments/durable-follow-up/portable-step-state.test.mjs b/experiments/durable-follow-up/portable-step-state.test.mjs
+index 784e5a8..a29082a 100644
+--- a/experiments/durable-follow-up/portable-step-state.test.mjs
++++ b/experiments/durable-follow-up/portable-step-state.test.mjs
+@@ -1404,6 +1404,14 @@ test('owned Promise adoption forwards in two separate jobs before downstream rec
+       jobs.push(job)
+       const bad = clone(state)
+       bad.frame.reaction.id += ':bad'
++      if (job.kind === 'adopt-promise' || job.kind === 'forward-adoption') {
++        const stale = clone(state)
++        stale.frame.reaction = clone(jobs.at(-2))
++        assert.throws(() => stepExplicitState(plan, stale), /Outside/)
++        assert.throws(() => stepExplicitState(plan, clone(state),
++          {kind:'reject',value:'wrong channel',step:job.site}), /Outside/)
++      }
++
+       assert.throws(() => stepExplicitState(plan,bad), /Outside/)
+       assert.throws(() => stepExplicitState(plan,clone(state),{kind:'resolve',value:0,step:0}), /Outside/)
+     }

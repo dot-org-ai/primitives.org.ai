@@ -443,3 +443,8 @@ Bounded intrinsic N-stage gates, detached under ~/projects/.esm-proof-audit:
 - cfa7418302a0aab91bdab98de97a67d6e79d16ad: same coexistence command (26).
 - b5bd2ec9d703dceeb3b06e9b989bf7c878170f33: bun test experiments/durable-follow-up/portable-step-state.test.mjs (34; 34 with challenge-dormant-fifth-stage.patch).
 - 4bd22b2ec109068665aeeadc392ea3f4cce0fb38 (subdir 4bd22b2e): bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (23).
+
+Intrinsic adoption gate under ~/projects/.esm-proof-audit:
+- f56e7e71895a3e900678f4c30b06346622a46c89: same coexistence command (26).
+- 7c2684a5ee64f8ac92cb7743b27e2ac56df61300: bun test experiments/durable-follow-up/portable-step-state.test.mjs (35; 35 also with challenge-adoption-stale-job.patch).
+- 42088502a23f1da2d86f5b74bf63d60f6137a641: bun test experiments/durable-follow-up/{linked-ring,linked-capability,reference-scc}.test.mjs (24).

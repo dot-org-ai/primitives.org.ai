@@ -665,3 +665,11 @@ even a dormant catch appended as the fifth stage of a successful chain
 rejects at lowering. 4bd22b2e separately validates bounded stage-owned
 Module chains. These are pinned fixtures, not general Promise/control
 semantics, host authority, or refinement.
+
+f56e7e7 verifies the bounded-stage wire profile and legacy negotiation,
+not adoption over wire. 7c2684a checks Values adopt then forward as distinct
+internal jobs and an authored native microtask pulse. Independent control
+substitutes the preceding authentic stage at both new job boundaries and
+offers an external rejection on the same site; neither validates. Module
+4208850 separately passes its bounded adoption tests. The fixtures do not
+establish arbitrary thenable assimilation or general microtask equivalence.
