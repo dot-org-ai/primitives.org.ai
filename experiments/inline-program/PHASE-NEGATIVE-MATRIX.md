@@ -1,10 +1,12 @@
 # Authored rejection/exception phase matrix
 
-A refused fixture is not automatically evidence of an ECMAScript exception. `ecma-phase-negative-matrix.mjs` contains six closed, reproducible evidence rows:
+A refused fixture is not automatically evidence of an ECMAScript exception. `ecma-phase-negative-matrix.mjs` contains eight closed, reproducible evidence rows:
 - TypeScript checker refusal vs JavaScript-only runtime behaviors and checked initialized success.
 - Native-valid source refused by older portable AST admission and admitted by a later pinned profile.
 - A runtime TDZ error caught by authored code, preserving preceding effects and restoring the enclosing binding.
 - The same braced pre-read as an uncaught runtime ReferenceError/no export, contrasted with var success.
+- Equal observable TDZ failures with different modeled helper-entry journals.
+- Caught captured TDZ followed by a reinvocation after the same lexical cell becomes ready.
 - Receiver artifact rejection versus a correctly admitted program which remains pending or terminates with a lexical runtime error and no export.
 - Receiver-registered entries/values projection and rejection of incompatible submissions, distinct from ECMAScript ordinary property enumeration.
 
