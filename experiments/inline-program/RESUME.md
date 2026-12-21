@@ -1139,3 +1139,7 @@ Dependency-free queued delivery model:
 Canonical fixture bridge from bounded abstract queue:
 - From ledger: bun compare-queued-frame-receipts.mjs ~/projects/.esm-proof-audit/2425f5ce (2 canonical success tapes, 4 invalid tape endpoint distinctions, 1 equal-payload replay mutation). Exact RPC pin 2425f5ce03072c41a113ad98b867ab679f1e7f17.
 - Queue model extracted to bounded-queue-model.mjs without runtime dependencies; node check-bounded-queue-simulation.mjs still passes all 243978 comparisons and 3 mutant controls.
+
+Explicit ordered two-argument calls:
+- 11279efdbf101ef4e6eafd6d9f5234373bd7b1db: bun test experiments/durable-follow-up/lexical-callable.test.mjs (54); fifteenth pin to compare-observed-calls-reference.mjs (2 new independent source/model/target/native triples; 30 total).
+- 6a94bda9992c8adf32b755a5b1b63fbf863adb94: same coexistence command (140).
