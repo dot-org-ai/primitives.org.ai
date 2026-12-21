@@ -1,0 +1,17 @@
+diff --git a/experiments/durable-follow-up/portable-string-iterator.test.mjs b/experiments/durable-follow-up/portable-string-iterator.test.mjs
+index 7a81e76..4b77ef5 100644
+--- a/experiments/durable-follow-up/portable-string-iterator.test.mjs
++++ b/experiments/durable-follow-up/portable-string-iterator.test.mjs
+@@ -19,3 +19,12 @@ test('String spread walks code points while indexing keeps UTF-16 code units',()
+  assert.throws(()=>lowerStringIterator(source('abc').replace('...s','...foreign')),/Outside/)
+  assert.throws(()=>runStringIterator({format:'portable-string-iterator/1',units:[65,65536,66]}),/Outside/)
+ })
++
++test('held-out UTF-16 boundary triples preserve adjacency and lone-surrogate code units',()=>{
++ const units=[0x0061,0xd800,0xdbff,0xdc00,0xdfff,0xffff]
++ for(const a of units)for(const b of units)for(const c of units){
++  const value=String.fromCharCode(a,b,c),parts=Array.from(value)
++  const artifact=JSON.parse(JSON.stringify(lowerStringIterator(source(value))))
++  assert.deepEqual(runStringIterator(artifact),[3,b,parts.length,parts.map(x=>[x.length,x.codePointAt(0)]),c])
++ }
++})

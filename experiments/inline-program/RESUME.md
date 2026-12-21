@@ -1113,3 +1113,9 @@ Caught const-write and TDZ wire:
 Scoped caught number and both lexical error wire profiles:
 - 9d31890831eb2225ade2b6d0933a05ab7a44ba39: bun test experiments/durable-follow-up/lexical-callable.test.mjs (49); eleventh pin to compare-observed-calls-reference.mjs (2 new source/model/target/native triples, 22 total).
 - 50a9f8e8da13020a3916eb229fad85f46955fd62: same coexistence command (133).
+
+Synchronous numeric unwind and UTF-16 iteration:
+- 4db2c53791f4799b5af85b75921e8de06ea6a068: bun test experiments/durable-follow-up/lexical-callable.test.mjs (50); twelfth pin to compare-observed-calls-reference.mjs (2 new source/model/target/native triples, 24 total).
+- 6184103bc3c274e56696cc712150a5e890f853c5: bun test experiments/durable-follow-up/portable-string-iterator.test.mjs (2, with challenge-string-iterator-boundary-triples.patch and 216 additional native cases).
+- c742304025e91c4268c5d48cf9280982d98990a5: bun test experiments/durable-follow-up/typescript-generator-port.test.mjs (48).
+- afbb19190b5f009a9487251a747c561c3e98b253: same coexistence command (134).
