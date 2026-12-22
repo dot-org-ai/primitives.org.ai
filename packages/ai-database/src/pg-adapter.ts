@@ -131,6 +131,7 @@ import {
   validateSearchQuery,
   validateListOptions,
   validateSearchOptions,
+  isDangerousField,
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
@@ -378,6 +379,68 @@ function embeddingLiteral(embedding: ReadonlyArray<number>): string {
   return `[${parts.join(',')}]`
 }
 
+/** Adds a query parameter and returns its placeholder */
+type Bind = (value: unknown) => string
+
+/** Conditions that match as `entity[key] === value` does, or undefined when nothing can match */
+function whereConditions(where: ListOptions['where'], bind: Bind): string[] | undefined {
+  const conditions: string[] = []
+  for (const [key, value] of Object.entries(where ?? {})) {
+    if (key === '$id' || key === '$type') {
+      if (typeof value !== 'string') return undefined
+      conditions.push(`${key === '$id' ? 'id' : 'type'} = ${bind(value)}`)
+    } else if (value === undefined) {
+      conditions.push(`NOT (data ? ${bind(key)})`)
+    } else if (
+      value === null ||
+      typeof value === 'string' ||
+      typeof value === 'boolean' ||
+      Number.isFinite(value)
+    ) {
+      // Containment keeps scalar types distinct and can use the things_data_gin_idx index
+      conditions.push(`data @> ${bind(JSON.stringify({ [key]: value }))}::jsonb`)
+    } else {
+      // Objects cannot be reference-equal to a deserialized field
+      return undefined
+    }
+  }
+  return conditions
+}
+
+function fieldText(field: string, bind: Bind): string {
+  if (field === '$id' || field === '$type') return field.slice(1)
+  return `(data->>${bind(field)}::text)`
+}
+
+/**
+ * Sorts as JavaScript does: numbers by value and text by code point, whatever the collation of the
+ * database. A missing or null field comes last, or first when descending.
+ */
+function orderByTerms({ orderBy, order }: ListOptions = {}, bind: Bind): string[] {
+  if (!orderBy) return []
+  const direction = order === 'desc' ? 'DESC' : 'ASC'
+  const text = fieldText(orderBy, bind)
+  if (orderBy === '$id' || orderBy === '$type') return [`${text} COLLATE "C" ${direction}`]
+  const kind = `jsonb_typeof(data->${bind(orderBy)}::text)`
+  return [
+    `(${text} IS NULL) ${direction}`,
+    `${kind} COLLATE "C" ${direction}`,
+    `CASE WHEN ${kind} = 'number' THEN ${text}::numeric END ${direction}`,
+    `${text} COLLATE "C" ${direction}`,
+  ]
+}
+
+function pageClause({ limit, offset }: ListOptions = {}, bind: Bind): string {
+  return [
+    ...(limit !== undefined && limit !== Infinity ? [`LIMIT ${bind(limit)}`] : []),
+    ...(offset ? [`OFFSET ${bind(offset)}`] : []),
+  ].join(' ')
+}
+
+function toEntity(type: string, row: Record<string, unknown>): Record<string, unknown> {
+  return { ...asJsonb(row['data']), $id: String(row['id']), $type: type }
+}
+
 // =============================================================================
 // PostgresProvider
 // =============================================================================
@@ -446,57 +509,33 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     return { ...data, $id: id, $type: type }
   }
 
+  /**
+   * List entities, ordered by id unless `orderBy` is given. Returns every match unless `limit` is
+   * given, so pass `limit` and `offset` to read a large type in pages.
+   */
   async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
     validateTypeName(type)
     validateListOptions(options)
-    const limit = options?.limit ?? 1000
-    const offset = options?.offset ?? 0
-    const params: unknown[] = [this.namespace, type, limit, offset]
-    const conditions = ['ns = $1', 'type = $2']
+    const params: unknown[] = [this.namespace, type]
+    const bind: Bind = (value) => `$${params.push(value)}`
+    const conditions = whereConditions(options?.where, bind)
+    if (!conditions) return []
 
-    // Page matching entities only. JSONB containment keeps scalar types distinct
-    // and can use the things_data_gin_idx index.
-    for (const [key, value] of Object.entries(options?.where ?? {})) {
-      const param = `$${params.length + 1}`
-      if (key === '$id' || key === '$type') {
-        if (typeof value !== 'string') return []
-        conditions.push(`${key === '$id' ? 'id' : 'type'} = ${param}`)
-        params.push(value)
-      } else if (value === undefined) {
-        conditions.push(`NOT (data ? ${param})`)
-        params.push(key)
-      } else if (
-        value === null ||
-        typeof value === 'string' ||
-        typeof value === 'boolean' ||
-        Number.isFinite(value)
-      ) {
-        conditions.push(`data @> ${param}::jsonb`)
-        params.push(JSON.stringify({ [key]: value }))
-      } else {
-        // Objects cannot be reference-equal to a deserialized field.
-        return []
-      }
-    }
-
-    // We ORDER BY id by default — adapters can layer richer ordering on
-    // top via $.data->>'field' if needed. Field-level orderBy is left to
-    // a future bead because it requires query-builder logic.
     const rows = await this.executor(
       `SELECT id, data FROM ${this.schema}.things
-       WHERE ${conditions.join(' AND ')}
-       ORDER BY id
-       LIMIT $3 OFFSET $4`,
+       WHERE ${['ns = $1', 'type = $2', ...conditions].join(' AND ')}
+       ORDER BY ${[...orderByTerms(options, bind), 'id'].join(', ')}
+       ${pageClause(options, bind)}`,
       params
     )
-
-    return rows.map((row) => ({
-      ...asJsonb(row['data']),
-      $id: String(row['id']),
-      $type: type,
-    }))
+    return rows.map((row) => toEntity(type, row))
   }
 
+  /**
+   * Find entities whose stored text, or `options.fields`, contains `query`, ignoring case. The
+   * earlier the match, the higher the score; best first, then `orderBy`, then id. Returns every
+   * match unless `limit` is given.
+   */
   async search(
     type: string,
     query: string,
@@ -505,23 +544,29 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     validateTypeName(type)
     validateSearchQuery(query)
     validateSearchOptions(options)
-    const limit = options?.limit ?? 100
+    const fields = (options?.fields ?? ['$all']).filter((field) => !isDangerousField(field))
+    if (fields.length === 0) return []
 
-    // Use to_tsvector over the jsonb-as-text representation for a simple
-    // full-text path; richer search lands later. ILIKE fallback ensures
-    // tests work without `pg_trgm` / `tsvector` configuration.
+    const params: unknown[] = [this.namespace, type, `%${query.replace(/[\\%_]/g, '\\$&')}%`]
+    const bind: Bind = (value) => `$${params.push(value)}`
+    const conditions = whereConditions(options?.where, bind)
+    if (!conditions) return []
+
+    const text = fields.includes('$all')
+      ? 'data::text'
+      : `concat_ws(' ', ${fields.map((f) => `coalesce(${fieldText(f, bind)}, '')`).join(', ')})`
+    const position = `position(lower(${bind(query)}::text) in lower(${text}))`
+    const score = `(1 - (${position} - 1)::float8 / greatest(length(${text}), 1))`
+    if (options?.minScore) conditions.push(`${score} >= ${bind(options.minScore)}::float8`)
+
     const rows = await this.executor(
       `SELECT id, data FROM ${this.schema}.things
-       WHERE ns = $1 AND type = $2 AND data::text ILIKE $3
-       ORDER BY id
-       LIMIT $4`,
-      [this.namespace, type, `%${query}%`, limit]
+       WHERE ${['ns = $1', 'type = $2', `${text} ILIKE $3`, ...conditions].join(' AND ')}
+       ORDER BY ${[`${score} DESC`, ...orderByTerms(options, bind), 'id'].join(', ')}
+       ${pageClause(options, bind)}`,
+      params
     )
-
-    return rows.map((row) => {
-      const data = asJsonb(row['data'])
-      return { ...data, $id: String(row['id']), $type: type }
-    })
+    return rows.map((row) => toEntity(type, row))
   }
 
   async create(

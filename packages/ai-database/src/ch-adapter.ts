@@ -119,6 +119,7 @@ import {
   validateSearchQuery,
   validateListOptions,
   validateSearchOptions,
+  isDangerousField,
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
@@ -136,16 +137,22 @@ import { uniqueTimestamp } from './unique-timestamp.js'
  * returns the response text. JSON parsing is performed by the adapter.
  *
  * Implementations may pin a base URL, credentials, and database — the
- * adapter only asks for `(query, body)`.
+ * adapter only asks for `(query, body, params)`.
  *
  * @param query - The SQL query to run. The adapter ALWAYS appends
  *   `FORMAT JSON` (for SELECT) or `FORMAT JSONEachRow` (for INSERT) where
  *   appropriate before passing in.
- * @param body - Optional HTTP request body (for inserts). When `undefined`,
- *   the request is parameterless (the SQL is fully self-contained).
- * @returns Raw response text from ClickHouse.
+ * @param body - Optional HTTP request body (for inserts).
+ * @param params - Values for the `{name:Type}` placeholders in the query. Send each as the URL
+ *   parameter `param_<name>`, with backslash, tab and newline escaped as `\\`, `\t` and `\n`.
+ *   Filters and searches use them. ClickHouse rejects a query whose parameters are missing.
+ * @returns Raw response text from ClickHouse. Reject when the HTTP status is not a success.
  */
-export type ClickHouseHttpFetcher = (query: string, body?: string) => Promise<string>
+export type ClickHouseHttpFetcher = (
+  query: string,
+  body?: string,
+  params?: Readonly<Record<string, string>>
+) => Promise<string>
 
 /**
  * Options for {@link createClickHouseHttpFetcher}.
@@ -196,9 +203,14 @@ export function createClickHouseHttpFetcher(
       : undefined
   const dbParam = options.database ? `database=${encodeURIComponent(options.database)}` : null
 
-  return async (query: string, body?: string): Promise<string> => {
+  return async (query, body, values = {}) => {
     const params: string[] = []
     if (dbParam) params.push(dbParam)
+    for (const [name, value] of Object.entries(values)) {
+      // ClickHouse reads parameters in its tab-separated format
+      const escaped = value.replace(/\\/g, '\\\\').replace(/\t/g, '\\t').replace(/\n/g, '\\n')
+      params.push(`param_${name}=${encodeURIComponent(escaped)}`)
+    }
     // When body is supplied (insert path), the SQL goes via the `query=` param
     // and the body carries the rows. Otherwise, send SQL as the body.
     let url = options.url
@@ -380,6 +392,84 @@ function parseJsonResponse<T = Record<string, unknown>>(text: string): T[] {
   }
 }
 
+/** As parseJsonResponse, but rejects an answer that ClickHouse cut short after sending `200` */
+function parseCompleteResponse<T>(text: string): T[] {
+  if (!text) return []
+  let parsed: CHJsonResponse<T> & { exception?: string }
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error(`ClickHouse sent an unreadable response: ${text.slice(-500)}`)
+  }
+  if (parsed.exception) throw new Error(`ClickHouse: ${parsed.exception}`)
+  return parsed.data ?? []
+}
+
+/** Adds a query parameter and returns its placeholder */
+type Bind = (value: string | number, type?: 'String' | 'Float64') => string
+
+function parameters(): { bind: Bind; params: Record<string, string> } {
+  const params: Record<string, string> = {}
+  const bind: Bind = (value, type = 'String') => {
+    const name = `p${Object.keys(params).length}`
+    params[name] = String(value)
+    return `{${name}:${type}}`
+  }
+  return { bind, params }
+}
+
+/** Conditions that match as `entity[key] === value` does, or undefined when nothing can match */
+function whereConditions(where: ListOptions['where'], bind: Bind): string[] | undefined {
+  const conditions: string[] = []
+  for (const [key, value] of Object.entries(where ?? {})) {
+    if (key === '$id' || key === '$type') {
+      if (typeof value !== 'string') return undefined
+      conditions.push(`${key === '$id' ? 'id' : 'type'} = ${bind(value)}`)
+    } else if (typeof value === 'string') {
+      // JSONExtractString returns '' for a missing field and for one that is not text
+      const field = `data, ${bind(key)}`
+      conditions.push(
+        `JSONType(${field}) = 'String'`,
+        `JSONExtractString(${field}) = ${bind(value)}`
+      )
+    } else if (typeof value === 'number' && Number.isFinite(value)) {
+      conditions.push(
+        `toFloat64OrNull(JSONExtractRaw(data, ${bind(key)})) = ${bind(value, 'Float64')}`
+      )
+    } else if (value === undefined || value === null || typeof value === 'boolean') {
+      conditions.push(`JSONExtractRaw(data, ${bind(key)}) = ${bind(JSON.stringify(value) ?? '')}`)
+    } else {
+      // Objects cannot be reference-equal to a deserialized field
+      return undefined
+    }
+  }
+  return conditions
+}
+
+function fieldText(field: string, bind: Bind): string {
+  if (field === '$id' || field === '$type') return field.slice(1)
+  const path = `data, ${bind(field)}`
+  return `if(JSONType(${path}) = 'String', JSONExtractString(${path}), JSONExtractRaw(${path}))`
+}
+
+/**
+ * Sorts as JavaScript does: numbers by value and text by code point. A missing or null field comes
+ * last, or first when descending.
+ */
+function orderByTerms({ orderBy, order }: ListOptions = {}, bind: Bind): string[] {
+  if (!orderBy) return []
+  const direction = order === 'desc' ? 'DESC' : 'ASC'
+  const text = fieldText(orderBy, bind)
+  if (orderBy === '$id' || orderBy === '$type') return [`${text} ${direction}`]
+  const raw = `JSONExtractRaw(data, ${bind(orderBy)})`
+  return [
+    `${raw} IN ('', 'null') ${direction}`,
+    `isNull(toFloat64OrNull(${raw})) ${direction}`,
+    `toFloat64OrNull(${raw}) ${direction}`,
+    `${text} ${direction}`,
+  ]
+}
+
 // =============================================================================
 // ClickHouseProvider
 // =============================================================================
@@ -450,50 +540,24 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     return { ...data, $id: id, $type: type }
   }
 
+  /**
+   * List entities, ordered by id unless `orderBy` is given. Returns every match unless `limit` is
+   * given, so pass `limit` and `offset` to read a large type in pages.
+   */
   async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
     validateTypeName(type)
     validateListOptions(options)
-    const limit = options?.limit ?? 1000
-    const offset = options?.offset ?? 0
-    const conditions = [`ns = ${quote(this.namespace)}`, `type = ${quote(type)}`]
-
-    // Page matching entities only. JSONExtractString alone would also match
-    // numbers and booleans, and returns '' for a missing field.
-    for (const [key, value] of Object.entries(options?.where ?? {})) {
-      const field = `data, ${quote(key)}`
-      if (key === '$id' || key === '$type') {
-        if (typeof value !== 'string') return []
-        conditions.push(`${key === '$id' ? 'id' : 'type'} = ${quote(value)}`)
-      } else if (typeof value === 'string') {
-        conditions.push(
-          `JSONType(${field}) = 'String'`,
-          `JSONExtractString(${field}) = ${quote(value)}`
-        )
-      } else if (Number.isFinite(value)) {
-        conditions.push(`toFloat64OrNull(JSONExtractRaw(${field})) = ${Number(value)}`)
-      } else if (value === undefined || value === null || typeof value === 'boolean') {
-        conditions.push(`JSONExtractRaw(${field}) = ${quote(JSON.stringify(value) ?? '')}`)
-      } else {
-        // Objects cannot be reference-equal to a deserialized field.
-        return []
-      }
-    }
-
-    const sql = `SELECT id, data FROM ${this.database}.things FINAL
-       WHERE ${conditions.join(' AND ')}
-       ORDER BY id
-       LIMIT ${Number(limit)} OFFSET ${Number(offset)}
-       FORMAT JSON`
-    const text = await this.fetcher(sql)
-    const rows = parseJsonResponse<{ id: string; data: string }>(text)
-
-    return rows.map((row) => ({
-      ...asJsonb(row['data']),
-      $id: String(row['id']),
-      $type: type,
-    }))
+    const { bind, params } = parameters()
+    const conditions = whereConditions(options?.where, bind)
+    if (!conditions) return []
+    return this.selectEntities(type, conditions, orderByTerms(options, bind), options, params)
   }
 
+  /**
+   * Find entities whose stored text, or `options.fields`, contains `query`, ignoring case. The
+   * earlier the match, the higher the score; best first, then `orderBy`, then id. Returns every
+   * match unless `limit` is given.
+   */
   async search(
     type: string,
     query: string,
@@ -502,22 +566,52 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     validateTypeName(type)
     validateSearchQuery(query)
     validateSearchOptions(options)
-    const limit = options?.limit ?? 100
+    const fields = (options?.fields ?? ['$all']).filter((field) => !isDangerousField(field))
+    if (fields.length === 0) return []
 
-    // ClickHouse `like` against the JSON-string column. Richer search
-    // (FTS via skipping indexes) is future work.
-    const pattern = `%${query.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}%`
+    const { bind, params } = parameters()
+    const conditions = whereConditions(options?.where, bind)
+    if (!conditions) return []
+
+    const text = fields.includes('$all')
+      ? 'data'
+      : `arrayStringConcat([${fields.map((f) => fieldText(f, bind)).join(', ')}], ' ')`
+    const position = `positionCaseInsensitiveUTF8(${text}, ${bind(query)})`
+    const score = `(1 - (${position} - 1) / greatest(lengthUTF8(${text}), 1))`
+    conditions.push(`${position} > 0`)
+    if (options?.minScore) conditions.push(`${score} >= ${bind(options.minScore, 'Float64')}`)
+
+    const order = [`${score} DESC`, ...orderByTerms(options, bind)]
+    return this.selectEntities(type, conditions, order, options, params)
+  }
+
+  private async selectEntities(
+    type: string,
+    conditions: string[],
+    order: string[],
+    options: ListOptions | undefined,
+    params: Record<string, string>
+  ): Promise<Record<string, unknown>[]> {
+    const { limit, offset } = options ?? {}
+    const scope = [`ns = ${quote(this.namespace)}`, `type = ${quote(type)}`]
+    const page = [
+      ...(limit !== undefined && limit !== Infinity ? [`LIMIT ${Number(limit)}`] : []),
+      ...(offset ? [`OFFSET ${Number(offset)}`] : []),
+    ]
     const sql = `SELECT id, data FROM ${this.database}.things FINAL
-       WHERE ns = ${quote(this.namespace)} AND type = ${quote(type)} AND data ILIKE '${pattern}'
-       ORDER BY id
-       LIMIT ${Number(limit)}
+       WHERE ${[...scope, ...conditions].join(' AND ')}
+       ORDER BY ${[...order, 'id'].join(', ')}
+       ${page.join(' ')}
        FORMAT JSON`
-    const text = await this.fetcher(sql)
-    const rows = parseJsonResponse<{ id: string; data: string }>(text)
-    return rows.map((row) => {
-      const data = asJsonb(row['data'])
-      return { ...data, $id: String(row['id']), $type: type }
-    })
+    // Without filters, a fetcher that takes only (query, body) still works
+    const text = await (Object.keys(params).length > 0
+      ? this.fetcher(sql, undefined, params)
+      : this.fetcher(sql))
+    return parseCompleteResponse<{ id: string; data: string }>(text).map((row) => ({
+      ...asJsonb(row.data),
+      $id: String(row.id),
+      $type: type,
+    }))
   }
 
   /** Ids this instance is creating */

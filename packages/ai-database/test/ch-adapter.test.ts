@@ -83,7 +83,7 @@ class FakeChStore {
   actions = new Map<string, ActionRow>()
   verbs = new Map<string, VerbRow>()
   embeddings = new Map<string, EmbeddingChRow>() // key = ns:type:thing_id
-  log: Array<{ sql: string; body?: string }> = []
+  log: Array<{ sql: string; body?: string; params?: Readonly<Record<string, string>> }> = []
 
   thingKey(ns: string, type: string, id: string): string {
     return `${ns}:${type}:${id}`
@@ -102,8 +102,8 @@ class FakeChStore {
 }
 
 function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
-  return async (sql: string, body?: string): Promise<string> => {
-    store.log.push(body !== undefined ? { sql, body } : { sql })
+  return async (sql, body, params = {}): Promise<string> => {
+    store.log.push(body !== undefined ? { sql, body } : { sql, params })
     const trimmed = sql.trim()
     const head = trimmed.split(/\s+/)[0]?.toUpperCase()
 
@@ -245,7 +245,7 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
       if (/^SELECT count\(\)/i.test(trimmed)) return jsonResp([{ count: '0' }])
       // things reads
       if (/FROM\s+\w+\.things/i.test(trimmed)) {
-        return jsonResp(queryThingsFromStore(store, trimmed))
+        return jsonResp(queryThingsFromStore(store, trimmed, params))
       }
       // analyticsQuery pass-through
       return jsonResp([])
@@ -307,7 +307,11 @@ function jsonResp<T>(rows: T[]): string {
   return JSON.stringify({ data: rows, rows: rows.length })
 }
 
-function queryThingsFromStore(store: FakeChStore, sql: string): Array<Record<string, unknown>> {
+function queryThingsFromStore(
+  store: FakeChStore,
+  sql: string,
+  params: Readonly<Record<string, string>>
+): Array<Record<string, unknown>> {
   const ns = matchEq(sql, 'ns') ?? ''
   const type = matchEq(sql, 'type') ?? ''
 
@@ -319,33 +323,22 @@ function queryThingsFromStore(store: FakeChStore, sql: string): Array<Record<str
     return [{ data: JSON.stringify(row.data) }]
   }
 
-  // search(): data ILIKE '%query%'
-  if (/data\s+ILIKE\s+'/i.test(sql)) {
-    const pm = sql.match(/data\s+ILIKE\s+'%([^']*)%'/i)
-    const needle = (pm?.[1] ?? '').toLowerCase()
-    const limitMatch = sql.match(/LIMIT\s+(\d+)/i)
-    const limit = limitMatch ? Number(limitMatch[1]) : 100
-    const matches = [...store.things.values()].filter(
-      (t) => t.ns === ns && t.type === type && JSON.stringify(t.data).toLowerCase().includes(needle)
-    )
-    matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    return matches.slice(0, limit).map((t) => ({ id: t.id, data: JSON.stringify(t.data) }))
-  }
-
-  // list(): JSON field predicates are evaluated before LIMIT N OFFSET M.
-  const limitMatch = sql.match(/LIMIT\s+(\d+)/i)
-  const offsetMatch = sql.match(/OFFSET\s+(\d+)/i)
-  const limit = limitMatch ? Number(limitMatch[1]) : 1000
-  const offset = offsetMatch ? Number(offsetMatch[1]) : 0
+  // list() and search(): filters are parameters, whose names are in the SQL
   let matches = [...store.things.values()].filter((t) => t.ns === ns && t.type === type)
-  for (const [, key, value] of sql.matchAll(/JSONExtractString\(data, '([^']+)'\) = '([^']*)'/g)) {
-    const strict = sql.includes(`JSONType(data, '${key}') = 'String'`)
-    matches = matches.filter((t) => {
-      const field = t.data[key!]
-      return strict ? field === value : String(field ?? '') === value
-    })
+  const query = sql.match(/positionCaseInsensitiveUTF8\(data, \{(\w+):String\}\)/)?.[1]
+  if (query) {
+    const needle = params[query]!.toLowerCase()
+    matches = matches.filter((t) => JSON.stringify(t.data).toLowerCase().includes(needle))
+  }
+  for (const [, key, value] of sql.matchAll(
+    /JSONExtractString\(data, \{(\w+):String\}\) = \{(\w+):String\}/g
+  )) {
+    expect(sql).toContain(`JSONType(data, {${key}:String}) = 'String'`)
+    matches = matches.filter((t) => t.data[params[key!]!] === params[value!])
   }
   matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const limit = Number(sql.match(/LIMIT\s+(\d+)/i)?.[1] ?? Infinity)
+  const offset = Number(sql.match(/OFFSET\s+(\d+)/i)?.[1] ?? 0)
   return matches.slice(offset, offset + limit).map((t) => ({
     id: t.id,
     data: JSON.stringify(t.data),
@@ -634,6 +627,60 @@ describe('ClickHouseProvider — Tier 1 CRUD', () => {
     expect(events.every((event) => event['workflowId'] === '1')).toBe(true)
     const page = await adapter.list('WorkflowEvent', { where, limit: 2, offset: 49 })
     expect(page.map((event) => event['$id'])).toEqual(['event-098', 'event-100'])
+  })
+
+  it('list() returns every record unless limited', async () => {
+    const things = Array.from({ length: 1500 }, (_, n) => ({ id: `i${n}`, type: 'Item', data: {} }))
+    await adapter.commitBatch({ things })
+    expect(await adapter.list('Item')).toHaveLength(1500)
+    expect(await adapter.list('Item', { offset: 1400 })).toHaveLength(100)
+    expect(await adapter.list('Item', { limit: Infinity })).toHaveLength(1500)
+    expect(await adapter.list('Item', { limit: 0 })).toEqual([])
+  })
+
+  it('list() sorts by a field that is a parameter', async () => {
+    await adapter.list('User', { orderBy: 'age', order: 'desc' })
+    const { sql, params } = store.log.at(-1)!
+    expect(sql).toMatch(/ORDER BY .* DESC, id/)
+    expect(sql).not.toContain('age')
+    expect(Object.values(params!)).toContain('age')
+  })
+
+  it('search() applies where, limit and offset, and returns every match by default', async () => {
+    const things = Array.from({ length: 1500 }, (_, n) => ({
+      id: `i${String(n).padStart(4, '0')}`,
+      type: 'Item',
+      data: { label: 'match', team: n % 2 ? 'odd' : "e'ven" },
+    }))
+    await adapter.commitBatch({ things })
+    expect(await adapter.search('Item', 'match')).toHaveLength(1500)
+
+    const where = { team: "e'ven" }
+    const page = await adapter.search('Item', 'match', { where, offset: 748, limit: 10 })
+    expect(page.map((r) => r['$id'])).toEqual(['i1496', 'i1498'])
+    const { sql, params } = store.log.at(-1)!
+    expect(sql).not.toMatch(/ven|match/)
+    expect(Object.values(params!)).toEqual(expect.arrayContaining(['team', "e'ven", 'match']))
+  })
+
+  it('list() rejects a response that ClickHouse cut short', async () => {
+    for (const response of ['{"data":[{"id":"a","data":"{}"},', '{"data":[],"exception":"boom"}']) {
+      const provider = new ClickHouseProvider({ fetcher: async () => response })
+      await expect(provider.list('User')).rejects.toThrow('ClickHouse')
+    }
+  })
+
+  it('sends parameters escaped in the URL', async () => {
+    const urls: string[] = []
+    const fetcher = createClickHouseHttpFetcher({
+      url: 'http://ch',
+      fetchImpl: async (url) => {
+        urls.push(String(url))
+        return new Response('')
+      },
+    })
+    await fetcher('SELECT {p0:String}', undefined, { p0: 'a\\b\tc\nd&e' })
+    expect(new URL(urls[0]!).searchParams.get('param_p0')).toBe('a\\\\b\\tc\\nd&e')
   })
 
   it('search() returns rows matching the query', async () => {
