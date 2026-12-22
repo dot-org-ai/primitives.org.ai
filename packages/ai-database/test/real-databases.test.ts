@@ -50,6 +50,15 @@ function literal(value: unknown): string {
   return typeof value === 'number' ? String(value) : `'${String(value).replace(/'/g, "''")}'`
 }
 
+/** Runs SQL from stdin, because Linux refuses an argument of 128 KB or more */
+async function psqlOutput(sql: string, url = pgUrl!): Promise<string> {
+  const running = run('psql', [url, '-XqAt', '-v', 'ON_ERROR_STOP=1'], { maxBuffer: 2 ** 26 })
+  // psql can exit before it has read everything. Its exit code and message say why, not EPIPE.
+  running.child.stdin!.on('error', () => {})
+  running.child.stdin!.end(`${sql}\n;\n`)
+  return (await running).stdout
+}
+
 /** Saves a driver dependency. PREPARE keeps the parameters apart from the SQL, as a driver does. */
 const psql: PgExecutor = async (sql, params = []) => {
   // commitBatch() writes in a WITH, which cannot be wrapped. Its counts are not needed here
@@ -58,9 +67,7 @@ const psql: PgExecutor = async (sql, params = []) => {
   const command = params.length
     ? `PREPARE query AS ${query}; EXECUTE query(${params.map(literal).join(', ')})`
     : query
-  const { stdout } = await run('psql', [pgUrl!, '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', command], {
-    maxBuffer: 2 ** 26,
-  })
+  const stdout = await psqlOutput(command)
   return rows ? JSON.parse(stdout) : []
 }
 
@@ -320,6 +327,16 @@ describe.runIf(pgUrl)('Postgres', () => {
   })
 
   createProviderComplianceSuite('PostgresProvider', { factory: open })
+  it('is asked by a helper that takes long queries and reports errors', async () => {
+    const long = 'é'.repeat(2 ** 20)
+    expect(await psql('SELECT length($1::text) AS length', [long])).toEqual([{ length: 2 ** 20 }])
+    await expect(psql('SELECT missing')).rejects.toThrow('column "missing" does not exist')
+    await expect(psqlOutput(`SELECT missing;\nSELECT 1`)).rejects.toMatchObject({ stdout: '' })
+    // Nothing listens on port 1, so psql exits without reading its input
+    const nowhere = 'postgresql://test@127.0.0.1:1/test'
+    await expect(psqlOutput(`SELECT '${long}'`, nowhere)).rejects.toThrow('connection to server')
+  })
+
   createQueryParitySuite(open, (json) => psql(`UPDATE ${NAME}.things SET data = $1::jsonb`, [json]))
 
   it('lets one of several concurrent creates win', async () => {
