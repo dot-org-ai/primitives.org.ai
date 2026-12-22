@@ -206,7 +206,17 @@ export const metadata = { from: 'page' }`)
     })
 
     describe('hostile input', () => {
-      for (const unit of ['```x\n', '~~~a b\n', '{/* ', '<!-- ', "{'", '` ']) {
+      for (const unit of [
+        '```x\n',
+        '~~~a b\n',
+        '{/* ',
+        '<!-- ',
+        "{'",
+        '` ',
+        'export const a = (\n\n',
+        'import {\n',
+        'export default a\n',
+      ]) {
         it(`reads many of ${JSON.stringify(unit)} in linear time`, async () => {
           const { metadata } = await compileMDX(
             `export const metadata = { a: 1 }\n\n${unit.repeat(40_000)}`
@@ -232,6 +242,76 @@ export const metadata = { from: 'page' }`)
         expect(Object.getPrototypeOf(metadata)).toBe(Object.prototype)
         expect(Object.keys(metadata!)).toEqual(['constructor'])
         expect(({} as Record<string, unknown>)['polluted']).toBeUndefined()
+      })
+    })
+
+    describe('import and export statements', () => {
+      const removed: Record<string, string> = {
+        'a named import over several lines': "import {\n  A,\n  B as C,\n} from './a'",
+        'every import form': [
+          "import './a.css'",
+          "import A from './a'",
+          "import * as ns from './a';",
+          "import A, { type B } from './a' // why",
+          "import type { C } from './c'",
+          "import data from './d.json' with { type: 'json' }",
+        ].join('\n'),
+        'an object over several lines':
+          "export const config = {\n  a: '}',\n\n  // it's a brace }\n  b: `${[1].map((x) => `{${x}`)}`,\n}",
+        'a function with blank lines':
+          "export function Card({ title }) {\n  const x = /[}/]/\n\n  return <p>Don't {title}</p>\n}",
+        'an async function and a class':
+          'export async function load() {\n  return 1\n}\nexport class A extends B {\n  b = 1\n}',
+        'an arrow function': 'export const Card = ({ a }) => (\n  <p>\n    {a}\n  </p>\n)',
+        'an arrow function without parentheses': "export const Card = () => <div>\n  Don't\n</div>",
+        'a chain and an operator':
+          'export const a = [1]\n  .map((x) => x)\n  .join()\nexport const b =\n  1 +\n  2;',
+        'every other export form': [
+          "export * from './a'",
+          "export * as ns from './a'",
+          "export {\n  a,\n  b as c,\n} from './b'",
+          'export { d }',
+          'export default Layout',
+          'export default ({ children }) => {\n  return children\n}',
+          'export let e, f = 2',
+        ].join('\n'),
+      }
+      for (const [name, source] of Object.entries(removed)) {
+        it(`removes ${name}`, async () => {
+          expect((await compileMDX(`${source}\n\n# Page\n\nText`))({})).toBe('# Page\n\nText')
+          expect((await compileMDX(`# Page\n\n${source}\n\nText`))({})).toMatch(/^# Page\n+Text$/)
+        })
+      }
+
+      const kept: Record<string, string> = {
+        'prose that starts with import': 'import duties rise from May, says the "Times".',
+        'prose that starts with export': 'export markets grew.\nexport default settings to a file.',
+        'prose that names a keyword':
+          'export const values to disk.\n\nexport function keys work.\n\nexport class sizes vary.',
+        'a wrapped line in a paragraph':
+          "To load it, write\nimport { a } from 'a'\nand to share it, write\nexport default a",
+        'a fenced sample':
+          "```js\nimport a from 'a'\n\nexport const b = {\n  c: 1,\n}\n```\n\n~~~\nexport default a\n~~~",
+        'a list item': "- import a from 'a'\n- export default a",
+      }
+      for (const [name, source] of Object.entries(kept)) {
+        it(`keeps ${name}`, async () => {
+          expect((await compileMDX(source))({})).toBe(source)
+          const mixed = `import x from 'x'\n\n${source}\n\nexport const y = {\n  z: 1,\n}`
+          expect((await compileMDX(mixed))({})).toBe(source)
+        })
+      }
+
+      it('does not read components inside a statement', async () => {
+        const compiled = await compileMDX(
+          'export const Card = () => {\n  return <Inner a="1" />\n}\n\n<Card />',
+          { components: { Card: () => 'card', Inner: () => 'inner' } }
+        )
+        expect(compiled({})).toBe('card')
+      })
+
+      it('removes an unfinished statement up to the next blank line', async () => {
+        expect((await compileMDX('export const a = {\n  b: 1,\n\n# Page'))({})).toBe('# Page')
       })
     })
 

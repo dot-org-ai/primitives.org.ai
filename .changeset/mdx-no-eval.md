@@ -16,3 +16,6 @@ code. Cloudflare Workers block `new Function`, and there the metadata was silent
 - The key `__proto__` in frontmatter, in component attributes, or in a schema or props sent over RPC
   now rejects. It used to replace the prototype of the result, so `frontmatter.admin` could read a
   value that the page never set. `constructor` and `prototype` stay ordinary keys.
+- `compileMDX` removes whole `import` and `export` statements, however many lines they take. Before,
+  only the first line went and the rest leaked into the output. Lines of prose and code samples that
+  begin with `import` or `export` are now kept.
