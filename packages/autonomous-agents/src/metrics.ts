@@ -41,8 +41,8 @@ export function kpi(config: {
   name: string
   description?: string
   value: number | string
-  target: number | string
-  unit: string
+  target?: number | string
+  unit?: string
   frequency?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
 }): KPIInstance {
   const state: KPI = {
@@ -50,8 +50,8 @@ export function kpi(config: {
     name: config.name,
     ...(config.description !== undefined && { description: config.description }),
     value: config.value,
-    target: config.target,
-    unit: config.unit,
+    ...(config.target !== undefined && { target: config.target }),
+    ...(config.unit !== undefined && { unit: config.unit }),
     ...(config.frequency !== undefined && { frequency: config.frequency }),
     history: [],
   }
@@ -92,9 +92,10 @@ export function kpi(config: {
   }
 
   /**
-   * Get progress towards target (as percentage 0-100)
+   * Get progress towards target (as percentage 0-100), or null without a target
    */
-  function getProgress(): number {
+  function getProgress(): number | null {
+    if (state.target === undefined) return null
     if (typeof state.value === 'number' && typeof state.target === 'number') {
       return calculateProgressPercent({ current: state.value, target: state.target })
     }
@@ -150,8 +151,8 @@ export interface KPIInstance extends KPI {
   update(value: number | string): void
   /** Add historical data point */
   addHistory(value: number | string, timestamp?: Date): void
-  /** Get progress towards target (as percentage 0-100) */
-  getProgress(): number
+  /** Get progress towards target (as percentage 0-100), or null without a target */
+  getProgress(): number | null
   /** Get trend direction */
   getTrend(): 'up' | 'down' | 'stable'
   /** Get historical data */
@@ -188,8 +189,8 @@ export function kpis(
     name: string
     description?: string
     value: number | string
-    target: number | string
-    unit: string
+    target?: number | string
+    unit?: string
     frequency?: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly'
   }>
 ): KPIsCollection {
@@ -231,11 +232,11 @@ export function kpis(
     const all = getAll()
     const withTargets = all.filter((k) => k.target !== undefined)
     const onTrack = withTargets.filter((k) => {
-      const progress = k.getProgress()
+      const progress = k.getProgress() ?? 0
       return progress >= 70
     })
     const atRisk = withTargets.filter((k) => {
-      const progress = k.getProgress()
+      const progress = k.getProgress() ?? 0
       return progress < 70
     })
 

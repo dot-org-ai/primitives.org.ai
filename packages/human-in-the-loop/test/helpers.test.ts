@@ -6,81 +6,93 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { Role, Team, Goals, kpis, okrs, registerHuman, getDefaultHuman } from '../src/helpers.js'
+import {
+  defineRole,
+  defineTeam,
+  defineGoals,
+  kpis,
+  okrs,
+  registerHuman,
+  getDefaultHuman,
+} from '../src/helpers.js'
 import type { Role as RoleType, Team as TeamType } from '../src/types.js'
 
+const person = (id: string) => ({ id, name: id, type: 'human' as const })
+
 describe('Helper Functions', () => {
-  describe('Role', () => {
+  describe('defineRole', () => {
     it('should define and return a role', () => {
-      const role: RoleType = Role({
+      const role: RoleType = defineRole({
         id: 'tech-lead',
         name: 'Tech Lead',
         description: 'Technical leadership responsibilities',
-        capabilities: ['approve-prs', 'deploy-prod'],
+        skills: ['approve-prs', 'deploy-prod'],
       })
 
       expect(role.id).toBe('tech-lead')
       expect(role.name).toBe('Tech Lead')
-      expect(role.capabilities).toContain('approve-prs')
-      expect(role.capabilities).toContain('deploy-prod')
+      expect(role.skills).toContain('approve-prs')
+      expect(role.skills).toContain('deploy-prod')
     })
 
     it('should handle role with escalation path', () => {
-      const role = Role({
+      const role = defineRole({
         id: 'junior-dev',
         name: 'Junior Developer',
-        capabilities: ['code-review'],
-        escalatesTo: 'tech-lead',
+        description: 'Learns by reviewing',
+        skills: ['code-review'],
+        escalateTo: 'tech-lead',
       })
 
-      expect(role.escalatesTo).toBe('tech-lead')
+      expect(role.escalateTo).toBe('tech-lead')
     })
 
     it('should handle role without optional fields', () => {
-      const role = Role({
+      const role = defineRole({
         id: 'developer',
         name: 'Developer',
-        capabilities: [],
+        description: 'Writes code',
+        skills: [],
       })
 
       expect(role.id).toBe('developer')
-      expect(role.description).toBeUndefined()
-      expect(role.escalatesTo).toBeUndefined()
+      expect(role.permissions).toBeUndefined()
+      expect(role.escalateTo).toBeUndefined()
     })
   })
 
-  describe('Team', () => {
+  describe('defineTeam', () => {
     it('should define and return a team', () => {
-      const team: TeamType = Team({
+      const team: TeamType = defineTeam({
         id: 'engineering',
         name: 'Engineering Team',
-        members: ['alice', 'bob', 'charlie'],
-        lead: 'alice',
+        members: [person('alice'), person('bob'), person('charlie')],
+        lead: person('alice'),
       })
 
       expect(team.id).toBe('engineering')
       expect(team.name).toBe('Engineering Team')
       expect(team.members).toHaveLength(3)
-      expect(team.lead).toBe('alice')
+      expect(team.lead).toEqual(person('alice'))
     })
 
     it('should handle team with description', () => {
-      const team = Team({
+      const team = defineTeam({
         id: 'frontend',
         name: 'Frontend Team',
         description: 'Responsible for UI/UX development',
-        members: ['dev1', 'dev2'],
-        lead: 'dev1',
+        members: [person('dev1'), person('dev2')],
+        lead: person('dev1'),
       })
 
       expect(team.description).toBe('Responsible for UI/UX development')
     })
 
     it('should handle team without optional fields', () => {
-      const team = Team({
+      const team = defineTeam({
         id: 'small-team',
         name: 'Small Team',
-        members: ['solo'],
+        members: [person('solo')],
       })
 
       expect(team.lead).toBeUndefined()
@@ -88,27 +100,31 @@ describe('Helper Functions', () => {
     })
   })
 
-  describe('Goals', () => {
-    it('should define and return goals', () => {
-      const goals = Goals({
-        id: 'q1-2026',
-        objectives: ['Launch v2.0', 'Improve performance by 50%'],
-        targetDate: new Date('2026-03-31'),
-      })
+  describe('defineGoals', () => {
+    const goal = {
+      id: 'launch-v2',
+      name: 'Launch v2.0',
+      description: 'Release v2.0 to all customers',
+      target: 100,
+      progress: 0,
+      status: 'not-started' as const,
+    }
 
-      expect(goals.id).toBe('q1-2026')
-      expect(goals.objectives).toHaveLength(2)
-      expect(goals.targetDate).toEqual(new Date('2026-03-31'))
+    it('should define and return goals', () => {
+      const goals = defineGoals([
+        { ...goal, targetDate: new Date('2026-03-31') },
+        { ...goal, id: 'performance', name: 'Improve performance by 50%' },
+      ])
+
+      expect(goals).toHaveLength(2)
+      expect(goals[0]?.id).toBe('launch-v2')
+      expect(goals[0]?.targetDate).toEqual(new Date('2026-03-31'))
     })
 
     it('should handle goals with owner', () => {
-      const goals = Goals({
-        id: 'team-goals',
-        objectives: ['Ship feature X'],
-        owner: 'alice@example.com',
-      })
+      const [owned] = defineGoals([{ ...goal, owner: 'alice@example.com' }])
 
-      expect(goals.owner).toBe('alice@example.com')
+      expect(owned?.owner).toBe('alice@example.com')
     })
   })
 
@@ -254,10 +270,11 @@ describe('Helper Functions', () => {
       const human = getDefaultHuman()
 
       // Define a role via helper
-      const role = Role({
+      const role = defineRole({
         id: 'shared-role',
         name: 'Shared Role',
-        capabilities: ['test'],
+        description: 'Shared across helpers',
+        skills: ['test'],
       })
 
       // Should be retrievable via the manager
@@ -269,16 +286,18 @@ describe('Helper Functions', () => {
   describe('Integration: Role and Human Registration', () => {
     it('should allow registering humans with defined roles', () => {
       // Define roles first
-      Role({
+      defineRole({
         id: 'admin',
         name: 'Administrator',
-        capabilities: ['manage-users', 'deploy-prod'],
+        description: 'Runs the system',
+        skills: ['manage-users', 'deploy-prod'],
       })
 
-      Role({
+      defineRole({
         id: 'viewer',
         name: 'Viewer',
-        capabilities: ['read-only'],
+        description: 'Reads only',
+        skills: ['read-only'],
       })
 
       // Register human with those roles
@@ -301,11 +320,11 @@ describe('Helper Functions', () => {
   describe('Integration: Team and Human Registration', () => {
     it('should allow registering humans in defined teams', () => {
       // Define team first
-      Team({
+      defineTeam({
         id: 'product',
         name: 'Product Team',
-        members: ['pm1', 'pm2'],
-        lead: 'pm1',
+        members: [person('pm1'), person('pm2')],
+        lead: person('pm1'),
       })
 
       // Register human in that team

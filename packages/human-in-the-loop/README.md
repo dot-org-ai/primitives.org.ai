@@ -191,30 +191,33 @@ await notify({
 
 ### Role & Team Management
 
-#### `Role(definition)`
+#### `defineRole(definition)`
 
 Define a human role.
 
 ```typescript
-const techLead = Role({
+const techLead = defineRole({
   id: 'tech-lead',
   name: 'Tech Lead',
   description: 'Technical leadership',
-  capabilities: ['approve-prs', 'deploy-prod'],
-  escalatesTo: 'engineering-manager',
+  skills: ['approve-prs', 'deploy-prod'],
+  escalateTo: 'engineering-manager',
 })
 ```
 
-#### `Team(definition)`
+#### `defineTeam(definition)`
 
 Define a team.
 
 ```typescript
-const engineering = Team({
+const engineering = defineTeam({
   id: 'engineering',
   name: 'Engineering Team',
-  members: ['alice', 'bob', 'charlie'],
-  lead: 'alice',
+  members: [
+    { id: 'alice', name: 'Alice', type: 'human' },
+    { id: 'bob', name: 'Bob', type: 'human' },
+  ],
+  lead: { id: 'alice', name: 'Alice', type: 'human' },
 })
 ```
 
@@ -238,17 +241,22 @@ const alice = registerHuman({
 
 ### Goals & Performance Tracking
 
-#### `Goals(definition)`
+#### `defineGoals(goals)`
 
 Define goals for a team or individual.
 
 ```typescript
-const q1Goals = Goals({
-  id: 'q1-2024',
-  objectives: ['Launch v2.0', 'Improve performance by 50%'],
-  successCriteria: ['Release by March 31', 'Pass benchmarks'],
-  targetDate: new Date('2024-03-31'),
-})
+const q1Goals = defineGoals([
+  {
+    id: 'launch-v2',
+    name: 'Launch v2.0',
+    description: 'Release v2.0 to all customers',
+    target: 100,
+    progress: 0,
+    status: 'not-started',
+    targetDate: new Date('2024-03-31'),
+  },
+])
 ```
 
 #### `kpis(kpi)`

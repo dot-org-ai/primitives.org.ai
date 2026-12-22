@@ -1,11 +1,8 @@
 /**
- * RPC Surface Tests (RED Phase)
+ * RPC Surface Tests
  *
- * Failing tests that define the expected interface for the full RPC surface
- * of WorkflowService and WorkflowServiceCore.
- *
- * These tests are written in the RED phase of TDD - they define the expected
- * behavior before implementation. They should fail initially.
+ * Define the interface for the full RPC surface of WorkflowService and
+ * WorkflowServiceCore.
  *
  * ## RPC Surface Categories
  * 1. Workflow Creation and Registration
@@ -625,7 +622,10 @@ describe('RPC Surface: WorkflowServiceCore', () => {
         const schedules = service.getRegisteredSchedules(info.id)
 
         expect(schedules).toHaveLength(2)
-        expect(schedules).toContainEqual(expect.objectContaining({ type: 'hour' }))
+        // $.every.hour registers a clock-aligned cron schedule (see every.test.ts)
+        expect(schedules).toContainEqual(
+          expect.objectContaining({ type: 'cron', expression: '0 * * * *', natural: 'hour' })
+        )
         expect(schedules).toContainEqual(expect.objectContaining({ type: 'minute', value: 30 }))
       })
     })

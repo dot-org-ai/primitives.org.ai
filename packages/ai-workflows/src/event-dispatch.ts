@@ -13,7 +13,8 @@ export function parseEvent(event: string): ParsedEvent | null {
 export function createEventDispatcher(
   registry: readonly EventBinding[],
   context: () => WorkflowContext,
-  source: string
+  source: string,
+  onFailure?: (event: string, error: unknown, retry: () => Promise<void>) => void
 ) {
   function matching(event: string) {
     const parsed = parseEvent(event)
@@ -34,6 +35,9 @@ export function createEventDispatcher(
           await handler(data, $)
         } catch (error) {
           getLogger().error(`Error in handler for ${event}:`, error)
+          onFailure?.(event, error, async () => {
+            await handler(data, $)
+          })
         }
       })
     )

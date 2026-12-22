@@ -14,12 +14,23 @@
  * @packageDocumentation
  */
 
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { DB, setProvider, parseSchema } from '../src/schema.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 import type { DatabaseSchema, DBProvider, ListOptions, SearchOptions } from '../src/schema.js'
-import { RDB } from '../../../../rdb/src/rdb.js'
+import type { RDB as RDBClass } from '../../../../rdb/src/rdb.js'
 import type { SqlStorage, SqlCursor, SqlStorageValue, Filter } from '../../../../rdb/src/types.js'
+
+// RDB is a separate repository. Check it out next to this one, or set RDB_SRC to
+// its src directory, to run these tests.
+const rdbSource = process.env['RDB_SRC'] ?? resolve(__dirname, '../../../../rdb/src')
+const hasRDB = existsSync(resolve(rdbSource, 'rdb.ts'))
+type RDB = RDBClass
+const { RDB } = hasRDB
+  ? ((await import(/* @vite-ignore */ resolve(rdbSource, 'rdb.ts'))) as { RDB: typeof RDBClass })
+  : { RDB: undefined as unknown as typeof RDBClass }
 
 // =============================================================================
 // Mock SQL Storage (in-memory SQLite-like interface for testing)
@@ -441,7 +452,11 @@ export class RDBProviderAdapter implements DBProvider {
 // Integration Tests
 // =============================================================================
 
-describe('RDB + ai-database Integration', () => {
+const suiteName = hasRDB
+  ? 'RDB + ai-database Integration'
+  : 'RDB + ai-database Integration [skipped: needs the rdb repository, see RDB_SRC]'
+
+describe.skipIf(!hasRDB)(suiteName, () => {
   let sqlStorage: SqlStorage
   let rdbProvider: RDBProviderAdapter
 

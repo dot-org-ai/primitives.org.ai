@@ -12,7 +12,7 @@ console.log(metrics.mrr)    // 780000
 
 // VC firm with portfolio
 const portfolio = vcFirm.getPortfolioSummary()
-console.log(portfolio.unicorns)  // 6
+console.log(portfolio.unicorns)  // 1
 ```
 
 ## Installation
