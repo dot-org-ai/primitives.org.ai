@@ -312,6 +312,7 @@ function personDispatcher(
     question: string
     kind: RequestKind
     artifactKind: string
+    /** Milliseconds until the answer comes too late. 0 means no limit. */
     timeout?: number
     payload?: Pick<LifecycleItem, 'askPayload' | 'decidePayload' | 'doPayload'>
     context?: Record<string, unknown>
@@ -335,8 +336,8 @@ function personDispatcher(
       artifact,
       assignee,
       createdAt: now,
-      slaDeadline: new Date(now.getTime() + (params.timeout ?? slaMs)),
-      ...(params.timeout !== undefined && { expiresAt: new Date(now.getTime() + params.timeout) }),
+      slaDeadline: new Date(now.getTime() + (params.timeout || slaMs)),
+      ...(params.timeout && { expiresAt: new Date(now.getTime() + params.timeout) }),
       updatedAt: now,
     }
 
@@ -501,8 +502,8 @@ function personDispatcher(
         artifact,
         assignee,
         createdAt: now,
-        slaDeadline: new Date(now.getTime() + (input.timeout ?? slaMs)),
-        ...(input.timeout !== undefined && { expiresAt: new Date(now.getTime() + input.timeout) }),
+        slaDeadline: new Date(now.getTime() + (input.timeout || slaMs)),
+        ...(input.timeout && { expiresAt: new Date(now.getTime() + input.timeout) }),
         updatedAt: now,
       }
 

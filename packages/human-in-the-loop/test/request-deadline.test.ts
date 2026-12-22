@@ -87,6 +87,25 @@ describe.each(stores)('HumanManager with %s', (_name, create) => {
   })
 })
 
+it('starts the timeout again at every escalation', async () => {
+  // A store from the host that keeps the first time
+  class KeepsFirst extends InMemoryHumanStore {
+    override async escalate(id: string, to: string): Promise<HumanRequest> {
+      const { escalatedAt } = (await this.get(id))!
+      const request = await super.escalate(id, to)
+      return this.update(id, { escalatedAt: escalatedAt ?? request.escalatedAt! })
+    }
+  }
+  const store = new KeepsFirst()
+  const human = Human({ store })
+  const { id } = await store.create(input)
+  await human.escalateRequest(id, 'lead')
+  vi.setSystemTime(Date.now() + 1000)
+  await human.escalateRequest(id, 'director')
+  vi.setSystemTime(Date.now() + 999)
+  expect((await human.completeRequest(id, { approved: true })).status).toBe('completed')
+})
+
 describe.each(stores.slice(0, 2))('%s on its own', (_name, create) => {
   it('refuses a decision at the deadline', async () => {
     const store = create()
@@ -128,6 +147,16 @@ describe('personAsWorker', () => {
     expect((await worker.approve!({ request: 'Pay', timeout: 1000 })).approved).toBe(true)
     // slaMs is a target for the queue, not a deadline
     expect((await worker.approve!({ request: 'Pay' })).approved).toBe(true)
+  })
+
+  it('takes a timeout of 0 as no limit', async () => {
+    const { store, worker } = setup(1e9)
+    expect((await worker.approve!({ request: 'Pay', timeout: 0 })).approved).toBe(true)
+    expect((await worker.ask({ question: 'Pay?', timeout: 0 })).answer).toBe('yes')
+    for (const item of await store.list()) {
+      expect(item).not.toHaveProperty('expiresAt')
+      expect(item.slaDeadline!.getTime() - item.createdAt.getTime()).toBe(500)
+    }
   })
 
   it('refuses a late channel response with an earlier date', async () => {

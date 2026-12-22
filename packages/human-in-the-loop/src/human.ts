@@ -562,9 +562,9 @@ export class HumanManager {
    * Escalate a request, which starts its timeout again for the new assignee
    */
   async escalateRequest(id: string, to: string): Promise<HumanRequest> {
-    const request = await this.store.escalate(id, to)
-    // A store from the host may not record the time
-    return request.escalatedAt ? request : this.store.update(id, { escalatedAt: new Date() })
+    await this.store.escalate(id, to)
+    // A store from the host may not record the time, or may keep that of the first escalation
+    return this.store.update(id, { escalatedAt: new Date() })
   }
 
   /**
