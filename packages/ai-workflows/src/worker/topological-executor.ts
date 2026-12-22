@@ -41,7 +41,7 @@
  * const executor = new TopologicalExecutor(graph, { continueOnError: true })
  *
  * await executor.run(step, input) // Cloudflare Workflows: each step is checkpointed
- * await executor.run(input) // In process: retries apply, nothing is persisted
+ * await executor.run(input) // In process: nothing is persisted
  * ```
  *
  * @packageDocumentation
@@ -62,6 +62,14 @@ import {
 } from '../graph/topological-sort.js'
 
 import { createInMemoryDurableExecution, DurableStepError } from '../durable-execution.js'
+import { parseDuration } from '../durable-duration.js'
+import { setLocalTimeout } from '../local-timer.js'
+import {
+  assertMaxConcurrency,
+  runSchedule,
+  type DependencyTimeoutError,
+  type ScheduleOptions,
+} from './step-scheduler.js'
 import { StepContext, type WorkflowStep, type StepConfig } from './durable-step.js'
 import type {
   BuiltWorkflow,
@@ -99,6 +107,8 @@ export interface StepDefinition<TInput = unknown, TOutput = unknown> {
   config: StepConfig | undefined
   /** Dependency types (hard/soft) */
   dependencyTypes: Record<string, DependencyType> | undefined
+  /** How long to wait for a dependency, by its ID. See `DependencyOptions.timeout`. */
+  dependencyTimeouts?: Record<string, string | number>
   /** Produces a replacement result once the step has failed and used up its retries */
   onError?: (
     error: Error,
@@ -190,13 +200,13 @@ export interface ExecutionReport<T = Record<string, unknown>> {
   status: ExecutionStatus
   /** Steps with a result, including those restored from a checkpoint */
   succeeded: string[]
-  /** Steps that ran and threw */
+  /** Steps that threw, or whose hard dependency timed out */
   failed: string[]
   /** Steps that never ran because a hard dependency failed or was blocked */
   blocked: string[]
   /** The same steps as `blocked` */
   skippedSteps: string[]
-  /** Errors keyed by the ID of the step that threw */
+  /** Errors keyed by the ID of the failed step */
   errors: Record<string, Error>
   /** One path from a root, through a failed step, to each last step it blocked */
   affectedChains: string[][]
@@ -246,7 +256,10 @@ export interface ExecutionSnapshot {
 export interface ExecutorConfig {
   /** Continue execution on step failure (for soft dependencies) */
   continueOnError?: boolean
-  /** Maximum concurrency per level (default: unlimited) */
+  /**
+   * Maximum number of steps running at once (default: unlimited). A step keeps its
+   * place while it retries, and while it runs on after a dependency timeout.
+   */
   maxConcurrency?: number
   /** Progress callbacks */
   progress?: ProgressCallback
@@ -287,7 +300,27 @@ const isWorkflowStep = (value: unknown): value is WorkflowStep =>
   typeof (value as WorkflowStep).do === 'function' &&
   typeof (value as WorkflowStep).sleep === 'function'
 
-/** Runs steps in this process. Honors retries, ignores timeouts, and persists nothing. */
+/** Rejects if one attempt takes too long. As in Workflows, the attempt itself is not cancelled. */
+async function withTimeout<T>(
+  name: string,
+  timeout: number,
+  attempt: () => Promise<T>
+): Promise<T> {
+  let cancel!: () => void
+  const expired = new Promise<never>((_resolve, reject) => {
+    cancel = setLocalTimeout(
+      () => reject(new Error(`Step "${name}" timed out after ${timeout}ms`)),
+      timeout
+    )
+  })
+  try {
+    return await Promise.race([attempt(), expired])
+  } finally {
+    cancel()
+  }
+}
+
+/** Runs steps in this process. Honors retries and timeouts, and persists nothing. */
 function createLocalWorkflowStep(): WorkflowStep {
   const execution = createInMemoryDurableExecution()
   return {
@@ -300,13 +333,15 @@ function createLocalWorkflowStep(): WorkflowStep {
         typeof configOrCallback === 'function'
           ? [{}, configOrCallback]
           : [configOrCallback, maybeCallback!]
-      const { retries } = config
+      const { retries, timeout } = config
+      const attempt =
+        timeout === undefined ? callback : () => withTimeout(name, parseDuration(timeout), callback)
       try {
         // Workflows counts retries. The in-memory adapter counts total attempts.
         return await execution.step(
           name,
           retries ? { retries: { ...retries, limit: retries.limit + 1 } } : {},
-          callback
+          attempt
         )
       } catch (error) {
         throw error instanceof DurableStepError ? error.cause : error
@@ -315,6 +350,20 @@ function createLocalWorkflowStep(): WorkflowStep {
     sleep: (_name, duration) => execution.sleep(duration),
     sleepUntil: (_name, timestamp) => execution.sleepUntil(new Date(timestamp)),
   }
+}
+
+/**
+ * Store each wait's outcome in a durable step. Without it, a replay would find the
+ * dependency already complete and could take the other branch.
+ */
+function recordWaitIn(workflowStep: WorkflowStep): NonNullable<ScheduleOptions['recordWait']> {
+  return (name, timeout, wait) =>
+    workflowStep.do(
+      name,
+      // Outlast the wait itself, whatever the Workflows default timeout is
+      { retries: { limit: 5, delay: 1_000 }, timeout: timeout + 60_000 },
+      wait
+    )
 }
 
 // ============================================================================
@@ -343,6 +392,7 @@ export class TopologicalExecutor<TInput = unknown> {
     } else {
       this.config = graphOrConfig
     }
+    assertMaxConcurrency(this.config.maxConcurrency)
   }
 
   /**
@@ -440,18 +490,20 @@ export class TopologicalExecutor<TInput = unknown> {
   }
 
   /**
-   * Add a step with dependency type specification
+   * Add a step, giving the type and timeout of each dependency
    */
   addStepWithTypes<TOutput>(
     id: string,
-    dependencies: Array<{ id: string; type?: DependencyType }>,
+    dependencies: Array<{ id: string; type?: DependencyType; timeout?: string | number }>,
     executor: StepExecutor<TInput, TOutput>,
     config?: StepConfig
   ): this {
     const depIds = dependencies.map((d) => d.id)
     const depTypes: Record<string, DependencyType> = {}
+    const depTimeouts: Record<string, string | number> = {}
     for (const dep of dependencies) {
       depTypes[dep.id] = dep.type ?? 'hard'
+      if (dep.timeout !== undefined) depTimeouts[dep.id] = dep.timeout
     }
 
     this.steps.set(id, {
@@ -460,6 +512,7 @@ export class TopologicalExecutor<TInput = unknown> {
       executor: executor as StepExecutor,
       config: config ?? this.config.defaultStepConfig,
       dependencyTypes: depTypes,
+      dependencyTimeouts: depTimeouts,
     })
     return this
   }
@@ -562,7 +615,12 @@ export class TopologicalExecutor<TInput = unknown> {
   run(workflowStep: WorkflowStep, input: TInput): Promise<GraphRunResult>
 
   /**
-   * Execute the graph in this process, without durability or timeouts
+   * Execute the graph in this process, without durability
+   *
+   * Retries and step timeouts apply as in Workflows: a timeout covers one attempt
+   * and does not cancel it, so a timed-out attempt can overlap its retry. There are
+   * no defaults, so a step without `retries` runs once and one without `timeout` can
+   * run forever.
    *
    * @param input - Input to pass to all steps
    */
@@ -583,65 +641,83 @@ export class TopologicalExecutor<TInput = unknown> {
     const { results, completed, errors, blocked } = state
     const levels = this.getExecutionLevels()
     const steps: Record<string, StepExecutionResult> = {}
+    const levelStarts = new Map<number, number>()
     const levelMetrics: ExecutionMeta['levels'] = []
     const executionOrder: string[] = []
     const startTime = Date.now()
 
-    for (const { level, nodes } of levels) {
-      const levelStartTime = Date.now()
-
-      this.config.progress?.onLevelStart?.(level, nodes)
-
-      const runnable: StepDefinition[] = []
-      for (const stepId of nodes) {
-        if (completed.has(stepId)) continue
-        const step = this.steps.get(stepId)!
-        if (this.hardDependencies(step).every((dep) => completed.has(dep))) runnable.push(step)
-        else blocked.add(stepId)
-      }
-
-      // Rejects as soon as one step fails, unless continueOnError records the failure instead
-      await Promise.all(
-        runnable.map(async (step) => {
-          const stepId = step.id
-          const stepStartTime = Date.now()
-          const finish = (outcome: Pick<StepExecutionResult, 'status' | 'result' | 'error'>) => {
-            const endTime = Date.now()
-            const duration = endTime - stepStartTime
-            steps[stepId] = { stepId, ...outcome, startTime: stepStartTime, endTime, duration }
-            return duration
-          }
-
-          this.config.progress?.onStepStart?.(stepId, level)
-
-          let result: unknown
-          try {
-            result = await this.executeStep(workflowStep, step, input, results, {
-              stepId,
-              level,
-              totalLevels: levels.length,
-              completedSteps: [...completed],
-            })
-          } catch (thrown) {
-            const error = toError(thrown)
-            finish({ status: 'failed', error })
-            errors.set(stepId, error)
-            this.config.progress?.onStepError?.(stepId, level, error)
-            if (!this.config.continueOnError) throw error
-            return
-          }
-
-          const duration = finish({ status: 'complete', result })
-          results[stepId] = result
-          completed.add(stepId)
-          executionOrder.push(stepId)
-          this.config.progress?.onStepComplete?.(stepId, level, result, duration)
-        })
-      )
-
-      levelMetrics.push({ level, duration: Date.now() - levelStartTime, steps: nodes })
-      this.config.progress?.onLevelComplete?.(level, results)
+    const recordStep = (
+      outcome: Pick<StepExecutionResult, 'stepId' | 'status' | 'result' | 'error'>,
+      stepStartTime: number
+    ): number => {
+      const endTime = Date.now()
+      const duration = endTime - stepStartTime
+      steps[outcome.stepId] = { ...outcome, startTime: stepStartTime, endTime, duration }
+      return duration
     }
+    const failStep = (stepId: string, level: number, error: Error, stepStartTime: number) => {
+      recordStep({ stepId, status: 'failed', error }, stepStartTime)
+      errors.set(stepId, error)
+      this.config.progress?.onStepError?.(stepId, level, error)
+      if (!this.config.continueOnError) throw error
+    }
+
+    // Rejects as soon as one step fails, unless continueOnError records the failure instead
+    await runSchedule({
+      levels,
+      maxConcurrency: this.config.maxConcurrency,
+      dependencies: (stepId) => {
+        const step = this.steps.get(stepId)!
+        return step.dependencies.map((id) => ({
+          id,
+          soft: step.dependencyTypes?.[id] === 'soft',
+          timeout: step.dependencyTimeouts?.[id],
+        }))
+      },
+      isDone: (stepId) => completed.has(stepId),
+      shouldRun: (stepId) => {
+        const dependencies = this.hardDependencies(this.steps.get(stepId)!)
+        const satisfied = dependencies.every((dep) => completed.has(dep))
+        if (!satisfied) blocked.add(stepId)
+        return satisfied
+      },
+      onDependencyTimeout: (error: DependencyTimeoutError, level) =>
+        failStep(error.step, level, error, Date.now()),
+      ...(durable && { recordWait: recordWaitIn(workflowStep) }),
+      onLevelStart: ({ level, nodes }) => {
+        levelStarts.set(level, Date.now())
+        this.config.progress?.onLevelStart?.(level, nodes)
+      },
+      onLevelComplete: ({ level, nodes }) => {
+        const duration = Date.now() - levelStarts.get(level)!
+        levelMetrics.push({ level, duration, steps: nodes })
+        this.config.progress?.onLevelComplete?.(level, results)
+      },
+      run: async (stepId, level) => {
+        const stepStartTime = Date.now()
+        this.config.progress?.onStepStart?.(stepId, level)
+
+        let result: unknown
+        try {
+          result = await this.executeStep(workflowStep, this.steps.get(stepId)!, input, results, {
+            stepId,
+            level,
+            totalLevels: levels.length,
+            completedSteps: [...completed],
+          })
+        } catch (thrown) {
+          return failStep(stepId, level, toError(thrown), stepStartTime)
+        }
+
+        const duration = recordStep({ stepId, status: 'complete', result }, stepStartTime)
+        results[stepId] = result
+        completed.add(stepId)
+        executionOrder.push(stepId)
+        this.config.progress?.onStepComplete?.(stepId, level, result, duration)
+      },
+    })
+    // A step that outlives a dependency timeout can finish its level after later ones
+    levelMetrics.sort((a, b) => a.level - b.level)
 
     const totalDuration = Date.now() - startTime
     const stepDurations = Object.fromEntries(
@@ -839,8 +915,7 @@ export class DurableGraph<TInput = unknown> {
    *
    * Keeps step functions, dependencies and their types, retry and timeout
    * settings (including workflow-wide defaults) and error handlers. Triggers
-   * decide when a workflow starts, so they are not part of the graph. A
-   * dependency's own `timeout` is not enforced.
+   * decide when a workflow starts, so they are not part of the graph.
    */
   static fromBuilt<TInput = unknown>(
     workflow: BuiltWorkflow,
@@ -1042,6 +1117,11 @@ function fromBuilderStep(
     dependencies: step.dependencies.map(({ name }) => name),
     dependencyTypes: Object.fromEntries(
       step.dependencies.map(({ name, options }) => [name, options?.type ?? 'hard'])
+    ),
+    dependencyTimeouts: Object.fromEntries(
+      step.dependencies.flatMap(({ name, options }) =>
+        options?.timeout === undefined ? [] : [[name, options.timeout]]
+      )
     ),
     config: Object.keys(config).length > 0 ? config : undefined,
     executor: (input, results, context) => step.fn(input, builderContext(input, results, context)),

@@ -251,9 +251,14 @@ result.results.ship // Step output
 result.errors // Errors by step ID
 result.blocked // Steps skipped because a dependency failed
 
-// Anywhere else. Retries apply, but timeouts do not, and nothing is persisted.
+// Anywhere else. Retries and timeouts apply, but nothing is persisted.
 await executor.run({ orderId: 'order-123' })
 ```
+
+Set `maxConcurrency` to limit how many steps run at once. To limit how long a step waits for
+a dependency, use `.dependsOn('charge', { timeout: '30 seconds' })`. A hard dependent then
+fails with `DependencyTimeoutError`. A soft one runs without the result. The dependency itself
+keeps running.
 
 Outside Workflows, store `executor.getStateSnapshot()` and pass it to a new executor as
 `resumeFrom` to continue an interrupted run.

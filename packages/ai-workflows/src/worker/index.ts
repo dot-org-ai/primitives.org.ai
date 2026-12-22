@@ -180,6 +180,8 @@ export {
   type ExecutorConfig,
 } from './topological-executor.js'
 
+export { DependencyTimeoutError } from './step-scheduler.js'
+
 // =============================================================================
 // Graph Utilities - Re-export from main package for convenience
 // =============================================================================

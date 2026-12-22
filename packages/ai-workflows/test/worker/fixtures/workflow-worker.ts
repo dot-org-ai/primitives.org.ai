@@ -81,6 +81,39 @@ const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
         JSON.stringify(resumed['A']) === JSON.stringify(resumeFrom.results['A']),
     }
   },
+  'topo-concurrency-test': async (step) => {
+    let running = 0
+    let peak = 0
+    const executor = new TopologicalExecutor({ maxConcurrency: 2 })
+    for (const id of ['A', 'B', 'C', 'D', 'E']) {
+      executor.addStep(id, [], async () => {
+        peak = Math.max(peak, ++running)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        running--
+        return id
+      })
+    }
+    const { succeeded } = await executor.run(step, {})
+    return { peak, succeeded }
+  },
+  'topo-dependency-timeout-test': async (step) => {
+    let finishSlow!: () => void
+    const dependentRan = new Promise<void>((resolve) => (finishSlow = resolve))
+    const graph = DurableGraph.fromBuilder(
+      WorkflowBuilder.create('dependency-timeout')
+        .step('slow', async () => {
+          await dependentRan
+          return { late: true }
+        })
+        .step('dependent', async (_input, ctx) => {
+          finishSlow()
+          return { saw: Object.keys(ctx.results) }
+        })
+        .dependsOn('slow', { type: 'soft', timeout: 50 })
+    )
+    const { results } = await graph.execute(step, {})
+    return { results }
+  },
   'durable-step-integration': async (step) => {
     // Each DurableStep makes a nested durable call through its own StepContext
     const nested = (name: string) =>

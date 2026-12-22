@@ -20,4 +20,9 @@ Resume an interrupted run with `enableCheckpoints`, or pass a stored `getStateSn
 returning it in `errors`. Missing dependencies are still returned unless you pass
 `{ strict: true }`.
 
+Enforce two options that were accepted but ignored. `maxConcurrency` limits how many steps an
+executor runs at once. A dependency's `timeout` now applies in `TopologicalExecutor` and
+`BuiltWorkflow.execute()`: a hard dependent fails with `DependencyTimeoutError`, and a soft
+one runs without the result.
+
 `dependsOn('a', 'b')` now type-checks. It already worked at runtime.
