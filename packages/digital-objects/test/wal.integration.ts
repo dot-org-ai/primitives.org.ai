@@ -3,6 +3,7 @@ import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ReplayGapError } from '../src/errors.js'
 import { MemoryProvider } from '../src/memory-provider.js'
+import type { Action } from '../src/types.js'
 import {
   appendWAL,
   compactWAL,
@@ -262,6 +263,42 @@ describe('snapshots and the WAL', () => {
     expect(await replayWAL(target, r2(), ns, result)).toBe(3)
     expect(await target.get('a')).toBeNull()
     expect((await target.get('b'))?.data).toEqual({ n: 3 })
+  })
+
+  it('perform an action once that was made while one ran', async () => {
+    const source = new MemoryProvider()
+    const log = ({ id, verb, subject }: Action<unknown>) =>
+      appendWAL(r2(), ns, { type: 'perform', id, verb, subject, timestamp: T })
+    await log(await source.perform('like', 'covered'))
+    // This one is stored before the snapshot starts, and logged after
+    const early = await source.perform('like', 'early')
+    const listVerbs = source.listVerbs.bind(source)
+    source.listVerbs = async () => {
+      source.listVerbs = listVerbs
+      await log(early)
+      await log(await source.perform('like', 'meanwhile'))
+      return listVerbs()
+    }
+    const results = []
+    for (const timestamp of [true, false])
+      results.push(await at(T + 10, () => createSnapshot(source, r2(), ns, { timestamp })))
+    const result = results[0]!
+    await log(await source.perform('like', 'after'))
+    const stored = await (await r2().get(result.key))!.json<Snapshot>()
+    const subjects = async (after: Parameters<typeof replayWAL>[3]) => {
+      const target = new MemoryProvider()
+      await restoreSnapshot(target, r2(), ns, result.key)
+      await replayWAL(target, r2(), ns, after)
+      return (await target.listActions()).map(({ subject }) => subject)
+    }
+    for (const after of [result, stored, result.timestamp, { timestamp: T + 10, wal: result.wal }])
+      expect(await subjects(after)).toEqual(['covered', 'early', 'meanwhile', 'after'])
+
+    // The snapshot is gone, so nothing tells what it held: twice is better than never
+    await r2().delete([result.key, `snapshots/${ns}/latest.json`])
+    const target = new MemoryProvider()
+    expect(await replayWAL(target, r2(), ns, result)).toBe(3)
+    expect(await target.listActions()).toHaveLength(3)
   })
 
   it('replay to the end, and then tell which changes had no record', async () => {

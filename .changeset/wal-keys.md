@@ -13,7 +13,12 @@ one that is not updated can still lose entries in these ways. Then make a new sn
 - `createSnapshot()` records which entries it covers. **`compactWAL()` deletes only those.** Without a
   snapshot from this version it deletes nothing and returns 0. Before, `compactWAL(r2, namespace)`
   deleted everything, also what no snapshot held.
-- `replayWAL()` and `compactWAL()` accept the snapshot itself instead of its timestamp.
+- `replayWAL()` and `compactWAL()` accept the snapshot itself instead of its timestamp. They refuse
+  one of another namespace.
+- **Add `id: action.id` to your `perform` entries.** An action performed around the start of a
+  snapshot can be in both the snapshot and the replayed WAL. Without the ID it is performed twice.
+- `replayWAL()` no longer stops at an update of a missing thing. It replays the rest, and throws a
+  `ReplayGapError` at the end if no later entry deletes or replaces that thing.
 - After it deletes the last entry, `compactWAL()` leaves one small `_compacted.json` object. Keep it.
 - A dated snapshot no longer replaces another one of the same millisecond.
 - A bucket of your own needs `list()` for `appendWAL()` and `createSnapshot()`.

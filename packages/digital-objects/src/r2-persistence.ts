@@ -53,6 +53,8 @@ export type WALEntry =
   | { type: 'delete'; id: string; timestamp: number }
   | {
       type: 'perform'
+      /** The ID of the action. Without it, a replay can perform the action a second time. */
+      id?: string
       verb: string
       subject?: string
       object?: string
@@ -206,11 +208,12 @@ async function readCoverage(
 
 const latestSnapshot = (namespace: string) => `snapshots/${namespace}/latest.json`
 
-/** The same for the snapshot that was made at this time */
-async function coverageAt(r2: SnapshotBucket, namespace: string, timestamp: number) {
+/** The stored snapshot that was made at this time, and which entries it covers */
+async function snapshotAt(r2: SnapshotBucket, namespace: string, timestamp: number, wal?: string) {
   for (const key of [`snapshots/${namespace}/${timestamp}.json`, latestSnapshot(namespace)]) {
     const coverage = await readCoverage(r2, namespace, key)
-    if (coverage?.timestamp === timestamp) return coverage.wal
+    if (coverage?.timestamp !== timestamp) continue
+    if (wal === undefined || formatPosition(coverage.wal) === wal) return { key, wal: coverage.wal }
   }
   return undefined
 }
@@ -368,13 +371,34 @@ export async function appendWAL(
 
 /** A snapshot, or what createSnapshot() returned for it */
 type ReplayStart = Pick<Snapshot, 'timestamp' | 'wal'> &
-  Partial<Pick<Snapshot, 'namespace'> & Pick<SnapshotResult, 'key'>>
+  Partial<Pick<Snapshot, 'namespace' | 'actions'> & Pick<SnapshotResult, 'key'>>
+
+/**
+ * The IDs of the actions in a snapshot. It can hold some that were logged after it started. None if
+ * it is not stored any more: then an action can be performed twice, which is better than never.
+ */
+async function snapshotActions(
+  r2: SnapshotBucket,
+  namespace: string,
+  { timestamp, wal, key, actions }: ReplayStart
+): Promise<Set<string>> {
+  if (!actions) {
+    // latest.json can be another snapshot by now
+    const stored = key ?? (await snapshotAt(r2, namespace, timestamp, wal))?.key
+    const snapshot = stored && (await (await r2.get(stored))?.json<Snapshot>())
+    if (snapshot && snapshot.timestamp === timestamp && (!wal || snapshot.wal === wal))
+      actions = snapshot.actions
+  }
+  return new Set(actions?.map(({ id }) => id))
+}
 
 /**
  * Replay WAL entries on top of current state, in the order of writing
  *
  * Pass the restored snapshot, or its timestamp, as `after` to replay what it does not cover. Any
  * other timestamp replays the entries whose time is later.
+ *
+ * An action that the snapshot holds already is not performed again, if its entry has an `id`.
  *
  * A snapshot that ran while a thing was changed and then deleted does not hold it, so the replay
  * skips the change. If no later entry deletes or replaces the thing, an entry must be lost.
@@ -394,13 +418,14 @@ export async function replayWAL(
   else if (start.key) await readCoverage(r2, namespace, start.key)
   const covered = wal
     ? parsePosition(wal)
-    : timestamp && (await coverageAt(r2, namespace, timestamp))
+    : timestamp && (await snapshotAt(r2, namespace, timestamp))?.wal
   const entries = (await listWAL(r2, namespace)).filter(
     (entry) =>
       !entry.compacted &&
       (covered ? comparePositions(entry, covered) > 0 : !timestamp || entry.time > timestamp)
   )
 
+  let performed: Set<string> | undefined
   let replayed = 0
   let missing: ReplayGapError['missing'] = []
 
@@ -436,6 +461,13 @@ export async function replayWAL(
         await provider.delete(entry.id)
         break
       case 'perform':
+        if (entry.id) {
+          performed ??= covered
+            ? await snapshotActions(r2, namespace, start as ReplayStart)
+            : new Set()
+          if (performed.has(entry.id)) break
+          performed.add(entry.id)
+        }
         await provider.perform(entry.verb, entry.subject, entry.object, entry.data)
         break
     }
@@ -465,7 +497,7 @@ export async function compactWAL(
   if (typeof before === 'object') {
     covered = (await readCoverage(r2, namespace, before.key))?.wal
   } else {
-    if (before) covered = await coverageAt(r2, namespace, before)
+    if (before) covered = (await snapshotAt(r2, namespace, before))?.wal
     if (!covered) {
       covered = (await readCoverage(r2, namespace, latestSnapshot(namespace)))?.wal
       if (before) time = before

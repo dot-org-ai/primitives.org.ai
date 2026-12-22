@@ -136,7 +136,26 @@ await appendWAL(r2, 'my-namespace', {
   id: 'post_123',
   timestamp: Date.now(),
 })
+
+// Log an action, with its ID
+const action = await provider.perform('publish', 'user_1', 'post_123')
+await appendWAL(r2, 'my-namespace', {
+  type: 'perform',
+  id: action.id,
+  verb: action.verb,
+  subject: action.subject,
+  object: action.object,
+  data: action.data,
+  timestamp: Date.now(),
+})
 ```
+
+Give the `id` of an action. If the action was performed around the start of a snapshot, both the
+snapshot and the later part of the WAL can hold it, and only the ID tells a replay not to perform it
+again. An entry without an `id`, such as those of earlier versions, can be performed twice.
+
+The WAL has no entry for a deleted action, so `deleteAction()` and `unrelate()` are kept only by the
+next snapshot.
 
 ### The order of entries
 
@@ -160,7 +179,7 @@ type WALEntry =
   | { type: 'create'; noun: string; id: string; data: unknown; timestamp: number }
   | { type: 'update'; id: string; data: unknown; timestamp: number }
   | { type: 'delete'; id: string; timestamp: number }
-  | { type: 'perform'; verb: string; subject?: string; object?: string; data?: unknown; timestamp: number }
+  | { type: 'perform'; id?: string; verb: string; subject?: string; object?: string; data?: unknown; timestamp: number }
 ```
 
 ### Replaying WAL
@@ -179,6 +198,25 @@ const count = await replayWAL(provider, r2, 'my-namespace', snapshot)
 
 // Replay entries after any other time
 const count = await replayWAL(provider, r2, 'my-namespace', Date.now() - 60_000)
+```
+
+Pass the snapshot that you restored, while it is still stored: the replay looks in it for actions
+that it holds already. A snapshot of another namespace is refused.
+
+A snapshot does not hold a record that was changed and then deleted while it ran, so the replay skips
+that change. If an update has no record, and no later entry deletes or replaces it, an entry is lost.
+The replay then does everything else, and throws a `ReplayGapError` at the end. Its `missing` names
+the IDs and the WAL objects:
+
+```typescript
+import { ReplayGapError } from 'digital-objects'
+
+try {
+  await replayWAL(provider, r2, 'my-namespace', snapshot)
+} catch (error) {
+  if (!(error instanceof ReplayGapError)) throw error
+  console.error('The WAL has a gap', error.missing)
+}
 ```
 
 ### Compacting WAL
@@ -201,7 +239,7 @@ console.log(`Compacted ${deleted} WAL entries`)
 `compactWAL()` reads from the stored snapshot what it covers, and deletes nothing else. Without a
 third argument it uses `latest.json`. With a time that is not that of a snapshot, it deletes the
 entries before it that `latest.json` covers. It returns 0 if there is no such snapshot, or if an
-earlier version made it.
+earlier version made it. It refuses a snapshot of another namespace.
 
 When it deletes the last entry, it leaves one small object that ends in `_compacted.json`. Keep it:
 it tells a writer whose clock is behind where the WAL ended.
