@@ -5875,3 +5875,17 @@ must stay static denied (strict TS ordinarily rejects), unless a
 separate exact shared role can represent its uninitialized frame cell
 and model native erased runtime behavior; do not infer from earlier
 legacy TDZ or execute malformed fixtures. No successor authored yet.
+
+Single-formal default prepared scoped20s terminal **1210/1211**
+across 448 files; sole unchanged authored-mock provenance.
+
+Independent ordered default `a38c009106808b5bff9f1cb97e94bd8ba9d29423`,
+exact original source commit `388c4c6b7ecc1456e7853905a91f532e121f0ee1`.
+Strict TS5.9.3/erased/YAML, first a initialized by lazy private
+seed(0) or actual before second b may read same-frame a then
+bind a+1. argc0/1/2 and explicit undefined distinct, same scalar
+1 and 5 foils. Seed abrupt retains write and prevents opening b,
+choose body or publication. Later/self reference TS2372/TS2373
+static only, never native; no linked TDZ execution claim.
+Node/Bun2/2 scoped authored exact, normalized prior-read row
+repin same sources and model-focused1/1 each. No runtime edits.
