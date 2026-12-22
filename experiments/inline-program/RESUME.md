@@ -4529,3 +4529,22 @@ rewrites, alternate 24, 17 denials); actual bridge separately covers 11
 frozen paired cases / 15 model edges. No production proof or general
 source/path preservation claim. Prepared broad scoped log still running
 at this check; no second broad run.
+
+### Completion proof footer; authored short-circuit entry guard
+
+Prepared scoped symbolic run ended **1077/1078** across 374 experiment
+files; only the historic authored-mock local Git provenance failure.
+No repo-root rerun or corpus.
+
+Independent exact original short-circuit guard pin
+`7baa23bef25e2639ddf536e1d313c6e2a56f25c9`: strict TS5.9.3 NodeNext
+and erased JS with a named barrel route `entry:gate → barrel:selected →
+provider:gate`, plus typed GraphDL envelope. Lanes n0/n1 share [6]/6;
+n0 skips RHS and retains live4, n1 reaches the named call and live5,
+then writes local result6. n2 reaches the same owned write before throw17,
+without branch or publication. Dormant nonnumeric RHS is TS2345 and
+neither malformed original is natively executed. Only
+`structural-esm-entry-logical-guard-oracle.test.mjs` ran under Node
+and Bun, 2/2 each, with both engines executing each admitted authored
+strict-emitted and erased original. These are source/held phase facts;
+portable source/decoder and linked socketless behavior await integration.
