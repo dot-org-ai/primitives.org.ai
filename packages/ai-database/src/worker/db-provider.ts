@@ -73,6 +73,7 @@ export interface DatabaseWorkerService {
   create(type: string, data: Record<string, unknown>, id?: string): Promise<Record<string, unknown>>
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
   delete(type: string, id: string): Promise<boolean>
+  undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void>
 
   // Search Operations
   search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
@@ -278,6 +279,10 @@ export function createWorkerProvider(
 
     async delete(type: string, id: string): Promise<boolean> {
       return worker.delete(type, id)
+    },
+
+    async undoCreate(type, id, created) {
+      return worker.undoCreate(type, id, created)
     },
 
     async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
@@ -553,6 +558,7 @@ export function createBasicWorkerProvider(
     create: full.create,
     update: full.update,
     delete: full.delete,
+    ...(full.undoCreate && { undoCreate: full.undoCreate }),
     related: full.related,
     relate: full.relate,
     unrelate: full.unrelate,

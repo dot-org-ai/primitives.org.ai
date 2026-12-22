@@ -19,6 +19,7 @@
  * for this adapter-logic suite.
  */
 
+import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   PostgresProvider,
@@ -172,6 +173,7 @@ function makeFakeExecutor(store: FakeStore): PgExecutor {
             created_at: new Date(),
             updated_at: new Date(),
           })
+          return [{ id }]
         }
         return []
       }
@@ -263,7 +265,10 @@ function makeFakeExecutor(store: FakeStore): PgExecutor {
     // DELETE
     if (head === 'DELETE') {
       if (/FROM\s+\w+\.things/i.test(trimmed)) {
-        const [ns, _type, id] = params as [string, string, string]
+        const [ns, type, id, createdAt] = params as [string, string, string, string?]
+        const row = store.things.get(store.thingKey(ns, id))
+        if (row?.type !== type) return []
+        if (createdAt !== undefined && row.data['createdAt'] !== createdAt) return []
         store.things.delete(store.thingKey(ns, id))
         return []
       }
@@ -1288,4 +1293,9 @@ describe('PostgresProvider — Tier 4 vector search', () => {
     expect(hits[0]?.entity['title']).toBe('Alpha')
     expect(hits[0]?.entity['words']).toBe(3)
   })
+})
+
+createUndoSuite('PostgresProvider', {
+  factory: () =>
+    new PostgresProvider({ executor: makeFakeExecutor(new FakeStore()), namespace: 'tenant-1' }),
 })

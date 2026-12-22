@@ -351,12 +351,14 @@ export function createDatabaseContext(options: DatabaseContextOptions): EventSou
         createdAt: Date.now(),
       }
 
-      // Use key as ID for easy lookup
-      await db.create(
-        ENTITY_TYPES.ARTIFACT,
-        storedArtifact as unknown as Record<string, unknown>,
-        artifact.key
-      )
+      // Use key as ID for easy lookup. Storing a key again replaces the artifact, and create()
+      // rejects an id that exists.
+      const data = { metadata: undefined, ...storedArtifact }
+      if (await db.get(ENTITY_TYPES.ARTIFACT, artifact.key)) {
+        await db.update(ENTITY_TYPES.ARTIFACT, artifact.key, data)
+      } else {
+        await db.create(ENTITY_TYPES.ARTIFACT, data, artifact.key)
+      }
     },
 
     /**

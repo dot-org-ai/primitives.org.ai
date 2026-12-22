@@ -433,6 +433,11 @@ export class DurableProvider implements DBProvider {
     return true
   }
 
+  /** An id cannot be created twice, even after a delete, so what create() made is still its own */
+  async undoCreate(type: string, id: string): Promise<void> {
+    await this.delete(type, id)
+  }
+
   async link(type: string, id: string, verb: string, ref: string, deleted: 0 | 1 = 0) {
     const prior = await this.#current(type, id, true)
     if (!prior) throw new EntityNotFoundError(type, id, 'relate')

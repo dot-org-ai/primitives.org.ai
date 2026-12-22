@@ -551,6 +551,11 @@ export class DatabaseServiceCore extends RpcTarget {
     return (await this.#provider()).delete(type, id)
   }
 
+  /** Take back a create(). See DBProvider.undoCreate(). */
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    return this.provider.undoCreate(type, id, created)
+  }
+
   // ===========================================================================
   // Search Operations
   // ===========================================================================
@@ -1113,6 +1118,12 @@ export class DatabaseDO extends DurableObjectBase {
         return await this.handleInsertData(request)
       }
 
+      // Route: /data/:id/undo-create
+      const undoMatch = path.match(/^\/data\/([^/]+)\/undo-create$/)
+      if (undoMatch && method === 'POST') {
+        return await this.handleUndoCreate(decodeURIComponent(undoMatch[1]!), request)
+      }
+
       // Route: /data/:id (get, update, delete)
       const dataMatch = path.match(/^\/data\/(.+)$/)
       if (dataMatch) {
@@ -1480,6 +1491,39 @@ export class DatabaseDO extends DurableObjectBase {
     return Response.json(result)
   }
 
+  /**
+   * Take back an insert: delete the record only if it is still the one created at `created_at`,
+   * and leave relationships alone.
+   */
+  private async handleUndoCreate(id: string, request: Request): Promise<Response> {
+    const { type, created_at } = (await request.json()) as { type?: string; created_at?: string }
+    const [row] = this.sql
+      .exec(
+        'SELECT * FROM _data WHERE id = ? AND type = ? AND created_at = ?',
+        id,
+        type ?? '',
+        created_at ?? ''
+      )
+      .toArray()
+    if (!row) return Response.json({ deleted: false })
+
+    this.removeRecord(this.deserializeDataRow(row), request)
+    return Response.json({ deleted: true })
+  }
+
+  /** Delete a record and its embedding, and emit the event */
+  private removeRecord(entity: ReturnType<DatabaseDO['deserializeDataRow']>, request?: Request) {
+    const { id, type, data } = entity
+    this.sql.exec('DELETE FROM _data WHERE id = ?', id)
+    this.sql.exec('DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
+    this.emitEvent({
+      event: `${type}.deleted`,
+      actor: request?.headers.get('X-Actor') ?? 'system',
+      object: `${type}/${id}`,
+      data,
+    })
+  }
+
   private handleDeleteData(id: string, url?: URL, request?: Request): Response {
     const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
     if (rows.length === 0) {
@@ -1499,27 +1543,10 @@ export class DatabaseDO extends DurableObjectBase {
       cascadeDeleted = this.cascadeDelete(id, cascadeDepth, new Set([id]))
     }
 
-    // Delete the record
-    this.sql.exec('DELETE FROM _data WHERE id = ?', id)
-
     // Cascade: remove relationships involving this id
     this.sql.exec('DELETE FROM _rels WHERE from_id = ? OR to_id = ?', id, id)
 
-    // Delete embedding for this entity
-    this.sql.exec(
-      'DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-      entity['type'],
-      id
-    )
-
-    // Emit Type.deleted event
-    const actor = request?.headers.get('X-Actor') ?? 'system'
-    this.emitEvent({
-      event: `${entity['type']}.deleted`,
-      actor,
-      object: `${entity['type']}/${id}`,
-      data: entity['data'],
-    })
+    this.removeRecord(entity, request)
 
     const result: Record<string, unknown> = { deleted: true }
     if (cascadeDeleted !== undefined) {
@@ -2776,6 +2803,11 @@ export class DatabaseDO extends DurableObjectBase {
 
   /**
    * Handle POST /events/rebuild - rebuild entity from events
+   *
+   * The stored schema is reported on, not enforced. The history was valid under the schema of its
+   * day, and refusing it or filling in defaults would lose or change it. `schemaErrors` in the
+   * response lists where the record breaks the current schema. A later PATCH checks the fields it
+   * changes, as for any record older than the schema. Unique fields are not compared with others.
    */
   private async handleRebuildEntity(request: Request): Promise<Response> {
     let body: Record<string, unknown>
@@ -2799,7 +2831,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     // Get all events for this object in chronological order
     const rows = this.sql
-      .exec('SELECT * FROM _events WHERE object = ? ORDER BY timestamp ASC', object as string)
+      .exec('SELECT * FROM _events WHERE object = ? ORDER BY timestamp, rowid', object as string)
       .toArray()
 
     if (rows.length === 0) {
@@ -2819,7 +2851,10 @@ export class DatabaseDO extends DurableObjectBase {
         entityData = (event['data'] as Record<string, unknown>) ?? {}
         hasData = true
       } else if (eventType.endsWith('.updated')) {
-        entityData = { ...entityData, ...((event['data'] as Record<string, unknown>) ?? {}) }
+        const data = (event['data'] as Record<string, unknown>) ?? {}
+        // PATCH records the whole record, without the fields it removed, and what was there before.
+        // An event posted to /events can hold only the changes.
+        entityData = event['previousData'] ? data : { ...entityData, ...data }
         hasData = true
       }
       // Skip .deleted events - we want to restore to the state before deletion
@@ -2856,6 +2891,7 @@ export class DatabaseDO extends DurableObjectBase {
       data: entityData,
       rebuilt: true,
       eventsApplied: rows.length,
+      schemaErrors: this.schemas.validate(type, entityData),
     })
   }
 
