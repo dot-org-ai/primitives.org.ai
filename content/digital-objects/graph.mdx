@@ -340,6 +340,9 @@ const followers = await provider.related(popularUserId, 'follow', 'in', {
 })
 ```
 
+Without a `limit`, `related()` and `edges()` return the first 100, and never more than 1,000 in one
+call. Pass `offset` for the next ones.
+
 ### Filter by Verb
 
 ```typescript

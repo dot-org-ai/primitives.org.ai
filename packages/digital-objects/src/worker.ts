@@ -27,6 +27,7 @@
  */
 
 import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+import { relationActions } from './every-page.js'
 import type {
   Noun,
   NounDefinition,
@@ -35,8 +36,10 @@ import type {
   Thing,
   Action,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
   Direction,
+  ExportPage,
 } from './types.js'
 import { MemoryProvider } from './memory-provider.js'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
@@ -93,10 +96,26 @@ export class DigitalObjectsService extends RpcTarget {
     return (await this.#provider()).defineNoun(def)
   }
 
+  async getNoun(name: string): Promise<Noun | null> {
+    return (await this.#provider()).getNoun(name)
+  }
+
+  async listNouns(): Promise<Noun[]> {
+    return (await this.#provider()).listNouns()
+  }
+
   // ==================== Verbs ====================
 
   async defineVerb(def: VerbDefinition): Promise<Verb> {
     return (await this.#provider()).defineVerb(def)
+  }
+
+  async getVerb(name: string): Promise<Verb | null> {
+    return (await this.#provider()).getVerb(name)
+  }
+
+  async listVerbs(): Promise<Verb[]> {
+    return (await this.#provider()).listVerbs()
   }
 
   // ==================== Things (CRUD) ====================
@@ -137,27 +156,25 @@ export class DigitalObjectsService extends RpcTarget {
 
   /**
    * Remove a relationship between two things
-   * Finds and deletes actions matching the subject/verb/object pattern
+   * Deletes every action with exactly this subject, verb and object
    */
   async unrelate(subject: string, verb: string, object: string): Promise<boolean> {
     const provider = await this.#provider()
-    const actions = await provider.listActions({
-      verb,
-      subject,
-      object,
-      limit: 1,
-    })
-    const action = actions[0]
-    if (!action) return false
-
-    return provider.deleteAction(action.id)
+    const actions = await relationActions(provider, subject, verb, object)
+    for (const { id } of actions) await provider.deleteAction(id)
+    return actions.length > 0
   }
 
   /**
    * Get things related to the given ID via relationships
    */
-  async related<T>(id: string, verb?: string, direction: Direction = 'out'): Promise<Thing<T>[]> {
-    return (await this.#provider()).related(id, verb, direction)
+  async related<T>(
+    id: string,
+    verb?: string,
+    direction: Direction = 'out',
+    options?: ListOptions
+  ): Promise<Thing<T>[]> {
+    return (await this.#provider()).related(id, verb, direction, options)
   }
 
   // ==================== Actions ====================
@@ -170,9 +187,24 @@ export class DigitalObjectsService extends RpcTarget {
     return (await this.#provider()).listActions(options)
   }
 
+  async deleteAction(id: string): Promise<boolean> {
+    return (await this.#provider()).deleteAction(id)
+  }
+
+  // ==================== Export ====================
+
+  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
+  async exportPage(
+    kind: 'things' | 'actions',
+    after?: number
+  ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    return (await this.#provider()).exportPage(kind as 'things', after)
+  }
+
   // ==================== Search ====================
 
-  async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
+  async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
     return (await this.#provider()).search(query, options)
   }
 }

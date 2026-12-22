@@ -9,6 +9,7 @@
  * - Event sourcing and audit trails
  */
 
+import { ValidationError } from './errors.js'
 import type { ActionStatusType } from './action-status.js'
 
 export { ActionStatus, type ActionStatusType } from './action-status.js'
@@ -38,6 +39,14 @@ export function validateDirection(direction: string): Direction {
     throw new Error(`Invalid direction: "${direction}". Must be "in", "out", or "both".`)
   }
   return direction
+}
+
+/** Refuses anything but the kinds that exportPage() knows */
+export function validateExportKind(kind: unknown): void {
+  if (kind !== 'things' && kind !== 'actions')
+    throw new ValidationError('Export things or actions', [
+      { field: 'kind', message: 'Expected things or actions' },
+    ])
 }
 
 /**
@@ -301,6 +310,12 @@ export interface ListOptions {
   order?: 'asc' | 'desc' | undefined
 }
 
+/** Options of search(). Everything is applied before the limit. */
+export interface ThingSearchOptions extends ListOptions {
+  /** Find only things of this noun */
+  noun?: string | undefined
+}
+
 /**
  * Action query options
  */
@@ -310,6 +325,16 @@ export interface ActionOptions extends ListOptions {
   object?: string
   status?: ActionStatusType | ActionStatusType[]
 }
+
+/** Part of an export: the records in storage order, and where the next page starts */
+export interface ExportPage<Item> {
+  items: Item[]
+  /** Pass this as `after` for the next page. Absent when there is no more. */
+  next?: number
+}
+
+/** A page of an export ends once its data has this many characters: one RPC call carries 32 MiB */
+export const EXPORT_PAGE_SIZE = 4_000_000
 
 /**
  * DigitalObjectsProvider - Core storage interface
@@ -340,7 +365,7 @@ export interface DigitalObjectsProvider {
    */
   put?<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>>
   delete(id: string): Promise<boolean>
-  search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]>
+  search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]>
 
   // Actions (events + edges)
   perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>>
@@ -369,6 +394,14 @@ export interface DigitalObjectsProvider {
   performMany<T>(
     actions: Array<{ verb: string; subject?: string; object?: string; data?: T }>
   ): Promise<Action<T>[]>
+
+  /**
+   * Reads all things or all actions in pages of at most 1,000, also those whose noun or verb is
+   * not defined. Records that stay are read exactly once, whatever is created or deleted between
+   * two pages. `exportJSONL()` and `createSnapshot()` also work without this method.
+   */
+  exportPage?(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  exportPage?(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
 
   // Token strata (L0 — orthogonal to Frame)
   // Optional for backward compatibility; MemoryProvider implements them.

@@ -114,6 +114,13 @@ describe('DigitalObjectsService relationships', () => {
 
     const related = await service.related(user.id, 'wrote')
     expect(related.length).toBe(0)
+
+    // Relating twice makes two edges, and both must go
+    await service.relate(user.id, 'wrote', post.id)
+    await service.relate(user.id, 'wrote', post.id)
+    expect(await service.unrelate(user.id, 'wrote', post.id)).toBe(true)
+    expect(await service.related(user.id, 'wrote')).toEqual([])
+    expect(await service.unrelate(user.id, 'wrote', post.id)).toBe(false)
   })
 })
 
@@ -159,7 +166,11 @@ describe('Namespace grants', () => {
     active = false
     const calls: Record<string, () => Promise<unknown>> = {
       defineNoun: () => service.defineNoun({ name: 'Post' }),
+      getNoun: () => service.getNoun('Post'),
+      listNouns: () => service.listNouns(),
       defineVerb: () => service.defineVerb({ name: 'write' }),
+      getVerb: () => service.getVerb('write'),
+      listVerbs: () => service.listVerbs(),
       create: () => service.create('Post', {}),
       get: () => service.get(post.id),
       list: () => service.list('Post'),
@@ -171,6 +182,8 @@ describe('Namespace grants', () => {
       related: () => service.related(post.id),
       perform: () => service.perform('write', post.id),
       listActions: () => service.listActions(),
+      deleteAction: () => service.deleteAction('any'),
+      exportPage: () => service.exportPage('things'),
       search: () => service.search('Kept'),
     }
     const methods = Object.getOwnPropertyNames(DigitalObjectsService.prototype)

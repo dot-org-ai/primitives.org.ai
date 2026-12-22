@@ -30,6 +30,8 @@ export type {
   ListOptions,
   ActionOptions,
   DigitalObjectsProvider,
+  ExportPage,
+  ThingSearchOptions,
   Direction,
   // SVO co-design (aip-akqb): Frame, role taxonomy, provenance
   Frame,
@@ -96,6 +98,7 @@ export {
   replayWAL,
   compactWAL,
   exportJSONL,
+  exportLines,
   importJSONL,
   exportToR2,
   importFromR2,

@@ -9,6 +9,7 @@
 
 import type {
   DigitalObjectsProvider,
+  ExportPage,
   Noun,
   NounDefinition,
   Verb,
@@ -17,20 +18,23 @@ import type {
   Action,
   ActionStatusType,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
   ValidationOptions,
   Direction,
 } from './types.js'
 import {
   DEFAULT_LIMIT,
+  validateExportKind,
   MAX_LIMIT,
+  EXPORT_PAGE_SIZE,
   MAX_BATCH_SIZE,
   validateDirection,
   ActionStatus,
 } from './types.js'
 import { actionStatusOf, normalizeActionStatus, storedActionStatuses } from './action-status.js'
 import { deriveNoun, deriveVerb } from './linguistic.js'
-import { validateData } from './schema-validation.js'
+import { requireThingId, validateData } from './schema-validation.js'
 import { NotFoundError, ValidationError, errorToResponse } from './errors.js'
 import { CreationTimes } from './creation-times.js'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
@@ -83,6 +87,16 @@ function actionFromRow<T>(row: Record<string, unknown>): Action<T> {
   }
 }
 
+function thingFromRow<T>(row: Record<string, unknown>): Thing<T> {
+  return {
+    id: row['id'] as string,
+    noun: row['noun'] as string,
+    data: JSON.parse(row['data'] as string) as T,
+    createdAt: new Date(row['created_at'] as number),
+    updatedAt: new Date(row['updated_at'] as number),
+  }
+}
+
 /** Now, but not before the thing was created: see CreationTimes */
 function updateTime({ createdAt }: Thing<unknown>): number {
   return Math.max(Date.now(), createdAt.getTime())
@@ -93,6 +107,76 @@ function updateTime({ createdAt }: Thing<unknown>): number {
  */
 function effectiveLimit(requestedLimit?: number): number {
   return Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT)
+}
+
+/** SQL for `where`, to add to a query on things. Undefined if no stored value can match. */
+function whereConditions(
+  where: Record<string, unknown> | undefined
+): { sql: string; params: unknown[] } | undefined {
+  let sql = ''
+  const params: unknown[] = []
+  // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.entries
+  for (const key of Object.getOwnPropertyNames(where ?? {})) {
+    // Validate field name to prevent JSON path traversal and prototype pollution
+    validateWhereField(key)
+    const value = where![key]
+    const type = `json_type(data, '$.${key}')`
+    // SQLite extracts true/false as 1/0 and both null and missing fields as NULL.
+    if (value === undefined) {
+      sql += ` AND ${type} IS NULL`
+    } else if (value === null || typeof value === 'boolean') {
+      sql += ` AND ${type} = ?`
+      params.push(String(value))
+    } else if (typeof value === 'string' || Number.isFinite(value)) {
+      sql +=
+        typeof value === 'string' ? ` AND ${type} = 'text'` : ` AND ${type} IN ('integer', 'real')`
+      sql += ` AND json_extract(data, '$.${key}') = ?`
+      params.push(value)
+    } else {
+      return undefined
+    }
+  }
+  return { sql, params }
+}
+
+/** The `where` of a request for things */
+function whereFromUrl(url: URL): Record<string, unknown> {
+  const where: Record<string, unknown> = {}
+  // Preserve legacy where=field=value requests.
+  for (const pair of url.searchParams.get('where')?.split('&') ?? []) {
+    const eqIdx = pair.indexOf('=')
+    if (eqIdx > 0) {
+      const key = pair.substring(0, eqIdx)
+      validateWhereField(key)
+      where[key] = pair.substring(eqIdx + 1)
+    }
+  }
+  // One URL parameter per field preserves delimiters and JSON scalar types.
+  url.searchParams.forEach((raw, name) => {
+    if (!name.startsWith('where.')) return
+    const field = name.slice('where.'.length)
+    validateWhereField(field)
+    try {
+      where[field] = raw === '' ? undefined : JSON.parse(raw)
+    } catch {
+      throw new ValidationError('Invalid where value', [{ field, message: 'Expected JSON' }])
+    }
+  })
+  return where
+}
+
+/** The options of a request for things */
+function listOptionsFromUrl(url: URL): ListOptions {
+  const options: ListOptions = { where: whereFromUrl(url) }
+  const limit = url.searchParams.get('limit')
+  const offset = url.searchParams.get('offset')
+  const orderBy = url.searchParams.get('orderBy')
+  const order = url.searchParams.get('order')
+  if (limit) options.limit = parseInt(limit, 10)
+  if (offset) options.offset = parseInt(offset, 10)
+  if (orderBy) options.orderBy = orderBy
+  if (order === 'asc' || order === 'desc') options.order = order
+  return options
 }
 
 // Whitelist of allowed orderBy fields for SQL injection prevention
@@ -347,51 +431,14 @@ export class NS implements DigitalObjectsProvider {
         if (!noun) {
           return new Response('noun parameter required', { status: 400 })
         }
-        const options: ListOptions = {}
-        const limit = url.searchParams.get('limit')
-        const offset = url.searchParams.get('offset')
-        const orderBy = url.searchParams.get('orderBy')
-        const order = url.searchParams.get('order')
-        const whereParam = url.searchParams.get('where')
-        if (limit) options.limit = parseInt(limit, 10)
-        if (offset) options.offset = parseInt(offset, 10)
-        if (orderBy) options.orderBy = orderBy
-        if (order === 'asc' || order === 'desc') options.order = order
-        // Preserve legacy where=field=value requests.
-        const where: Record<string, unknown> = {}
-        if (whereParam) {
-          for (const pair of whereParam.split('&')) {
-            const eqIdx = pair.indexOf('=')
-            if (eqIdx > 0) {
-              const key = pair.substring(0, eqIdx)
-              const value = pair.substring(eqIdx + 1)
-              validateWhereField(key)
-              where[key] = value
-            }
-          }
-        }
-        // One URL parameter per field preserves delimiters and JSON scalar types.
-        url.searchParams.forEach((raw, name) => {
-          if (!name.startsWith('where.')) return
-          const field = name.slice('where.'.length)
-          validateWhereField(field)
-          try {
-            where[field] = raw === '' ? undefined : JSON.parse(raw)
-          } catch {
-            throw new ValidationError('Invalid where value', [{ field, message: 'Expected JSON' }])
-          }
-        })
-        options.where = where
-        const things = await this.list(noun, options)
+        const things = await this.list(noun, listOptionsFromUrl(url))
         return Response.json(things)
       }
 
       if (path === '/search' && method === 'GET') {
         const query = url.searchParams.get('q') ?? ''
-        const options: ListOptions = {}
-        const limit = url.searchParams.get('limit')
-        if (limit) options.limit = parseInt(limit, 10)
-        const things = await this.search(query, options)
+        const noun = url.searchParams.get('noun') ?? undefined
+        const things = await this.search(query, { ...listOptionsFromUrl(url), noun })
         return Response.json(things)
       }
 
@@ -437,7 +484,7 @@ export class NS implements DigitalObjectsProvider {
         const verb = url.searchParams.get('verb') ?? undefined
         const directionParam = url.searchParams.get('direction') ?? 'out'
         const direction = validateDirection(directionParam)
-        const edges = await this.edges(id, verb, direction)
+        const edges = await this.edges(id, verb, direction, listOptionsFromUrl(url))
         return Response.json(edges)
       }
 
@@ -446,7 +493,7 @@ export class NS implements DigitalObjectsProvider {
         const verb = url.searchParams.get('verb') ?? undefined
         const directionParam = url.searchParams.get('direction') ?? 'out'
         const direction = validateDirection(directionParam)
-        const things = await this.related(id, verb, direction)
+        const things = await this.related(id, verb, direction, listOptionsFromUrl(url))
         return Response.json(things)
       }
 
@@ -479,6 +526,16 @@ export class NS implements DigitalObjectsProvider {
           actions as Array<{ verb: string; subject?: string; object?: string; data?: unknown }>
         )
         return Response.json(results)
+      }
+
+      if (path.startsWith('/export/') && method === 'GET') {
+        const kind = path.slice('/export/'.length)
+        const after = Number(url.searchParams.get('after') ?? 0)
+        if (!Number.isSafeInteger(after) || after < 0)
+          throw new ValidationError('Export after a position that NS returned', [
+            { field: 'after', message: 'Invalid position' },
+          ])
+        return Response.json(await this.exportPage(kind as 'things', after))
       }
 
       return Response.json({ error: 'NOT_FOUND', message: 'Endpoint not found' }, { status: 404 })
@@ -696,6 +753,7 @@ export class NS implements DigitalObjectsProvider {
     }
 
     const thingId = id ?? crypto.randomUUID()
+    requireThingId(thingId)
     const now = this.creationTimes.next(thingId)
 
     this.sql.exec(
@@ -737,69 +795,26 @@ export class NS implements DigitalObjectsProvider {
     }
   }
 
-  /**
-   * Batch fetch multiple things by IDs using WHERE IN clause
-   * More efficient than N individual get() calls (fixes N+1 query pattern)
-   */
-  private async getMany<T>(ids: string[]): Promise<Thing<T>[]> {
-    if (ids.length === 0) return []
-
-    await this.ensureInitialized()
-
-    // Build WHERE IN clause with placeholders
-    const placeholders = ids.map(() => '?').join(',')
-    const rows = [...this.sql.exec(`SELECT * FROM things WHERE id IN (${placeholders})`, ...ids)]
-
-    return rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        noun: r['noun'] as string,
-        data: JSON.parse(r['data'] as string) as T,
-        createdAt: new Date(r['created_at'] as number),
-        updatedAt: new Date(r['updated_at'] as number),
-      }
-    })
-  }
-
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
     await this.ensureInitialized()
+    return this.select<T>('noun = ?', [noun], options)
+  }
 
-    let sql = 'SELECT * FROM things WHERE noun = ?'
-    const params: unknown[] = [noun]
+  /** The things that meet a condition and `where`, in order, from the offset to the limit */
+  private select<T>(condition: string, params: unknown[], options?: ListOptions): Thing<T>[] {
+    let sql = `SELECT * FROM things WHERE ${condition}`
 
-    // Apply where filter in SQL using json_extract for better performance
-    if (options?.where) {
-      // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.entries
-      const whereKeys = Object.getOwnPropertyNames(options.where)
-      for (const key of whereKeys) {
-        // Validate field name to prevent JSON path traversal and prototype pollution
-        validateWhereField(key)
-        const value = options.where[key]
-        const type = `json_type(data, '$.${key}')`
-        // SQLite extracts true/false as 1/0 and both null and missing fields as NULL.
-        if (value === undefined) {
-          sql += ` AND ${type} IS NULL`
-        } else if (value === null || typeof value === 'boolean') {
-          sql += ` AND ${type} = ?`
-          params.push(String(value))
-        } else if (typeof value === 'string' || Number.isFinite(value)) {
-          sql +=
-            typeof value === 'string'
-              ? ` AND ${type} = 'text'`
-              : ` AND ${type} IN ('integer', 'real')`
-          sql += ` AND json_extract(data, '$.${key}') = ?`
-          params.push(value)
-        } else {
-          return []
-        }
-      }
-    }
+    const where = whereConditions(options?.where)
+    if (!where) return []
+    sql += where.sql
+    params.push(...where.params)
 
     if (options?.orderBy) {
       // Validate orderBy field to prevent SQL injection
       if (!validateOrderByField(options.orderBy)) {
-        throw new Error(`Invalid orderBy field: ${options.orderBy}`)
+        throw new ValidationError(`Invalid orderBy field: ${options.orderBy}`, [
+          { field: 'orderBy', message: 'Expected a field name' },
+        ])
       }
       sql += ` ORDER BY json_extract(data, '$.${options.orderBy}')`
       sql += options.order === 'desc' ? ' DESC' : ' ASC'
@@ -809,28 +824,15 @@ export class NS implements DigitalObjectsProvider {
     }
 
     // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
     sql += ` LIMIT ?`
-    params.push(limit)
+    params.push(effectiveLimit(options?.limit))
 
     if (options?.offset) {
       sql += ` OFFSET ?`
       params.push(options.offset)
     }
 
-    const rows = [...this.sql.exec(sql, ...params)]
-    const results = rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        noun: r['noun'] as string,
-        data: JSON.parse(r['data'] as string) as T,
-        createdAt: new Date(r['created_at'] as number),
-        updatedAt: new Date(r['updated_at'] as number),
-      }
-    })
-
-    return results
+    return [...this.sql.exec(sql, ...params)].map(thingFromRow<T>)
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
@@ -868,6 +870,7 @@ export class NS implements DigitalObjectsProvider {
   }
 
   async put<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>> {
+    requireThingId(id)
     await this.ensureInitialized()
 
     if (options?.validate) {
@@ -908,30 +911,17 @@ export class NS implements DigitalObjectsProvider {
     return this.sql.exec('DELETE FROM things WHERE id = ?', id).rowsWritten > 0
   }
 
-  async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
+  async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
     await this.ensureInitialized()
 
     // Escape LIKE wildcards (%, _, \) so they match literally
-    const q = `%${escapeLikePattern(query.toLowerCase())}%`
-    let sql = `SELECT * FROM things WHERE LOWER(data) LIKE ? ESCAPE '\\'`
-    const params: unknown[] = [q]
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    sql += ` LIMIT ?`
-    params.push(limit)
-
-    const rows = [...this.sql.exec(sql, ...params)]
-    return rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        noun: r['noun'] as string,
-        data: JSON.parse(r['data'] as string) as T,
-        createdAt: new Date(r['created_at'] as number),
-        updatedAt: new Date(r['updated_at'] as number),
-      }
-    })
+    const params: unknown[] = [`%${escapeLikePattern(query.toLowerCase())}%`]
+    let condition = `LOWER(data) LIKE ? ESCAPE '\\'`
+    if (options?.noun !== undefined) {
+      condition += ' AND noun = ?'
+      params.push(options.noun)
+    }
+    return this.select<T>(condition, params, options)
   }
 
   // ==================== Actions ====================
@@ -949,7 +939,7 @@ export class NS implements DigitalObjectsProvider {
       verb,
       subject ?? null,
       object ?? null,
-      data ? JSON.stringify(data) : null,
+      data === undefined ? null : JSON.stringify(data),
       ActionStatus.COMPLETED,
       now,
       now
@@ -1025,30 +1015,29 @@ export class NS implements DigitalObjectsProvider {
     options?: ListOptions
   ): Promise<Thing<T>[]> {
     const validDirection = validateDirection(direction)
-    const edgesList = await this.edges(id, verb, validDirection)
-    const relatedIds = new Set<string>()
+    await this.ensureInitialized()
 
-    for (const edge of edgesList) {
-      if (direction === 'out' || direction === 'both') {
-        if (edge.subject === id && edge.object) {
-          relatedIds.add(edge.object)
-        }
-      }
-      if (direction === 'in' || direction === 'both') {
-        if (edge.object === id && edge.subject) {
-          relatedIds.add(edge.subject)
-        }
-      }
+    const params: unknown[] = []
+    const ends = (end: string, other: string) => {
+      params.push(id, ...(verb ? [verb] : []))
+      return `SELECT ${end} AS id, rowid AS edge FROM actions WHERE ${other} = ?${
+        verb ? ' AND verb = ?' : ''
+      }`
     }
+    const edges = [
+      ...(validDirection === 'in' ? [] : [ends('object', 'subject')]),
+      ...(validDirection === 'out' ? [] : [ends('subject', 'object')]),
+    ].join(' UNION ALL ')
 
-    // Use batch query instead of N individual get() calls (fixes N+1 pattern)
-    let results = await this.getMany<T>([...relatedIds])
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+    // Each thing once, in the order of its first edge
+    const rows = this.sql.exec(
+      `SELECT things.* FROM (${edges}) AS edges JOIN things ON things.id = edges.id
+       GROUP BY things.id ORDER BY MIN(edges.edge) LIMIT ? OFFSET ?`,
+      ...params,
+      effectiveLimit(options?.limit),
+      options?.offset ?? 0
+    )
+    return [...rows].map(thingFromRow<T>)
   }
 
   async edges<T>(
@@ -1070,7 +1059,7 @@ export class NS implements DigitalObjectsProvider {
       sql = 'SELECT * FROM actions WHERE object = ?'
       params.push(id)
     } else {
-      sql = 'SELECT * FROM actions WHERE subject = ? OR object = ?'
+      sql = 'SELECT * FROM actions WHERE (subject = ? OR object = ?)'
       params.push(id, id)
     }
 
@@ -1081,11 +1070,40 @@ export class NS implements DigitalObjectsProvider {
 
     // Apply limit with safety bounds
     const limit = effectiveLimit(options?.limit)
-    sql += ' LIMIT ?'
-    params.push(limit)
+    sql += ' ORDER BY rowid LIMIT ? OFFSET ?'
+    params.push(limit, options?.offset ?? 0)
 
     const rows = [...this.sql.exec(sql, ...params)]
     return rows.map(actionFromRow<T>)
+  }
+
+  // ==================== Export ====================
+
+  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
+  async exportPage(
+    kind: 'things' | 'actions',
+    after = 0
+  ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    await this.ensureInitialized()
+
+    validateExportKind(kind)
+    const table = kind === 'things' ? 'things' : 'actions'
+    const decode = kind === 'things' ? thingFromRow : actionFromRow
+    const items: (Thing<unknown> | Action<unknown>)[] = []
+    let size = 0
+    // A rowid stays with its row, so deleting other rows does not move the next page
+    for (const row of this.sql.exec(
+      `SELECT rowid AS position, * FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+      after,
+      MAX_LIMIT
+    )) {
+      items.push(decode(row))
+      size += (row['data'] as string | null)?.length ?? 0
+      if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE)
+        return { items, next: row['position'] as number }
+    }
+    return { items }
   }
 
   // ==================== Batch Operations ====================
@@ -1212,7 +1230,7 @@ export class NS implements DigitalObjectsProvider {
           action.verb,
           action.subject ?? null,
           action.object ?? null,
-          action.data ? JSON.stringify(action.data) : null,
+          action.data === undefined ? null : JSON.stringify(action.data),
           ActionStatus.COMPLETED,
           now,
           now

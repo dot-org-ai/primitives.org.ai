@@ -6,6 +6,7 @@
  */
 
 import { ConflictError } from './errors.js'
+import { everyPage, relationActions } from './every-page.js'
 import type { DigitalObjectsProvider, Thing, ListOptions as DOListOptions } from './types.js'
 
 // These types match ai-database's DBProvider interface
@@ -124,7 +125,10 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     },
 
     async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
-      const things = await provider.list(type, options as DOListOptions)
+      const things = await everyPage(
+        (page) => provider.list(type, { ...options, ...page } as DOListOptions),
+        options
+      )
       return things.map(thingToEntity)
     },
 
@@ -133,8 +137,12 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       query: string,
       options?: SearchOptions
     ): Promise<Record<string, unknown>[]> {
-      const things = await provider.search(query, { ...options, where: { ...options?.where } })
-      // Filter by type since search is global
+      const where = { ...options?.where }
+      const things = await everyPage(
+        (page) => provider.search(query, { ...options, ...page, where, noun: type }),
+        options
+      )
+      // Not every provider knows the noun option
       return things.filter((t) => t.noun === type).map(thingToEntity)
     },
 
@@ -184,7 +192,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
       // ai-database expects related entities of a specific type via a relation
       // digital-objects uses verb as the relation type
-      const things = await provider.related(id, relation, 'both')
+      const things = await everyPage((page) => provider.related(id, relation, 'both', page))
       // Filter by expected type
       return things.filter((t) => t.noun === type).map(thingToEntity)
     },
@@ -207,8 +215,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     },
 
     async hasRelation(_fromType, fromId, relation, _toType, toId): Promise<boolean> {
-      const actions = await provider.listActions({ verb: relation, subject: fromId, object: toId })
-      return actions.length > 0
+      return (await relationActions(provider, fromId, relation, toId)).length > 0
     },
 
     async unrelate(
@@ -219,11 +226,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       toId: string
     ): Promise<void> {
       // Find the action(s) matching this relation and delete them
-      const actions = await provider.listActions({
-        verb: relation,
-        subject: fromId,
-        object: toId,
-      })
+      const actions = await relationActions(provider, fromId, relation, toId)
 
       // Delete all matching actions (for GDPR compliance)
       for (const action of actions) {

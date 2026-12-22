@@ -438,6 +438,42 @@ describe('DigitalObjectsProvider Contract', () => {
       expect(related).toHaveLength(DEFAULT_LIMIT)
     })
 
+    it('should look past edges to deleted things to fill a small limit in related()', async () => {
+      const source = await provider.create('Item', { name: 'source' })
+      const [gone, kept] = [await provider.create('Item', {}), await provider.create('Item', {})]
+      await provider.perform('connect', source.id, gone.id)
+      await provider.perform('connect', source.id, kept.id)
+      await provider.delete(gone.id)
+
+      const related = await provider.related(source.id, 'connect', 'out', { limit: 1 })
+      expect(related.map(({ id }) => id)).toEqual([kept.id])
+    })
+
+    it('should apply noun, order and offset before the limit in search()', async () => {
+      await provider.create('Other', { name: 'match b' })
+      for (const name of ['match c', 'match a', 'match b']) await provider.create('Item', { name })
+      const search = async (options: object) =>
+        (await provider.search<{ name: string }>('match', options)).map(({ data }) => data.name)
+      expect(await search({ noun: 'Item', limit: 1 })).toEqual(['match c'])
+      expect(await search({ noun: 'Item', orderBy: 'name', limit: 1, offset: 1 })).toEqual([
+        'match b',
+      ])
+      expect(await search({ orderBy: 'name', order: 'desc', limit: 1 })).toEqual(['match c'])
+      expect(await search({})).toHaveLength(4)
+    })
+
+    it('should apply where before the limit in search()', async () => {
+      await provider.create('Item', { name: 'match', draft: true })
+      const kept = await provider.create('Item', { name: 'match', draft: false })
+      await provider.create('Item', { name: 'match' })
+
+      const found = await provider.search('match', { where: { draft: false }, limit: 1 })
+      expect(found.map(({ id }) => id)).toEqual([kept.id])
+      expect(await provider.search('match', { where: { draft: 'false' } })).toEqual([])
+      expect(await provider.search('match', { where: {} })).toHaveLength(3)
+      await expect(provider.search('match', { where: { 'a.b': 1 } })).rejects.toThrow('a.b')
+    })
+
     it('should export DEFAULT_LIMIT and MAX_LIMIT constants', () => {
       expect(DEFAULT_LIMIT).toBe(100)
       expect(MAX_LIMIT).toBe(1000)

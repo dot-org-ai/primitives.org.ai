@@ -2,6 +2,7 @@
 import { env, SELF } from 'cloudflare:test'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker, { fetchNamespace, type Env } from '../src/ns-exports.js'
+import { createDBProviderAdapter } from '../src/ai-database-adapter.js'
 import { NSClient } from '../src/ns-client.js'
 import { sessions } from './owner.fixture.js'
 
@@ -56,6 +57,8 @@ const routes: [method: string, path: string, body?: string][] = [
   ['DELETE', '/actions/missing'],
   ['GET', '/edges/one'],
   ['GET', '/related/one'],
+  ['GET', '/export/things'],
+  ['GET', '/export/actions'],
   ['POST', '/batch/things', json({ noun: 'Post', items: [{ title: 'Batch' }] })],
   ['PATCH', '/batch/things', json({ updates: [{ id: 'one', data: { title: 'Changed' } }] })],
   ['DELETE', '/batch/things', json({ ids: ['one'] })],
@@ -208,6 +211,137 @@ describe('fetchNamespace', () => {
       500,
       'NAMESPACE_NOT_CONFIGURED'
     )
+  })
+})
+
+describe('the ai-database adapter over NS', () => {
+  it('relates and unrelates more than one page', async () => {
+    const client = stored(names().mine)
+    const adapter = createDBProviderAdapter(client)
+    const parts = await client.createMany(
+      'Part',
+      Array.from({ length: 1_000 }, (_, n) => ({ n }))
+    )
+    parts.push(...(await client.createMany('Part', [{ n: 1_000 }, { n: 1_001 }])))
+    const link = ({ id }: { id: string }) => ({ verb: 'has', subject: 'hub', object: id })
+    await client.performMany(parts.slice(0, 1_000).map(link))
+    await client.performMany(parts.slice(1_000).map(link))
+    // Several edges to one thing count once
+    await client.performMany(Array.from({ length: 1_000 }, () => link(parts[0]!)))
+    const related = async () => (await adapter.related('Part', 'hub', 'has')).length
+    expect(await adapter.list('Part')).toHaveLength(1_002)
+    expect(await related()).toBe(1_002)
+    await adapter.unrelate('Hub', 'hub', 'has', 'Part', parts[0]!.id)
+    expect(await related()).toBe(1_001)
+  })
+})
+
+describe('an orderBy that is no field name', () => {
+  it('is a mistake of the caller, not of the server', async () => {
+    const stub = env.NS.get(env.NS.newUniqueId())
+    for (const path of ['things?noun=Item', 'search?q=a']) {
+      const response = await stub.fetch(
+        `https://ns.test/${path}&orderBy=${encodeURIComponent("a') --")}`
+      )
+      expect(response.status, path).toBe(400)
+      expect(await response.text()).toContain('orderBy')
+    }
+  })
+})
+
+describe('the verb of edges() and related()', () => {
+  it('applies in every direction', async () => {
+    const client = stored(names().mine)
+    for (const id of ['a', 'b', 'c', 'd']) await client.create('Item', {}, id)
+    for (const verb of ['like', 'hide']) {
+      await client.perform(verb, 'a', verb === 'like' ? 'b' : 'c')
+      await client.perform(verb, verb === 'like' ? 'c' : 'd', 'a')
+    }
+    for (const [direction, ids] of [
+      ['out', ['b']],
+      ['in', ['c']],
+      ['both', ['b', 'c']],
+    ] as const) {
+      const edges = await client.edges('a', 'like', direction)
+      expect(edges.map(({ verb }) => verb)).toEqual(ids.map(() => 'like'))
+      const things = await client.related('a', 'like', direction)
+      expect(things.map(({ id }) => id).sort()).toEqual(ids)
+    }
+    expect(await client.edges('a', undefined, 'both')).toHaveLength(4)
+  })
+})
+
+describe('where in search()', () => {
+  it('is applied before the limit, with the types of its values', async () => {
+    const client = stored(names().mine)
+    const base = { text: 'needle 100%', draft: false, size: 5, note: null }
+    await client.createMany('Item', [
+      { ...base, draft: true, size: '5', note: 'a' },
+      { ...base },
+      { ...base, text: 'other' },
+      { text: 'needle', size: 6 },
+    ])
+    const search = async (where: Record<string, unknown>) =>
+      (await client.search('needle', { where, limit: 1 })).map(({ data }) => data)
+    for (const where of [{ draft: false }, { size: 5 }, { note: null }, { draft: false, size: 5 }])
+      expect(await search(where), JSON.stringify(where)).toEqual([base])
+    expect(await search({ note: undefined })).toEqual([{ text: 'needle', size: 6 }])
+    expect(await search({ size: { over: 4 } })).toEqual([])
+    expect(await client.search('needle', { where: {} })).toHaveLength(3)
+    await expect(search({ "a') OR 1=1 --": 1 })).rejects.toThrow('where')
+  })
+
+  it('comes with noun, order and offset, all before the limit', async () => {
+    const client = stored(names().mine)
+    await client.createMany('Other', [{ name: 'match b' }])
+    await client.createMany('Item', [{ name: 'match c' }, { name: 'match a' }, { name: 'match b' }])
+    const search = async (options: object) =>
+      (await client.search<{ name: string }>('match', options)).map(({ data }) => data.name)
+    expect(await search({ noun: 'Item', limit: 1 })).toEqual(['match c'])
+    expect(await search({ noun: 'Item', orderBy: 'name', limit: 1, offset: 1 })).toEqual([
+      'match b',
+    ])
+    expect(await search({ orderBy: 'name', order: 'desc', limit: 1 })).toEqual(['match c'])
+    await expect(search({ orderBy: "a') --" })).rejects.toThrow('NS request failed')
+  })
+
+  it('filters what an NS from before it returns', async () => {
+    const things = [
+      { noun: 'Item', data: { draft: true } },
+      { noun: 'Item', data: { draft: false } },
+      { noun: 'Other', data: { draft: false } },
+    ]
+    const client = new NSClient({ baseUrl: base, fetch: async () => Response.json(things) })
+    const where = { draft: false }
+    expect(await client.search('needle', { noun: 'Item', where })).toEqual([things[1]])
+  })
+})
+
+describe('the limit of related() and edges()', () => {
+  it('reaches the object, above and below the default of 100', async () => {
+    const client = stored(names().mine)
+    const things = await client.createMany(
+      'Item',
+      Array.from({ length: 150 }, (_, index) => ({ index }))
+    )
+    await client.performMany(things.map(({ id }) => ({ verb: 'link', subject: 'hub', object: id })))
+    const counts = async (limit?: number) => {
+      const options = limit === undefined ? undefined : { limit }
+      return [
+        (await client.related('hub', 'link', 'out', options)).length,
+        (await client.edges('hub', 'link', 'out', options)).length,
+      ]
+    }
+    expect(await counts()).toEqual([100, 100])
+    expect(await counts(500)).toEqual([150, 150])
+    expect(await counts(20)).toEqual([20, 20])
+
+    const pages = [0, 100].map((offset) => ({ limit: 100, offset }))
+    for (const read of ['related', 'edges'] as const) {
+      const read100 = (page: object) => client[read]('hub', 'link', 'both', page)
+      const ids = (await Promise.all(pages.map(read100))).flat().map(({ id }) => id)
+      expect([ids.length, new Set(ids).size]).toEqual([150, 150])
+    }
   })
 })
 

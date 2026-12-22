@@ -62,4 +62,18 @@ export function replacesSafely(open: () => Promise<Run> | Run, atomic = true) {
       expect(await things.get('one')).toEqual(before)
     })
   })
+
+  it('refuses an empty id, which no route could address', async () => {
+    await (
+      await open()
+    )(async (things) => {
+      const data = { title: 'lost' }
+      await expect(things.create('Post', data, '')).rejects.toThrow(/\bid\b/)
+      if (things.put) await expect(things.put('Post', data, '')).rejects.toThrow(/\bid\b/)
+      await expect(importJSONL(things, line({ id: '', noun: 'Post', data }))).rejects.toThrow(
+        /\bid\b/
+      )
+      expect(await things.list('Post')).toEqual([])
+    })
+  })
 }

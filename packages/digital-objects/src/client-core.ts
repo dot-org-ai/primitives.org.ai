@@ -7,7 +7,9 @@ import type {
   Thing,
   Action,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
+  ExportPage,
   Direction,
 } from './types.js'
 
@@ -22,9 +24,13 @@ import type {
 export interface DigitalObjectsAPI {
   // Nouns
   defineNoun(def: NounDefinition): Promise<Noun>
+  getNoun(name: string): Promise<Noun | null>
+  listNouns(): Promise<Noun[]>
 
   // Verbs
   defineVerb(def: VerbDefinition): Promise<Verb>
+  getVerb(name: string): Promise<Verb | null>
+  listVerbs(): Promise<Verb[]>
 
   // Things (CRUD)
   create<T>(noun: string, data: T, id?: string): Promise<Thing<T>>
@@ -37,14 +43,24 @@ export interface DigitalObjectsAPI {
   // Relationships
   relate<T>(subject: string, verb: string, object: string, data?: T): Promise<Action<T>>
   unrelate(subject: string, verb: string, object: string): Promise<boolean>
-  related<T>(id: string, verb?: string, direction?: Direction): Promise<Thing<T>[]>
+  related<T>(
+    id: string,
+    verb?: string,
+    direction?: Direction,
+    options?: ListOptions
+  ): Promise<Thing<T>[]>
 
   // Actions
   perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>>
   listActions<T>(options?: ActionOptions): Promise<Action<T>[]>
+  deleteAction(id: string): Promise<boolean>
+
+  // Export
+  exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
 
   // Search
-  search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]>
+  search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]>
 }
 
 // ==================== Client Options ====================

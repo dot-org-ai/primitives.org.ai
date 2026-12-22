@@ -13,8 +13,11 @@ import type {
   Thing,
   Action,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
+  ExportPage,
 } from './types.js'
+import { validateExportKind } from './types.js'
 import { NotFoundError, ServerError, NetworkError } from './errors.js'
 
 type ActionJSON<T> = Omit<Action<T>, 'createdAt' | 'completedAt'> & {
@@ -200,21 +203,31 @@ export class NSClient implements DigitalObjectsProvider {
   }
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
-    const params = new URLSearchParams({ noun })
+    return this.requestThings('/things', new URLSearchParams({ noun }), options)
+  }
+
+  /** Request things with these options. */
+  private async requestThings<T>(
+    path: string,
+    params: URLSearchParams,
+    options?: ThingSearchOptions
+  ): Promise<Thing<T>[]> {
     if (options?.limit !== undefined) params.set('limit', String(options.limit))
     if (options?.offset) params.set('offset', String(options.offset))
     if (options?.orderBy) params.set('orderBy', options.orderBy)
     if (options?.order) params.set('order', options.order)
+    if (options?.noun !== undefined) params.set('noun', options.noun)
     const filters = Object.entries(options?.where ?? {})
     for (const [key, value] of filters) {
       params.set(`where.${key}`, JSON.stringify(value) ?? '')
     }
 
-    const results = await this.request<Thing<T>[]>('/things', undefined, params)
-    // Older namespaces ignore typed filters. Keep unrelated rows out of their responses.
-    if (!filters.length) return results
-    return results.filter(({ data }) =>
-      filters.every(([key, value]) => (data as Record<string, unknown>)[key] === value)
+    const results = await this.request<Thing<T>[]>(path, undefined, params)
+    // Older namespaces ignore some filters. Keep unrelated rows out of their responses.
+    return results.filter(
+      ({ noun, data }) =>
+        (options?.noun === undefined || noun === options.noun) &&
+        filters.every(([key, value]) => (data as Record<string, unknown>)[key] === value)
     )
   }
 
@@ -243,10 +256,8 @@ export class NSClient implements DigitalObjectsProvider {
     return result.deleted
   }
 
-  async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
-    const params = new URLSearchParams({ q: query })
-    if (options?.limit) params.set('limit', String(options.limit))
-    return this.request('/search', undefined, params)
+  async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
+    return this.requestThings('/search', new URLSearchParams({ q: query }), options)
   }
 
   // ==================== Actions ====================
@@ -297,28 +308,59 @@ export class NSClient implements DigitalObjectsProvider {
   async related<T>(
     id: string,
     verb?: string,
-    direction?: 'out' | 'in' | 'both'
+    direction?: 'out' | 'in' | 'both',
+    options?: ListOptions
   ): Promise<Thing<T>[]> {
     const params = new URLSearchParams()
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
+    if (options?.limit !== undefined) params.set('limit', String(options.limit))
+    if (options?.offset) params.set('offset', String(options.offset))
     return this.request(`/related/${encodeURIComponent(id)}`, undefined, params)
   }
 
   async edges<T>(
     id: string,
     verb?: string,
-    direction?: 'out' | 'in' | 'both'
+    direction?: 'out' | 'in' | 'both',
+    options?: ListOptions
   ): Promise<Action<T>[]> {
     const params = new URLSearchParams()
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
+    if (options?.limit !== undefined) params.set('limit', String(options.limit))
+    if (options?.offset) params.set('offset', String(options.offset))
     const edges = await this.request<ActionJSON<T>[]>(
       `/edges/${encodeURIComponent(id)}`,
       undefined,
       params
     )
     return edges.map(decodeAction)
+  }
+
+  // ==================== Export ====================
+
+  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
+  async exportPage(
+    kind: 'things' | 'actions',
+    after?: number
+  ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    validateExportKind(kind)
+    const params = new URLSearchParams()
+    if (after !== undefined) params.set('after', String(after))
+    try {
+      if (kind === 'things') return await this.request(`/export/things`, undefined, params)
+      const page = await this.request<ExportPage<ActionJSON<unknown>>>(
+        '/export/actions',
+        undefined,
+        params
+      )
+      return { ...page, items: page.items.map(decodeAction) }
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error
+      throw new ServerError('This NS has no GET /export. Update the NS Worker.', 404)
+    }
   }
 
   // ==================== Batch Operations ====================
