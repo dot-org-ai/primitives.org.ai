@@ -9,6 +9,7 @@
 
 import type { DatabaseSchema } from '../types.js'
 import type { DBProvider } from './provider.js'
+import { upsertEntity } from './upsert.js'
 
 // =============================================================================
 // Types
@@ -195,16 +196,7 @@ export async function setSchemaVersion(
     data['description'] = description
   }
 
-  // Try to get existing record
-  const existing = await provider.get(SCHEMA_META_TYPE, SCHEMA_VERSION_ID)
-
-  if (existing) {
-    // Update existing record
-    await provider.update(SCHEMA_META_TYPE, SCHEMA_VERSION_ID, data)
-  } else {
-    // Create new record
-    await provider.create(SCHEMA_META_TYPE, SCHEMA_VERSION_ID, data)
-  }
+  await upsertEntity(provider, SCHEMA_META_TYPE, SCHEMA_VERSION_ID, data)
 }
 
 /**

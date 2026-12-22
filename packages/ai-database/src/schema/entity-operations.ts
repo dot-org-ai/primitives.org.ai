@@ -39,7 +39,8 @@ import {
   dropDraftText,
   markPlaceholders,
 } from './cascade.js'
-import { recordWrites } from './recorded-writes.js'
+import { generateId, recordWrites } from './recorded-writes.js'
+import { upsertEntity } from './upsert.js'
 import { resolveBackwardFuzzy, getFuzzyThreshold } from './semantic.js'
 import {
   isNotFoundError,
@@ -214,11 +215,7 @@ export function storedEntityOperations<T>(
     async upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        const existing = await provider.get(typeName, id)
-        const result = existing
-          ? await provider.update(typeName, id, data)
-          : await provider.create(typeName, id, data)
-        return hydrate(result) as T
+        return hydrate(await upsertEntity(provider, typeName, id, data)) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -436,12 +433,13 @@ export function createEntityOperations<T>(
       idOrData: string | Omit<T, '$id' | '$type'>,
       maybeData?: Omit<T, '$id' | '$type'>
     ): Promise<T> {
-      const entityId = (typeof idOrData === 'string' && idOrData) || crypto.randomUUID()
+      let entityId = typeof idOrData === 'string' ? idOrData : ''
       const data = typeof idOrData === 'string' ? maybeData! : idOrData
 
       try {
         // Referenced entities are created outside the transaction, so that they can be searched
         const { provider, undo } = recordWrites(await resolveProvider())
+        entityId ||= generateId(provider)
 
         // Use transaction if provider supports it, to ensure atomicity of cascade
         const useTransaction = hasTransactionSupport(provider)
