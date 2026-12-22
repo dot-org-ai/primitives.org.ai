@@ -164,10 +164,10 @@ export interface DatabaseWorkerService {
  */
 export interface WorkerProviderOptions {
   /**
-   * Namespace for scoping database operations.
-   * When provided, operations are scoped to this namespace.
+   * Not supported, and throws. `open()` or the grant of a `DatabaseServiceCore` fixes the namespace
+   * of a service, so open one service for each namespace.
    */
-  namespace?: string
+  namespace?: never
 
   /**
    * Called when the worker refuses or fails a call whose provider method returns no promise.
@@ -181,6 +181,9 @@ export interface WorkerProviderOptions {
  *
  * This adapter bridges the gap between the Cloudflare Worker RPC interface
  * and the DBProvider interface used by ai-database's DB() factory.
+ *
+ * The provider reads and writes the namespace that `worker` was opened for. To isolate tenants, open a
+ * service for each one, as "/worker Export" in the README describes.
  *
  * @param worker - The worker service binding (from env.AI_DATABASE.open())
  * @param options - Optional configuration
@@ -213,6 +216,15 @@ export function createWorkerProvider(
   worker: DatabaseWorkerService,
   options: WorkerProviderOptions = {}
 ): DBProviderExtended {
+  // Refused even when undefined, as from an unset variable: the caller expects isolation
+  if ('namespace' in options) {
+    throw new Error(
+      'createWorkerProvider() cannot select a namespace. Remove the option, and open the service ' +
+        "for that namespace: env.AI_DATABASE.open('name') refuses any but the configured one, and " +
+        'new DatabaseServiceCore({ namespace, authorize }) grants one to each caller'
+    )
+  }
+
   const logError: NonNullable<WorkerProviderOptions['onError']> = (error, method) =>
     console.error(`[ai-database] ${method}() failed on the worker`, error)
 

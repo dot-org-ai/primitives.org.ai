@@ -718,6 +718,9 @@ export default class Tenants extends WorkerEntrypoint {
 The namespace is the whole boundary, so tenants that are granted the same name share
 its data. Names are 1-64 letters, digits, hyphens or underscores.
 
+`createWorkerProvider(service)` uses the namespace its service was opened for. It has no
+`namespace` option of its own and throws if given one, so create one provider per service.
+
 #### Events over RPC
 
 A handler passed to `on()` over RPC hears the events caused by calls on the same service
