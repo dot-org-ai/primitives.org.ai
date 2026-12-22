@@ -57,6 +57,8 @@ import type { WorkflowDefinition, WorkflowAction, WorkflowTrigger } from './type
  *   ],
  * })
  * ```
+ *
+ * @deprecated Use `WorkflowBuilder` from `ai-workflows`, which builds a workflow that runs.
  */
 export function Workflow(definition: WorkflowDefinition): WorkflowDefinition {
   if (!definition.name) {
@@ -199,6 +201,9 @@ export function parseWaitDuration(duration: string): number {
 
 /**
  * Evaluate condition (simple implementation)
+ *
+ * @deprecated Use `WorkflowBuilder.when` from `ai-workflows`. This one passes the
+ * condition to `eval`, so never give it untrusted input.
  */
 export function evaluateCondition(condition: string, context: Record<string, unknown>): boolean {
   // This is a simplified implementation
@@ -237,6 +242,8 @@ function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
 
 /**
  * Validate workflow definition
+ *
+ * @deprecated Use `WorkflowBuilder` from `ai-workflows`.
  */
 export function validateWorkflow(workflow: WorkflowDefinition): {
   valid: boolean

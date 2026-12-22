@@ -131,6 +131,9 @@ function validateAndNormalizeGoal(goal: GoalDefinition): GoalDefinition {
 
 /**
  * Update goal progress
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * It derives status from evidence.
  */
 export function updateProgress(goal: GoalDefinition, progress: number): GoalDefinition {
   if (progress < 0 || progress > 100) {
@@ -157,6 +160,9 @@ export function updateProgress(goal: GoalDefinition, progress: number): GoalDefi
 
 /**
  * Mark goal as at-risk
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * It derives status from evidence.
  */
 export function markAtRisk(goal: GoalDefinition): GoalDefinition {
   return {
@@ -167,6 +173,9 @@ export function markAtRisk(goal: GoalDefinition): GoalDefinition {
 
 /**
  * Mark goal as completed
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * It derives status from evidence.
  */
 export function complete(goal: GoalDefinition): GoalDefinition {
   return {
@@ -223,6 +232,8 @@ export function calculateOverallProgress(goals: GoalDefinition[]): number {
 
 /**
  * Check for circular dependencies
+ *
+ * @deprecated Use `validateObjectives` from `business-as-code/objectives`.
  */
 export function hasCircularDependencies(goals: GoalDefinition[]): boolean {
   const goalMap = new Map(goals.map((g) => [g.name, g]))
@@ -282,6 +293,8 @@ export function sortByDependencies(goals: GoalDefinition[]): GoalDefinition[] {
 
 /**
  * Validate goals
+ *
+ * @deprecated Use `validateObjectives` from `business-as-code/objectives`.
  */
 export function validateGoals(goals: GoalDefinition[]): { valid: boolean; errors: string[] } {
   const errors: string[] = []

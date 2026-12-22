@@ -140,40 +140,39 @@ $.log('kpi-updated', { kpi: 'MRR', value: 100000 })
 
 ## Context Functions
 
-For more control over context, use the dedicated functions:
+Give each business its own `$`. Its context reaches only the code you pass it to:
 
 ```typescript
-import { updateContext, getContext, resetContext } from 'business-as-code'
+import { createDollar } from 'business-as-code'
 
-// Set context
-updateContext({
-  business: company,
-  goals: goals,
-  kpis: kpiList,
-  financials: metrics,
+const $ = createDollar({
+  context: {
+    business: company,
+    goals: goals,
+    kpis: kpiList,
+    financials: metrics,
+  },
 })
 
-// Get current context
-const ctx = getContext()
-console.log(ctx.business?.name)
-
-// Reset context
-resetContext()
+console.log($.context.business?.name)
 ```
+
+`updateContext`, `getContext` and `resetContext` are deprecated. They change one context that every importer shares.
 
 ## Creating Custom Operations
 
-Create a customized operations helper:
+Set the default currency on the business:
 
 ```typescript
-import { createBusinessOperations } from 'business-as-code'
+import { createDollar } from 'business-as-code'
 
-const ops = createBusinessOperations({
-  currency: 'EUR',
-  locale: 'de-DE',
+const $ = createDollar({
+  context: {
+    business: { name: 'Acme GmbH', metadata: { currency: 'EUR' } },
+  },
 })
 
-ops.format(1234.56)  // "1.234,56 €"
+$.format(1234.56)  // "€1,234.56"
 ```
 
 ## Type Definition

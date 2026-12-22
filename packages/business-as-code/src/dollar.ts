@@ -33,6 +33,8 @@ export const $: Dollar = createDollar()
 
 /**
  * Update business context
+ *
+ * @deprecated Use `createDollar({ context })`. Every importer shares this context.
  */
 export function updateContext(updates: Partial<BusinessContext>): void {
   Object.assign($.context, updates)
@@ -40,6 +42,8 @@ export function updateContext(updates: Partial<BusinessContext>): void {
 
 /**
  * Get current business context
+ *
+ * @deprecated Use `createDollar({ context })`. Every importer shares this context.
  */
 export function getContext(): BusinessContext {
   return $.context
@@ -47,6 +51,8 @@ export function getContext(): BusinessContext {
 
 /**
  * Reset business context
+ *
+ * @deprecated Use `createDollar({ context })`. Every importer shares this context.
  */
 export function resetContext(): void {
   Object.keys($.context).forEach((key) => {

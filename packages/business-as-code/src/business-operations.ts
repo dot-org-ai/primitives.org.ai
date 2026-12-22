@@ -48,6 +48,8 @@ import {
  * // Calculate runway
  * console.log($.runway(100000, 10000)) // 10
  * ```
+ *
+ * @deprecated Use `createDollar({ context })`, which returns the same members and can be extended.
  */
 export function createBusinessOperations(initialContext?: BusinessContext): BusinessOperations {
   const context: BusinessContext = initialContext || {}

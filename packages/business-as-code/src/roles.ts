@@ -645,6 +645,8 @@ export function findRoleForTask(
 
 /**
  * Create a task assignment
+ *
+ * @deprecated Use `createTask` from `digital-tasks`, which stores the task.
  */
 export function createTaskAssignment(
   taskId: string,
@@ -668,6 +670,8 @@ export function createTaskAssignment(
 
 /**
  * Transition task assignment status
+ *
+ * @deprecated Use `startTask`, `completeTask`, `failTask` or `cancelTask` from `digital-tasks`.
  */
 export function transitionTaskStatus(
   assignment: TaskAssignment,

@@ -229,6 +229,9 @@ export function calculateConfidence(keyResults: KeyResult[]): number {
 
 /**
  * Update key result current value
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function updateKeyResult(
   okr: OKRDefinition,
@@ -273,6 +276,9 @@ function determineOKRStatus(progress: number, confidence: number): OKRDefinition
 
 /**
  * Check if key result is on track
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function isKeyResultOnTrack(kr: KeyResult): boolean {
   const progress = kr.progress ?? calculateKeyResultProgress(kr)
@@ -281,6 +287,9 @@ export function isKeyResultOnTrack(kr: KeyResult): boolean {
 
 /**
  * Check if OKR is on track
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function isOKROnTrack(okr: OKRDefinition): boolean {
   const progress = calculateOKRProgress(okr)
@@ -289,6 +298,9 @@ export function isOKROnTrack(okr: OKRDefinition): boolean {
 
 /**
  * Get key results that are on track
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function getKeyResultsOnTrack(okr: OKRDefinition): KeyResult[] {
   return okr.keyResults?.filter(isKeyResultOnTrack) || []
@@ -296,6 +308,9 @@ export function getKeyResultsOnTrack(okr: OKRDefinition): KeyResult[] {
 
 /**
  * Get key results that are at risk
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Each key result states its own bound.
  */
 export function getKeyResultsAtRisk(okr: OKRDefinition): KeyResult[] {
   return okr.keyResults?.filter((kr) => !isKeyResultOnTrack(kr)) || []
@@ -376,6 +391,8 @@ export function compareOKRPerformance(
 
 /**
  * Validate OKR definitions
+ *
+ * @deprecated Use `validateObjectives` from `business-as-code/objectives`.
  */
 export function validateOKRs(okrs: OKRDefinition[]): { valid: boolean; errors: string[] } {
   const errors: string[] = []

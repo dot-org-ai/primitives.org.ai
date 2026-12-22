@@ -43,6 +43,8 @@ import type { ProductDefinition, RoadmapItem } from './types.js'
  *   ],
  * })
  * ```
+ *
+ * @deprecated Use `Product` from `digital-products`, and `business-as-code/finance` for prices.
  */
 export function Product(definition: ProductDefinition): ProductDefinition {
   if (!definition.name) {
@@ -61,6 +63,8 @@ export function Product(definition: ProductDefinition): ProductDefinition {
 
 /**
  * Calculate gross margin for a product
+ *
+ * @deprecated Use `calculateFinancialGrossMargin`. This one returns 0 when the cost is 0.
  */
 export function calculateGrossMargin(product: ProductDefinition): number {
   if (!product.price || !product.cogs) return 0

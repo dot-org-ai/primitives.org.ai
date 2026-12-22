@@ -27,6 +27,8 @@ import type { ServiceDefinition } from './types.js'
  *   },
  * })
  * ```
+ *
+ * @deprecated Use `Service` from `services-as-software`.
  */
 export function Service(definition: ServiceDefinition): ServiceDefinition {
   if (!definition.name) {
@@ -54,7 +56,10 @@ export function calculateHourlyPrice(service: ServiceDefinition, hours: number):
 /**
  * Calculate monthly retainer equivalent
  */
-export function calculateMonthlyRetainer(service: ServiceDefinition, hoursPerMonth: number): number {
+export function calculateMonthlyRetainer(
+  service: ServiceDefinition,
+  hoursPerMonth: number
+): number {
   if (service.pricingModel !== 'hourly' || !service.price) {
     throw new Error('Service must use hourly pricing model')
   }
