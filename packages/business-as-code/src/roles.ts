@@ -10,7 +10,7 @@
  */
 
 import type { Role as OrgRole, RoleType as OrgRoleType, RoleWorkerType } from 'org.ai'
-import type { Worker, WorkerRef } from 'digital-workers'
+import type { WorkerRef } from 'digital-workers'
 
 // Re-export for convenience
 export type { Worker, WorkerRef } from 'digital-workers'

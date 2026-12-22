@@ -16,9 +16,9 @@ import type {
   AgentHistoryEntry,
   ApprovalRequest,
   ApprovalResult,
-  ApprovalStatus,
 } from './types.js'
 import { executeApproval } from './actions.js'
+import type { AIFunctionDefinition } from 'ai-functions'
 
 // ============================================================================
 // Zod schemas for runtime validation of AI responses
@@ -563,7 +563,7 @@ async function executeAgenticTask<TResult>(
   task: string,
   context: unknown,
   systemPrompt: string,
-  tools: import('ai-functions').AIFunctionDefinition[],
+  tools: AIFunctionDefinition[],
   maxIterations: number
 ): Promise<TResult> {
   let iteration = 0

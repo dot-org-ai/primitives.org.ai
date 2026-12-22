@@ -23,7 +23,6 @@ import {
 } from '../../../verification/franchise/desk.mjs'
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof SQLite
-const day = 86_400_000
 const scope = owner(1)
 const key = JSON.stringify([scope.tenant, scope.company, scope.startup, scope.environment])
 

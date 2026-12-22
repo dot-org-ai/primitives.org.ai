@@ -15,7 +15,7 @@ import {
   removeFeature,
   validateProduct,
 } from '../src/product.js'
-import type { ProductDefinition, RoadmapItem } from '../src/types.js'
+import type { ProductDefinition } from '../src/types.js'
 
 describe('Product', () => {
   describe('Product()', () => {

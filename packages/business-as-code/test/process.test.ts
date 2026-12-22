@@ -18,7 +18,7 @@ import {
   removeStep,
   validateProcess,
 } from '../src/process.js'
-import type { ProcessDefinition, ProcessStep, ProcessMetric } from '../src/types.js'
+import type { ProcessDefinition, ProcessMetric } from '../src/types.js'
 
 describe('Process', () => {
   describe('Process()', () => {

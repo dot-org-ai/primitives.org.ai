@@ -262,7 +262,11 @@ export function Team(config: {
   /**
    * Send message to specific team members
    */
-  async function sendTo(memberIds: string[], message: string, channelType?: string): Promise<void> {
+  async function sendTo(
+    memberIds: string[],
+    message: string,
+    _channelType?: string
+  ): Promise<void> {
     const members = team.members.filter((m) => memberIds.includes(m.id))
 
     if (members.length === 0) {

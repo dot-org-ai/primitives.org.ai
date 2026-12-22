@@ -215,7 +215,7 @@ export async function executeApproval<TResult = unknown>(
   // Generate approval UI based on channel
   const uiSchema = getApprovalUISchema(request.channel || 'web')
 
-  const result = await generateObject({
+  await generateObject({
     model: 'sonnet',
     schema: uiSchema,
     system: `Generate ${request.channel || 'web'} UI/content for an approval request.`,

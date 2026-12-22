@@ -9,7 +9,7 @@
  * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys like ANTHROPIC_API_KEY)
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import {
   Agent,
   Role,
@@ -24,8 +24,6 @@ import {
   findBestMemberForTask,
   type AgentType,
   type RoleType,
-  type TeamInstance,
-  type GoalsInstance,
 } from '../src/index.js'
 
 // Skip tests if no gateway configured

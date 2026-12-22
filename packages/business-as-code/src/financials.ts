@@ -2,7 +2,7 @@
  * Financial metrics and calculations
  */
 
-import type { FinancialMetrics, FinancialStatement, Currency, TimePeriod } from './types.js'
+import type { FinancialMetrics, FinancialStatement, Currency } from './types.js'
 
 /**
  * Calculate financial metrics from basic inputs

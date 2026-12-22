@@ -4,28 +4,18 @@
 
 import { describe, it, expect } from 'vitest'
 import {
-  // Types
   StandardDimensions,
   StandardMeasures,
   CalculatedMetrics,
-
-  // Builders
   query,
-  QueryBuilder,
   view,
-  ViewBuilder,
   dashboard,
-  DashboardBuilder,
-
-  // Pre-built queries
   MrrOverview,
   ArrBySegment,
   CohortRetention,
   UnitEconomics,
   RevenueByChannel,
   GrowthMetrics,
-
-  // Pre-built dashboards
   ExecutiveDashboard,
 } from '../src/queries.js'
 

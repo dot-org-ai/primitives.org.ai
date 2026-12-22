@@ -19,13 +19,13 @@ const greeter = { name: 'greeter', members: () => ({ greet: (name: string) => na
 const finance: BusinessOperations = $
 check<Equal<ReturnType<typeof $.format>, string>>()
 // @ts-expect-error no workflow is bound
-$.on
+void $.on
 // @ts-expect-error typos stay errors
 $.fromat(1)
 
 // Extensions are typed, and only on the result.
-const greeting = $.extend(greeter)
-check<Equal<ReturnType<typeof greeting.greet>, number>>()
+const _greeting = $.extend(greeter)
+check<Equal<ReturnType<typeof _greeting.greet>, number>>()
 // @ts-expect-error the original is unchanged
 $.greet('Ada')
 
@@ -54,8 +54,8 @@ const full = bound.extend(greeter).extend(workers)
 full.on.Order.placed<{ total: number }>(async (order, $) => {
   check<Equal<typeof order, { total: number }>>()
   $.margin(order.total, $.greet('Ada'))
-  const notified = await $.notify('finance', 'placed')
-  check<Equal<typeof notified, NotifyResult>>()
+  const _notified = await $.notify('finance', 'placed')
+  check<Equal<typeof _notified, NotifyResult>>()
   // @ts-expect-error not a member
   $.missing()
 })
@@ -73,7 +73,7 @@ remote.users.get('u1').then(({ id }) => id.length)
 // @ts-expect-error wrong input type
 remote.users.get(1)
 // @ts-expect-error a remote alone cannot register handlers
-remote.on
+void remote.on
 const untyped = createDollar<UntypedRemote>({ remote: {} as UntypedRemote })
 untyped.any.path.at.all({ works: true })
 check<Equal<ReturnType<typeof untyped.format>, string>>()
@@ -85,7 +85,7 @@ const pricing = {
     markup: (cost: number, percent: number) => $.format(cost * (1 + percent / 100)),
   }),
 } satisfies DollarExtension<object, typeof $>
-const marked = $.extend(pricing).markup(100, 25)
-check<Equal<typeof marked, string>>()
+const _marked = $.extend(pricing).markup(100, 25)
+check<Equal<typeof _marked, string>>()
 
 export { finance, asWorkflow, asFinance, extendedWorkflow }
