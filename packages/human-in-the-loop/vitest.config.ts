@@ -15,7 +15,7 @@ export default defineWorkersConfig({
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
           durableObjects: {
-            HUMAN_REVIEW_STATE: 'HumanReviewWorker',
+            HUMAN_REVIEW_STATE: 'HumanReviewStateDO',
           },
         },
       },

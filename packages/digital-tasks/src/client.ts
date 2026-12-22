@@ -30,6 +30,7 @@ export type {
   CreateTaskOptions,
   ScheduleOptions,
   ExecuteOptions,
+  AttemptOptions,
   ListOptions,
   EnqueueOptions,
   TaskStats,

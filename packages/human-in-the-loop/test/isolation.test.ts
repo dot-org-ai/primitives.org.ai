@@ -1,0 +1,180 @@
+/** Partition checks against real review Durable Objects in the Workers runtime. */
+import { describe, expect, it } from 'vitest'
+import { createExecutionContext, env, runInDurableObject } from 'cloudflare:test'
+import { scopeName, type Scope } from 'digital-objects/scope'
+import {
+  HumanReviewServiceCore,
+  HumanReviewStateDO,
+  HumanReviewWorker,
+  type Env,
+} from '../src/worker.js'
+
+const base: Scope = { tenant: 'one', env: 'test', ns: 'shop', branch: 'main', variant: 'one/two' }
+const second: Scope = { ...base, tenant: 'two' }
+const others: [string, Scope][] = [
+  ['tenant', second],
+  ['env', { ...base, env: 'live' }],
+  ['ns', { ...base, ns: 'other' }],
+  ['branch', { ...base, branch: 'preview' }],
+  ['variant', { ...base, variant: 'control' }],
+  ['separator', { ...base, branch: 'main/one', variant: 'two' }],
+]
+const params = {
+  type: 'approval',
+  title: 'Publish release',
+  description: 'Approve the release',
+  content: { version: '1' },
+} as const
+
+const open = (scope: Scope) => new HumanReviewServiceCore(env, { scope })
+const owner = (scope: Scope) =>
+  env.HUMAN_REVIEW_STATE.get(env.HUMAN_REVIEW_STATE.idFromName(scopeName(scope)))
+
+// Construct a second owner over the same storage, as eviction and restart do.
+function restarted<T>(scope: Scope, use: (owner: HumanReviewStateDO) => Promise<T>): Promise<T> {
+  return runInDurableObject(owner(scope), (_, state) => use(new HumanReviewStateDO(state, env)))
+}
+
+// Copy a record between owners, so that both scopes hold the same local ID.
+async function twins(scope: Scope) {
+  const { id } = await open(base).requestReview({ ...params, assignee: 'reviewer' })
+  const record = await runInDurableObject(owner(base), (_, state) =>
+    state.storage.get(`review:${id}`)
+  )
+  await runInDurableObject(owner(scope), (_, state) => state.storage.put(`review:${id}`, record))
+  return id
+}
+
+describe.each(others)('two scopes that differ in %s', (_, scope) => {
+  it('keep identical review IDs apart through a decision and a restart', async () => {
+    const id = await twins(scope)
+    const untouched = await restarted(scope, (state) => state.getRequest(id))
+    expect(untouched).toMatchObject({ id, status: 'pending' })
+
+    const mine = open(base)
+    await mine.updateStatus(id, 'in_progress', 'reviewer')
+    await mine.addFeedback({ requestId: id, feedbackBy: 'reviewer', comments: 'Ours' })
+    await mine.escalate(id, { to: 'lead' })
+    await mine.assign(id, 'reviewer')
+    await mine.approve(id, { decidedBy: 'reviewer' })
+
+    const theirs = await restarted(scope, async (state) => ({
+      request: await state.getRequest(id),
+      decision: await state.getDecision(id),
+      feedback: await state.listFeedback(id),
+      stats: await state.getQueueStats(),
+    }))
+    expect(theirs).toMatchObject({ request: untouched, decision: null, feedback: [] })
+    expect(theirs.stats).toMatchObject({ total: 1, pending: 1, completed: 0 })
+
+    const restored = await restarted(base, async (state) => ({
+      request: await state.getRequest(id),
+      decision: await state.getDecision(id),
+      feedback: await state.listFeedback(id),
+    }))
+    expect(restored).toMatchObject({
+      request: { status: 'completed', respondedBy: 'reviewer', createdAt: expect.any(Date) },
+      decision: { decision: 'approved', decidedAt: expect.any(Date) },
+      feedback: [{ comments: 'Ours' }],
+    })
+  })
+})
+
+describe('cross-tenant references', () => {
+  it('cannot read or change a review that exists only in another scope', async () => {
+    const { id } = await open(second).requestReview(params)
+    const mine = open(base)
+    expect(await mine.getRequest(id)).toBeNull()
+    expect(await mine.getDecision(id)).toBeNull()
+    expect(await mine.listFeedback(id)).toEqual([])
+    expect(await mine.getQueue()).toEqual([])
+    for (const attempt of [
+      () => mine.approve(id, { decidedBy: 'x' }),
+      () => mine.reject(id, { decidedBy: 'x', reason: 'x' }),
+      () => mine.escalate(id, { to: 'x' }),
+      () => mine.assign(id, 'x'),
+      () => mine.updateStatus(id, 'completed'),
+      () => mine.addFeedback({ requestId: id, feedbackBy: 'x', comments: 'x' }),
+    ]) {
+      await expect(attempt()).rejects.toThrow(`Request not found: ${id}`)
+    }
+    expect(await open(second).getRequest(id)).toMatchObject({ status: 'pending' })
+  })
+})
+
+describe('decisions', () => {
+  it('records one decision when reviewers compete', async () => {
+    const { id } = await open(base).requestReview(params)
+    const results = await Promise.allSettled([
+      open(base).approve(id, { decidedBy: 'a' }),
+      open(base).reject(id, { decidedBy: 'b', reason: 'No' }),
+      open(base).approve(id, { decidedBy: 'c' }),
+    ])
+    const won = results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []))
+    expect(won).toHaveLength(1)
+    expect(await open(base).getDecision(id)).toEqual(won[0])
+  })
+
+  it('rejects a late decision after the review moves to another reviewer', async () => {
+    const service = open(base)
+    const { id } = await service.requestReview({ ...params, assignee: ['first', 'backup'] })
+    await service.assign(id, 'second')
+    await expect(service.approve(id, { decidedBy: 'first' })).rejects.toThrow('assigned')
+    await expect(service.updateStatus(id, 'completed', 'first')).rejects.toThrow('assigned')
+    await service.escalate(id, { to: 'lead' })
+    await expect(service.reject(id, { decidedBy: 'second', reason: 'Late' })).rejects.toThrow(
+      'assigned'
+    )
+    const denied = await restarted(base, (state) => state.approve(id, { decidedBy: 'second' }))
+    expect(denied).toMatchObject({ denied: expect.stringContaining('assigned') })
+    expect(await service.getDecision(id)).toBeNull()
+    expect(await service.approve(id, { decidedBy: 'lead' })).toMatchObject({ decidedBy: 'lead' })
+  })
+
+  it('cannot reopen a decided review through a late change', async () => {
+    const service = open(base)
+    const { id } = await service.requestReview(params)
+    await service.reject(id, { decidedBy: 'a', reason: 'No' })
+    await expect(service.updateStatus(id, 'pending')).rejects.toThrow('already')
+    await expect(service.escalate(id, { to: 'lead' })).rejects.toThrow('already')
+    await expect(service.assign(id, 'b')).rejects.toThrow('already')
+    expect(await service.getRequest(id)).toMatchObject({ status: 'rejected' })
+  })
+})
+
+describe('trusted scope', () => {
+  const host = (scope?: unknown) =>
+    new HumanReviewWorker(createExecutionContext(), { ...env, HUMAN_REVIEW_SCOPE: scope } as Env)
+
+  it('refuses to connect without a complete configured scope', () => {
+    expect(() => host().connect()).toThrow('missing_scope')
+    expect(() => host({ tenant: 'one' }).connect()).toThrow('invalid_scope')
+    expect(() => new HumanReviewServiceCore(env, undefined as never)).toThrow('missing_scope')
+  })
+
+  it('ignores a scope supplied by the caller', async () => {
+    await open(second).requestReview(params)
+    const worker = host(base)
+    const connect = worker.connect.bind(worker) as (...args: unknown[]) => HumanReviewServiceCore
+    const service = connect(second)
+    expect(await service.getQueue({ scope: second } as never)).toEqual([])
+    await service.requestReview({ ...params, metadata: { scope: second } })
+    expect(await open(second).getQueue()).toHaveLength(1)
+  })
+
+  it('denies every operation on a held connection after access is revoked', async () => {
+    let granted = true
+    const held = new HumanReviewServiceCore(env, { scope: base, authorize: () => granted })
+    const request = await held.requestReview(params)
+    granted = false
+    const operations = Object.getOwnPropertyNames(HumanReviewServiceCore.prototype).filter(
+      (name) => name !== 'constructor'
+    )
+    expect(operations.length).toBeGreaterThanOrEqual(12)
+    for (const name of operations) {
+      const call = held[name as 'getRequest'].bind(held)
+      await expect(call(request.id), name).rejects.toThrow('scope_denied')
+    }
+    expect(await open(base).getRequest(request.id)).toEqual(request)
+  })
+})

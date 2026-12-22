@@ -625,6 +625,31 @@ const mcpServer = createMCPServer({
 })
 ```
 
+## Review worker
+
+`human-in-the-loop/worker` stores requests, decisions and feedback in a
+`HumanReviewStateDO` Durable Object. Each tenant, environment, namespace,
+branch and variant has its own object.
+
+`HumanReviewWorker` serves one scope, read from the `HUMAN_REVIEW_SCOPE`
+variable, and refuses connections without it. A host with several tenants
+authenticates each caller and constructs the service with that caller's grant.
+`authorize` runs before every operation.
+
+```ts
+import { HumanReviewServiceCore } from 'human-in-the-loop/worker'
+
+const session = await authenticate(request)
+const reviews = new HumanReviewServiceCore(env, {
+  scope: session.scope, // from the verified session, never from request input
+  authorize: () => sessions.isActive(session.id),
+})
+```
+
+Only a current assignee can decide an assigned request. Assigning or escalating
+it replaces the earlier reviewers. A decided request cannot be reopened. The
+service trusts the host to check that `decidedBy` names the authenticated person.
+
 ## Architecture
 
 The package follows a clean architecture with clear separation of concerns:
