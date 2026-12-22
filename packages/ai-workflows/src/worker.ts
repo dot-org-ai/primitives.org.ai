@@ -29,8 +29,8 @@
  * @packageDocumentation
  */
 
-import { WorkerEntrypoint, RpcTarget, WorkflowEntrypoint, WorkflowStep } from 'cloudflare:workers'
-import type { WorkflowEvent } from 'cloudflare:workers'
+import { WorkerEntrypoint, RpcTarget, WorkflowEntrypoint } from 'cloudflare:workers'
+import type { WorkflowEvent, WorkflowStep } from 'cloudflare:workers'
 import type {
   WorkflowContext,
   WorkflowState,
