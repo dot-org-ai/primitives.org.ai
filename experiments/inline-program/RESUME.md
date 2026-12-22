@@ -4655,3 +4655,14 @@ numeric abrupt preserving earlier writes. Equal public results must
 not conflate cursor/target or region prefix. Factor the common
 transition first if necessary; no general loop, cross-language parity
 or machine-checked runtime proof claim.
+
+### Exact protected guard audit
+
+P `09fa3dc79150457cb62f94e7c25c522821242fe1` / RPC
+`fc088fb9b404027e88432428b44e34bd694eeecb`, independent
+`protected-guard-audit.Bapyyt`. Experiment cwd only, local environment
+and DO_NOT_TRACK: Node/Bun `structural-esm-guard-finally.test.mjs
+structural-esm-guard-finally-oracle.test.mjs` each 4/4; held model
+byte-identical. Four exact original paired episodes preserve helper vs
+finally Completion in the actual runtime. Prepared broad was not yet
+terminal; loop source awaits shared-transition grammar confirmation.
