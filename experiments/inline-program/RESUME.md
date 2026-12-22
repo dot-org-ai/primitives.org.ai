@@ -5101,3 +5101,24 @@ Strict TS5.9.3, exact erased JS and typed GraphDL wrapper authored,
 2/2 each scoped Node/Bun. No new operation, transport value, or
 runtime files in this peer pin. Actual shared admission composition
 and exact paired execution remain separate.
+
+### Confined Array retry and exact cross-profile evidence
+
+Prepared Array rerun with Bun test timeout **20s**, same isolated
+experiment scope and unchanged pins, **1139/1140** across 406 files.
+Only historical authored-mock provenance remains; first 5s run remains
+inconclusive with its exact timeout/SIGTERM record. This audit did not
+rerun either broad suite or assume the cause of initial timing.
+
+RPC `321b9e7eba5670ae9cdeccc182ed6f8d8cd806e8` / P
+`76cb319454d60783d2217d985606a3282fa86d1b`; independent archive
+`reference-cross-audit.rLlCe3`. Scoped Node/Bun four named
+`structural-esm-indexed-reference-projection.test.mjs`,
+`structural-esm-linked-async-reference.test.mjs`,
+`structural-esm-linked-owned-array.test.mjs` and
+`structural-esm-linked-owned-record.test.mjs` both 10/10 with
+local fixture dependencies and DO_NOT_TRACK=1. Peer checker+test
+byte-identical to a72e963b. Actual stale/foreign attempts explicitly
+compare retained result snapshots, typed-only suspended semantics
+remain separate from record/array shape projection. No runtime
+or host authority change. Await exact mixed pin.
