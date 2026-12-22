@@ -167,11 +167,11 @@ export function isWebhookTrigger(trigger: WorkflowTrigger): boolean {
  */
 export function parseWaitDuration(duration: string): number {
   const match = duration.match(
-    /(\d+)\s*(ms|millisecond|milliseconds|s|second|seconds|m|minute|minutes|h|hour|hours|d|day|days)/
+    /(\d+(?:\.\d+)?)\s*(ms|millisecond|milliseconds|s|second|seconds|m|minute|minutes|h|hour|hours|d|day|days)\b/
   )
   if (!match) return 0
 
-  const value = parseInt(match[1] || '0', 10)
+  const value = parseFloat(match[1] || '0')
   const unit = match[2]
 
   switch (unit) {

@@ -290,6 +290,8 @@ describe('Workflow', () => {
       expect(parseWaitDuration('2 hours')).toBe(7200000)
       expect(parseWaitDuration('1 hour')).toBe(3600000)
       expect(parseWaitDuration('24 h')).toBe(86400000)
+      expect(parseWaitDuration('24h')).toBe(86400000)
+      expect(parseWaitDuration('1.5 hours')).toBe(5400000)
     })
 
     it('should parse days', () => {
@@ -300,6 +302,7 @@ describe('Workflow', () => {
 
     it('should return 0 for invalid format', () => {
       expect(parseWaitDuration('invalid')).toBe(0)
+      expect(parseWaitDuration('2 months')).toBe(0)
       expect(parseWaitDuration('')).toBe(0)
       expect(parseWaitDuration('minutes')).toBe(0)
     })

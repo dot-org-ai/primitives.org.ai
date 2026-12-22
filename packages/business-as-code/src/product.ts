@@ -64,10 +64,10 @@ export function Product(definition: ProductDefinition): ProductDefinition {
 /**
  * Calculate gross margin for a product
  *
- * @deprecated Use `calculateFinancialGrossMargin`. This one returns 0 when the cost is 0.
+ * @deprecated Use `calculateFinancialGrossMargin`.
  */
 export function calculateGrossMargin(product: ProductDefinition): number {
-  if (!product.price || !product.cogs) return 0
+  if (!product.price || product.cogs === undefined) return 0
   return ((product.price - product.cogs) / product.price) * 100
 }
 
@@ -75,7 +75,7 @@ export function calculateGrossMargin(product: ProductDefinition): number {
  * Calculate gross profit for a product
  */
 export function calculateGrossProfit(product: ProductDefinition, unitsSold: number): number {
-  if (!product.price || !product.cogs) return 0
+  if (!product.price || product.cogs === undefined) return 0
   return (product.price - product.cogs) * unitsSold
 }
 
