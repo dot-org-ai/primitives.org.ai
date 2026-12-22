@@ -5483,3 +5483,27 @@ observable partial result. Negative thisArg admission-only, never
 native. Scoped Node/Bun `structural-esm-linked-array-map-oracle.test.mjs`
 2/2 each. No species, hole, prototype, host, external, array inputs/
 escape or permission.
+
+### Exact dense mapper audit
+
+P `f899455a0c52ee8a441e56b8d672a275f0218442` / RPC
+`e3670f27f3061bde25215afba6e7ea4b6d0bbcda`, isolated
+`dense-map-audit.lRG2Q6`, scoped Node/Bun
+`structural-esm-linked-array-map.test.mjs structural-esm-linked-array-map-oracle.test.mjs`
+4/4 each with local fixture dependencies and DO_NOT_TRACK.
+Independent model byte-identical, actual private scalar lift frames,
+shared indexed path, fresh dense destination with ordered writes,
+callback abrupt publishes no array/output, unsupported thisArg,
+sparse source/roles rejected. Candidate broad pending at audit.
+Prior static route prepared 20s full **1176/1177** across 427
+files, sole known historical authored-mock provenance baseline.
+
+Read-only sparse successor assessment: use literal [4,,5] vs
+[4,5,,] (length3, hole indices1/2) with present-only output reads,
+same [11] and seen9 but exact skip/ownership and result hole
+differ. Must share own indexed presence and original length,
+explicitly distinguish trailing comma from actual hole token;
+no host/prototype/species or explicit undefined. Strict TS
+hole inference may include undefined, so exact native/accepted
+typing must be proven separately or erased-only stipulated.
+No authored successor before exact grammar/type alignment.
