@@ -16,14 +16,25 @@
  * import { agentAsWorker } from 'autonomous-agents/worker' // adapter port
  * ```
  *
- * Uses real AI Gateway for agent reasoning/planning and Durable Objects
- * for agent state/memory persistence (Cloudflare side).
+ * Uses real AI Gateway for agent reasoning/planning. Each scope keeps its agents,
+ * with their goals, plans and memory, in its own AgentStateDO.
  *
  * @packageDocumentation
  */
 
-// @ts-expect-error - cloudflare:workers is a Cloudflare Workers-specific module
-import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+/// <reference types="@cloudflare/workers-types" />
+
+import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+import { ascendingDates } from 'digital-objects/creation-times'
+import {
+  accepted,
+  bindOwner,
+  putAll,
+  type Answer,
+  type Scope,
+  type ScopeGrant,
+  type ScopeOwners,
+} from 'digital-objects/scope'
 
 import type {
   Worker as DigitalWorker,
@@ -52,6 +63,8 @@ import type { AIGenerateOptions, JSONSchema, SimpleSchema } from 'ai-functions'
 import { generateObject } from 'ai-functions'
 import { runAsk, runDo, runDecide, runGenerate, runIs } from './ask-dispatch.js'
 
+export type { Scope, ScopeGrant } from 'digital-objects/scope'
+
 // ==================== Types ====================
 
 /**
@@ -59,8 +72,9 @@ import { runAsk, runDo, runDecide, runGenerate, runIs } from './ask-dispatch.js'
  */
 export interface Env {
   AI: Ai
-  /** Durable Object namespace. This module does not call it, so it stays untyped. */
-  AGENT_STATE: unknown
+  AGENT_STATE: ScopeOwners<AgentStateDO>
+  /** The scope that AgentService serves. It refuses connections when this is absent. */
+  AGENT_SCOPE?: Scope
 }
 
 /**
@@ -187,13 +201,245 @@ function generateId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 9)}`
 }
 
-// ==================== In-Memory Storage ====================
-// This storage is used when no Durable Object binding is available.
-// Provides namespace isolation and persistence across open() calls.
+// ==================== AgentStateDO ====================
 
-const agentStore = new Map<string, AgentState>()
+const missing = (agentId: string) => ({ denied: `Agent not found: ${agentId}` })
+const unplanned = (agentId: string) => ({ denied: `No plan exists for agent: ${agentId}` })
+const REPLACED = { denied: 'The plan was replaced while it was executing' }
+
+/**
+ * Durable Object that owns every agent in one scope, with its goals, plan and memory.
+ *
+ * The host selects the instance, so nothing here accepts or reports a scope.
+ * Everything is read from storage, whose operations hold the input gate, so each
+ * check and its write happen in one owner turn. One agent can hold up to 2 MB.
+ */
+export class AgentStateDO extends DurableObject<Env> {
+  /** Never repeats, so that dates also give the order of creation */
+  readonly #now = ascendingDates()
+
+  /** The agents that exist, by ID */
+  async #load(ids: string[]): Promise<Map<string, AgentState>> {
+    const agents = await Promise.all(ids.map((id) => this.get(id)))
+    return new Map(agents.flatMap((agent) => (agent ? [[agent.id, agent] as const] : [])))
+  }
+
+  /** Stores all of the agents or none. */
+  #save(...agents: AgentState[]): Promise<void> {
+    const updatedAt = this.#now()
+    return putAll(
+      this.ctx.storage,
+      agents.map((agent) => [`agent:${agent.id}`, { ...agent, updatedAt }])
+    )
+  }
+
+  /** Changes one agent. A refusal leaves it as it was. */
+  async #change<T>(agentId: string, change: (agent: AgentState) => Answer<T>): Promise<Answer<T>> {
+    const agent = await this.get(agentId)
+    if (!agent) return missing(agentId)
+    const answer = change(agent)
+    if ('value' in answer) await this.#save(agent)
+    return answer
+  }
+
+  async create(config: AgentConfig): Promise<AgentState> {
+    const id = config.id || generateId()
+    const now = this.#now()
+    const agent: AgentState = {
+      id,
+      name: config.name,
+      status: 'idle',
+      config: { ...config, id },
+      memory: { shortTerm: [], longTerm: {}, context: {} },
+      goals: [],
+      createdAt: now,
+      updatedAt: now,
+    }
+    await this.ctx.storage.put(`agent:${id}`, agent)
+    return agent
+  }
+
+  async get(agentId: string): Promise<AgentState | null> {
+    return (await this.ctx.storage.get<AgentState>(`agent:${agentId}`)) ?? null
+  }
+
+  async list(options: { status?: string; limit?: number } = {}): Promise<AgentState[]> {
+    const { status, limit } = options
+    const stored = await this.ctx.storage.list<AgentState>({ prefix: 'agent:' })
+    const agents = [...stored.values()]
+      .filter((agent) => !status || agent.status === status)
+      .sort((a, b) => Number(a.createdAt) - Number(b.createdAt))
+    return limit ? agents.slice(0, limit) : agents
+  }
+
+  /** Marks an agent as working or not. A terminated agent stays terminated. */
+  async setStatus(
+    agentId: string,
+    status: 'idle' | 'acting' | 'terminated'
+  ): Promise<Answer<AgentState>> {
+    return this.#change(agentId, (agent) => {
+      if (agent.status !== 'terminated') agent.status = status
+      return { value: agent }
+    })
+  }
+
+  async setGoal(
+    agentId: string,
+    goal: Omit<AgentGoal, 'id' | 'status'>
+  ): Promise<Answer<AgentGoal>> {
+    return this.#change(agentId, (agent) => {
+      const { description, priority, deadline, progress, subgoals } = goal
+      const value: AgentGoal = {
+        id: generateId(),
+        description,
+        priority,
+        status: 'pending',
+        ...(deadline !== undefined && { deadline }),
+        ...(progress !== undefined && { progress }),
+        ...(subgoals !== undefined && { subgoals }),
+      }
+      agent.goals.push(value)
+      return { value }
+    })
+  }
+
+  async updateGoal(
+    agentId: string,
+    goalId: string,
+    updates: Partial<AgentGoal>
+  ): Promise<Answer<AgentGoal>> {
+    return this.#change(agentId, (agent) => {
+      const goal = agent.goals.find((g) => g.id === goalId)
+      return goal
+        ? { value: Object.assign(goal, updates) }
+        : { denied: `Goal not found: ${goalId}` }
+    })
+  }
+
+  async removeGoal(agentId: string, goalId: string): Promise<Answer<boolean>> {
+    return this.#change(agentId, (agent) => {
+      const index = agent.goals.findIndex((g) => g.id === goalId)
+      if (index !== -1) agent.goals.splice(index, 1)
+      return { value: index !== -1 }
+    })
+  }
+
+  async setPlan(agentId: string, goal: string, steps: PlanStep[]): Promise<Answer<ActionPlan>> {
+    return this.#change(agentId, (agent) => {
+      const now = this.#now()
+      agent.plan = {
+        id: generateId(),
+        goal,
+        steps,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      }
+      return { value: agent.plan }
+    })
+  }
+
+  /** With `planId`, refuses to change a plan that has replaced that one. */
+  async updatePlan(
+    agentId: string,
+    updates: Partial<ActionPlan>,
+    planId?: string
+  ): Promise<Answer<ActionPlan>> {
+    return this.#change(agentId, (agent) => {
+      if (!agent.plan) return unplanned(agentId)
+      if (planId && agent.plan.id !== planId) return REPLACED
+      return { value: Object.assign(agent.plan, updates, { updatedAt: this.#now() }) }
+    })
+  }
+
+  /** Changes one step, also of a plan that must still be the one with `planId`. */
+  async updateStep(
+    agentId: string,
+    stepId: string,
+    updates: Pick<PlanStep, 'status' | 'result'>,
+    planId?: string
+  ): Promise<Answer<{ step: PlanStep; planId: string }>> {
+    return this.#change(agentId, ({ plan }) => {
+      if (!plan) return unplanned(agentId)
+      if (planId && plan.id !== planId) return REPLACED
+      const step = plan.steps.find((s) => s.id === stepId)
+      if (!step) return { denied: `Step not found: ${stepId}` }
+      Object.assign(step, updates)
+      plan.updatedAt = this.#now()
+      return { value: { step, planId: plan.id } }
+    })
+  }
+
+  async updateMemory(agentId: string, updates: Partial<AgentMemory>): Promise<Answer<AgentMemory>> {
+    return this.#change(agentId, ({ memory }) => {
+      if (updates.shortTerm) memory.shortTerm = updates.shortTerm
+      if (updates.longTerm) Object.assign(memory.longTerm, updates.longTerm)
+      if (updates.context) Object.assign(memory.context, updates.context)
+      return { value: memory }
+    })
+  }
+
+  async addToMemory(
+    agentId: string,
+    type: 'shortTerm' | 'longTerm' | 'context',
+    data: unknown
+  ): Promise<Answer<void>> {
+    return this.#change(agentId, ({ memory }) => {
+      if (type === 'shortTerm') {
+        const { role, content } = data as { role: string; content: string }
+        memory.shortTerm.push({ role, content, timestamp: this.#now() })
+      } else if (type === 'longTerm' || type === 'context') {
+        Object.assign(memory[type], data)
+      }
+      return { value: undefined }
+    })
+  }
+
+  async clearMemory(
+    agentId: string,
+    type: 'shortTerm' | 'longTerm' | 'context' | 'all' = 'all'
+  ): Promise<Answer<void>> {
+    return this.#change(agentId, ({ memory }) => {
+      if (type === 'all' || type === 'shortTerm') memory.shortTerm = []
+      if (type === 'all' || type === 'longTerm') memory.longTerm = {}
+      if (type === 'all' || type === 'context') memory.context = {}
+      return { value: undefined }
+    })
+  }
+
+  async broadcast(agentIds: string[], message: string): Promise<void> {
+    const agents = await this.#load([...new Set(agentIds)])
+    for (const { memory } of agents.values()) {
+      memory.shortTerm.push({ role: 'system', content: message, timestamp: this.#now() })
+    }
+    await this.#save(...agents.values())
+  }
+
+  /** Records a delegated task in the memory of both agents. */
+  async recordDelegation(fromId: string, toId: string, task: string): Promise<Answer<void>> {
+    const agents = await this.#load([...new Set([fromId, toId])])
+    const from = agents.get(fromId)
+    const to = agents.get(toId)
+    if (!from) return missing(fromId)
+    if (!to) return missing(toId)
+    const record = (agent: AgentState, key: string, entry: object) => {
+      const tasks = (agent.memory.context[key] || []) as unknown[]
+      agent.memory.context[key] = [...tasks, { ...entry, task, timestamp: this.#now() }]
+    }
+    record(from, 'delegatedTasks', { to: toId })
+    record(to, 'receivedTasks', { from: fromId })
+    await this.#save(...agents.values())
+    return { value: undefined }
+  }
+}
 
 // ==================== AgentServiceCore ====================
+
+/**
+ * Record how work has ended. It tries twice, as the object may have been reset during the
+ * work. A repetition changes nothing.
+ */
+const settle = <T>(record: () => Promise<T>): Promise<T> => record().catch(record)
 
 /**
  * AgentServiceCore - RpcTarget that provides agent operations
@@ -201,81 +447,54 @@ const agentStore = new Map<string, AgentState>()
  * This class is returned by AgentService.open() and provides all
  * agent lifecycle, goal management, planning, execution, memory,
  * and multi-agent coordination methods.
+ *
+ * The grant fixes the scope for as long as the session lives. Access is checked before
+ * every operation, and again when a model has answered.
  */
 export class AgentServiceCore extends RpcTarget {
-  #env: Env
+  readonly #env: Env
+  readonly #owner: () => Promise<AgentStateDO>
 
-  constructor(env: Env) {
+  constructor(env: Env, grant: ScopeGrant) {
     super()
     this.#env = env
+    this.#owner = bindOwner(env.AGENT_STATE, grant, 'AGENT_STATE to AgentStateDO')
+  }
+
+  async #agent(agentId: string): Promise<AgentState> {
+    const agent = await (await this.#owner()).get(agentId)
+    return accepted(agent ? { value: agent } : missing(agentId))
   }
 
   // ==================== Agent Lifecycle ====================
 
   /**
-   * Create a new agent with the given configuration
+   * Create a new agent with the given configuration.
+   * An agent of this scope with the same ID is replaced.
    */
   async create(config: AgentConfig): Promise<AgentState> {
-    const id = config.id || generateId()
-    const now = new Date()
-
-    const agent: AgentState = {
-      id,
-      name: config.name,
-      status: 'idle',
-      config: {
-        ...config,
-        id,
-      },
-      memory: {
-        shortTerm: [],
-        longTerm: {},
-        context: {},
-      },
-      goals: [],
-      createdAt: now,
-      updatedAt: now,
-    }
-
-    agentStore.set(id, agent)
-    return agent
+    return (await this.#owner()).create(config)
   }
 
   /**
    * Retrieve an agent by ID
    */
   async get(agentId: string): Promise<AgentState | null> {
-    const agent = agentStore.get(agentId)
-    return agent || null
+    return (await this.#owner()).get(agentId)
   }
 
   /**
    * List all agents with optional filtering
    */
   async list(options?: { status?: string; limit?: number }): Promise<AgentState[]> {
-    let agents = Array.from(agentStore.values())
-
-    if (options?.status) {
-      agents = agents.filter((a) => a.status === options.status)
-    }
-
-    if (options?.limit) {
-      agents = agents.slice(0, options.limit)
-    }
-
-    return agents
+    return (await this.#owner()).list(options)
   }
 
   /**
-   * Terminate an agent
+   * Terminate an agent. Returns false if there is none.
    */
   async terminate(agentId: string): Promise<boolean> {
-    const agent = agentStore.get(agentId)
-    if (!agent) return false
-
-    agent.status = 'terminated'
-    agent.updatedAt = new Date()
-    return true
+    return 'value' in (await (await this.#owner()).setStatus(agentId, 'terminated'))
   }
 
   // ==================== Goal Management ====================
@@ -284,31 +503,14 @@ export class AgentServiceCore extends RpcTarget {
    * Add a goal to an agent
    */
   async setGoal(agentId: string, goal: Omit<AgentGoal, 'id' | 'status'>): Promise<AgentGoal> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-
-    const newGoal: AgentGoal = {
-      id: generateId(),
-      description: goal.description,
-      priority: goal.priority,
-      status: 'pending',
-      ...(goal.deadline !== undefined && { deadline: goal.deadline }),
-      ...(goal.progress !== undefined && { progress: goal.progress }),
-      ...(goal.subgoals !== undefined && { subgoals: goal.subgoals }),
-    }
-
-    agent.goals.push(newGoal)
-    agent.updatedAt = new Date()
-    return newGoal
+    return accepted(await (await this.#owner()).setGoal(agentId, goal))
   }
 
   /**
    * Get all goals for an agent
    */
   async getGoals(agentId: string): Promise<AgentGoal[]> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-    return agent.goals
+    return (await this.#agent(agentId)).goals
   }
 
   /**
@@ -319,30 +521,14 @@ export class AgentServiceCore extends RpcTarget {
     goalId: string,
     updates: Partial<AgentGoal>
   ): Promise<AgentGoal> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-
-    const goal = agent.goals.find((g) => g.id === goalId)
-    if (!goal) throw new Error(`Goal not found: ${goalId}`)
-
-    Object.assign(goal, updates)
-    agent.updatedAt = new Date()
-    return goal
+    return accepted(await (await this.#owner()).updateGoal(agentId, goalId, updates))
   }
 
   /**
    * Remove a goal from an agent
    */
   async removeGoal(agentId: string, goalId: string): Promise<boolean> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-
-    const index = agent.goals.findIndex((g) => g.id === goalId)
-    if (index === -1) return false
-
-    agent.goals.splice(index, 1)
-    agent.updatedAt = new Date()
-    return true
+    return accepted(await (await this.#owner()).removeGoal(agentId, goalId))
   }
 
   // ==================== Reasoning and Planning ====================
@@ -351,12 +537,10 @@ export class AgentServiceCore extends RpcTarget {
    * Generate an action plan using AI
    */
   async plan(agentId: string, objective?: string): Promise<ActionPlan> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
+    const agent = await this.#agent(agentId)
 
     const goalDescription =
       objective || agent.goals.map((g) => g.description).join(', ') || 'No specific goal'
-    const now = new Date()
 
     // Use AI to generate a plan
     let steps: PlanStep[] = []
@@ -439,41 +623,21 @@ Only output the JSON, nothing else.`,
       ]
     }
 
-    const plan: ActionPlan = {
-      id: generateId(),
-      goal: goalDescription,
-      steps,
-      status: 'pending',
-      createdAt: now,
-      updatedAt: now,
-    }
-
-    agent.plan = plan
-    agent.updatedAt = now
-    return plan
+    return accepted(await (await this.#owner()).setPlan(agentId, goalDescription, steps))
   }
 
   /**
    * Get the current plan for an agent
    */
   async getPlan(agentId: string): Promise<ActionPlan | null> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-    return agent.plan || null
+    return (await this.#agent(agentId)).plan ?? null
   }
 
   /**
    * Update a plan
    */
   async updatePlan(agentId: string, updates: Partial<ActionPlan>): Promise<ActionPlan> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-    if (!agent.plan) throw new Error(`No plan exists for agent: ${agentId}`)
-
-    Object.assign(agent.plan, updates)
-    agent.plan.updatedAt = new Date()
-    agent.updatedAt = new Date()
-    return agent.plan
+    return accepted(await (await this.#owner()).updatePlan(agentId, updates))
   }
 
   // ==================== Action Execution ====================
@@ -486,12 +650,9 @@ Only output the JSON, nothing else.`,
     action: string,
     params?: Record<string, unknown>
   ): Promise<ActionResult> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-
+    const owner = await this.#owner()
+    const agent = accepted(await owner.setStatus(agentId, 'acting'))
     const startTime = Date.now()
-    agent.status = 'acting'
-    agent.updatedAt = new Date()
 
     let result: unknown
     let status: 'success' | 'failure' = 'success'
@@ -549,8 +710,9 @@ Only output the JSON, nothing else.`,
       error = err instanceof Error ? err.message : String(err)
     }
 
-    agent.status = 'idle'
-    agent.updatedAt = new Date()
+    // Recorded before the check, so that revoked access does not leave the agent acting
+    accepted(await settle(() => owner.setStatus(agentId, 'idle')))
+    await this.#owner()
 
     return {
       id: generateId(),
@@ -567,58 +729,50 @@ Only output the JSON, nothing else.`,
    * Execute a specific step from the plan
    */
   async executeStep(agentId: string, stepId: string): Promise<ActionResult> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-    if (!agent.plan) throw new Error(`No plan exists for agent: ${agentId}`)
+    return this.#runStep(agentId, stepId)
+  }
 
-    const step = agent.plan.steps.find((s) => s.id === stepId)
-    if (!step) throw new Error(`Step not found: ${stepId}`)
-
-    step.status = 'in_progress'
-    agent.status = 'acting'
-    agent.updatedAt = new Date()
-
-    // Execute the step action
-    const result = await this.execute(agentId, step.action, { step: step.description })
-
-    // Update step status
-    step.status = result.status === 'success' ? 'completed' : 'failed'
-    step.result = result.result
-    agent.plan.updatedAt = new Date()
-    agent.updatedAt = new Date()
-
-    return result
+  /** With `planId`, refuses to run a step of a plan that has replaced that one. */
+  async #runStep(agentId: string, stepId: string, planId?: string): Promise<ActionResult> {
+    const owner = await this.#owner()
+    const started = accepted(
+      await owner.updateStep(agentId, stepId, { status: 'in_progress' }, planId)
+    )
+    const finish = (outcome: Pick<PlanStep, 'status' | 'result'>) =>
+      settle(() => owner.updateStep(agentId, stepId, outcome, started.planId))
+    try {
+      const { action, description } = started.step
+      const result = await this.execute(agentId, action, { step: description })
+      const status = result.status === 'success' ? 'completed' : 'failed'
+      accepted(await finish({ status, result: result.result }))
+      return result
+    } catch (error) {
+      const result = error instanceof Error ? error.message : String(error)
+      await finish({ status: 'failed', result }).catch(() => {})
+      throw error
+    }
   }
 
   /**
-   * Execute all steps in the plan
+   * Execute all steps in the plan. Stops at the first failure.
    */
   async executePlan(agentId: string): Promise<ActionResult[]> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-    if (!agent.plan) throw new Error(`No plan exists for agent: ${agentId}`)
-
-    agent.plan.status = 'executing'
+    const owner = await this.#owner()
+    const plan = accepted(await owner.updatePlan(agentId, { status: 'executing' }))
+    const finish = (status: 'completed' | 'failed') =>
+      settle(() => owner.updatePlan(agentId, { status }, plan.id))
     const results: ActionResult[] = []
-
-    for (const step of agent.plan.steps) {
-      const result = await this.executeStep(agentId, step.id)
-      results.push(result)
-
-      // Stop on failure
-      if (result.status === 'failure') {
-        agent.plan.status = 'failed'
-        break
+    try {
+      for (const step of plan.steps) {
+        results.push(await this.#runStep(agentId, step.id, plan.id))
+        if (results.at(-1)?.status === 'failure') break
       }
+      accepted(await finish(results.at(-1)?.status === 'failure' ? 'failed' : 'completed'))
+    } catch (error) {
+      await finish('failed').catch(() => {})
+      throw error
     }
-
-    // Mark plan as completed if all steps succeeded
-    if (agent.plan.status === 'executing') {
-      agent.plan.status = 'completed'
-    }
-
-    agent.plan.updatedAt = new Date()
-    agent.updatedAt = new Date()
+    await this.#owner()
     return results
   }
 
@@ -628,30 +782,14 @@ Only output the JSON, nothing else.`,
    * Get agent memory
    */
   async getMemory(agentId: string): Promise<AgentMemory> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-    return agent.memory
+    return (await this.#agent(agentId)).memory
   }
 
   /**
-   * Update agent memory
+   * Update agent memory. Replaces `shortTerm` and merges `longTerm` and `context`.
    */
   async updateMemory(agentId: string, updates: Partial<AgentMemory>): Promise<AgentMemory> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-
-    if (updates.shortTerm) {
-      agent.memory.shortTerm = updates.shortTerm
-    }
-    if (updates.longTerm) {
-      Object.assign(agent.memory.longTerm, updates.longTerm)
-    }
-    if (updates.context) {
-      Object.assign(agent.memory.context, updates.context)
-    }
-
-    agent.updatedAt = new Date()
-    return agent.memory
+    return accepted(await (await this.#owner()).updateMemory(agentId, updates))
   }
 
   /**
@@ -662,23 +800,7 @@ Only output the JSON, nothing else.`,
     type: 'shortTerm' | 'longTerm' | 'context',
     data: unknown
   ): Promise<void> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-
-    if (type === 'shortTerm') {
-      const entry = data as { role: string; content: string }
-      agent.memory.shortTerm.push({
-        role: entry.role,
-        content: entry.content,
-        timestamp: new Date(),
-      })
-    } else if (type === 'longTerm') {
-      Object.assign(agent.memory.longTerm, data)
-    } else if (type === 'context') {
-      Object.assign(agent.memory.context, data)
-    }
-
-    agent.updatedAt = new Date()
+    accepted(await (await this.#owner()).addToMemory(agentId, type, data))
   }
 
   /**
@@ -688,22 +810,7 @@ Only output the JSON, nothing else.`,
     agentId: string,
     type?: 'shortTerm' | 'longTerm' | 'context' | 'all'
   ): Promise<void> {
-    const agent = agentStore.get(agentId)
-    if (!agent) throw new Error(`Agent not found: ${agentId}`)
-
-    if (!type || type === 'all') {
-      agent.memory.shortTerm = []
-      agent.memory.longTerm = {}
-      agent.memory.context = {}
-    } else if (type === 'shortTerm') {
-      agent.memory.shortTerm = []
-    } else if (type === 'longTerm') {
-      agent.memory.longTerm = {}
-    } else if (type === 'context') {
-      agent.memory.context = {}
-    }
-
-    agent.updatedAt = new Date()
+    accepted(await (await this.#owner()).clearMemory(agentId, type))
   }
 
   // ==================== Multi-Agent Coordination ====================
@@ -715,11 +822,12 @@ Only output the JSON, nothing else.`,
     const startTime = Date.now()
     const results: Record<string, unknown> = {}
     let consensus: unknown
+    const owner = await this.#owner()
 
     if (pattern.type === 'sequential') {
       // Execute agents in sequence
       for (const agentId of pattern.agents) {
-        const agent = agentStore.get(agentId)
+        const agent = await owner.get(agentId)
         if (agent && pattern.goal) {
           const result = await this.execute(agentId, 'think', { about: pattern.goal })
           results[agentId] = result.result
@@ -729,7 +837,7 @@ Only output the JSON, nothing else.`,
       // Execute agents in parallel
       await Promise.all(
         pattern.agents.map(async (agentId) => {
-          const agent = agentStore.get(agentId)
+          const agent = await owner.get(agentId)
           if (agent && pattern.goal) {
             const result = await this.execute(agentId, 'think', { about: pattern.goal })
             results[agentId] = result.result
@@ -783,46 +891,15 @@ Only output the JSON, nothing else.`,
    * Broadcast a message to multiple agents
    */
   async broadcast(agentIds: string[], message: string): Promise<void> {
-    for (const agentId of agentIds) {
-      const agent = agentStore.get(agentId)
-      if (agent) {
-        agent.memory.shortTerm.push({
-          role: 'system',
-          content: message,
-          timestamp: new Date(),
-        })
-        agent.updatedAt = new Date()
-      }
-    }
+    await (await this.#owner()).broadcast(agentIds, message)
   }
 
   /**
    * Delegate a task from one agent to another
    */
   async delegate(fromAgentId: string, toAgentId: string, task: string): Promise<ActionResult> {
-    const fromAgent = agentStore.get(fromAgentId)
-    const toAgent = agentStore.get(toAgentId)
-
-    if (!fromAgent) throw new Error(`Agent not found: ${fromAgentId}`)
-    if (!toAgent) throw new Error(`Agent not found: ${toAgentId}`)
-
-    // Record delegation in delegator's memory
-    const delegatedTasks = (fromAgent.memory.context['delegatedTasks'] || []) as unknown[]
-    delegatedTasks.push({ to: toAgentId, task, timestamp: new Date() })
-    fromAgent.memory.context['delegatedTasks'] = delegatedTasks
-
-    // Record received task in delegate's memory
-    const receivedTasks = (toAgent.memory.context['receivedTasks'] || []) as unknown[]
-    receivedTasks.push({ from: fromAgentId, task, timestamp: new Date() })
-    toAgent.memory.context['receivedTasks'] = receivedTasks
-
-    // Execute the task
-    const result = await this.execute(toAgentId, 'think', { about: task })
-
-    fromAgent.updatedAt = new Date()
-    toAgent.updatedAt = new Date()
-
-    return result
+    accepted(await (await this.#owner()).recordDelegation(fromAgentId, toAgentId, task))
+    return this.execute(toAgentId, 'think', { about: task })
   }
 }
 
@@ -833,6 +910,8 @@ Only output the JSON, nothing else.`,
  *
  * Extends WorkerEntrypoint to provide RPC access to AgentServiceCore.
  * The open() method returns an RpcTarget that can be used via Service Bindings.
+ * It serves the single scope in the AGENT_SCOPE variable. A host with several tenants
+ * authenticates each caller and constructs AgentServiceCore with that caller's grant.
  *
  * Usage:
  * ```ts
@@ -842,14 +921,14 @@ Only output the JSON, nothing else.`,
  * ```
  */
 export class AgentService extends WorkerEntrypoint<Env> {
-  // Declare env property for TypeScript (provided by WorkerEntrypoint at runtime)
-  declare env: Env
-
   /**
-   * Returns an RpcTarget that provides agent service methods
+   * Returns an RpcTarget that provides agent service methods.
+   * Takes no arguments. A caller must not be able to choose a scope.
    */
   open(): AgentServiceCore {
-    return new AgentServiceCore(this.env)
+    const scope = this.env.AGENT_SCOPE
+    if (!scope) throw new Error('missing_scope: set the AGENT_SCOPE variable')
+    return new AgentServiceCore(this.env, { scope })
   }
 
   /**

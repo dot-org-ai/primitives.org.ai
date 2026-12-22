@@ -20,7 +20,7 @@ import type {
   DeliveryResult,
   TransportHandler,
 } from '../transports.js'
-import { registerTransport } from '../transports.js'
+import { registerTransport, type TransportRegistry } from '../transports.js'
 import type { Logger } from '../logger.js'
 import { noopLogger } from '../logger.js'
 import { generateRequestId } from '../utils/id.js'
@@ -791,10 +791,11 @@ export class SlackTransport {
   }
 
   /**
-   * Register this transport with the transport registry
+   * Register this transport in a registry. Without one, it is registered for the whole process,
+   * so give a registry in a process that serves several customers.
    */
-  register(): void {
-    registerTransport('slack', this.getHandler())
+  register(...registry: [registry?: TransportRegistry]): void {
+    registerTransport('slack', this.getHandler(), ...registry)
   }
 
   // ===========================================================================
@@ -1207,7 +1208,8 @@ export function createSlackTransport(
 }
 
 /**
- * Create and register a Slack transport handler
+ * Create and register a Slack transport handler. Without a registry, it is registered for the
+ * whole process, so give a registry in a process that serves several customers.
  *
  * @example
  * ```ts
@@ -1221,10 +1223,11 @@ export function createSlackTransport(
  * ```
  */
 export function registerSlackTransport(
-  config: Omit<SlackTransportConfig, 'transport'>
+  config: Omit<SlackTransportConfig, 'transport'>,
+  ...registry: [registry?: TransportRegistry]
 ): SlackTransport {
   const transport = createSlackTransport(config)
-  transport.register()
+  transport.register(...registry)
   return transport
 }
 

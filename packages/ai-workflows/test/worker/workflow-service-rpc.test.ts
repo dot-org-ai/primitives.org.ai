@@ -1,16 +1,16 @@
 /** Calls WorkflowService through a service binding, so every value crosses real Workers RPC. */
 import { env } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { WorkflowService, WorkflowServiceCore } from '../../src/worker.js'
+import type { WorkflowService, WorkflowServiceSession } from '../../src/worker.js'
 
 const binding = (env as unknown as { WORKFLOWS: Service<WorkflowService> }).WORKFLOWS
 
 describe('WorkflowService over Workers RPC', () => {
   // RPC stubs make every method async; the tests await each call.
-  let service: WorkflowServiceCore
+  let service: WorkflowServiceSession
 
   beforeEach(async () => {
-    service = (await binding.open()) as unknown as WorkflowServiceCore
+    service = (await binding.open()) as unknown as WorkflowServiceSession
   })
 
   afterEach(async () => {

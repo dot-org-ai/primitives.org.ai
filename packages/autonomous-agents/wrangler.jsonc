@@ -13,12 +13,21 @@
     "binding": "AI"
   },
 
+  // AgentStateDO stores everything that one scope owns.
+  "durable_objects": {
+    "bindings": [{ "name": "AGENT_STATE", "class_name": "AgentStateDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AgentStateDO"] }],
+
   // The default export (AgentService) extends WorkerEntrypoint
   // All public methods are automatically exposed via RPC
 
-  // Environment variables for AI Gateway
+  // Environment variables
   // These are loaded from .dev.vars or .env in local development
   "vars": {
-    // Placeholder - actual values come from .dev.vars
+    // Required. The worker refuses connections until its single scope is set.
+    // "AGENT_SCOPE": {
+    //   "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control"
+    // }
   }
 }

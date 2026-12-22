@@ -39,6 +39,7 @@
     "@org.ai/types": "workspace:*",
     "ai-database": "workspace:*",
     "ai-functions": "workspace:*",
+    "digital-objects": "workspace:*",
     "rpc.do": "*",
     "zod": "^3.23.0"
   },

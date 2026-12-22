@@ -289,77 +289,6 @@ describe('WorkflowServiceCore (RpcTarget)', () => {
     })
   })
 
-  describe('global event handlers', () => {
-    afterEach(() => {
-      service.clearGlobalEventHandlers()
-    })
-
-    describe('registerGlobalEvent()', () => {
-      it('registers a global event handler', () => {
-        service.registerGlobalEvent('Test', 'event', () => {})
-
-        const handlers = service.getGlobalEventHandlers()
-        expect(handlers.length).toBeGreaterThan(0)
-        expect(handlers.some((h) => h.noun === 'Test' && h.event === 'event')).toBe(true)
-      })
-    })
-
-    describe('getGlobalEventHandlers()', () => {
-      it('returns all registered global event handlers', () => {
-        service.registerGlobalEvent('A', 'event1', () => {})
-        service.registerGlobalEvent('B', 'event2', () => {})
-
-        const handlers = service.getGlobalEventHandlers()
-        expect(handlers.length).toBe(2)
-      })
-    })
-
-    describe('clearGlobalEventHandlers()', () => {
-      it('clears all global event handlers', () => {
-        service.registerGlobalEvent('Test', 'event', () => {})
-        service.clearGlobalEventHandlers()
-
-        const handlers = service.getGlobalEventHandlers()
-        expect(handlers.length).toBe(0)
-      })
-    })
-  })
-
-  describe('global schedule handlers', () => {
-    afterEach(() => {
-      service.clearGlobalScheduleHandlers()
-    })
-
-    describe('registerGlobalSchedule()', () => {
-      it('registers a global schedule handler', () => {
-        service.registerGlobalSchedule({ type: 'hour' }, () => {})
-
-        const handlers = service.getGlobalScheduleHandlers()
-        expect(handlers.length).toBe(1)
-      })
-    })
-
-    describe('getGlobalScheduleHandlers()', () => {
-      it('returns all registered global schedule handlers', () => {
-        service.registerGlobalSchedule({ type: 'minute' }, () => {})
-        service.registerGlobalSchedule({ type: 'hour' }, () => {})
-
-        const handlers = service.getGlobalScheduleHandlers()
-        expect(handlers.length).toBe(2)
-      })
-    })
-
-    describe('clearGlobalScheduleHandlers()', () => {
-      it('clears all global schedule handlers', () => {
-        service.registerGlobalSchedule({ type: 'hour' }, () => {})
-        service.clearGlobalScheduleHandlers()
-
-        const handlers = service.getGlobalScheduleHandlers()
-        expect(handlers.length).toBe(0)
-      })
-    })
-  })
-
   describe('utilities', () => {
     describe('parseEvent()', () => {
       it('parses valid event string', () => {
@@ -494,7 +423,6 @@ describe('WorkflowService (WorkerEntrypoint)', () => {
 
       // Events
       expect(typeof core.emit).toBe('function')
-      expect(typeof core.sendGlobal).toBe('function')
 
       // State
       expect(typeof core.getState).toBe('function')
@@ -505,10 +433,6 @@ describe('WorkflowService (WorkerEntrypoint)', () => {
       expect(typeof core.get).toBe('function')
       expect(typeof core.list).toBe('function')
       expect(typeof core.has).toBe('function')
-
-      // Global handlers
-      expect(typeof core.registerGlobalEvent).toBe('function')
-      expect(typeof core.registerGlobalSchedule).toBe('function')
 
       // Utilities
       expect(typeof core.parseEvent).toBe('function')
@@ -526,10 +450,10 @@ describe('WorkflowService (WorkerEntrypoint)', () => {
       // Create workflow in core1
       const wf = core1.create('independent-test')
 
-      // Both instances share the global registry, so wf should be visible in both
-      // This is intentional - workflows are shared state
+      // What one instance holds, another one cannot reach or clear
+      core2.clear()
       expect(core1.has(wf.id)).toBe(true)
-      expect(core2.has(wf.id)).toBe(true)
+      expect(core2.has(wf.id)).toBe(false)
 
       // Clean up
       core1.clear()
@@ -546,8 +470,6 @@ describe('Integration: Workflow Execution', () => {
 
   afterEach(() => {
     service.clear()
-    service.clearGlobalEventHandlers()
-    service.clearGlobalScheduleHandlers()
   })
 
   it('creates and starts a workflow', async () => {

@@ -11,7 +11,10 @@
  */
 
 import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
-import { env } from 'cloudflare:test'
+import { createExecutionContext, env } from 'cloudflare:test'
+
+// Without a model the service uses its built-in answers, so these tests cost nothing.
+const hostEnv = { ...env, AI: undefined }
 
 // Types for expected agent interfaces
 interface AgentConfig {
@@ -190,7 +193,7 @@ describe('AgentServiceCore via connect()', () => {
     const { AgentService } = await import('../src/worker.js')
 
     getService = async () => {
-      const worker = new AgentService({ env } as any, {} as any)
+      const worker = new AgentService(createExecutionContext(), hostEnv as any)
       return worker.connect() as AgentServiceInterface
     }
   })
@@ -869,7 +872,7 @@ describe('Data Persistence', () => {
     const { AgentService } = await import('../src/worker.js')
 
     // First connection - create agent
-    const worker1 = new AgentService({ env } as any, {} as any)
+    const worker1 = new AgentService(createExecutionContext(), hostEnv as any)
     const service1 = worker1.connect() as AgentServiceInterface
     const created = await service1.create({ name: 'PersistentAgent' })
     const createdId = created.id
@@ -880,7 +883,7 @@ describe('Data Persistence', () => {
     })
 
     // Second connection - verify persistence
-    const worker2 = new AgentService({ env } as any, {} as any)
+    const worker2 = new AgentService(createExecutionContext(), hostEnv as any)
     const service2 = worker2.connect() as AgentServiceInterface
     const retrieved = await service2.get(createdId)
 
@@ -896,9 +899,10 @@ describe('Data Persistence', () => {
 describe('Real AI Gateway Integration', () => {
   let service: AgentServiceInterface
 
-  beforeAll(async () => {
+  // The object of a scope is replaced after each test, so each test opens its own session
+  beforeEach(async () => {
     const { AgentService } = await import('../src/worker.js')
-    const worker = new AgentService({ env } as any, {} as any)
+    const worker = new AgentService(createExecutionContext(), hostEnv as any)
     service = worker.connect() as AgentServiceInterface
   })
 

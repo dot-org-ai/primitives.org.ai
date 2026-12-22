@@ -405,6 +405,67 @@ const executor = new CascadeExecutor({
 })
 ```
 
+## Workflow Service
+
+`ai-workflows/worker` hosts workflows for other Workers. Each tenant, environment,
+namespace, branch and variant has its own `WorkflowStateDO` Durable Object.
+
+`WorkflowService` serves one scope, read from the `WORKFLOW_SCOPE` variable. It refuses
+connections until both the scope and the binding are configured. Callers cannot choose a
+scope.
+
+```jsonc
+// wrangler.jsonc
+"durable_objects": {
+  "bindings": [{ "name": "WORKFLOW_STATE", "class_name": "WorkflowStateDO" }]
+},
+"migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkflowStateDO"] }],
+"vars": {
+  "WORKFLOW_SCOPE": { "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control" }
+}
+```
+
+A host with several tenants authenticates each caller and constructs the connection with that
+caller's grant. The scope is fixed for the connection. `authorize` runs before every
+operation and before a listener receives an event.
+
+```typescript
+import { WorkflowServiceSession } from 'ai-workflows/worker'
+
+const session = await authenticate(request)
+const service = new WorkflowServiceSession(env, {
+  scope: session.scope, // from the verified session, never from request input
+  authorize: () => sessions.isActive(session.id),
+})
+```
+
+Everyone with access to a scope can read and destroy all of its workflows, for example with
+`clear()`.
+
+**Hosted workflows are stored** in the SQLite storage of the object: definition, state, status,
+history, errors, metrics, delayed events and schedules. They survive idle time, restarts and
+deployments, until you destroy them.
+
+- A change is stored before the call returns. If it is too large or cannot be stored, it is
+  refused with an error and undone. A refused `restart()` or `import()`, or a delay past the
+  year 2189, can still leave part of its change behind. State and
+  event data must be structured-cloneable, and at most about 2 MB for each event and for the
+  state, definition and errors of a workflow together.
+- History keeps the latest 10,000 entries of each workflow.
+- An alarm sends delayed events and runs schedules. If the object stops halfway, the alarm runs
+  again, but each event enters history **exactly once**.
+- If a schedule missed several runs, it runs once and continues from there.
+- Listeners are not stored. They are told of an event **at most once**, after it is stored, and
+  end with their connection or when the object restarts. Subscribe again after reconnecting, and
+  read `getEventHistory()` for what you missed.
+
+Hosted workflows record and announce events; they run no code. Use
+[`DurableGraph`](#graph-execution) with Cloudflare Workflows for steps that must finish.
+
+Handler functions cannot run in another Worker, so a client creates workflows with
+`createFromDefinition()` and listens with `subscribeToEvents()`. To run handlers, use
+`WorkflowServiceCore` in the process that defines them. Each instance has its own workflows.
+
 ## Testing
 
 Create isolated contexts for testing:

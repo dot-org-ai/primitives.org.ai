@@ -34,6 +34,14 @@ import type {
   NotifyOptions,
   Contacts,
 } from './types.js'
+import {
+  channelToTransport,
+  resolveAddress,
+  sendViaTransport,
+  transportsOf,
+  type DeliveryOptions,
+  type Transports,
+} from './transports.js'
 
 /**
  * Send a notification to a Worker (Human or AI Agent) via communication channels.
@@ -73,9 +81,10 @@ import type {
 export async function notify(
   target: NotifyTarget,
   message: string,
-  options: NotifyOptions = {}
+  options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> {
   const { via, priority = 'normal', metadata } = options
+  const transports = transportsOf(options)
 
   // Resolve a Role slot to its current filler before dispatching. Per
   // CONTEXT.md a Role resolves to its Person/Agent filler at invocation time.
@@ -125,7 +134,7 @@ export async function notify(
   const delivery = await Promise.all(
     channels.map(async (channel) => {
       try {
-        await sendToChannel(channel, message, contacts, {
+        await sendToChannel(channel, message, contacts, transports, {
           priority,
           ...(metadata !== undefined && { metadata }),
         })
@@ -163,7 +172,7 @@ export async function notify(
 notify.alert = async (
   target: NotifyTarget,
   message: string,
-  options: NotifyOptions = {}
+  options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> => {
   return notify(target, message, { ...options, priority: 'urgent' })
 }
@@ -179,7 +188,7 @@ notify.alert = async (
 notify.info = async (
   target: NotifyTarget,
   message: string,
-  options: NotifyOptions = {}
+  options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> => {
   return notify(target, message, { ...options, priority: 'low' })
 }
@@ -199,7 +208,7 @@ notify.rich = async (
   target: NotifyTarget,
   title: string,
   body: string,
-  options: NotifyOptions = {}
+  options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> => {
   const message = `**${title}**\n\n${body}`
   return notify(target, message, options)
@@ -221,7 +230,7 @@ notify.batch = async (
   notifications: Array<{
     target: NotifyTarget
     message: string
-    options?: NotifyOptions
+    options?: NotifyOptions & DeliveryOptions
   }>
 ): Promise<NotifyResult[]> => {
   return Promise.all(
@@ -382,6 +391,7 @@ async function sendToChannel(
   channel: ContactChannel,
   message: string,
   contacts: Contacts,
+  transports: Transports,
   options: { priority?: string; metadata?: Record<string, unknown> }
 ): Promise<void> {
   const contact = contacts[channel]
@@ -390,16 +400,11 @@ async function sendToChannel(
     throw new Error(`No ${channel} contact configured`)
   }
 
-  // Import transport functions dynamically to avoid circular dependencies
-  const { channelToTransport, sendViaTransport, hasTransport, resolveAddress } = await import(
-    './transports.js'
-  )
-
   const transport = channelToTransport(channel)
   const address = resolveAddress(contacts, channel)
 
   // If transport is registered, use it for real delivery
-  if (hasTransport(transport) && address) {
+  if (transports.has(transport) && address) {
     const payload = {
       to: address.value,
       body: message,
@@ -408,7 +413,7 @@ async function sendToChannel(
       ...(options.metadata !== undefined && { metadata: options.metadata }),
     }
 
-    const result = await sendViaTransport(transport, payload)
+    const result = await sendViaTransport(transport, payload, undefined, transports)
 
     if (!result.success) {
       throw new Error(`Failed to send notification via ${transport}: ${result.error}`)

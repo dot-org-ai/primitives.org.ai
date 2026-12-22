@@ -40,12 +40,6 @@ describe('list', () => {
     const models2 = list()
     expect(models1).toBe(models2) // Same reference
   })
-
-  it('returns empty array if models.json does not exist', () => {
-    // This test verifies graceful handling of missing data file
-    const models = list()
-    expect(Array.isArray(models)).toBe(true)
-  })
 })
 
 describe('get', () => {

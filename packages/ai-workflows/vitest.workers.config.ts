@@ -3,6 +3,11 @@ import { defaultExclude } from 'vitest/config'
 
 // The value of miniflare's kCurrentWorker, which is not a direct dependency
 const kCurrentWorker = Symbol.for('miniflare.kCurrentWorker')
+const client = (tenant: string) => ({
+  name: kCurrentWorker,
+  entrypoint: 'TenantHost',
+  props: { tenant },
+})
 
 export default defineWorkersConfig({
   test: {
@@ -22,11 +27,27 @@ export default defineWorkersConfig({
         singleWorker: true,
         miniflare: {
           kvNamespaces: ['CASCADE_FAILURES'],
-          bindings: { NS_NAMESPACE: 'artifacts' },
-          durableObjects: { NS: { className: 'NS', useSQLite: true } },
+          bindings: {
+            NS_NAMESPACE: 'artifacts',
+            // The one scope that WorkflowService.open() serves
+            WORKFLOW_SCOPE: {
+              tenant: 'test-tenant',
+              env: 'test',
+              ns: 'shop',
+              branch: 'main',
+              variant: 'control',
+            },
+          },
+          durableObjects: {
+            NS: { className: 'NS', useSQLite: true },
+            WORKFLOW_STATE: { className: 'WorkflowStateDO', useSQLite: true },
+          },
           // Binds the fixture to itself so tests can call WorkflowService over real RPC
           serviceBindings: {
             WORKFLOWS: { name: kCurrentWorker, entrypoint: 'WorkflowService' },
+            // Two clients of one deployment
+            TENANT_A: client('a'),
+            TENANT_B: client('b'),
             OBJECTS: { name: kCurrentWorker, entrypoint: 'DigitalObjectsWorker' },
           },
           compatibilityDate: '2025-01-20',

@@ -1,4 +1,6 @@
-import { TestWorkflow as Workflow, type Env } from '../../../src/worker.js'
+import { WorkerEntrypoint } from 'cloudflare:workers'
+import type { Scope } from 'digital-objects/scope'
+import { TestWorkflow as Workflow, WorkflowServiceSession, type Env } from '../../../src/worker.js'
 import { AllTiersFailed, CascadeTimeout, DurableStep } from '../../../src/worker/durable-step.js'
 import { DurableGraph, TopologicalExecutor } from '../../../src/worker/topological-executor.js'
 import { WorkflowBuilder } from '../../../src/worker/workflow-builder.js'
@@ -138,7 +140,22 @@ const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
   },
 }
 
-export { WorkflowService } from '../../../src/worker.js'
+export { WorkflowService, WorkflowStateDO } from '../../../src/worker.js'
+
+export const scopeOf = (tenant: string): Scope => ({
+  tenant,
+  env: 'test',
+  ns: 'shop',
+  branch: 'main',
+  variant: 'control',
+})
+
+/** A host with several tenants. The binding of each client Worker names its tenant. */
+export class TenantHost extends WorkerEntrypoint<Env, { tenant: string }> {
+  open() {
+    return new WorkflowServiceSession(this.env, { scope: scopeOf(this.ctx.props.tenant) })
+  }
+}
 export { NS, DigitalObjectsWorker } from 'digital-objects/worker'
 
 // Miniflare reports the errored terminal status but drops the exception and its history.
