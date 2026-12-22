@@ -5081,3 +5081,23 @@ evidence and no unification of index0 with string v. Check each
 existing execution artifact unchanged alongside one novel admitted
 composition; if actual parser rejects composition, identify the
 single closed admission gap, do not claim supported from separate tests.
+
+### Array wide-run uncertainty and mixed source hold
+
+Exact Array prepared broad footer: **1127 pass, 13 fail, 1 error**
+across 1140 tests/406 files (335s). Every listed failure reports Bun's
+5s timeout; the error includes a scoped native child SIGTERM, and
+the existing authored-mock Git subprocesses hit SIGTERM in the same
+run. This is not a baseline-only pass, nor does the log establish
+a semantic mismatch or prove an environmental root cause. Independent
+exact Array 5/5 scoped Node/Bun stands, as does the narrow audit.
+No second broad run from this audit.
+
+Exact mixed Record/Array independent `f472e17c5b04bfd72c74df27695f9dc77d4eea72`:
+one named choose activation, Record.v and dense Array[0], direct
+writes only, sum [12]/12. Foil swaps just ordered writes, final
+heap projection identical; dormant array['v'] TS7015 unexecuted.
+Strict TS5.9.3, exact erased JS and typed GraphDL wrapper authored,
+2/2 each scoped Node/Bun. No new operation, transport value, or
+runtime files in this peer pin. Actual shared admission composition
+and exact paired execution remain separate.
