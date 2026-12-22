@@ -366,6 +366,7 @@ import {
   normalizeActionStatus,
   type ActionStatusType,
 } from 'digital-objects/action-status'
+import { CreationTimes } from 'digital-objects/creation-times'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from 'digital-objects/scope'
 import { MemoryProvider } from './memory-provider.js'
 import { validateEventPattern } from './validation.js'
@@ -1075,6 +1076,7 @@ export class DatabaseDO extends DurableObjectBase {
   private sql!: SqlStorage
   private schemas: SchemaRegistry
   private initialized = false
+  private creationTimes = new CreationTimes()
 
   // Pipeline state for R2 streaming
   private pipelineBuffer: Array<Record<string, unknown>> = []
@@ -1488,7 +1490,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     const record = this.schemas.prepareInsert(type, data ?? {})
-    const now = new Date().toISOString()
+    const now = new Date(this.creationTimes.next(id)).toISOString()
     const dataJson = JSON.stringify(record)
 
     this.sql.exec(
@@ -1591,13 +1593,17 @@ export class DatabaseDO extends DurableObjectBase {
    * and leave relationships alone.
    */
   private async handleUndoCreate(id: string, request: Request): Promise<Response> {
-    const { type, created_at } = (await request.json()) as { type?: string; created_at?: string }
+    const body: unknown = await request.json().catch(() => null)
+    const { type, created_at } = Object(body) as { type?: unknown; created_at?: unknown }
+    if (typeof type !== 'string' || typeof created_at !== 'string') {
+      return Response.json({ error: 'type and created_at are required' }, { status: 400 })
+    }
     const [row] = this.sql
       .exec(
         'SELECT * FROM _data WHERE id = ? AND type = ? AND created_at = ?',
         id,
-        type ?? '',
-        created_at ?? ''
+        type,
+        created_at
       )
       .toArray()
     if (!row) return Response.json({ deleted: false })
@@ -1609,6 +1615,7 @@ export class DatabaseDO extends DurableObjectBase {
   /** Delete a record and its embedding, and emit the event */
   private removeRecord(entity: ReturnType<DatabaseDO['deserializeDataRow']>, request?: Request) {
     const { id, type, data } = entity
+    this.creationTimes.deleted(id, entity.created_at)
     this.sql.exec('DELETE FROM _data WHERE id = ?', id)
     this.sql.exec('DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
     this.emitEvent({
@@ -1672,8 +1679,9 @@ export class DatabaseDO extends DurableObjectBase {
       deleted.push(...nested)
 
       // Delete the entity
-      const exists = this.sql.exec('SELECT id FROM _data WHERE id = ?', toId).toArray()
-      if (exists.length > 0) {
+      const [exists] = this.sql.exec('SELECT created_at FROM _data WHERE id = ?', toId).toArray()
+      if (exists) {
+        this.creationTimes.deleted(toId, String((exists as DataRow).created_at))
         this.sql.exec('DELETE FROM _data WHERE id = ?', toId)
         this.sql.exec('DELETE FROM _rels WHERE from_id = ? OR to_id = ?', toId, toId)
         deleted.push(toId)

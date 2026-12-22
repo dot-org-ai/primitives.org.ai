@@ -376,6 +376,25 @@ describe('Core Schema: _data UPDATE', () => {
     expect(await rels.json()).toHaveLength(1)
   })
 
+  it('should refuse to undo an insert without a type and creation time', async () => {
+    await insertData(stub, { id: 'undo-3', type: 'Post', data: {} })
+    for (const body of ['', 'null', '{}', '{"type":"Post"}', '[]', 'nonsense']) {
+      const res = await doRequest(stub, '/data/undo-3/undo-create', { method: 'POST', body })
+      expect(res.status, body).toBe(400)
+    }
+    expect((await doRequest(stub, '/data/undo-3')).status).toBe(200)
+  })
+
+  it('should give a record recreated in the same millisecond another creation time', async () => {
+    const times = new Set<string>()
+    for (let i = 0; i < 20; i++) {
+      const row = await insertData(stub, { id: 'again', type: 'Post', data: {} })
+      times.add(String(row['created_at']))
+      await doRequest(stub, '/data/again', { method: 'DELETE' })
+    }
+    expect(times.size).toBe(20)
+  })
+
   it('should return 404 when updating non-existent record', async () => {
     const res = await doJSON(
       stub,

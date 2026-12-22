@@ -7,6 +7,7 @@
  */
 
 import { isTerminalActionStatus, type ActionStatusType } from 'digital-objects/action-status'
+import { CreationTimes } from 'digital-objects/creation-times'
 import type {
   DBProvider,
   ListOptions,
@@ -642,6 +643,7 @@ export class MemoryProvider implements DBProvider {
   // Events: chronological log
   private events: Event[] = []
   private eventHandlers = new Map<string, Array<(event: Event) => void | Promise<void>>>()
+  private creationTimes = new CreationTimes()
 
   // Actions: id -> action
   private actions = new Map<string, Action>()
@@ -1227,11 +1229,8 @@ export class MemoryProvider implements DBProvider {
       throw new EntityAlreadyExistsError(type, entityId, 'create')
     }
 
-    const entity = {
-      ...data,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
+    const now = new Date(this.creationTimes.next(`${type}/${entityId}`)).toISOString()
+    const entity = { ...data, createdAt: now, updatedAt: now }
 
     store.set(entityId, entity)
 
@@ -1314,7 +1313,11 @@ export class MemoryProvider implements DBProvider {
 
   /** Delete an entity and its artifacts, but not its relations */
   private async remove(type: string, id: string): Promise<boolean> {
-    if (!this.getTypeStore(type).delete(id)) return false
+    const store = this.getTypeStore(type)
+    const stored = store.get(id)
+    if (!stored) return false
+    this.creationTimes.deleted(`${type}/${id}`, String(stored['createdAt']))
+    store.delete(id)
 
     // Emit type-specific and global events
     const eventData = { $id: id, $type: type }

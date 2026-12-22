@@ -19,14 +19,16 @@
 - **Behavior change:** `create()` rejects an id that exists on Postgres and ClickHouse, with
   `EntityAlreadyExistsError`, as the other providers do. Postgres kept the old record and returned
   the new data as if it were stored. ClickHouse replaced the record. Use `upsert()` to write either
-  way. Postgres ids are unique across types. A custom `PgExecutor` must return the rows of
+  way. ClickHouse cannot claim an id safely: when several instances create one id at the same
+  moment, all of them can be rejected while one record stays, or one can succeed and its record
+  can still be lost. Postgres ids are unique across types. A custom `PgExecutor` must return the rows of
   `INSERT ... RETURNING`. `commitBatch()` still accepts ids that exist.
 - A failed `create()` or cascade no longer deletes a record that was there before, or its relations.
   It removes only records it can prove it created, and the error names any that it leaves. Providers
   can implement `undoCreate()` to give that proof. Without it, as with `RDBProviderAdapter`, records
   with an id the caller chose are left. The Durable Object has a new route for it, so deploy it
-  before its clients.
-- ClickHouse creation times have six random digits after the milliseconds.
+  before its clients. Undo of a create also removes what others have changed in that record since.
+- ClickHouse and Postgres creation times have six random digits after the milliseconds.
 - `related()` and `vectorSearch()` work on ClickHouse. The query had a syntax error.
 - `POST /events/rebuild` leaves out fields that an update removed. It does not enforce the stored
   schema, because the history may be older, and lists violations in `schemaErrors`.

@@ -34,13 +34,20 @@ export interface RecordedWrites {
   undo<E>(error: E): Promise<E>
 }
 
+interface NewIds {
+  /** Random ids from generateId(), which can only appear in an id that was built from them */
+  generated: Set<string>
+  /** Ids that the provider made. They can be short, such as a counter. */
+  provided: Set<string>
+}
+
 /** The ids each recorded provider knows to be new. Nested recorders share them. */
-const newIds = new WeakMap<DBProvider, Set<string>>()
+const newIds = new WeakMap<DBProvider, NewIds>()
 
 /** An id for a record about to be created through `provider`, which undo can then rely on */
 export function generateId(provider: DBProvider): string {
   const id = crypto.randomUUID()
-  newIds.get(provider)?.add(id)
+  newIds.get(provider)?.generated.add(id)
   return id
 }
 
@@ -87,11 +94,10 @@ async function hasRelation(
 
 export function recordWrites(target: DBProvider): RecordedWrites {
   const writes: Write[] = []
-  const fresh = newIds.get(target) ?? new Set<string>()
-  // An id built from a generated one, such as that of an Edge, is as new. Short ids, such as a
-  // counter, can be part of any other.
+  const fresh = newIds.get(target) ?? { generated: new Set(), provided: new Set() }
+  // An id built from a generated one, such as that of an Edge, is as new
   const isNew = (id: string) =>
-    fresh.has(id) || [...fresh].some((part) => part.length >= 16 && id.includes(part))
+    fresh.provided.has(id) || [...fresh.generated].some((part) => id.includes(part))
 
   async function removeCreated(type: string, id: string, row: Record<string, unknown>) {
     if (target.undoCreate) return target.undoCreate(type, id, row)
@@ -108,7 +114,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
       }
       const row = await target.create(type, id, data)
       const createdId = (row['$id'] ?? row['id'] ?? id) as string
-      if (!id) fresh.add(createdId)
+      if (!id) fresh.provided.add(createdId)
       writes.push({
         label: `${type}/${createdId}`,
         undo: () => removeCreated(type, createdId, row),

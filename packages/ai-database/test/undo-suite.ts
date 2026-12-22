@@ -153,10 +153,10 @@ export function createUndoSuite(
       await expectOriginal()
     })
 
+    // Often in the same millisecond
     it('keeps a record that another caller created on the id in the meantime', async () => {
       let replaced = false
       const provider = failing(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 5))
         await store.delete('Company', 'acme')
         replaced = await store.create('Company', 'acme', { name: 'Theirs' }).then(
           () => true,
