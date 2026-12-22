@@ -105,6 +105,33 @@ describe('HumanRequestProcessor', () => {
     '=?utf-8?q?eve=40attacker.test?=[] <ann@example.com>',
     ':=?utf-8?q?eve=40attacker.test?=: <ann@example.com>',
     '=?utf-8?q?eve=40attacker.test?=@a <ann@example.com>',
+    // The signs that make an address, in every way that an encoded word can hold them
+    '=?utf-8?q?M=C3=BCller?= @ Acme, Ann <ann@example.com>',
+    '=?utf-8?b?ZXZlQGF0dGFja2VyLnRlc3Q=?=, <ann@example.com>',
+    '=?utf-8*en?q?eve=40attacker.test?=, <ann@example.com>',
+    '=?utf-8?q?eve=EF=BC=A0attacker.test?=, <ann@example.com>',
+    '=?shift_jis?q?eve=81=97attacker.test?=, <ann@example.com>',
+    '=?utf-8?q?=22?= eve, <ann@example.com>',
+    '=?utf-8?q?=3Ceve=3E?=, <ann@example.com>',
+    '=?utf-8?q?=5C?=, <ann@example.com>',
+    '=?utf-8?q?Ann=0D=0A?=, <ann@example.com>',
+    '=?utf-7?q?eve+AEA-attacker.test?=, <ann@example.com>',
+    '=?unknown-8bit?q?eve?=, <ann@example.com>',
+    '=?utf-16le?b?ZQB2AGUAQAA=?=, <ann@example.com>',
+    // Software that does not know the charset reads the bytes as ASCII
+    '=?iso-2022-jp?q?=1B$Beve=40attacker.testx=1B(B?=, <ann@example.com>',
+    // Words that software decodes in different ways, or joins before it decodes them
+    '=?utf-8?q?eve=4?= =?utf-8?q?0attacker.test?=, <ann@example.com>',
+    '=?utf-8?q?=EF=BC?= =?utf-8?q?=A0?=, <ann@example.com>',
+    '=?utf-8?b?QU?= =?utf-8?b?BB?=, <ann@example.com>',
+    '=?utf-8?b?QQ==?= =?utf-8?b?QUJD?=, <ann@example.com>',
+    '=?utf-8?b?!!!!?=, <ann@example.com>',
+    '=?utf-8?q?eve=40attacker.test =?=, <ann@example.com>',
+    '"=?utf-8?q?eve["?= <ann@example.com>',
+    '=?utf-8?q?eve"?="=?utf-8?q?eve=40attacker.test?= <ann@example.com>',
+    '=?utf-8?x?eve?=, <ann@example.com>',
+    '=?utf-8?q?eve, <ann@example.com>',
+    String.raw`"=\?utf-8?q?eve=40attacker.test?=", <ann@example.com>`,
     'eve@attacker.test\u037e <ann@example.com>',
     '=?utf-8?q?eve=40attacker.test?=， <ann@example.com>',
     'eve@attacker) <ann@example.com>',
@@ -162,6 +189,16 @@ describe('HumanRequestProcessor', () => {
     '=?utf-8?B?5p2O5a6J?= <ann@example.com>',
     '=?utf-8?B?5p2O?=\r\n =?utf-8?B?5a6J?=\r\n\t(Legal)\r\n <ann@example.com>',
     'Ann Lee\r\n <ann@example.com>',
+    // Python 3.9 rewrites `"Ann Müller [Acme]"` like this, without the quotes
+    'Ann =?utf-8?q?M=C3=BCller?= [Acme] <ann@example.com>',
+    '=?utf-8?q?M=C3=BCller?=, Ann <ann@example.com>',
+    '=?utf-8?q?M=C3=BCller=2C?= Ann: Legal <ann@example.com>',
+    '=?UTF-8?B?TcO8bGxlcg==?=, Ann <ann@example.com>',
+    '=?iso-8859-1?Q?M=FCller?=, Ann <ann@example.com>',
+    '=?windows-1252?Q?M=FCller?=, Ann <ann@example.com>',
+    '=?utf-8?B?5p2O?= =?utf-8?B?5a6J?= [Acme] <ann@example.com>',
+    '=?gb2312?B?wO6wsg==?= [Acme] <ann@example.com>',
+    '=?utf-8?q?Ann_=F0=9F=8E=89?= [Acme] <ann@example.com>',
   ])('accepts the ordinary From header %j', async (from) => {
     const { reply } = await ask()
     expect(await reply({ from, verifiedDomain: 'example.com' })).toMatchObject({ success: true })
@@ -187,8 +224,15 @@ describe('HumanRequestProcessor', () => {
       'a\u0301\u0323',
       '\u0301\u0323',
       '\ufdfa',
+      '=?',
+      '?=',
+      '=?utf-8?q?',
+      '=?utf-8?q?a?=,',
+      '=?utf-8?b?QQ==?=,',
+      '=?big5?q?a?= ',
+      '=?=',
     ]) {
-      for (const start of ['', '"', '(', '@', '@.']) {
+      for (const start of ['', '"', '(', '@', '@.', ',=?']) {
         const from = `${(start + part.repeat(200_000)).slice(0, 200_000)} <ann@example.com>`
         const started = Date.now()
         parseApprovalReply({ from, verifiedDomain: 'example.com', to: '', subject: '', text: '' })
