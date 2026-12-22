@@ -3806,3 +3806,33 @@ and leaked write despite same public. Role-level comparison tolerates
 alpha rename, but native output alone does not prove allocation identity.
 Pin handed to candidate worker. No runtime, host, ambient recursion,
 wire or registration edits by audit.
+
+### Exact escaping factory activation audit and next structural seam
+
+Neutral `998c04a1258ef9265c841a2f9ab28717d71cbf81` / RPC
+`24614ac5faaf8d1e103791b6edf9e2fa7094b467`: clean archive **11/11**
+including older local/owned-finally controls, prepared broad **431/431**,
+98 files/87.87s. Vendored independent factory native inputs and oracle
+byte-match 725c6601. Each fresh entry run resets relative activation IDs;
+the same invocation shares one receiver/cell for inc/read, next factory
+invocation has different receiver and fresh cell (6 vs 4 after mutation),
+though static source declaration slot alone is the same. Legal same-result
+receiver switch changes call owners [1,1,2]→[1,2,2], while treating a
+factory function slot as receiver is refused during decode. Relative
+labels are not persistent global IDs. No old wire profile/admission
+changed; only gated private factory extensions and tests. Logs
+`~/esm-v5-recovered.xEu01C/factory-candidate-audit.04ynZz/{focus,independent-controls}.log`
+and `~/v6-reverify.3tvC2I/structural-activation-full.log`.
+
+Next structural own-reference slice is preferable to bounded loops now:
+reuse existing compositional lexical binder, owned receiver records and
+scalar RHS completion to introduce one explicit reference containing
+retained base/receiver allocation and bounded scalar property key. Test
+LHS evaluated once, Get before RHS, Put on the same reference only after
+normal RHS. Wrong equal-valued receiver or reconverted key can preserve
+terminal result yet violate the independent transition trace. First
+restrict to owned own data and synchronous effects; no general
+ToPropertyKey/accessor/prototype or arrays unless separately evidenced.
+Loops alternatively require backedge/fuel/abrupt continue-break ownership
+in addition, so offer a broader but less direct proof seam. No
+implementation in this audit.
