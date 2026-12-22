@@ -1,4 +1,4 @@
-import { get, list } from 'language-models'
+import { ALIASES, get, list } from 'language-models'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { estimateCostFromUsage } from '../../src/v3/invoke/cost-estimate.js'
 
@@ -50,6 +50,18 @@ describe('estimateCostFromUsage', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
+  it.each(Object.entries(ALIASES))('gives the alias %s the price of %s', (alias, id) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(estimateCostFromUsage(million, alias)).toBe(estimateCostFromUsage(million, id))
+    if (get(id)) expect(estimateCostFromUsage(million, alias)).toBeCloseTo(catalogCost(id))
+  })
+
+  it('tells the alias sonar from the model perplexity/sonar', () => {
+    expect(estimateCostFromUsage(million, 'sonar')).toBeCloseTo(18)
+    expect(estimateCostFromUsage(million, 'perplexity/sonar')).toBeCloseTo(2)
+    expect(estimateCostFromUsage(million, 'perplexity:sonar')).toBeCloseTo(2)
+  })
+
   it('assumes Sonnet when no model is named', () => {
     expect(estimateCostFromUsage(million)).toBe(estimateCostFromUsage(million, 'sonnet'))
   })
@@ -73,7 +85,7 @@ describe('estimateCostFromUsage', () => {
   })
 
   // The catalog gives a price of -1 to a router, whose price depends on the model it picks
-  it.each(['unheard-of', 'openrouter/auto', 'acme:opus'])(
+  it.each(['unheard-of', 'openrouter/auto', 'acme:opus', 'constructor', '__proto__'])(
     'warns once and uses Sonnet rates for %s',
     (id) => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})

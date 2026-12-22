@@ -114,15 +114,18 @@ const BUDGET_TRACKER_KNOWN_MODELS: ReadonlySet<string> = new Set([
  */
 const _warnedUnknownModels: Set<string> = new Set()
 
-/** The catalog price of a normalized name: an id, or an alias of a model of the same provider. */
+/**
+ * The catalog price of a normalized name: an id, or an alias of a model of the same provider. Without
+ * a provider the alias comes first: `sonar` is Sonar Pro, not `perplexity/sonar`.
+ */
 function catalogPricing(name: string): ModelPricing | undefined {
   const bare = withoutProvider(name)
   const alias = Object.hasOwn(ALIASES, bare) ? normalize(ALIASES[bare]!) : undefined
-  const sameProvider = bare === name || alias?.startsWith(name.slice(0, -bare.length))
+  if (bare === name) return CATALOG_PRICING.get(alias ?? name)
   return (
     CATALOG_PRICING.get(name) ??
     CATALOG_PRICING.get(bare) ??
-    (alias && sameProvider ? CATALOG_PRICING.get(alias) : undefined)
+    (alias?.startsWith(name.slice(0, -bare.length)) ? CATALOG_PRICING.get(alias) : undefined)
   )
 }
 
