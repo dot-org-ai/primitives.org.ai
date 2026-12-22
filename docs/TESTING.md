@@ -104,13 +104,17 @@ hosted Workers AI, which needs a Cloudflare login.
 
 ### RDB Tests
 
-`packages/ai-database/test/rdb-integration.test.ts` tests against the separate `rdb` repository. It
-is skipped unless that repository is checked out next to this one or `RDB_SRC` names its `src`
-directory:
+`packages/ai-database/test/rdb-integration.test.ts` runs the shipped `RDBProviderAdapter` over an
+in-memory stand-in for `RDB`. It runs a second time over the real class, on SQLite, when the
+separate `rdb` repository is checked out next to this one or `RDB_SRC` names its `src` directory:
 
 ```bash
 RDB_SRC=/path/to/rdb/src pnpm --filter ai-database test test/rdb-integration.test.ts
 ```
+
+Two search tests are expected to fail in that second run. `RDB` turns the adapter's `$regex` filter
+into the `REGEXP` operator, SQLite has no such function, and the adapter drops the error, so
+`search()` returns nothing.
 
 ### With Coverage
 
