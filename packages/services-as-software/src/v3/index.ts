@@ -137,7 +137,7 @@ export type {
 // ----------------------------------------------------------------------------
 
 export { verifyService } from './service/verify.js'
-export { publishService } from './service/publish.js'
+export { publishService, recoverPublication } from './service/publish.js'
 export { requiresReverify, BEHAVIORAL_FIELDS } from './service/reverify-policy.js'
 
 // Predicate evaluator (cluster-1 sb-v3-migration gap-fix)

@@ -10,14 +10,20 @@ import {
   getMarketplaceRepo,
   getRuntimeUnitRepo,
   type MarketplaceListing,
+  type MarketplaceRepo,
   type MarketplaceVisibility,
   type RuntimeUnit,
 } from '../marketplace/index.js'
 import type { ServiceInstance } from '../service.js'
-import type { Audience } from '../types.js'
+import type { Audience, ServiceRef } from '../types.js'
 
 import { emitAction } from './emit-action.js'
-import { beginPublication, ServiceLifecycle } from './lifecycle.js'
+import {
+  beginPublication,
+  beginRecovery,
+  ServiceLifecycle,
+  ServicePublishError,
+} from './lifecycle.js'
 import { snapshot } from './reverify-policy.js'
 import type { VerificationReport } from './verify.js'
 
@@ -45,19 +51,17 @@ export interface PublishOpts {
 }
 
 // ============================================================================
-// ID minting
+// Publication identity
 // ============================================================================
 
-function mintListingId(): string {
-  const t = Date.now().toString(36)
-  const r = Math.floor(Math.random() * 0xffffff).toString(36)
-  return `lst:${t}-${r}`
-}
-
-function mintRuntimeUnitId(): string {
-  const t = Date.now().toString(36)
-  const r = Math.floor(Math.random() * 0xffffff).toString(36)
-  return `rtu:${t}-${r}`
+/**
+ * A verification report can be published once. Deriving both record IDs from
+ * it makes a retry replace the same pair, even if an earlier write succeeded
+ * without being acknowledged.
+ */
+function publicationIds(report: VerificationReport) {
+  const id = report.$id.replace(/^vrep:/, '')
+  return { listingId: `lst:${id}`, runtimeUnitId: `rtu:${id}` }
 }
 
 // ============================================================================
@@ -73,14 +77,14 @@ function mintRuntimeUnitId(): string {
 function buildRuntimeUnit(
   svc: ServiceInstance<unknown, unknown>,
   report: VerificationReport,
-  listingId: string,
-  tenantRef: string | undefined
+  listing: MarketplaceListing,
+  publishedBy: string
 ): RuntimeUnit {
   return {
-    $id: mintRuntimeUnitId(),
+    $id: listing.runtimeUnitRef,
     $type: 'RuntimeUnit',
     serviceRef: svc.$id,
-    ...(tenantRef !== undefined && { tenantRef }),
+    ...(listing.tenantRef !== undefined && { tenantRef: listing.tenantRef }),
     versionVector: { ...report.versionVector },
     commitment: {
       schema: svc.schema,
@@ -96,7 +100,7 @@ function buildRuntimeUnit(
       ...(svc.refundContract !== undefined && { refundContract: svc.refundContract }),
       ...(svc.authorityBoundary !== undefined && { authorityBoundary: svc.authorityBoundary }),
     },
-    marketplace: { listingRef: listingId },
+    marketplace: { listingRef: listing.$id, publication: { listing, publishedBy } },
     runtimeContract: {
       syntheticInvocationRef: report.$id,
       passingFixtures: [...(report.passingFixtures ?? [])],
@@ -168,6 +172,9 @@ function buildListing(
  * Throws {@link ServicePublishError} with `code: 'UNVERIFIED'` if no report
  * exists, or if the spec has drifted on a behavioral field per ADR-0006
  * (overridable with `opts.force`).
+ *
+ * If a repository write fails, call this again to retry with the same record
+ * IDs. After a crash, use {@link recoverPublication}.
  */
 export async function publishService<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
@@ -190,18 +197,29 @@ export async function publishService<TIn, TOut>(
       throw new TypeError('Service.publish requires a non-blank tenantRef for tenant visibility.')
     }
 
-    const listingId = mintListingId()
-    const runtimeUnit = buildRuntimeUnit(service, report, listingId, tenantRef)
-    listing = buildListing(service, report.$id, runtimeUnit.$id, listingId, visibility, tenantRef)
+    const { listingId, runtimeUnitId } = publicationIds(report)
+    listing = buildListing(service, report.$id, runtimeUnitId, listingId, visibility, tenantRef)
 
     // Persist the unit first so readers can resolve a listing as soon as it appears.
-    await getRuntimeUnitRepo().put(runtimeUnit)
+    // The unit carries the listing, so recoverPublication can finish the second write.
+    await getRuntimeUnitRepo().put(
+      snapshot(buildRuntimeUnit(service, report, listing, publishedBy))
+    )
     await repo.put(snapshot(listing))
   } finally {
     release()
   }
   ServiceLifecycle.markPublished(listing.serviceRef, listing)
 
+  await logPublication(repo, listing, publishedBy)
+  return snapshot(listing)
+}
+
+async function logPublication(
+  repo: MarketplaceRepo,
+  listing: MarketplaceListing,
+  publishedBy: string
+): Promise<void> {
   await emitAction(repo, {
     actor: publishedBy,
     action: 'publish',
@@ -209,5 +227,51 @@ export async function publishService<TIn, TOut>(
     objectData: { listingRef: listing.$id, recipient: listing.$id },
     meta: { archetype: listing.archetype, visibility: snapshot(listing.visibility) },
   })
-  return snapshot(listing)
+}
+
+/**
+ * Finish the latest publication of a service after a crash or a failed write,
+ * from any process. Returns its listing, writing it only when it is missing or
+ * older than the runtime unit. Safe to repeat.
+ *
+ * Throws {@link ServicePublishError} with `code: 'NOT_FOUND'` when nothing was
+ * published, or when an earlier version left a unit without its listing. In
+ * both cases, verify and publish the service again.
+ */
+export async function recoverPublication(serviceRef: ServiceRef): Promise<MarketplaceListing> {
+  const repo = getMarketplaceRepo()
+  const release = beginRecovery(serviceRef)
+  let listing: MarketplaceListing | undefined
+  let recoveredBy: string | undefined
+  try {
+    const unit = await getRuntimeUnitRepo().byService(serviceRef)
+    if (unit) {
+      const { listingRef, publication } = unit.marketplace
+      listing = await repo.get(listingRef)
+      if (publication && (!listing || listing.publishedAt < publication.listing.publishedAt)) {
+        listing = publication.listing
+        recoveredBy = publication.publishedBy
+        await repo.put(snapshot(listing))
+      }
+    }
+  } finally {
+    release()
+  }
+  if (!listing) {
+    throw new ServicePublishError({
+      code: 'NOT_FOUND',
+      serviceId: serviceRef,
+      message: `No recoverable publication (${serviceRef}).`,
+    })
+  }
+
+  const report = ServiceLifecycle.getVerificationReport(serviceRef)
+  if (
+    ServiceLifecycle.canPublish(serviceRef) &&
+    report?.$id === listing.provenance.verificationReportRef
+  ) {
+    ServiceLifecycle.markPublished(serviceRef, snapshot(listing))
+  }
+  if (recoveredBy !== undefined) await logPublication(repo, listing, recoveredBy)
+  return listing
 }
