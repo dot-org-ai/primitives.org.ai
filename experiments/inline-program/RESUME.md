@@ -5459,3 +5459,27 @@ vs [5,4] same geometry/output sum but distinctive callback order,
 throw first suppresses next visit/publication. No host .map,
 species/custom prototype, sparse elements, thisArg, array inputs/
 escape or runtime/transport changes until aligned.
+
+### Exact static route audit and held dense Array.map
+
+RPC `75f5b08e3a6c405eb018c3e82621770844b2c60b` / unchanged
+P `dad4fedce7c8bbbe654697a4b23b559be639a0c2`, isolate
+`route-summary-audit.Y5UMua`, scoped local Node/Bun
+`structural-program-route-held.test.mjs structural-program-route-projection.test.mjs`
+3/3 each. Independent hold and test byte-identical. Seven actual
+static original/decoded role cases, 14 forged projections and two
+separate ambiguous/dormant admission denials. Not a full path,
+execution, permission, or runtime semantics claim. Broader pending.
+
+Independent dense Array map originals
+`a3a6dc5154ea1950301878992eab84113fabdd46`, strict typed5.9.3,
+true erasure and typed GraphDL; fresh confined result array and
+actual private callback concept (candidate verification separate).
+Exact order [4,5] vs [5,4] has same public [11], same accumulated
+seen9; abrupt second vs first both throw17 but seen9 vs5.
+Private model retains fresh allocation before callbacks, Put per
+normal callback, no onward visit/put/publication on abrupt, no
+observable partial result. Negative thisArg admission-only, never
+native. Scoped Node/Bun `structural-esm-linked-array-map-oracle.test.mjs`
+2/2 each. No species, hole, prototype, host, external, array inputs/
+escape or permission.
