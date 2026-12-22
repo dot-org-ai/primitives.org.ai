@@ -15,10 +15,8 @@
  */
 
 import type {
-  Transport,
   TransportConfig,
   MessagePayload,
-  MessageAction,
   DeliveryResult,
   TransportHandler,
 } from '../transports.js'
@@ -753,7 +751,7 @@ export class SlackTransport {
    * Get the transport handler for registration
    */
   getHandler(): TransportHandler {
-    return async (payload: MessagePayload, config: TransportConfig): Promise<DeliveryResult> => {
+    return async (payload: MessagePayload, _config: TransportConfig): Promise<DeliveryResult> => {
       const target = Array.isArray(payload.to) ? payload.to[0] : payload.to
       if (!target) {
         return {
@@ -833,7 +831,7 @@ export class SlackTransport {
   /**
    * Find user by display name (limited functionality)
    */
-  private async findUserByName(name: string): Promise<string | null> {
+  private async findUserByName(_name: string): Promise<string | null> {
     // Note: This would require users:read scope and iterating through users
     // For production, you'd want to implement proper user lookup
     // or use users.lookupByEmail if you have the email

@@ -2,7 +2,7 @@
  * Tests for Cascade Executor
  */
 
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   CascadeExecutor,
   createCascadeStep,
@@ -10,8 +10,6 @@ import {
   DEFAULT_TIER_TIMEOUTS,
   AllTiersFailedError,
   CascadeTimeoutError,
-  type CascadeConfig,
-  type TierContext,
   type FiveWHEvent,
 } from '../src/cascade.js'
 

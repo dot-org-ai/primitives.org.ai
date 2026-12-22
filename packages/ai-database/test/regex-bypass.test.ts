@@ -20,14 +20,10 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { parseSchema, parseOperator, parseField } from '../src/schema/parse.js'
-import {
-  validateEntityName,
-  validateFieldName,
-  validateFieldType,
-  validateOperatorTarget,
-} from '../src/schema/parse.js'
-import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { validateEntityName } from '../src/schema/parse.js'
+import { setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/types.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 // =============================================================================
 // Unicode Homograph Attack Tests
@@ -840,10 +836,10 @@ describe('Regex Bypass: Runtime Integration', () => {
         },
       } as DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create legitimate entity
-      await db.User.create('user1', { name: 'Alice' })
+      await db['User']!.create('user1', { name: 'Alice' })
 
       // Attempt to access with homoglyph in ID
       // The ID validation should reject this at the validation layer
@@ -851,7 +847,7 @@ describe('Regex Bypass: Runtime Integration', () => {
 
       // With allowlist validation, the ID is rejected before any database access
       // This is the secure behavior - reject invalid input early
-      await expect(db.User.get(homoglyphId)).rejects.toThrow(/invalid.*id/i)
+      await expect(db['User']!.get(homoglyphId)).rejects.toThrow(/invalid.*id/i)
     })
 
     it('should prevent SQL injection through entity names in queries', async () => {
@@ -863,14 +859,14 @@ describe('Regex Bypass: Runtime Integration', () => {
         },
       } as DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create a user
-      await db.User.create('user1', { name: 'Alice' })
+      await db['User']!.create('user1', { name: 'Alice' })
 
       // Attempt to list with a malicious where clause
       // This should not cause SQL injection
-      const users = await db.User.list({
+      const users = await db['User']!.list({
         where: { name: "Alice'; DROP TABLE users--" },
       })
 
@@ -886,25 +882,25 @@ describe('Regex Bypass: Runtime Integration', () => {
         },
       } as DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create document with null byte in content
-      const doc = await db.Document.create('doc1', {
+      await db['Document']!.create('doc1', {
         title: 'Test',
         content: 'Before\x00After',
       })
 
       // Retrieved data should preserve the null byte
       // or reject it - but not truncate unexpectedly
-      const retrieved = await db.Document.get('doc1')
+      const retrieved = await db['Document']!.get('doc1')
       expect(retrieved).toBeDefined()
 
       // The content should either include the null byte or be sanitized consistently
-      if (retrieved?.content.includes('\x00')) {
-        expect(retrieved.content).toBe('Before\x00After')
+      if ((retrieved?.['content'] as string).includes('\x00')) {
+        expect(retrieved!['content']).toBe('Before\x00After')
       } else {
         // If sanitized, document the behavior
-        expect(retrieved?.content.length).toBeGreaterThan(0)
+        expect((retrieved?.['content'] as string).length).toBeGreaterThan(0)
       }
     })
   })
@@ -1083,7 +1079,7 @@ describe('Regex Bypass: FAILING - Validation Gaps', () => {
         User: { name: 'string' },
       } as DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Entity IDs are not validated at all - they accept anything
       const maliciousId = "user'; DROP TABLE users--"
@@ -1092,7 +1088,7 @@ describe('Regex Bypass: FAILING - Validation Gaps', () => {
       // Expected: Should reject IDs with SQL-like patterns
       // This test FAILS because we expect rejection but get acceptance
       await expect(
-        db.User.create(maliciousId, { name: 'Test' })
+        db['User']!.create(maliciousId, { name: 'Test' })
       ).rejects.toThrow(/invalid.*id|sql|injection/i)
     })
 
@@ -1101,14 +1097,14 @@ describe('Regex Bypass: FAILING - Validation Gaps', () => {
         User: { name: 'string' },
       } as DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const xssId = '<script>alert(1)</script>'
 
       // Current: Accepts any ID
       // Expected: Should reject IDs with HTML/JS patterns
       await expect(
-        db.User.create(xssId, { name: 'Test' })
+        db['User']!.create(xssId, { name: 'Test' })
       ).rejects.toThrow(/invalid.*id|xss|html|script/i)
     })
 
@@ -1117,14 +1113,14 @@ describe('Regex Bypass: FAILING - Validation Gaps', () => {
         User: { name: 'string' },
       } as DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const nullId = 'user\x00admin'
 
       // Current: Accepts IDs with null bytes
       // Expected: Should reject IDs with null bytes
       await expect(
-        db.User.create(nullId, { name: 'Test' })
+        db['User']!.create(nullId, { name: 'Test' })
       ).rejects.toThrow(/invalid.*id|null.*byte/i)
     })
 
@@ -1133,14 +1129,14 @@ describe('Regex Bypass: FAILING - Validation Gaps', () => {
         User: { name: 'string' },
       } as DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const rtlId = 'user\u202Eadmin' // RTL override
 
       // Current: Accepts IDs with control characters
       // Expected: Should reject IDs with Unicode control characters
       await expect(
-        db.User.create(rtlId, { name: 'Test' })
+        db['User']!.create(rtlId, { name: 'Test' })
       ).rejects.toThrow(/invalid.*id|control.*char|unicode/i)
     })
   })
@@ -1155,12 +1151,12 @@ describe('Regex Bypass: FAILING - Validation Gaps', () => {
         User: { name: 'string' },
       } as DatabaseSchema
 
-      const { db } = DB(schema)
-      await db.User.create('user1', { name: 'Alice' })
+      const { db } = dynamicDB(schema)
+      await db['User']!.create('user1', { name: 'Alice' })
 
       // Field names in where clause are not validated
       // This could be used for injection if passed to a real database
-      const users = await db.User.list({
+      const users = await db['User']!.list({
         where: { 'name; DROP TABLE users--': 'Alice' } as Record<string, unknown>,
       })
 

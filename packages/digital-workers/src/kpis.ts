@@ -2,7 +2,6 @@
  * KPI and OKR tracking functionality for digital workers
  */
 
-import type { KPI, OKR, KeyResult } from 'org.ai'
 import { calculateProgress, isOnTrack, calculateGap } from 'org.ai'
 import type { WorkerKPI, WorkerOKR } from './types.js'
 

@@ -306,7 +306,7 @@ export function createCascadeContext(options: { name: string }): CascadeContext 
 export function recordStep(
   context: CascadeContext,
   tier: string,
-  meta: { actor: string; action: string }
+  _meta: { actor: string; action: string }
 ): {
   complete: () => void
   fail: (error: Error) => void

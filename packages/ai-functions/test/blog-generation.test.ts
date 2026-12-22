@@ -22,14 +22,7 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import {
-  configure,
-  resetContext,
-  withContext,
-  getProvider,
-  getModel,
-  getBatchMode,
-} from '../src/context.js'
+import { configure, resetContext, withContext, getProvider, getModel } from '../src/context.js'
 import { createBatch } from '../src/batch-queue.js'
 import { generateObject, generateText } from '../src/generate.js'
 
@@ -46,6 +39,7 @@ import '../src/batch/memory.js'
 import { configureMemoryAdapter, clearBatches, getBatches } from '../src/batch/memory.js'
 
 import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import type * as generateModule from '../src/generate.js'
 
 // ============================================================================
 // Configuration
@@ -58,7 +52,7 @@ const MODELS = { openai: 'gpt-4o-mini', anthropic: 'claude-sonnet-4-20250514' } 
 const fixture = vi.hoisted(() => ({ model: 'gpt-4o-mini', enabled: true }))
 
 vi.mock('../src/generate.js', async (importActual) => {
-  const actual = await importActual<typeof import('../src/generate.js')>()
+  const actual = await importActual<typeof generateModule>()
   const useFixture = (model: unknown) => fixture.enabled && model === fixture.model
   return {
     ...actual,
@@ -273,8 +267,8 @@ describe('Blog Generation', () => {
       expect(final?.createdAt).toBeInstanceOf(Date)
       expect(final?.startedAt).toBeInstanceOf(Date)
       expect(final?.completedAt).toBeInstanceOf(Date)
-      expect(final?.startedAt!.getTime()).toBeGreaterThanOrEqual(final?.createdAt!.getTime()!)
-      expect(final?.completedAt!.getTime()).toBeGreaterThanOrEqual(final?.startedAt!.getTime()!)
+      expect(final!.startedAt!.getTime()).toBeGreaterThanOrEqual(final!.createdAt!.getTime())
+      expect(final!.completedAt!.getTime()).toBeGreaterThanOrEqual(final!.startedAt!.getTime())
     })
 
     it('emits events for state transitions', async () => {

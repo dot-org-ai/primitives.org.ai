@@ -12,40 +12,29 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import { describe, it, expect } from 'vitest'
+import { env } from 'cloudflare:test'
 
 import {
   TopologicalExecutor,
   DurableGraph,
   type ExecutionPlan,
   type ExecutionResult,
-  type ExecutionLevel,
   type StepExecutionResult,
 } from '../../src/worker/topological-executor.js'
 
 // Import WorkflowBuilder for creating test graphs
-import { WorkflowBuilder, type BuiltWorkflow } from '../../src/worker/workflow-builder.js'
+import { WorkflowBuilder } from '../../src/worker/workflow-builder.js'
 
 // Import DurableStep for step definitions
-import { DurableStep, type StepConfig } from '../../src/worker/durable-step.js'
 
 // Import topological sort types for comparison
-import {
-  type SortableNode,
-  type ExecutionLevel as SortLevel,
-} from '../../src/graph/topological-sort.js'
 
 // Import the TestWorkflow that should be defined in worker.ts
-import { TestWorkflow } from '../../src/worker.js'
 
 // ============================================================================
 // Type Definitions for Test Environment
 // ============================================================================
-
-interface TestEnv {
-  WORKFLOW: Workflow
-}
 
 // ============================================================================
 // Helper Functions
@@ -64,7 +53,7 @@ async function getWorkflowInstance(name?: string): Promise<WorkflowInstance> {
 /**
  * Run a workflow and wait for it to complete.
  */
-async function runWorkflow<T>(instance: WorkflowInstance, params?: unknown): Promise<T> {
+async function runWorkflow<T>(instance: WorkflowInstance, _params?: unknown): Promise<T> {
   const status = await instance.status()
   if (status.status === 'queued' || status.status === 'running') {
     let current = status
@@ -157,8 +146,8 @@ describe('DurableGraph.fromBuilder()', () => {
 
   it('should preserve step definitions from builder', () => {
     const builder = WorkflowBuilder.create('test-workflow')
-      .step('validate', async (input: { orderId: string }) => ({ valid: true }))
-      .step('charge', async (input: { valid: boolean }) => ({ charged: true }))
+      .step('validate', async (_input: { orderId: string }) => ({ valid: true }))
+      .step('charge', async (_input: { valid: boolean }) => ({ charged: true }))
       .dependsOn('validate')
 
     const graph = DurableGraph.fromBuilder(builder)

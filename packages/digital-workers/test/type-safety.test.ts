@@ -16,36 +16,16 @@ import { describe, it, expect, expectTypeOf } from 'vitest'
 import type {
   Worker,
   WorkerRef,
-  Contacts,
   ContactPreferences,
-  EmailContact,
   SlackContact,
-  PhoneContact,
   NotifyResult,
-  AskResult,
   ApprovalResult,
-  DecideResult,
-  DoResult,
-  WorkerTeam,
-  WorkerRole,
-  WorkerGoals,
-  WorkerKPI,
-  WorkerOKR,
   NotifyOptions,
-  AskOptions,
-  ApproveOptions,
-  DecideOptions,
-  DoOptions,
-  GenerateOptions,
-  GenerateResult,
-  IsOptions,
-  TypeCheckResult,
 } from '../src/types.js'
 import type {
   RouteResult,
   AgentInfo,
   TaskRequest,
-  RoutingMetrics,
   AgentAvailability,
   RoutingRule,
   EscalationPath,
@@ -55,50 +35,18 @@ import type {
   ClassifiedError,
   ErrorContext,
   EscalationPolicy,
-  RetryConfig,
   RetryState,
   FallbackConfig,
-  AgentForFallback,
   RecoveryState,
   EscalationResult,
-  HandleErrorOptions,
 } from '../src/error-escalation.js'
-import type {
-  EmailMessage,
-  EmailSendResult,
-  ApprovalRequestData,
-  ParsedEmailReply,
-  EmailTransportConfig,
-} from '../src/transports/email.js'
-import type {
-  SlackMessage,
-  SlackTransportConfig,
-  WebhookHandlerResult,
-} from '../src/transports/slack.js'
-import type { TransportConfig, MessagePayload, DeliveryResult, Address } from '../src/transports.js'
+import type { EmailMessage, EmailSendResult, ParsedEmailReply } from '../src/transports/email.js'
+import type { SlackMessage, WebhookHandlerResult } from '../src/transports/slack.js'
+import type { MessagePayload, DeliveryResult, Address } from '../src/transports.js'
 
 // ============================================================================
 // Helper Type Assertions
 // ============================================================================
-
-/**
- * Type-level assertion that T is assignable to U
- */
-type AssertAssignable<T, U> = T extends U ? true : false
-
-/**
- * Creates an object with conditional property assignment
- * This is the pattern used throughout the codebase
- */
-function createWithConditionalProps<T extends object>(base: T, optionals: Partial<T>): T {
-  const result = { ...base }
-  for (const [key, value] of Object.entries(optionals)) {
-    if (value !== undefined) {
-      ;(result as Record<string, unknown>)[key] = value
-    }
-  }
-  return result
-}
 
 // ============================================================================
 // types.ts - Worker Types

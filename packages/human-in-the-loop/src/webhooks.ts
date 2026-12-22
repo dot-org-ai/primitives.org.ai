@@ -256,7 +256,7 @@ export function createWebhookRegistry(options: WebhookRegistryOptions = {}): Web
       if (!['http:', 'https:'].includes(parsed.protocol)) {
         throw new Error(`Invalid URL protocol: ${parsed.protocol}`)
       }
-    } catch (e) {
+    } catch {
       throw new Error(`Invalid webhook URL: ${url}`)
     }
   }

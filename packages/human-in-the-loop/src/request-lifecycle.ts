@@ -405,7 +405,7 @@ export function startProgress(
  * Strips claimer info so the item is available for re-claiming.
  * Fail-closed: returns Error if item is not claimed or in_progress.
  */
-export function release(item: LifecycleItem, input: ReleaseInput): LifecycleItem | Error {
+export function release(item: LifecycleItem, _input: ReleaseInput): LifecycleItem | Error {
   if (item.status !== 'claimed' && item.status !== 'in_progress') {
     return invalidTransition(item, 'release', ['claimed', 'in_progress'])
   }

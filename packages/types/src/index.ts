@@ -359,7 +359,7 @@ export function isWorkerKind(value: unknown): value is WorkerKind {
 /**
  * Homogeneous typed collection of Things
  */
-export interface Things<T extends Thing = Thing> {
+export interface Things<_T extends Thing = Thing> {
   /** Collection URL */
   $id: string
   /** Always 'https://schema.org.ai/Things' */
@@ -380,7 +380,7 @@ export interface ThingsDO<T extends Thing = Thing> extends Things<T> {
 /**
  * Generic collection container
  */
-export interface Collection<T extends Thing = Thing> {
+export interface Collection<_T extends Thing = Thing> {
   $id: string
   $type: 'https://schema.org.ai/Collection'
   /** Logical namespace */

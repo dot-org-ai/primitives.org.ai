@@ -9,7 +9,7 @@
  * - Stream transformation (map/filter)
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   AIPromise,
   createTextPromise,
@@ -92,7 +92,7 @@ describe('AIPromise.stream() - Unit Tests', () => {
       })
 
       // Access properties
-      const { summary, points } = promise
+      const { summary: _summary, points: _points } = promise
 
       // The stream should include these properties
       const stream = promise.stream()
@@ -142,7 +142,7 @@ describe.skipIf(skipReason)(liveTitle('AIPromise.stream() - Integration Tests', 
       const promise = ai`Generate a person with name and age`
 
       // Access properties to set schema
-      const { name, age } = promise
+      const { name: _name, age: _age } = promise
 
       const stream = promise.stream()
 
@@ -160,7 +160,7 @@ describe.skipIf(skipReason)(liveTitle('AIPromise.stream() - Integration Tests', 
 
     it('should support property access on stream result', async () => {
       const promise = ai`Generate recipe: name, ingredients list, steps list`
-      const { name, ingredients, steps } = promise
+      const { name: _name, ingredients: _ingredients, steps: _steps } = promise
 
       const stream = promise.stream()
       const result = await stream.result

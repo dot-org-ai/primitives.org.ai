@@ -120,7 +120,7 @@ describe('configurable embedding dimensions', () => {
       const embedding = await artifacts.get('Article/article-1', 'embedding')
 
       expect(embedding).not.toBeNull()
-      expect(embedding?.metadata?.dimensions).toBe(1536)
+      expect(embedding?.metadata?.['dimensions']).toBe(1536)
       expect((embedding?.content as number[]).length).toBe(1536)
     })
 
@@ -138,7 +138,7 @@ describe('configurable embedding dimensions', () => {
       const embedding = await artifacts.get('Article/article-2', 'embedding')
 
       expect(embedding).not.toBeNull()
-      expect(embedding?.metadata?.dimensions).toBe(384)
+      expect(embedding?.metadata?.['dimensions']).toBe(384)
       expect((embedding?.content as number[]).length).toBe(384)
     })
 
@@ -163,7 +163,7 @@ describe('configurable embedding dimensions', () => {
 
       expect(embedding).not.toBeNull()
       // The dimensions should match what the custom provider returns
-      expect(embedding?.metadata?.dimensions).toBe(768)
+      expect(embedding?.metadata?.['dimensions']).toBe(768)
       expect((embedding?.content as number[]).length).toBe(768)
     })
   })
@@ -222,7 +222,7 @@ describe.skipIf(skipReason)(liveTitle('Real AI Gateway Embedding Dimensions', sk
     // Real embeddings should have standard dimensions (384, 768, 1024, 1536)
     const vector = embedding?.content as number[]
     expect([384, 768, 1024, 1536]).toContain(vector.length)
-    expect(embedding?.metadata?.dimensions).toBe(vector.length)
+    expect(embedding?.metadata?.['dimensions']).toBe(vector.length)
   })
 
   it('should maintain consistent dimensions across multiple entities', async () => {

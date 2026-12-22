@@ -10,12 +10,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { DatabaseService, DatabaseServiceCore } from '../src/worker.js'
 import { createWorkerProvider } from '../src/worker/index.js'
-import type {
-  EntityResult,
-  SearchResult,
-  SemanticSearchResult,
-  HybridSearchResult,
-} from '../src/worker.js'
 
 describe('DatabaseServiceCore (RpcTarget)', () => {
   let service: DatabaseServiceCore
@@ -44,15 +38,15 @@ describe('DatabaseServiceCore (RpcTarget)', () => {
         expect(entity).toBeDefined()
         expect(entity.$id).toBeDefined()
         expect(entity.$type).toBe('Post')
-        expect(entity.title).toBe('Hello World')
-        expect(entity.body).toBe('Test content')
+        expect(entity['title']).toBe('Hello World')
+        expect(entity['body']).toBe('Test content')
       })
 
       it('creates an entity with custom ID', async () => {
         const entity = await service.create('Post', { title: 'Custom' }, 'my-custom-id')
 
         expect(entity.$id).toBe('my-custom-id')
-        expect(entity.title).toBe('Custom')
+        expect(entity['title']).toBe('Custom')
       })
     })
 
@@ -63,7 +57,7 @@ describe('DatabaseServiceCore (RpcTarget)', () => {
 
         expect(retrieved).not.toBeNull()
         expect(retrieved!.$id).toBe(created.$id)
-        expect(retrieved!.title).toBe('Test')
+        expect(retrieved!['title']).toBe('Test')
       })
 
       it('returns null for non-existent ID', async () => {
@@ -102,7 +96,7 @@ describe('DatabaseServiceCore (RpcTarget)', () => {
         const drafts = await service.list('Post', { where: { status: 'draft' } })
 
         expect(drafts.length).toBeGreaterThanOrEqual(2)
-        expect(drafts.every((p) => p.status === 'draft')).toBe(true)
+        expect(drafts.every((p) => p['status'] === 'draft')).toBe(true)
       })
     })
 
@@ -111,8 +105,8 @@ describe('DatabaseServiceCore (RpcTarget)', () => {
         const created = await service.create('Post', { title: 'Original', status: 'draft' })
         const updated = await service.update('Post', created.$id, { title: 'Updated' })
 
-        expect(updated.title).toBe('Updated')
-        expect(updated.status).toBe('draft')
+        expect(updated['title']).toBe('Updated')
+        expect(updated['status']).toBe('draft')
       })
 
       it('throws error for non-existent entity', async () => {
@@ -148,7 +142,9 @@ describe('DatabaseServiceCore (RpcTarget)', () => {
         const results = await service.search('Post', 'hello')
 
         expect(results.length).toBeGreaterThanOrEqual(1)
-        expect(results.some((r) => (r.title as string).toLowerCase().includes('hello'))).toBe(true)
+        expect(results.some((r) => (r['title'] as string).toLowerCase().includes('hello'))).toBe(
+          true
+        )
       })
 
       it('searches with limit', async () => {
@@ -332,7 +328,7 @@ describe('Data Persistence', () => {
     const retrieved = await service2.get('PersistentThing', createdId)
 
     expect(retrieved).not.toBeNull()
-    expect(retrieved!.value).toBe(42)
+    expect(retrieved!['value']).toBe(42)
   })
 })
 
@@ -364,9 +360,9 @@ describe('Namespace Isolation', () => {
     const listB = await serviceB.list('IsolatedThing')
 
     expect(listA.length).toBe(1)
-    expect(listA[0].source).toBe('A')
+    expect(listA[0]!['source']).toBe('A')
     expect(listB.length).toBe(1)
-    expect(listB[0].source).toBe('B')
+    expect(listB[0]!['source']).toBe('B')
   })
 })
 
@@ -386,17 +382,17 @@ describe('Integration: Real Database Operations', () => {
       role: 'admin',
     })
     expect(created.$id).toBeDefined()
-    expect(created.name).toBe('Alice')
+    expect(created['name']).toBe('Alice')
 
     // Read
     const retrieved = await service.get('User', created.$id)
     expect(retrieved).not.toBeNull()
-    expect(retrieved!.email).toBe('alice@example.com')
+    expect(retrieved!['email']).toBe('alice@example.com')
 
     // Update
     const updated = await service.update('User', created.$id, { role: 'superadmin' })
-    expect(updated.role).toBe('superadmin')
-    expect(updated.name).toBe('Alice') // Other fields preserved
+    expect(updated['role']).toBe('superadmin')
+    expect(updated['name']).toBe('Alice') // Other fields preserved
 
     // Delete
     const deleted = await service.delete('User', created.$id)
@@ -436,12 +432,12 @@ describe('Integration: Real Database Operations', () => {
     // Filter by status
     const openTasks = await service.list('Task', { where: { status: 'open' } })
     expect(openTasks.length).toBe(2)
-    expect(openTasks.every((t) => t.status === 'open')).toBe(true)
+    expect(openTasks.every((t) => t['status'] === 'open')).toBe(true)
 
     // Order by priority
     const orderedTasks = await service.list('Task', { orderBy: 'priority', order: 'asc' })
     expect(orderedTasks.length).toBe(3)
-    expect(orderedTasks[0].priority).toBe(1)
+    expect(orderedTasks[0]!['priority']).toBe(1)
   })
 })
 

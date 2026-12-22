@@ -256,8 +256,6 @@ async function executeOperation(
       for (const entity of entities) {
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id && entity[operation.fieldName] !== undefined) {
-          // Create update object without the removed field
-          const { [operation.fieldName]: _, ...rest } = entity
           await provider.update(operation.entityName, id, {
             [operation.fieldName]: null, // Set to null to "remove"
           })

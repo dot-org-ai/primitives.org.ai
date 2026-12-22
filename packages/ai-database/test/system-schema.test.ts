@@ -15,8 +15,9 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { DB, setProvider, Verbs } from '../src/index.js'
-import type { DatabaseSchema, Noun, Verb } from '../src/index.js'
+import { DB, setProvider } from '../src/index.js'
+import { dynamicDB } from './utils/dynamic-db.js'
+import type { NounProperty } from '../src/index.js'
 
 // =============================================================================
 // RED Phase Tests - These should FAIL until implementation is complete
@@ -34,7 +35,7 @@ describe('System Schema Exposure', () => {
 
   describe('Nouns API', () => {
     it('should expose nouns for all entity types', async () => {
-      const { db, nouns } = DB({
+      const { nouns } = DB({
         Lead: { name: 'string' },
         Company: { name: 'string' },
       })
@@ -290,7 +291,7 @@ describe('System Schema Exposure', () => {
 
   describe('Edges (via db.Edge)', () => {
     it('should expose edges for relationships', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: { author: 'Author.posts' },
         Author: { name: 'string' },
       })
@@ -304,14 +305,14 @@ describe('System Schema Exposure', () => {
       const authorEdge = edges.find((e: any) => e.from === 'Post' && e.name === 'author')
 
       expect(authorEdge).toBeDefined()
-      expect(authorEdge?.to).toBe('Author')
-      expect(authorEdge?.backref).toBe('posts')
-      expect(authorEdge?.cardinality).toBe('many-to-one')
-      expect(authorEdge?.direction).toBe('forward')
+      expect(authorEdge?.['to']).toBe('Author')
+      expect(authorEdge?.['backref']).toBe('posts')
+      expect(authorEdge?.['cardinality']).toBe('many-to-one')
+      expect(authorEdge?.['direction']).toBe('forward')
     })
 
     it('should expose many-to-many edges', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: { tags: ['Tag.posts'] },
         Tag: { name: 'string' },
       })
@@ -321,11 +322,11 @@ describe('System Schema Exposure', () => {
       const tagsEdge = edges.find((e: any) => e.from === 'Post' && e.name === 'tags')
 
       expect(tagsEdge).toBeDefined()
-      expect(tagsEdge?.cardinality).toBe('many-to-many')
+      expect(tagsEdge?.['cardinality']).toBe('many-to-many')
     })
 
     it('should expose edges without backrefs', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: { category: 'Category' },
         Category: { name: 'string' },
       })
@@ -335,11 +336,11 @@ describe('System Schema Exposure', () => {
       const categoryEdge = edges.find((e: any) => e.from === 'Post' && e.name === 'category')
 
       expect(categoryEdge).toBeDefined()
-      expect(categoryEdge?.backref).toBeUndefined()
+      expect(categoryEdge?.['backref']).toBeUndefined()
     })
 
     it('should include match mode for fuzzy edges', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: { relatedPosts: ['~>Post'] },
       })
 
@@ -348,11 +349,11 @@ describe('System Schema Exposure', () => {
       const relatedEdge = edges.find((e: any) => e.from === 'Post' && e.name === 'relatedPosts')
 
       expect(relatedEdge).toBeDefined()
-      expect(relatedEdge?.matchMode).toBe('fuzzy')
+      expect(relatedEdge?.['matchMode']).toBe('fuzzy')
     })
 
     it('should get a specific edge by searching', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: { author: 'Author.posts', tags: ['Tag.posts'] },
         Author: { name: 'string' },
         Tag: { name: 'string' },
@@ -386,7 +387,7 @@ describe('System Schema Exposure', () => {
     })
 
     it('should auto-populate Noun entities for all schema types', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Lead: { name: 'string', company: 'Company.leads' },
         Company: { name: 'string' },
       })
@@ -405,7 +406,7 @@ describe('System Schema Exposure', () => {
     })
 
     it('should include noun metadata in database records', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         BlogPost: { title: 'string' },
       })
 
@@ -413,14 +414,14 @@ describe('System Schema Exposure', () => {
       const blogPostNoun = nouns.find((n: any) => n.name === 'BlogPost')
 
       expect(blogPostNoun).toBeDefined()
-      expect(blogPostNoun?.singular).toBe('blog post')
-      expect(blogPostNoun?.plural).toBe('blog posts')
-      expect(blogPostNoun?.slug).toBe('blog-post')
-      expect(blogPostNoun?.slugPlural).toBe('blog-posts')
+      expect(blogPostNoun?.['singular']).toBe('blog post')
+      expect(blogPostNoun?.['plural']).toBe('blog posts')
+      expect(blogPostNoun?.['slug']).toBe('blog-post')
+      expect(blogPostNoun?.['slugPlural']).toBe('blog-posts')
     })
 
     it('should include Verb entities for standard actions', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: { title: 'string' },
       })
 
@@ -437,7 +438,7 @@ describe('System Schema Exposure', () => {
     })
 
     it('should auto-populate Edge entities from relationships', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Lead: { name: 'string', company: 'Company.leads' },
         Company: { name: 'string' },
       })
@@ -447,12 +448,12 @@ describe('System Schema Exposure', () => {
       // Should have edge for Lead.company relationship
       const companyEdge = edges.find((e: any) => e.name === 'company')
       expect(companyEdge).toBeDefined()
-      expect(companyEdge?.from).toBe('Lead')
-      expect(companyEdge?.to).toBe('Company')
+      expect(companyEdge?.['from']).toBe('Lead')
+      expect(companyEdge?.['to']).toBe('Company')
     })
 
     it('should get a Noun entity by type name', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: { title: 'string' },
       })
 
@@ -460,11 +461,11 @@ describe('System Schema Exposure', () => {
       const postNouns = await db.Noun.find({ name: 'Post' })
 
       expect(postNouns.length).toBe(1)
-      expect(postNouns[0]?.singular).toBe('post')
+      expect(postNouns[0]?.['singular']).toBe('post')
     })
 
     it('should include noun properties from schema', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: {
           title: 'string',
           content: 'markdown',
@@ -475,10 +476,11 @@ describe('System Schema Exposure', () => {
       const nouns = await db.Noun.list()
       const postNoun = nouns.find((n: any) => n.name === 'Post')
 
-      expect(postNoun?.properties).toBeDefined()
-      expect(postNoun?.properties?.title?.type).toBe('string')
-      expect(postNoun?.properties?.content?.type).toBe('markdown')
-      expect(postNoun?.properties?.published?.optional).toBe(true)
+      const properties = postNoun?.['properties'] as Record<string, NounProperty> | undefined
+      expect(properties).toBeDefined()
+      expect(properties?.['title']?.type).toBe('string')
+      expect(properties?.['content']?.type).toBe('markdown')
+      expect(properties?.['published']?.optional).toBe(true)
     })
   })
 
@@ -488,7 +490,7 @@ describe('System Schema Exposure', () => {
 
   describe('Integration', () => {
     it('should provide consistent noun data between nouns API and db.Noun', async () => {
-      const { db, nouns } = DB({
+      const { db, nouns } = dynamicDB({
         Post: { title: 'string' },
       })
 
@@ -496,12 +498,12 @@ describe('System Schema Exposure', () => {
       const nounsFromDB = await db.Noun.list()
       const nounFromDB = nounsFromDB.find((n: any) => n.name === 'Post')
 
-      expect(nounFromAPI?.singular).toBe(nounFromDB?.singular)
-      expect(nounFromAPI?.plural).toBe(nounFromDB?.plural)
+      expect(nounFromAPI?.singular).toBe(nounFromDB?.['singular'])
+      expect(nounFromAPI?.plural).toBe(nounFromDB?.['plural'])
     })
 
     it('should provide consistent edge data between schema and db.Edge', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: { author: 'Author.posts' },
         Author: { name: 'string' },
       })
@@ -510,12 +512,12 @@ describe('System Schema Exposure', () => {
       const authorEdge = edges.find((e: any) => e.name === 'author' && e.from === 'Post')
 
       // Edge should match the schema definition
-      expect(authorEdge?.to).toBe('Author')
-      expect(authorEdge?.backref).toBe('posts')
+      expect(authorEdge?.['to']).toBe('Author')
+      expect(authorEdge?.['backref']).toBe('posts')
     })
 
     it('should support querying edges by multiple criteria', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: {
           author: 'Author.posts',
           tags: ['Tag.posts'],
@@ -529,7 +531,7 @@ describe('System Schema Exposure', () => {
       // Find all edges going to Author type
       const toAuthorEdges = await db.Edge.find({ to: 'Author' })
       expect(toAuthorEdges.length).toBeGreaterThan(0)
-      expect(toAuthorEdges[0]?.from).toBe('Post')
+      expect(toAuthorEdges[0]?.['from']).toBe('Post')
 
       // Find all many-to-many edges (including backrefs)
       const manyToManyEdges = await db.Edge.find({ cardinality: 'many-to-many' })

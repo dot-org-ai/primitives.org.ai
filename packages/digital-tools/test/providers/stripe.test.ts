@@ -10,7 +10,7 @@
  * - Error handling
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, type MockInstance } from 'vitest'
 import { createStripeProvider, stripeInfo } from '../../src/providers/finance/stripe.js'
 import type { FinanceProvider } from '../../src/providers/types.js'
 import {

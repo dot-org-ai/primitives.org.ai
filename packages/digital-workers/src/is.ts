@@ -306,9 +306,10 @@ function coerceValue(value: unknown, type: string): { success: boolean; value?: 
       case 'string':
         return { success: true, value: String(value) }
 
-      case 'number':
+      case 'number': {
         const num = Number(value)
         return { success: !isNaN(num), value: num }
+      }
 
       case 'boolean':
         if (typeof value === 'string') {

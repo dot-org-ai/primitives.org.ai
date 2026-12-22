@@ -12,6 +12,7 @@
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 // Mock TSV data for testing
 const MOCK_OCCUPATIONS_TSV = `oNETSOCCode\ttitle\tdescription
@@ -68,7 +69,7 @@ describe('$seed Reference Data Loading', () => {
 
   describe('$seed URL fetched and parsed (TSV/CSV)', () => {
     it('should fetch and parse TSV data from $seed URL', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -86,7 +87,7 @@ describe('$seed Reference Data Loading', () => {
     })
 
     it('should parse CSV data correctly', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Item: {
           $seed: 'https://data.example.com/items.csv',
           $id: '$.id',
@@ -106,7 +107,7 @@ describe('$seed Reference Data Loading', () => {
     })
 
     it('should handle TSV with tab separators', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -123,7 +124,7 @@ describe('$seed Reference Data Loading', () => {
     })
 
     it('should skip header row when parsing', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -142,7 +143,7 @@ describe('$seed Reference Data Loading', () => {
 
   describe('$. syntax maps source columns to fields', () => {
     it('should map source columns to entity fields using $. prefix', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Industry: {
           $seed: 'https://naics.data/industries.tsv',
           $id: '$.naicsCode',
@@ -160,7 +161,7 @@ describe('$seed Reference Data Loading', () => {
     })
 
     it('should handle field name different from source column', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Job: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -177,7 +178,7 @@ describe('$seed Reference Data Loading', () => {
     })
 
     it('should only include fields with $. mapping', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -191,13 +192,13 @@ describe('$seed Reference Data Loading', () => {
       const occupation = await db.Occupation.get('15-1252.00')
       expect(occupation?.title).toBe('Software Developers')
       // description should not be present since it's not mapped
-      expect(occupation?.description).toBeUndefined()
+      expect(occupation?.['description']).toBeUndefined()
     })
   })
 
   describe('$id specifies primary key field', () => {
     it('should use $id column as entity $id', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -216,7 +217,7 @@ describe('$seed Reference Data Loading', () => {
     })
 
     it('should handle numeric $id values', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Industry: {
           $seed: 'https://naics.data/industries.tsv',
           $id: '$.naicsCode',
@@ -241,7 +242,7 @@ describe('$seed Reference Data Loading', () => {
         text: () => Promise.resolve(duplicateTsv),
       })
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Item: {
           $seed: 'https://data/duplicate.tsv',
           $id: '$.code',
@@ -259,7 +260,7 @@ describe('$seed Reference Data Loading', () => {
 
   describe('seed() method exists on entity collections', () => {
     it('should have seed() method on entities with $seed defined', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -283,7 +284,7 @@ describe('$seed Reference Data Loading', () => {
     })
 
     it('should return count of seeded records', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -297,7 +298,7 @@ describe('$seed Reference Data Loading', () => {
     })
 
     it('should be idempotent - reseeding updates existing records', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -333,7 +334,7 @@ describe('$seed Reference Data Loading', () => {
         })
       )
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -349,7 +350,7 @@ describe('$seed Reference Data Loading', () => {
     })
 
     it('should enable semantic search on seeded data', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -371,7 +372,7 @@ describe('$seed Reference Data Loading', () => {
     it('should handle fetch errors gracefully', async () => {
       globalThis.fetch = vi.fn().mockRejectedValue(new Error('Network error'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Occupation: {
           $seed: 'https://onet.data/occupations.tsv',
           $id: '$.oNETSOCCode',
@@ -388,7 +389,7 @@ describe('$seed Reference Data Loading', () => {
         text: () => Promise.resolve('not\tvalid\ntsv\twithout\tenough\tcolumns'),
       })
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Item: {
           $seed: 'https://data/invalid.tsv',
           $id: '$.id',
@@ -411,7 +412,7 @@ describe('$seed Reference Data Loading', () => {
         statusText: 'Not Found',
       })
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Item: {
           $seed: 'https://data/missing.tsv',
           $id: '$.id',
@@ -425,7 +426,7 @@ describe('$seed Reference Data Loading', () => {
 
   describe('Integration with backward fuzzy (<~)', () => {
     it('should allow backward fuzzy matching against seeded reference data', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         ICP: {
           as: 'Who are they? <~Occupation',
         },
@@ -445,9 +446,9 @@ describe('$seed Reference Data Loading', () => {
         asHint: 'People who write computer programs and software',
       })
 
-      const occupation = await icp.as
+      const occupation = (await icp.as) as DynamicEntity | null
       expect(occupation).toBeDefined()
-      expect(occupation?.title).toBe('Software Developers')
+      expect(occupation?.['title']).toBe('Software Developers')
     })
   })
 })

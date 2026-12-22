@@ -14,12 +14,11 @@
  */
 
 import { generateObject } from 'ai-functions'
-import { getDefaultCache, createCacheKey } from './cache.js'
+import { getDefaultCache } from './cache.js'
 import {
   hashContent,
   parseYAML,
   extractComponents,
-  extractPropsFromTag,
   extractComponentProps,
   validateMDX,
   serializeProps,

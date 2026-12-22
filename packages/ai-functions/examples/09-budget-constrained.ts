@@ -15,15 +15,12 @@
  */
 
 import {
-  ai,
   write,
-  list,
   configure,
   withBudget,
   BudgetTracker,
   BudgetExceededError,
   TokenCounter,
-  createRequestContext,
   FallbackChain,
 } from '../src/index.js'
 
@@ -188,7 +185,7 @@ class BudgetAwareGenerator {
 /**
  * Strategy 1: Use cheaper models for simple tasks
  */
-async function useModelTiering(
+export async function useModelTiering(
   prompt: string,
   complexity: 'simple' | 'medium' | 'complex'
 ): Promise<string> {
@@ -205,7 +202,7 @@ async function useModelTiering(
 /**
  * Strategy 2: Fallback chain for cost optimization
  */
-async function useFallbackForCost(prompt: string): Promise<string> {
+export async function useFallbackForCost(prompt: string): Promise<string> {
   const chain = new FallbackChain([
     {
       name: 'haiku',
@@ -245,7 +242,7 @@ function compressPrompt(prompt: string): string {
 /**
  * Strategy 4: Cache similar requests
  */
-class CostAwareCache {
+export class CostAwareCache {
   private cache = new Map<string, { result: string; savedCost: number }>()
 
   /**

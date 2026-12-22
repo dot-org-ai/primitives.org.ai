@@ -349,9 +349,9 @@ describe('ProductServiceCore via connect()', () => {
       })
 
       it('should support offset option', async () => {
-        const p1 = await service.create({ name: 'O1', description: 'First', version: '1.0.0' })
-        const p2 = await service.create({ name: 'O2', description: 'Second', version: '1.0.0' })
-        const p3 = await service.create({ name: 'O3', description: 'Third', version: '1.0.0' })
+        await service.create({ name: 'O1', description: 'First', version: '1.0.0' })
+        await service.create({ name: 'O2', description: 'Second', version: '1.0.0' })
+        await service.create({ name: 'O3', description: 'Third', version: '1.0.0' })
 
         const products = await service.list({ offset: 1, limit: 2 })
 

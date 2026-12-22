@@ -29,13 +29,8 @@ import {
   getLogger,
   setTelemetryProvider,
   getTelemetryProvider,
-  createHandlerMetrics,
   SemanticAttributes,
   MetricNames,
-  createTraceparent,
-  parseTraceparent,
-  generateTraceId,
-  generateSpanId,
   type Tracer,
   type Meter,
   type Logger,
@@ -43,8 +38,6 @@ import {
   type SpanAttributes,
   type TelemetryProvider,
   type TraceContext,
-  type Counter,
-  type Histogram,
 } from '@org.ai/types'
 
 import type { CascadeContext, CascadeStep } from './cascade-context.js'

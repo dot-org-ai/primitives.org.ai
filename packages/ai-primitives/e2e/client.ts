@@ -14,21 +14,6 @@ import type {
   ProvidersClient,
   WorkflowsClient,
   EnvironmentConfig,
-  EntityResult,
-  SearchResult,
-  SemanticSearchResult,
-  HybridSearchResult,
-  ListOptions,
-  SearchOptions,
-  SemanticSearchOptions,
-  HybridSearchOptions,
-  Thing,
-  Action,
-  ProviderInfo,
-  ModelInfo,
-  WorkflowDefinition,
-  WorkflowInstance,
-  WorkflowRun,
 } from './types.js'
 
 /**

@@ -32,7 +32,6 @@
  */
 
 import { generateObject, generateText } from 'ai-functions'
-import type { SimpleSchema } from 'ai-functions'
 import type { GenerateResult, GenerateOptions, Worker, ActionTarget, RoleTarget } from './types.js'
 
 /**

@@ -8,8 +8,10 @@
  */
 
 import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
-import { Assertion, expect, should, assert } from './assertions.js'
-import { TestRunner, createRunner } from './runner.js'
+import type { Assertion } from './assertions.js'
+import { expect, should, assert } from './assertions.js'
+import type { TestRunner } from './runner.js'
+import { createRunner } from './runner.js'
 
 /**
  * Core test service - extends RpcTarget so it can be passed over RPC

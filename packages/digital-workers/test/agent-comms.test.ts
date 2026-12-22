@@ -6,29 +6,22 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Worker, WorkerRef } from '../src/types.js'
+import type { AgentMessageBus } from '../src/agent-comms.js'
 import {
-  // Types
   type AgentMessage,
   type MessageEnvelope,
   type MessageAck,
   type HandoffRequest,
-  type HandoffResult,
-  type CoordinationPattern,
-  // Message Bus
-  AgentMessageBus,
   createMessageBus,
-  // Core Functions
   sendToAgent,
   broadcastToGroup,
   requestFromAgent,
   onMessage,
   acknowledge,
-  // Coordination Patterns
   requestResponse,
   fanOut,
   fanIn,
   pipeline,
-  // Handoff Protocol
   initiateHandoff,
   acceptHandoff,
   rejectHandoff,
@@ -57,22 +50,6 @@ const agentB: Worker = {
   contacts: {
     api: { endpoint: 'https://api.internal/agent-b', auth: 'bearer' },
   },
-}
-
-const agentC: Worker = {
-  id: 'agent-c',
-  name: 'Agent C',
-  type: 'agent',
-  status: 'available',
-  contacts: {
-    api: { endpoint: 'https://api.internal/agent-c', auth: 'bearer' },
-  },
-}
-
-const agentGroup = {
-  id: 'group-processors',
-  name: 'Processors',
-  members: [agentA, agentB, agentC],
 }
 
 // =============================================================================

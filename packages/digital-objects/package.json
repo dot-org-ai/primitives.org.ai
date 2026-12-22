@@ -92,6 +92,7 @@
     "test": "vitest run && vitest run --config vitest.benchmark.config.ts",
     "test:owner": "vitest run --config vitest.owner.config.ts",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "deploy": "wrangler deploy"
   },
   "dependencies": {

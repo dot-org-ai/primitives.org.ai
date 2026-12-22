@@ -102,7 +102,7 @@ interface ZoomTokenResponse {
 /**
  * Create Zoom video conferencing provider
  */
-export function createZoomProvider(config: ProviderConfig): VideoConferencingProvider {
+export function createZoomProvider(_config: ProviderConfig): VideoConferencingProvider {
   let accountId: string
   let clientId: string
   let clientSecret: string

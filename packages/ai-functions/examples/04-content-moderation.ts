@@ -14,7 +14,7 @@
  * ```
  */
 
-import { ai, is, list, configure, withRetry, FallbackChain } from '../src/index.js'
+import { ai, is, configure, withRetry } from '../src/index.js'
 
 // ============================================================================
 // Types

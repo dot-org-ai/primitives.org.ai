@@ -7,7 +7,7 @@ import { Team } from '../src/team.js'
 import { Role } from '../src/role.js'
 import { Goals } from '../src/goals.js'
 import { WorkerVerbs } from '../src/types.js'
-import type { Worker, WorkerRef } from '../src/types.js'
+import type { WorkerRef } from '../src/types.js'
 
 // Test fixtures
 const alice: WorkerRef = {

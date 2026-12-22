@@ -27,7 +27,6 @@
 
 import type {
   Worker,
-  Team,
   WorkerRef,
   ActionTarget,
   ApproveTarget,

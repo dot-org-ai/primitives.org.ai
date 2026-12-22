@@ -33,7 +33,7 @@ import {
   systemTools,
 } from '../src/tools/system.js'
 
-import { registry, registerBuiltinTools, getBuiltinTools } from '../src/index.js'
+import { registry } from '../src/index.js'
 
 // ============================================================================
 // Filesystem Tools (fsx.do) Tests

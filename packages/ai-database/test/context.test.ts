@@ -10,7 +10,8 @@
  */
 
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
-import { DB, getAIGenerationConfig, type DatabaseSchema } from '../src/schema.js'
+import { dynamicDB, type DynamicData, type DynamicEntity } from './utils/dynamic-db.js'
+import { getAIGenerationConfig } from '../src/schema.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 
 const generate = vi.hoisted(() => vi.fn())
@@ -19,8 +20,8 @@ beforeEach(() => {
   generate.mockReset()
 })
 
-function offline<T extends DatabaseSchema>(schema: T) {
-  return DB(schema, { provider: createMemoryProvider(), aiGeneration: { enabled: false } })
+function offline<T extends Record<string, DynamicData>>(schema: T) {
+  return dynamicDB(schema, { provider: createMemoryProvider(), aiGeneration: { enabled: false } })
 }
 
 it('isolates concurrent generation settings and propagates enabled model failures', async () => {
@@ -33,7 +34,7 @@ it('isolates concurrent generation settings and propagates enabled model failure
     },
   }
   generate.mockResolvedValueOnce({ object: { description: 'output from configured model' } })
-  const enabled = DB(schema, {
+  const enabled = dynamicDB(schema, {
     provider: createMemoryProvider(),
     aiGeneration: { model: 'isolated-model', enabled: true },
   }).db
@@ -60,7 +61,7 @@ it('isolates concurrent generation settings and propagates enabled model failure
 it.each([true, false])(
   'preserves supplied prompt fields with generation enabled = %s',
   async (enabled) => {
-    const { db } = DB(
+    const { db } = dynamicDB(
       {
         Product: {
           $instructions: 'Describe {name}',
@@ -92,8 +93,8 @@ describe('Context Propagation via $instructions and $context', () => {
       })
 
       const startup = await db.Startup.create({ name: 'Acme' })
-      const idea = await startup.idea
-      expect(idea.problem.toLowerCase()).toMatch(/enterprise|business|company/i)
+      const idea = (await startup.idea) as DynamicEntity
+      expect((idea['problem'] as string).toLowerCase()).toMatch(/enterprise|business|company/i)
     })
 
     it('should apply $instructions to AI-generated fields', async () => {
@@ -106,7 +107,7 @@ describe('Context Propagation via $instructions and $context', () => {
       })
 
       const product = await db.Product.create({ name: 'Elite Watch' })
-      expect(product.description.toLowerCase()).toMatch(
+      expect((product.description as string).toLowerCase()).toMatch(
         /luxury|premium|exclusive|high-end|elegant/i
       )
     })
@@ -121,7 +122,7 @@ describe('Context Propagation via $instructions and $context', () => {
       })
 
       const character = await db.Character.create({ name: 'Sir Aldric' })
-      expect(character.backstory.toLowerCase()).toMatch(
+      expect((character.backstory as string).toLowerCase()).toMatch(
         /king|knight|castle|sword|dragon|quest|kingdom/i
       )
     })
@@ -148,7 +149,7 @@ describe('Context Propagation via $instructions and $context', () => {
       const task = await db.Task.create({ name: 'Documentation', occupation: occupation.$id })
       const problem = await db.Problem.create({ task: task.$id })
 
-      expect(problem.description.toLowerCase()).toMatch(/nurse|healthcare|patient/i)
+      expect((problem.description as string).toLowerCase()).toMatch(/nurse|healthcare|patient/i)
     })
 
     it('should resolve nested template variables', async () => {
@@ -170,7 +171,7 @@ describe('Context Propagation via $instructions and $context', () => {
       const project = await db.Project.create({ name: 'AI Initiative', company: company.$id })
       const report = await db.Report.create({ project: project.$id })
 
-      expect(report.summary.toLowerCase()).toMatch(/techcorp|technology|tech/i)
+      expect((report.summary as string).toLowerCase()).toMatch(/techcorp|technology|tech/i)
     })
 
     it('should handle missing template variables gracefully', async () => {
@@ -205,7 +206,7 @@ describe('Context Propagation via $instructions and $context', () => {
       const ad = await db.Ad.create({ startup: startup.$id })
 
       expect(ad.headline).toContain('CodeHelper')
-      expect(ad.headline.length).toBeLessThanOrEqual(30)
+      expect((ad.headline as string).length).toBeLessThanOrEqual(30)
       const custom = await db.Ad.create({ startup: startup.$id, headline: 'Custom headline' })
       expect(custom.headline).toBe('Custom headline')
     })
@@ -231,7 +232,7 @@ describe('Context Propagation via $instructions and $context', () => {
         product: product.$id,
       })
 
-      expect(email.subject.toLowerCase()).toMatch(/superwidget|john/i)
+      expect((email.subject as string).toLowerCase()).toMatch(/superwidget|john/i)
     })
 
     it('should support multiple context entities of the same type', async () => {
@@ -256,7 +257,9 @@ describe('Context Propagation via $instructions and $context', () => {
         productB: productB.$id,
       })
 
-      expect(comparison.analysis.toLowerCase()).toMatch(/widget pro|widget lite|compare|versus|vs/i)
+      expect((comparison.analysis as string).toLowerCase()).toMatch(
+        /widget pro|widget lite|compare|versus|vs/i
+      )
     })
   })
 
@@ -280,9 +283,9 @@ describe('Context Propagation via $instructions and $context', () => {
         { cascade: true, maxDepth: 1 }
       )
 
-      const ads = await campaign.ads
+      const ads = (await campaign.ads) as DynamicEntity[]
       expect(ads.length).toBeGreaterThan(0)
-      expect(ads[0].copy.toLowerCase()).toMatch(/tech|startup|launch/i)
+      expect((ads[0]!['copy'] as string).toLowerCase()).toMatch(/tech|startup|launch/i)
     })
 
     it('should merge $instructions from parent and child entities', async () => {
@@ -301,10 +304,10 @@ describe('Context Propagation via $instructions and $context', () => {
 
       const store = await db.Store.create({ name: 'Luxe Boutique' }, { cascade: true, maxDepth: 1 })
 
-      const products = await store.products
+      const products = (await store.products) as DynamicEntity[]
       expect(products.length).toBeGreaterThan(0)
       // Should reflect both luxury and quality instructions (broad pattern for AI-generated content)
-      expect(products[0].tagline.toLowerCase()).toMatch(
+      expect((products[0]!['tagline'] as string).toLowerCase()).toMatch(
         /luxury|quality|premium|craftsmanship|elegant|elegance|timeless|softness|exquisite|refined|opulen|indulg|discern|exclusiv|sophistic|finest|artisan|heritage|bespoke/i
       )
     })

@@ -34,7 +34,7 @@ async function fetchModels() {
             console.log(`Found ${frontendModels.length} models from frontend API`);
         }
     }
-    catch (err) {
+    catch {
         console.warn('Could not fetch frontend models, continuing without provider routing info');
     }
     // Create a map of frontend models by slug for quick lookup

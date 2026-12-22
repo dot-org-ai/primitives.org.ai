@@ -7,8 +7,6 @@
  * @packageDocumentation
  */
 
-import type { RPCClient, EntityResult, Thing, Action } from './types.js'
-
 /**
  * Generate a unique test ID to prevent collisions between test runs
  */

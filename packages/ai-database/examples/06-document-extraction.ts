@@ -113,7 +113,7 @@ async function main() {
     },
   } as const satisfies DatabaseSchema
 
-  const { db, actions } = DB(schema)
+  const { db } = DB(schema)
 
   console.log('=== Document Extraction Example ===\n')
 

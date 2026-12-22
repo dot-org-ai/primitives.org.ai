@@ -17,6 +17,7 @@ import {
 } from '../src/index.js'
 import { createDefaultNLQueryGenerator } from '../src/schema/nl-query-generator.js'
 import type { NLQueryGenerator, NLQueryContext, NLQueryPlan } from '../src/index.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 const generateObject = vi.hoisted(() => vi.fn())
 vi.mock('ai-functions', () => ({ generateObject }))
@@ -67,7 +68,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(createDefaultNLQueryGenerator())
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Seed test data
       await db.Lead.create({ name: 'Alice', score: 95, status: 'active' })
@@ -92,7 +93,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(createDefaultNLQueryGenerator())
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create({ name: 'Active Lead', score: 50, status: 'active' })
       await db.Lead.create({ name: 'Closed Lead', score: 60, status: 'closed' })
@@ -110,7 +111,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(createDefaultNLQueryGenerator())
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Order.create({ total: 1000, status: 'completed', customer: 'A' })
       await db.Order.create({ total: 5000, status: 'completed', customer: 'B' })
@@ -266,7 +267,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(createDefaultNLQueryGenerator())
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // The provider stamps createdAt itself, so the older lead is stored on an older date
       vi.useFakeTimers({ toFake: ['Date'], now: new Date('2020-01-01') })
@@ -292,7 +293,7 @@ describe('Natural Language Queries with LLM Integration', () => {
       beforeEach(async () => {
         configureAIGeneration({ enabled: true, model: 'sonnet' })
         setNLQueryGenerator(createDefaultNLQueryGenerator())
-        const { db } = DB(schema)
+        const { db } = dynamicDB(schema)
         vi.useFakeTimers({ toFake: ['Date'] })
         for (const year of [2020, 2021, 2022]) {
           vi.setSystemTime(new Date(`${year}-06-01`))
@@ -376,7 +377,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(createDefaultNLQueryGenerator())
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       await db.Lead.create({ name: 'Test', score: 50, status: 'active' })
 
       planned({
@@ -397,7 +398,7 @@ describe('Natural Language Queries with LLM Integration', () => {
       // Ensure no generator is set
       setNLQueryGenerator(null as unknown as NLQueryGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create({ name: 'Enterprise Lead', score: 90, status: 'active' })
       await db.Lead.create({ name: 'Startup Lead', score: 60, status: 'active' })
@@ -413,7 +414,7 @@ describe('Natural Language Queries with LLM Integration', () => {
     it('should return all results for "show all" queries in fallback mode', async () => {
       setNLQueryGenerator(null as unknown as NLQueryGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create({ name: 'Lead 1', score: 50, status: 'active' })
       await db.Lead.create({ name: 'Lead 2', score: 60, status: 'closed' })
@@ -428,7 +429,7 @@ describe('Natural Language Queries with LLM Integration', () => {
     it('should handle empty query in fallback mode', async () => {
       setNLQueryGenerator(null as unknown as NLQueryGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Lead.create({ name: 'Test Lead', score: 50, status: 'active' })
 
@@ -448,7 +449,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(failingGenerator)
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       await db.Lead.create({ name: 'Test', score: 50, status: 'active' })
 
       await expect(db.Lead`find leads`).rejects.toThrow('AI service unavailable')
@@ -461,7 +462,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(createDefaultNLQueryGenerator())
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       await db.Lead.create({ name: 'Active', score: 50, status: 'active' })
 
       planned({ types: ['Lead'], filters: { status: 'active' }, interpretation: 'Active leads' })
@@ -477,7 +478,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(createDefaultNLQueryGenerator())
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       await db.Lead.create({ name: 'Test', score: 50, status: 'active' })
 
       planned({ types: [], interpretation: 'Everything' })
@@ -496,7 +497,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(createDefaultNLQueryGenerator())
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       await db.Lead.create({ name: 'High Value', score: 95, status: 'active' })
       await db.Lead.create({ name: 'Low Value', score: 25, status: 'active' })
 
@@ -513,7 +514,7 @@ describe('Natural Language Queries with LLM Integration', () => {
 
       setNLQueryGenerator(createDefaultNLQueryGenerator())
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       await db.Lead.create({ name: 'Active Lead', score: 75, status: 'active' })
 
       planned({ types: ['Lead'], filters: { status: 'active' }, interpretation: 'Active leads' })

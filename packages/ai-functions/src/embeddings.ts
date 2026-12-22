@@ -21,7 +21,7 @@ export type {
 // Re-export Cloudflare provider from ai-providers
 export { cloudflare, cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL } from 'ai-providers/cloudflare'
 
-import { embed as aiEmbed, embedMany as aiEmbedMany } from 'ai'
+import { cosineSimilarity, embed as aiEmbed, embedMany as aiEmbedMany } from 'ai'
 import { cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL } from 'ai-providers/cloudflare'
 
 /**
@@ -121,13 +121,10 @@ export function findSimilar<T>(
 ): Array<{ item: T; score: number; index: number }> {
   const { topK = 10, minScore = 0 } = options
 
-  // Import cosineSimilarity dynamically to avoid issues if ai isn't installed
-  const { cosineSimilarity } = require('ai')
-
   const scored = embeddings
     .map((embedding, index) => ({
       item: items[index]!,
-      score: cosineSimilarity(queryEmbedding, embedding) as number,
+      score: cosineSimilarity(queryEmbedding, embedding),
       index
     }))
     .filter(result => result.score >= minScore)
@@ -147,15 +144,13 @@ export function findSimilar<T>(
  * ```
  */
 export function pairwiseSimilarity(embeddings: number[][]): number[][] {
-  const { cosineSimilarity } = require('ai')
-
   const n = embeddings.length
   const matrix: number[][] = Array(n).fill(null).map(() => Array(n).fill(0))
 
   for (let i = 0; i < n; i++) {
     matrix[i]![i] = 1 // Self-similarity is always 1
     for (let j = i + 1; j < n; j++) {
-      const sim = cosineSimilarity(embeddings[i], embeddings[j])
+      const sim = cosineSimilarity(embeddings[i]!, embeddings[j]!)
       matrix[i]![j] = sim
       matrix[j]![i] = sim
     }
@@ -182,8 +177,6 @@ export function clusterBySimilarity<T>(
   } = {}
 ): T[][] {
   const { threshold = 0.8 } = options
-  const { cosineSimilarity } = require('ai')
-
   const n = embeddings.length
   const assigned = new Set<number>()
   const clusters: T[][] = []
@@ -197,7 +190,7 @@ export function clusterBySimilarity<T>(
     for (let j = i + 1; j < n; j++) {
       if (assigned.has(j)) continue
 
-      const sim = cosineSimilarity(embeddings[i], embeddings[j])
+      const sim = cosineSimilarity(embeddings[i]!, embeddings[j]!)
       if (sim >= threshold) {
         cluster.push(items[j]!)
         assigned.add(j)

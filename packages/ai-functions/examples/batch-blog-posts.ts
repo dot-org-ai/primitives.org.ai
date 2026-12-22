@@ -29,13 +29,7 @@
  * ```
  */
 
-import {
-  list,
-  write,
-  configure,
-  withContext,
-  type BatchProvider,
-} from '../src/index.js'
+import { list, write, configure, withContext } from '../src/index.js'
 
 // Import the batch adapter for your provider
 // import '../src/batch/openai.js'

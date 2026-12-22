@@ -36,7 +36,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { findBestMatchAcrossTypes, type BestMatchResult } from '../src/schema/search-utils.js'
+import { findBestMatchAcrossTypes } from '../src/schema/search-utils.js'
 import type { ParsedSchema } from '../src/types.js'
 import type { DBProviderExtended, SemanticSearchResult } from '../src/schema/provider.js'
 
@@ -138,16 +138,12 @@ describe('findBestMatchAcrossTypes utility', () => {
         { $id: 'match-1', $type: 'Technology', $score: 0.85 },
       ])
 
-      const result = await findBestMatchAcrossTypes(
-        ['Technology', 'NonExistentType', 'Tool'],
-        'query',
-        {
-          threshold: 0.7,
-          limit: 5,
-          schema: mockSchema,
-          provider: mockProvider,
-        }
-      )
+      await findBestMatchAcrossTypes(['Technology', 'NonExistentType', 'Tool'], 'query', {
+        threshold: 0.7,
+        limit: 5,
+        schema: mockSchema,
+        provider: mockProvider,
+      })
 
       // Should only search existing types
       expect(mockProvider.semanticSearch).toHaveBeenCalledTimes(2)
@@ -415,7 +411,7 @@ describe('findBestMatchAcrossTypes utility', () => {
         { $id: 'match-1', $type: 'Technology', $score: 0.8 },
       ])
 
-      const result = await findBestMatchAcrossTypes(['Technology'], '', {
+      await findBestMatchAcrossTypes(['Technology'], '', {
         threshold: 0.7,
         limit: 5,
         schema: mockSchema,

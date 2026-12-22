@@ -35,16 +35,6 @@ const bob: WorkerRef = {
   type: 'human',
 }
 
-const aiAssistant: Worker = {
-  id: 'ai-assistant',
-  name: 'AI Assistant',
-  type: 'agent',
-  status: 'available',
-  contacts: {
-    api: 'https://api.example.com/assistant',
-  },
-}
-
 const engineering: WorkerTeam = {
   id: 'eng',
   name: 'Engineering',

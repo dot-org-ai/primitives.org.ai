@@ -14,9 +14,10 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
 import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 // Check for AI Gateway availability
 const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
@@ -35,7 +36,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Occupation: { title: 'string', description: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Seed reference data (like O*NET occupations)
       await db.Occupation.create('occ-1', {
@@ -52,10 +53,10 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
       })
 
       // Verify the field was resolved to reference data
-      const occupation = await icp.occupation
+      const occupation = (await icp.occupation) as DynamicEntity
       expect(occupation).toBeDefined()
       // With mock embeddings, any occupation may match
-      expect(['Software Developer', 'Data Scientist']).toContain(occupation.title)
+      expect(['Software Developer', 'Data Scientist']).toContain(occupation['title'])
     })
 
     // Note: The expected behavior of <~ is to search only and not generate.
@@ -68,7 +69,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Occupation: { title: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // No occupations exist - <~ should return null, not generate
       const icp = await db.ICP.create('icp-1', {
@@ -92,7 +93,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Industry: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Industry.create('ind-1', { name: 'Technology' })
 
@@ -101,7 +102,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
       })
 
       // The industry should be resolved
-      const industry = await lead.industry
+      const industry = (await lead.industry) as DynamicEntity
       expect(industry).toBeDefined()
       expect(industry.$id).toBe('ind-1')
     })
@@ -118,7 +119,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Role: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Only Role has a match (third in priority)
       await db.Role.create('role-1', { name: 'Technical Lead' })
@@ -141,7 +142,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Role: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Role.create('role-1', { name: 'Engineering Manager' })
 
@@ -163,9 +164,9 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
           $fuzzyThreshold: 0.9, // High threshold
         },
         Industry: { name: 'string' },
-      } as const satisfies DatabaseSchema
+      } as const
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Industry.create('ind-1', { name: 'Technology' })
 
@@ -192,7 +193,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Category: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // No categories exist
       const lead = await db.Lead.create('lead-1', {
@@ -216,7 +217,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Item: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // With existing data
       await db.Item.create('item-1', { name: 'Existing Item' })
@@ -225,9 +226,9 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         matchHint: 'Find existing',
       })
 
-      const match1 = await search1.match
+      const match1 = (await search1.match) as DynamicEntity
       expect(match1).toBeDefined()
-      expect(match1.name).toBe('Existing Item')
+      expect(match1['name']).toBe('Existing Item')
     })
   })
 
@@ -240,7 +241,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Tag: { label: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Tag.create('tag-1', { label: 'Important' })
 
@@ -260,7 +261,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Skill: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Skill.create('skill-1', { name: 'TypeScript' })
       await db.Skill.create('skill-2', { name: 'Python' })
@@ -283,7 +284,7 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
         Category: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const cat = await db.Category.create('cat-1', { name: 'Test Category' })
 
@@ -319,7 +320,7 @@ describe.skipIf(skipReason)(
         Occupation: { title: 'string', description: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Seed reference data with semantically distinct occupations
       await db.Occupation.create('occ-dev', {
@@ -335,7 +336,7 @@ describe.skipIf(skipReason)(
         occupationHint: 'Engineers who write code and build apps',
       })
 
-      const occupation = await icp.occupation
+      const occupation = (await icp.occupation) as DynamicEntity
       // Should match one of the existing occupations (with real AI, should prefer developer)
       expect(occupation).toBeDefined()
       expect(['occ-dev', 'occ-chef']).toContain(occupation.$id)
@@ -349,7 +350,7 @@ describe.skipIf(skipReason)(
         Industry: { name: 'string', description: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create industries that won't match
       await db.Industry.create('ind-1', { name: 'Agriculture', description: 'Farming and crops' })

@@ -508,7 +508,7 @@ describe('generateCascade — failure paths', () => {
       // First validation fails; rest pass.
       const scores: Record<string, number> = {}
       for (const c of input.rubric.criteria) scores[c.name] = validateCount === 1 ? 0 : 1
-      return { scores, feedback: validateCount === 1 ? 'first fails' : undefined }
+      return { scores, ...(validateCount === 1 && { feedback: 'first fails' }) }
     }
 
     const result = await generateCascade({
@@ -632,7 +632,7 @@ describe('generateCascade — Frame role assignments', () => {
     })
 
     for (const a of result.actions) {
-      expect(a.roles?.recipient).toBe(result.root.$id)
+      expect(a.roles?.['recipient']).toBe(result.root.$id)
     }
   })
 
@@ -661,7 +661,7 @@ describe('generateCascade — Frame role assignments', () => {
 
     const partOfActions = result.actions.filter((a) => a.verb === 'partOf')
     expect(partOfActions.length).toBe(1)
-    expect(partOfActions[0]?.roles?.topic).toBe(result.root.$id)
+    expect(partOfActions[0]?.roles?.['topic']).toBe(result.root.$id)
   })
 })
 

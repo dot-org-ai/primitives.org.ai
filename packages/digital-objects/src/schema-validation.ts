@@ -238,23 +238,6 @@ function collectErrors(
 }
 
 /**
- * Format validation errors for display in error messages
- */
-function formatErrors(errors: SchemaValidationError[]): string {
-  if (errors.length === 0) return ''
-
-  const lines = errors.map((e) => {
-    let line = `  - ${e.message}`
-    if (e.suggestion) {
-      line += ` (${e.suggestion})`
-    }
-    return line
-  })
-
-  return lines.join('\n')
-}
-
-/**
  * Validates data against a schema definition without throwing
  *
  * Use this for pre-flight validation to check if data is valid

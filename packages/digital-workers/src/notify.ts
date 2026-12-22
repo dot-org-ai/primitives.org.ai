@@ -25,7 +25,6 @@
 import { generateRequestId } from './utils/id.js'
 import type {
   Worker,
-  Team,
   WorkerRef,
   ActionTarget,
   NotifyTarget,
@@ -76,7 +75,7 @@ export async function notify(
   message: string,
   options: NotifyOptions = {}
 ): Promise<NotifyResult> {
-  const { via, priority = 'normal', fallback = false, timeout, context, metadata } = options
+  const { via, priority = 'normal', metadata } = options
 
   // Resolve a Role slot to its current filler before dispatching. Per
   // CONTEXT.md a Role resolves to its Person/Agent filler at invocation time.
@@ -246,7 +245,7 @@ notify.schedule = async (
   target: NotifyTarget,
   message: string,
   when: Date | number,
-  options: NotifyOptions = {}
+  _options: NotifyOptions = {}
 ): Promise<{ scheduled: true; scheduledFor: Date; messageId: string }> => {
   const scheduledFor = when instanceof Date ? when : new Date(Date.now() + when)
 

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { ThumbsUp, ThumbsDown } from 'lucide-react';
 export function Feedback({ url }) {
-    const [feedback, setFeedback] = useState(null);
+    const [, setFeedback] = useState(null);
     const [submitted, setSubmitted] = useState(false);
     const handleFeedback = async (type) => {
         setFeedback(type);

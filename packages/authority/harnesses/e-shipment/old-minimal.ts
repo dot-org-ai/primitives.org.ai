@@ -9,7 +9,6 @@ declare const COMMIT: unique symbol
 type Domain = 'dispatch' | 'delivery'
 interface Passed<D extends Domain> { readonly [PASS]: D }        // no Corr, no principal, no time
 interface Commitment<R> { readonly [COMMIT]: R }
-interface Escalation { readonly escalatedTo: string }
 
 interface WorkOrder { readonly id: string }
 declare const field: { dispatch(wo: WorkOrder): void; ingestProof(wo: WorkOrder): { pod: boolean }; emit(n: string, d: object): void }

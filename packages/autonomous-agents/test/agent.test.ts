@@ -5,7 +5,7 @@
  * Note: AI-dependent functions are tested with mocks.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { Agent, Role } from '../src/index.js'
 
 // Mock the ai-functions module

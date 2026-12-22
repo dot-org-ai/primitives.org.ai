@@ -11,7 +11,7 @@
  * - null                  → disabled CRUD verb
  */
 
-import type { ParsedProperty, FieldModifiers, NounDefinitionInput, PropertyKind } from './noun-types.js'
+import type { ParsedProperty, FieldModifiers, NounDefinitionInput } from './noun-types.js'
 
 const RELATIONSHIP_REGEX = /^(.*?)\s*(<-|->|<~|~>)\s*(.+)$/
 const ENUM_PIPE_REGEX = /\|/

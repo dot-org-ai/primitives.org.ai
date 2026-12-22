@@ -530,26 +530,26 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
 
   it('create returns an entity with $id and $type', async () => {
     const result = await adapter.create('User', 'u1', { name: 'Alice', age: 30 })
-    expect(result.$id).toBe('u1')
-    expect(result.$type).toBe('User')
-    expect(result.name).toBe('Alice')
-    expect(result.age).toBe(30)
-    expect(result.createdAt).toBeDefined()
-    expect(result.updatedAt).toBeDefined()
+    expect(result['$id']).toBe('u1')
+    expect(result['$type']).toBe('User')
+    expect(result['name']).toBe('Alice')
+    expect(result['age']).toBe(30)
+    expect(result['createdAt']).toBeDefined()
+    expect(result['updatedAt']).toBeDefined()
   })
 
   it('create generates an id when none is provided', async () => {
     const result = await adapter.create('User', undefined, { name: 'Anon' })
-    expect(typeof result.$id).toBe('string')
-    expect((result.$id as string).length).toBeGreaterThan(0)
+    expect(typeof result['$id']).toBe('string')
+    expect((result['$id'] as string).length).toBeGreaterThan(0)
   })
 
   it('get round-trips a created entity', async () => {
     await adapter.create('User', 'u1', { name: 'Alice' })
     const fetched = await adapter.get('User', 'u1')
     expect(fetched).not.toBeNull()
-    expect(fetched!.$id).toBe('u1')
-    expect(fetched!.name).toBe('Alice')
+    expect(fetched!['$id']).toBe('u1')
+    expect(fetched!['name']).toBe('Alice')
   })
 
   it('get returns null for missing entities', async () => {
@@ -559,8 +559,8 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
   it('update merges fields and updates updatedAt', async () => {
     await adapter.create('User', 'u1', { name: 'Alice', age: 30 })
     const updated = await adapter.update('User', 'u1', { age: 31 })
-    expect(updated.name).toBe('Alice')
-    expect(updated.age).toBe(31)
+    expect(updated['name']).toBe('Alice')
+    expect(updated['age']).toBe(31)
   })
 
   it('keeps its own createdAt whatever the data says', async () => {
@@ -577,7 +577,7 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
     await adapter.create('User', 'u1', { name: 'Alice', age: 30, team: 'eng' })
     const updated = await adapter.update('User', 'u1', { age: undefined, team: null })
     expect(updated).not.toHaveProperty('age')
-    expect(updated.team).toBeNull()
+    expect(updated['team']).toBeNull()
     expect(await adapter.get('User', 'u1')).not.toHaveProperty('age')
   })
 
@@ -594,8 +594,8 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
     await adapter.create('Post', 'p1', { title: 'Hello' })
     const users = await adapter.list('User')
     expect(users).toHaveLength(2)
-    expect(users.map((u) => u.$id).sort()).toEqual(['u1', 'u2'])
-    expect(users.every((u) => u.$type === 'User')).toBe(true)
+    expect(users.map((u) => u['$id']).sort()).toEqual(['u1', 'u2'])
+    expect(users.every((u) => u['$type'] === 'User')).toBe(true)
   })
 
   it('list applies where, limit, offset', async () => {
@@ -615,7 +615,7 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
     await adapter.create('Post', 'p3', { title: 'Python is fine' })
     const results = await adapter.search('Post', 'TypeScript')
     expect(results).toHaveLength(1)
-    expect(results[0]!.$id).toBe('p1')
+    expect(results[0]!['$id']).toBe('p1')
   })
 })
 
@@ -640,7 +640,7 @@ describe('DOSqliteAdapter — Tier 2 graph', () => {
     await adapter.relate('User', 'u1', 'authored', 'Post', 'p2')
     const posts = await adapter.related('User', 'u1', 'authored')
     expect(posts).toHaveLength(2)
-    expect(posts.map((p) => p.$id).sort()).toEqual(['p1', 'p2'])
+    expect(posts.map((p) => p['$id']).sort()).toEqual(['p1', 'p2'])
   })
 
   it('unrelate removes the relationship', async () => {

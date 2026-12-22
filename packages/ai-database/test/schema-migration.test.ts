@@ -245,7 +245,7 @@ describe('Schema Migration', () => {
       await runMigrations(provider, migrations)
 
       const user = await provider.get('User', 'user1')
-      expect(user?.email).toBe('noemail@example.com')
+      expect(user?.['email']).toBe('noemail@example.com')
     })
 
     it('executes renameField operation', async () => {
@@ -277,8 +277,8 @@ describe('Schema Migration', () => {
       await runMigrations(provider, migrations)
 
       const user = await provider.get('User', 'user1')
-      expect(user?.displayName).toBe('john_doe')
-      expect(user?.userName).toBeNull()
+      expect(user?.['displayName']).toBe('john_doe')
+      expect(user?.['userName']).toBeNull()
     })
 
     it('executes changeType operation with transform', async () => {
@@ -312,8 +312,8 @@ describe('Schema Migration', () => {
       await runMigrations(provider, migrations)
 
       const user = await provider.get('User', 'user1')
-      expect(user?.age).toBe(25)
-      expect(typeof user?.age).toBe('number')
+      expect(user?.['age']).toBe(25)
+      expect(typeof user?.['age']).toBe('number')
     })
 
     it('executes transformData operation', async () => {
@@ -330,7 +330,7 @@ describe('Schema Migration', () => {
               entityName: 'User',
               transform: (entity) => ({
                 ...entity,
-                fullName: `${entity.firstName} ${entity.lastName}`,
+                fullName: `${entity['firstName']} ${entity['lastName']}`,
               }),
             },
           ],
@@ -348,8 +348,8 @@ describe('Schema Migration', () => {
 
       const user1 = await provider.get('User', 'user1')
       const user2 = await provider.get('User', 'user2')
-      expect(user1?.fullName).toBe('John Doe')
-      expect(user2?.fullName).toBe('Jane Smith')
+      expect(user1?.['fullName']).toBe('John Doe')
+      expect(user2?.['fullName']).toBe('Jane Smith')
     })
 
     it('executes transformData with filter', async () => {
@@ -364,7 +364,7 @@ describe('Schema Migration', () => {
             {
               type: 'transformData',
               entityName: 'User',
-              filter: (entity) => entity.isAdmin === true,
+              filter: (entity) => entity['isAdmin'] === true,
               transform: (entity) => ({
                 ...entity,
                 adminBadge: 'ADMIN',
@@ -379,8 +379,8 @@ describe('Schema Migration', () => {
 
       const admin = await provider.get('User', 'admin')
       const user = await provider.get('User', 'user1')
-      expect(admin?.adminBadge).toBe('ADMIN')
-      expect(user?.adminBadge).toBeUndefined()
+      expect(admin?.['adminBadge']).toBe('ADMIN')
+      expect(user?.['adminBadge']).toBeUndefined()
     })
 
     it('executes removeEntity with deleteData', async () => {
@@ -460,11 +460,11 @@ describe('Schema Migration', () => {
 
       await runMigrations(provider, migrations)
       let user = await provider.get('User', 'user1')
-      expect(user?.email).toBe('default@example.com')
+      expect(user?.['email']).toBe('default@example.com')
 
       await runMigrations(provider, migrations, 0)
       user = await provider.get('User', 'user1')
-      expect(user?.email).toBeNull()
+      expect(user?.['email']).toBeNull()
     })
   })
 

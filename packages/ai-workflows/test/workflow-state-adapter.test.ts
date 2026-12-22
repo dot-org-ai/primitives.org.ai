@@ -100,7 +100,7 @@ class MemoryDatabase implements DatabaseConnection {
     return results
   }
 
-  async emit(event: string, data: unknown): Promise<{ id: string }> {
+  async emit(_event: string, _data: unknown): Promise<{ id: string }> {
     // Just return a mock event ID for testing
     return { id: `event-${Date.now()}` }
   }
@@ -648,7 +648,7 @@ describe('WorkflowStateAdapter', () => {
       })
 
       // Multiple concurrent increments (simulated)
-      const operations = Array.from({ length: 10 }, async (_, i) => {
+      const operations = Array.from({ length: 10 }, async () => {
         const state = await adapter.load('wf-123')
         if (state) {
           const newCounter = ((state.context.counter as number) || 0) + 1

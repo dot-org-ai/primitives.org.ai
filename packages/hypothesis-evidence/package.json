@@ -21,6 +21,7 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "prepack": "tsc"
   },
   "devDependencies": {

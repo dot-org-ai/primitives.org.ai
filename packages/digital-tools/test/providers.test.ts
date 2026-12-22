@@ -4,17 +4,10 @@
  * Covers provider registration, discovery, and instantiation.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
-  // Provider registry
-  providerRegistry,
   createProviderRegistry,
-  registerProvider,
-  getProvider,
-  listProviders,
   defineProvider,
-
-  // Provider info exports
   sendgridInfo,
   resendInfo,
   slackInfo,
@@ -38,26 +31,14 @@ import {
   jitsiInfo,
   googleCalendarInfo,
   s3Info,
-
-  // Registration helpers
-  registerAllProviders,
-  registerEmailProviders,
-  registerMessagingProviders,
-  registerSpreadsheetProviders,
-
-  // Provider collections
   allProviders,
 } from '../src/providers/index.js'
 
 import type {
   BaseProvider,
-  ProviderCategory,
   ProviderConfig,
   ProviderInfo,
   ProviderHealth,
-  EmailProvider,
-  MessagingProvider,
-  SpreadsheetProvider,
 } from '../src/providers/types.js'
 
 describe('Provider Registry', () => {
@@ -99,7 +80,7 @@ describe('Provider Registry', () => {
         requiredConfig: ['apiKey'],
       }
 
-      registry.register(mockInfo, async (config) => createMockProvider(mockInfo))
+      registry.register(mockInfo, async (_config) => createMockProvider(mockInfo))
 
       expect(registry.has('mock.email')).toBe(true)
     })
@@ -157,11 +138,11 @@ describe('Provider Registry', () => {
 
       registry.register(
         { id: 'list.a', name: 'A', description: 'A', category: 'email', requiredConfig: [] },
-        async (config) => createMockProvider({ id: 'list.a', name: 'A', description: 'A', category: 'email', requiredConfig: [] })
+        async (_config) => createMockProvider({ id: 'list.a', name: 'A', description: 'A', category: 'email', requiredConfig: [] })
       )
       registry.register(
         { id: 'list.b', name: 'B', description: 'B', category: 'messaging', requiredConfig: [] },
-        async (config) => createMockProvider({ id: 'list.b', name: 'B', description: 'B', category: 'messaging', requiredConfig: [] })
+        async (_config) => createMockProvider({ id: 'list.b', name: 'B', description: 'B', category: 'messaging', requiredConfig: [] })
       )
 
       const all = registry.list()
@@ -204,7 +185,7 @@ describe('Provider Registry', () => {
         requiredConfig: [],
       }
 
-      registry.register(mockInfo, async (config) => createMockProvider(mockInfo))
+      registry.register(mockInfo, async (_config) => createMockProvider(mockInfo))
 
       const provider = await registry.create('create.test', {})
 
@@ -230,7 +211,7 @@ describe('Provider Registry', () => {
         requiredConfig: ['apiKey', 'apiSecret'],
       }
 
-      registry.register(mockInfo, async (config) => createMockProvider(mockInfo))
+      registry.register(mockInfo, async (_config) => createMockProvider(mockInfo))
 
       await expect(registry.create('config.test', { apiKey: 'key' })).rejects.toThrow(
         "missing required config: apiSecret"
@@ -567,7 +548,7 @@ describe('All Providers Collection', () => {
 function createMockProvider(info: ProviderInfo): BaseProvider {
   return {
     info,
-    initialize: async (config: ProviderConfig) => {},
+    initialize: async (_config: ProviderConfig) => {},
     healthCheck: async (): Promise<ProviderHealth> => ({
       healthy: true,
       latencyMs: 10,

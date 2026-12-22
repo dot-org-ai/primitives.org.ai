@@ -6,7 +6,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DB, type DatabaseSchema } from '../src/schema.js'
+import { dynamicDB, type DynamicData } from './utils/dynamic-db.js'
 import { createEntityOperations } from '../src/schema/entity-operations.js'
 import { createDefaultNLQueryGenerator } from '../src/schema/nl-query-generator.js'
 import { configureAIGeneration } from '../src/schema/cascade.js'
@@ -37,8 +37,8 @@ function answer(failOn?: string) {
 
 let provider: MemoryProvider
 
-function open<T extends DatabaseSchema>(schema: T, enabled = true) {
-  return DB(schema, { provider, aiGeneration: { model: 'fixture', enabled } }).db
+function open<T extends Record<string, DynamicData>>(schema: T, enabled = true) {
+  return dynamicDB(schema, { provider, aiGeneration: { model: 'fixture', enabled } }).db
 }
 
 async function stored(...types: string[]) {
@@ -146,13 +146,13 @@ describe('a fuzzy reference without a match', () => {
   } as const
 
   it('is written by the model', async () => {
-    await open(schema).Post.create({ title: 'Hello', topicsHint: ['rust'] } as never)
+    await open(schema)['Post'].create({ title: 'Hello', topicsHint: ['rust'] } as never)
     expect(await provider.list('Topic')).toMatchObject([{ name: 'model name' }])
   })
 
   it('rejects and leaves nothing', async () => {
     answer('Topic')
-    const created = open(schema).Post.create({ title: 'Hello', topicsHint: ['rust'] } as never)
+    const created = open(schema)['Post'].create({ title: 'Hello', topicsHint: ['rust'] } as never)
     await expect(created).rejects.toThrow(AIGenerationError)
     expect(await stored('Post', 'Topic', 'Edge')).toEqual({ Post: 0, Topic: 0, Edge: 0 })
   })
@@ -178,7 +178,7 @@ describe('a cascade', () => {
       Office: { city: 'string' },
     } as const
     const cascade = () =>
-      open(Existing).Company.create({ name: 'Acme', teams: ['t'] } as never, { cascade: true })
+      open(Existing)['Company'].create({ name: 'Acme', teams: ['t'] } as never, { cascade: true })
     let before: Record<string, unknown>
 
     beforeEach(async () => {

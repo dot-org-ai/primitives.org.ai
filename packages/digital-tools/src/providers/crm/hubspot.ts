@@ -207,7 +207,7 @@ function mapActivityFromHubSpot(engagement: HubSpotEngagement, contactId: string
 /**
  * Create HubSpot CRM provider
  */
-export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
+export function createHubSpotProvider(_config: ProviderConfig): CRMProvider {
   let accessToken: string
   let baseUrl: string
 

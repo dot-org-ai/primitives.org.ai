@@ -1018,16 +1018,15 @@ export interface DecideOptions<T = string> {
  * }
  * ```
  */
-export interface OrgRole
-  extends Thing<{
-    $type: 'Role'
-    /** Display name of the slot (e.g., 'CEO', 'PDM') */
-    name: string
-    /** Current filler — a Person or Agent ThingRef */
-    filler: ThingRef
-    /** Fallback fillers tried in order if `filler` is unavailable */
-    fallbackChain?: ThingRef[]
-  }> {}
+export type OrgRole = Thing<{
+  $type: 'Role'
+  /** Display name of the slot (e.g., 'CEO', 'PDM') */
+  name: string
+  /** Current filler — a Person or Agent ThingRef */
+  filler: ThingRef
+  /** Fallback fillers tried in order if `filler` is unavailable */
+  fallbackChain?: ThingRef[]
+}>
 
 /**
  * WorkerRole - extends Role from org.ai with worker-specific requirements
@@ -1235,7 +1234,7 @@ export interface GenerateOptions {
   type?: GenerationType
   model?: string
   instructions?: string
-  schema?: import('ai-functions').SimpleSchema
+  schema?: SimpleSchema
   maxTokens?: number
   temperature?: number
   format?: string

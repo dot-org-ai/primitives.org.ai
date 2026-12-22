@@ -212,10 +212,9 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     const provider = getProvider()
     const model = getModel()
 
-    // Try to get the batch adapter
-    let adapter
+    // Check that the batch adapter is registered. createBatch() below looks it up again.
     try {
-      adapter = getBatchAdapter(provider)
+      getBatchAdapter(provider)
     } catch {
       // Adapter not registered, fall back to immediate execution
       getLogger().warn(
@@ -324,15 +323,16 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     model: string
   ): Promise<unknown> {
     switch (op.type) {
-      case 'text':
+      case 'text': {
         const textResult = await generateText({
           model,
           prompt,
           ...(op.system !== undefined && { system: op.system }),
         })
         return textResult.text
+      }
 
-      case 'boolean':
+      case 'boolean': {
         const boolResult = await generateObject({
           model,
           schema: { answer: 'true | false' },
@@ -340,8 +340,9 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           system: op.system || 'Answer with true or false.',
         })
         return (boolResult.object as { answer: string }).answer === 'true'
+      }
 
-      case 'list':
+      case 'list': {
         const listResult = await generateObject({
           model,
           schema: { items: ['List items'] },
@@ -349,9 +350,10 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           ...(op.system !== undefined && { system: op.system }),
         })
         return (listResult.object as { items: string[] }).items
+      }
 
       case 'object':
-      default:
+      default: {
         const objResult = await generateObject({
           model,
           schema: op.schema || { result: 'The result' },
@@ -359,6 +361,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           ...(op.system !== undefined && { system: op.system }),
         })
         return objResult.object
+      }
     }
   }
 
@@ -441,9 +444,6 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
 // ============================================================================
 // Recording Context
 // ============================================================================
-
-/** Current item value being recorded */
-let currentRecordingItem: unknown = null
 
 /** Current item placeholder string */
 let currentItemPlaceholder: string = ''
@@ -539,7 +539,6 @@ export function createBatchMap<T, U>(
 
     // Enter recording mode
     isRecording = true
-    currentRecordingItem = item
     currentItemPlaceholder = `__BATCH_ITEM_${i}__`
     capturedOperations = []
 
@@ -552,7 +551,6 @@ export function createBatchMap<T, U>(
     } finally {
       // Exit recording mode
       isRecording = false
-      currentRecordingItem = null
       currentItemPlaceholder = ''
       capturedOperations = []
     }

@@ -49,11 +49,11 @@ describe('Events - _events Table', () => {
 
     expect(events.length).toBeGreaterThan(0)
     const event = events[0]
-    expect(event.id).toBeDefined()
-    expect(event.event).toBeDefined()
-    expect(event.object).toBeDefined()
-    expect(event.timestamp).toBeDefined()
-    expect(typeof event.timestamp).toBe('string')
+    expect(event!['id']).toBeDefined()
+    expect(event!['event']).toBeDefined()
+    expect(event!['object']).toBeDefined()
+    expect(event!['timestamp']).toBeDefined()
+    expect(typeof event!['timestamp']).toBe('string')
   })
 
   it('should create index on _events(event) for event type queries', async () => {
@@ -62,7 +62,7 @@ describe('Events - _events Table', () => {
     const res = await doRequest(stub, '/meta/indexes')
     expect(res.status).toBe(200)
     const indexes = (await res.json()) as Array<Record<string, unknown>>
-    const indexNames = indexes.map((i) => i.name as string)
+    const indexNames = indexes.map((i) => i['name'] as string)
     expect(indexNames.some((n) => n.includes('event') || n.includes('_events'))).toBe(true)
   })
 
@@ -72,7 +72,7 @@ describe('Events - _events Table', () => {
     const res = await doRequest(stub, '/meta/indexes')
     expect(res.status).toBe(200)
     const indexes = (await res.json()) as Array<Record<string, unknown>>
-    const indexNames = indexes.map((i) => i.name as string)
+    const indexNames = indexes.map((i) => i['name'] as string)
     expect(indexNames.some((n) => n.includes('timestamp') || n.includes('_events_ts'))).toBe(true)
   })
 
@@ -82,7 +82,7 @@ describe('Events - _events Table', () => {
     const res = await doRequest(stub, '/meta/indexes')
     expect(res.status).toBe(200)
     const indexes = (await res.json()) as Array<Record<string, unknown>>
-    const indexNames = indexes.map((i) => i.name as string)
+    const indexNames = indexes.map((i) => i['name'] as string)
     expect(indexNames.some((n) => n.includes('object') || n.includes('_events_obj'))).toBe(true)
   })
 })
@@ -106,9 +106,9 @@ describe('Events - emission on data changes', () => {
     const events = (await res.json()) as Array<Record<string, unknown>>
 
     expect(events.length).toBeGreaterThanOrEqual(1)
-    const event = events.find((e) => e.object === 'Post/post-1')
+    const event = events.find((e) => e['object'] === 'Post/post-1')
     expect(event).toBeDefined()
-    expect(event?.event).toBe('Post.created')
+    expect(event?.['event']).toBe('Post.created')
   })
 
   it('should emit Type.updated event on update', async () => {
@@ -120,9 +120,9 @@ describe('Events - emission on data changes', () => {
     const events = (await res.json()) as Array<Record<string, unknown>>
 
     expect(events.length).toBeGreaterThanOrEqual(1)
-    const event = events.find((e) => e.object === 'Post/post-1')
+    const event = events.find((e) => e['object'] === 'Post/post-1')
     expect(event).toBeDefined()
-    expect(event?.event).toBe('Post.updated')
+    expect(event?.['event']).toBe('Post.updated')
   })
 
   it('should emit Type.deleted event on delete', async () => {
@@ -134,9 +134,9 @@ describe('Events - emission on data changes', () => {
     const events = (await res.json()) as Array<Record<string, unknown>>
 
     expect(events.length).toBeGreaterThanOrEqual(1)
-    const event = events.find((e) => e.object === 'Post/post-1')
+    const event = events.find((e) => e['object'] === 'Post/post-1')
     expect(event).toBeDefined()
-    expect(event?.event).toBe('Post.deleted')
+    expect(event?.['event']).toBe('Post.deleted')
   })
 
   it('should include entity data in event payload', async () => {
@@ -150,12 +150,12 @@ describe('Events - emission on data changes', () => {
     expect(res.status).toBe(200)
     const events = (await res.json()) as Array<Record<string, unknown>>
 
-    const createEvent = events.find((e) => e.event === 'Post.created')
+    const createEvent = events.find((e) => e['event'] === 'Post.created')
     expect(createEvent).toBeDefined()
-    expect(createEvent?.data).toBeDefined()
-    const eventData = createEvent?.data as Record<string, unknown>
-    expect(eventData.title).toBe('Hello')
-    expect(eventData.body).toBe('Content')
+    expect(createEvent?.['data']).toBeDefined()
+    const eventData = createEvent?.['data'] as Record<string, unknown>
+    expect(eventData['title']).toBe('Hello')
+    expect(eventData['body']).toBe('Content')
   })
 
   it('should include timestamp in event (ISO 8601)', async () => {
@@ -168,8 +168,8 @@ describe('Events - emission on data changes', () => {
     const events = (await res.json()) as Array<Record<string, unknown>>
 
     const event = events[0]
-    expect(event.timestamp).toBeDefined()
-    const eventTime = event.timestamp as string
+    expect(event!['timestamp']).toBeDefined()
+    const eventTime = event!['timestamp'] as string
     expect(eventTime >= before).toBe(true)
     expect(eventTime <= after || eventTime.slice(0, 19) === after.slice(0, 19)).toBe(true)
   })
@@ -182,7 +182,7 @@ describe('Events - emission on data changes', () => {
     expect(res.status).toBe(200)
     const events = (await res.json()) as Array<Record<string, unknown>>
 
-    const ids = events.map((e) => e.id)
+    const ids = events.map((e) => e['id'])
     const uniqueIds = new Set(ids)
     expect(uniqueIds.size).toBe(ids.length)
   })
@@ -198,12 +198,12 @@ describe('Events - emission on data changes', () => {
     const updateEvent = events[0]
     expect(updateEvent).toBeDefined()
     // Event should contain the changes
-    const data = updateEvent.data as Record<string, unknown>
-    expect(data.title).toBe('Updated')
+    const data = updateEvent!['data'] as Record<string, unknown>
+    expect(data['title']).toBe('Updated')
     // Optionally check for old values if implementation supports it
-    if (updateEvent.previousData) {
-      const prev = updateEvent.previousData as Record<string, unknown>
-      expect(prev.title).toBe('Original')
+    if (updateEvent!['previousData']) {
+      const prev = updateEvent!['previousData'] as Record<string, unknown>
+      expect(prev['title']).toBe('Original')
     }
   })
 })
@@ -233,11 +233,11 @@ describe('Events - emission on relationship changes', () => {
     expect(events.length).toBeGreaterThanOrEqual(1)
     const event = events.find(
       (e) =>
-        (e.data as Record<string, unknown>)?.from_id === 'user-1' &&
-        (e.data as Record<string, unknown>)?.to_id === 'post-1'
+        (e['data'] as Record<string, unknown>)?.['from_id'] === 'user-1' &&
+        (e['data'] as Record<string, unknown>)?.['to_id'] === 'post-1'
     )
     expect(event).toBeDefined()
-    expect(event?.event).toBe('relationship.created')
+    expect(event?.['event']).toBe('relationship.created')
   })
 
   it('should emit relationship.deleted event on unrelate', async () => {
@@ -256,11 +256,11 @@ describe('Events - emission on relationship changes', () => {
     expect(events.length).toBeGreaterThanOrEqual(1)
     const event = events.find(
       (e) =>
-        (e.data as Record<string, unknown>)?.from_id === 'user-1' &&
-        (e.data as Record<string, unknown>)?.to_id === 'user-2'
+        (e['data'] as Record<string, unknown>)?.['from_id'] === 'user-1' &&
+        (e['data'] as Record<string, unknown>)?.['to_id'] === 'user-2'
     )
     expect(event).toBeDefined()
-    expect(event?.event).toBe('relationship.deleted')
+    expect(event?.['event']).toBe('relationship.deleted')
   })
 
   it('should include relationship metadata in event', async () => {
@@ -276,11 +276,11 @@ describe('Events - emission on relationship changes', () => {
     const events = (await res.json()) as Array<Record<string, unknown>>
 
     const event = events[0]
-    const data = event.data as Record<string, unknown>
-    expect(data.from_id).toBe('user-1')
-    expect(data.relation).toBe('authored')
-    expect(data.to_id).toBe('post-1')
-    expect(data.metadata).toEqual({ role: 'primary', score: 10 })
+    const data = event!['data'] as Record<string, unknown>
+    expect(data['from_id']).toBe('user-1')
+    expect(data['relation']).toBe('authored')
+    expect(data['to_id']).toBe('post-1')
+    expect(data['metadata']).toEqual({ role: 'primary', score: 10 })
   })
 
   it('should emit relationship.updated event on metadata update', async () => {
@@ -311,8 +311,8 @@ describe('Events - emission on relationship changes', () => {
     expect(events.length).toBeGreaterThanOrEqual(1)
     const event = events.find(
       (e) =>
-        (e.data as Record<string, unknown>)?.from_id === 'user-1' &&
-        (e.data as Record<string, unknown>)?.to_id === 'post-1'
+        (e['data'] as Record<string, unknown>)?.['from_id'] === 'user-1' &&
+        (e['data'] as Record<string, unknown>)?.['to_id'] === 'post-1'
     )
     expect(event).toBeDefined()
   })
@@ -345,7 +345,7 @@ describe('Events - metadata', () => {
     const events = (await eventsRes.json()) as Array<Record<string, unknown>>
 
     const event = events[0]
-    expect(event.actor).toBe('user:admin-1')
+    expect(event!['actor']).toBe('user:admin-1')
   })
 
   it('should default actor to system when not provided', async () => {
@@ -357,9 +357,10 @@ describe('Events - metadata', () => {
 
     const event = events[0]
     // Default actor should be 'system' or similar
-    expect(event.actor).toBeDefined()
+    expect(event!['actor']).toBeDefined()
     expect(
-      ['system', 'anonymous', undefined].includes(event.actor as string) || event.actor === 'system'
+      ['system', 'anonymous', undefined].includes(event!['actor'] as string) ||
+        event!['actor'] === 'system'
     ).toBe(true)
   })
 
@@ -372,7 +373,7 @@ describe('Events - metadata', () => {
     expect(res.status).toBe(200)
     const events = (await res.json()) as Array<Record<string, unknown>>
 
-    const eventTypes = events.map((e) => e.event as string)
+    const eventTypes = events.map((e) => e['event'] as string)
     expect(eventTypes).toContain('Post.created')
     expect(eventTypes).toContain('Post.updated')
     expect(eventTypes).toContain('Post.deleted')
@@ -390,7 +391,7 @@ describe('Events - metadata', () => {
     const events = (await res.json()) as Array<Record<string, unknown>>
 
     expect(events.length).toBeGreaterThanOrEqual(3)
-    const timestamps = events.map((e) => e.timestamp as string)
+    const timestamps = events.map((e) => e['timestamp'] as string)
     const sorted = [...timestamps].sort()
     expect(timestamps).toEqual(sorted)
   })
@@ -428,7 +429,7 @@ describe('Events - querying', () => {
 
     expect(events.length).toBeGreaterThanOrEqual(2) // create + update
     events.forEach((e) => {
-      expect(e.object).toBe('Post/post-1')
+      expect(e['object']).toBe('Post/post-1')
     })
   })
 
@@ -439,7 +440,7 @@ describe('Events - querying', () => {
 
     expect(events).toHaveLength(2)
     events.forEach((e) => {
-      expect(e.event).toBe('User.created')
+      expect(e['event']).toBe('User.created')
     })
   })
 
@@ -450,7 +451,7 @@ describe('Events - querying', () => {
 
     expect(events.length).toBeGreaterThanOrEqual(4)
     events.forEach((e) => {
-      expect((e.event as string).endsWith('.created')).toBe(true)
+      expect((e['event'] as string).endsWith('.created')).toBe(true)
     })
   })
 
@@ -461,7 +462,7 @@ describe('Events - querying', () => {
 
     expect(events.length).toBeGreaterThanOrEqual(3) // 2 creates + 1 update + 1 delete
     events.forEach((e) => {
-      expect((e.event as string).startsWith('Post.')).toBe(true)
+      expect((e['event'] as string).startsWith('Post.')).toBe(true)
     })
   })
 
@@ -476,7 +477,7 @@ describe('Events - querying', () => {
 
     expect(events.length).toBeGreaterThanOrEqual(1)
     events.forEach((e) => {
-      expect((e.timestamp as string) >= midpoint).toBe(true)
+      expect((e['timestamp'] as string) >= midpoint).toBe(true)
     })
   })
 
@@ -491,7 +492,7 @@ describe('Events - querying', () => {
 
     // All events should be before or at midpoint
     events.forEach((e) => {
-      expect((e.timestamp as string) <= midpoint).toBe(true)
+      expect((e['timestamp'] as string) <= midpoint).toBe(true)
     })
   })
 
@@ -502,14 +503,14 @@ describe('Events - querying', () => {
     expect(page1).toHaveLength(2)
 
     // Use last event ID as cursor
-    const cursor = page1[page1.length - 1].id as string
+    const cursor = page1[page1.length - 1]!['id'] as string
     const res2 = await doRequest(stub, `/events?limit=2&cursor=${cursor}`)
     expect(res2.status).toBe(200)
     const page2 = (await res2.json()) as Array<Record<string, unknown>>
 
     // Pages should have different events
-    const page1Ids = page1.map((e) => e.id)
-    const page2Ids = page2.map((e) => e.id)
+    const page1Ids = page1.map((e) => e['id'])
+    const page2Ids = page2.map((e) => e['id'])
     expect(page1Ids.some((id) => page2Ids.includes(id))).toBe(false)
   })
 
@@ -527,8 +528,8 @@ describe('Events - querying', () => {
     const page1 = (await res1.json()) as Array<Record<string, unknown>>
     const page2 = (await res2.json()) as Array<Record<string, unknown>>
 
-    const page1Ids = page1.map((e) => e.id)
-    const page2Ids = page2.map((e) => e.id)
+    const page1Ids = page1.map((e) => e['id'])
+    const page2Ids = page2.map((e) => e['id'])
     expect(page1Ids.some((id) => page2Ids.includes(id))).toBe(false)
   })
 
@@ -537,7 +538,7 @@ describe('Events - querying', () => {
     expect(res.status).toBe(200)
     const events = (await res.json()) as Array<Record<string, unknown>>
 
-    const timestamps = events.map((e) => e.timestamp as string)
+    const timestamps = events.map((e) => e['timestamp'] as string)
     const sortedDesc = [...timestamps].sort().reverse()
     expect(timestamps).toEqual(sortedDesc)
   })
@@ -564,10 +565,10 @@ describe('Events - custom events', () => {
     expect(res.status).toBe(200)
     const event = (await res.json()) as Record<string, unknown>
 
-    expect(event.id).toBeDefined()
-    expect(event.event).toBe('custom:publish')
-    expect(event.actor).toBe('user:admin')
-    expect(event.object).toBe('Post/post-1')
+    expect(event['id']).toBeDefined()
+    expect(event['event']).toBe('custom:publish')
+    expect(event['actor']).toBe('user:admin')
+    expect(event['object']).toBe('Post/post-1')
   })
 
   it('should query custom events by type', async () => {
@@ -587,7 +588,7 @@ describe('Events - custom events', () => {
     const events = (await res.json()) as Array<Record<string, unknown>>
 
     expect(events.length).toBeGreaterThanOrEqual(1)
-    expect(events[0].event).toBe('workflow:started')
+    expect(events[0]!['event']).toBe('workflow:started')
   })
 
   it('should support result field for action outcomes', async () => {
@@ -601,7 +602,7 @@ describe('Events - custom events', () => {
     expect(res.status).toBe(200)
     const event = (await res.json()) as Record<string, unknown>
 
-    expect(event.result).toBe('Post/published-1')
+    expect(event['result']).toBe('Post/published-1')
   })
 })
 
@@ -626,8 +627,8 @@ describe('Pipeline - R2 integration', () => {
     const status = (await res.json()) as Record<string, unknown>
 
     // Pipeline should have processed events
-    expect(status.eventsProcessed).toBeDefined()
-    expect(status.eventsProcessed as number).toBeGreaterThanOrEqual(1)
+    expect(status['eventsProcessed']).toBeDefined()
+    expect(status['eventsProcessed'] as number).toBeGreaterThanOrEqual(1)
   })
 
   it('should batch events for efficiency', async () => {
@@ -641,9 +642,9 @@ describe('Pipeline - R2 integration', () => {
     const status = (await res.json()) as Record<string, unknown>
 
     // Should have batched events (fewer batches than individual events)
-    expect(status.batchesSent).toBeDefined()
-    expect(status.batchesSent as number).toBeLessThan(10)
-    expect(status.eventsProcessed as number).toBeGreaterThanOrEqual(10)
+    expect(status['batchesSent']).toBeDefined()
+    expect(status['batchesSent'] as number).toBeLessThan(10)
+    expect(status['eventsProcessed'] as number).toBeGreaterThanOrEqual(10)
   })
 
   it('should store events in R2 with partition key', async () => {
@@ -659,7 +660,7 @@ describe('Pipeline - R2 integration', () => {
 
     expect(objects.length).toBeGreaterThan(0)
     // Keys should follow partition pattern (e.g., events/2025/01/28/...)
-    const key = objects[0].key as string
+    const key = objects[0]!['key'] as string
     expect(key).toMatch(/^events\/\d{4}\/\d{2}\/\d{2}\//)
   })
 
@@ -671,7 +672,7 @@ describe('Pipeline - R2 integration', () => {
 
     // Subsequent operations should still work
     const dataRes = await insertData(stub, { id: 'post-1', type: 'Post', data: { title: 'Test' } })
-    expect(dataRes.id).toBe('post-1')
+    expect(dataRes['id']).toBe('post-1')
   })
 
   it('should retry failed pipeline sends', async () => {
@@ -687,7 +688,7 @@ describe('Pipeline - R2 integration', () => {
     const status = (await res.json()) as Record<string, unknown>
 
     // Should have retry capability
-    expect(status.retriesEnabled).toBe(true)
+    expect(status['retriesEnabled']).toBe(true)
   })
 })
 
@@ -718,8 +719,8 @@ describe('Events - replay for rebuilding state', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
 
-    expect(result.eventsReplayed).toBeDefined()
-    expect(result.eventsReplayed as number).toBeGreaterThanOrEqual(3)
+    expect(result['eventsReplayed']).toBeDefined()
+    expect(result['eventsReplayed'] as number).toBeGreaterThanOrEqual(3)
   })
 
   it('should support event replay from local _events table', async () => {
@@ -730,7 +731,7 @@ describe('Events - replay for rebuilding state', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
 
-    expect(result.eventsReplayed).toBeGreaterThanOrEqual(3)
+    expect(result['eventsReplayed']).toBeGreaterThanOrEqual(3)
   })
 
   it('should rebuild entity state from events', async () => {
@@ -751,15 +752,15 @@ describe('Events - replay for rebuilding state', () => {
     const afterRes = await doRequest(stub, '/data/post-1')
     expect(afterRes.status).toBe(200)
     const restored = (await afterRes.json()) as Record<string, unknown>
-    const data = restored.data as Record<string, unknown>
-    expect(data.title).toBe('v3')
-    expect(data.count).toBe(3)
+    const data = restored['data'] as Record<string, unknown>
+    expect(data['title']).toBe('v3')
+    expect(data['count']).toBe(3)
   })
 
   it('should leave out fields that an update removed', async () => {
     await doJSON(stub, '/data/post-1', { data: { title: 'v4' }, remove: ['count'] }, 'PATCH')
     const res = await doJSON(stub, '/events/rebuild', { object: 'Post/post-1' })
-    expect(((await res.json()) as Record<string, unknown>).data).toEqual({ title: 'v4' })
+    expect(((await res.json()) as Record<string, unknown>)['data']).toEqual({ title: 'v4' })
   })
 
   it('should rebuild a record that breaks the current schema, and say so', async () => {
@@ -780,14 +781,14 @@ describe('Events - replay for rebuilding state', () => {
     const events = (await res.json()) as Array<Record<string, unknown>>
 
     // Events should be in chronological order
-    const timestamps = events.map((e) => e.timestamp as string)
+    const timestamps = events.map((e) => e['timestamp'] as string)
     const sorted = [...timestamps].sort()
     expect(timestamps).toEqual(sorted)
 
     // Changes should reflect the progression
-    const createEvent = events.find((e) => e.event === 'Post.created')
+    const createEvent = events.find((e) => e['event'] === 'Post.created')
     expect(createEvent).toBeDefined()
-    expect((createEvent?.data as Record<string, unknown>).title).toBe('v1')
+    expect((createEvent?.['data'] as Record<string, unknown>)['title']).toBe('v1')
   })
 
   it('should support replaying specific time range', async () => {
@@ -805,7 +806,7 @@ describe('Events - replay for rebuilding state', () => {
     const result = (await res.json()) as Record<string, unknown>
 
     // Should only replay the most recent update
-    expect(result.eventsReplayed).toBe(1)
+    expect(result['eventsReplayed']).toBe(1)
   })
 
   it('should support replaying by event type', async () => {
@@ -817,7 +818,7 @@ describe('Events - replay for rebuilding state', () => {
     const result = (await res.json()) as Record<string, unknown>
 
     // Should only replay update events
-    expect(result.eventsReplayed).toBeGreaterThanOrEqual(2)
+    expect(result['eventsReplayed']).toBeGreaterThanOrEqual(2)
   })
 })
 
@@ -840,13 +841,13 @@ describe('Events - subscription', () => {
     })
     expect(subRes.status).toBe(200)
     const subscription = (await subRes.json()) as Record<string, unknown>
-    expect(subscription.id).toBeDefined()
+    expect(subscription['id']).toBeDefined()
 
     // List subscriptions
     const listRes = await doRequest(stub, '/events/subscriptions')
     expect(listRes.status).toBe(200)
     const subs = (await listRes.json()) as Array<Record<string, unknown>>
-    expect(subs.some((s) => s.pattern === 'Post.created')).toBe(true)
+    expect(subs.some((s) => s['pattern'] === 'Post.created')).toBe(true)
   })
 
   it('should subscribe with wildcard pattern (*.created)', async () => {
@@ -857,7 +858,7 @@ describe('Events - subscription', () => {
     expect(res.status).toBe(200)
     const subscription = (await res.json()) as Record<string, unknown>
 
-    expect(subscription.pattern).toBe('*.created')
+    expect(subscription['pattern']).toBe('*.created')
   })
 
   it('should unsubscribe from events', async () => {
@@ -867,7 +868,7 @@ describe('Events - subscription', () => {
       webhook: 'https://example.com/webhook',
     })
     const subscription = (await subRes.json()) as Record<string, unknown>
-    const subId = subscription.id as string
+    const subId = subscription['id'] as string
 
     // Unsubscribe
     const unsubRes = await doRequest(stub, `/events/subscriptions/${subId}`, { method: 'DELETE' })
@@ -876,7 +877,7 @@ describe('Events - subscription', () => {
     // Verify unsubscribed
     const listRes = await doRequest(stub, '/events/subscriptions')
     const subs = (await listRes.json()) as Array<Record<string, unknown>>
-    expect(subs.some((s) => s.id === subId)).toBe(false)
+    expect(subs.some((s) => s['id'] === subId)).toBe(false)
   })
 
   it('should not receive events after unsubscribe', async () => {
@@ -886,7 +887,7 @@ describe('Events - subscription', () => {
       webhook: 'https://example.com/webhook',
     })
     const subscription = (await subRes.json()) as Record<string, unknown>
-    const subId = subscription.id as string
+    const subId = subscription['id'] as string
 
     await doRequest(stub, `/events/subscriptions/${subId}`, { method: 'DELETE' })
 
@@ -937,9 +938,9 @@ describe('Events - Edge Cases', () => {
     const events = (await res.json()) as Array<Record<string, unknown>>
 
     const event = events[0]
-    const eventData = event.data as Record<string, unknown>
-    expect(eventData.content).toBe(largeData.content)
-    expect(eventData.array as Array<unknown>).toHaveLength(100)
+    const eventData = event!['data'] as Record<string, unknown>
+    expect(eventData['content']).toBe(largeData.content)
+    expect(eventData['array'] as Array<unknown>).toHaveLength(100)
   })
 
   it('should handle unicode in event data', async () => {
@@ -953,9 +954,9 @@ describe('Events - Edge Cases', () => {
     expect(res.status).toBe(200)
     const events = (await res.json()) as Array<Record<string, unknown>>
 
-    const data = events[0].data as Record<string, unknown>
-    expect(data.title).toBe('\u65e5\u672c\u8a9e\u30c6\u30b9\u30c8')
-    expect(data.emoji).toBe('\u{1F680}\u{1F4BB}\u{1F389}')
+    const data = events[0]!['data'] as Record<string, unknown>
+    expect(data['title']).toBe('\u65e5\u672c\u8a9e\u30c6\u30b9\u30c8')
+    expect(data['emoji']).toBe('\u{1F680}\u{1F4BB}\u{1F389}')
   })
 
   it('should handle concurrent operations on same entity', async () => {

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { NSClient } from '../src/ns-client.js'
-import { NotFoundError, DigitalObjectsError } from '../src/errors.js'
+import { DigitalObjectsError } from '../src/errors.js'
 
 /**
  * Tests for NSClient error handling

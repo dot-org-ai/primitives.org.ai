@@ -92,7 +92,7 @@ More content here.
 
       const domain = 'example.com'
       const path = '/docs'
-      const content = await read`https://${domain}${path}`
+      await read`https://${domain}${path}`
 
       expect(mockFetchUrl).toHaveBeenCalledWith('https://example.com/docs')
     })

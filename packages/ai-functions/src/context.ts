@@ -140,9 +140,6 @@ let asyncLocalStorage: {
   run: <T>(store: ExecutionContext, callback: () => T) => T
 } | null = null
 
-// Lazy initialization of AsyncLocalStorage
-let asyncLocalStorageInitialized = false
-
 // Synchronous, because calls that run before the storage is ready would share one context
 if (typeof process !== 'undefined' && process.versions?.node) {
   const hooks = process.getBuiltinModule?.('node:async_hooks')

@@ -3,7 +3,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { MemoryProvider, MemoryTransaction, createMemoryProvider } from '../src/memory-provider.js'
+import type { MemoryProvider } from '../src/memory-provider.js'
+import { createMemoryProvider } from '../src/memory-provider.js'
 import { hasTransactionSupport } from '../src/schema/provider.js'
 
 describe('Transaction Support', () => {
@@ -64,18 +65,18 @@ describe('Transaction Support', () => {
       // But visible within the transaction
       const alice = await txn.get('User', 'alice')
       expect(alice).not.toBeNull()
-      expect(alice!.name).toBe('Alice')
+      expect(alice!['name']).toBe('Alice')
 
       await txn.commit()
 
       // Now visible in provider
       const aliceAfter = await provider.get('User', 'alice')
       expect(aliceAfter).not.toBeNull()
-      expect(aliceAfter!.name).toBe('Alice')
+      expect(aliceAfter!['name']).toBe('Alice')
 
       const bobAfter = await provider.get('User', 'bob')
       expect(bobAfter).not.toBeNull()
-      expect(bobAfter!.name).toBe('Bob')
+      expect(bobAfter!['name']).toBe('Bob')
     })
 
     it('updates by the same rules as the provider', async () => {
@@ -87,7 +88,7 @@ describe('Transaction Support', () => {
       await txn.commit()
       for (const row of [buffered, await provider.get('User', 'alice')]) {
         expect(row).not.toHaveProperty('age')
-        expect(row!.createdAt).toBe(before.createdAt)
+        expect(row!['createdAt']).toBe(before['createdAt'])
       }
     })
 
@@ -117,17 +118,17 @@ describe('Transaction Support', () => {
 
       // Provider still has old data
       const before = await provider.get('User', 'alice')
-      expect(before!.age).toBe(25)
+      expect(before!['age']).toBe(25)
 
       // Transaction sees updated data
       const inTxn = await txn.get('User', 'alice')
-      expect(inTxn!.age).toBe(26)
+      expect(inTxn!['age']).toBe(26)
 
       await txn.commit()
 
       // Provider now has updated data
       const after = await provider.get('User', 'alice')
-      expect(after!.age).toBe(26)
+      expect(after!['age']).toBe(26)
     })
 
     it('applies buffered deletes on commit', async () => {
@@ -188,7 +189,7 @@ describe('Transaction Support', () => {
 
       // Provider still has original data
       const after = await provider.get('User', 'alice')
-      expect(after!.age).toBe(25)
+      expect(after!['age']).toBe(25)
     })
 
     it('discards buffered deletes on rollback', async () => {
@@ -258,7 +259,7 @@ describe('Transaction Support', () => {
       await txn.create('User', 'alice', { name: 'Alice' })
       const alice = await txn.get('User', 'alice')
       expect(alice).not.toBeNull()
-      expect(alice!.name).toBe('Alice')
+      expect(alice!['name']).toBe('Alice')
 
       await txn.rollback()
     })
@@ -269,7 +270,7 @@ describe('Transaction Support', () => {
       const txn = await provider.beginTransaction()
       const existing = await txn.get('User', 'existing')
       expect(existing).not.toBeNull()
-      expect(existing!.name).toBe('Existing')
+      expect(existing!['name']).toBe('Existing')
 
       await txn.rollback()
     })
@@ -281,13 +282,13 @@ describe('Transaction Support', () => {
       await txn.update('User', 'alice', { age: 30 })
 
       const alice = await txn.get('User', 'alice')
-      expect(alice!.age).toBe(30)
+      expect(alice!['age']).toBe(30)
 
       await txn.commit()
 
       const committed = await provider.get('User', 'alice')
-      expect(committed!.name).toBe('Alice')
-      expect(committed!.age).toBe(30)
+      expect(committed!['name']).toBe('Alice')
+      expect(committed!['age']).toBe(30)
     })
 
     it('create then delete within same transaction results in nothing committed', async () => {
@@ -309,7 +310,7 @@ describe('Transaction Support', () => {
     it('generates a temporary ID when none provided', async () => {
       const txn = await provider.beginTransaction()
       const result = await txn.create('User', undefined, { name: 'No ID' })
-      expect(result.$id).toMatch(/^txn-temp-/)
+      expect(result['$id']).toMatch(/^txn-temp-/)
       await txn.rollback()
     })
   })

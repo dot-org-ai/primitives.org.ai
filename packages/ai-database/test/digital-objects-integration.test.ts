@@ -5,10 +5,11 @@
  * This test suite mirrors the memory-provider tests but uses the digital-objects adapter.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { createUndoSuite } from './undo-suite.js'
 import { createDigitalObjectsProvider, setProvider, DB } from '../src/index.js'
 import type { DBProvider } from '../src/schema/provider.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 describe('digital-objects Integration', () => {
   let provider: DBProvider
@@ -26,10 +27,10 @@ describe('digital-objects Integration', () => {
           email: 'john@example.com',
         })
 
-        expect(result.$id).toBeDefined()
-        expect(result.$type).toBe('User')
-        expect(result.name).toBe('John Doe')
-        expect(result.email).toBe('john@example.com')
+        expect(result['$id']).toBeDefined()
+        expect(result['$type']).toBe('User')
+        expect(result['name']).toBe('John Doe')
+        expect(result['email']).toBe('john@example.com')
       })
 
       it('creates an entity with provided ID', async () => {
@@ -37,9 +38,9 @@ describe('digital-objects Integration', () => {
           name: 'John Doe',
         })
 
-        expect(result.$id).toBe('john')
-        expect(result.$type).toBe('User')
-        expect(result.name).toBe('John Doe')
+        expect(result['$id']).toBe('john')
+        expect(result['$type']).toBe('User')
+        expect(result['name']).toBe('John Doe')
       })
 
       it('creates multiple entities of the same type', async () => {
@@ -73,9 +74,9 @@ describe('digital-objects Integration', () => {
         const result = await provider.get('User', 'john')
 
         expect(result).toBeDefined()
-        expect(result?.$id).toBe('john')
-        expect(result?.$type).toBe('User')
-        expect(result?.name).toBe('John Doe')
+        expect(result?.['$id']).toBe('john')
+        expect(result?.['$type']).toBe('User')
+        expect(result?.['name']).toBe('John Doe')
       })
 
       it('returns null for non-existent entity', async () => {
@@ -102,9 +103,9 @@ describe('digital-objects Integration', () => {
           role: 'admin',
         })
 
-        expect(result.name).toBe('John Doe')
-        expect(result.email).toBe('john@example.com')
-        expect(result.role).toBe('admin')
+        expect(result['name']).toBe('John Doe')
+        expect(result['email']).toBe('john@example.com')
+        expect(result['role']).toBe('admin')
       })
 
       it('throws error if entity does not exist', async () => {
@@ -122,9 +123,9 @@ describe('digital-objects Integration', () => {
           age: 31,
         })
 
-        expect(result.name).toBe('John')
-        expect(result.email).toBe('john@example.com')
-        expect(result.age).toBe(31)
+        expect(result['name']).toBe('John')
+        expect(result['email']).toBe('john@example.com')
+        expect(result['age']).toBe(31)
       })
     })
 
@@ -156,9 +157,9 @@ describe('digital-objects Integration', () => {
         const results = await provider.list('User')
 
         expect(results).toHaveLength(3)
-        expect(results.map((r) => r.$id)).toContain('john')
-        expect(results.map((r) => r.$id)).toContain('jane')
-        expect(results.map((r) => r.$id)).toContain('bob')
+        expect(results.map((r) => r['$id'])).toContain('john')
+        expect(results.map((r) => r['$id'])).toContain('jane')
+        expect(results.map((r) => r['$id'])).toContain('bob')
       })
 
       it('filters by where clause', async () => {
@@ -167,7 +168,7 @@ describe('digital-objects Integration', () => {
         })
 
         expect(results).toHaveLength(1)
-        expect(results[0]?.name).toBe('John')
+        expect(results[0]?.['name']).toBe('John')
       })
 
       it('filters by multiple where conditions', async () => {
@@ -179,7 +180,7 @@ describe('digital-objects Integration', () => {
         })
 
         expect(results).toHaveLength(1)
-        expect(results[0]?.name).toBe('Alice')
+        expect(results[0]?.['name']).toBe('Alice')
       })
 
       it('limits results', async () => {
@@ -267,14 +268,14 @@ describe('digital-objects Integration', () => {
       const results = await provider.search('Post', 'TypeScript')
 
       expect(results).toHaveLength(1)
-      expect(results[0]?.title).toBe('Introduction to TypeScript')
+      expect(results[0]?.['title']).toBe('Introduction to TypeScript')
     })
 
     it('searches case-insensitively', async () => {
       const results = await provider.search('Post', 'javascript')
 
       expect(results.length).toBeGreaterThan(0)
-      expect(results.map((r) => r.title)).toContain('Advanced JavaScript')
+      expect(results.map((r) => r['title'])).toContain('Advanced JavaScript')
     })
 
     it('returns empty array for no matches', async () => {
@@ -287,7 +288,7 @@ describe('digital-objects Integration', () => {
 
       const results = await provider.search('Post', 'TypeScript')
 
-      expect(results.every((r) => r.$type === 'Post')).toBe(true)
+      expect(results.every((r) => r['$type'] === 'Post')).toBe(true)
     })
   })
 
@@ -331,7 +332,7 @@ describe('digital-objects Integration', () => {
     })
 
     it('supports get operations via DB', async () => {
-      const { db } = DB(
+      const { db } = dynamicDB(
         {
           User: {
             name: 'string',
@@ -347,7 +348,7 @@ describe('digital-objects Integration', () => {
     })
 
     it('supports update operations via DB', async () => {
-      const { db } = DB(
+      const { db } = dynamicDB(
         {
           User: {
             name: 'string',
@@ -365,7 +366,7 @@ describe('digital-objects Integration', () => {
     })
 
     it('supports delete operations via DB', async () => {
-      const { db } = DB(
+      const { db } = dynamicDB(
         {
           User: {
             name: 'string',
@@ -415,10 +416,10 @@ describe('digital-objects Integration', () => {
 
       const result = await provider.get('User', 'john')
 
-      expect(result?.name).toBe('John')
-      expect(result?.age).toBe(30)
-      expect(result?.active).toBe(true)
-      expect(result?.tags).toEqual(['typescript', 'developer'])
+      expect(result?.['name']).toBe('John')
+      expect(result?.['age']).toBe(30)
+      expect(result?.['active']).toBe(true)
+      expect(result?.['tags']).toEqual(['typescript', 'developer'])
     })
 
     it('handles nested objects', async () => {
@@ -435,7 +436,7 @@ describe('digital-objects Integration', () => {
 
       const result = await provider.get('User', 'john')
 
-      expect(result?.profile).toEqual({
+      expect(result?.['profile']).toEqual({
         bio: 'Developer',
         social: {
           twitter: '@john',
@@ -452,8 +453,8 @@ describe('digital-objects Integration', () => {
 
       const result = await provider.get('User', 'john')
 
-      expect(result?.name).toBe('John')
-      expect(result?.nickname).toBeNull()
+      expect(result?.['name']).toBe('John')
+      expect(result?.['nickname']).toBeNull()
     })
   })
 
@@ -461,8 +462,8 @@ describe('digital-objects Integration', () => {
     it('handles empty entity data', async () => {
       const result = await provider.create('EmptyEntity', 'empty1', {})
 
-      expect(result.$id).toBe('empty1')
-      expect(result.$type).toBe('EmptyEntity')
+      expect(result['$id']).toBe('empty1')
+      expect(result['$type']).toBe('EmptyEntity')
     })
 
     it('handles special characters in IDs', async () => {
@@ -470,10 +471,10 @@ describe('digital-objects Integration', () => {
         name: 'Special',
       })
 
-      expect(result.$id).toBe('user-with-special_chars.123')
+      expect(result['$id']).toBe('user-with-special_chars.123')
 
       const retrieved = await provider.get('User', 'user-with-special_chars.123')
-      expect(retrieved?.name).toBe('Special')
+      expect(retrieved?.['name']).toBe('Special')
     })
 
     it('handles special characters in data', async () => {
@@ -484,8 +485,8 @@ describe('digital-objects Integration', () => {
 
       const result = await provider.get('Post', 'post1')
 
-      expect(result?.title).toBe('Hello <World> & "Friends"')
-      expect(result?.content).toBe("It's a test with 'quotes'")
+      expect(result?.['title']).toBe('Hello <World> & "Friends"')
+      expect(result?.['content']).toBe("It's a test with 'quotes'")
     })
 
     it('handles unicode in data', async () => {
@@ -496,8 +497,8 @@ describe('digital-objects Integration', () => {
 
       const result = await provider.get('User', 'unicode')
 
-      expect(result?.name).toBe('你好世界 🌍')
-      expect(result?.bio).toBe('Emoji test: 😀🎉🚀')
+      expect(result?.['name']).toBe('你好世界 🌍')
+      expect(result?.['bio']).toBe('Emoji test: 😀🎉🚀')
     })
 
     it('handles very long strings', async () => {
@@ -509,7 +510,7 @@ describe('digital-objects Integration', () => {
 
       const result = await provider.get('Post', 'long')
 
-      expect(result?.content).toBe(longString)
+      expect(result?.['content']).toBe(longString)
     })
   })
 
@@ -522,7 +523,7 @@ describe('digital-objects Integration', () => {
       const results = await Promise.all(promises)
 
       expect(results).toHaveLength(10)
-      expect(new Set(results.map((r) => r.$id)).size).toBe(10)
+      expect(new Set(results.map((r) => r['$id'])).size).toBe(10)
     })
 
     it('handles concurrent updates', async () => {
@@ -537,11 +538,11 @@ describe('digital-objects Integration', () => {
       const result = await provider.get('Counter', 'counter1')
 
       // All fields should be present (though order may vary due to race conditions)
-      expect(result?.field0).toBe(0)
-      expect(result?.field1).toBe(1)
-      expect(result?.field2).toBe(2)
-      expect(result?.field3).toBe(3)
-      expect(result?.field4).toBe(4)
+      expect(result?.['field0']).toBe(0)
+      expect(result?.['field1']).toBe(1)
+      expect(result?.['field2']).toBe(2)
+      expect(result?.['field3']).toBe(3)
+      expect(result?.['field4']).toBe(4)
     })
   })
 })

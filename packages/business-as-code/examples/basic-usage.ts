@@ -132,7 +132,7 @@ const service = Service({
 })
 
 // Define a business process
-const process = Process({
+Process({
   name: 'Customer Onboarding',
   description: 'Process for onboarding new customers',
   category: 'core',
@@ -160,7 +160,7 @@ const process = Process({
 })
 
 // Define a workflow
-const workflow = Workflow({
+Workflow({
   name: 'New Customer Welcome',
   description: 'Automated welcome sequence for new customers',
   trigger: {

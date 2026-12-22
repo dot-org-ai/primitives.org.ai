@@ -9,7 +9,6 @@
  */
 
 import type {
-  Transport,
   TransportConfig,
   MessagePayload,
   DeliveryResult,
@@ -587,7 +586,6 @@ Request ID: ${requestData.requestId}`
  */
 export function parseApprovalReply(email: InboundEmail): ParsedEmailReply {
   const content = email.text || stripHtml(email.html || '')
-  const contentLower = content.toLowerCase().trim()
 
   // Extract request ID from subject or references
   const requestIdMatch =

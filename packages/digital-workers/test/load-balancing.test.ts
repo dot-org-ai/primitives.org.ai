@@ -5,18 +5,13 @@
  * Following Red-Green-Refactor methodology.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi, expectTypeOf } from 'vitest'
+import { describe, it, expect, beforeEach, vi, expectTypeOf } from 'vitest'
 import type {
   LoadBalancer,
-  BalancerStrategy,
   AgentInfo,
   RouteResult,
   TaskRequest,
-  AgentAvailability,
   RoutingRule,
-  RoutingRuleCondition,
-  RoutingMetrics,
-  CompositeBalancerConfig,
 } from '../src/load-balancing.js'
 import {
   createRoundRobinBalancer,
@@ -30,7 +25,7 @@ import {
   collectRoutingMetrics,
   resetRoutingMetrics,
 } from '../src/load-balancing.js'
-import type { Worker, WorkerStatus } from '../src/types.js'
+import type { WorkerStatus } from '../src/types.js'
 
 // ============================================================================
 // Test Fixtures

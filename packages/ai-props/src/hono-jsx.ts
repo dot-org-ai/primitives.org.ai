@@ -12,7 +12,7 @@
  * @packageDocumentation
  */
 
-import { generateProps, mergeWithGenerated } from './generate.js'
+import { generateProps } from './generate.js'
 
 // ============================================================================
 // Types
@@ -528,7 +528,7 @@ export function createStreamingRenderer(options: StreamingRendererOptions): {
 export function createAIComponent<P extends Record<string, unknown>>(
   options: AIComponentProps<P>
 ): AIComponentFunction<P> {
-  const { name, schema, render, fallback, progressive } = options
+  const { name, schema, render, fallback } = options
 
   const aiComponent = async (
     props: Partial<P> & { context?: Record<string, unknown> }

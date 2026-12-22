@@ -28,9 +28,21 @@
 //     stripped, which is exactly how the mutation test proves the redundancy is SAFE.
 // =====================================================================================
 import {
-  type Principal, type Seat, type Passed, type Accepted, type DecisionRecord,
-  type Pending, type SerializedPassed, type AuthorityGate, type TenantBound,
-  authorityGate, adversarialGate, resolvePending, serialize, remint, executor, stackOf,
+  type Principal,
+  type Seat,
+  type Passed,
+  type DecisionRecord,
+  type Pending,
+  type SerializedPassed,
+  type AuthorityGate,
+  type TenantBound,
+  authorityGate,
+  adversarialGate,
+  resolvePending,
+  serialize,
+  remint,
+  executor,
+  stackOf,
 } from '../../src/index'
 
 // ===== Fixtures =======================================================================

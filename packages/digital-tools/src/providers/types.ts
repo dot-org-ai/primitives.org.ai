@@ -7,26 +7,6 @@
  * @packageDocumentation
  */
 
-import type {
-  Email,
-  EmailThread,
-  Spreadsheet,
-  Sheet,
-  Cell,
-  Document,
-  Presentation,
-  Slide,
-  PhoneCall,
-  Voicemail,
-  Workspace,
-  Channel,
-  Message,
-  Thread,
-  DirectMessage,
-  Member,
-  Attachment,
-  Contact,
-} from '../entities.js'
 
 // =============================================================================
 // Base Provider Types

@@ -724,7 +724,7 @@ export async function withBatch<T>(
   options?: BatchQueueOptions
 ): Promise<BatchResult<T>[]> {
   const batch = createBatch(options)
-  const items = await fn(batch)
+  await fn(batch)
   if (batch.size === 0) {
     return []
   }

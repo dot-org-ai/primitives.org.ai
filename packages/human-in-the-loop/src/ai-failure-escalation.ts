@@ -8,7 +8,7 @@
  * - EscalationRouter: Route failures to appropriate human reviewers
  */
 
-import type { Priority, HumanRequest, ReviewRequest, ReviewResponse } from './types.js'
+import type { Priority, ReviewResponse } from './types.js'
 import type { HumanManager } from './human.js'
 
 // =============================================================================

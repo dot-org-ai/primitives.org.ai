@@ -71,7 +71,8 @@
  */
 
 import { getExecutionLevels } from '../graph/topological-sort.js'
-import { DurableStep, type StepConfig, type RetryConfig, StepContext } from './durable-step.js'
+import type { StepContext } from './durable-step.js'
+import { DurableStep, type StepConfig, type RetryConfig } from './durable-step.js'
 import { runSchedule } from './step-scheduler.js'
 
 // ============================================================================
@@ -378,7 +379,7 @@ class WorkflowBuilderImpl
     }
 
     // Parse arguments
-    let dependencyNames: string[] = []
+    const dependencyNames: string[] = []
     let dependencyOptions: DependencyOptions | undefined
 
     for (const arg of steps) {

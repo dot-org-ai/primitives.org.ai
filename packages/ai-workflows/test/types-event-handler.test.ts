@@ -20,7 +20,7 @@
  *   (because the expected error won't occur)
  * - This makes the test file fail to compile when types are correct = TDD RED
  */
-import { describe, it, expect, expectTypeOf, assertType } from 'vitest'
+import { describe, it, expect, expectTypeOf } from 'vitest'
 import type { EventHandler, WorkflowContext } from '../src/types.js'
 import { Workflow } from '../src/workflow.js'
 
@@ -60,7 +60,7 @@ describe('EventHandler generic order - TDD RED', () => {
       // EventHandler<ProcessResult, OrderInput> means:
       // - data: OrderInput (second generic)
       // - returns: ProcessResult (first generic)
-      const handler: EventHandler<ProcessResult, OrderInput> = (data, $) => {
+      const handler: EventHandler<ProcessResult, OrderInput> = (data, _$) => {
         // With FIXED types, data is OrderInput (second generic)
         const _orderId: string = data.orderId
         const _items: string[] = data.items
@@ -73,7 +73,7 @@ describe('EventHandler generic order - TDD RED', () => {
     })
 
     it('documents: calling handler with correct args works with fixed types', () => {
-      const handler: EventHandler<ProcessResult, OrderInput> = (data, $) => {
+      const handler: EventHandler<ProcessResult, OrderInput> = (_data, _$) => {
         // Fixed: data is OrderInput, returns ProcessResult
         return { success: true, processedAt: Date.now() }
       }
@@ -88,10 +88,9 @@ describe('EventHandler generic order - TDD RED', () => {
       // - data: OrderInput (second generic)
       // - return: ProcessResult (first generic)
 
-      const handler: EventHandler<ProcessResult, OrderInput> = (data, $) => {
+      const handler: EventHandler<ProcessResult, OrderInput> = (data, _$) => {
         // Data is correctly typed as OrderInput (second generic)
-        const orderId: string = data.orderId
-        const items: string[] = data.items
+        expectTypeOf(data).toEqualTypeOf<OrderInput>()
 
         return { success: true, processedAt: Date.now() }
       }
@@ -122,7 +121,7 @@ describe('EventHandler generic order - TDD RED', () => {
 
     it('PASSES: $.do accepts data as second generic type', async () => {
       const workflow = Workflow($ => {
-        $.on.Order.process((order: OrderInput) => ({
+        $.on.Order.process((_order: OrderInput) => ({
           success: true,
           processedAt: Date.now()
         }))
@@ -130,7 +129,7 @@ describe('EventHandler generic order - TDD RED', () => {
 
       try {
         // With FIXED types, data is OrderInput (second generic), result is ProcessResult (first generic)
-        const result: ProcessResult = await workflow.$.do<ProcessResult, OrderInput>(
+        await workflow.$.do<ProcessResult, OrderInput>(
           'Order.process',
           { orderId: '123', items: ['item1'] }  // OrderInput - accepted with fixed types
         )
@@ -158,7 +157,7 @@ describe('EventHandler generic order - TDD RED', () => {
 
       try {
         // With FIXED types, data is { amount: number }, result is { valid: boolean }
-        const result: { valid: boolean } = await workflow.$.try<{ valid: boolean }, { amount: number }>(
+        await workflow.$.try<{ valid: boolean }, { amount: number }>(
           'Payment.validate',
           { amount: 100 }  // Accepted with fixed types
         )
@@ -183,7 +182,7 @@ describe('EventHandler generic order - TDD RED', () => {
       // A handler that receives data but returns nothing
       type FireForgetHandler = EventHandler<void, CustomerData>
 
-      const handler: FireForgetHandler = (customer, $) => {
+      const handler: FireForgetHandler = (customer, _$) => {
         // customer should be CustomerData (second generic = input)
         // Note: we don't call $.log here to avoid runtime issues with mock context
         console.log(`Processing ${customer.name} (${customer.email})`)
@@ -198,7 +197,6 @@ describe('EventHandler generic order - TDD RED', () => {
     it('should support EventHandler<OutputType, void> for parameterless handlers', () => {
       // A handler that takes no data but returns a result
       // This is less common but should be expressible
-      type NoInputHandler = EventHandler<ProcessResult, void>
 
       // Note: This is a stretch case - handlers always receive data param
       // but we should be able to type it as void/undefined
@@ -211,7 +209,7 @@ describe('EventHandler generic order - TDD RED', () => {
       // Test that first generic controls return type
       type StringReturningHandler = EventHandler<string, number>
 
-      const handler: StringReturningHandler = (num, $) => {
+      const handler: StringReturningHandler = (num, _$) => {
         return `The number is ${num}`
       }
 

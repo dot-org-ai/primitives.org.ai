@@ -28,7 +28,6 @@ import {
   getLogger,
   setTelemetryProvider,
   getTelemetryProvider,
-  createHandlerMetrics,
   SemanticAttributes,
   MetricNames,
   type Tracer,
@@ -37,8 +36,6 @@ import {
   type Span,
   type SpanAttributes,
   type TelemetryProvider,
-  type Counter,
-  type Histogram,
 } from '@org.ai/types'
 
 // Package info

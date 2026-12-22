@@ -42,40 +42,6 @@ interface QueueBinding {
   sendBatch(messages: { body: unknown; delaySeconds?: number }[]): Promise<void>
 }
 
-/**
- * EventBridge configuration
- */
-interface EventBridgeConfig {
-  /** The Cloudflare Queue binding for publishing events */
-  queue?: QueueBinding
-  /** Dead letter queue for failed events */
-  dlq?: QueueBinding
-  /** Maximum retry attempts before sending to DLQ */
-  maxRetries?: number
-  /** Batch size for bulk publishing */
-  batchSize?: number
-  /** Event patterns to route to specific queues */
-  routes?: Record<string, QueueBinding>
-}
-
-/**
- * EventBridge API interface
- */
-interface EventBridgeAPI {
-  /** Publish an event to the queue */
-  publish(event: PublishEvent): Promise<void>
-  /** Publish multiple events in a batch */
-  publishBatch(events: PublishEvent[]): Promise<void>
-  /** Subscribe to events with a handler */
-  subscribe(pattern: string, handler: (event: QueueMessage) => Promise<void>): () => void
-  /** Process incoming queue messages */
-  process(messages: QueueMessage[]): Promise<ProcessResult>
-  /** Get queue statistics */
-  getStats(): QueueStats
-  /** Configure the bridge */
-  configure(config: EventBridgeConfig): void
-}
-
 interface PublishEvent {
   event: string
   data?: unknown
@@ -83,21 +49,6 @@ interface PublishEvent {
   object?: string
   delay?: number
   meta?: Record<string, unknown>
-}
-
-interface ProcessResult {
-  processed: number
-  failed: number
-  retried: number
-  deadLettered: number
-}
-
-interface QueueStats {
-  published: number
-  processed: number
-  failed: number
-  deadLettered: number
-  pending: number
 }
 
 // =============================================================================
@@ -122,7 +73,7 @@ describe('EventBridge - Configuration', () => {
   } as const
 
   it('should expose eventBridge API from DB', () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     expect(eventBridge).toBeDefined()
     expect(typeof eventBridge.publish).toBe('function')
     expect(typeof eventBridge.publishBatch).toBe('function')
@@ -133,7 +84,7 @@ describe('EventBridge - Configuration', () => {
   })
 
   it('should configure with Cloudflare Queue binding', () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -144,7 +95,7 @@ describe('EventBridge - Configuration', () => {
   })
 
   it('should configure with dead letter queue', () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -166,7 +117,7 @@ describe('EventBridge - Configuration', () => {
   })
 
   it('should configure event routing to different queues', () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const analyticsQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -189,7 +140,7 @@ describe('EventBridge - Configuration', () => {
   })
 
   it('should configure batch size for bulk operations', () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -237,7 +188,7 @@ describe('EventBridge - Publishing Events', () => {
   } as const
 
   it('should publish a single event to the queue', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     eventBridge.configure({ queue: mockQueue })
 
     await eventBridge.publish({
@@ -260,7 +211,7 @@ describe('EventBridge - Publishing Events', () => {
   })
 
   it('should publish event with delay', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     eventBridge.configure({ queue: mockQueue })
 
     await eventBridge.publish({
@@ -273,7 +224,7 @@ describe('EventBridge - Publishing Events', () => {
   })
 
   it('should publish batch of events', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     eventBridge.configure({ queue: mockQueue })
 
     const events: PublishEvent[] = [
@@ -293,7 +244,7 @@ describe('EventBridge - Publishing Events', () => {
   })
 
   it('should include timestamp in published events', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     eventBridge.configure({ queue: mockQueue })
 
     const before = Date.now()
@@ -310,21 +261,21 @@ describe('EventBridge - Publishing Events', () => {
       expect.any(Object)
     )
 
-    const sentMessage = sendSpy.mock.calls[0][0]
+    const sentMessage = sendSpy.mock.calls[0]![0]
     const timestamp = new Date(sentMessage.timestamp).getTime()
     expect(timestamp).toBeGreaterThanOrEqual(before)
     expect(timestamp).toBeLessThanOrEqual(after)
   })
 
   it('should generate unique ID for each published event', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     eventBridge.configure({ queue: mockQueue })
 
     await eventBridge.publish({ event: 'test:1' })
     await eventBridge.publish({ event: 'test:2' })
 
-    const id1 = sendSpy.mock.calls[0][0].id
-    const id2 = sendSpy.mock.calls[1][0].id
+    const id1 = sendSpy.mock.calls[0]![0].id
+    const id2 = sendSpy.mock.calls[1]![0].id
 
     expect(id1).toBeDefined()
     expect(id2).toBeDefined()
@@ -332,7 +283,7 @@ describe('EventBridge - Publishing Events', () => {
   })
 
   it('should include metadata in published events', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     eventBridge.configure({ queue: mockQueue })
 
     await eventBridge.publish({
@@ -358,7 +309,7 @@ describe('EventBridge - Publishing Events', () => {
   })
 
   it('should throw error when no queue is configured', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     // Note: Not calling configure
 
     await expect(
@@ -415,7 +366,7 @@ describe('EventBridge - Event Routing', () => {
   } as const
 
   it('should route events to specific queues based on pattern', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     eventBridge.configure({
       queue: defaultQueue,
@@ -435,7 +386,7 @@ describe('EventBridge - Event Routing', () => {
   })
 
   it('should support type wildcard routing (Post.*)', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const postQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -458,7 +409,7 @@ describe('EventBridge - Event Routing', () => {
   })
 
   it('should support action wildcard routing (*.created)', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const createdQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -481,7 +432,7 @@ describe('EventBridge - Event Routing', () => {
   })
 
   it('should use first matching route (priority order)', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const specificQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -509,7 +460,7 @@ describe('EventBridge - Event Routing', () => {
   })
 
   it('should fallback to default queue when no route matches', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     eventBridge.configure({
       queue: defaultQueue,
@@ -546,7 +497,7 @@ describe('EventBridge - Processing Messages', () => {
   } as const
 
   it('should process incoming queue messages', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const handler = vi.fn().mockResolvedValue(undefined)
 
     eventBridge.subscribe('Post.*', handler)
@@ -574,7 +525,7 @@ describe('EventBridge - Processing Messages', () => {
   })
 
   it('should track failed message processing', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const handler = vi.fn().mockRejectedValue(new Error('Processing failed'))
 
     eventBridge.subscribe('*', handler)
@@ -595,7 +546,7 @@ describe('EventBridge - Processing Messages', () => {
   })
 
   it('should retry failed messages up to maxRetries', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
       sendBatch: vi.fn().mockResolvedValue(undefined),
@@ -622,7 +573,7 @@ describe('EventBridge - Processing Messages', () => {
   })
 
   it('should send to DLQ after maxRetries exceeded', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const dlqSpy = vi.fn().mockResolvedValue(undefined)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -661,7 +612,7 @@ describe('EventBridge - Processing Messages', () => {
   })
 
   it('should match messages to correct handlers by pattern', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const postHandler = vi.fn().mockResolvedValue(undefined)
     const userHandler = vi.fn().mockResolvedValue(undefined)
@@ -691,7 +642,7 @@ describe('EventBridge - Processing Messages', () => {
   })
 
   it('should pass full message context to handler', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const handler = vi.fn().mockResolvedValue(undefined)
 
     eventBridge.subscribe('*', handler)
@@ -746,7 +697,7 @@ describe('EventBridge - Subscriptions', () => {
   } as const
 
   it('should subscribe to specific event type', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const handler = vi.fn().mockResolvedValue(undefined)
 
     const unsubscribe = eventBridge.subscribe('Post.created', handler)
@@ -755,7 +706,7 @@ describe('EventBridge - Subscriptions', () => {
   })
 
   it('should subscribe with wildcard pattern', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const handler = vi.fn().mockResolvedValue(undefined)
 
     const unsubscribe1 = eventBridge.subscribe('Post.*', handler)
@@ -768,7 +719,7 @@ describe('EventBridge - Subscriptions', () => {
   })
 
   it('should unsubscribe and stop receiving messages', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const handler = vi.fn().mockResolvedValue(undefined)
 
     const unsubscribe = eventBridge.subscribe('Post.created', handler)
@@ -803,7 +754,7 @@ describe('EventBridge - Subscriptions', () => {
   })
 
   it('should support multiple handlers for same pattern', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const handler1 = vi.fn().mockResolvedValue(undefined)
     const handler2 = vi.fn().mockResolvedValue(undefined)
 
@@ -824,7 +775,7 @@ describe('EventBridge - Subscriptions', () => {
   })
 
   it('should handle async handlers', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const results: number[] = []
 
     const handler = async (msg: QueueMessage) => {
@@ -875,7 +826,7 @@ describe('EventBridge - Statistics', () => {
   } as const
 
   it('should track published events count', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
       sendBatch: vi.fn().mockResolvedValue(undefined),
@@ -892,7 +843,7 @@ describe('EventBridge - Statistics', () => {
   })
 
   it('should track processed events count', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     eventBridge.subscribe('*', vi.fn().mockResolvedValue(undefined))
 
@@ -906,7 +857,7 @@ describe('EventBridge - Statistics', () => {
   })
 
   it('should track failed events count', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     eventBridge.subscribe('*', vi.fn().mockRejectedValue(new Error('Failed')))
 
@@ -919,7 +870,7 @@ describe('EventBridge - Statistics', () => {
   })
 
   it('should track dead-lettered events count', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
       sendBatch: vi.fn().mockResolvedValue(undefined),
@@ -941,7 +892,7 @@ describe('EventBridge - Statistics', () => {
   })
 
   it('should return all stats at once', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const stats = eventBridge.getStats()
 
@@ -986,9 +937,7 @@ describe.skip('EventBridge - Integration with Events API', () => {
   } as const
 
   it('should auto-publish entity events to queue when configured', async () => {
-    const { db, eventBridge } = DB(schema) as {
-      eventBridge: EventBridgeAPI
-    } & ReturnType<typeof DB>
+    const { db, eventBridge } = DB(schema)
 
     eventBridge.configure({ queue: mockQueue })
 
@@ -1012,9 +961,7 @@ describe.skip('EventBridge - Integration with Events API', () => {
   })
 
   it('should publish update events to queue', async () => {
-    const { db, eventBridge } = DB(schema) as {
-      eventBridge: EventBridgeAPI
-    } & ReturnType<typeof DB>
+    const { db, eventBridge } = DB(schema)
 
     eventBridge.configure({ queue: mockQueue })
 
@@ -1034,9 +981,7 @@ describe.skip('EventBridge - Integration with Events API', () => {
   })
 
   it('should publish delete events to queue', async () => {
-    const { db, eventBridge } = DB(schema) as {
-      eventBridge: EventBridgeAPI
-    } & ReturnType<typeof DB>
+    const { db, eventBridge } = DB(schema)
 
     eventBridge.configure({ queue: mockQueue })
 
@@ -1056,9 +1001,7 @@ describe.skip('EventBridge - Integration with Events API', () => {
   })
 
   it('should include entity data in queue message', async () => {
-    const { db, eventBridge } = DB(schema) as {
-      eventBridge: EventBridgeAPI
-    } & ReturnType<typeof DB>
+    const { db, eventBridge } = DB(schema)
 
     eventBridge.configure({ queue: mockQueue })
 
@@ -1081,9 +1024,7 @@ describe.skip('EventBridge - Integration with Events API', () => {
   })
 
   it('should respect event routing for entity events', async () => {
-    const { db, eventBridge } = DB(schema) as {
-      eventBridge: EventBridgeAPI
-    } & ReturnType<typeof DB>
+    const { db, eventBridge } = DB(schema)
 
     const postQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -1127,7 +1068,7 @@ describe('EventBridge - Edge Cases', () => {
   } as const
 
   it('should handle empty batch publish', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
       sendBatch: vi.fn().mockResolvedValue(undefined),
@@ -1139,7 +1080,7 @@ describe('EventBridge - Edge Cases', () => {
   })
 
   it('should handle processing empty message batch', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     const result = await eventBridge.process([])
 
@@ -1148,7 +1089,7 @@ describe('EventBridge - Edge Cases', () => {
   })
 
   it('should handle messages with no matching handlers', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
 
     // No subscriptions registered
 
@@ -1167,7 +1108,7 @@ describe('EventBridge - Edge Cases', () => {
   })
 
   it('should handle large event payloads', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
       sendBatch: vi.fn().mockResolvedValue(undefined),
@@ -1189,7 +1130,7 @@ describe('EventBridge - Edge Cases', () => {
   })
 
   it('should handle unicode in event data', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
       sendBatch: vi.fn().mockResolvedValue(undefined),
@@ -1219,7 +1160,7 @@ describe('EventBridge - Edge Cases', () => {
   })
 
   it('should handle rapid publish calls', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
       sendBatch: vi.fn().mockResolvedValue(undefined),
@@ -1236,7 +1177,7 @@ describe('EventBridge - Edge Cases', () => {
   })
 
   it('should handle queue send failures gracefully', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockRejectedValue(new Error('Queue unavailable')),
       sendBatch: vi.fn().mockResolvedValue(undefined),
@@ -1253,7 +1194,7 @@ describe('EventBridge - Edge Cases', () => {
   })
 
   it('should handle DLQ send failures', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
       sendBatch: vi.fn().mockResolvedValue(undefined),
@@ -1296,7 +1237,7 @@ describe('EventBridge - Batch Operations', () => {
   } as const
 
   it('should batch events when batch size threshold is reached', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const sendBatchSpy = vi.fn().mockResolvedValue(undefined)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -1322,7 +1263,7 @@ describe('EventBridge - Batch Operations', () => {
   })
 
   it('should respect configured batch size', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     const sendBatchSpy = vi.fn().mockResolvedValue(undefined)
     const mockQueue: QueueBinding = {
       send: vi.fn().mockResolvedValue(undefined),
@@ -1340,13 +1281,13 @@ describe('EventBridge - Batch Operations', () => {
 
     // Should have 3 batches: 5, 5, 2
     expect(sendBatchSpy).toHaveBeenCalledTimes(3)
-    expect((sendBatchSpy.mock.calls[0][0] as unknown[]).length).toBe(5)
-    expect((sendBatchSpy.mock.calls[1][0] as unknown[]).length).toBe(5)
-    expect((sendBatchSpy.mock.calls[2][0] as unknown[]).length).toBe(2)
+    expect((sendBatchSpy.mock.calls[0]![0] as unknown[]).length).toBe(5)
+    expect((sendBatchSpy.mock.calls[1]![0] as unknown[]).length).toBe(5)
+    expect((sendBatchSpy.mock.calls[2]![0] as unknown[]).length).toBe(2)
   })
 
   it('should handle partial batch failures', async () => {
-    const { eventBridge } = DB(schema) as { eventBridge: EventBridgeAPI } & ReturnType<typeof DB>
+    const { eventBridge } = DB(schema)
     let callCount = 0
     const sendBatchSpy = vi.fn().mockImplementation(() => {
       callCount++

@@ -302,7 +302,7 @@ export async function withRetry<T>(fn: () => Promise<T>, config?: RetryConfig): 
 /**
  * Options for creating a Props RPC client
  */
-export interface PropsClientOptions<Env = unknown> {
+export interface PropsClientOptions<_Env = unknown> {
   /**
    * The service binding from the worker environment
    *

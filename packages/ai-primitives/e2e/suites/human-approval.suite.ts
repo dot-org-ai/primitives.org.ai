@@ -17,7 +17,7 @@
  * @packageDocumentation
  */
 
-import type { TestSuite, ClientFactory } from '../types.js'
+import type { TestSuite } from '../types.js'
 import { testId, assertDefined, assertEqual, assertTrue, assertFalse, sleep } from '../helpers.js'
 
 // =============================================================================

@@ -14,7 +14,7 @@
  * ```
  */
 
-import { ai, is, list, extract, configure, decide } from '../src/index.js'
+import { ai, is, configure, decide } from '../src/index.js'
 
 // ============================================================================
 // Types

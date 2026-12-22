@@ -43,7 +43,7 @@ type InferFieldType<T> =
     : T extends `${string} (boolean)`
     ? boolean
     : // Enum pattern
-    T extends `${infer A} | ${infer Rest}`
+    T extends `${string} | ${string}`
     ? ParseEnum<T>
     : // Cascade patterns (extract the field type, not the cascade)
     T extends `${string} ->${string}`
@@ -249,14 +249,12 @@ interface ParsedDefinition {
 // Parsing Utilities
 // ============================================
 
-// Operators ordered by length (longest first for proper matching)
-const CASCADE_OPERATORS = ['<~>', '<->', '<~', '~>', '<-', '->'] as const
-// Regex with optional description before operator
+// Regex with optional description before operator. Operators are ordered longest first so that the
+// longest one matches.
 const CASCADE_REGEX = /^(.*?)\s*(<~>|<->|<~|~>|<-|->)\s*(.+)$/
 const TYPE_SUFFIX_REGEX = /\s*\((number|date|boolean)\)\s*$/i
 const ENUM_REGEX = /^[\w\s]+(\s*\|\s*[\w\s]+)+$/
-const CRON_REGEX =
-  /^([\*\d,\-\/]+)\s+([\*\d,\-\/]+)\s+([\*\d,\-\/]+)\s+([\*\d,\-\/]+)\s+([\*\d,\-\/]+)$/
+const CRON_REGEX = /^([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)\s+([*\d,\-/]+)$/
 const MIGRATE_REGEX = /^migrate\.(\d+)$/
 const ROUTE_PARAM_REGEX = /^:(\w+)\s+(.+)$/ // :tenant ->Type
 const TARGET_PREDICATE_REGEX = /^(\w+)\.(\w+)$/ // Type.predicate
@@ -590,7 +588,6 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
   }
 
   private _createContext(): DOContext {
-    const self = this
     return {
       $id: this.$id || '',
       $type: this.$type,
@@ -598,11 +595,11 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
       $extends: this.$extends,
       $parent: this.$context,
 
-      instances: () => self.instances(),
-      create: (id, data) => self.create(id, data),
-      get: (id) => self.get(id),
-      put: (id, data) => self.put(id, data),
-      delete: (id) => self.delete(id),
+      instances: () => this.instances(),
+      create: (id, data) => this.create(id, data),
+      get: (id) => this.get(id),
+      put: (id, data) => this.put(id, data),
+      delete: (id) => this.delete(id),
 
       cascade: async (instance, field) => {
         // TODO: Implement cascade generation
@@ -615,7 +612,7 @@ export class DigitalObjectDefinition<T extends DODefinition = DODefinition> {
       },
 
       call: async (name, ...args) => {
-        return self.call(name, ...args)
+        return this.call(name, ...args)
       },
 
       emit: (event, payload) => {
@@ -992,7 +989,7 @@ function makeCallable<T extends DODefinition>(
       }
       return value
     },
-    set(target, prop, value, receiver) {
+    set(target, prop, value) {
       return Reflect.set(definition, prop, value, definition)
     },
   })

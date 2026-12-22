@@ -688,7 +688,7 @@ export function createConsoleMeter(name: string): Meter {
  */
 export function createConsoleLogger(name: string): Logger {
   let traceContext: TraceContext | undefined
-  let contextAttributes: Record<string, unknown> = {}
+  const contextAttributes: Record<string, unknown> = {}
 
   const formatLog = (
     level: LogLevel,

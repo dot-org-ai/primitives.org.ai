@@ -3,8 +3,9 @@
  * The deterministic model in ./utils/fixture-model.ts answers in place of ai-functions
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
+import { setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
 import { FIXTURE_MARK, callsFor, expectGenerated, generateObject } from './utils/fixture-model.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
@@ -17,7 +18,7 @@ describe('Blog Cascade Pattern (db4.ai style)', () => {
   })
 
   it('should support prompt-driven forward exact generation (->Type)', async () => {
-    const { db } = DB({
+    const { db } = dynamicDB({
       Startup: {
         name: 'string',
         idea: 'What problem does this solve? ->Idea',
@@ -31,21 +32,21 @@ describe('Blog Cascade Pattern (db4.ai style)', () => {
     const startup = await db.Startup.create({ name: 'TestStartup' })
 
     // Access the idea
-    const idea = await startup.idea
+    const idea = (await startup.idea) as DynamicEntity
     expect(idea).toBeDefined()
     expect(idea.$type).toBe('Idea')
 
     // Verify generated content has proper structure
-    expect(idea.problem).toContain(FIXTURE_MARK)
+    expect(idea['problem']).toContain(FIXTURE_MARK)
 
-    expect(idea.solution).toContain(FIXTURE_MARK)
+    expect(idea['solution']).toContain(FIXTURE_MARK)
     expectGenerated(idea, 'Idea')
     expect(callsFor('Idea')[0]?.prompt).toContain('What problem does this solve?')
     expect(callsFor('Idea')[0]?.prompt).toContain('TestStartup')
   })
 
   it('should handle Company -> Product cascade', async () => {
-    const { db } = DB({
+    const { db } = dynamicDB({
       Company: {
         name: 'string',
         product: 'Generate a product for this company ->Product',
@@ -63,19 +64,19 @@ describe('Blog Cascade Pattern (db4.ai style)', () => {
     expect(company.name).toBe('Acme Corp')
 
     // Access the product (should be generated via forward exact)
-    const product = await company.product
+    const product = (await company.product) as DynamicEntity
     expect(product).toBeDefined()
     expect(product.$type).toBe('Product')
 
     // Verify generated content has proper structure
-    expect(product.name).toContain(FIXTURE_MARK)
+    expect(product['name']).toContain(FIXTURE_MARK)
 
-    expect(product.description).toContain(FIXTURE_MARK)
+    expect(product['description']).toContain(FIXTURE_MARK)
     expectGenerated(product, 'Product')
   })
 
   it('should cascade through multiple levels', async () => {
-    const { db } = DB({
+    const { db } = dynamicDB({
       Blog: {
         title: 'string',
         topic: 'Generate the main topic ->Topic',
@@ -96,28 +97,28 @@ describe('Blog Cascade Pattern (db4.ai style)', () => {
     expect(blog.title).toBe('AI Services Blog')
 
     // Access topic (level 1 cascade)
-    const topic = await blog.topic
+    const topic = (await blog.topic) as DynamicEntity
     expect(topic).toBeDefined()
     expect(topic.$type).toBe('Topic')
 
     // Verify topic has generated content
-    expect(topic.name).toContain(FIXTURE_MARK)
+    expect(topic['name']).toContain(FIXTURE_MARK)
     expectGenerated(topic, 'Topic')
 
     // Access post (level 2 cascade)
-    const post = await topic.post
+    const post = (await topic['post']) as DynamicEntity
     expect(post).toBeDefined()
     expect(post.$type).toBe('Post')
 
     // Verify post has generated content
-    expect(post.title).toContain(FIXTURE_MARK)
+    expect(post['title']).toContain(FIXTURE_MARK)
 
-    expect(post.content).toContain(FIXTURE_MARK)
+    expect(post['content']).toContain(FIXTURE_MARK)
     expectGenerated(post, 'Post')
   })
 
   it('should include context in generation prompt', async () => {
-    const { db } = DB({
+    const { db } = dynamicDB({
       Company: {
         $instructions: 'This is a B2B SaaS company',
         name: 'string',
@@ -136,14 +137,14 @@ describe('Blog Cascade Pattern (db4.ai style)', () => {
     })
 
     // Access the product to trigger generation
-    const product = await company.product
+    const product = (await company.product) as DynamicEntity
 
     // Verify generated product has proper structure
     expect(product).toBeDefined()
     expect(product.$type).toBe('Product')
-    expect(product.name).toContain(FIXTURE_MARK)
+    expect(product['name']).toContain(FIXTURE_MARK)
 
-    expect(product.description).toContain(FIXTURE_MARK)
+    expect(product['description']).toContain(FIXTURE_MARK)
     expectGenerated(product, 'Product')
     expect(callsFor('Product')[0]?.prompt).toContain('This is a B2B SaaS company')
     expect(callsFor('Product')[0]?.prompt).toContain('TechCorp')
@@ -151,7 +152,7 @@ describe('Blog Cascade Pattern (db4.ai style)', () => {
   })
 
   it('should handle backward references (<-Type)', async () => {
-    const { db } = DB({
+    const { db } = dynamicDB({
       Author: {
         name: 'string',
         posts: ['<-Post.author'], // Posts that reference this author
@@ -171,11 +172,11 @@ describe('Blog Cascade Pattern (db4.ai style)', () => {
 
     // Get the author's posts via backward reference
     const authorWithPosts = await db.Author.get(author.$id)
-    const posts = await authorWithPosts?.posts
+    const posts = (await authorWithPosts?.posts) as DynamicEntity[]
 
     expect(Array.isArray(posts)).toBe(true)
     expect(posts.length).toBe(2)
-    expect(posts.map((p: { title: string }) => p.title)).toContain('First Post')
-    expect(posts.map((p: { title: string }) => p.title)).toContain('Second Post')
+    expect(posts.map((p) => p['title'])).toContain('First Post')
+    expect(posts.map((p) => p['title'])).toContain('Second Post')
   })
 })

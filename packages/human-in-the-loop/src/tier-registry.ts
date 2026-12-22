@@ -263,7 +263,7 @@ export class TierRegistry {
     }
 
     // Check if this tier appears in another tier's fallback chain
-    for (const [sourceTier, fallbacks] of this.fallbackChains) {
+    for (const fallbacks of this.fallbackChains.values()) {
       const index = fallbacks.indexOf(tierId)
       if (index !== -1 && index < fallbacks.length - 1) {
         return fallbacks[index + 1]

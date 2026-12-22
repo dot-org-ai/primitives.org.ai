@@ -24,7 +24,6 @@ import type {
   DecideResult,
   DoResult,
   ActionTarget,
-  WorkerContext,
   IdentityRef,
 } from '../src/types.js'
 

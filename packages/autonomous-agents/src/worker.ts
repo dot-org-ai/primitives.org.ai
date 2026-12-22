@@ -54,15 +54,13 @@ import { runAsk, runDo, runDecide, runGenerate, runIs } from './ask-dispatch.js'
 
 // ==================== Types ====================
 
-// Type declarations for Cloudflare Workers (when @cloudflare/workers-types is not available)
-declare const DurableObjectNamespace: unknown
-
 /**
  * Environment bindings for the AgentService worker
  */
 export interface Env {
   AI: Ai
-  AGENT_STATE: typeof DurableObjectNamespace
+  /** Durable Object namespace. This module does not call it, so it stays untyped. */
+  AGENT_STATE: unknown
 }
 
 /**
@@ -576,7 +574,6 @@ Only output the JSON, nothing else.`,
     const step = agent.plan.steps.find((s) => s.id === stepId)
     if (!step) throw new Error(`Step not found: ${stepId}`)
 
-    const startTime = Date.now()
     step.status = 'in_progress'
     agent.status = 'acting'
     agent.updatedAt = new Date()

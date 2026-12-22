@@ -185,7 +185,7 @@ export function Goals(config: GoalsConfig): GoalsInstance {
   /**
    * Mark goal as blocked
    */
-  function markBlocked(goalId: string, reason?: string): void {
+  function markBlocked(goalId: string, _reason?: string): void {
     const goal = findGoalRecursive(state.goals, goalId)
     if (!goal) {
       throw new Error(`Goal with id ${goalId} not found`)

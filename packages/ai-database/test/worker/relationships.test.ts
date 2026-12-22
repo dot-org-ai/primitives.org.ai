@@ -41,10 +41,10 @@ describe('Relationships - relate/unrelate', () => {
       to_id: 'post-1',
     })
 
-    expect(rel.from_id).toBe('user-1')
-    expect(rel.relation).toBe('authored')
-    expect(rel.to_id).toBe('post-1')
-    expect(rel.created_at).toBeDefined()
+    expect(rel['from_id']).toBe('user-1')
+    expect(rel['relation']).toBe('authored')
+    expect(rel['to_id']).toBe('post-1')
+    expect(rel['created_at']).toBeDefined()
   })
 
   it('should store metadata on relationship', async () => {
@@ -55,7 +55,7 @@ describe('Relationships - relate/unrelate', () => {
       metadata: { role: 'primary_author', contribution: 0.8 },
     })
 
-    expect(rel.metadata).toEqual({ role: 'primary_author', contribution: 0.8 })
+    expect(rel['metadata']).toEqual({ role: 'primary_author', contribution: 0.8 })
   })
 
   it('should support multiple relations between same entities', async () => {
@@ -77,7 +77,7 @@ describe('Relationships - relate/unrelate', () => {
     const rels = (await res.json()) as Array<Record<string, unknown>>
 
     expect(rels).toHaveLength(2)
-    const relationTypes = rels.map((r) => r.relation)
+    const relationTypes = rels.map((r) => r['relation'])
     expect(relationTypes).toContain('authored')
     expect(relationTypes).toContain('liked')
   })
@@ -108,13 +108,13 @@ describe('Relationships - relate/unrelate', () => {
     )
     expect(deleteRes.status).toBe(200)
     const deleteResult = (await deleteRes.json()) as Record<string, unknown>
-    expect(deleteResult.deleted).toBe(true)
+    expect(deleteResult['deleted']).toBe(true)
 
     // Verify only 'authored' remains
     const res = await doRequest(stub, '/rels?from_id=user-1')
     const rels = (await res.json()) as Array<Record<string, unknown>>
     expect(rels).toHaveLength(1)
-    expect(rels[0].relation).toBe('authored')
+    expect(rels[0]!['relation']).toBe('authored')
   })
 
   it('should throw if entity does not exist', async () => {
@@ -132,7 +132,7 @@ describe('Relationships - relate/unrelate', () => {
     // which is the expected RED phase behavior
     expect(res.status).toBe(400)
     const error = (await res.json()) as Record<string, unknown>
-    expect(error.error).toContain('entity')
+    expect(error['error']).toContain('entity')
   })
 
   it('should be idempotent - no duplicate relations', async () => {
@@ -194,7 +194,7 @@ describe('Relationships - related query', () => {
     const posts = (await res.json()) as Array<Record<string, unknown>>
 
     expect(posts).toHaveLength(2)
-    const titles = posts.map((p) => (p.data as Record<string, unknown>).title)
+    const titles = posts.map((p) => (p['data'] as Record<string, unknown>)['title'])
     expect(titles).toContain('Post A')
     expect(titles).toContain('Post B')
   })
@@ -206,7 +206,7 @@ describe('Relationships - related query', () => {
     const following = (await res.json()) as Array<Record<string, unknown>>
 
     expect(following).toHaveLength(1)
-    expect(following[0].id).toBe('bob')
+    expect(following[0]!['id']).toBe('bob')
   })
 
   it('should support direction: in (to entity)', async () => {
@@ -216,7 +216,7 @@ describe('Relationships - related query', () => {
     const followers = (await res.json()) as Array<Record<string, unknown>>
 
     expect(followers).toHaveLength(1)
-    expect(followers[0].id).toBe('charlie')
+    expect(followers[0]!['id']).toBe('charlie')
   })
 
   it('should support direction: both', async () => {
@@ -227,7 +227,7 @@ describe('Relationships - related query', () => {
     const connected = (await res.json()) as Array<Record<string, unknown>>
 
     expect(connected).toHaveLength(2)
-    const ids = connected.map((c) => c.id)
+    const ids = connected.map((c) => c['id'])
     expect(ids).toContain('alice') // follows bob
     expect(ids).toContain('charlie') // bob follows charlie
   })
@@ -236,11 +236,11 @@ describe('Relationships - related query', () => {
     // Alice has both 'authored' and 'follows' relations
     const authoredRes = await doRequest(stub, '/traverse?from_id=alice&relation=authored')
     const authored = (await authoredRes.json()) as Array<Record<string, unknown>>
-    expect(authored.every((r) => r.type === 'Post')).toBe(true)
+    expect(authored.every((r) => r['type'] === 'Post')).toBe(true)
 
     const followsRes = await doRequest(stub, '/traverse?from_id=alice&relation=follows')
     const follows = (await followsRes.json()) as Array<Record<string, unknown>>
-    expect(follows.every((r) => r.type === 'User')).toBe(true)
+    expect(follows.every((r) => r['type'] === 'User')).toBe(true)
   })
 
   it('should return empty array if no relations', async () => {
@@ -302,7 +302,7 @@ describe('Relationships - graph traversal', () => {
     const depts = (await res.json()) as Array<Record<string, unknown>>
 
     expect(depts).toHaveLength(2)
-    const names = depts.map((d) => (d.data as Record<string, unknown>).name)
+    const names = depts.map((d) => (d['data'] as Record<string, unknown>)['name'])
     expect(names).toContain('Engineering')
     expect(names).toContain('Sales')
   })
@@ -314,7 +314,7 @@ describe('Relationships - graph traversal', () => {
     const teams = (await res.json()) as Array<Record<string, unknown>>
 
     expect(teams).toHaveLength(2)
-    const names = teams.map((t) => (t.data as Record<string, unknown>).name)
+    const names = teams.map((t) => (t['data'] as Record<string, unknown>)['name'])
     expect(names).toContain('Frontend Team')
     expect(names).toContain('Backend Team')
   })
@@ -329,7 +329,7 @@ describe('Relationships - graph traversal', () => {
     const employees = (await res.json()) as Array<Record<string, unknown>>
 
     expect(employees).toHaveLength(3)
-    const names = employees.map((e) => (e.data as Record<string, unknown>).name)
+    const names = employees.map((e) => (e['data'] as Record<string, unknown>)['name'])
     expect(names).toContain('Alice')
     expect(names).toContain('Bob')
     expect(names).toContain('Charlie')
@@ -395,7 +395,7 @@ describe('Relationships - graph traversal', () => {
 
     // With maxDepth=1, should only get direct departments
     results.forEach((r) => {
-      expect(r.type).toBe('Department')
+      expect(r['type']).toBe('Department')
     })
   })
 })
@@ -452,8 +452,8 @@ describe('Relationships - cascade', () => {
     const result = (await deleteRes.json()) as Record<string, unknown>
 
     // Verify cascade happened
-    expect(result.deleted).toBe(true)
-    expect(result.cascadeDeleted).toBeDefined()
+    expect(result['deleted']).toBe(true)
+    expect(result['cascadeDeleted']).toBeDefined()
 
     // Check that related posts were also deleted
     const blog1Res = await doRequest(stub, '/data/blog-1')
@@ -519,7 +519,7 @@ describe('Relationships - Edge Cases', () => {
     expect(res.status).toBe(200)
     const results = (await res.json()) as Array<Record<string, unknown>>
     expect(results).toHaveLength(1)
-    expect(results[0].id).toBe('user-1')
+    expect(results[0]!['id']).toBe('user-1')
   })
 
   it('should handle unicode in relation names', async () => {
@@ -531,7 +531,7 @@ describe('Relationships - Edge Cases', () => {
       relation: '\u00e0_ami_de',
       to_id: 'b',
     })
-    expect(rel.relation).toBe('\u00e0_ami_de')
+    expect(rel['relation']).toBe('\u00e0_ami_de')
 
     const res = await doRequest(stub, '/traverse?from_id=a&relation=%C3%A0_ami_de')
     expect(res.status).toBe(200)
@@ -556,7 +556,7 @@ describe('Relationships - Edge Cases', () => {
     expect(res.status).toBe(200)
     const results = (await res.json()) as Array<Record<string, unknown>>
     expect(results).toHaveLength(1)
-    expect(results[0].id).toBe('post/2024/01/hello')
+    expect(results[0]!['id']).toBe('post/2024/01/hello')
   })
 
   it('should handle empty relation name gracefully', async () => {
@@ -588,7 +588,7 @@ describe('Relationships - Edge Cases', () => {
     expect(res.status).toBe(200)
     const results = (await res.json()) as Array<Record<string, unknown>>
     expect(results).toHaveLength(1)
-    expect(results[0].id).toBe('chain-10')
+    expect(results[0]!['id']).toBe('chain-10')
   })
 
   it('should return empty for non-existent starting entity', async () => {
@@ -613,7 +613,7 @@ describe('Relationships - Edge Cases', () => {
     expect(res.status).toBe(200)
     const results = (await res.json()) as Array<Record<string, unknown>>
     expect(results).toHaveLength(2)
-    expect(results.every((r) => r.type === 'TypeA')).toBe(true)
+    expect(results.every((r) => r['type'] === 'TypeA')).toBe(true)
   })
 })
 
@@ -661,9 +661,9 @@ describe('Relationships - Metadata queries', () => {
 
     expect(results).toHaveLength(3)
     // Each result should include the relationship metadata
-    const tsResult = results.find((r) => r.id === 'skill-ts')
-    expect(tsResult?.$rel).toBeDefined()
-    expect((tsResult?.$rel as Record<string, unknown>)?.level).toBe('expert')
+    const tsResult = results.find((r) => r['id'] === 'skill-ts')
+    expect(tsResult?.['$rel']).toBeDefined()
+    expect((tsResult?.['$rel'] as Record<string, unknown>)?.['level']).toBe('expert')
   })
 
   it('should filter by relationship metadata', async () => {
@@ -677,7 +677,7 @@ describe('Relationships - Metadata queries', () => {
     const results = (await res.json()) as Array<Record<string, unknown>>
 
     expect(results).toHaveLength(1)
-    expect(results[0].id).toBe('skill-ts')
+    expect(results[0]!['id']).toBe('skill-ts')
   })
 
   it('should filter by metadata with operators', async () => {
@@ -691,7 +691,7 @@ describe('Relationships - Metadata queries', () => {
     const results = (await res.json()) as Array<Record<string, unknown>>
 
     expect(results).toHaveLength(2)
-    const ids = results.map((r) => r.id)
+    const ids = results.map((r) => r['id'])
     expect(ids).toContain('skill-ts')
     expect(ids).toContain('skill-rust')
   })
@@ -716,7 +716,7 @@ describe('Relationships - Metadata queries', () => {
     expect(res.status).toBe(200)
     const rels = (await res.json()) as Array<Record<string, unknown>>
     expect(rels).toHaveLength(1)
-    expect((rels[0].metadata as Record<string, unknown>)?.level).toBe('master')
-    expect((rels[0].metadata as Record<string, unknown>)?.years).toBe(6)
+    expect((rels[0]!['metadata'] as Record<string, unknown>)?.['level']).toBe('master')
+    expect((rels[0]!['metadata'] as Record<string, unknown>)?.['years']).toBe(6)
   })
 })

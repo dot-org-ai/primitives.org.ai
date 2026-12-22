@@ -73,7 +73,6 @@ import type {
   GeneratePropsOptions,
   GeneratePropsResult,
   AIPropsConfig,
-  PropsCache,
   PropsCacheEntry,
   ValidationResult,
 } from './types.js'
@@ -87,14 +86,8 @@ import {
   getConfig,
   resetConfig,
 } from './generate.js'
-import {
-  MemoryPropsCache,
-  LRUPropsCache,
-  createCacheKey,
-  getDefaultCache,
-  configureCache,
-  clearCache,
-} from './cache.js'
+import type { MemoryPropsCache } from './cache.js'
+import { createCacheKey, getDefaultCache, configureCache, clearCache } from './cache.js'
 import {
   validateProps,
   hasRequiredProps,
@@ -379,7 +372,6 @@ export class PropsService extends WorkerEntrypoint<Env> {
 
     // GET / - Service info
     if (request.method === 'GET' && url.pathname === '/') {
-      const service = this.getServiceCore()
       return Response.json({
         name: 'ai-props',
         version: '1.0.0',

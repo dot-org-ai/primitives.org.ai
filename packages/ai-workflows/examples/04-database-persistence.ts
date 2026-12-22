@@ -236,7 +236,7 @@ interface PaymentRequest {
   customerId: string
 }
 
-interface PaymentResult {
+export interface PaymentResult {
   transactionId: string
   status: 'success' | 'failed'
   processedAt: number

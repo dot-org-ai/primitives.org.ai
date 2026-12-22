@@ -151,7 +151,7 @@ export const githubInfo: ProviderInfo = {
 /**
  * Create GitHub development provider
  */
-export function createGitHubProvider(config: ProviderConfig): DevelopmentProvider {
+export function createGitHubProvider(_config: ProviderConfig): DevelopmentProvider {
   let accessToken: string
   let baseUrl: string
 

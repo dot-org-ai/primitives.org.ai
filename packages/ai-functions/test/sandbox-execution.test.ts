@@ -24,6 +24,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vites
 // Spy targets for Path A: prove no model is consulted on the deterministic path.
 import * as generateModule from '../src/generate.js'
 import { disposeSandbox } from '../src/sandbox.js'
+import type * as generateModule from '../src/generate.js'
 
 // Release the Miniflare host early. Optional (an idle host does not keep the
 // process alive), but it exercises the passthrough.
@@ -98,7 +99,7 @@ describe('Path A — type:code is deterministic (no model, no network)', () => {
 
 // Path B mocks ONLY the model-author step; the run+test runs in real Miniflare.
 vi.mock('../src/generate.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/generate.js')>()
+  const actual = await importOriginal<typeof generateModule>()
   return { ...actual }
 })
 

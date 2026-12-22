@@ -20,7 +20,7 @@ import {
   getProgressPercent,
   formatActionStatus,
 } from '../src/index.js'
-import type { DatabaseSchema, DBEvent, DBAction } from '../src/index.js'
+import type { DatabaseSchema, DBEvent } from '../src/index.js'
 
 async function main() {
   // Initialize provider
@@ -99,7 +99,7 @@ async function main() {
     tier: 'gold',
   })
 
-  const order = await db.Order.create({
+  await db.Order.create({
     customer: customer.$id,
     items: [
       { sku: 'PROD-001', qty: 2 },
@@ -284,7 +284,7 @@ async function main() {
       })
 
       console.log(`  Processed order ${order.$id}`)
-    } catch (err) {
+    } catch {
       await db.Order.update(order.$id, { status: 'failed' })
       console.log(`  Failed order ${order.$id}`)
     }

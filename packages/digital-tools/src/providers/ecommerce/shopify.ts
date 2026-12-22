@@ -153,7 +153,7 @@ export const shopifyInfo: ProviderInfo = {
 /**
  * Create Shopify e-commerce provider
  */
-export function createShopifyProvider(config: ProviderConfig): EcommerceProvider {
+export function createShopifyProvider(_config: ProviderConfig): EcommerceProvider {
   let shopDomain: string
   let accessToken: string
   let baseUrl: string

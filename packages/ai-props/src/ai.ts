@@ -8,8 +8,8 @@
  */
 
 import type { SimpleSchema } from 'ai-functions'
-import type { PropSchema, AIComponentOptions, AIComponent, AIPropsConfig } from './types.js'
-import { generateProps, mergeWithGenerated } from './generate.js'
+import type { PropSchema, AIComponentOptions, AIComponent } from './types.js'
+import { mergeWithGenerated } from './generate.js'
 
 /**
  * Create an AI-powered component wrapper

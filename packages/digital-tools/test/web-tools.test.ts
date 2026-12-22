@@ -16,7 +16,6 @@ import {
 } from '../src/index.js'
 
 // Check if we have network access for integration tests
-const hasNetwork = true // We'll test with real fetch
 
 describe('Web Tools - fetchUrl', () => {
   describe('metadata', () => {

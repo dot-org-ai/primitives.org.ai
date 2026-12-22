@@ -11,18 +11,17 @@
  * - createScopedProvider factory
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { Noun } from '../src/noun.js'
 import { clearRegistry } from '../src/noun-registry.js'
 import {
   setProvider,
-  getProvider,
   setProviderFactory,
   clearProviderFactory,
   createScopedProvider,
   MemoryNounProvider,
 } from '../src/noun-proxy.js'
-import type { NounProvider, PipelineableNounProvider, NounInstance, RpcPromise } from '../src/noun-types.js'
+import type { PipelineableNounProvider, NounInstance, RpcPromise } from '../src/noun-types.js'
 
 // =============================================================================
 // Test Helpers

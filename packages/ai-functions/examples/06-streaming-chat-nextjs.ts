@@ -17,7 +17,7 @@
  * ```
  */
 
-import { ai, write, list, configure, AIPromise } from '../src/index.js'
+import { ai, write, configure } from '../src/index.js'
 
 // ============================================================================
 // Types
@@ -36,7 +36,7 @@ interface Message {
   }
 }
 
-interface ChatState {
+export interface ChatState {
   messages: Message[]
   isStreaming: boolean
   error?: string
@@ -235,7 +235,12 @@ Provide:
 - confidence: confidence score 0-1`
 
   // Access properties to set schema
-  const { summary, keyPoints, sentiment, confidence } = analysis
+  const {
+    summary: _summary,
+    keyPoints: _keyPoints,
+    sentiment: _sentiment,
+    confidence: _confidence,
+  } = analysis
 
   const stream = analysis.stream()
 
@@ -332,7 +337,7 @@ Provide:
 // Terminal UI Simulation
 // ============================================================================
 
-function displayMessage(message: Message): void {
+export function displayMessage(message: Message): void {
   const roleColor = message.role === 'user' ? '\x1b[36m' : '\x1b[32m'
   const reset = '\x1b[0m'
   const prefix = message.role === 'user' ? 'You' : 'Assistant'

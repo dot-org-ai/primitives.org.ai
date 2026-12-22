@@ -19,6 +19,7 @@
     "build": "tsc",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "test:e2e": "vitest run --config e2e/node/vitest.config.ts",
     "test:e2e:node": "vitest run --config e2e/node/vitest.config.ts",
     "test:e2e:browser": "vitest run --config e2e/browser/vitest.config.ts",

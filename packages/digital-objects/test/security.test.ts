@@ -58,7 +58,7 @@ const createMockSqlStorage = (): MockSqlStorage => {
 
     if (sql.includes('SELECT * FROM things WHERE noun = ?')) {
       const noun = args[1]
-      let results = tables.get('things')!.filter((t) => t.noun === noun)
+      const results = tables.get('things')!.filter((t) => t.noun === noun)
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
 

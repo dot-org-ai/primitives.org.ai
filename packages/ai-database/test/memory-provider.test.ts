@@ -21,12 +21,12 @@ describe('MemoryProvider', () => {
         email: 'john@example.com',
       })
 
-      expect(result.$id).toBeDefined()
-      expect(result.$type).toBe('User')
-      expect(result.name).toBe('John Doe')
-      expect(result.email).toBe('john@example.com')
-      expect(result.createdAt).toBeDefined()
-      expect(result.updatedAt).toBeDefined()
+      expect(result['$id']).toBeDefined()
+      expect(result['$type']).toBe('User')
+      expect(result['name']).toBe('John Doe')
+      expect(result['email']).toBe('john@example.com')
+      expect(result['createdAt']).toBeDefined()
+      expect(result['updatedAt']).toBeDefined()
     })
 
     it('creates an entity with provided ID', async () => {
@@ -34,9 +34,9 @@ describe('MemoryProvider', () => {
         name: 'John Doe',
       })
 
-      expect(result.$id).toBe('john')
-      expect(result.$type).toBe('User')
-      expect(result.name).toBe('John Doe')
+      expect(result['$id']).toBe('john')
+      expect(result['$type']).toBe('User')
+      expect(result['name']).toBe('John Doe')
     })
 
     it('throws error if entity already exists', async () => {
@@ -50,13 +50,13 @@ describe('MemoryProvider', () => {
     it('stores createdAt and updatedAt timestamps', async () => {
       const result = await provider.create('User', 'john', { name: 'John' })
 
-      expect(result.createdAt).toBeDefined()
-      expect(result.updatedAt).toBeDefined()
-      expect(typeof result.createdAt).toBe('string')
-      expect(typeof result.updatedAt).toBe('string')
+      expect(result['createdAt']).toBeDefined()
+      expect(result['updatedAt']).toBeDefined()
+      expect(typeof result['createdAt']).toBe('string')
+      expect(typeof result['updatedAt']).toBe('string')
       // Verify they are valid ISO strings
-      expect(() => new Date(result.createdAt as string)).not.toThrow()
-      expect(() => new Date(result.updatedAt as string)).not.toThrow()
+      expect(() => new Date(result['createdAt'] as string)).not.toThrow()
+      expect(() => new Date(result['updatedAt'] as string)).not.toThrow()
     })
   })
 
@@ -70,9 +70,9 @@ describe('MemoryProvider', () => {
       const result = await provider.get('User', 'john')
 
       expect(result).toBeDefined()
-      expect(result?.$id).toBe('john')
-      expect(result?.$type).toBe('User')
-      expect(result?.name).toBe('John Doe')
+      expect(result?.['$id']).toBe('john')
+      expect(result?.['$type']).toBe('User')
+      expect(result?.['name']).toBe('John Doe')
     })
 
     it('returns null for non-existent entity', async () => {
@@ -99,9 +99,9 @@ describe('MemoryProvider', () => {
         role: 'admin',
       })
 
-      expect(result.name).toBe('John Doe')
-      expect(result.email).toBe('john@example.com')
-      expect(result.role).toBe('admin')
+      expect(result['name']).toBe('John Doe')
+      expect(result['email']).toBe('john@example.com')
+      expect(result['role']).toBe('admin')
     })
 
     it('updates updatedAt timestamp', async () => {
@@ -113,11 +113,11 @@ describe('MemoryProvider', () => {
       const result = await provider.update('User', 'john', { name: 'Jane' })
 
       // Compare timestamps as strings
-      expect(result.updatedAt).toBeDefined()
-      expect(result.createdAt).toBeDefined()
+      expect(result['updatedAt']).toBeDefined()
+      expect(result['createdAt']).toBeDefined()
       // updatedAt should be greater than or equal to createdAt
-      expect(new Date(result.updatedAt as string).getTime()).toBeGreaterThanOrEqual(
-        new Date(result.createdAt as string).getTime()
+      expect(new Date(result['updatedAt'] as string).getTime()).toBeGreaterThanOrEqual(
+        new Date(result['createdAt'] as string).getTime()
       )
     })
 
@@ -138,9 +138,9 @@ describe('MemoryProvider', () => {
         age: 31,
       })
 
-      expect(result.name).toBe('John')
-      expect(result.email).toBe('john@example.com')
-      expect(result.age).toBe(31)
+      expect(result['name']).toBe('John')
+      expect(result['email']).toBe('john@example.com')
+      expect(result['age']).toBe(31)
     })
   })
 
@@ -183,9 +183,9 @@ describe('MemoryProvider', () => {
       const results = await provider.list('User')
 
       expect(results).toHaveLength(3)
-      expect(results.map((r) => r.$id)).toContain('john')
-      expect(results.map((r) => r.$id)).toContain('jane')
-      expect(results.map((r) => r.$id)).toContain('bob')
+      expect(results.map((r) => r['$id'])).toContain('john')
+      expect(results.map((r) => r['$id'])).toContain('jane')
+      expect(results.map((r) => r['$id'])).toContain('bob')
     })
 
     it('filters by where clause', async () => {
@@ -194,7 +194,7 @@ describe('MemoryProvider', () => {
       })
 
       expect(results).toHaveLength(1)
-      expect(results[0]?.name).toBe('John')
+      expect(results[0]?.['name']).toBe('John')
     })
 
     it('filters by multiple where conditions', async () => {
@@ -206,7 +206,7 @@ describe('MemoryProvider', () => {
       })
 
       expect(results).toHaveLength(1)
-      expect(results[0]?.name).toBe('Alice')
+      expect(results[0]?.['name']).toBe('Alice')
     })
 
     it('sorts by field ascending', async () => {
@@ -215,7 +215,7 @@ describe('MemoryProvider', () => {
         order: 'asc',
       })
 
-      expect(results.map((r) => r.age)).toEqual([25, 30, 35])
+      expect(results.map((r) => r['age'])).toEqual([25, 30, 35])
     })
 
     it('sorts by field descending', async () => {
@@ -224,7 +224,7 @@ describe('MemoryProvider', () => {
         order: 'desc',
       })
 
-      expect(results.map((r) => r.age)).toEqual([35, 30, 25])
+      expect(results.map((r) => r['age'])).toEqual([35, 30, 25])
     })
 
     it('limits results', async () => {
@@ -243,7 +243,7 @@ describe('MemoryProvider', () => {
       })
 
       expect(results).toHaveLength(2)
-      expect(results[0]?.name).not.toBe('Bob')
+      expect(results[0]?.['name']).not.toBe('Bob')
     })
 
     it('combines limit and offset', async () => {
@@ -289,14 +289,14 @@ describe('MemoryProvider', () => {
       const results = await provider.search('Post', 'TypeScript')
 
       expect(results).toHaveLength(1)
-      expect(results[0]?.title).toBe('Introduction to TypeScript')
+      expect(results[0]?.['title']).toBe('Introduction to TypeScript')
     })
 
     it('searches case-insensitively', async () => {
       const results = await provider.search('Post', 'javascript')
 
       expect(results.length).toBeGreaterThan(0)
-      expect(results.map((r) => r.title)).toContain('Advanced JavaScript')
+      expect(results.map((r) => r['title'])).toContain('Advanced JavaScript')
     })
 
     it('searches specific fields', async () => {
@@ -305,7 +305,7 @@ describe('MemoryProvider', () => {
       })
 
       expect(results).toHaveLength(1)
-      expect(results[0]?.title).toBe('Advanced JavaScript')
+      expect(results[0]?.['title']).toBe('Advanced JavaScript')
     })
 
     it('filters by minScore', async () => {
@@ -339,7 +339,7 @@ describe('MemoryProvider', () => {
       })
 
       expect(results).toHaveLength(1)
-      expect(results[0]?.title).toBe('TypeScript Tips')
+      expect(results[0]?.['title']).toBe('TypeScript Tips')
     })
 
     it('returns empty array for no matches', async () => {
@@ -360,7 +360,7 @@ describe('MemoryProvider', () => {
 
       const related = await provider.related('User', 'john', 'posts')
       expect(related).toHaveLength(1)
-      expect(related[0]?.$id).toBe('post1')
+      expect(related[0]?.['$id']).toBe('post1')
     })
 
     it('creates multiple relationships', async () => {
@@ -369,8 +369,8 @@ describe('MemoryProvider', () => {
 
       const related = await provider.related('User', 'john', 'posts')
       expect(related).toHaveLength(2)
-      expect(related.map((r) => r.$id)).toContain('post1')
-      expect(related.map((r) => r.$id)).toContain('post2')
+      expect(related.map((r) => r['$id'])).toContain('post1')
+      expect(related.map((r) => r['$id'])).toContain('post2')
     })
 
     it('removes a relationship', async () => {
@@ -381,7 +381,7 @@ describe('MemoryProvider', () => {
 
       const related = await provider.related('User', 'john', 'posts')
       expect(related).toHaveLength(1)
-      expect(related[0]?.$id).toBe('post2')
+      expect(related[0]?.['$id']).toBe('post2')
     })
 
     it('returns empty array for no relationships', async () => {
@@ -476,8 +476,8 @@ describe('MemoryProvider', () => {
       await provider.create('User', 'john', { name: 'John' })
 
       expect(handler).toHaveBeenCalledTimes(1)
-      expect(handler.mock.calls[0][0].type).toBe('User.created')
-      expect(handler.mock.calls[0][0].data.name).toBe('John')
+      expect(handler.mock.calls[0]![0].type).toBe('User.created')
+      expect(handler.mock.calls[0]![0].data.name).toBe('John')
     })
 
     it('emits events on update', async () => {
@@ -489,7 +489,7 @@ describe('MemoryProvider', () => {
       await provider.update('User', 'john', { name: 'Jane' })
 
       expect(handler).toHaveBeenCalledTimes(1)
-      expect(handler.mock.calls[0][0].type).toBe('User.updated')
+      expect(handler.mock.calls[0]![0].type).toBe('User.updated')
     })
 
     it('emits events on delete', async () => {
@@ -501,7 +501,7 @@ describe('MemoryProvider', () => {
       await provider.delete('User', 'john')
 
       expect(handler).toHaveBeenCalledTimes(1)
-      expect(handler.mock.calls[0][0].type).toBe('User.deleted')
+      expect(handler.mock.calls[0]![0].type).toBe('User.deleted')
     })
 
     it('supports wildcard pattern matching with Type.*', async () => {

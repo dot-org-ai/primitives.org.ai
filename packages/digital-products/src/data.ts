@@ -8,7 +8,6 @@ import type {
   RelationshipDefinition,
   ValidationRule,
 } from './types.js'
-import type { SimpleSchema } from 'ai-functions'
 import { registerProduct } from './product.js'
 
 /**

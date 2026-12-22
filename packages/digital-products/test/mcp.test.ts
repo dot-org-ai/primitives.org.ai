@@ -129,7 +129,7 @@ describe('MCP', () => {
     })
 
     it('creates a tool with handler', () => {
-      const handler = async (input: unknown) => ({ result: 'done' })
+      const handler = async (_input: unknown) => ({ result: 'done' })
       const tool = Tool('handlerTool', 'Tool with handler', {
         input: 'Input value',
       }, handler)

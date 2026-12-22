@@ -1,5 +1,4 @@
-import { WorkerEntrypoint } from 'cloudflare:workers'
-import { TestWorkflow as Workflow, WorkflowServiceCore, type Env } from '../../../src/worker.js'
+import { TestWorkflow as Workflow, type Env } from '../../../src/worker.js'
 import { AllTiersFailed, CascadeTimeout, DurableStep } from '../../../src/worker/durable-step.js'
 import { DurableGraph, TopologicalExecutor } from '../../../src/worker/topological-executor.js'
 import { WorkflowBuilder } from '../../../src/worker/workflow-builder.js'

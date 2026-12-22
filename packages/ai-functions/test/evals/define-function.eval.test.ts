@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { define, defineFunction, functions } from '../../src/index.js'
+import { define, functions } from '../../src/index.js'
 import { EVAL_MODELS, type EvalModel, type ModelTier } from '../../src/eval/models.js'
 import { liveSkipReason, liveTitle } from '../support/model-environment.js'
 
@@ -257,7 +257,7 @@ describe.skipIf(skipReason)(liveTitle('defineFunction Evals', skipReason), () =>
   // ==========================================================================
   describe('function registry and tools', () => {
     it('registers functions in the registry', () => {
-      const fn = define.generative({
+      define.generative({
         name: 'testRegistration',
         args: { input: 'Test input' },
         output: 'string',

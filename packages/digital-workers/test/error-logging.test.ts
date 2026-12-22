@@ -250,7 +250,7 @@ describe('SlackTransport Error Logging', () => {
 describe('Logger Interface', () => {
   it('should define all required log levels', async () => {
     // Import the Logger interface and verify it has all required methods
-    const { Logger } = await import('../src/logger.js')
+    await import('../src/logger.js')
 
     // This test verifies the interface exists - actual type checking is done by TypeScript
     const mockLogger: Logger = {
@@ -273,7 +273,7 @@ describe('Logger Interface', () => {
   })
 
   it('should allow optional meta parameter', async () => {
-    const { Logger } = await import('../src/logger.js')
+    await import('../src/logger.js')
 
     const mockLogger: Logger = {
       debug: vi.fn(),

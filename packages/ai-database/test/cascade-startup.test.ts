@@ -8,6 +8,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
 import { FIXTURE_MARK, callsFor, expectGenerated, generateObject } from './utils/fixture-model.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
@@ -83,7 +84,7 @@ describe('Startup Cascade', () => {
     })
 
     it('should create a Problem with backward reference', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Task: {
           title: 'string',
           problems: ['<-Problem'],
@@ -105,14 +106,14 @@ describe('Startup Cascade', () => {
       expect(problem).toBeTruthy()
       // The task field should reference the task's ID
       // Forward refs are wrapped in thenable proxies, so use String() or await
-      const resolvedTask = await problem.task
+      const resolvedTask = (await problem.task) as DynamicEntity
       expect(resolvedTask.$id).toBe(task.$id)
     })
   })
 
   describe('Cascade Generation', () => {
     it('should cascade from Task to Problems', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Task: {
           $instructions: 'This is a task in a business context',
           title: 'string',
@@ -150,7 +151,7 @@ describe('Startup Cascade', () => {
     }, 120000)
 
     it('should cascade through multiple levels', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Task: {
           title: 'string',
           problems: ['->Problem'],
@@ -183,17 +184,17 @@ describe('Startup Cascade', () => {
 
       expect(problems.length).toBeGreaterThan(0)
       expect(solutions.length).toBeGreaterThan(0)
-      expect(problems[0].description).toContain(FIXTURE_MARK)
+      expect(problems[0]!.description).toContain(FIXTURE_MARK)
       expectGenerated(problems[0], 'Problem')
-      expect(solutions[0].name).toContain(FIXTURE_MARK)
-      expect(solutions[0].approach).toBe('Automation')
+      expect(solutions[0]!.name).toContain(FIXTURE_MARK)
+      expect(solutions[0]!.approach).toBe('Automation')
       expectGenerated(solutions[0], 'Solution')
     }, 60000)
   })
 
   describe('Full Startup Cascade', () => {
     it('should run full cascade from Task to ICP', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Task: {
           $instructions: 'A business task that could be improved with software',
           title: 'string',
@@ -269,10 +270,10 @@ describe('Startup Cascade', () => {
       for (const [type, records] of Object.entries(generated)) {
         for (const record of records) expectGenerated(record, type)
       }
-      expect(problems[0].description).toContain(FIXTURE_MARK)
-      expect(solutions[0].description).toContain(FIXTURE_MARK)
-      expect(products[0].existingSaaS).toContain(FIXTURE_MARK)
-      expect(icps[0].as).toContain(FIXTURE_MARK)
+      expect(problems[0]!.description).toContain(FIXTURE_MARK)
+      expect(solutions[0]!.description).toContain(FIXTURE_MARK)
+      expect(products[0]!.existingSaaS).toContain(FIXTURE_MARK)
+      expect(icps[0]!.as).toContain(FIXTURE_MARK)
     }, 120000)
   })
 })

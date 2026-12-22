@@ -15,7 +15,7 @@ import {
   getGoalsByStatus,
   getTimeRemaining,
 } from '../src/index.js'
-import type { Goal, GoalsConfig } from '../src/index.js'
+import type { Goal } from '../src/index.js'
 
 describe('Goals', () => {
   describe('Goals creation', () => {

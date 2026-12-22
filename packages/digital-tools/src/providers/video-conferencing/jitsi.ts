@@ -57,7 +57,7 @@ interface StoredMeeting {
 /**
  * Create Jitsi Meet provider
  */
-export function createJitsiProvider(config: ProviderConfig): VideoConferencingProvider {
+export function createJitsiProvider(_config: ProviderConfig): VideoConferencingProvider {
   let serverUrl: string
   let jwtSecret: string | undefined
   let jwtAppId: string | undefined

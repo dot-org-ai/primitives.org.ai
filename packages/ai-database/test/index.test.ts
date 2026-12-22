@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import type { InferEntity } from '../src/index.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 describe('DB integration tests', () => {
   beforeEach(() => {
@@ -29,7 +30,7 @@ describe('DB integration tests', () => {
     } as const
 
     it('creates an entity without explicit ID', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const user = await db.User.create({
         name: 'John Doe',
@@ -43,7 +44,7 @@ describe('DB integration tests', () => {
     })
 
     it('creates an entity with explicit ID', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const user = await db.User.create('john', {
         name: 'John Doe',
@@ -55,7 +56,7 @@ describe('DB integration tests', () => {
     })
 
     it('retrieves an entity by ID', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.User.create('john', {
         name: 'John Doe',
@@ -76,7 +77,7 @@ describe('DB integration tests', () => {
     })
 
     it('updates an entity', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.User.create('john', {
         name: 'John',
@@ -94,7 +95,7 @@ describe('DB integration tests', () => {
     })
 
     it('upserts - creates if not exists', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const user = await db.User.upsert('john', {
         name: 'John Doe',
@@ -106,7 +107,7 @@ describe('DB integration tests', () => {
     })
 
     it('upserts - updates if exists', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.User.create('john', {
         name: 'John',
@@ -123,7 +124,7 @@ describe('DB integration tests', () => {
     })
 
     it('deletes an entity', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.User.create('john', {
         name: 'John',
@@ -303,7 +304,7 @@ describe('DB integration tests', () => {
     })
 
     it('iterates with options', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.User.create('john', {
         name: 'John',
@@ -320,7 +321,7 @@ describe('DB integration tests', () => {
 
       const names: string[] = []
       await db.User.forEach({ where: { role: 'admin' } }, (user) => {
-        names.push(user.name)
+        names.push(user.name as string)
       })
 
       expect(names).toEqual(['John'])
@@ -413,7 +414,7 @@ describe('DB integration tests', () => {
     } as const
 
     it('creates entities with relations', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const author = await db.Author.create('john', {
         name: 'John Doe',
@@ -434,7 +435,7 @@ describe('DB integration tests', () => {
     })
 
     it('queries related entities through provider', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       const provider = createMemoryProvider()
       setProvider(provider)
 
@@ -466,7 +467,7 @@ describe('DB integration tests', () => {
     })
 
     it('handles many-to-many relationships', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       const provider = createMemoryProvider()
       setProvider(provider)
 
@@ -550,7 +551,7 @@ describe('DB integration tests', () => {
     })
 
     it('infers entity types correctly', () => {
-      const schema = {
+      const _schema = {
         Post: {
           title: 'string',
           views: 'number',
@@ -561,8 +562,8 @@ describe('DB integration tests', () => {
         },
       } as const
 
-      type Post = InferEntity<typeof schema, 'Post'>
-      type Author = InferEntity<typeof schema, 'Author'>
+      type Post = InferEntity<typeof _schema, 'Post'>
+      type Author = InferEntity<typeof _schema, 'Author'>
 
       // Type assertions to verify inference
       const post: Post = {
@@ -602,7 +603,7 @@ describe('DB integration tests', () => {
     } as const
 
     it('handles complex multi-entity operations', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create user
       const user = await db.User.create('john', {
@@ -644,7 +645,7 @@ describe('DB integration tests', () => {
         },
       } as const
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
       const provider = createMemoryProvider()
       setProvider(provider)
 
@@ -662,7 +663,7 @@ describe('DB integration tests', () => {
 
       const reports = await provider.related('User', 'alice', 'reports')
       expect(reports).toHaveLength(1)
-      expect(reports[0]?.name).toBe('Bob')
+      expect(reports[0]?.['name']).toBe('Bob')
     })
   })
 
@@ -672,7 +673,7 @@ describe('DB integration tests', () => {
     } as const
 
     it('returns events API from DB', () => {
-      const { db, events } = DB(schema)
+      const { events } = DB(schema)
 
       expect(events).toBeDefined()
       expect(typeof events.on).toBe('function')
@@ -688,7 +689,7 @@ describe('DB integration tests', () => {
     } as const
 
     it('returns actions API from DB', () => {
-      const { db, actions } = DB(schema)
+      const { actions } = DB(schema)
 
       expect(actions).toBeDefined()
       expect(typeof actions.create).toBe('function')
@@ -742,7 +743,7 @@ describe('DB integration tests', () => {
     } as const
 
     it('returns artifacts API from DB', () => {
-      const { db, artifacts } = DB(schema)
+      const { artifacts } = DB(schema)
 
       expect(artifacts).toBeDefined()
       expect(typeof artifacts.get).toBe('function')
@@ -884,7 +885,7 @@ describe('dual API syntax', () => {
     await result.User.create('user1', { name: 'User 1', email: 'u1@example.com' })
 
     // Destructured usage from same result
-    const { db, events, actions } = result
+    const { db } = result
     await db.User.create('user2', { name: 'User 2', email: 'u2@example.com' })
 
     // Both users exist

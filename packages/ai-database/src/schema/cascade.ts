@@ -11,8 +11,7 @@ import type { ParsedEntity, ParsedSchema } from '../types.js'
 import { AIGenerationError } from '../errors.js'
 
 import type { DBProvider } from './provider.js'
-import type { AIGenerationConfig, GenerationDetails } from './types.js'
-import { isPrimitiveType } from './parse.js'
+import type { AIGenerationConfig } from './types.js'
 import {
   resolveNestedPending,
   prefetchContext,

@@ -31,7 +31,9 @@ describe('DatabaseService over a service binding', () => {
   })
 
   it('refuses to open until a namespace is configured', () => {
-    const worker = new DatabaseService(createExecutionContext() as never, {} as never)
+    // The type stub for WorkerEntrypoint declares no constructor arguments
+    const Service = DatabaseService as unknown as new (ctx: object, env: object) => DatabaseService
+    const worker = new Service(createExecutionContext(), {})
     for (const namespace of [undefined, 'default', 'bound']) {
       expect(() => worker.open(namespace)).toThrow('Set DATABASE_NAMESPACE')
       expect(() => worker.connect(namespace)).toThrow('Set DATABASE_NAMESPACE')

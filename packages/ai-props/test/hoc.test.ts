@@ -10,7 +10,7 @@ import {
   createConditionalGenerator,
   createBatchGenerator,
 } from '../src/hoc.js'
-import { configureAIProps, resetConfig } from '../src/generate.js'
+import { resetConfig } from '../src/generate.js'
 import { clearCache } from '../src/cache.js'
 
 // Mock the ai-functions generateObject

@@ -19,10 +19,7 @@ import {
   withBudget,
   createRequestContext,
   BudgetExceededError,
-  type BudgetConfig,
-  type TokenUsage,
   type RequestInfo,
-  type BudgetAlert,
 } from '../src/budget.js'
 import { configure, resetContext, withContext } from '../src/context.js'
 

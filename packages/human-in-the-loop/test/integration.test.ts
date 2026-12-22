@@ -9,7 +9,7 @@
  * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys like ANTHROPIC_API_KEY)
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 // Import directly from source files to avoid module resolution issues in Workers
 import { Human, HumanManager } from '../src/human.js'
 import { InMemoryHumanStore } from '../src/store.js'
@@ -42,7 +42,6 @@ import { createWebhookRegistry } from '../src/webhooks.js'
 const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
 
 // Use haiku model for fast/cheap tests
-const TEST_MODEL = 'haiku'
 
 describe('human-in-the-loop exports', () => {
   it('should export Human and HumanManager', () => {

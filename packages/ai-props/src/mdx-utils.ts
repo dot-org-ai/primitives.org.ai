@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { ParsedMDX, MDXParseError } from './mdx-types.js'
+import type { MDXParseError } from './mdx-types.js'
 
 /**
  * Default cache TTL for MDX parsing (5 minutes)

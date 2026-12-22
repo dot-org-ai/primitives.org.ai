@@ -14,7 +14,7 @@
  * ```
  */
 
-import { ai, extract, list, is, configure, schema } from '../src/index.js'
+import { ai, extract, configure } from '../src/index.js'
 
 // ============================================================================
 // Sample Documents

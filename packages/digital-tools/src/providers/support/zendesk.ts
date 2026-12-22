@@ -168,7 +168,7 @@ export const zendeskInfo: ProviderInfo = {
 /**
  * Create Zendesk support provider
  */
-export function createZendeskProvider(config: ProviderConfig): SupportProvider {
+export function createZendeskProvider(_config: ProviderConfig): SupportProvider {
   let subdomain: string
   let apiKey: string
   let email: string
@@ -412,7 +412,6 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
 
         const data = (await response.json()) as ZendeskTicketUpdateResponse
         const audit: ZendeskAudit = data.audit || {}
-        const comment = audit.events?.find((e: ZendeskAuditEvent) => e.type === 'Comment')
 
         return {
           id: audit.id?.toString() || '',

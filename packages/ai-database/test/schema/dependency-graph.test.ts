@@ -49,8 +49,8 @@ describe('Dependency Graph Adapter', () => {
 
       expect(graph.nodes).toHaveProperty('Post')
       expect(graph.nodes).toHaveProperty('Author')
-      expect(graph.nodes['Post'].dependsOn).toContain('Author')
-      expect(graph.nodes['Author'].dependedOnBy).toContain('Post')
+      expect(graph.nodes['Post']!.dependsOn).toContain('Author')
+      expect(graph.nodes['Author']!.dependedOnBy).toContain('Post')
     })
 
     it('should handle parseSchema() with $instructions field', () => {
@@ -67,7 +67,7 @@ describe('Dependency Graph Adapter', () => {
       const graph = buildDependencyGraph(schema)
 
       expect(graph.nodes['Company']).toBeDefined()
-      expect(graph.nodes['Company'].dependsOn).toContain('Department')
+      expect(graph.nodes['Company']!.dependsOn).toContain('Department')
     })
 
     it('should handle schema with all relationship operators', () => {
@@ -87,11 +87,11 @@ describe('Dependency Graph Adapter', () => {
       const graph = buildDependencyGraph(schema)
 
       // Forward exact -> hard dependency
-      expect(graph.nodes['Main'].dependsOn).toContain('ExactTarget')
+      expect(graph.nodes['Main']!.dependsOn).toContain('ExactTarget')
       // Forward fuzzy -> soft dependency
-      expect(graph.nodes['Main'].softDependsOn).toContain('FuzzyTarget')
+      expect(graph.nodes['Main']!.softDependsOn).toContain('FuzzyTarget')
       // Backward refs don't create forward dependencies
-      expect(graph.nodes['Main'].dependsOn).not.toContain('BackTarget')
+      expect(graph.nodes['Main']!.dependsOn).not.toContain('BackTarget')
     })
   })
 
@@ -117,7 +117,7 @@ describe('Dependency Graph Adapter', () => {
       })
 
       const graph = buildDependencyGraph(schema)
-      const node: SchemaDepNode = graph.nodes['User']
+      const node: SchemaDepNode = graph.nodes['User']!
 
       expect(node.dependsOn).toBeDefined()
       expect(node.dependedOnBy).toBeDefined()
@@ -131,7 +131,7 @@ describe('Dependency Graph Adapter', () => {
       })
 
       const graph = buildDependencyGraph(schema)
-      const edge: SchemaDepEdge = graph.edges[0]
+      const edge: SchemaDepEdge = graph.edges[0]!
 
       expect(edge.from).toBeDefined()
       expect(edge.to).toBeDefined()
@@ -266,7 +266,7 @@ describe('Dependency Graph Adapter', () => {
       expect(cycles.length).toBeGreaterThan(0)
       const cycle = cycles[0]
       // First and last element should be the same (showing the loop)
-      expect(cycle[0]).toBe(cycle[cycle.length - 1])
+      expect(cycle![0]).toBe(cycle![cycle!.length - 1])
     })
 
     it('should handle optional self-references without throwing', () => {

@@ -19,8 +19,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { env } from 'cloudflare:test'
 
-import { DatabaseDO } from '../../src/worker.js'
-
 // ============================================================================
 // Helpers
 // ============================================================================
@@ -118,16 +116,16 @@ describe('Schema - storage', () => {
     }
 
     const result = await setSchema(stub, schema)
-    expect(result.success).toBe(true)
+    expect(result['success']).toBe(true)
 
     // Retrieve the schema
     const res = await doRequest(stub, '/schema')
     expect(res.status).toBe(200)
     const stored = (await res.json()) as Record<string, unknown>
-    expect(stored.Post).toBeDefined()
-    expect((stored.Post as Record<string, string>).title).toBe('string')
-    expect((stored.Post as Record<string, string>).content).toBe('string')
-    expect((stored.Post as Record<string, string>).published).toBe('boolean')
+    expect(stored['Post']).toBeDefined()
+    expect((stored['Post'] as Record<string, string>)['title']).toBe('string')
+    expect((stored['Post'] as Record<string, string>)['content']).toBe('string')
+    expect((stored['Post'] as Record<string, string>)['published']).toBe('boolean')
   })
 
   it('should support schema versioning', async () => {
@@ -139,7 +137,7 @@ describe('Schema - storage', () => {
     // Get initial version
     const res1 = await doRequest(stub, '/schema/version')
     const v1 = (await res1.json()) as Record<string, unknown>
-    expect(v1.version).toBe(1)
+    expect(v1['version']).toBe(1)
 
     // Update schema
     await setSchema(stub, {
@@ -149,7 +147,7 @@ describe('Schema - storage', () => {
     // Version should increment
     const res2 = await doRequest(stub, '/schema/version')
     const v2 = (await res2.json()) as Record<string, unknown>
-    expect(v2.version).toBe(2)
+    expect(v2['version']).toBe(2)
   })
 
   it('should detect schema changes', async () => {
@@ -163,19 +161,19 @@ describe('Schema - storage', () => {
       Post: { title: 'string', body: 'string' },
     })
     const diff1 = (await res1.json()) as Record<string, unknown>
-    expect(diff1.hasChanges).toBe(false)
-    expect(diff1.changes).toEqual([])
+    expect(diff1['hasChanges']).toBe(false)
+    expect(diff1['changes']).toEqual([])
 
     // Check for changes with modified schema
     const res2 = await doJSON(stub, '/schema/diff', {
       Post: { title: 'string', body: 'string', author: 'string' },
     })
     const diff2 = (await res2.json()) as Record<string, unknown>
-    expect(diff2.hasChanges).toBe(true)
-    expect((diff2.changes as Array<Record<string, unknown>>).length).toBeGreaterThan(0)
+    expect(diff2['hasChanges']).toBe(true)
+    expect((diff2['changes'] as Array<Record<string, unknown>>).length).toBeGreaterThan(0)
     expect(
-      (diff2.changes as Array<Record<string, unknown>>).some(
-        (c) => c.type === 'field_added' && c.field === 'author'
+      (diff2['changes'] as Array<Record<string, unknown>>).some(
+        (c) => c['type'] === 'field_added' && c['field'] === 'author'
       )
     ).toBe(true)
   })
@@ -196,8 +194,8 @@ describe('Schema - storage', () => {
       data: { name: 'Alice', age: 30, active: true },
     })
     const valid = (await res1.json()) as Record<string, unknown>
-    expect(valid.valid).toBe(true)
-    expect(valid.errors).toEqual([])
+    expect(valid['valid']).toBe(true)
+    expect(valid['errors']).toEqual([])
 
     // Invalid data (wrong type)
     const res2 = await doJSON(stub, '/schema/validate', {
@@ -205,8 +203,8 @@ describe('Schema - storage', () => {
       data: { name: 'Bob', age: 'thirty', active: true },
     })
     const invalid = (await res2.json()) as Record<string, unknown>
-    expect(invalid.valid).toBe(false)
-    expect((invalid.errors as string[]).length).toBeGreaterThan(0)
+    expect(invalid['valid']).toBe(false)
+    expect((invalid['errors'] as string[]).length).toBeGreaterThan(0)
   })
 })
 
@@ -242,14 +240,14 @@ describe('Schema - _schema table', () => {
     const res = await doRequest(stub, '/schema')
     const schema = (await res.json()) as Record<string, unknown>
 
-    expect(schema.User).toBeDefined()
-    expect(schema.Post).toBeDefined()
-    expect(schema.Comment).toBeDefined()
+    expect(schema['User']).toBeDefined()
+    expect(schema['Post']).toBeDefined()
+    expect(schema['Comment']).toBeDefined()
 
     // Verify structure
-    expect((schema.User as Record<string, string>).name).toBe('string')
-    expect((schema.Post as Record<string, string>).title).toBe('string')
-    expect((schema.Comment as Record<string, string>).text).toBe('string')
+    expect((schema['User'] as Record<string, string>)['name']).toBe('string')
+    expect((schema['Post'] as Record<string, string>)['title']).toBe('string')
+    expect((schema['Comment'] as Record<string, string>)['text']).toBe('string')
   })
 
   it('should store field types and constraints', async () => {
@@ -266,14 +264,14 @@ describe('Schema - _schema table', () => {
 
     const res = await doRequest(stub, '/schema')
     const schema = (await res.json()) as Record<string, unknown>
-    const product = schema.Product as Record<string, string>
+    const product = schema['Product'] as Record<string, string>
 
-    expect(product.name).toBe('string')
-    expect(product.price).toBe('number')
-    expect(product.inStock).toBe('boolean')
-    expect(product.description).toBe('string?')
-    expect(product.tags).toBe('string[]')
-    expect(product.rating).toBe('number?')
+    expect(product['name']).toBe('string')
+    expect(product['price']).toBe('number')
+    expect(product['inStock']).toBe('boolean')
+    expect(product['description']).toBe('string?')
+    expect(product['tags']).toBe('string[]')
+    expect(product['rating']).toBe('number?')
   })
 
   it('should store relationship definitions', async () => {
@@ -297,10 +295,10 @@ describe('Schema - _schema table', () => {
     const schema = (await res.json()) as Record<string, unknown>
 
     // Verify relationships are stored
-    expect((schema.Author as Record<string, string>).posts).toBe('Post[] -> Post.author')
-    expect((schema.Post as Record<string, string>).author).toBe('Author -> Author.posts')
-    expect((schema.Post as Record<string, string>).tags).toBe('Tag[] ~> Tag.posts')
-    expect((schema.Tag as Record<string, string>).posts).toBe('Post[] <~ Post.tags')
+    expect((schema['Author'] as Record<string, string>)['posts']).toBe('Post[] -> Post.author')
+    expect((schema['Post'] as Record<string, string>)['author']).toBe('Author -> Author.posts')
+    expect((schema['Post'] as Record<string, string>)['tags']).toBe('Tag[] ~> Tag.posts')
+    expect((schema['Tag'] as Record<string, string>)['posts']).toBe('Post[] <~ Post.tags')
   })
 })
 
@@ -340,10 +338,10 @@ describe('Migrations - auto', () => {
     const res = await doRequest(stub, '/data/user-1')
     expect(res.status).toBe(200)
     const user = (await res.json()) as Record<string, unknown>
-    expect((user.data as Record<string, unknown>).name).toBe('Alice')
-    expect((user.data as Record<string, unknown>).email).toBe('alice@example.com')
+    expect((user['data'] as Record<string, unknown>)['name']).toBe('Alice')
+    expect((user['data'] as Record<string, unknown>)['email']).toBe('alice@example.com')
     // New field should be accessible (as null/undefined for existing records)
-    expect((user.data as Record<string, unknown>).bio).toBeUndefined()
+    expect((user['data'] as Record<string, unknown>)['bio']).toBeUndefined()
   })
 
   it('should auto-add new entity types', async () => {
@@ -360,9 +358,9 @@ describe('Migrations - auto', () => {
       data: { title: 'Hello World', content: 'This is my first post' },
     })
 
-    expect(post.id).toBe('post-1')
-    expect(post.type).toBe('Post')
-    expect((post.data as Record<string, unknown>).title).toBe('Hello World')
+    expect(post['id']).toBe('post-1')
+    expect(post['type']).toBe('Post')
+    expect((post['data'] as Record<string, unknown>)['title']).toBe('Hello World')
 
     // Old data should still exist
     const res = await doRequest(stub, '/data/user-1')
@@ -389,13 +387,13 @@ describe('Migrations - auto', () => {
     const res2 = await doRequest(stub, '/data/user-1')
     const updated = (await res2.json()) as Record<string, unknown>
 
-    expect((updated.data as Record<string, unknown>).name).toBe(
-      (original.data as Record<string, unknown>).name
+    expect((updated['data'] as Record<string, unknown>)['name']).toBe(
+      (original['data'] as Record<string, unknown>)['name']
     )
-    expect((updated.data as Record<string, unknown>).email).toBe(
-      (original.data as Record<string, unknown>).email
+    expect((updated['data'] as Record<string, unknown>)['email']).toBe(
+      (original['data'] as Record<string, unknown>)['email']
     )
-    expect(updated.created_at).toBe(original.created_at)
+    expect(updated['created_at']).toBe(original['created_at'])
   })
 
   it('should set default values for new required fields', async () => {
@@ -412,7 +410,7 @@ describe('Migrations - auto', () => {
     // Existing records should have the default value applied
     const userRes = await doRequest(stub, '/data/user-1')
     const user = (await userRes.json()) as Record<string, unknown>
-    expect((user.data as Record<string, unknown>).status).toBe('active')
+    expect((user['data'] as Record<string, unknown>)['status']).toBe('active')
   })
 })
 
@@ -452,20 +450,20 @@ describe('Migrations - explicit', () => {
       `,
     })
 
-    expect(result.success).toBe(true)
-    expect(result.version).toBe(2)
+    expect(result['success']).toBe(true)
+    expect(result['version']).toBe(2)
 
     // Verify migration was applied
     const res = await doRequest(stub, '/data/user-1')
     const user = (await res.json()) as Record<string, unknown>
-    expect((user.data as Record<string, unknown>).displayName).toBe('Alice')
+    expect((user['data'] as Record<string, unknown>)['displayName']).toBe('Alice')
   })
 
   it('should track migration version', async () => {
     // Initial version
     const res1 = await doRequest(stub, '/schema/version')
     const v1 = (await res1.json()) as Record<string, unknown>
-    const initialVersion = v1.version as number
+    const initialVersion = v1['version'] as number
 
     // Run migration
     await runMigration(stub, {
@@ -476,13 +474,13 @@ describe('Migrations - explicit', () => {
     // Version should be updated
     const res2 = await doRequest(stub, '/schema/version')
     const v2 = (await res2.json()) as Record<string, unknown>
-    expect(v2.version).toBe(initialVersion + 1)
+    expect(v2['version']).toBe(initialVersion + 1)
 
     // List applied migrations
     const res3 = await doRequest(stub, '/schema/migrations')
     const migrations = (await res3.json()) as Array<Record<string, unknown>>
     expect(migrations.length).toBeGreaterThan(0)
-    expect(migrations.some((m) => m.version === initialVersion + 1)).toBe(true)
+    expect(migrations.some((m) => m['version'] === initialVersion + 1)).toBe(true)
   })
 
   it('should run migrations in order', async () => {
@@ -505,7 +503,7 @@ describe('Migrations - explicit', () => {
     // Verify migrations ran in order
     const res = await doRequest(stub, '/data/user-1')
     const user = (await res.json()) as Record<string, unknown>
-    expect((user.data as Record<string, unknown>).step).toBe(4) // 2 + 1 + 1
+    expect((user['data'] as Record<string, unknown>)['step']).toBe(4) // 2 + 1 + 1
   })
 
   it('should rollback failed migrations', async () => {
@@ -526,14 +524,14 @@ describe('Migrations - explicit', () => {
     // Data should be unchanged (rolled back)
     const res2 = await doRequest(stub, '/data/user-1')
     const afterFailed = (await res2.json()) as Record<string, unknown>
-    expect((afterFailed.data as Record<string, unknown>).name).toBe(
-      (original.data as Record<string, unknown>).name
+    expect((afterFailed['data'] as Record<string, unknown>)['name']).toBe(
+      (original['data'] as Record<string, unknown>)['name']
     )
 
     // Version should not have changed
     const vRes = await doRequest(stub, '/schema/version')
     const version = (await vRes.json()) as Record<string, unknown>
-    expect(version.version).not.toBe(99)
+    expect(version['version']).not.toBe(99)
   })
 })
 
@@ -572,7 +570,7 @@ describe('Schema - validation', () => {
     })
     expect(res2.status).toBe(400)
     const error = (await res2.json()) as Record<string, unknown>
-    expect(error.error).toContain('validation')
+    expect(error['error']).toContain('validation')
   })
 
   it('should validate update data against schema', async () => {
@@ -591,7 +589,7 @@ describe('Schema - validation', () => {
     const res2 = await doJSON(stub, '/data/article-1', { data: { published: 'yes' } }, 'PATCH')
     expect(res2.status).toBe(400)
     const error = (await res2.json()) as Record<string, unknown>
-    expect(error.error).toContain('validation')
+    expect(error['error']).toContain('validation')
   })
 
   it('should reject invalid field types', async () => {
@@ -625,7 +623,7 @@ describe('Schema - validation', () => {
     })
     expect(res1.status).toBe(400)
     const error1 = (await res1.json()) as Record<string, unknown>
-    expect(error1.error).toContain('title')
+    expect(error1['error']).toContain('title')
 
     // Missing required field 'views'
     const res2 = await doJSON(stub, '/data', {
@@ -634,7 +632,7 @@ describe('Schema - validation', () => {
     })
     expect(res2.status).toBe(400)
     const error2 = (await res2.json()) as Record<string, unknown>
-    expect(error2.error).toContain('views')
+    expect(error2['error']).toContain('views')
 
     // Missing required field 'published'
     const res3 = await doJSON(stub, '/data', {
@@ -643,7 +641,7 @@ describe('Schema - validation', () => {
     })
     expect(res3.status).toBe(400)
     const error3 = (await res3.json()) as Record<string, unknown>
-    expect(error3.error).toContain('published')
+    expect(error3['error']).toContain('published')
   })
 
   it('should support optional fields with ?', async () => {
@@ -711,8 +709,8 @@ describe('Schema - type coercion', () => {
     // The implementation decides - test documents expected behavior
     if (res.status === 200) {
       const record = (await res.json()) as Record<string, unknown>
-      expect(typeof (record.data as Record<string, unknown>).intValue).toBe('number')
-      expect((record.data as Record<string, unknown>).intValue).toBe(42)
+      expect(typeof (record['data'] as Record<string, unknown>)['intValue']).toBe('number')
+      expect((record['data'] as Record<string, unknown>)['intValue']).toBe(42)
     } else {
       expect(res.status).toBe(400)
     }
@@ -730,8 +728,8 @@ describe('Schema - type coercion', () => {
     })
     expect(res.status).toBe(200)
     const record = (await res.json()) as Record<string, unknown>
-    expect((record.data as Record<string, unknown>).intValue).toBe(9007199254740991)
-    expect((record.data as Record<string, unknown>).floatValue).toBe(3.141592653589793)
+    expect((record['data'] as Record<string, unknown>)['intValue']).toBe(9007199254740991)
+    expect((record['data'] as Record<string, unknown>)['floatValue']).toBe(3.141592653589793)
   })
 })
 
@@ -768,9 +766,9 @@ describe('Schema - evolution history', () => {
     const history = (await res.json()) as Array<Record<string, unknown>>
 
     expect(history.length).toBeGreaterThanOrEqual(3)
-    expect(history[0]!.version).toBe(1)
-    expect(history[1]!.version).toBe(2)
-    expect(history[2]!.version).toBe(3)
+    expect(history[0]!['version']).toBe(1)
+    expect(history[1]!['version']).toBe(2)
+    expect(history[2]!['version']).toBe(3)
   })
 
   it('should allow retrieving schema at specific version', async () => {
@@ -782,18 +780,18 @@ describe('Schema - evolution history', () => {
     // Get schema at version 1
     const res1 = await doRequest(stub, '/schema?version=1')
     const v1 = (await res1.json()) as Record<string, unknown>
-    expect((v1.User as Record<string, string>).email).toBeUndefined()
+    expect((v1['User'] as Record<string, string>)['email']).toBeUndefined()
 
     // Get schema at version 2
     const res2 = await doRequest(stub, '/schema?version=2')
     const v2 = (await res2.json()) as Record<string, unknown>
-    expect((v2.User as Record<string, string>).email).toBe('string')
-    expect((v2.User as Record<string, string>).age).toBeUndefined()
+    expect((v2['User'] as Record<string, string>)['email']).toBe('string')
+    expect((v2['User'] as Record<string, string>)['age']).toBeUndefined()
 
     // Get current schema (version 3)
     const res3 = await doRequest(stub, '/schema')
     const v3 = (await res3.json()) as Record<string, unknown>
-    expect((v3.User as Record<string, string>).age).toBe('number?')
+    expect((v3['User'] as Record<string, string>)['age']).toBe('number?')
   })
 })
 
@@ -906,8 +904,8 @@ describe('Schema - schema-less mode', () => {
     expect(res.status).toBe(200)
 
     const record = (await res.json()) as Record<string, unknown>
-    expect(record.type).toBe('Anything')
-    expect((record.data as Record<string, unknown>).arbitrary).toBe('data')
+    expect(record['type']).toBe('Anything')
+    expect((record['data'] as Record<string, unknown>)['arbitrary']).toBe('data')
   })
 
   it('should allow partial schema (only validate types with defined schemas)', async () => {
@@ -962,7 +960,7 @@ describe('Schema - concurrent safety', () => {
     const res = await doRequest(stub, '/schema')
     expect(res.status).toBe(200)
     const schema = (await res.json()) as Record<string, unknown>
-    expect(schema.Counter).toBeDefined()
+    expect(schema['Counter']).toBeDefined()
   })
 
   it('should lock schema during migration', async () => {
@@ -988,7 +986,7 @@ describe('Schema - concurrent safety', () => {
     const [migrationResult, writeResult] = await Promise.all([migrationPromise, writePromise])
 
     // Migration should succeed
-    expect(migrationResult.success).toBe(true)
+    expect(migrationResult['success']).toBe(true)
 
     // Write should eventually succeed (after lock release) or be rejected during migration
     expect([200, 409, 503]).toContain(writeResult.status)
@@ -1033,7 +1031,7 @@ describe('Schema - refused changes', () => {
     expect(res.status).toBe(409)
     expect(await (await doRequest(stub, '/schema')).json()).toEqual({})
     const record = (await (await doRequest(stub, '/data/a')).json()) as Record<string, unknown>
-    expect(record.data).toEqual({ email: 'same@example.com' })
+    expect(record['data']).toEqual({ email: 'same@example.com' })
   })
 
   it('should undo the statements that ran before a migration failed', async () => {
@@ -1046,7 +1044,7 @@ describe('Schema - refused changes', () => {
 
     expect(res.status).toBe(400)
     const record = (await (await doRequest(stub, '/data/a')).json()) as Record<string, unknown>
-    expect(record.data).toEqual({ name: 'Alice' })
+    expect(record['data']).toEqual({ name: 'Alice' })
     expect(await (await doRequest(stub, '/schema/migrations')).json()).toEqual([])
   })
 

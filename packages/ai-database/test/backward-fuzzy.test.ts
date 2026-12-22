@@ -13,7 +13,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { setProvider, createMemoryProvider } from '../src/index.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 describe('Backward Fuzzy (<~) Resolution', () => {
   beforeEach(() => {
@@ -22,7 +23,7 @@ describe('Backward Fuzzy (<~) Resolution', () => {
 
   describe('Semantic match with inverted edges', () => {
     it('should find semantically related entities with inverted edges', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         ICP: {
           as: 'Who are they? <~Occupation',
           at: 'Where do they work? <~Industry',
@@ -40,12 +41,12 @@ describe('Backward Fuzzy (<~) Resolution', () => {
         atHint: 'Tech companies',
       })
 
-      const occupation = await icp.as
-      expect(occupation.title).toBe('Software Developer')
+      const occupation = (await icp.as) as DynamicEntity
+      expect(occupation['title']).toBe('Software Developer')
     })
 
     it('should use hint field to guide semantic matching', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Lead: {
           role: '<~JobRole',
         },
@@ -60,12 +61,12 @@ describe('Backward Fuzzy (<~) Resolution', () => {
         roleHint: 'Someone in charge of marketing strategy',
       })
 
-      const role = await lead.role
-      expect(role.department).toBe('Marketing')
+      const role = (await lead.role) as DynamicEntity
+      expect(role['department']).toBe('Marketing')
     })
 
     it('should match by semantic similarity not exact string match', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Query: {
           category: '<~Category',
         },
@@ -87,14 +88,14 @@ describe('Backward Fuzzy (<~) Resolution', () => {
 
       // Even though 'Deep learning models' doesn't match 'Artificial Intelligence' exactly,
       // semantic search should find it
-      const category = await query.category
-      expect(category.name).toBe('Artificial Intelligence')
+      const category = (await query.category) as DynamicEntity
+      expect(category['name']).toBe('Artificial Intelligence')
     })
   })
 
   describe('Ground content against reference data', () => {
     it('should ground generated content against reference data', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           industry: 'What industry? <~Industry',
           $instructions: 'Generate a B2B startup',
@@ -106,14 +107,14 @@ describe('Backward Fuzzy (<~) Resolution', () => {
       await db.Industry.create({ name: 'Financial Services', naicsCode: '5231' })
 
       const startup = await db.Startup.create({ name: 'Acme' })
-      const industry = await startup.industry
+      const industry = (await startup.industry) as DynamicEntity
 
-      expect(['Software Publishers', 'Financial Services']).toContain(industry.name)
-      expect(industry.naicsCode).toBeDefined()
+      expect(['Software Publishers', 'Financial Services']).toContain(industry['name'])
+      expect(industry['naicsCode']).toBeDefined()
     })
 
     it('should use existing reference data instead of generating new', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Company: {
           sector: 'Business sector <~Sector',
         },
@@ -128,7 +129,7 @@ describe('Backward Fuzzy (<~) Resolution', () => {
         sectorHint: 'Medical technology and healthcare',
       })
 
-      const sector = await company.sector
+      const sector = (await company.sector) as DynamicEntity
 
       // Should match an existing sector, not create a new one
       const allSectors = await db.Sector.list()
@@ -138,7 +139,7 @@ describe('Backward Fuzzy (<~) Resolution', () => {
     })
 
     it('should ground against reference data with prompt context', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Product: {
           $instructions: 'Generate a product description',
           category: 'What category? <~ProductCategory',
@@ -155,30 +156,30 @@ describe('Backward Fuzzy (<~) Resolution', () => {
         categoryHint: 'Electronic audio devices',
       })
 
-      const category = await product.category
-      expect(category.name).toBe('Electronics')
-      expect(category.department).toBe('Consumer Goods')
+      const category = (await product.category) as DynamicEntity
+      expect(category['name']).toBe('Electronics')
+      expect(category['department']).toBe('Consumer Goods')
     })
   })
 
   describe('Edge direction is inverted', () => {
     it('should create backward edges for <~ references', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         ICP: { occupation: '<~Occupation' },
         Occupation: { title: 'string' },
       })
 
       await db.Occupation.create({ title: 'Engineer' })
-      const icp = await db.ICP.create({ occupationHint: 'technical role' })
+      await db.ICP.create({ occupationHint: 'technical role' })
 
       // Edge should be: Occupation -> ICP (not ICP -> Occupation)
       const edges = await db.Edge.find({ to: 'ICP', name: 'occupation' })
-      expect(edges[0]?.from).toBe('Occupation')
-      expect(edges[0]?.direction).toBe('backward')
+      expect(edges[0]?.['from']).toBe('Occupation')
+      expect(edges[0]?.['direction']).toBe('backward')
     })
 
     it('should store correct edge metadata for <~ operator', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Lead: { persona: '<~Persona' },
         Persona: { name: 'string', traits: 'string' },
       })
@@ -188,14 +189,14 @@ describe('Backward Fuzzy (<~) Resolution', () => {
 
       const edges = await db.Edge.find({ name: 'persona' })
       expect(edges).toHaveLength(1)
-      expect(edges[0]?.direction).toBe('backward')
-      expect(edges[0]?.matchMode).toBe('fuzzy')
-      expect(edges[0]?.from).toBe('Persona')
-      expect(edges[0]?.to).toBe('Lead')
+      expect(edges[0]?.['direction']).toBe('backward')
+      expect(edges[0]?.['matchMode']).toBe('fuzzy')
+      expect(edges[0]?.['from']).toBe('Persona')
+      expect(edges[0]?.['to']).toBe('Lead')
     })
 
     it('should distinguish <~ from <- in edge storage', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Document: {
           category: '<~Category', // backward fuzzy
           author: '<-Author', // backward exact
@@ -216,18 +217,18 @@ describe('Backward Fuzzy (<~) Resolution', () => {
       const fuzzyEdges = await db.Edge.find({ name: 'category' })
       const exactEdges = await db.Edge.find({ name: 'author' })
 
-      expect(fuzzyEdges[0]?.matchMode).toBe('fuzzy')
-      expect(exactEdges[0]?.matchMode).toBe('exact')
+      expect(fuzzyEdges[0]?.['matchMode']).toBe('fuzzy')
+      expect(exactEdges[0]?.['matchMode']).toBe('exact')
 
       // Both should have backward direction
-      expect(fuzzyEdges[0]?.direction).toBe('backward')
-      expect(exactEdges[0]?.direction).toBe('backward')
+      expect(fuzzyEdges[0]?.['direction']).toBe('backward')
+      expect(exactEdges[0]?.['direction']).toBe('backward')
     })
   })
 
   describe('Array backward fuzzy references', () => {
     it('should handle backward fuzzy array references', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Profile: {
           skills: ['<~Skill'],
         },
@@ -243,14 +244,14 @@ describe('Backward Fuzzy (<~) Resolution', () => {
         skillsHint: 'Frontend programming languages',
       })
 
-      const skills = await profile.skills
+      const skills = (await profile.skills) as DynamicEntity[]
       expect(skills.length).toBeGreaterThan(0)
       // JavaScript should be in the results for frontend programming
       expect(skills.some((s: any) => s.name === 'JavaScript')).toBe(true)
     })
 
     it('should find multiple semantic matches for array fields', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         JobPosting: {
           requirements: ['<~Requirement'],
         },
@@ -266,7 +267,7 @@ describe('Backward Fuzzy (<~) Resolution', () => {
         requirementsHint: 'Web development technologies',
       })
 
-      const requirements = await job.requirements
+      const requirements = (await job.requirements) as DynamicEntity[]
       // Should match both React and Node.js as web development technologies
       const categories = requirements.map((r: any) => r.category)
       expect(categories).toContain('Frontend')
@@ -276,7 +277,7 @@ describe('Backward Fuzzy (<~) Resolution', () => {
 
   describe('Prompt with backward fuzzy operator', () => {
     it('should extract prompt from <~ field definition', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Customer: {
           segment: 'What market segment? <~Segment',
         },
@@ -291,12 +292,12 @@ describe('Backward Fuzzy (<~) Resolution', () => {
         segmentHint: 'Large corporations with 1000+ employees',
       })
 
-      const segment = await customer.segment
-      expect(segment.name).toBe('Enterprise')
+      const segment = (await customer.segment) as DynamicEntity
+      expect(segment['name']).toBe('Enterprise')
     })
 
     it('should use prompt context for semantic matching', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Survey: {
           targetAudience: 'Who should take this survey? <~AudienceType',
         },
@@ -317,14 +318,14 @@ describe('Backward Fuzzy (<~) Resolution', () => {
         targetAudienceHint: 'Working adults early in their careers',
       })
 
-      const audience = await survey.targetAudience
-      expect(audience.name).toBe('Young Professionals')
+      const audience = (await survey.targetAudience) as DynamicEntity
+      expect(audience['name']).toBe('Young Professionals')
     })
   })
 
   describe('Edge cases', () => {
     it('should handle empty reference data gracefully', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Query: {
           match: '<~Reference',
         },
@@ -343,7 +344,7 @@ describe('Backward Fuzzy (<~) Resolution', () => {
     })
 
     it('should handle optional backward fuzzy fields', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Item: {
           tag: '<~Tag?',
         },
@@ -359,7 +360,7 @@ describe('Backward Fuzzy (<~) Resolution', () => {
     })
 
     it('should return best match when multiple candidates exist', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Search: {
           result: '<~Item',
         },
@@ -375,9 +376,9 @@ describe('Backward Fuzzy (<~) Resolution', () => {
         resultHint: 'iOS smartphone device',
       })
 
-      const result = await search.result
+      const result = (await search.result) as DynamicEntity
       // Should match Apple iPhone as it's most semantically similar to iOS smartphone
-      expect(result.name).toBe('Apple iPhone')
+      expect(result['name']).toBe('Apple iPhone')
     })
   })
 })

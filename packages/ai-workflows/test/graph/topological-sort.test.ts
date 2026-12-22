@@ -13,8 +13,6 @@ import {
   getExecutionLevels,
   CycleDetectedError,
   type SortableNode,
-  type ExecutionLevel,
-  type TopologicalSortResult,
 } from '../../src/graph/topological-sort.js'
 
 describe('Topological Sort', () => {
@@ -260,7 +258,7 @@ describe('Topological Sort', () => {
       ]
 
       expect(() => {
-        const result = topologicalSort(nodes, { throwOnCycle: true })
+        topologicalSort(nodes, { throwOnCycle: true })
       }).toThrow(CycleDetectedError)
     })
 

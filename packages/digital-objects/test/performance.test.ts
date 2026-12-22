@@ -5,8 +5,9 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { createMemoryProvider, MemoryProvider } from '../src/memory-provider.js'
-import type { DigitalObjectsProvider, Thing } from '../src/types.js'
+import type { MemoryProvider } from '../src/memory-provider.js'
+import { createMemoryProvider } from '../src/memory-provider.js'
+import type { Thing } from '../src/types.js'
 
 describe('N+1 Query Pattern Prevention', () => {
   let provider: MemoryProvider
@@ -116,7 +117,7 @@ describe('N+1 Query Pattern Prevention', () => {
       }
 
       const start = performance.now()
-      const related = await provider.related(source.id, 'link', 'out')
+      await provider.related(source.id, 'link', 'out')
       const elapsed = performance.now() - start
 
       console.log(`related() with 500 items: ${elapsed.toFixed(2)}ms`)

@@ -17,7 +17,6 @@ import {
 import type {
   SlackTransportConfig,
   SlackWebhookRequest,
-  SlackInteractionPayload,
   SlackPostMessageResponse,
   SlackBlock,
 } from '../../src/transports/slack.js'

@@ -40,67 +40,6 @@ interface StripeErrorResponse {
   }
 }
 
-/** Stripe status transitions for invoices */
-interface StripeStatusTransitions {
-  paid_at?: number
-}
-
-/** Stripe invoice from API */
-interface StripeInvoice {
-  id: string
-  number?: string
-  customer: string
-  status: string
-  currency: string
-  subtotal: number
-  tax?: number
-  total: number
-  amount_due: number
-  amount_paid: number
-  due_date?: number
-  status_transitions?: StripeStatusTransitions
-  hosted_invoice_url?: string
-  created: number
-}
-
-/** Stripe payment intent from API */
-interface StripePaymentIntent {
-  id: string
-  amount: number
-  currency: string
-  status: string
-  customer?: string
-  invoice?: string
-  payment_method?: string
-  description?: string
-  created: number
-}
-
-/** Stripe refund from API */
-interface StripeRefund {
-  id: string
-  payment_intent: string
-  amount: number
-  status: string
-  created: number
-}
-
-/** Stripe customer from API */
-interface StripeCustomer {
-  id: string
-  name?: string
-  email?: string
-  phone?: string
-  balance?: number
-  created: number
-}
-
-/** Stripe list response wrapper */
-interface StripeListResponse<T> {
-  data: T[]
-  has_more: boolean
-}
-
 /**
  * Stripe provider info
  */
@@ -118,7 +57,7 @@ export const stripeInfo: ProviderInfo = {
 /**
  * Create Stripe finance provider
  */
-export function createStripeProvider(config: ProviderConfig): FinanceProvider {
+export function createStripeProvider(_config: ProviderConfig): FinanceProvider {
   let apiKey: string
 
   /**
@@ -374,7 +313,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           url: invoice.hosted_invoice_url,
           createdAt: new Date(invoice.created * 1000),
         }
-      } catch (error) {
+      } catch {
         return null
       }
     },
@@ -479,7 +418,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         })
 
         return true
-      } catch (error) {
+      } catch {
         return false
       }
     },
@@ -490,7 +429,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           method: 'POST',
         })
         return true
-      } catch (error) {
+      } catch {
         return false
       }
     },
@@ -545,7 +484,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           description: intent.description,
           createdAt: new Date(intent.created * 1000),
         }
-      } catch (error) {
+      } catch {
         return null
       }
     },
@@ -658,7 +597,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           ...(customer.balance !== undefined && { balance: customer.balance / 100 }),
           createdAt: new Date(customer.created * 1000),
         }
-      } catch (error) {
+      } catch {
         return null
       }
     },

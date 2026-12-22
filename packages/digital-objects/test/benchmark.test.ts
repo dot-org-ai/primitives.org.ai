@@ -62,7 +62,6 @@ describe('Performance Benchmarks', () => {
     })
 
     it('should list with where filter in under 50ms', async () => {
-      const items = await provider.list('Item', { where: { index: 5000 } })
       const elapsed = await fastest(() => provider.list('Item', { where: { index: 5000 } }))
       console.log(`list() with where: ${elapsed.toFixed(2)}ms`)
       expect(elapsed).toBeLessThan(50)

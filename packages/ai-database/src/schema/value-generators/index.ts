@@ -42,9 +42,10 @@ export { PlaceholderValueGenerator } from './placeholder.js'
 export { AIValueGenerator } from './ai.js'
 export type { AIValueGeneratorConfig } from './ai.js'
 
-import type { ValueGenerator, ValueGeneratorConfig } from './types.js'
+import type { ValueGenerator, ValueGeneratorConfig, GenerationRequest } from './types.js'
 import { PlaceholderValueGenerator } from './placeholder.js'
 import { AIValueGenerator } from './ai.js'
+import type { AIValueGeneratorConfig } from './ai.js'
 
 // =============================================================================
 // Global Generator Configuration
@@ -85,7 +86,7 @@ export function createValueGenerator(config: ValueGeneratorConfig = {}): ValueGe
     if (!config.aiFunction) {
       throw new Error('aiFunction is required when creating an AI value generator')
     }
-    const aiConfig: import('./ai.js').AIValueGeneratorConfig = {
+    const aiConfig: AIValueGeneratorConfig = {
       aiFunction: config.aiFunction,
     }
     if (config.model !== undefined) aiConfig.model = config.model
@@ -177,7 +178,7 @@ export async function generateContextAwareValue(
   parentData: Record<string, unknown> = {}
 ): Promise<string> {
   const generator = getValueGenerator()
-  const request: import('./types.js').GenerationRequest = {
+  const request: GenerationRequest = {
     fieldName,
     type,
     fullContext,
@@ -208,27 +209,8 @@ export function generateContextAwareValueSync(
   hint: string | undefined,
   parentData: Record<string, unknown> = {}
 ): string {
-  // Use placeholder generator directly for sync calls
-  const generator = new PlaceholderValueGenerator()
-  // Access the private generateValue method via the generate interface
-  // Since we know PlaceholderValueGenerator.generate is sync-compatible
-  const request: import('./types.js').GenerationRequest = {
-    fieldName,
-    type,
-    fullContext,
-    parentData,
-  }
-  if (hint !== undefined) request.hint = hint
-
-  // We can safely synchronously return since PlaceholderValueGenerator
-  // doesn't actually do any async work in its current implementation
-  let result = ''
-  void generator.generate(request).then((r) => {
-    result = r.value
-  })
-
-  // For true sync behavior, we need to inline the logic
-  // This duplicates the logic but maintains backward compatibility
+  // The generators are async, so this inlines the PlaceholderValueGenerator logic. The duplication
+  // keeps this synchronous API working.
   const value = parentData[fieldName]
   if (typeof value === 'string' && value) {
     return value
