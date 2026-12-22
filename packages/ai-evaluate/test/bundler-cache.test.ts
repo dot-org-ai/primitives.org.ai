@@ -1,7 +1,13 @@
 /** The bundler's caches serve every caller of a host, so no caller may decide what another receives. */
 
 import { beforeEach, describe, expect, it } from 'vitest'
-import { BUNDLER_ENTRY, clearBundlerCache, resolveImports } from '../src/bundler.js'
+import {
+  BoundedCache,
+  BUNDLER_ENTRY,
+  clearBundlerCache,
+  MemoryFiles,
+  resolveImports,
+} from '../src/bundler.js'
 import type { CreateWorker } from '../src/bundler.js'
 
 const LODASH = { lodash: '4.17.21' }
@@ -61,5 +67,54 @@ describe('the bundler caches', () => {
     const second = await resolveImports({ entry: 'a', dependencies, createWorker: later })
     expect(hadPackages).toBe(false)
     expect(second.modules['bundle.js']).toContain('registry its-dependency@1.0.0')
+  })
+})
+
+describe('BoundedCache', () => {
+  const text = (bytes: number) => 'x'.repeat(bytes / 2) // two bytes for each character
+
+  it('forgets the oldest entries when the total size is over the limit', () => {
+    const cache = new BoundedCache<string>({ entries: 10, bytes: 1000 })
+    cache.set('a', text(400))
+    cache.set('b', text(400))
+    expect(cache.bytes).toBe(800)
+    cache.set('c', text(400))
+    expect(['a', 'b', 'c'].map((key) => cache.get(key) !== undefined)).toEqual([false, true, true])
+    expect(cache.bytes).toBe(800)
+  })
+
+  it('does not store an entry over the limit, nor drop others for it', () => {
+    const cache = new BoundedCache<string>({ entries: 10, bytes: 1000 })
+    cache.set('a', text(400))
+    cache.set('huge', text(1002))
+    expect(cache.get('huge')).toBeUndefined()
+    expect(cache.get('a')).toBeDefined()
+  })
+
+  it('counts a replaced entry once, and limits the number of entries', () => {
+    const cache = new BoundedCache<string>({ entries: 2, bytes: 1000 })
+    cache.set('a', text(400))
+    cache.set('a', text(200))
+    expect(cache.bytes).toBe(200)
+    cache.set('b', '')
+    cache.set('c', '')
+    expect(cache.get('a')).toBeUndefined()
+    expect(cache.bytes).toBe(0)
+    cache.set('d', text(400))
+    cache.clear()
+    expect(cache.bytes).toBe(0)
+  })
+
+  it('measures what the bundler caches hold', () => {
+    const cache = new BoundedCache<unknown>({ entries: 10, bytes: 10_000 })
+    cache.set('modules', {
+      'a.js': text(100),
+      'b.wasm': { wasm: new ArrayBuffer(50) },
+      list: ['ab'],
+    })
+    // Names count as well: 4 + 6 + 4 + 4 characters
+    expect(cache.bytes).toBe(100 + 50 + 4 + 2 * 18)
+    cache.set('files', new MemoryFiles(null, { 'a.js': text(100) }))
+    expect(cache.bytes).toBe(190 + 108)
   })
 })

@@ -535,7 +535,8 @@ resolution (a wrangler-bundled deployment, `@cloudflare/vitest-pool-workers`);
 its warnings (an install failure, a package it could not fully resolve)
 appear in `result.logs` at `warn` level. Resolved bundles are cached per
 isolate by their input, and installed `node_modules` per set of dependencies,
-so repeated evaluations over the same packages do not touch the registry.
+so repeated evaluations over the same packages do not touch the registry. The
+caches hold at most 48 MiB, and nothing that came with a warning.
 
 **esm.sh is the fallback, not the path.** Where the bundler cannot load -
 the local Miniflare host of `ai-evaluate/node`, which runs `evaluate()` as a

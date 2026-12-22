@@ -23,8 +23,8 @@
  *   dependencies), so repeated evaluations of the same code never rebuild;
  * - installed `node_modules`, keyed by the dependencies alone, so a new entry
  *   over the same packages bundles without touching the registry.
- * Every caller of the host shares them, so the keys are whole inputs rather than
- * hashes. An install that a caller's own `node_modules/` files could have
+ * Every caller of the host shares them, so the keys are SHA-256 of the whole input,
+ * and the total size is limited as well as the number of entries. An install that a caller's own `node_modules/` files could have
  * changed is not kept, and neither is anything that came with a warning: a
  * download that failed once would otherwise fail for every later caller.
  *
@@ -159,6 +159,13 @@ export class MemoryFiles implements BundlerFileSystem {
     return Promise.resolve()
   }
 
+  /** The memory this layer (not the base) takes, with two bytes for each character */
+  get bytes(): number {
+    let characters = 0
+    for (const [path, content] of this.files) characters += path.length + content.length
+    return characters * 2
+  }
+
   /** Whether this layer (not the base) holds any file under `prefix` */
   hasOwn(prefix: string): boolean {
     for (const path of this.files.keys()) if (path.startsWith(prefix)) return true
@@ -180,28 +187,59 @@ function decodeUtf8(bytes: Uint8Array): string {
   return new TextDecoder().decode(bytes)
 }
 
-/** A `Map` that forgets its oldest entries past `capacity` */
-class BoundedMap<K, V> extends Map<K, V> {
-  constructor(private readonly capacity: number) {
-    super()
+/** The memory that text and binary data take, with two bytes for each character */
+function sizeOf(value: unknown): number {
+  if (typeof value === 'string') return value.length * 2
+  if (typeof value !== 'object' || value === null) return 0
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return value.byteLength
+  if (value instanceof MemoryFiles) return value.bytes
+  if (Array.isArray(value)) return value.reduce<number>((total, item) => total + sizeOf(item), 0)
+  return Object.entries(value).reduce((total, [key, item]) => total + sizeOf(key) + sizeOf(item), 0)
+}
+
+/** A cache that forgets its oldest entries past a number of entries or a total size */
+export class BoundedCache<V> {
+  private readonly entries = new Map<string, { value: V; bytes: number }>()
+  /** The size of all entries */
+  bytes = 0
+
+  constructor(private readonly limits: { entries: number; bytes: number }) {}
+
+  get(key: string): V | undefined {
+    return this.entries.get(key)?.value
   }
-  override set(key: K, value: V): this {
-    if (this.has(key)) this.delete(key)
-    super.set(key, value)
-    while (this.size > this.capacity) {
-      const oldest = this.keys().next().value
-      if (oldest === undefined) break
+
+  /** Store a value, unless it is over the limit by itself */
+  set(key: string, value: V): void {
+    this.delete(key)
+    const bytes = sizeOf(value)
+    if (bytes > this.limits.bytes) return
+    this.entries.set(key, { value, bytes })
+    this.bytes += bytes
+    for (const oldest of this.entries.keys()) {
+      if (this.entries.size <= this.limits.entries && this.bytes <= this.limits.bytes) break
       this.delete(oldest)
     }
-    return this
+  }
+
+  clear(): void {
+    this.entries.clear()
+    this.bytes = 0
+  }
+
+  private delete(key: string): void {
+    this.bytes -= this.entries.get(key)?.bytes ?? 0
+    this.entries.delete(key)
   }
 }
 
-/** Resolved module maps by full input; one entry per distinct evaluation code */
-const resolvedCache = new BoundedMap<string, ResolvedImports>(64)
+const MiB = 1024 * 1024
 
-/** Installed `node_modules` layers by dependencies; each can be megabytes */
-const installedCache = new BoundedMap<string, MemoryFiles>(8)
+/** Resolved module maps by full input; one entry per distinct evaluation code */
+const resolvedCache = new BoundedCache<ResolvedImports>({ entries: 64, bytes: 16 * MiB })
+
+/** Installed `node_modules` layers by dependencies. An isolate has 128 MB for everything. */
+const installedCache = new BoundedCache<MemoryFiles>({ entries: 8, bytes: 32 * MiB })
 
 /** An id for a set of dependencies, to compare or label them */
 export function dependenciesHash(dependencies: Record<string, string>): string {
@@ -273,12 +311,12 @@ export function overrideBundler(createWorker: CreateWorker | null): void {
  */
 export async function resolveImports(options: ResolveImportsOptions): Promise<ResolvedImports> {
   const { entry, dependencies, files = {}, externals = [], bundle = true } = options
-  const resolvedKey = stableStringify({ entry, dependencies, files, externals, bundle })
+  const resolvedKey = sha256(stableStringify({ entry, dependencies, files, externals, bundle }))
   const hit = resolvedCache.get(resolvedKey)
   if (hit) return { ...hit, cached: true }
 
   const createWorker = options.createWorker ?? (await loadBundler())
-  const depsKey = stableStringify(dependencies)
+  const depsKey = dependenciesHash(dependencies)
   const installed = installedCache.get(depsKey) ?? null
   const fs = new MemoryFiles(installed, {
     ...files,
