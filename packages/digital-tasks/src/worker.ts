@@ -25,6 +25,7 @@ import {
 import { pageTasks } from './query.js'
 import {
   bindOwner,
+  putAll,
   scopeName,
   type Scope,
   type ScopeGrant,
@@ -308,16 +309,7 @@ export class TaskStateDO extends DurableObject<Env> {
 
     // Storage operations hold the input gate. Publish the cache only once
     // the outcome, dependants and queue have all been accepted together.
-    const limit = 128
-    if (entries.length <= limit) {
-      await this.ctx.storage.put(Object.fromEntries(entries))
-    } else {
-      await this.ctx.storage.transaction(async (tx) => {
-        for (let i = 0; i < entries.length; i += limit) {
-          await tx.put(Object.fromEntries(entries.slice(i, i + limit)))
-        }
-      })
-    }
+    await putAll(this.ctx.storage, entries)
     for (const task of changes.values()) this.#remember(task)
     if (queue) this.queue = queue
     return changes
