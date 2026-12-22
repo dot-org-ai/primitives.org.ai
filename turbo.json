@@ -13,6 +13,9 @@
       "dependsOn": ["build"],
       "outputs": []
     },
+    "@org.ai/config#test": {
+      "cache": false
+    },
     "typecheck": {
       "dependsOn": ["^build"],
       "outputs": []

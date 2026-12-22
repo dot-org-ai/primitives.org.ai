@@ -397,6 +397,8 @@ These packages have zero dependencies on other workspace packages. They form the
 
 **Layer Rule**: Layer 0 packages MUST NOT import from any other workspace packages.
 
+**Transport Rule** (all layers): only `src/transports/rpc.ts` may import `rpc.do`, and only the compatibility entry `src/client.ts` may import that adapter. Other source uses the transport port in `src/client-core.ts`. `packages/config/test/adapter-law.test.mjs` enforces this.
+
 ### Layer 1: Provider Infrastructure
 
 Depends only on Layer 0.
