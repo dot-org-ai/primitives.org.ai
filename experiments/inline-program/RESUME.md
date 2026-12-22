@@ -5507,3 +5507,30 @@ no host/prototype/species or explicit undefined. Strict TS
 hole inference may include undefined, so exact native/accepted
 typing must be proven separately or erased-only stipulated.
 No authored successor before exact grammar/type alignment.
+
+Dense Array mapper prepared scoped 20s terminal **1180/1181** across
+429 files, sole unchanged historical authored-mock provenance.
+
+Separate sparse evidence only: independent finite proof hold
+`74598166ed778551e7767a2acc498a772b6ce378`, 44 scenarios across
+length2/3, every own presence mask, fail none or any candidate
+index. Sixteen abrupt discards, 28 finishes, 17 malformed owners/
+index/key/prefix/termination controls; Node/Bun pure 1/1. Exact
+checker audit pending. Native-only separate control
+`395996c37a9b3e5d407fb61dc88da173290f1d7a` Node/Bun1/1:
+literal [4,,5] vs [4,undefined,5] same length3/sum11; absent
+index1 never calls, remains absent in output; explicit own
+undefined calls callback and creates own result index. No native
+control was admitted to runtime/parser or used as authority.
+
+Next useful source design (not implementation): explicitly bounded
+structural number|undefined first formal and exact type refinement
+from `if(v===undefined){return 0;}`, then scalar-owned numeric
+use only in remaining branch. Pair a real hole (no entry) vs own
+undefined (enters narrowed branch), same final numeric sum and
+distinct presence/effect; one scalar undefined tag at existing
+private callback boundary, no casts, arbitrary unions or wire
+widening. If the existing typed AST and runtime cannot yet enforce
+branch-local narrowing, preserve this as measured blocker; an
+erased-only sparse cut is possible but does not advance typed
+convergence and must be labeled separately.
