@@ -359,6 +359,38 @@ describe('Organization', () => {
       expect(manager?.workerId).toBe('worker_jane')
     })
 
+    it('finds positions and managers in standalone teams', () => {
+      const position = (id: string, reportsTo?: string) => ({
+        id,
+        title: id,
+        roleId: 'role',
+        ...(reportsTo ? { reportsTo } : {}),
+      })
+      const org: Organization = {
+        id: 'org',
+        name: 'Org',
+        departments: [
+          {
+            id: 'dept',
+            name: 'Dept',
+            teams: [{ id: 'inside', name: 'Inside', positions: [position('head', 'founder')] }],
+          },
+        ],
+        teams: [
+          {
+            id: 'alone',
+            name: 'Alone',
+            positions: [position('founder'), position('peer', 'founder'), position('aide', 'head')],
+          },
+        ],
+      }
+
+      expect(findManager(org, 'peer')?.id).toBe('founder')
+      expect(findManager(org, 'aide')?.id).toBe('head')
+      expect(findManager(org, 'head')?.id).toBe('founder')
+      expect(findManager(org, 'founder')).toBeNull()
+    })
+
     it('should return null for position without manager', () => {
       const org = createTestOrganization()
       const manager = findManager(org, 'pos_cto')

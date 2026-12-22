@@ -24,7 +24,7 @@ describe('Business', () => {
       expect(business.values).toEqual([])
       expect(business.teamSize).toBe(0)
       expect(business.metadata).toEqual({})
-      expect(business.foundedAt).toBeInstanceOf(Date)
+      expect(business).not.toHaveProperty('foundedAt')
     })
 
     it('should create a business entity with all fields', () => {

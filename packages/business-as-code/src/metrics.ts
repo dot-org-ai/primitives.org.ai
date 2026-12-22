@@ -152,7 +152,7 @@ export interface LTV {
   value: number
   arpu: number
   grossMargin: number // Percentage
-  churnRate: number // Monthly churn rate
+  churnRate: number // Monthly churn rate, as a fraction (0.05 is 5%)
   averageLifetimeMonths: number
   currency: Currency
 }
@@ -530,22 +530,38 @@ export function calculateCACMetric(input: {
 
 /**
  * Calculate LTV
+ *
+ * Give the monthly churn rate once, in the unit you have:
+ * - `churnRate` is a fraction, so 5% is `0.05`
+ * - `customerChurnRate` is a percentage, so 5% is `5`. `calculateChurnMetrics` returns this one.
+ *
+ * The returned `churnRate` is always a fraction.
  */
-export function calculateLTVMetric(input: {
-  arpu: number
-  grossMargin: number
-  churnRate: number
-  currency?: Currency
-}): LTV {
+export function calculateLTVMetric(
+  input: {
+    arpu: number
+    /** Percentage, so 70% is `70` */
+    grossMargin: number
+    currency?: Currency
+  } & (
+    | { churnRate: number; customerChurnRate?: never }
+    | { customerChurnRate: number; churnRate?: never }
+  )
+): LTV {
+  if ((input.churnRate === undefined) === (input.customerChurnRate === undefined)) {
+    throw new TypeError('Pass exactly one of churnRate or customerChurnRate')
+  }
+  const churnRate = input.churnRate ?? (input.customerChurnRate as number) / 100
+
   // LTV = (ARPU * Gross Margin) / Churn Rate
-  const averageLifetimeMonths = input.churnRate > 0 ? 1 / input.churnRate : 0
-  const value = input.churnRate > 0 ? (input.arpu * input.grossMargin) / 100 / input.churnRate : 0
+  const averageLifetimeMonths = churnRate > 0 ? 1 / churnRate : 0
+  const value = churnRate > 0 ? (input.arpu * input.grossMargin) / 100 / churnRate : 0
 
   return {
     value,
     arpu: input.arpu,
     grossMargin: input.grossMargin,
-    churnRate: input.churnRate,
+    churnRate,
     averageLifetimeMonths,
     currency: input.currency || 'USD',
   }
@@ -780,8 +796,8 @@ function getBucketKey(date: Date, period: TimePeriod): string {
     case 'monthly':
       return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`
     case 'quarterly':
-      const quarter = Math.floor(date.getMonth() / 3)
-      return `${date.getFullYear()}-Q${quarter + 1}`
+      const firstMonth = Math.floor(date.getMonth() / 3) * 3 + 1
+      return `${date.getFullYear()}-${String(firstMonth).padStart(2, '0')}-01`
     case 'yearly':
       return `${date.getFullYear()}-01-01`
     default:

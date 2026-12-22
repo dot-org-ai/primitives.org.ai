@@ -570,7 +570,7 @@ import {
   calculateBurnRate,
   calculateRunway,
   calculateCAC,
-  calculateLTV,
+  calculateLTVMetric,
   calculateLTVtoCAC,
   calculatePaybackPeriod,
   calculateARR,
@@ -591,7 +591,8 @@ import {
 // SaaS metrics
 const mrr = calculateMRR(subscriptions)
 const arr = calculateARR(mrr)
-const ltv = calculateLTV(avgRevenue, churnRate)
+// churnRate is a monthly fraction (0.05 is 5%). To pass a percentage, use customerChurnRate.
+const ltv = calculateLTVMetric({ arpu: 99, grossMargin: 80, churnRate: 0.05 }).value
 const cac = calculateCAC(marketingSpend, newCustomers)
 const ltvCacRatio = calculateLTVtoCAC(ltv, cac)
 

@@ -256,6 +256,33 @@ describe('SaaS Metrics', () => {
       expect(ltv.averageLifetimeMonths).toBe(20) // 1 / 0.05
     })
 
+    it('takes the percentage that calculateChurnMetrics returns', () => {
+      const { customerChurnRate } = calculateChurnMetrics({
+        customersStart: 100,
+        customersLost: 5,
+        mrrStart: 0,
+        mrrChurned: 0,
+        expansionMRR: 0,
+        period: testPeriod,
+      })
+      const input = { arpu: 100, grossMargin: 80 }
+
+      const ltv = calculateLTVMetric({ ...input, customerChurnRate })
+      expect(ltv).toEqual(calculateLTVMetric({ ...input, churnRate: 0.05 }))
+      expect(ltv.value).toBe(1600)
+      expect(ltv.churnRate).toBe(0.05)
+    })
+
+    it('requires exactly one churn rate, so the unit is never in doubt', () => {
+      const input = { arpu: 100, grossMargin: 80 }
+      // @ts-expect-error a churn rate is required
+      expect(() => calculateLTVMetric(input)).toThrow('exactly one')
+      expect(() =>
+        // @ts-expect-error the two churn rates have different units
+        calculateLTVMetric({ ...input, churnRate: 0.05, customerChurnRate: 5 })
+      ).toThrow('exactly one')
+    })
+
     it('should handle zero churn rate', () => {
       const ltv = calculateLTVMetric({
         arpu: 100,
@@ -689,6 +716,31 @@ describe('SaaS Metrics', () => {
       const janFirst = monthly.dataPoints.find((p) => p.timestamp.toISOString().includes('2024-01'))
       // First value depends on internal ordering - just check it returns a value
       expect(janFirst?.value).toBeDefined()
+    })
+  })
+
+  describe('aggregateTimeSeries() by quarter', () => {
+    it('starts each bucket on the first day of its quarter', () => {
+      const quarterly = aggregateTimeSeries(
+        {
+          metric: 'revenue',
+          unit: 'USD',
+          aggregation: 'sum',
+          dataPoints: [
+            { timestamp: new Date('2024-11-15T12:00:00Z'), value: 8 },
+            { timestamp: new Date('2024-01-15T12:00:00Z'), value: 1 },
+            { timestamp: new Date('2024-03-15T12:00:00Z'), value: 2 },
+            { timestamp: new Date('2024-04-15T12:00:00Z'), value: 4 },
+          ],
+        },
+        'quarterly'
+      )
+
+      expect(quarterly.dataPoints).toEqual([
+        { timestamp: new Date('2024-01-01'), value: 3 },
+        { timestamp: new Date('2024-04-01'), value: 4 },
+        { timestamp: new Date('2024-10-01'), value: 8 },
+      ])
     })
   })
 
