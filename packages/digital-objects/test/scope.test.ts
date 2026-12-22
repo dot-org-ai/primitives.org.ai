@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { bindScope, scopeName, type Scope } from '../src/scope.js'
+import { accepted, bindOwner, bindScope, scopeName, type Scope } from '../src/scope.js'
 
 const scope: Scope = { tenant: 'one', env: 'test', ns: 'shop', branch: 'main', variant: 'a/b' }
 
@@ -66,5 +66,34 @@ describe('bindScope', () => {
     authorize.mockRejectedValueOnce(new Error('directory offline'))
     await expect(resolve()).rejects.toThrow('directory offline')
     expect(authorize).toHaveBeenCalledTimes(6)
+  })
+})
+
+describe('bindOwner', () => {
+  const owners = { idFromName: (name: string) => name, get: vi.fn((name: string) => ({ name })) }
+
+  it('gives every call the one object of the scope, and checks access each time', async () => {
+    let granted = true
+    const owner = bindOwner(owners, { scope, authorize: () => granted }, 'STATE to StateDO')
+    const first = await owner()
+    expect(first).toEqual({ name: scopeName(scope) })
+    expect(await owner()).toBe(first)
+    granted = false
+    await expect(owner()).rejects.toThrow('scope_denied')
+  })
+
+  it('refuses before any call when the scope or the binding is missing', () => {
+    expect(() => bindOwner(owners, undefined, 'STATE to StateDO')).toThrow('missing_scope')
+    expect(() => bindOwner(undefined, { scope }, 'STATE to StateDO')).toThrow(
+      'missing_owner: bind STATE to StateDO'
+    )
+  })
+})
+
+describe('accepted', () => {
+  it('returns the value, also one that has a field named denied, and throws a refusal', () => {
+    expect(accepted({ value: { denied: 'data' } })).toEqual({ denied: 'data' })
+    expect(accepted({ value: null })).toBeNull()
+    expect(() => accepted({ denied: 'Not found' })).toThrow('Not found')
   })
 })

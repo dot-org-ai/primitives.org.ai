@@ -31,3 +31,12 @@ export class CreationTimes {
     return now
   }
 }
+
+/**
+ * Give a store a clock whose dates never repeat, so that sorting records by their creation
+ * time restores the order in which they were made. Use one clock for each store.
+ */
+export function ascendingDates(): () => Date {
+  let last = 0
+  return () => new Date((last = Math.max(Date.now(), last + 1)))
+}

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDBProviderAdapter } from '../src/ai-database-adapter.js'
-import { CreationTimes } from '../src/creation-times.js'
+import { ascendingDates, CreationTimes } from '../src/creation-times.js'
 import { ConflictError } from '../src/errors.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 import { importJSONL, exportJSONL } from '../src/r2-persistence.js'
@@ -59,5 +59,19 @@ describe('the memory provider and duplicate ids', () => {
     await things.update('one', { title: 'changed' })
     await importJSONL(things, saved)
     expect((await things.get('one'))?.data).toEqual({ title: 'saved' })
+  })
+})
+
+describe('ascendingDates', () => {
+  it('gives each call a later date, and follows the clock once it has caught up', () => {
+    vi.useFakeTimers({ now: 1000 })
+    try {
+      const next = ascendingDates()
+      expect([next(), next(), next()].map(Number)).toEqual([1000, 1001, 1002])
+      vi.setSystemTime(5000)
+      expect(Number(next())).toBe(5000)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

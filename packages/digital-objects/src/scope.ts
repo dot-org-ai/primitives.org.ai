@@ -60,6 +60,41 @@ export function bindScope(grant: ScopeGrant | undefined): () => Promise<string> 
   }
 }
 
+/** A Durable Object binding in which each scope has its own object. */
+export interface ScopeOwners<Owner> {
+  idFromName(name: string): unknown
+  get(id: never): Owner
+}
+
+/**
+ * Like {@link bindScope}, but the returned function resolves to the Durable Object that
+ * owns the scope. `binding` tells a host without the binding what to configure.
+ */
+export function bindOwner<Owner>(
+  owners: ScopeOwners<Owner> | undefined,
+  grant: ScopeGrant | undefined,
+  binding: string
+): () => Promise<Owner> {
+  const resolve = bindScope(grant)
+  if (!owners) throw Error(`missing_owner: bind ${binding}`)
+  let owner: Owner | undefined
+  return async () => {
+    const name = await resolve()
+    return (owner ??= owners.get(owners.idFromName(name) as never))
+  }
+}
+
+/**
+ * What an owner's method returns when it can refuse. An exception would break the
+ * caller's stub, so a refusal travels as data until {@link accepted} throws it.
+ */
+export type Answer<T> = { value: T } | { denied: string }
+
+export function accepted<T>(answer: Answer<T>): T {
+  if ('denied' in answer) throw Error(answer.denied)
+  return answer.value
+}
+
 /**
  * Authority over one namespace of the NS Durable Object, supplied by the host that
  * authenticated the caller. The namespace is the object's whole name, so two tenants
