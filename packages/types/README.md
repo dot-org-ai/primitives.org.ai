@@ -45,7 +45,9 @@ This package provides the core type definitions:
 
 ### Organizational Types
 - `Role`, `Team`, `TeamMember`, `Goal`, `KPI`, `OKR`, `KeyResult` - Plain records with an `id`
-- `RoleType`, `TeamType`, `GoalEntityType` - schema.org.ai entities with a `$id`
+- `RoleType`, `TeamType`, `TaskType`, `GoalEntityType` - schema.org.ai entities with a `$id`
+- `EmployeeType` - Person employed by an organization, with employment type and status
+- `CustomerEntityType` - Customer with segment, tier and status
 
 ### Utility Types
 - `AIFunctionType<TOutput, TInput, TConfig>` - Generic AI function
@@ -61,11 +63,21 @@ This package provides the core type definitions:
 - `isStartup`, `isICP`
 - `isLeanCanvas`, `isStoryBrand`, `isFounder`
 - `isRole`, `isTeam`, `isGoal`, `isKPI`, `isOKR`
+- `isRoleType`, `isTeamType`, `isTaskType`, `isGoalType`, `isEmployeeType`, `isCustomerType`
+
+### Zod Schemas
+- `WorkerSchema`, `AgentSchema`, `HumanSchema`
+- `RoleSchema`, `TeamSchema`, `TaskSchema`
 
 ### Factory Functions
 - `createAgent(opts)` - Create an AI agent
 - `createHuman(opts)` - Create a human worker
 - `createRole(opts)`, `createTeam(opts)` - Create a role or a team
+- `createRoleType`, `createTeamType`, `createTaskType`, `createGoalType`, `createEmployeeType`, `createCustomerType` - Create the schema.org.ai entity
+
+### Goal Helpers
+- `calculateGoalProgress(goal)`, `rollupGoalProgress(parent, children)` - Progress from 0 to 100
+- `getGoalsByOwner`, `getGoalsByStatus`, `getGoalsAtRisk` - Filter goals
 
 ### Progress Helpers
 - `calculateProgress({ current, target })` - Progress from 0 to 1
