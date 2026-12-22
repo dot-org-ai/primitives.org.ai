@@ -191,7 +191,7 @@ await ask.yesNo(manager, 'Should we proceed?')
 // Approval variants
 await approve('Deploy to production', manager)
 await approve.all('Major change', [cto, vpe, securityLead])  // All must approve
-await approve.any('Urgent fix', oncallTeam)                   // Any one can approve
+await approve.any('Urgent fix', [alice, bob])                // Any one can approve
 
 // Decision variants
 await decide({ options: ['A', 'B', 'C'], criteria: ['cost', 'time'] })

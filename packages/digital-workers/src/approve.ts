@@ -231,6 +231,12 @@ approve.withDeadline = async (
 /**
  * Request approval from multiple approvers (any one can approve)
  *
+ * Returns the first approval. A refusal, a pending answer or an error does not stop
+ * another approver from approving, so without an approval this waits for every
+ * approver and then returns the first answer.
+ *
+ * @throws If every request fails, with the error of the first
+ *
  * @example
  * ```ts
  * const result = await approve.any(
@@ -245,8 +251,21 @@ approve.any = async (
   targets: ApproveTarget[],
   options: ApprovalOptions = {}
 ): Promise<ApprovalResult> => {
-  // Race all approval requests - first to respond wins
-  return Promise.race(targets.map((target) => approve(request, target, options)))
+  if (targets.length === 0) throw new Error('approve.any() needs at least one approver')
+
+  let firstAnswer: ApprovalResult | undefined
+  const approvals = targets.map(async (target) => {
+    const result = await approve(request, target, options)
+    if (result.approved) return result
+    firstAnswer ??= result
+    throw new Error('Not approved')
+  })
+  try {
+    return await Promise.any(approvals)
+  } catch (error) {
+    if (firstAnswer) return firstAnswer
+    throw (error as AggregateError).errors[0]
+  }
 }
 
 /**

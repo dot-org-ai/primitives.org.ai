@@ -233,7 +233,6 @@ describe('approve() - Approval Workflow Primitive', () => {
 
       expect(result).toBeDefined()
       expect(result.approved).toBeDefined()
-      // First approver to respond wins
     })
 
     it('should support all-of approval', async () => {
