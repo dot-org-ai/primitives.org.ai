@@ -132,6 +132,8 @@ import {
   validateListOptions,
   validateSearchOptions,
   isDangerousField,
+  rejectPrototypeKeys,
+  validateBatch,
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
@@ -738,6 +740,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       status?: SVOAction['status']
     }
   ): Promise<SVOAction<T>> {
+    rejectPrototypeKeys([input.roles, input.data], 'action')
     const id = genId()
     const status = input.status ?? 'pending'
     const createdAt = new Date()
@@ -862,6 +865,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   // ===========================================================================
 
   async defineVerb(def: VerbDefinitionInput): Promise<VerbRecord> {
+    rejectPrototypeKeys(def, 'verb')
     const verb: VerbRecord = {
       name: def.name,
       action: def.action ?? def.name,
@@ -956,6 +960,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     if (things.length === 0 && actions.length === 0) {
       return { thingsInserted: 0, actionsInserted: 0 }
     }
+    validateBatch(input)
 
     // Things take 4 columns: ns, id, type, data
     const thingCols = 4

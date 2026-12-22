@@ -285,10 +285,11 @@ describe('Security: Provider Input Validation', () => {
     })
 
     it('should reject prototype pollution attempts', async () => {
-      // RED: Should fail - no prototype pollution protection
       const maliciousData = JSON.parse('{"__proto__": {"isAdmin": true}}')
 
-      await provider.create('User', 'polluted-user', maliciousData)
+      await expect(provider.create('User', 'polluted-user', maliciousData)).rejects.toThrow(
+        'not allowed'
+      )
 
       // The base object prototype should not be modified
       const testObj = {} as { isAdmin?: boolean }

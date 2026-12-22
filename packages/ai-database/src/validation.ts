@@ -458,33 +458,69 @@ export function validateSearchQuery(query: unknown): asserts query is string {
   }
 }
 
+/** The values that an object, array, Map or Set holds. Binary data and functions hold none. */
+function nestedValues(value: object): Iterable<unknown> {
+  if (ArrayBuffer.isView(value)) return []
+  if (Array.isArray(value) || value instanceof Set) return value
+  if (value instanceof Map) return [...value.keys(), ...value.values()]
+  return Object.values(value)
+}
+
 /**
- * Calculate the depth of a nested object
+ * Whether objects nest more than MAX_OBJECT_DEPTH levels deep, as cyclic ones do.
+ *
+ * It stops at the first path that is too long and measures each object once, so neither a cycle nor
+ * an object that is referred to many times makes it slow.
  */
-function calculateObjectDepth(obj: unknown, currentDepth: number = 0): number {
-  if (currentDepth > MAX_OBJECT_DEPTH) {
-    return currentDepth // Stop early if we've exceeded max
-  }
-
-  if (obj === null || typeof obj !== 'object') {
-    return currentDepth
-  }
-
-  if (Array.isArray(obj)) {
-    let maxDepth = currentDepth
-    for (const item of obj) {
-      const depth = calculateObjectDepth(item, currentDepth + 1)
-      if (depth > maxDepth) maxDepth = depth
+function isTooDeep(data: object): boolean {
+  const heights = new Map<object, number>()
+  const heightOf = (value: unknown, depth: number): number => {
+    if (value === null || typeof value !== 'object') return 0
+    const known = heights.get(value)
+    if (known !== undefined) return depth + known > MAX_OBJECT_DEPTH ? Infinity : known
+    if (depth > MAX_OBJECT_DEPTH) return Infinity
+    let height = 0
+    for (const nested of nestedValues(value)) {
+      height = Math.max(height, 1 + heightOf(nested, depth + 1))
+      if (height === Infinity) return Infinity
     }
-    return maxDepth
+    heights.set(value, height)
+    return height
   }
+  return heightOf(data, 0) === Infinity
+}
 
-  let maxDepth = currentDepth
-  for (const value of Object.values(obj)) {
-    const depth = calculateObjectDepth(value, currentDepth + 1)
-    if (depth > maxDepth) maxDepth = depth
+/**
+ * Reject the keys `__proto__`, `constructor` and `prototype` at any level of a value to be stored.
+ *
+ * Code that later copies or merges the stored value could change the prototype of its objects. The
+ * same words are fine as values, and so are members that an object inherits. A key set to
+ * `undefined` stores nothing, so update() can use it to remove one that was stored earlier.
+ *
+ * Every method that stores data from a caller must call this, or validateEntityData(). It accepts
+ * cyclic values and any depth.
+ *
+ * @throws ValidationError if validation fails
+ */
+export function rejectPrototypeKeys(value: unknown, name = 'data'): void {
+  const seen = new Set<object>()
+  const pending: unknown[] = [value]
+  while (pending.length > 0) {
+    const next = pending.pop()
+    if (next === null || typeof next !== 'object' || seen.has(next)) continue
+    seen.add(next)
+    for (const key of DANGEROUS_PROPERTIES) {
+      const property = Object.getOwnPropertyDescriptor(next, key)
+      if (property?.enumerable && (property.get || property.value !== undefined)) {
+        throw new ValidationError(
+          `Invalid ${name}: the key "${key}" is not allowed at any level. Rename it`,
+          'Input',
+          name
+        )
+      }
+    }
+    for (const nested of nestedValues(next)) pending.push(nested)
   }
-  return maxDepth
 }
 
 /**
@@ -493,7 +529,7 @@ function calculateObjectDepth(obj: unknown, currentDepth: number = 0): number {
  * Requirements:
  * - Must be an object
  * - Must not exceed max nesting depth
- * - Must not contain prototype pollution attempts
+ * - Must not have a prototype key at any level, see {@link rejectPrototypeKeys}
  *
  * @throws ValidationError if validation fails
  */
@@ -501,23 +537,23 @@ export function validateEntityData(data: unknown): asserts data is Record<string
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
     throw new ValidationError('Invalid data: must be an object', 'Input', 'data', data)
   }
-
-  // Check depth
-  const depth = calculateObjectDepth(data)
-  if (depth > MAX_OBJECT_DEPTH) {
+  if (isTooDeep(data)) {
     throw new ValidationError(
       `Invalid data: nested too deep, maximum depth is ${MAX_OBJECT_DEPTH}`,
       'Input',
       'data'
     )
   }
+  rejectPrototypeKeys(data)
+}
 
-  // Check for prototype pollution - but only reject 'constructor' at top level
-  // __proto__ is harmless in JSON.parse'd objects
-  const record = data as Record<string, unknown>
-  if ('constructor' in record && typeof record['constructor'] === 'object') {
-    throw new ValidationError('Invalid data: constructor property not allowed', 'Input', 'data')
-  }
+/** Validate all entities and actions of a batch, before any is written */
+export function validateBatch(batch: {
+  things?: ReadonlyArray<{ data: unknown }> | undefined
+  actions?: ReadonlyArray<{ roles?: unknown; data?: unknown }> | undefined
+}): void {
+  for (const { data } of batch.things ?? []) validateEntityData(data)
+  for (const { roles, data } of batch.actions ?? []) rejectPrototypeKeys([roles, data], 'action')
 }
 
 /**

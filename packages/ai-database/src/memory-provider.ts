@@ -31,6 +31,7 @@ import {
   validateEntityId,
   validateSearchQuery,
   validateEntityData,
+  rejectPrototypeKeys,
   validateRelationName,
   validateEventPattern,
   validateActionType,
@@ -1393,6 +1394,7 @@ export class MemoryProvider implements DBProvider {
     toId: string,
     metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
   ): Promise<void> {
+    rejectPrototypeKeys(metadata, 'metadata')
     validateTypeName(fromType)
     validateEntityId(fromId)
     validateRelationName(relation)
@@ -1475,6 +1477,7 @@ export class MemoryProvider implements DBProvider {
         },
     data?: unknown
   ): Promise<Event> {
+    rejectPrototypeKeys([eventOrType, data], 'event')
     let event: Event
 
     if (typeof eventOrType === 'string') {
@@ -1697,6 +1700,7 @@ export class MemoryProvider implements DBProvider {
     type?: string
     data?: unknown
   }): Promise<Action> {
+    rejectPrototypeKeys(data, 'action')
     // Get base verb from action or legacy type
     const baseVerb = data.action ?? data.type ?? 'process'
 
@@ -1752,6 +1756,7 @@ export class MemoryProvider implements DBProvider {
       Pick<Action, 'status' | 'reason' | 'approval' | 'progress' | 'result' | 'error'>
     >
   ): Promise<Action> {
+    rejectPrototypeKeys(updates, 'action')
     const action = this.actions.get(id)
     if (!action) {
       throw new EntityNotFoundError('Action', id, 'updateAction')
@@ -1931,6 +1936,7 @@ export class MemoryProvider implements DBProvider {
     data: { content: unknown; sourceHash: string; metadata?: Record<string, unknown> }
   ): Promise<void> {
     validateArtifactUrl(url)
+    rejectPrototypeKeys([data.content, data.metadata], 'artifact')
 
     const artifact: Artifact = {
       url,
@@ -2162,6 +2168,7 @@ export class MemoryTransaction implements Transaction {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     this.assertActive()
+    validateEntityData(data)
     const entityId = id || `txn-temp-${++this.tempIdCounter}`
     const entity = {
       ...data,
@@ -2181,6 +2188,7 @@ export class MemoryTransaction implements Transaction {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     this.assertActive()
+    validateEntityData(data)
     // Get current state (from buffer or provider)
     const existing = await this.get(type, id)
     if (!existing) throw new Error(`update ${type}/${id}: Entity not found`)
@@ -2215,6 +2223,7 @@ export class MemoryTransaction implements Transaction {
     metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
   ): Promise<void> {
     this.assertActive()
+    rejectPrototypeKeys(metadata, 'metadata')
     this.ops.push({
       kind: 'relate' as const,
       fromType,

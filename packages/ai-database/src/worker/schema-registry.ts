@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+import { rejectPrototypeKeys } from '../validation.js'
 import type { MockDurableObjectStorage, SqlStorage } from '../worker.js'
 
 /** Type name to field name to definition, such as `'number? @min(0)'` or `'string = "new"'` */
@@ -83,6 +84,7 @@ function parseField(name: string, definition: string): FieldRule {
     } catch {
       throw invalid(`default ${match[4]} is not JSON`)
     }
+    rejectPrototypeKeys(rule.defaultValue, `default of ${name}`)
   }
 
   const constraints = match[5]!
@@ -139,6 +141,7 @@ function assertSchema(value: unknown): asserts value is StoredSchema {
   const isRecord = (item: unknown): item is Record<string, unknown> =>
     typeof item === 'object' && item !== null && !Array.isArray(item)
   if (!isRecord(value)) throw new SchemaRegistryError('Schema must be an object of types', 400)
+  rejectPrototypeKeys(value, 'schema')
   for (const [entity, fields] of Object.entries(value)) {
     if (!isRecord(fields)) throw new SchemaRegistryError(`${entity} must be an object`, 400)
     for (const [field, definition] of Object.entries(fields)) {

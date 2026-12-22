@@ -13,6 +13,7 @@ import { DurablePromise, getCurrentContext, setBatchScheduler } from './durable-
 import { Semaphore } from './memory-provider.js'
 import { EntityNotFoundError } from './errors.js'
 import { logError, logInfo } from './logger.js'
+import { rejectPrototypeKeys } from './validation.js'
 
 // =============================================================================
 // Types
@@ -206,6 +207,7 @@ export class ClickHouseDurableProvider implements BatchScheduler {
     deferUntil?: Date
     meta?: Record<string, unknown>
   }): Promise<ActionRow> {
+    rejectPrototypeKeys([options.args, options.meta], 'action')
     const now = new Date().toISOString()
     const verb = this.parseVerb(options.method)
 
@@ -255,6 +257,7 @@ export class ClickHouseDurableProvider implements BatchScheduler {
       Pick<ActionRow, 'status' | 'progress' | 'result' | 'error' | 'startedAt' | 'completedAt'>
     >
   ): Promise<void> {
+    rejectPrototypeKeys(updates, 'action')
     const now = new Date().toISOString()
 
     // Get existing action
