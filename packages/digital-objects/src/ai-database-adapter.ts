@@ -6,6 +6,7 @@
  */
 
 import { ConflictError } from './errors.js'
+import { everyPage, relationActions } from './every-page.js'
 import type { DigitalObjectsProvider, Thing, ListOptions as DOListOptions } from './types.js'
 
 // These types match ai-database's DBProvider interface
@@ -95,27 +96,6 @@ function thingToEntity<T>(
 function entityToData(entity: Record<string, unknown>): Record<string, unknown> {
   const { $id: _id, $type: _type, ...data } = entity
   return data
-}
-
-/**
- * Everything from the offset to the limit. Without a limit, a DBProvider returns all records,
- * but a DigitalObjectsProvider returns 100, and never more than 1,000 in one call.
- */
-async function everyPage<Item extends { id: string }>(
-  read: (page: { limit: number; offset: number }) => Promise<Item[]>,
-  { limit = Infinity, offset = 0 }: { limit?: number; offset?: number } = {}
-): Promise<Item[]> {
-  const all: Item[] = []
-  let first: string | undefined
-  for (;;) {
-    const size = Math.min(500, limit - all.length)
-    const page = await read({ limit: size, offset: offset + all.length })
-    if (first !== undefined && page[0]?.id === first)
-      throw new Error('The provider ignores the offset. Update the NS Worker, if it is an NS.')
-    first = page[0]?.id
-    for (const item of page) all.push(item)
-    if (page.length < size || all.length >= limit) return all
-  }
 }
 
 function exists(type: string, id: string): Error {
@@ -235,8 +215,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     },
 
     async hasRelation(_fromType, fromId, relation, _toType, toId): Promise<boolean> {
-      const actions = await provider.listActions({ verb: relation, subject: fromId, object: toId })
-      return actions.length > 0
+      return (await relationActions(provider, fromId, relation, toId)).length > 0
     },
 
     async unrelate(
@@ -247,9 +226,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       toId: string
     ): Promise<void> {
       // Find the action(s) matching this relation and delete them
-      const actions = await everyPage((page) =>
-        provider.listActions({ verb: relation, subject: fromId, object: toId, ...page })
-      )
+      const actions = await relationActions(provider, fromId, relation, toId)
 
       // Delete all matching actions (for GDPR compliance)
       for (const action of actions) {

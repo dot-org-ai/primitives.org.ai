@@ -660,6 +660,11 @@ await dbProvider.relate('User', user.$id, 'author', 'Post', post.$id)
 const userPosts = await dbProvider.related('Post', user.$id, 'author')
 ```
 
+Without a `limit`, `list()`, `search()` and `related()` return every record. The adapter reads them
+page by page from an offset, so if a record is deleted during the read, it can skip another. A
+provider of your own can have a lower limit per call, but not below 100: the adapter takes a shorter
+page for the last one.
+
 ## Type Definitions
 
 ### Noun

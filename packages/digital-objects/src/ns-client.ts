@@ -17,6 +17,7 @@ import type {
   ActionOptions,
   ExportPage,
 } from './types.js'
+import { validateExportKind } from './types.js'
 import { NotFoundError, ServerError, NetworkError } from './errors.js'
 
 type ActionJSON<T> = Omit<Action<T>, 'createdAt' | 'completedAt'> & {
@@ -345,6 +346,7 @@ export class NSClient implements DigitalObjectsProvider {
     kind: 'things' | 'actions',
     after?: number
   ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    validateExportKind(kind)
     const params = new URLSearchParams()
     if (after !== undefined) params.set('after', String(after))
     try {

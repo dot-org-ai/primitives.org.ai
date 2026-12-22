@@ -287,7 +287,8 @@ await importJSONL(target, exportLines(source))
 
 An NS Worker from before this method existed refuses the export: update it first. A custom provider
 without `exportPage()` is read through `list()` and `listActions()`. That finds only things of
-defined nouns, and stops with an error if records move between two pages.
+defined nouns, and stops with an error if records move between two pages. The provider may give
+smaller pages than asked for, but at least two records.
 
 ### Import from JSONL
 

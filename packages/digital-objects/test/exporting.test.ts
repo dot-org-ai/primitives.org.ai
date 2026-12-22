@@ -40,6 +40,23 @@ describe('a provider without exportPage()', () => {
     })
   })
 
+  it('is exported in full when its pages are smaller than asked for', async () => {
+    const source = withoutPages()
+    await source.defineNoun({ name: 'Post' })
+    for (let n = 0; n < 250; n++) {
+      await source.create('Post', { n }, `${n}`)
+      await source.perform('like', `${n}`)
+    }
+    const [list, listActions] = [source.list.bind(source), source.listActions.bind(source)]
+    const cap = <T extends { limit?: number }>(options?: T) => ({ ...options, limit: 30 })
+    source.list = (noun, options) => list(noun, cap(options))
+    source.listActions = (options) => listActions(cap(options))
+    expect(await importJSONL(new MemoryProvider(), await exportJSONL(source))).toMatchObject({
+      things: 250,
+      actions: 250,
+    })
+  })
+
   it('stops the export when records move between pages, because it could miss some', async () => {
     const source = withoutPages()
     await source.defineNoun({ name: 'Post' })

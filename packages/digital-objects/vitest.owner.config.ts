@@ -31,6 +31,7 @@ export default defineWorkersConfig({
       'test/replacing.integration.ts',
       'test/exporting.integration.ts',
       'test/wal.integration.ts',
+      'test/unrelating.integration.ts',
     ],
   },
 })
