@@ -139,8 +139,19 @@ Call from other workers via RPC:
 
 ```typescript
 // In ai-sandbox or another worker
-const results = await env.TEST.run(testCode)
+const tests = await env.TEST.open()
+
+await tests.describe('math', async () => {
+  await tests.it('adds', async () => {
+    await tests.expect(1 + 1).to.equal(2)
+  })
+})
+
+const results = await tests.run()
 ```
+
+Callbacks run in the calling worker. Await each call: over RPC, assertions and
+definitions finish asynchronously.
 
 ## Assertion Chain Reference
 

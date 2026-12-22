@@ -34,6 +34,10 @@ The [franchise example](./franchise/README.md) runs one approved desk across
 checks the ledger against provider records. It also reopens real Durable Objects
 across four local workerd processes.
 
+After `pnpm build`, `pnpm verify:entrypoints` loads every built
+`WorkerEntrypoint` in local workerd and calls it over a service binding. It
+finds the classes itself, and fails for a new one until it has a probe.
+
 To record and replay package comparisons without rerunning observers, use
 
 ```sh

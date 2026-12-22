@@ -37,7 +37,7 @@
   ],
 
   // The default export (HumanReviewWorker) extends WorkerEntrypoint
-  // The connect() method returns HumanReviewServiceCore (RpcTarget)
+  // The open() method returns HumanReviewServiceCore (RpcTarget)
   // All public methods on HumanReviewServiceCore are exposed via RPC
 
   // Environment variables

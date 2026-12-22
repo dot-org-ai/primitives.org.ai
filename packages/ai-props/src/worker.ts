@@ -24,7 +24,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const service = env.AI_PROPS.connect()
+ *     const service = env.AI_PROPS.open()
  *     const result = await service.generate({
  *       schema: { title: 'Page title', description: 'Page description' },
  *       context: { topic: 'AI' }
@@ -312,14 +312,14 @@ export class PropsServiceCore extends RpcTarget {
 /**
  * PropsService - WorkerEntrypoint for RPC access
  *
- * Provides `connect()` method that returns an RpcTarget service
+ * Provides `open()` method that returns an RpcTarget service
  * with all AI props methods. Also handles HTTP endpoints for
  * direct JSON-RPC access.
  *
  * @example
  * ```typescript
  * // In consuming worker
- * const service = env.AI_PROPS.connect()
+ * const service = env.AI_PROPS.open()
  * const result = await service.generate({
  *   schema: { title: 'Page title' }
  * })
@@ -339,27 +339,32 @@ export class PropsService extends WorkerEntrypoint<Env> {
   }
 
   /**
-   * Get a connected service instance for RPC calls
-   *
-   * Note: Named 'getService' instead of 'connect' because 'connect'
-   * is a reserved method name in Cloudflare Workers RPC (used for sockets).
+   * Open the props service and get an RPC-enabled service
    *
    * @returns PropsServiceCore instance for RPC calls
    */
-  getService(): PropsServiceCore {
+  open(): PropsServiceCore {
     return this.getServiceCore()
   }
 
   /**
-   * Alias for getService() - provides the connect() interface
-   * Note: This may conflict with the Fetcher's connect() for sockets
-   * when accessed via service bindings. Use getService() instead.
+   * Alias of {@link open}, the name that the other services in this repository use
    *
-   * @deprecated Use getService() instead
    * @returns PropsServiceCore instance for RPC calls
    */
+  getService(): PropsServiceCore {
+    return this.open()
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
   connect(): PropsServiceCore {
-    return this.getServiceCore()
+    return this.open()
   }
 
   /**

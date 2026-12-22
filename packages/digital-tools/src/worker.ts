@@ -349,7 +349,7 @@ export class ToolServiceCore extends RpcTarget {
  * Main tool service exposed via RPC as WorkerEntrypoint
  *
  * Usage:
- *   const tools = await env.TOOLS.connect()
+ *   const tools = await env.TOOLS.open()
  *   tools.register({ id: 'my.tool', ... })
  *   tools.list()
  *   const result = await tools.executeTool('data.json.parse', { text: '{}' })
@@ -358,8 +358,19 @@ export class ToolService extends WorkerEntrypoint {
   /**
    * Get a tool service instance - returns an RpcTarget that can be used directly
    */
-  connect(): ToolServiceCore {
+  open(): ToolServiceCore {
     return new ToolServiceCore()
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): ToolServiceCore {
+    return this.open()
   }
 }
 

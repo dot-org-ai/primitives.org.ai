@@ -16,7 +16,7 @@
  * export default {
  *   async fetch(request: Request, env: Env) {
  *     // Direct RPC via service binding
- *     const service = env.AI_DATABASE.connect('my-namespace')
+ *     const service = env.AI_DATABASE.open('my-namespace')
  *     const post = await service.create('Post', { title: 'Hello' })
  *     return Response.json(post)
  *   }

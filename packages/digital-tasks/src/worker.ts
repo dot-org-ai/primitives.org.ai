@@ -732,13 +732,25 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
  * authenticates each caller and constructs TaskServiceCore with that caller's grant.
  *
  * Usage:
- *   const tasks = await env.TASKS.connect()
+ *   const tasks = await env.TASKS.open()
  *   const task = await tasks.create({ name: 'My Task', description: 'Do something' })
  *   await tasks.execute(task.id)
  *   await tasks.complete(task.id, { result: 'done' })
  */
 export class TaskService extends WorkerEntrypoint<Env> {
-  // Takes no arguments. A caller must not be able to choose a scope.
+  /**
+   * Get the task service. This is the method to call over a service binding.
+   * Takes no arguments. A caller must not be able to choose a scope.
+   */
+  open(): TaskServiceCore {
+    return this.connect()
+  }
+
+  /**
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
   connect(): TaskServiceCore {
     const scope = this.env.TASK_SCOPE
     if (!scope) throw new Error('missing_scope: set the TASK_SCOPE variable')

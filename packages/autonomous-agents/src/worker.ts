@@ -191,7 +191,7 @@ function generateId(): string {
 
 // ==================== In-Memory Storage ====================
 // This storage is used when no Durable Object binding is available.
-// Provides namespace isolation and persistence across connect() calls.
+// Provides namespace isolation and persistence across open() calls.
 
 const agentStore = new Map<string, AgentState>()
 
@@ -200,7 +200,7 @@ const agentStore = new Map<string, AgentState>()
 /**
  * AgentServiceCore - RpcTarget that provides agent operations
  *
- * This class is returned by AgentService.connect() and provides all
+ * This class is returned by AgentService.open() and provides all
  * agent lifecycle, goal management, planning, execution, memory,
  * and multi-agent coordination methods.
  */
@@ -835,12 +835,12 @@ Only output the JSON, nothing else.`,
  * AgentService - WorkerEntrypoint for autonomous agent operations
  *
  * Extends WorkerEntrypoint to provide RPC access to AgentServiceCore.
- * The connect() method returns an RpcTarget that can be used via Service Bindings.
+ * The open() method returns an RpcTarget that can be used via Service Bindings.
  *
  * Usage:
  * ```ts
  * // In another worker with a service binding
- * const service = env.AGENT.connect()
+ * const service = env.AGENT.open()
  * const agent = await service.create({ name: 'MyAgent' })
  * ```
  */
@@ -851,8 +851,19 @@ export class AgentService extends WorkerEntrypoint<Env> {
   /**
    * Returns an RpcTarget that provides agent service methods
    */
-  connect(): AgentServiceCore {
+  open(): AgentServiceCore {
     return new AgentServiceCore(this.env)
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): AgentServiceCore {
+    return this.open()
   }
 }
 

@@ -93,15 +93,17 @@ describe('generateWorkerCode (production)', () => {
     it('connects to test service via RPC', () => {
       const code = generateWorkerCode({})
       expect(code).toContain('__handleRequest__(request, __sandboxEnv__(__env__), __env__.TEST)')
-      expect(code).toContain('const testService = await __testBinding__.connect()')
+      expect(code).toContain("typeof __testBinding__.open === 'function'")
+      expect(code).toContain('? __testBinding__.open()')
+      expect(code).toContain(': __testBinding__.connect()')
     })
 
     it('sets up test functions from RPC service', () => {
       const code = generateWorkerCode({})
-      expect(code).toContain('const describe = (name, fn) => testService.describe(name, fn)')
-      expect(code).toContain('const it = (name, fn) => testService.it(name, fn)')
+      expect(code).toContain('testService.describe(name, async () => {')
+      expect(code).toContain("const it = (name, fn) => __define__('it', name, fn)")
       expect(code).toContain(
-        'const expect = (value, message) => testService.expect(value, message)'
+        'const expect = (value, message) => __track__(testService.expect(value, message))'
       )
     })
 
@@ -243,6 +245,7 @@ describe('generateWorkerCode testRunner option', () => {
     const code = generateWorkerCode({ tests: 'it("x", () => {})' })
     expect(code).toContain('testRunner: rpc')
     expect(code).toContain('__env__.TEST')
+    expect(code).toContain('await __registerAll__()')
     expect(code).toContain('await testService.run()')
     expect(code).not.toContain('const deepEqual = (a, b)')
   })

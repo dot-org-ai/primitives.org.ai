@@ -16,7 +16,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const service = env.PRODUCTS.connect()
+ *     const service = env.PRODUCTS.open()
  *     const product = await service.create({ name: 'My Product', description: 'Test', version: '1.0.0' })
  *     return Response.json(product)
  *   }
@@ -127,7 +127,7 @@ export interface Env {
 // In-Memory Storage
 // =============================================================================
 
-// Global storage maps for persistence across connect() calls
+// Global storage maps for persistence across open() calls
 const products = new Map<string, ProductData>()
 const features = new Map<string, FeatureData>()
 const versions = new Map<string, VersionData>()
@@ -502,7 +502,7 @@ export class ProductServiceCore extends RpcTarget {
 /**
  * ProductService - WorkerEntrypoint for RPC access
  *
- * Provides `connect()` method that returns a ProductServiceCore instance
+ * Provides `open()` method that returns a ProductServiceCore instance
  * with all product management operations.
  */
 export class ProductService extends WorkerEntrypoint<Env> {
@@ -510,12 +510,23 @@ export class ProductService extends WorkerEntrypoint<Env> {
   declare env: Env
 
   /**
-   * Connect and get an RPC-enabled service
+   * Open the service and get an RPC-enabled service
    *
    * @returns ProductServiceCore instance for RPC calls
    */
-  connect(): ProductServiceCore {
+  open(): ProductServiceCore {
     return new ProductServiceCore(this.env)
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): ProductServiceCore {
+    return this.open()
   }
 }
 
