@@ -42,6 +42,7 @@
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
 import { mergeEntity } from './merge-entity.js'
+import { rejectPrototypeKeys } from './validation.js'
 
 /**
  * RDB Entity interface (from @dotdo/rdb)
@@ -229,6 +230,7 @@ export class RDBProviderAdapter implements DBProvider {
     id: string | undefined,
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
+    rejectPrototypeKeys(data)
     const entity = await this.rdb.create(type, data, id)
     return normalizeEntity(entity)
   }
@@ -241,6 +243,7 @@ export class RDBProviderAdapter implements DBProvider {
     id: string,
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
+    rejectPrototypeKeys(data)
     const entity = await this.rdb.update(type, id, data)
     // RDB stores JSON, which has no undefined, but returns the fields it was given
     return mergeEntity(normalizeEntity(entity), {})
@@ -285,6 +288,7 @@ export class RDBProviderAdapter implements DBProvider {
     toId: string,
     metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
   ): Promise<void> {
+    rejectPrototypeKeys(metadata, 'metadata')
     await this.rdb.relate(fromType, fromId, relation, toType, toId, metadata)
   }
 

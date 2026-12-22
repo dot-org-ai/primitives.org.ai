@@ -369,7 +369,7 @@ import {
 import { CreationTimes } from 'digital-objects/creation-times'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from 'digital-objects/scope'
 import { MemoryProvider } from './memory-provider.js'
-import { validateEventPattern } from './validation.js'
+import { rejectPrototypeKeys, validateEventPattern, ValidationError } from './validation.js'
 import { mergeEntity } from './merge-entity.js'
 import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
@@ -1266,7 +1266,7 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleQueryRels(url)
       }
       if (path === '/rels' && method === 'POST') {
-        return this.handleCreateRel(request)
+        return await this.handleCreateRel(request)
       }
 
       // Route: /rels/delete (delete relationship)
@@ -1284,7 +1284,7 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /rels with PATCH for updating metadata
       if (path === '/rels' && method === 'PATCH') {
-        return this.handleUpdateRel(request)
+        return await this.handleUpdateRel(request)
       }
 
       // Route: /meta/indexes (list indexes)
@@ -1326,7 +1326,7 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleListEvents(url)
       }
       if (path === '/events' && method === 'POST') {
-        return this.handleCreateEvent(request)
+        return await this.handleCreateEvent(request)
       }
 
       // Route: /events/replay (replay events)
@@ -1457,6 +1457,9 @@ export class DatabaseDO extends DurableObjectBase {
       if (err instanceof SchemaRegistryError) {
         return Response.json({ error: err.message }, { status: err.status })
       }
+      if (err instanceof ValidationError) {
+        return Response.json({ error: err.message }, { status: 400 })
+      }
       const message = err instanceof Error ? err.message : 'Internal error'
       return Response.json({ error: message }, { status: 500 })
     }
@@ -1509,6 +1512,7 @@ export class DatabaseDO extends DurableObjectBase {
     if (!type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
     }
+    rejectPrototypeKeys(data)
 
     if (!id) {
       id = crypto.randomUUID()
@@ -1563,6 +1567,30 @@ export class DatabaseDO extends DurableObjectBase {
     return Response.json(this.deserializeDataRow(rows[0]))
   }
 
+  /**
+   * As rejectPrototypeKeys(), but a field may go back to a value that it had before. A caller that
+   * undoes an update needs that for values stored before the check existed.
+   */
+  private rejectNewPrototypeKeys(object: string, data: unknown): void {
+    try {
+      rejectPrototypeKeys(data)
+    } catch {
+      const held = this.sql.exec('SELECT previous_data FROM _events WHERE object = ?', object)
+      const past = held.toArray().map((row) => {
+        const { previous_data } = row as Pick<EventRow, 'previous_data'>
+        return JSON.parse(previous_data ?? 'null') as Record<string, unknown> | null
+      })
+      for (const [field, value] of Object.entries(data as Record<string, unknown>)) {
+        const json = JSON.stringify(value)
+        const isPast = past.some(
+          (record) =>
+            record && Object.hasOwn(record, field) && JSON.stringify(record[field]) === json
+        )
+        if (!isPast) rejectPrototypeKeys(Object.fromEntries([[field, value]]))
+      }
+    }
+  }
+
   private async handleUpdateData(id: string, request: Request): Promise<Response> {
     const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
     if (rows.length === 0) {
@@ -1571,6 +1599,8 @@ export class DatabaseDO extends DurableObjectBase {
 
     const existing = this.deserializeDataRow(rows[0])
     const body = (await request.json()) as UpdateDataBody
+
+    this.rejectNewPrototypeKeys(`${existing.type}/${id}`, body.data)
 
     const { remove = [] } = body
     if (!Array.isArray(remove) || remove.some((field) => typeof field !== 'string')) {
@@ -1755,6 +1785,7 @@ export class DatabaseDO extends DurableObjectBase {
   private async handleCreateRel(request: Request): Promise<Response> {
     const body = (await request.json()) as CreateRelBody
     const { from_id, relation, to_id, metadata } = body
+    rejectPrototypeKeys(metadata, 'metadata')
 
     // Validate required fields
     if (!from_id || !to_id) {
@@ -2252,6 +2283,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     const { from_id, relation, to_id, metadata } = body
+    rejectPrototypeKeys(metadata, 'metadata')
 
     if (!from_id || !relation || !to_id) {
       return Response.json({ error: 'from_id, relation, and to_id are required' }, { status: 400 })
@@ -2864,6 +2896,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     const { event, actor, object, data, result } = body
+    rejectPrototypeKeys(data)
 
     if (!event || typeof event !== 'string') {
       return Response.json({ error: 'event field is required' }, { status: 400 })

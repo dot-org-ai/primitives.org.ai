@@ -1,4 +1,6 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { configDefaults } from 'vitest/config'
+import { nodeTests } from './vitest.node.config'
 
 export default defineWorkersConfig({
   test: {
@@ -22,6 +24,7 @@ export default defineWorkersConfig({
     },
 
     include: ['test/**/*.test.ts'],
+    exclude: [...configDefaults.exclude, ...nodeTests],
     testTimeout: 60000, // AI calls can take time
     hookTimeout: 30000,
 

@@ -9,6 +9,7 @@
  */
 
 import { DEFAULT_EMBEDDING_DIM, DEFAULT_EMBEDDING_MODEL } from '../custom-types.js'
+import { validateQuotableIdentifier, validateVectorDimensions } from '../../validation.js'
 
 export interface MigrationOptions {
   /** Postgres schema name. Default `docs_rels`. */
@@ -33,9 +34,11 @@ export interface MigrationOptions {
 export function createMigrationSql(opts: MigrationOptions = {}): string[] {
   const schemaName = opts.schemaName ?? 'docs_rels'
   const dim = opts.embeddingDim ?? DEFAULT_EMBEDDING_DIM
-  const embeddingModel = opts.embeddingModel ?? DEFAULT_EMBEDDING_MODEL
+  const embeddingModel = (opts.embeddingModel ?? DEFAULT_EMBEDDING_MODEL).replaceAll("'", "''")
   const vectorType = opts.useLegacyFp32Vector ? 'VECTOR' : 'HALFVEC'
   const cosineOps = opts.useLegacyFp32Vector ? 'vector_cosine_ops' : 'halfvec_cosine_ops'
+  validateQuotableIdentifier(schemaName, 'schemaName')
+  validateVectorDimensions(dim)
 
   return [
     `CREATE EXTENSION IF NOT EXISTS vector`,

@@ -15,6 +15,7 @@
  */
 
 import { customType } from 'drizzle-orm/pg-core'
+import { validateVectorDimensions } from '../validation.js'
 
 /**
  * Half-precision (FP16) pgvector column. Canonical embedding storage.
@@ -29,12 +30,14 @@ import { customType } from 'drizzle-orm/pg-core'
  * embedding-2's distribution (the embedding vectors are L2-normalized at
  * generation time so the half-precision quantization noise is uniform).
  */
-export const halfvec = (dim: number) =>
-  customType<{ data: number[]; driverData: string }>({
+export const halfvec = (dim: number) => {
+  validateVectorDimensions(dim)
+  return customType<{ data: number[]; driverData: string }>({
     dataType: () => `halfvec(${dim})`,
     toDriver: (v) => `[${v.join(',')}]`,
     fromDriver: (v) => JSON.parse(v) as number[],
   })
+}
 
 /**
  * Full-precision (FP32) pgvector column. Legacy storage type.
@@ -43,12 +46,14 @@ export const halfvec = (dim: number) =>
  * shipped in icps + services-builder + startup-builder before the
  * canonical halfvec spine was extracted.
  */
-export const vector = (dim: number) =>
-  customType<{ data: number[]; driverData: string }>({
+export const vector = (dim: number) => {
+  validateVectorDimensions(dim)
+  return customType<{ data: number[]; driverData: string }>({
     dataType: () => `vector(${dim})`,
     toDriver: (v) => `[${v.join(',')}]`,
     fromDriver: (v) => JSON.parse(v) as number[],
   })
+}
 
 /**
  * Postgres tsvector column for full-text search. The actual `to_tsvector`

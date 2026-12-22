@@ -4,7 +4,7 @@
  *   PG_TEST_URL=postgresql://user@localhost/db   (needs psql on the PATH)
  *   CLICKHOUSE_TEST_URL=http://localhost:8123
  *
- * Every run drops and recreates its own `ai_database_test` schema and database.
+ * Every run drops and recreates its own `ai_database_test` schema and databases.
  */
 
 import { execFile } from 'node:child_process'
@@ -14,9 +14,20 @@ import {
   bootstrapClickHouseSchema,
   createClickHouseHttpFetcher,
   createClickHouseProvider,
+  type ClickHouseProvider,
 } from '../src/ch-adapter.js'
-import { bootstrapSchema, createPostgresProvider, type PgExecutor } from '../src/pg-adapter.js'
-import { createUndoSuite } from './undo-suite.js'
+import { ClickHouseDurableProvider } from '../src/durable-clickhouse.js'
+import { setBatchScheduler } from '../src/durable-promise.js'
+import { createMemoryProvider } from '../src/memory-provider.js'
+import {
+  bootstrapSchema,
+  createPostgresProvider,
+  type PgExecutor,
+  type PostgresProvider,
+} from '../src/pg-adapter.js'
+import type { DBProvider } from '../src/schema/provider.js'
+import { recordWrites } from '../src/schema/recorded-writes.js'
+import { createProviderComplianceSuite } from './provider-compliance-suite.js'
 
 const NAME = 'ai_database_test'
 const pgUrl = process.env['PG_TEST_URL']
@@ -28,19 +39,241 @@ function literal(value: unknown): string {
   return typeof value === 'number' ? String(value) : `'${String(value).replace(/'/g, "''")}'`
 }
 
-/** Saves a driver dependency. For test values only. */
+/** Saves a driver dependency. PREPARE keeps the parameters apart from the SQL, as a driver does. */
 const psql: PgExecutor = async (sql, params = []) => {
-  const query = sql.replace(/\$(\d+)/g, (_, n) => literal(params[Number(n) - 1]))
-  const rows = /^\s*select|returning/i.test(query)
-  const command = rows
-    ? `WITH rows AS (${query}) SELECT coalesce(json_agg(rows), '[]') FROM rows`
+  // commitBatch() writes in a WITH, which cannot be wrapped. Its counts are not needed here
+  const rows = /^\s*select|returning/i.test(sql) && !/^\s*with/i.test(sql)
+  const query = rows ? `WITH rows AS (${sql}) SELECT coalesce(json_agg(rows), '[]') FROM rows` : sql
+  const command = params.length
+    ? `PREPARE query AS ${query}; EXECUTE query(${params.map(literal).join(', ')})`
     : query
-  const { stdout } = await run('psql', [pgUrl!, '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', command])
+  const { stdout } = await run('psql', [pgUrl!, '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', command], {
+    maxBuffer: 2 ** 26,
+  })
   return rows ? JSON.parse(stdout) : []
 }
 
+/** The memory provider is the reference for filters, order and paging */
+function createQueryParitySuite(
+  open: (namespace?: string) => PostgresProvider | ClickHouseProvider,
+  /** Replaces the data of every thing without the checks of the provider */
+  setData: (json: string) => Promise<unknown>
+) {
+  it('undoes an update of a value that is not accepted any more', async () => {
+    const provider = open()
+    await provider.create('Part', 'p', {})
+    const old = { constructor: { by: 'Ann' } }
+    await setData(JSON.stringify({ old, count: 1, createdAt: '2026-01-01T00:00:00.000Z' }))
+    const { provider: recorded, undo } = recordWrites(provider)
+    await recorded.update('Part', 'p', { old: null, count: 2 })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect((await undo(new Error('disk full'))).message).toBe('disk full')
+    expect(await provider.get('Part', 'p')).toMatchObject({ old, count: 1 })
+    await expect(provider.update('Part', 'p', { old })).rejects.toThrow('cannot hold')
+  })
+
+  const values = [
+    1,
+    2,
+    10,
+    -1.5,
+    0,
+    1e21,
+    true,
+    false,
+    null,
+    undefined,
+    '',
+    '10',
+    'b',
+    'B',
+    'a',
+    'é',
+    '名',
+    '\u{1F600}',
+    "it's",
+    'back\\slash',
+    'tab\tnew\nline',
+    '"quoted"',
+    '100%',
+    '$1 {p0:String}',
+    '\\N',
+  ]
+  const things = values.map((value, n) => ({
+    id: `t${String(n).padStart(2, '0')}`,
+    type: 'Thing',
+    data: {
+      value,
+      "o'dd \\ key": value,
+      even: n % 2 === 0,
+      title: `${'x'.repeat(n % 5)} find ${n}`,
+    },
+  }))
+  const numbers = things.filter(({ data }) => typeof data.value === 'number')
+  const strings = things.filter(({ data }) => typeof data.value === 'string')
+
+  async function load(rows: typeof things, name = 'Thing') {
+    const memory = createMemoryProvider()
+    const provider = open()
+    for (const { id, data } of rows) await memory.create(name, id, data)
+    await provider.commitBatch({ things: rows.map((row) => ({ ...row, type: name })) })
+    const same = async (read: (from: DBProvider) => Promise<Record<string, unknown>[]>) => {
+      const ids = (found: Record<string, unknown>[]) => found.map((row) => row['$id'])
+      const expected = ids(await read(memory))
+      expect(ids(await read(provider))).toEqual(expected)
+      return expected
+    }
+    return { provider, same }
+  }
+
+  it('filters by any scalar as the memory provider does', async () => {
+    const { same } = await load(things)
+    for (const value of [...values, 'missing', 11, -0, NaN, {}, []]) {
+      for (const field of ['value', "o'dd \\ key"]) {
+        await same((from) => from.list('Thing', { where: { [field]: value } }))
+        await same((from) =>
+          from.search('Thing', 'find', { fields: ['title'], where: { [field]: value } })
+        )
+      }
+    }
+    for (const where of [{ $id: 't03' }, { $type: 'Thing' }, { $type: 'Other' }, { $id: 3 }]) {
+      await same((from) => from.list('Thing', { where }))
+    }
+  })
+
+  it('sorts as the memory provider does', async () => {
+    for (const [name, rows] of Object.entries({ Numbers: numbers, Strings: strings })) {
+      const { same } = await load(rows, name)
+      for (const order of ['asc', 'desc'] as const) {
+        for (const orderBy of ['value', '$id', 'missing', 'title']) {
+          await same((from) => from.list(name, { orderBy, order }))
+          await same((from) => from.list(name, { orderBy, order, offset: 2, limit: 3 }))
+        }
+      }
+    }
+  })
+
+  it('searches, scores and pages as the memory provider does', async () => {
+    const { same } = await load(things)
+    const fields = ['title']
+    expect(await same((from) => from.search('Thing', 'FIND', { fields }))).toHaveLength(
+      things.length
+    )
+    for (const options of [
+      { offset: 3, limit: 4 },
+      { where: { even: true }, offset: 2, limit: 100 },
+      { offset: 1000 },
+      { minScore: 0.8 },
+      { orderBy: 'title', order: 'desc' as const, limit: 7 },
+      { fields: ['title', 'missing'] },
+      { fields: ['__proto__'] },
+      { fields: [] },
+    ]) {
+      await same((from) => from.search('Thing', 'find', { fields, ...options }))
+    }
+    for (const query of [
+      "it's",
+      '100%',
+      'É',
+      '名',
+      '\u{1F600}',
+      '%',
+      '_',
+      '\\',
+      '{p0:String}',
+      "'; --",
+    ]) {
+      await same((from) => from.search('Thing', query, { fields: ['value'] }))
+    }
+  })
+
+  it('stays in its namespace whatever a role is called', async () => {
+    await open('other').recordAction({ verb: 'send', roles: { recipient: 'bob' } as never })
+    for (const role of ["x' = 'y' OR ns <> 'z' OR '1", "x') = 'y' OR ns <> 'z' OR ('1"]) {
+      expect(await open().queryActions({ role: { [role]: 'bob' } } as never)).toEqual([])
+    }
+  })
+
+  it('takes the names and values of an action query as text', async () => {
+    const roles = [
+      'recipient',
+      "o'clock",
+      'back\\slash',
+      '"quoted"',
+      '$1 {p0:String}',
+      "x' = 'y' OR ns <> '",
+      "x' OR 1=1 --",
+      "\\' OR 1=1 --",
+    ]
+    for (const namespace of ['test', "o'ther"]) {
+      for (const role of roles) {
+        await open(namespace).recordAction({
+          verb: role,
+          subject: role,
+          object: role,
+          roles: { [role]: namespace } as never,
+          status: 'completed',
+        })
+      }
+    }
+    for (const namespace of ['test', "o'ther"]) {
+      const provider = open(namespace)
+      for (const text of roles) {
+        for (const query of [
+          { role: { [text]: namespace } },
+          { verb: text },
+          { subject: text },
+          { object: text },
+          { role: { subject: text, object: text } },
+        ]) {
+          const found = await provider.queryActions(query as never)
+          expect(found.map((action) => action.roles)).toEqual([{ [text]: namespace }])
+        }
+        expect(await provider.queryActions({ role: { [text]: 'nobody' } } as never)).toEqual([])
+        expect(await provider.queryActions({ role: { recipient: text } } as never)).toEqual([])
+        expect(await provider.queryActions({ role: { [text]: undefined } } as never)).toEqual([])
+      }
+    }
+  })
+
+  it('returns every match unless limited', async () => {
+    const provider = open()
+    const rows = Array.from({ length: 2500 }, (_, n) => ({
+      id: `r${n}`,
+      type: 'Row',
+      data: { text: 'match', half: n % 2 },
+    }))
+    await provider.commitBatch({ things: rows })
+    expect(await provider.list('Row')).toHaveLength(2500)
+    expect(await provider.list('Row', { offset: 2400 })).toHaveLength(100)
+    expect(await provider.list('Row', { limit: 0 })).toEqual([])
+    expect(await provider.search('Row', 'match')).toHaveLength(2500)
+    expect(
+      await provider.search('Row', 'match', { where: { half: 1 }, offset: 1200 })
+    ).toHaveLength(50)
+  })
+
+  it('returns every action unless limited, and pages through those of one moment', async () => {
+    const provider = open()
+    const actions = Array.from({ length: 2500 }, (_, n) => ({ id: `a${n}`, verb: 'send' }))
+    await provider.commitBatch({ actions })
+    expect(await provider.queryActions()).toHaveLength(2500)
+    expect(await provider.queryActions({ limit: Infinity, offset: 2400 })).toHaveLength(100)
+    expect(await provider.queryActions({ limit: 0 })).toEqual([])
+    const ids = new Set<string>()
+    for (let offset = 0; offset < 2500; offset += 500) {
+      const page = await provider.queryActions({ verb: 'send', limit: 500, offset })
+      for (const { id } of page) ids.add(id)
+    }
+    expect(ids.size).toBe(2500)
+    await expect(provider.queryActions({ limit: -1 })).rejects.toThrow('Invalid limit')
+    await expect(provider.queryActions({ offset: '1' as never })).rejects.toThrow('Invalid offset')
+  })
+}
+
 describe.runIf(pgUrl)('Postgres', () => {
-  const open = () => createPostgresProvider({ executor: psql, namespace: 'test', schema: NAME })
+  const open = (namespace = 'test') =>
+    createPostgresProvider({ executor: psql, namespace, schema: NAME })
 
   beforeEach(async () => {
     await psql(`DROP SCHEMA IF EXISTS ${NAME} CASCADE`)
@@ -48,7 +281,8 @@ describe.runIf(pgUrl)('Postgres', () => {
     await bootstrapSchema(psql, { schema: NAME, withVector: false })
   })
 
-  createUndoSuite('PostgresProvider', { factory: open })
+  createProviderComplianceSuite('PostgresProvider', { factory: open })
+  createQueryParitySuite(open, (json) => psql(`UPDATE ${NAME}.things SET data = $1::jsonb`, [json]))
 
   it('lets one of several concurrent creates win', async () => {
     const attempts = Array.from({ length: 8 }, (_, n) => open().create('User', 'u', { n }))
@@ -66,7 +300,8 @@ describe.runIf(pgUrl)('Postgres', () => {
 
 describe.runIf(chUrl)('ClickHouse', () => {
   const fetcher = createClickHouseHttpFetcher({ url: chUrl ?? '' })
-  const open = () => createClickHouseProvider({ fetcher, namespace: 'test', database: NAME })
+  const open = (namespace = 'test') =>
+    createClickHouseProvider({ fetcher, namespace, database: NAME })
 
   beforeAll(async () => {
     await fetcher(`DROP DATABASE IF EXISTS ${NAME}`)
@@ -79,7 +314,16 @@ describe.runIf(chUrl)('ClickHouse', () => {
     }
   })
 
-  createUndoSuite('ClickHouseProvider', { factory: open })
+  createProviderComplianceSuite('ClickHouseProvider', { factory: open })
+  createQueryParitySuite(open, async (json) => {
+    await fetcher(
+      `INSERT INTO ${NAME}.things (ns, id, type, data, version)
+       SELECT ns, id, type, {json:String}, toUnixTimestamp64Milli(now64(3)) - 60000
+       FROM ${NAME}.things FINAL`,
+      undefined,
+      { json }
+    )
+  })
 
   it('reads related entities at their latest version', async () => {
     const provider = open()
@@ -111,6 +355,61 @@ describe.runIf(chUrl)('ClickHouse', () => {
 
     await expect(late.create('User', 'u', { name: 'same' })).rejects.toThrow('already exists')
     expect(await open().get('User', 'u')).toEqual(ours)
+  })
+
+  it('keeps the actions of a durable provider in their namespace', async () => {
+    // Its table differs from ours only in case, which some file systems ignore
+    const name = `${NAME}_durable`
+    await fetcher(`DROP DATABASE IF EXISTS ${name}`)
+    await fetcher(`CREATE DATABASE ${name}`)
+    const database = createClickHouseHttpFetcher({ url: chUrl!, database: name })
+    await database(`CREATE TABLE Actions (
+      id String, ns String, actor String, act String, action String, activity String,
+      object String, objectData String, status String, progress UInt32, total UInt32,
+      result String, error String, data String, meta String, priority UInt8, batch String,
+      batchIndex UInt32, batchTotal UInt32, dependencies Array(String),
+      scheduledAt Nullable(String), startedAt Nullable(String), completedAt Nullable(String),
+      createdAt String, updatedAt String,
+      version DateTime64(3) MATERIALIZED parseDateTime64BestEffort(updatedAt, 3)
+    ) ENGINE = ReplacingMergeTree(version) ORDER BY (ns, id)`)
+    const executor = {
+      query: async (sql: string) => JSON.parse(await database(`${sql} FORMAT JSON`)).data,
+      insert: async <T>(table: string, rows: T[]) => {
+        const text = rows.map((row) =>
+          JSON.stringify(row, (key, value) =>
+            key && key !== 'dependencies' && value && typeof value === 'object'
+              ? JSON.stringify(value)
+              : value
+          )
+        )
+        await database(`INSERT INTO ${table} FORMAT JSONEachRow`, text.join('\n'))
+      },
+      command: async () => {},
+      close: async () => {},
+    }
+    const names = ["a' OR 1=1 --", "a\\' OR 1=1 --", 'back\\', "' OR ns != '"]
+    const providers = names.map(
+      (namespace) => new ClickHouseDurableProvider({ executor, namespace, autoRecover: false })
+    )
+    for (const provider of providers) {
+      for (const id of names) await provider.createAction({ id, method: id, priority: 'batch' })
+    }
+    for (const [n, provider] of providers.entries()) {
+      const all = await provider.listActions({ status: ['pending', 'failed'], priority: 'batch' })
+      expect(all.map((action) => [action.ns, action.id]).sort()).toEqual(
+        names.map((id) => [names[n], id]).sort()
+      )
+      expect((await provider.getStats()).pending).toBe(names.length)
+      const completedAt = new Date(0).toISOString()
+      await provider.updateAction(names[n]!, { status: 'failed', completedAt })
+      expect(await provider.getAction(names[n]!)).toMatchObject({ ns: names[n], status: 'failed' })
+      expect(await provider.retryFailed({ method: `${names[n]}x` })).toBe(0)
+      expect(await provider.retryFailed({ since: new Date() })).toBe(0)
+      expect(await provider.retryFailed({ method: names[n]! })).toBe(1)
+      expect(await provider.listActions({ limit: 2 })).toHaveLength(2)
+      await provider.close()
+    }
+    setBatchScheduler(null)
   })
 
   it('undoes only the creation it is given', async () => {

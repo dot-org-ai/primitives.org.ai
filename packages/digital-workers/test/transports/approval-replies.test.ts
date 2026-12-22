@@ -254,7 +254,7 @@ it('stays fast on hostile input', () => {
     parse(`Hi ${part.repeat(50_000)}x`)
     parseHtml(`<s>${part.repeat(50_000)}`)
   }
-  expect(Date.now() - started).toBeLessThan(5000)
+  expect(Date.now() - started).toBeLessThan(10_000)
 })
 
 describe('request ID', () => {

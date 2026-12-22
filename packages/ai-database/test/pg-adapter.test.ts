@@ -315,27 +315,24 @@ function queryThingsFromStore(
     return row ? [{ data: row.data }] : []
   }
 
-  // search(): ILIKE $3
-  if (/data::text\s+ILIKE\s+\$3/i.test(sql)) {
-    const pattern = String(params[2])
-    const limit = Number(params[3] ?? 100)
-    const needle = pattern.replace(/^%|%$/g, '').toLowerCase()
-    const matches = [...store.things.values()].filter(
-      (t) => t.ns === ns && t.type === type && JSON.stringify(t.data).toLowerCase().includes(needle)
-    )
-    matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    return matches.slice(0, limit).map((t) => ({ id: t.id, data: t.data }))
+  // list() and search(): filters and paging are parameters, whose positions are in the SQL
+  const param = (pattern: RegExp) => {
+    const position = sql.match(pattern)?.[1]
+    return position === undefined ? undefined : params[Number(position) - 1]
   }
-
-  // list(): JSONB field predicates are evaluated before LIMIT $3 OFFSET $4.
-  const limit = Number(params[2] ?? 1000)
-  const offset = Number(params[3] ?? 0)
   let matches = [...store.things.values()].filter((t) => t.ns === ns && t.type === type)
-  for (const [, param] of sql.matchAll(/data @> \$(\d+)::jsonb/g)) {
-    const where = JSON.parse(String(params[Number(param) - 1]))
+  const pattern = param(/data::text ILIKE \$(\d+)/)
+  if (pattern !== undefined) {
+    const needle = String(pattern).slice(1, -1).replace(/\\(.)/g, '$1').toLowerCase()
+    matches = matches.filter((t) => JSON.stringify(t.data).toLowerCase().includes(needle))
+  }
+  for (const [, position] of sql.matchAll(/data @> \$(\d+)::jsonb/g)) {
+    const where = JSON.parse(String(params[Number(position) - 1]))
     matches = matches.filter((t) => Object.entries(where).every(([k, v]) => t.data[k] === v))
   }
   matches.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const offset = Number(param(/OFFSET \$(\d+)/) ?? 0)
+  const limit = Number(param(/LIMIT \$(\d+)/) ?? Infinity)
   return matches.slice(offset, offset + limit).map((t) => ({ id: t.id, data: t.data }))
 }
 
@@ -374,10 +371,9 @@ function queryActionsFromStore(
       acts = acts.filter((a) => a.object === obj)
     }
   }
-  // roles->>'role' = $N — we evaluate by extracting role names from SQL
-  const roleMatches = [...sql.matchAll(/roles->>'([^']+)'\s*=\s*\$\d+/g)]
-  for (const rm of roleMatches) {
-    const roleName = rm[1]!
+  // roles->>$N::text = $M
+  for (const _ of sql.matchAll(/roles->>\$\d+::text\s*=\s*\$\d+/g)) {
+    const roleName = String(params[n++])
     const want = String(params[n++])
     acts = acts.filter((a) => a.roles[roleName] === want)
   }
@@ -402,7 +398,7 @@ function queryActionsFromStore(
 
   acts.sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
 
-  const limit = Number(params[n++] ?? 1000)
+  const limit = /\bLIMIT\b/.test(sql) ? Number(params[n++]) : Infinity
   const offset = Number(params[n++] ?? 0)
 
   return acts.slice(offset, offset + limit).map((a) => ({
@@ -709,6 +705,45 @@ describe('PostgresProvider — Tier 1 CRUD', () => {
     expect(events.every((event) => event['workflowId'] === '1')).toBe(true)
     const page = await adapter.list('WorkflowEvent', { where, limit: 2, offset: 49 })
     expect(page.map((event) => event['$id'])).toEqual(['event-098', 'event-100'])
+  })
+
+  it('list() returns every record unless limited', async () => {
+    const things = Array.from({ length: 1500 }, (_, n) => ({ id: `i${n}`, type: 'Item', data: {} }))
+    await adapter.commitBatch({ things })
+    expect(await adapter.list('Item')).toHaveLength(1500)
+    expect(await adapter.list('Item', { offset: 1400 })).toHaveLength(100)
+    expect(await adapter.list('Item', { limit: Infinity })).toHaveLength(1500)
+    expect(await adapter.list('Item', { limit: 0 })).toEqual([])
+  })
+
+  it('list() sorts by a field that is a parameter', async () => {
+    await adapter.list('User', { orderBy: 'age', order: 'desc' })
+    const { sql, params } = store.log.at(-1)!
+    expect(sql).toMatch(/ORDER BY .* DESC, id/)
+    expect(sql).not.toContain('age')
+    expect(params).toContain('age')
+  })
+
+  it('search() applies where, limit and offset, and returns every match by default', async () => {
+    const things = Array.from({ length: 1500 }, (_, n) => ({
+      id: `i${String(n).padStart(4, '0')}`,
+      type: 'Item',
+      data: { label: 'match', team: n % 2 ? 'odd' : "e'ven" },
+    }))
+    await adapter.commitBatch({ things })
+    expect(await adapter.search('Item', 'match')).toHaveLength(1500)
+
+    const where = { team: "e'ven" }
+    const page = await adapter.search('Item', 'match', { where, offset: 748, limit: 10 })
+    expect(page.map((r) => r['$id'])).toEqual(['i1496', 'i1498'])
+    const { sql, params } = store.log.at(-1)!
+    expect(sql).not.toMatch(/ven|match/)
+    expect(params).toEqual(expect.arrayContaining([JSON.stringify(where), 748, 10]))
+  })
+
+  it('search() treats wildcards as text', async () => {
+    await adapter.search('Item', '50%_\\')
+    expect(store.log.at(-1)!.params).toContain('%50\\%\\_\\\\%')
   })
 
   it('search() returns rows matching the query string', async () => {

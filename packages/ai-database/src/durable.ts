@@ -11,6 +11,7 @@ import {
   type Version,
 } from 'digital-objects/durable-contract'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
+import { rejectPrototypeKeys } from './validation.js'
 import type { DBProvider, ListOptions, SearchOptions } from './schema/provider-contract.js'
 
 type Data = Record<string, unknown>
@@ -370,6 +371,7 @@ export class DurableProvider implements DBProvider {
   /** Use an explicit action ID, key and step when callers may retry after losing a response. */
   async mutate(request: Input) {
     if (this.#snapshot) throw Error('read_only_snapshot')
+    rejectPrototypeKeys(request)
     const input = structuredClone(request)
     const { key, act, step, expectedHead } = input
     const owner = this.#route(input.type, input.id)
@@ -404,6 +406,7 @@ export class DurableProvider implements DBProvider {
   }
 
   async create(type: string, id: string | undefined, values: Data) {
+    rejectPrototypeKeys(values)
     id ??= crypto.randomUUID()
     const data = payload(values)
     try {
@@ -418,6 +421,7 @@ export class DurableProvider implements DBProvider {
   }
 
   async update(type: string, id: string, patch: Data) {
+    rejectPrototypeKeys(patch)
     const changes = structuredClone(patch)
     const prior = await this.#current(type, id, true)
     if (!prior) throw new EntityNotFoundError(type, id, 'update')

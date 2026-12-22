@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { DatabaseService, DatabaseServiceCore } from '../src/worker.js'
-import { createWorkerProvider } from '../src/worker/index.js'
+import { createBasicWorkerProvider, createWorkerProvider } from '../src/worker/index.js'
 
 describe('DatabaseServiceCore (RpcTarget)', () => {
   let service: DatabaseServiceCore
@@ -524,6 +524,17 @@ describe('createWorkerProvider', () => {
     process.off('unhandledRejection', count)
     vi.restoreAllMocks()
     vi.useRealTimers()
+  })
+
+  it('refuses a namespace, which it could not isolate, before any call', () => {
+    const service = new DatabaseServiceCore({ namespace: 'granted' })
+    for (const create of [createWorkerProvider, createBasicWorkerProvider]) {
+      for (const namespace of ['tenant-a', 'granted', '', null, undefined]) {
+        // @ts-expect-error -- the service was opened for one namespace already
+        expect(() => create(service, { namespace })).toThrow('open the service for that namespace')
+      }
+      expect(() => create(service, {})).not.toThrow()
+    }
   })
 
   it('reports a refused subscription once and leaves no rejection unhandled', async () => {
