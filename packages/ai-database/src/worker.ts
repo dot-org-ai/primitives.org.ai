@@ -439,6 +439,12 @@ export interface HybridSearchResult extends SemanticSearchResult {
   $semanticRank: number
 }
 
+/** The methods that Workers RPC adds to a function passed as an argument. */
+interface RpcStubLifetime {
+  dup(): DatabaseEventHandler & Partial<RpcStubLifetime>
+  [Symbol.dispose](): void
+}
+
 /** How long emitters wait for one subscriber's access check before that subscriber misses the event. */
 const DELIVERY_CHECK_MS = 5_000
 
@@ -673,14 +679,20 @@ export class DatabaseServiceCore extends RpcTarget {
     const provider = await this.#provider()
     if ('on' in provider) {
       const providerWithOn = provider as ProviderWithOn
+      // RPC disposes a handler it passed when this call returns, so keep a duplicate
+      const remote = handler as DatabaseEventHandler & Partial<RpcStubLifetime>
+      const kept = remote.dup?.() ?? remote
       const unsubscribe = providerWithOn.on(pattern, async (event: DeserializedEventRow) => {
         // A connection whose access was revoked stops hearing events
         const allowed = await settleWithin(this.#authorize(), DELIVERY_CHECK_MS)
-        if (allowed !== undefined) await handler(event)
+        if (allowed !== undefined) await kept(event)
       })
       // Store unsubscribe function with unique ID
       const handlerId = crypto.randomUUID()
-      this._eventHandlers.set(handlerId, unsubscribe)
+      this._eventHandlers.set(handlerId, () => {
+        unsubscribe()
+        if (kept !== remote) kept[Symbol.dispose]?.()
+      })
       return handlerId
     }
     return ''

@@ -48,4 +48,20 @@ describe('DatabaseService over a service binding', () => {
       expect(errors).toEqual([[expect.stringContaining('namespace is denied'), 'on']])
     )
   })
+
+  it('delivers events, and handler failures, through createWorkerProvider', async () => {
+    const heard: string[] = []
+    const provider = createWorkerProvider((await binding.open()) as DatabaseServiceCore)
+    const stop = provider.on('Rpc.seen', async ({ event }) => {
+      heard.push(event)
+      throw new Error('handler failed')
+    })
+    await scheduler.wait(20)
+    await expect(provider.emit('Rpc.seen', {})).rejects.toThrow('handler failed')
+    expect(heard).toEqual(['Rpc.seen'])
+    stop()
+    await scheduler.wait(20)
+    await provider.emit('Rpc.seen', {})
+    expect(heard).toEqual(['Rpc.seen'])
+  })
 })

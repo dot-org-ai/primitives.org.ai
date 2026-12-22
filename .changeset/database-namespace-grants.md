@@ -32,3 +32,6 @@ subscriber whose `authorize` check takes longer than 5 seconds misses that event
 
 This service keeps its data in memory, so there is nothing to migrate. `DatabaseDO`
 and the names of its objects are not affected.
+
+A handler passed to `on()` over RPC now receives events. Before, Workers RPC released
+it when `on()` returned, and every matching `emit()` then failed.
