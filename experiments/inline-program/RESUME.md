@@ -5007,3 +5007,22 @@ first three attempts separately compare the unchanged held snapshot;
 duplicate after settlement is refused, with physical state stability
 not measured by that existing driver. New independent phase can add
 that explicit terminal-frame comparison. No network endpoint.
+
+Independent abstract Reference/resume hold
+`cbe695deb041a2baf143b520658f9628005b1153`, 8 Cartesian rows of
+Receiver × current writable × fulfill/reject, 64 step rows and 18
+forged proof candidates; initially only shape-checked, candidate
+checker/verdict separate. Symbolic nonwritable lane cannot imply
+mutable descriptors in held linked original. Caller/family mismatch,
+foreign Receiver, activation/occurrence/site, wrong key, mutation of
+current value on failure, duplicate, and stale pre-suspend read
+substitutions are explicit denials.
+
+Independent owned indexed Array original
+`e716e0f91ac46b0c818d66dd01c4bc9d9e453e30`: exact strict TS5.9.3,
+erased JS, typed GraphDL, fixed short [4,5], readonly internal alias
+and bounded index0 read/write, selected direct index0 scalar result.
+Aliased twins return same [6]/6 but different allocation/Receiver.
+No length use/write, index growth, holes, resize, delete, iteration,
+or object inputs/escape. Dormant TS7015 bad nonnumeric index is
+compile-only; scoped Node/Bun 2/2 each, no runtime change.
