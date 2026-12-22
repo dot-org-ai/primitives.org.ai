@@ -5313,3 +5313,19 @@ helper and pulse site, false observed mode or authority. Pure
 Node/Bun1/1 shape tests; checker/actual source lineage pending.
 No runtime change, source widening, permissions, grants, remote
 wire contract, or proof that described effects actually happened.
+
+### Exact owned may-effect summary audit
+
+RPC `4b3507c5aea77107135a102f200a049a3c26bd30` / unchanged P
+`5ce05ee4b3d2247e6b07281e4d16f5f553771c97`, independent archive
+`owned-effects-audit.dgfngZ`. Only scoped
+`structural-esm-owned-effect-summary.test.mjs
+structural-owned-effect-summary-held.test.mjs` Node/Bun 3/3
+each, local paths and DO_NOT_TRACK. Individual hold and shape test
+byte-match ceea8375. Exact 10 source/IR lanes with bounds,
+12 malformed summaries, non-authorizing may semantics, actual reject
+or unselected branch may omit described operation without discrepancy.
+Prepared 20s broad nonterminal at audit. No source/runtime changes.
+
+Next one readonly alias prefix before sole terminal borrow still
+awaits full/shape confirmation; no authoring before gate.
