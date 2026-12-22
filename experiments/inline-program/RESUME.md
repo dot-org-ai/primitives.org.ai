@@ -4846,3 +4846,20 @@ abstract case checker. Prepared broad still nonterminal at audit.
 Next nested-loop original awaits exact shared control syntax; candidate
 focus is distinguishing an outer-labeled pending continue through
 an inner cleanup from a same-public local-continue foil.
+
+Abstract prefix proof prepared scoped full **1112/1113** across 393
+files, sole unchanged historical provenance failure.
+
+Independent nested-target source/phase hold
+`edfe4da056a52a176615fcb299f7ec7efce9bd32` strict TS5.9.3,
+exact erased JavaScript, typed GraphDL envelope, named choose.
+Two bounded real cursors (i bound2, j bound1), inner cleanup sees
+coordinates. Successful outward [6]/6 and abrupt throw17 pairs
+retain identical live6/cleaned2 and ordered writes yet distinguish
+pending outer jump propagated through inner exit vs local jump
+consumed with inner increment/exhaust, and unchanged exact target
+until the final cleanup throw overrides. No advance or publication
+after override. Only scoped `structural-esm-nested-target-oracle.test.mjs`
+Node/Bun 2/2, dormant missing target is a TS diagnostic, never executed.
+Original and held phase evidence only; portable artifact and raw path
+proof remain separate.
