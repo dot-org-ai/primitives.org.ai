@@ -58,6 +58,18 @@
     "zod": "^3.23.0",
     "zod-to-json-schema": "^3.25.1"
   },
+  "peerDependencies": {
+    "@aws-crypto/sha256-js": "^5.0.0 || ^6.0.0",
+    "@smithy/signature-v4": "^5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-crypto/sha256-js": {
+      "optional": true
+    },
+    "@smithy/signature-v4": {
+      "optional": true
+    }
+  },
   "optionalDependencies": {
     "oauth.do": "^0.2.1"
   },

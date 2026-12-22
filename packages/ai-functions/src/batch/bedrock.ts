@@ -158,10 +158,8 @@ async function signRequest(
   }
 
   try {
-    // Optional dependency — present in production, absent in dev/test.
-    // @ts-expect-error - Optional dependency
+    // Optional peer dependencies
     const signatureV4Module = await import('@smithy/signature-v4')
-    // @ts-expect-error - Optional dependency
     const sha256Module = await import('@aws-crypto/sha256-js')
 
     const signer = new signatureV4Module.SignatureV4({
@@ -170,20 +168,25 @@ async function signRequest(
       credentials: {
         accessKeyId: config.accessKeyId,
         secretAccessKey: config.secretAccessKey,
-        sessionToken: config.sessionToken,
+        ...(config.sessionToken !== undefined && { sessionToken: config.sessionToken }),
       },
       sha256: sha256Module.Sha256,
     })
 
+    const { protocol, host, hostname, pathname } = new URL(url)
     const signedRequest = await signer.sign({
       method,
-      headers: Object.fromEntries(headers.entries()),
-      hostname: new URL(url).hostname,
-      path: new URL(url).pathname,
+      // AWS rejects a signature that leaves out the host
+      headers: { ...Object.fromEntries(headers.entries()), host },
+      protocol,
+      hostname,
+      path: pathname,
       body,
     })
 
-    return new Headers(signedRequest.headers as Record<string, string>)
+    // fetch sets the host itself
+    const { host: _host, ...signed } = signedRequest.headers
+    return new Headers(signed)
   } catch {
     getLogger().warn(
       'AWS SDK not available for request signing. Install @smithy/signature-v4 and @aws-crypto/sha256-js'
