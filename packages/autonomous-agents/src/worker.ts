@@ -29,6 +29,7 @@ import { ascendingDates } from 'digital-objects/creation-times'
 import {
   accepted,
   bindOwner,
+  putAll,
   type Answer,
   type Scope,
   type ScopeGrant,
@@ -223,11 +224,12 @@ export class AgentStateDO extends DurableObject<Env> {
     return new Map(agents.flatMap((agent) => (agent ? [[agent.id, agent] as const] : [])))
   }
 
-  /** Writes started without waiting in between commit together. */
-  async #save(...agents: AgentState[]): Promise<void> {
+  /** Stores all of the agents or none. */
+  #save(...agents: AgentState[]): Promise<void> {
     const updatedAt = this.#now()
-    await Promise.all(
-      agents.map((agent) => this.ctx.storage.put(`agent:${agent.id}`, { ...agent, updatedAt }))
+    return putAll(
+      this.ctx.storage,
+      agents.map((agent) => [`agent:${agent.id}`, { ...agent, updatedAt }])
     )
   }
 
@@ -432,6 +434,12 @@ export class AgentStateDO extends DurableObject<Env> {
 }
 
 // ==================== AgentServiceCore ====================
+
+/**
+ * Record how work has ended. It tries twice, as the object may have been reset during the
+ * work. A repetition changes nothing.
+ */
+const settle = <T>(record: () => Promise<T>): Promise<T> => record().catch(record)
 
 /**
  * AgentServiceCore - RpcTarget that provides agent operations
@@ -642,7 +650,8 @@ Only output the JSON, nothing else.`,
     action: string,
     params?: Record<string, unknown>
   ): Promise<ActionResult> {
-    const agent = accepted(await (await this.#owner()).setStatus(agentId, 'acting'))
+    const owner = await this.#owner()
+    const agent = accepted(await owner.setStatus(agentId, 'acting'))
     const startTime = Date.now()
 
     let result: unknown
@@ -701,7 +710,9 @@ Only output the JSON, nothing else.`,
       error = err instanceof Error ? err.message : String(err)
     }
 
-    accepted(await (await this.#owner()).setStatus(agentId, 'idle'))
+    // Recorded before the check, so that revoked access does not leave the agent acting
+    accepted(await settle(() => owner.setStatus(agentId, 'idle')))
+    await this.#owner()
 
     return {
       id: generateId(),
@@ -727,28 +738,41 @@ Only output the JSON, nothing else.`,
     const started = accepted(
       await owner.updateStep(agentId, stepId, { status: 'in_progress' }, planId)
     )
-    const { action, description } = started.step
-    const result = await this.execute(agentId, action, { step: description })
-
-    const status = result.status === 'success' ? 'completed' : 'failed'
-    const outcome = { status, result: result.result } as const
-    accepted(await owner.updateStep(agentId, stepId, outcome, started.planId))
-    return result
+    const finish = (outcome: Pick<PlanStep, 'status' | 'result'>) =>
+      settle(() => owner.updateStep(agentId, stepId, outcome, started.planId))
+    try {
+      const { action, description } = started.step
+      const result = await this.execute(agentId, action, { step: description })
+      const status = result.status === 'success' ? 'completed' : 'failed'
+      accepted(await finish({ status, result: result.result }))
+      return result
+    } catch (error) {
+      const result = error instanceof Error ? error.message : String(error)
+      await finish({ status: 'failed', result }).catch(() => {})
+      throw error
+    }
   }
 
   /**
    * Execute all steps in the plan. Stops at the first failure.
    */
   async executePlan(agentId: string): Promise<ActionResult[]> {
-    const plan = accepted(await (await this.#owner()).updatePlan(agentId, { status: 'executing' }))
+    const owner = await this.#owner()
+    const plan = accepted(await owner.updatePlan(agentId, { status: 'executing' }))
+    const finish = (status: 'completed' | 'failed') =>
+      settle(() => owner.updatePlan(agentId, { status }, plan.id))
     const results: ActionResult[] = []
-    for (const step of plan.steps) {
-      results.push(await this.#runStep(agentId, step.id, plan.id))
-      if (results.at(-1)?.status === 'failure') break
+    try {
+      for (const step of plan.steps) {
+        results.push(await this.#runStep(agentId, step.id, plan.id))
+        if (results.at(-1)?.status === 'failure') break
+      }
+      accepted(await finish(results.at(-1)?.status === 'failure' ? 'failed' : 'completed'))
+    } catch (error) {
+      await finish('failed').catch(() => {})
+      throw error
     }
-
-    const status = results.at(-1)?.status === 'failure' ? 'failed' : 'completed'
-    accepted(await (await this.#owner()).updatePlan(agentId, { status }, plan.id))
+    await this.#owner()
     return results
   }
 

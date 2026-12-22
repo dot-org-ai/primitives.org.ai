@@ -1,5 +1,5 @@
 ---
-"autonomous-agents": minor
+'autonomous-agents': minor
 ---
 
 **Breaking: hosts of the autonomous-agents service must change their configuration.** Until they
@@ -26,4 +26,6 @@ Data now survives a restart. Earlier data existed only in memory, so there is no
 migrate, and it is gone after the deployment, as after any restart before.
 
 Work that is running no longer undoes changes made in the meantime: a terminated agent stays
-terminated, and a plan that is replaced during `executePlan()` stops with an error.
+terminated, and a plan that is replaced during `executePlan()` stops with an error. If access is
+revoked while a model runs, the caller gets `scope_denied`, the agent becomes `idle` again, and
+the step and plan it was executing become `failed`.

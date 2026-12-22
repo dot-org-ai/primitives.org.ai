@@ -145,6 +145,37 @@ describe('storage', () => {
   })
 })
 
+describe('a change to several agents', () => {
+  it('reaches all of them or none', async () => {
+    const [a] = await clients()
+    const { id } = await a.create({ name: 'Large' })
+    const small = await a.create({ name: 'Small' })
+    // Close to the 2 MB limit of a stored value
+    await a.addToMemory(id, 'longTerm', { text: 'x'.repeat(2_150_000) })
+    const message = 'x'.repeat(100_000)
+    await restarted('a', async (owner) => {
+      await expect(owner.broadcast([small.id, id], message)).rejects.toThrow('TOOBIG')
+      await expect(owner.recordDelegation(small.id, id, message)).rejects.toThrow('TOOBIG')
+      expect(await owner.get(small.id)).toEqual(small)
+    })
+  })
+})
+
+describe('a session', () => {
+  it('works again after a failure, without repeating the failed call', async () => {
+    const service = session(async () => ({}))
+    const { id } = await service.create({ name: 'A' })
+    const name = env.AGENT_STATE.idFromName(scopeName(scopeOf('a'))) as never
+    const stub = env.AGENT_STATE.get(name) as unknown as DurableObjectStub<AgentStateDO>
+    await runInDurableObject(stub, (_, state) => state.abort('deployed')).catch(() => {})
+
+    const add = (note: string) => service.addToMemory(id, 'longTerm', { [note]: true })
+    await expect(add('first')).rejects.toThrow()
+    await add('second')
+    expect((await service.getMemory(id)).longTerm).toEqual({ second: true })
+  })
+})
+
 describe('the scope of a deployment', () => {
   const host = (overrides: object) =>
     new AgentService(createExecutionContext(), { ...env, ...overrides })
@@ -197,5 +228,63 @@ describe('the scope of a deployment', () => {
     await expect(session(run, () => granted).execute(id, 'think')).rejects.toThrow('scope_denied')
     granted = true
     await expect(session(run, () => granted).plan(id)).rejects.toThrow('scope_denied')
+  })
+
+  it('leaves no work marked as running when access is revoked meanwhile', async () => {
+    let granted = true
+    const [a] = await clients()
+    const run = async () => {
+      granted = false
+      return { response: 'private' }
+    }
+    const revoked = session(run, () => granted)
+    const start = async () => {
+      granted = true
+      const { id } = await a.create({
+        name: 'A',
+        tools: [{ name: 'look', description: 'Look', parameters: {} }],
+      })
+      await a.plan(id)
+      const steps = ['1', '2'].map((n) => ({
+        id: n,
+        action: 'think',
+        description: 'Think',
+        status: 'pending' as const,
+      }))
+      await a.updatePlan(id, { steps })
+      return id
+    }
+
+    const acting = await start()
+    await expect(revoked.execute(acting, 'think')).rejects.toThrow('scope_denied')
+    expect(await a.get(acting)).toMatchObject({ status: 'idle' })
+
+    const stepping = await start()
+    await expect(revoked.executeStep(stepping, '1')).rejects.toThrow('scope_denied')
+    expect(await a.get(stepping)).toMatchObject({
+      status: 'idle',
+      plan: { steps: [{ status: 'failed', result: 'scope_denied' }, { status: 'pending' }] },
+    })
+
+    const planned = await start()
+    await expect(revoked.executePlan(planned)).rejects.toThrow('scope_denied')
+    const left = await a.get(planned)
+    expect(left).toMatchObject({
+      status: 'idle',
+      plan: { status: 'failed', steps: [{ status: 'failed' }, { status: 'pending' }] },
+    })
+    expect(JSON.stringify(left)).not.toContain('private')
+  })
+
+  it('records the end of an action also when the object was reset meanwhile', async () => {
+    const id = env.AGENT_STATE.idFromName(scopeName(scopeOf('a'))) as never
+    const stub = env.AGENT_STATE.get(id) as unknown as DurableObjectStub<AgentStateDO>
+    const service = session(async () => {
+      await runInDurableObject(stub, (_, state) => state.abort('deployed')).catch(() => {})
+      return { response: 'answer' }
+    })
+    const agent = await service.create({ name: 'A' })
+    expect(await service.execute(agent.id, 'think')).toMatchObject({ result: 'answer' })
+    expect(await service.get(agent.id)).toMatchObject({ status: 'idle' })
   })
 })
