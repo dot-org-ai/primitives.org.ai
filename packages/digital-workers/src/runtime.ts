@@ -15,7 +15,7 @@
 
 import type { Transport, DeliveryResult } from './transports.js'
 import type { WorkerRef } from './types.js'
-import type { SlackTransport } from './transports/slack.js'
+import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
 import { parseApprovalReply } from './transports/email.js'
 
@@ -61,6 +61,8 @@ export interface HumanRequest {
   type: RequestType
   /** Target for the request (channel, email, etc.) */
   target: string
+  /** Slack user IDs or email addresses of the people who may respond */
+  responders?: string[]
   /** Request content/message */
   content: string
   /** Current status */
@@ -91,6 +93,7 @@ export interface HumanRequest {
 export interface CreateRequestData {
   type: RequestType
   target: string
+  responders?: string[]
   content: string
   transport: Transport
   requestedBy?: WorkerRef
@@ -163,6 +166,9 @@ export class InMemoryRequestStore implements HumanRequestStore {
       createdAt: new Date(),
     }
 
+    if (data.responders !== undefined) {
+      request.responders = data.responders
+    }
     if (data.requestedBy !== undefined) {
       request.requestedBy = data.requestedBy
     }
@@ -273,6 +279,14 @@ export interface SubmitResult {
 export interface SubmitRequestData {
   type: RequestType
   target: string
+  /**
+   * Who may respond: Slack user IDs such as `U012AB3CD`, or email addresses.
+   *
+   * Defaults to the target when that is one Slack user or email address. An approval
+   * sent to a Slack channel needs this, because seeing a request in a channel does
+   * not make a person an approver.
+   */
+  responders?: string[]
   content: string
   transport: Transport
   context?: Record<string, unknown>
@@ -374,16 +388,13 @@ export interface ProcessorConfig {
  * const result = await processor.submitRequest({
  *   type: 'approval',
  *   target: '#approvals',
+ *   responders: ['U012AB3CD', 'U045EF6GH'],
  *   content: 'Approve deployment?',
  *   transport: 'slack',
  * })
  *
- * // Handle webhook when user responds
- * await processor.handleWebhook('slack', {
- *   type: 'approval_response',
- *   requestId: result.requestId,
- *   approved: true,
- * })
+ * // Handle the button click. Only the responders can decide.
+ * await processor.handleSlackWebhook({ headers, body })
  * ```
  */
 export class HumanRequestProcessor {
@@ -423,6 +434,9 @@ export class HumanRequestProcessor {
       }
     }
 
+    const problem = respondersProblem(data)
+    if (problem) return { success: false, error: problem }
+
     // Calculate expiration time if timeout specified
     let expiresAt: Date | undefined
     if (data.timeout !== undefined) {
@@ -435,6 +449,10 @@ export class HumanRequestProcessor {
       target: data.target,
       content: data.content,
       transport: data.transport,
+    }
+    const responders = data.transport === 'slack' ? respondersOf(data) : data.responders
+    if (responders !== undefined) {
+      createData.responders = responders
     }
     if (data.requestedBy !== undefined) {
       createData.requestedBy = data.requestedBy
@@ -502,10 +520,16 @@ export class HumanRequestProcessor {
    * An approval completes only on a clear decision. Otherwise the request stays
    * pending and the result says why, so that the approver can be asked again.
    *
-   * An email reply must come from the address that was asked. The From header can
-   * be forged, so the inbound mail handler must verify the sender (SPF, DKIM or
-   * DMARC) first. For a group address or a delegate, check who may decide and
-   * pass an `approval_response` instead.
+   * The response must come from a person who was asked: one of the `responders`, or
+   * else the one Slack user or email address in `target`. Other responses leave the
+   * request pending. A question sent to a Slack channel without `responders` may be
+   * answered by anyone.
+   *
+   * This method trusts `respondedBy` and `from`. For Slack, call
+   * `handleSlackWebhook()`, which verifies the click. An email From header can be
+   * forged, so the inbound mail handler must verify the sender (SPF, DKIM or DMARC)
+   * first. An `approval_response` to an email request without `responders` is not
+   * checked, so check who may decide before you pass one.
    */
   async handleWebhook(transport: Transport, payload: WebhookPayload): Promise<WebhookResult> {
     const { requestId } = payload
@@ -535,7 +559,8 @@ export class HumanRequestProcessor {
     if (payload.type === 'email_reply') {
       const refuse = (error: string): WebhookResult => ({ success: false, requestId, error })
       const from = emailAddress(payload.from)
-      if (request.transport !== 'email' || !from || from !== emailAddress(request.target)) {
+      const asked = respondersOf(request) ?? []
+      if (request.transport !== 'email' || !from || !includesAddress(asked, from)) {
         return refuse(`Reply to request '${requestId}' is not from the person who was asked`)
       }
       result = { via: transport, respondedAt: new Date(), respondedBy: { id: payload.from! } }
@@ -557,6 +582,12 @@ export class HumanRequestProcessor {
         if (reply.notes !== undefined) result.notes = reply.notes
       } else {
         result.answer = payload.content ?? ''
+      }
+    } else if (!mayRespond(request, payload.respondedBy?.id)) {
+      return {
+        success: false,
+        requestId,
+        error: `Response to request '${requestId}' is not from a person who was asked`,
       }
     } else if (request.type === 'approval' && typeof payload.approved !== 'boolean') {
       return {
@@ -615,6 +646,44 @@ export class HumanRequestProcessor {
       success: true,
       requestId,
     }
+  }
+
+  /**
+   * Handle a click on a button that this processor sent to Slack
+   *
+   * Verifies Slack's signature, then records the decision or answer if the person who
+   * clicked was asked. Pass the body exactly as received.
+   */
+  async handleSlackWebhook(request: SlackWebhookRequest): Promise<WebhookResult> {
+    const slack = this.transports.slack
+    if (!slack) return { success: false, error: "Transport 'slack' not configured" }
+
+    const click = await slack.handleWebhook(request)
+    if (!click.success || !click.userId) {
+      return { success: false, error: click.error ?? 'The Slack payload names no user' }
+    }
+    const value = (click.value ?? {}) as { requestId?: unknown; action?: unknown; choice?: unknown }
+    const { requestId, action, choice } = value
+    const respondedBy: WorkerRef = { id: click.userId }
+
+    if (typeof requestId === 'string' && (action === 'approve' || action === 'reject')) {
+      const approved = action === 'approve'
+      return this.handleWebhook('slack', {
+        type: 'approval_response',
+        requestId,
+        approved,
+        respondedBy,
+      })
+    }
+    if (typeof requestId === 'string' && choice !== undefined) {
+      return this.handleWebhook('slack', {
+        type: 'question_response',
+        requestId,
+        answer: choice,
+        respondedBy,
+      })
+    }
+    return { success: false, error: 'The Slack button does not belong to a request' }
   }
 
   /**
@@ -787,6 +856,52 @@ export class HumanRequestProcessor {
       }
     }, this.checkIntervalMs)
   }
+}
+
+type Addressed = Pick<HumanRequest, 'type' | 'target' | 'transport' | 'responders'>
+
+// Names such as @ann can be changed by their owner, so only IDs identify a person.
+const SLACK_USER_ID = /^[UW][A-Z0-9_]+$/
+
+/** The people who were asked, or undefined when the request does not say */
+function respondersOf(request: Addressed): string[] | undefined {
+  if (request.responders) return request.responders
+  const { transport, target } = request
+  const one = transport === 'email' || (transport === 'slack' && SLACK_USER_ID.test(target))
+  return one ? [target] : undefined
+}
+
+/** Why nobody could respond to a request, if so */
+function respondersProblem(request: Addressed): string | undefined {
+  const { type, transport, target, responders } = request
+  const needed = responders !== undefined || (transport === 'slack' && type === 'approval')
+  if (needed && !respondersOf(request)?.length) {
+    return `Nobody could answer the request to '${target}'. Set \`responders\` to the people who may.`
+  }
+  for (const responder of responders ?? []) {
+    const valid =
+      transport === 'slack' ? SLACK_USER_ID.test(responder) : emailAddress(responder) !== undefined
+    if (!valid) {
+      const kind = transport === 'slack' ? 'a Slack user ID such as U012AB3CD' : 'an email address'
+      return `Responder "${responder}" is not ${kind}`
+    }
+  }
+  return undefined
+}
+
+/** Whether a response that is not an email reply comes from a person who was asked */
+function mayRespond(request: Addressed, id: string | undefined): boolean {
+  if (request.transport === 'email') {
+    const from = emailAddress(id)
+    return !request.responders || (!!from && includesAddress(request.responders, from))
+  }
+  const asked = respondersOf(request)
+  if (!asked) return request.type !== 'approval'
+  return id !== undefined && asked.includes(id)
+}
+
+function includesAddress(addresses: string[], address: string): boolean {
+  return addresses.some((candidate) => emailAddress(candidate) === address)
 }
 
 /** The bare address in a From header such as `Ann Lee <ann@example.com>`, in lower case */

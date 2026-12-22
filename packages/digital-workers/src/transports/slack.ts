@@ -76,8 +76,8 @@ export async function verifySlackSignature(
   body: string,
   signingSecret: string
 ): Promise<boolean> {
-  // Slack signatures have the format "v0=<hex>"
-  if (!signature.startsWith('v0=')) {
+  // Slack signatures have the format "v0=<hex>". Anyone could sign with an empty secret.
+  if (!signingSecret || !signature.startsWith('v0=')) {
     return false
   }
 
@@ -422,9 +422,9 @@ export interface WebhookHandlerResult {
  *   context: { version: '2.1.0' },
  * })
  *
- * // Handle webhook
+ * // Record a click, if it comes from a person who was asked
  * app.post('/slack/events', async (req, res) => {
- *   const result = await slack.handleWebhook(req)
+ *   const result = await processor.handleSlackWebhook(req)
  *   res.json({ ok: result.success })
  * })
  * ```
@@ -623,6 +623,10 @@ export class SlackTransport {
 
   /**
    * Handle incoming webhook from Slack (button interactions, etc.)
+   *
+   * Verifies the signature, then reports who clicked what. It does not know who was
+   * asked: use `HumanRequestProcessor.handleSlackWebhook()`, which checks that, or
+   * compare `userId` with the people you asked before you act on a click.
    *
    * @param request - Webhook request with headers and body
    */
@@ -1096,7 +1100,7 @@ export class SlackTransport {
     // Check timestamp to prevent replay attacks (5 minutes)
     const now = Math.floor(Date.now() / 1000)
     const requestTimestamp = parseInt(timestamp, 10)
-    if (Math.abs(now - requestTimestamp) > 300) {
+    if (!(Math.abs(now - requestTimestamp) <= 300)) {
       return false
     }
 
@@ -1114,14 +1118,16 @@ export class SlackTransport {
    */
   private parseWebhookPayload(request: SlackWebhookRequest): SlackInteractionPayload | null {
     try {
-      if (typeof request.body === 'string') {
+      // The signature covers the raw body, so prefer it to a body parsed by someone else.
+      const body = request.rawBody || request.body
+      if (typeof body === 'string') {
         // URL-encoded payload (application/x-www-form-urlencoded)
-        if (request.body.startsWith('payload=')) {
-          const decoded = decodeURIComponent(request.body.slice(8))
+        if (body.startsWith('payload=')) {
+          const decoded = decodeURIComponent(body.slice(8))
           return JSON.parse(decoded) as SlackInteractionPayload
         }
         // JSON payload
-        return JSON.parse(request.body) as SlackInteractionPayload
+        return JSON.parse(body) as SlackInteractionPayload
       }
       return request.body as SlackInteractionPayload
     } catch (error) {

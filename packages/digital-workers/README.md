@@ -199,6 +199,33 @@ await decide.yesNo('Should we proceed?', context)
 await decide.prioritize(['Task 1', 'Task 2', 'Task 3'])
 ```
 
+## Who May Decide
+
+`createHumanRequestProcessor()` sends requests to Slack or email and records the answers. A response counts only when it comes from a person who was asked:
+
+| Request sent to | Who may respond |
+|---|---|
+| A Slack user ID or an email address | That person |
+| A Slack channel or a group address, with `responders` | The people in `responders` |
+| A Slack channel, without `responders` | Nobody for an approval, so `submitRequest()` refuses to send it. Anyone in the channel for a question |
+
+```typescript
+await processor.submitRequest({
+  type: 'approval',
+  target: '#deployments',
+  responders: ['U012AB3CD', 'U045EF6GH'], // Slack user IDs, not names
+  content: 'Deploy v2.1.0 to production?',
+  transport: 'slack',
+})
+
+// In the route that receives Slack interactions, with the body exactly as received
+await processor.handleSlackWebhook({ headers, body })
+```
+
+Any other response returns `success: false` with a reason, and the request stays pending. `handleSlackWebhook()` verifies Slack's signature. An email From header can be forged, so verify the sender (SPF, DKIM or DMARC) before you pass a reply to `handleWebhook()`.
+
+An email reply approves only when its first line holds a clear decision, such as "APPROVED". Show `result.notes` to a person before you act: a condition on a later line is not always recognized.
+
 ## How It Fits Together
 
 ```
