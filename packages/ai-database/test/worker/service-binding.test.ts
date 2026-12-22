@@ -1,7 +1,8 @@
 /** Calls DatabaseService through a service binding, so every call crosses real Workers RPC. */
-import { SELF } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
-import type { DatabaseService, DatabaseServiceCore } from '../../src/worker.js'
+import { createExecutionContext, SELF } from 'cloudflare:test'
+import { describe, expect, it, vi } from 'vitest'
+import { DatabaseService, type DatabaseServiceCore } from '../../src/worker.js'
+import { createWorkerProvider } from '../../src/worker/db-provider.js'
 
 // SELF is a service binding to this package's Worker. RPC makes every method async.
 const binding = SELF as unknown as Pick<DatabaseService, 'open'>
@@ -14,8 +15,53 @@ describe('DatabaseService over a service binding', () => {
   })
 
   it('accepts calls on open() before it resolves', async () => {
-    const post = await binding.open('bound').create('Post', { title: 'Named' })
+    const post = await binding.open().create('Post', { title: 'Named' })
     expect(await binding.open('bound').get('Post', post.$id)).toMatchObject({ title: 'Named' })
-    expect(await binding.open('other').get('Post', post.$id)).toBeNull()
+  })
+
+  it('refuses a namespace other than the configured one', async () => {
+    for (const namespace of ['other', 'default', 'Bound'])
+      await expect((async () => binding.open(namespace).list('Post'))()).rejects.toThrow(
+        'Access to this namespace is denied'
+      )
+    for (const namespace of ['', 'a/b', 'bound '])
+      await expect((async () => binding.open(namespace).list('Post'))()).rejects.toThrow(
+        'Invalid namespace ID'
+      )
+  })
+
+  it('refuses to open until a namespace is configured', () => {
+    const worker = new DatabaseService(createExecutionContext() as never, {} as never)
+    for (const namespace of [undefined, 'default', 'bound']) {
+      expect(() => worker.open(namespace)).toThrow('Set DATABASE_NAMESPACE')
+      expect(() => worker.connect(namespace)).toThrow('Set DATABASE_NAMESPACE')
+    }
+  })
+
+  it('reports a refused subscription through createWorkerProvider', async () => {
+    const errors: unknown[][] = []
+    const provider = createWorkerProvider(binding.open('other'), {
+      onError: (error, method) => void errors.push([(error as Error).message, method]),
+    })
+    provider.on('Post.*', () => {})()
+    await vi.waitFor(() =>
+      expect(errors).toEqual([[expect.stringContaining('namespace is denied'), 'on']])
+    )
+  })
+
+  it('delivers events, and handler failures, through createWorkerProvider', async () => {
+    const heard: string[] = []
+    const provider = createWorkerProvider((await binding.open()) as DatabaseServiceCore)
+    const stop = provider.on('Rpc.seen', async ({ event }) => {
+      heard.push(event)
+      throw new Error('handler failed')
+    })
+    await scheduler.wait(20)
+    await expect(provider.emit('Rpc.seen', {})).rejects.toThrow('handler failed')
+    expect(heard).toEqual(['Rpc.seen'])
+    stop()
+    await scheduler.wait(20)
+    await provider.emit('Rpc.seen', {})
+    expect(heard).toEqual(['Rpc.seen'])
   })
 })

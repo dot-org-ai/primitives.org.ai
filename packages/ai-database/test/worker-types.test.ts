@@ -157,18 +157,17 @@ describe('Worker Mock Type Compatibility', () => {
   })
 
   describe('DatabaseServiceCore (RpcTarget)', () => {
-    it('should be instantiable without arguments', () => {
-      const service = new DatabaseServiceCore()
-      expect(service).toBeInstanceOf(DatabaseServiceCore)
+    it('should refuse to start without a namespace', () => {
+      expect(() => new DatabaseServiceCore(undefined as never)).toThrow('Set DATABASE_NAMESPACE')
     })
 
     it('should be instantiable with namespace', () => {
-      const service = new DatabaseServiceCore('test-namespace')
+      const service = new DatabaseServiceCore({ namespace: 'test-namespace' })
       expect(service).toBeInstanceOf(DatabaseServiceCore)
     })
 
     it('accepts the statuses it used to declare and returns the canonical ones', async () => {
-      const service = new DatabaseServiceCore('action-status')
+      const service = new DatabaseServiceCore({ namespace: 'action-status' })
       const { id } = (await service.createAction({ action: 'embed', actor: 'system' }))!
 
       expect(await service.updateAction(id, { status: 'approved' })).toMatchObject({
@@ -188,7 +187,7 @@ describe('Worker Mock Type Compatibility', () => {
     })
 
     it('should have CRUD methods with proper signatures', () => {
-      const service = new DatabaseServiceCore()
+      const service = new DatabaseServiceCore({ namespace: 'test' })
 
       // Type check: methods should exist with proper signatures
       expectTypeOf(service.get).toBeFunction()
@@ -199,7 +198,7 @@ describe('Worker Mock Type Compatibility', () => {
     })
 
     it('should have search methods with proper signatures', () => {
-      const service = new DatabaseServiceCore()
+      const service = new DatabaseServiceCore({ namespace: 'test' })
 
       expectTypeOf(service.search).toBeFunction()
       expectTypeOf(service.semanticSearch).toBeFunction()
@@ -207,7 +206,7 @@ describe('Worker Mock Type Compatibility', () => {
     })
 
     it('should have relationship methods with proper signatures', () => {
-      const service = new DatabaseServiceCore()
+      const service = new DatabaseServiceCore({ namespace: 'test' })
 
       expectTypeOf(service.relate).toBeFunction()
       expectTypeOf(service.unrelate).toBeFunction()

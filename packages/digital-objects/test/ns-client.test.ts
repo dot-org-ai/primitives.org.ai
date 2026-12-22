@@ -27,7 +27,7 @@ describe('NSClient', () => {
       expect(newClient).toBeInstanceOf(NSClient)
     })
 
-    it('should use default namespace when not provided', async () => {
+    it('should leave the namespace to the server when not provided', async () => {
       const defaultNsClient = new NSClient({
         baseUrl: 'https://example.com',
         fetch: mockFetch as typeof fetch,
@@ -40,10 +40,7 @@ describe('NSClient', () => {
 
       await defaultNsClient.listNouns()
 
-      expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('ns=default'),
-        expect.any(Object)
-      )
+      expect(mockFetch).toHaveBeenCalledWith('https://example.com/nouns', expect.any(Object))
     })
 
     it('should strip trailing slash from base URL', async () => {

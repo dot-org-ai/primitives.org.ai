@@ -1,17 +1,16 @@
 {
   "name": "digital-objects",
-  "main": "dist/worker.js",
+  "main": "dist/worker-exports.js",
   "compatibility_date": "2024-09-25",
+  "compatibility_flags": ["nodejs_compat"],
+  // Required. The worker refuses callers until its one namespace is set. Use the name that
+  // existing data is stored under: "default" if callers never sent one. See the README.
+  // "vars": { "NS_NAMESPACE": "default" },
   "durable_objects": {
-    "bindings": [
-      { "name": "NS", "class_name": "NS" },
-      { "name": "DIGITAL_OBJECTS", "class_name": "DigitalObjectsWorker" }
-    ]
+    "bindings": [{ "name": "NS", "class_name": "NS" }]
   },
-  "migrations": [
-    { "tag": "v1", "new_classes": ["NS"] },
-    { "tag": "v2", "new_classes": ["DigitalObjectsWorker"] }
-  ],
+  // NS stores its data in SQLite, so new_classes would leave it unable to serve a request.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NS"] }],
   "r2_buckets": [
     { "binding": "STORAGE", "bucket_name": "digital-objects-storage" }
   ]
