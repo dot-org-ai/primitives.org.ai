@@ -38,6 +38,9 @@ const result = await createSnapshot(provider, r2, 'my-namespace', {
 // { key: 'snapshots/my-namespace/1234567890.json', ... }
 ```
 
+If that key is taken, because another snapshot was made in the same millisecond, the name gets a
+suffix. Use the returned `key`.
+
 ### Restoring from Snapshot
 
 Restore state to a provider:
@@ -58,6 +61,7 @@ await restoreSnapshot(provider, r2, 'my-namespace', 'snapshots/my-namespace/1234
 interface Snapshot {
   version: number          // Schema version
   timestamp: number        // Unix timestamp
+  wal?: string             // How far it covers the WAL. Earlier versions left it out.
   namespace: string        // Namespace identifier
   nouns: Noun[]            // All noun definitions
   verbs: Verb[]            // All verb definitions
@@ -101,6 +105,9 @@ async function restore(r2: R2Bucket) {
 
 For continuous backup, use the write-ahead log to capture every operation.
 
+Append an entry **after** the write itself is stored. A snapshot counts every entry that was there
+when it started as covered, so an entry that comes before its write can be lost.
+
 ### Appending to WAL
 
 ```typescript
@@ -131,6 +138,19 @@ await appendWAL(r2, 'my-namespace', {
 })
 ```
 
+### The order of entries
+
+An entry sorts after every entry whose append had finished before it. This holds for several
+writers, after a restart, and when a clock is behind or steps back. Await each append before the
+next write to the same records: appends that run at the same time sort by `timestamp`, and those of
+one process and one millisecond by the order of the calls.
+
+To find its place, each append lists the WAL once before it writes. R2 bills both as Class A
+operations.
+
+The keys look like `wal/my-namespace/1734800000000_000000_<writer>_<call>.json`. Entries of earlier
+versions, such as `wal/my-namespace/1734800000000.json`, are read in the same order.
+
 ### WAL Entry Types
 
 ```typescript
@@ -154,8 +174,11 @@ import { replayWAL } from 'digital-objects'
 const count = await replayWAL(provider, r2, 'my-namespace')
 console.log(`Replayed ${count} entries`)
 
-// Replay entries after a timestamp
-const count = await replayWAL(provider, r2, 'my-namespace', lastSnapshotTime)
+// Replay what a snapshot does not cover: pass the snapshot, or its timestamp
+const count = await replayWAL(provider, r2, 'my-namespace', snapshot)
+
+// Replay entries after any other time
+const count = await replayWAL(provider, r2, 'my-namespace', Date.now() - 60_000)
 ```
 
 ### Compacting WAL
@@ -170,10 +193,20 @@ const snapshot = await createSnapshot(provider, r2, 'my-namespace', {
   timestamp: true,
 })
 
-// Compact WAL entries older than the snapshot
-const deleted = await compactWAL(r2, 'my-namespace', snapshot.timestamp)
+// Delete the WAL entries that the snapshot covers
+const deleted = await compactWAL(r2, 'my-namespace', snapshot)
 console.log(`Compacted ${deleted} WAL entries`)
 ```
+
+`compactWAL()` reads from the stored snapshot what it covers, and deletes nothing else. Without a
+third argument it uses `latest.json`. With a time that is not that of a snapshot, it deletes the
+entries before it that `latest.json` covers. It returns 0 if there is no such snapshot, or if an
+earlier version made it.
+
+When it deletes the last entry, it leaves one small object that ends in `_compacted.json`. Keep it:
+it tells a writer whose clock is behind where the WAL ended.
+
+Do not make two snapshots of one namespace at the same time.
 
 ### WAL + Snapshot Strategy
 
@@ -191,7 +224,7 @@ async function initialize(provider: DigitalObjectsProvider, r2: R2Bucket) {
     await restoreSnapshot(provider, r2, 'production')
 
     // Replay WAL entries after snapshot
-    const replayed = await replayWAL(provider, r2, 'production', snapshot.timestamp)
+    const replayed = await replayWAL(provider, r2, 'production', snapshot)
     console.log(`Restored from snapshot, replayed ${replayed} WAL entries`)
   }
 }
@@ -379,7 +412,7 @@ export default {
     await createSnapshot(ns, env.STORAGE, 'default')
 
     // Compact old WAL entries
-    await compactWAL(env.STORAGE, 'default', result.timestamp)
+    await compactWAL(env.STORAGE, 'default', result)
 
     console.log(`Backup completed: ${result.key}`)
   },

@@ -79,7 +79,10 @@ export function exportsEverything(open: () => Promise<Run> | Run) {
       expect(await contents(streamed, nouns, verbs)).toEqual(expected)
 
       let stored = ''
-      const bucket = { put: async (_: string, value: string) => void (stored = value) }
+      const bucket = {
+        put: async (_: string, value: string) => void (stored = value),
+        list: async () => ({ objects: [] }),
+      }
       await createSnapshot(source, bucket as never, 'shop')
       const snapshot = JSON.parse(stored) as { things: unknown[]; actions: unknown[] }
       expect([snapshot.things.length, snapshot.actions.length]).toEqual([

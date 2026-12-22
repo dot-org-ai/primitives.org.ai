@@ -593,11 +593,11 @@ await appendWAL(r2, 'my-namespace', {
   timestamp: Date.now(),
 })
 
-// Replay WAL entries
-const replayed = await replayWAL(provider, r2, 'my-namespace', lastSnapshotTimestamp)
+// Replay the WAL entries that the snapshot does not cover
+const replayed = await replayWAL(provider, r2, 'my-namespace', snapshot)
 
-// Clean up old WAL entries
-const deleted = await compactWAL(r2, 'my-namespace', snapshotTimestamp)
+// Delete the WAL entries that it covers
+const deleted = await compactWAL(r2, 'my-namespace', snapshot)
 ```
 
 ### JSONL Export/Import

@@ -1,0 +1,205 @@
+/** The WAL and snapshots, on a real R2 bucket. */
+import { env } from 'cloudflare:test'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryProvider } from '../src/memory-provider.js'
+import {
+  appendWAL,
+  compactWAL,
+  createSnapshot,
+  replayWAL,
+  restoreSnapshot,
+  type WALEntry,
+} from '../src/r2-persistence.js'
+
+declare module 'cloudflare:test' {
+  interface ProvidedEnv {
+    BACKUPS: R2Bucket
+  }
+}
+
+const T = 1_766_400_000_000
+const r2 = () => env.BACKUPS
+let ns: string
+beforeEach(() => {
+  ns = crypto.randomUUID()
+})
+
+const set = (n: unknown, timestamp = T, id = 'a'): WALEntry => ({
+  type: 'create',
+  noun: 'Post',
+  id,
+  data: { n },
+  timestamp,
+})
+const append = (n: unknown, timestamp?: number) => appendWAL(r2(), ns, set(n, timestamp))
+const keys = async () => (await r2().list({ prefix: `wal/${ns}/` })).objects.map(({ key }) => key)
+/** An entry under the key that earlier versions gave it */
+const old = (n: unknown, timestamp: number) =>
+  r2().put(`wal/${ns}/${timestamp}.json`, JSON.stringify(set(n, timestamp)))
+
+/** The values of `n` in the order in which a replay stores them */
+async function replayed(after?: Parameters<typeof replayWAL>[3]) {
+  const target = new MemoryProvider()
+  const order: unknown[] = []
+  const put = target.put.bind(target)
+  target.put = ((noun: string, data: { n: unknown }, id: string) => {
+    order.push(data.n)
+    return put(noun, data, id)
+  }) as typeof target.put
+  expect(await replayWAL(target, r2(), ns, after)).toBe(order.length)
+  return order
+}
+
+describe('the order of the WAL', () => {
+  it('keeps every entry of one millisecond', async () => {
+    for (const n of [1, 2, 3]) await append(n)
+    expect(await replayed()).toEqual([1, 2, 3])
+    await Promise.all(Array.from({ length: 20 }, (_, n) => append(n + 4)))
+    expect(await replayed()).toEqual(Array.from({ length: 23 }, (_, n) => n + 1))
+  })
+
+  it('is the order of writing when the clock steps back', async () => {
+    for (const [n, step] of [0, -5_000, -4_999, 1, -9_000, 2].entries()) await append(n, T + step)
+    expect(await replayed()).toEqual([0, 1, 2, 3, 4, 5])
+    expect((await keys()).every((key, i, all) => !i || all[i - 1]! < key)).toBe(true)
+  })
+
+  it('holds across writers and restarts whose clocks differ', async () => {
+    const writers: (typeof appendWAL)[] = []
+    for (const _ of [0, 1]) {
+      vi.resetModules()
+      writers.push((await import('../src/r2-persistence.js')).appendWAL)
+    }
+    expect(writers[0]).not.toBe(writers[1])
+    for (let n = 0; n < 6; n++) await writers[n % 2]!(r2(), ns, set(n, n % 2 ? T - 60_000 : T))
+    expect(await replayed()).toEqual([0, 1, 2, 3, 4, 5])
+    // At the same moment, neither loses an entry
+    await Promise.all(
+      writers.flatMap((write) => [write(r2(), ns, set('x')), write(r2(), ns, set('x'))])
+    )
+    expect(await replayed()).toHaveLength(10)
+  })
+
+  it('counts on in one millisecond without end', async () => {
+    await r2().put(`wal/${ns}/${T}_999999_w_1.json`, JSON.stringify(set(1)))
+    for (const n of [2, 3]) await append(n)
+    expect(await replayed()).toEqual([1, 2, 3])
+  })
+
+  it('takes in the keys of earlier versions', async () => {
+    await old(1, T - 1)
+    await old(2, T)
+    await append(3)
+    await old(4, T + 1)
+    await append(5)
+    await old(6, T + 2)
+    expect(await replayed()).toEqual([1, 2, 3, 4, 5, 6])
+    expect(await replayed(T)).toEqual([4, 5, 6])
+  })
+
+  it('leaves out namespaces whose name continues this one', async () => {
+    await append(1)
+    await appendWAL(r2(), `${ns}/other`, set(2))
+    expect(await replayed()).toEqual([1])
+  })
+
+  it('refuses a timestamp that has no place in it', async () => {
+    for (const timestamp of [NaN, -1, Infinity])
+      await expect(append(1, timestamp)).rejects.toThrow('timestamp')
+  })
+})
+
+describe('snapshots and the WAL', () => {
+  const at = async <T>(time: number, work: () => Promise<T>) => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(time)
+    try {
+      return await work()
+    } finally {
+      clock.mockRestore()
+    }
+  }
+  const snapshot = (time: number, options?: { timestamp: boolean }) =>
+    at(time, () => createSnapshot(new MemoryProvider(), r2(), ns, options))
+
+  for (const timestamp of [true, false])
+    it(`keep what a writer with a slow clock adds after ${
+      timestamp ? 'a dated' : 'the latest'
+    } one`, async () => {
+      await append(1)
+      const { timestamp: time, ...result } = await snapshot(T + 10, { timestamp })
+      await append(2, T - 5_000)
+      expect(await replayed(time)).toEqual([2])
+      expect(await replayed({ timestamp: time, ...result })).toEqual([2])
+      expect(await compactWAL(r2(), ns, time)).toBe(1)
+      expect(await replayed()).toEqual([2])
+    })
+
+  it('keep the order after the WAL was compacted to nothing', async () => {
+    await append(1)
+    const first = await snapshot(T + 10)
+    expect(await compactWAL(r2(), ns)).toBe(1)
+    await append(2, T - 5_000)
+    expect(await replayed(first)).toEqual([2])
+    expect(await compactWAL(r2(), ns)).toBe(0)
+    expect(await compactWAL(r2(), ns, T + 10)).toBe(0)
+    expect(await replayed(T + 10)).toEqual([2])
+
+    // One small object stays, however often this happens
+    for (const n of [1, 2]) {
+      await snapshot(T + 20 + n)
+      await compactWAL(r2(), ns)
+    }
+    expect(await keys()).toHaveLength(1)
+  })
+
+  it('delete nothing without a snapshot that covers it', async () => {
+    for (const n of [1, 2, 3]) await append(n, T + n)
+    expect(await compactWAL(r2(), ns)).toBe(0)
+    expect(await compactWAL(r2(), ns, T + 3)).toBe(0)
+    // A snapshot of an earlier version does not say what it covers
+    await r2().put(`snapshots/${ns}/latest.json`, JSON.stringify({ version: 1, timestamp: T + 4 }))
+    expect(await compactWAL(r2(), ns, T + 4)).toBe(0)
+    await snapshot(T + 5)
+    expect(await compactWAL(r2(), ns, T + 3)).toBe(2)
+    await append(4, T + 6)
+    expect(await compactWAL(r2(), ns, T + 100)).toBe(1)
+    expect(await replayed()).toEqual([4])
+  })
+
+  it('count only what the stored snapshot covers when an older one replaced it', async () => {
+    await append(1)
+    const slow = new MemoryProvider()
+    const listVerbs = slow.listVerbs.bind(slow)
+    slow.listVerbs = async () => {
+      await append(2)
+      await snapshot(T + 20)
+      return listVerbs()
+    }
+    await at(T + 10, () => createSnapshot(slow, r2(), ns))
+    expect(await compactWAL(r2(), ns)).toBe(1)
+    expect(await replayed()).toEqual([2])
+  })
+
+  it('of one millisecond do not replace each other', async () => {
+    const results = []
+    for (const name of ['one', 'two']) {
+      const source = new MemoryProvider()
+      await source.create('Post', {}, name)
+      results.push(await at(T, () => createSnapshot(source, r2(), ns, { timestamp: true })))
+    }
+    expect(results[0]!.key).toBe(`snapshots/${ns}/${T}.json`)
+    for (const [i, name] of ['one', 'two'].entries()) {
+      const target = new MemoryProvider()
+      await restoreSnapshot(target, r2(), ns, results[i]!.key)
+      expect(await target.get(name)).not.toBeNull()
+    }
+  })
+
+  it('read more than one page of the WAL', async () => {
+    await Promise.all(Array.from({ length: 1_005 }, (_, n) => append(n, T + n)))
+    await append('last', T - 1)
+    expect((await replayed()).at(-1)).toBe('last')
+    await snapshot(T + 5_000)
+    expect(await compactWAL(r2(), ns)).toBe(1_006)
+  })
+})

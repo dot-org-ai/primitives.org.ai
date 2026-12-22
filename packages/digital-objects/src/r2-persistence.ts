@@ -6,15 +6,20 @@
  */
 
 import { putThing } from './put-thing.js'
+import { ValidationError } from './errors.js'
 import { DEFAULT_LIMIT } from './types.js'
 import type { DigitalObjectsProvider, ExportPage, Noun, Verb, Thing, Action } from './types.js'
 
 // The root entry point also serves ordinary Node consumers. Expose only
 // the operations used here so it works without ambient Worker declarations.
 interface SnapshotBucket {
-  put(key: string, value: string): Promise<unknown>
-  get(key: string): Promise<{ text(): Promise<string>; json<T>(): Promise<T> } | null>
-  list(options: { prefix: string; cursor?: string }): Promise<{
+  /** Gives null if the condition fails */
+  put(key: string, value: string, options?: { onlyIf: object }): Promise<unknown>
+  get(
+    key: string,
+    options?: { range: { offset: number; length: number } }
+  ): Promise<{ text(): Promise<string>; json<T>(): Promise<T> } | null>
+  list(options: { prefix: string; cursor?: string; startAfter?: string }): Promise<{
     objects: readonly { key: string }[]
     truncated?: boolean
     cursor?: string
@@ -28,6 +33,8 @@ interface SnapshotBucket {
 export interface Snapshot {
   version: number
   timestamp: number
+  /** The position in the WAL up to which the snapshot covers it. Earlier versions left it out. */
+  wal?: string
   namespace: string
   nouns: Noun[]
   verbs: Verb[]
@@ -62,6 +69,8 @@ export interface SnapshotResult {
   key: string
   size: number
   timestamp: number
+  /** The position in the WAL up to which the snapshot covers it */
+  wal: string
 }
 
 type Kinds = { things: Thing<unknown>; actions: Action<unknown> }
@@ -112,28 +121,83 @@ async function collect<Item>(items: AsyncIterable<Item>): Promise<Item[]> {
   return all
 }
 
-/** The WAL entries of a namespace, oldest first */
-async function listWAL(r2: SnapshotBucket, namespace: string) {
-  const entries: { key: string; timestamp: number }[] = []
+/** A place in the WAL: a time, and a count for entries that cannot have a time of their own */
+interface Position {
+  time: number
+  count: number
+}
+
+interface WALObject extends Position {
+  key: string
+  /** Left by compaction. It holds the position of the last entry that is gone. */
+  compacted: boolean
+}
+
+const START: Position = { time: 0, count: 0 }
+const LAST_COUNT = 999_999
+
+const comparePositions = (a: Position, b: Position) => a.time - b.time || a.count - b.count
+
+// Text of positions sorts like the positions, and after `<time>.json`, the key of earlier versions
+const formatPosition = ({ time, count }: Position) =>
+  `${String(time).padStart(13, '0')}_${String(count).padStart(6, '0')}`
+
+function parsePosition(text: string): Position | undefined {
+  const [, time, count] = /^(\d+(?:\.\d+)?)(?:_(\d+))?/.exec(text) ?? []
+  return time === undefined ? undefined : { time: Number(time), count: Number(count ?? 0) }
+}
+
+/** What the WAL of a namespace holds, in the order of writing. With `from`, at least all since then. */
+async function listWAL(r2: SnapshotBucket, namespace: string, from?: number): Promise<WALObject[]> {
+  const prefix = `wal/${namespace}/`
+  const objects: WALObject[] = []
   let cursor: string | undefined
   do {
     // R2 lists at most 1,000 objects at a time
-    const page = await r2.list({ prefix: `wal/${namespace}/`, ...(cursor && { cursor }) })
+    const page = await r2.list({
+      prefix,
+      ...(from !== undefined && { startAfter: prefix + String(from).padStart(13, '0') }),
+      ...(cursor && { cursor }),
+    })
     for (const { key } of page.objects) {
-      entries.push({
-        key,
-        timestamp: parseInt(key.split('/').pop()?.replace('.json', '') ?? '0'),
-      })
+      const name = key.slice(prefix.length)
+      const position = parsePosition(name)
+      // A slash means another namespace, such as shop/eu for shop
+      if (position && !name.includes('/'))
+        objects.push({ ...position, key, compacted: name.endsWith('_compacted.json') })
     }
     cursor = page.truncated ? page.cursor : undefined
   } while (cursor)
-  return entries.sort((a, b) => a.timestamp - b.timestamp)
+  return objects.sort((a, b) => comparePositions(a, b) || (a.key < b.key ? -1 : 1))
+}
+
+/** Which entries a stored snapshot covers. Undefined if there is none, or if it does not say. */
+async function readCoverage(
+  r2: SnapshotBucket,
+  key: string
+): Promise<{ timestamp: number; wal: Position } | undefined> {
+  // createSnapshot() writes these fields first, so the rest can stay in R2
+  const head = await (await r2.get(key, { range: { offset: 0, length: 256 } }))?.text()
+  const [, timestamp, wal] = /"timestamp":\s*(\d+),\s*"wal":\s*"([\d._]+)"/.exec(head ?? '') ?? []
+  return wal ? { timestamp: Number(timestamp), wal: parsePosition(wal)! } : undefined
+}
+
+const latestSnapshot = (namespace: string) => `snapshots/${namespace}/latest.json`
+
+/** The same for the snapshot that was made at this time */
+async function coverageAt(r2: SnapshotBucket, namespace: string, timestamp: number) {
+  for (const key of [`snapshots/${namespace}/${timestamp}.json`, latestSnapshot(namespace)]) {
+    const coverage = await readCoverage(r2, key)
+    if (coverage?.timestamp === timestamp) return coverage.wal
+  }
+  return undefined
 }
 
 /**
  * Create a complete snapshot of all data
  *
  * It is not a moment in time: what is written meanwhile may be in it or not. See `exportLines()`.
+ * It covers the WAL entries that were there when it started.
  */
 export async function createSnapshot(
   provider: DigitalObjectsProvider,
@@ -142,6 +206,7 @@ export async function createSnapshot(
   options?: SnapshotOptions
 ): Promise<SnapshotResult> {
   const timestamp = Date.now()
+  const wal = formatPosition((await listWAL(r2, namespace)).at(-1) ?? START)
 
   // Collect all data
   const [nouns, verbs] = await Promise.all([provider.listNouns(), provider.listVerbs()])
@@ -152,6 +217,7 @@ export async function createSnapshot(
   const snapshot: Snapshot = {
     version: 1,
     timestamp,
+    wal,
     namespace,
     nouns,
     verbs,
@@ -160,16 +226,24 @@ export async function createSnapshot(
   }
 
   const content = JSON.stringify(snapshot, null, 2)
-  const key = options?.timestamp
-    ? `snapshots/${namespace}/${timestamp}.json`
-    : `snapshots/${namespace}/latest.json`
-
-  await r2.put(key, content)
+  let key = latestSnapshot(namespace)
+  if (options?.timestamp) {
+    key = `snapshots/${namespace}/${timestamp}.json`
+    // Another snapshot of the same millisecond stays
+    const onlyIf = new Headers({ 'If-None-Match': '*' })
+    if ((await r2.put(key, content, { onlyIf })) === null) {
+      key = `snapshots/${namespace}/${timestamp}_${crypto.randomUUID()}.json`
+      await r2.put(key, content)
+    }
+  } else {
+    await r2.put(key, content)
+  }
 
   return {
     key,
     size: content.length,
     timestamp,
+    wal,
   }
 }
 
@@ -182,7 +256,7 @@ export async function restoreSnapshot(
   namespace: string,
   snapshotKey?: string
 ): Promise<void> {
-  const key = snapshotKey ?? `snapshots/${namespace}/latest.json`
+  const key = snapshotKey ?? latestSnapshot(namespace)
   const obj = await r2.get(key)
 
   if (!obj) {
@@ -227,29 +301,70 @@ export async function restoreSnapshot(
   }
 }
 
+/** Tells the entries of this process from others. Workers have no random numbers at load time. */
+let writer: string | undefined
+let appended = 0
+
 /**
  * Append an operation to the WAL
+ *
+ * Call it after the write itself is stored. An entry sorts after every entry whose append had
+ * finished before, whoever wrote it and whatever the clocks say, so await each append before the
+ * next write to the same records. Appends that run at the same time sort by timestamp, and those of
+ * one process and one millisecond by the order of the calls. Each append also lists the WAL once.
  */
 export async function appendWAL(
   r2: SnapshotBucket,
   namespace: string,
   entry: WALEntry
 ): Promise<void> {
-  const key = `wal/${namespace}/${entry.timestamp}.json`
-  await r2.put(key, JSON.stringify(entry))
+  const time = Math.trunc(entry.timestamp)
+  if (!(time >= 0 && time < Infinity))
+    throw new ValidationError('A WAL entry needs a timestamp', [
+      { field: 'timestamp', message: 'Expected milliseconds since 1970' },
+    ])
+  writer ??= crypto.randomUUID()
+  const own = `_${writer}_`
+  const call = String(++appended).padStart(12, '0')
+
+  let position: Position = { time, count: 0 }
+  for (const last of await listWAL(r2, namespace, time)) {
+    // A later call of this process that was faster
+    const [, theirs] = last.key.split(own)
+    if (theirs && theirs > call) continue
+    if (comparePositions(last, position) < 0) continue
+    position =
+      last.count < LAST_COUNT
+        ? { time: last.time, count: last.count + 1 }
+        : { time: Math.floor(last.time) + 1, count: 0 }
+  }
+  await r2.put(
+    `wal/${namespace}/${formatPosition(position)}${own}${call}.json`,
+    JSON.stringify(entry)
+  )
 }
 
 /**
- * Replay WAL entries on top of current state
+ * Replay WAL entries on top of current state, in the order of writing
+ *
+ * Pass the restored snapshot, or its timestamp, as `after` to replay what it does not cover. Any
+ * other timestamp replays the entries whose time is later.
  */
 export async function replayWAL(
   provider: DigitalObjectsProvider,
   r2: SnapshotBucket,
   namespace: string,
-  afterTimestamp?: number
+  after?: number | Pick<Snapshot, 'timestamp' | 'wal'>
 ): Promise<number> {
+  const { timestamp = undefined, wal = undefined } =
+    typeof after === 'object' ? after : { timestamp: after }
+  const covered = wal
+    ? parsePosition(wal)
+    : timestamp && (await coverageAt(r2, namespace, timestamp))
   const entries = (await listWAL(r2, namespace)).filter(
-    (e) => !afterTimestamp || e.timestamp > afterTimestamp
+    (entry) =>
+      !entry.compacted &&
+      (covered ? comparePositions(entry, covered) > 0 : !timestamp || entry.time > timestamp)
   )
 
   let replayed = 0
@@ -288,21 +403,53 @@ export async function replayWAL(
 }
 
 /**
- * Compact WAL by deleting entries older than the latest snapshot
+ * Compact WAL by deleting the entries that a stored snapshot covers
+ *
+ * The snapshot is the one given, by result or by timestamp, or else the latest. With any other
+ * timestamp, it deletes the entries before that time that the latest snapshot covers. Without a
+ * snapshot, or with one of an earlier version, which does not say what it covers, it deletes nothing.
  */
 export async function compactWAL(
   r2: SnapshotBucket,
   namespace: string,
-  beforeTimestamp?: number
+  before?: number | Pick<SnapshotResult, 'key'>
 ): Promise<number> {
-  const toDelete = (await listWAL(r2, namespace))
-    .filter(({ timestamp }) => !beforeTimestamp || timestamp < beforeTimestamp)
-    .map(({ key }) => key)
+  let covered: Position | undefined
+  let time = Infinity
+  if (typeof before === 'object') {
+    covered = (await readCoverage(r2, before.key))?.wal
+  } else {
+    if (before) covered = await coverageAt(r2, namespace, before)
+    if (!covered) {
+      covered = (await readCoverage(r2, latestSnapshot(namespace)))?.wal
+      if (before) time = before
+    }
+  }
+  if (!covered) return 0
+
+  const objects = await listWAL(r2, namespace)
+  const old = objects.filter(
+    (object) => comparePositions(object, covered) <= 0 && object.time < time
+  )
+  const last = old.at(-1)
+  if (!last) return 0
+  if (last === objects.at(-1)) {
+    // Something must stay to tell a writer whose clock is behind where the WAL ended
+    if (last.compacted) {
+      old.pop()
+    } else {
+      await r2.put(
+        `wal/${namespace}/${formatPosition(last)}_compacted.json`,
+        JSON.stringify({ type: 'compacted' })
+      )
+    }
+  }
 
   // R2 deletes at most 1,000 objects at a time
-  for (let i = 0; i < toDelete.length; i += 1000) await r2.delete(toDelete.slice(i, i + 1000))
+  for (let i = 0; i < old.length; i += 1000)
+    await r2.delete(old.slice(i, i + 1000).map(({ key }) => key))
 
-  return toDelete.length
+  return old.filter(({ compacted }) => !compacted).length
 }
 
 /**
