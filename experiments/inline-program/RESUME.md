@@ -5660,3 +5660,27 @@ accepted accumulator but never invokes subsequent site or publishes.
 Use six exact proven dense itineraries and private callback profile
 rather than new effect/array authority. No seedless, sparse, host,
 species, array args or wire expansion, no authored successor yet.
+
+### Exact traversal join and first explicit-seed Reduce hold
+
+Dense Filter scoped 20s full **1193/1194** across 437 files,
+historical authored-mock provenance sole. Joined RPC
+`061d6bf02d69cb1fdcabf90ca37cdad266f1535c` / P
+`4dc815f5e6bccadc756dc9648c908fa1c4e35330` independently archived
+`traversal-audit.cFI2Zd`. Scoped Node/Bun four named files
+`structural-esm-owned-array-traversal.test.mjs`,
+`structural-esm-linked-array-filter.test.mjs`,
+`structural-esm-linked-array-map.test.mjs`,
+`structural-esm-linked-sparse-array-map.test.mjs`; 7/7 each, local
+paths and DO_NOT_TRACK; independent combined hold+test byte exact.
+Prepared traversal broader pending at audit.
+
+Independent explicit-seed Reduce hold
+`df6ed6864fac22e88dd18693145edf3663e91c03`: six exact typed/erased
+native dense itineraries, typed GraphDL, initial scalar2 and private
+binary callback, prior accumulator and owned write order, same
+[17]/17 successes yet different accepted accumulator chain. Early
+throw17 retains only seed2; late throw17 retains 11, no further
+callback or publication; no output array. Unseeded source is
+compile-only and not executed. Scoped peer Node/Bun2/2 each.
+No implementation or broader run by auditor.
