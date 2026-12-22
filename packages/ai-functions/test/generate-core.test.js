@@ -124,7 +124,7 @@ metadata:
     describe('type: slides', () => {
         it('generates presentation slides', async () => {
             mockAICall.mockResolvedValue('---\ntheme: default\n---\n\n# Title\n\nContent');
-            const result = await generate('slides', 'quarterly review presentation', {
+            await generate('slides', 'quarterly review presentation', {
                 format: 'slidev',
                 slides: 10,
             });
@@ -150,10 +150,6 @@ describe('generate as tagged template', () => {
     });
     it('should convert objects to YAML in templates (conceptual)', async () => {
         mockAICall.mockResolvedValue('Generated content');
-        const context = {
-            brand: 'TechCo',
-            audience: 'developers',
-        };
         // This would be: generate`content for ${{ context }}`
         // The object would be converted to YAML
         const prompt = `content for\ncontext:\n  brand: TechCo\n  audience: developers`;

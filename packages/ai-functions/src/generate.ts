@@ -13,8 +13,6 @@ import {
   generateText as sdkGenerateText,
   streamText as sdkStreamText,
   Output,
-  type GenerateTextResult,
-  type StreamTextResult,
   type LanguageModel,
 } from 'ai'
 import { schema as convertSchema, type SimpleSchema } from './schema.js'

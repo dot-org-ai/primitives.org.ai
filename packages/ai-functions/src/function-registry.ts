@@ -6,7 +6,6 @@
  */
 
 import { generateObject } from './generate.js'
-import type { SimpleSchema } from './schema.js'
 import type {
   AIFunctionDefinition,
   JSONSchema,
@@ -21,7 +20,7 @@ import type {
   FunctionRegistry,
 } from './types.js'
 import { PENDING_HUMAN_RESULT_SYMBOL } from './types.js'
-import { schema as convertSchema, type SimpleSchema as SimpleSchemaType } from './schema.js'
+import { type SimpleSchema as SimpleSchemaType } from './schema.js'
 import { getLogger } from './logger.js'
 import { runInSandbox, type SandboxEnv } from './sandbox.js'
 

@@ -28,15 +28,12 @@ import {
   getTelemetryProvider,
   createAIMetrics,
   SemanticAttributes,
-  MetricNames,
   type Tracer,
   type Meter,
   type Logger,
   type Span,
   type SpanAttributes,
   type TelemetryProvider,
-  type Counter,
-  type Histogram,
 } from '@org.ai/types'
 
 // Package info

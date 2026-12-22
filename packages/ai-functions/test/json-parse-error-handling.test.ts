@@ -89,7 +89,7 @@ describe('JSON.parse vulnerability demonstration', () => {
    */
   describe('fallback behavior with || "{}"', () => {
     it('empty string falls back to {}', () => {
-      const args = '' || '{}'
+      const args = ('' as string) || '{}'
       expect(() => JSON.parse(args)).not.toThrow()
       expect(JSON.parse(args)).toEqual({})
     })

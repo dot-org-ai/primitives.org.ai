@@ -17,9 +17,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import type { BatchQueue } from '../src/batch-queue.js'
 import {
   createBatch,
-  BatchQueue,
   registerBatchAdapter,
   type BatchAdapter,
   type BatchItem,

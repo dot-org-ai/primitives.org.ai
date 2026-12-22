@@ -23,16 +23,7 @@
  * ```
  */
 
-import {
-  ai,
-  write,
-  list,
-  is,
-  configure,
-  MemoryCache,
-  withRetry,
-  GenerationCache,
-} from '../src/index.js'
+import { ai, write, configure } from '../src/index.js'
 
 // ============================================================================
 // Types
@@ -84,7 +75,7 @@ interface APIResponse<T = unknown> {
  * id = "your-kv-namespace-id"
  * ```
  */
-async function handleRequest(request: Request, env: Env): Promise<Response> {
+async function handleRequest(request: Request, _env: Env): Promise<Response> {
   const startTime = Date.now()
   const requestId = crypto.randomUUID()
 
@@ -113,7 +104,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
 
     // Process based on action
     let result: unknown
-    let cached = false
+    const cached = false
 
     switch (body.action) {
       case 'generate':
@@ -273,33 +264,11 @@ class RateLimiter {
   }
 }
 
-/**
- * Request caching utility
- */
-class RequestCache {
-  private cache: GenerationCache
-
-  constructor() {
-    this.cache = new GenerationCache({
-      defaultTTL: 3600000, // 1 hour
-      maxSize: 1000,
-    })
-  }
-
-  async get(key: string): Promise<unknown | null> {
-    return this.cache.get({ prompt: key, model: 'cache' })
-  }
-
-  async set(key: string, value: unknown): Promise<void> {
-    await this.cache.set({ prompt: key, model: 'cache' }, value)
-  }
-}
-
 // ============================================================================
 // Streaming Response Handler
 // ============================================================================
 
-async function handleStreamingRequest(request: Request, env: Env): Promise<Response> {
+export async function handleStreamingRequest(request: Request, _env: Env): Promise<Response> {
   const { input } = (await request.json()) as { input: string }
 
   // Configure for streaming
@@ -345,7 +314,6 @@ async function simulateWorkerExecution(): Promise<void> {
   console.log('\n=== Simulating Cloudflare Worker Execution ===\n')
 
   const rateLimiter = new RateLimiter(10, 10000) // 10 requests per 10 seconds
-  const cache = new RequestCache()
 
   // Simulate various API requests
   const testRequests = [

@@ -142,7 +142,7 @@ describe('Batch Blog Post Generation', () => {
         it('processes items in order', async () => {
             const batch = createBatch({ provider: 'openai' });
             const titles = ['First', 'Second', 'Third'];
-            const items = titles.map((title, i) => batch.add(`Write about: ${title}`, { customId: `item_${i}` }));
+            titles.forEach((title, i) => batch.add(`Write about: ${title}`, { customId: `item_${i}` }));
             await batch.submit();
             const results = await batch.wait();
             expect(results[0].id).toBe('item_0');

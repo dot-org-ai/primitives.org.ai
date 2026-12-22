@@ -23,7 +23,6 @@ import {
   AgenticLoop,
   createTool,
   createToolset,
-  type Tool,
 } from '../src/index.js'
 import { z } from 'zod'
 
@@ -64,8 +63,7 @@ Consider:
 async function factFinderAgent(question: string): Promise<AgentResult> {
   console.log(`\n[Fact Finder] Researching: ${question.substring(0, 50)}...`)
 
-  const { facts, sources, confidence } =
-    await ai`Research this question and provide factual information:
+  const { facts, confidence } = await ai`Research this question and provide factual information:
 "${question}"
 
 Provide your response with:
@@ -91,7 +89,7 @@ Provide your response with:
 async function analystAgent(findings: string[]): Promise<AgentResult> {
   console.log('\n[Analyst Agent] Analyzing findings...')
 
-  const { analysis, gaps, confidence } = await ai`Critically analyze these research findings:
+  const { analysis, confidence } = await ai`Critically analyze these research findings:
 ${findings.map((f, i) => `${i + 1}. ${f}`).join('\n')}
 
 Provide:
@@ -119,7 +117,7 @@ async function synthesizerAgent(allResults: AgentResult[]): Promise<string> {
 
   const synthesis = await write`Create a comprehensive research summary from these findings:
 
-${allFindings.map((f, i) => `- ${f}`).join('\n')}
+${allFindings.map((f) => `- ${f}`).join('\n')}
 
 Structure the summary with:
 1. Executive Summary (2-3 sentences)
@@ -225,7 +223,7 @@ const analyzeTool = createTool({
   },
 })
 
-async function toolBasedResearch(topic: string): Promise<void> {
+async function toolBasedResearch(_topic: string): Promise<void> {
   console.log('\n--- Tool-Based Research Agent ---')
 
   const loop = new AgenticLoop({

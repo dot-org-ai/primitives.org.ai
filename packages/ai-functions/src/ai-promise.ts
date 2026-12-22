@@ -35,12 +35,10 @@ import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
 import {
   isInRecordingMode,
-  getCurrentItemPlaceholder,
   captureOperation,
   createBatchMap,
   BatchMapPromise,
 } from './batch-map.js'
-import { getModel } from './context.js'
 
 // ============================================================================
 // Streaming Types
@@ -92,16 +90,6 @@ interface Dependency {
   path: string[]
 }
 
-/** Map callback recording */
-interface MapRecording {
-  operations: Array<{
-    type: 'ai' | 'is' | 'list' | 'lists' | 'extract' | 'other'
-    prompt: string
-    dependencies: Dependency[]
-  }>
-  capturedStubs: AIPromise<unknown>[]
-}
-
 /** Options for AIPromise creation */
 export interface AIPromiseOptions extends FunctionOptions {
   /** The type of generation */
@@ -118,14 +106,8 @@ export interface AIPromiseOptions extends FunctionOptions {
 // Global State
 // ============================================================================
 
-/** Current recording context for map() */
-let currentRecording: MapRecording | null = null
-
 /** Pending promises for batch resolution */
 const pendingPromises = new Set<AIPromise<unknown>>()
-
-/** Promise resolution queue */
-let resolutionScheduled = false
 
 // ============================================================================
 // AIPromise Implementation
@@ -418,11 +400,10 @@ export class AIPromise<T> implements PromiseLike<T> {
     // Override the resolve to first get the list items
     // Type assertion: BatchMapPromise.resolve is a public method that we're replacing
     // with a compatible async function returning Promise<U[]>
-    const self = this
     Object.defineProperty(mapPromise, 'resolve', {
-      value: async function (): Promise<U[]> {
+      value: async (): Promise<U[]> => {
         // First, resolve the list
-        const items = await self.resolve()
+        const items = await this.resolve()
 
         if (!Array.isArray(items)) {
           throw new Error('Cannot map over non-array result')
@@ -456,11 +437,10 @@ export class AIPromise<T> implements PromiseLike<T> {
     callback: (item: T extends (infer I)[] ? I : T, index: number) => U
   ): BatchMapPromise<U> {
     const mapPromise = new BatchMapPromise<U>([], [], { immediate: true })
-    const self = this
 
     Object.defineProperty(mapPromise, 'resolve', {
-      value: async function (): Promise<U[]> {
-        const items = await self.resolve()
+      value: async (): Promise<U[]> => {
+        const items = await this.resolve()
         if (!Array.isArray(items)) {
           throw new Error('Cannot map over non-array result')
         }
@@ -482,11 +462,10 @@ export class AIPromise<T> implements PromiseLike<T> {
     callback: (item: T extends (infer I)[] ? I : T, index: number) => U
   ): BatchMapPromise<U> {
     const mapPromise = new BatchMapPromise<U>([], [], { deferred: true })
-    const self = this
 
     Object.defineProperty(mapPromise, 'resolve', {
-      value: async function (): Promise<U[]> {
-        const items = await self.resolve()
+      value: async (): Promise<U[]> => {
+        const items = await this.resolve()
         if (!Array.isArray(items)) {
           throw new Error('Cannot map over non-array result')
         }
@@ -671,11 +650,6 @@ const PROXY_HANDLERS: ProxyHandler<AIPromise<unknown>> = {
     // Track property access for schema inference
     target.accessedProps.add(prop)
 
-    // If we're in recording mode, record this access
-    if (currentRecording) {
-      // Just track the access, don't create new promise
-    }
-
     // Return a new AIPromise for the property path
     return new AIPromise<unknown>(target.prompt, {
       ...target['_options'],
@@ -719,55 +693,6 @@ function getNestedValue(obj: unknown, path: string[]): unknown {
     current = (current as Record<string, unknown>)[key]
   }
   return current
-}
-
-/**
- * Analyze the result of a map callback to build batch schema
- */
-function analyzeRecordingResult(result: unknown, recording: MapRecording): SimpleSchema {
-  if (result === null || result === undefined) {
-    return { result: 'The result' }
-  }
-
-  if (typeof result !== 'object') {
-    return { result: 'The result' }
-  }
-
-  // Build schema from the result structure
-  const schema: Record<string, SimpleSchema> = {}
-
-  for (const [key, value] of Object.entries(result)) {
-    if (isAIPromise(value)) {
-      // This is a reference to an AI operation
-      const aiPromise = getRawPromise(value as AIPromise<unknown>)
-
-      // Infer schema from the promise's accessed properties or type
-      if (aiPromise.accessedProps.size > 0) {
-        schema[key] = Object.fromEntries(
-          Array.from(aiPromise.accessedProps).map((p) => [p, `The ${p}`])
-        )
-      } else {
-        // Access private _options through type-safe assertion
-        const options = (aiPromise as unknown as { _options: AIPromiseOptions })._options
-        const type = options?.type
-        if (type === 'boolean') {
-          schema[key] = 'true | false'
-        } else if (type === 'list') {
-          schema[key] = ['List items']
-        } else {
-          schema[key] = `The ${key}`
-        }
-      }
-    } else if (typeof value === 'object' && value !== null) {
-      // Recursively analyze nested objects
-      schema[key] = analyzeRecordingResult(value, recording) as SimpleSchema
-    } else {
-      // Literal value - include as-is
-      schema[key] = `Value: ${JSON.stringify(value)}`
-    }
-  }
-
-  return schema
 }
 
 /**

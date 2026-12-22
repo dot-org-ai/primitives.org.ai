@@ -31,12 +31,7 @@
  * @packageDocumentation
  */
 
-import {
-  AIPromise,
-  createAITemplateFunction,
-  parseTemplateWithDependencies,
-  isAIPromise,
-} from './ai-promise.js'
+import { AIPromise, createAITemplateFunction, parseTemplateWithDependencies } from './ai-promise.js'
 import { generateObject, generateText } from './generate.js'
 import type { SimpleSchema } from './schema.js'
 import type {
@@ -583,8 +578,8 @@ export const read = createAITemplateFunction<string>('text')
  * The actual implementation will use Stagehand or Playwright for browser automation.
  * Do not rely on this function in production code until it is fully implemented.
  *
- * @param urlOrStrings - URL string or template literal
- * @param args - Template literal values
+ * @param _urlOrStrings - URL string or template literal
+ * @param _args - Template literal values
  * @returns Browser automation interface with do, extract, screenshot, and close methods
  *
  * @example
@@ -597,8 +592,8 @@ export const read = createAITemplateFunction<string>('text')
  * ```
  */
 export async function browse(
-  urlOrStrings: string | TemplateStringsArray,
-  ...args: unknown[]
+  _urlOrStrings: string | TemplateStringsArray,
+  ..._args: unknown[]
 ): Promise<{
   do: (action: string) => Promise<void>
   extract: (query: string) => Promise<unknown>

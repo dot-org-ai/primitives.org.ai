@@ -210,7 +210,7 @@ describe.skipIf(!hasAPI)('defineFunction Evals', () => {
     // ==========================================================================
     describe('function registry and tools', () => {
         it('registers functions in the registry', () => {
-            const fn = define.generative({
+            define.generative({
                 name: 'testRegistration',
                 args: { input: 'Test input' },
                 output: 'string',

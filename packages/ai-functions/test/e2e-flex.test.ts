@@ -9,7 +9,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { configure, resetContext, getExecutionTier, isFlexAvailable } from '../src/context.js'
-import { getFlexAdapter, type BatchItem, type BatchResult } from '../src/batch-queue.js'
+import { getFlexAdapter, type BatchItem } from '../src/batch-queue.js'
 
 // Import the OpenAI adapter to register it
 import { configureOpenAI } from '../src/batch/openai.js'
@@ -197,7 +197,7 @@ describe.skipIf(skipReason)(liveTitle('E2E Flex Tier Processing', skipReason), (
       const duration = Date.now() - startTime
 
       expect(results).toHaveLength(10)
-      results.forEach((result, i) => {
+      results.forEach((result) => {
         expect(result.status).toBe('completed')
       })
 

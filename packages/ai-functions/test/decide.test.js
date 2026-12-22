@@ -76,11 +76,6 @@ describe('decide() - LLM as Judge', () => {
         });
         it('supports complex criteria descriptions', async () => {
             const decide = createMockDecide();
-            const requirements = {
-                performance: 'high',
-                maintainability: 'critical',
-                teamExperience: 'junior',
-            };
             mockDecide.mockResolvedValue({ approach: 'A' });
             // Criteria would have requirements as YAML
             await decide `best architecture considering team and requirements`({ approach: 'A' }, { approach: 'B' });
@@ -176,7 +171,7 @@ describe('decide() with options', () => {
         // Complex decisions might benefit from extended thinking
         const mockDecideWithThinking = vi.fn().mockResolvedValue('Option A');
         // Simulating how decide might use thinking
-        const decision = mockDecideWithThinking('complex criteria', ['A', 'B'], {
+        mockDecideWithThinking('complex criteria', ['A', 'B'], {
             thinking: 'high',
         });
         expect(mockDecideWithThinking).toHaveBeenCalledWith('complex criteria', ['A', 'B'], { thinking: 'high' });
@@ -233,7 +228,7 @@ describe('decide() edge cases', () => {
         const option = { content: 'Some text' };
         mockDecide.mockResolvedValue(option);
         // Single option - essentially asking "is this good enough?"
-        const result = await decide `meets quality standards`(option);
+        await decide `meets quality standards`(option);
         expect(mockDecide).toHaveBeenCalledWith('meets quality standards', [option]);
     });
     it('handles complex nested objects', async () => {

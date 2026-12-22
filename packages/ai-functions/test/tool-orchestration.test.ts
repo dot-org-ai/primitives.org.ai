@@ -5,25 +5,13 @@
  * Tests are written first (TDD RED phase) - implementation follows.
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { z } from 'zod'
 
 // Import types and classes we'll implement
-import {
-  AgenticLoop,
-  ToolRouter,
-  ToolValidator,
-  type Tool,
-  type ToolResult,
-  type LoopOptions,
-  type LoopResult,
-  type ValidationResult,
-} from '../src/tool-orchestration.js'
+import { AgenticLoop, ToolRouter, ToolValidator, type Tool } from '../src/tool-orchestration.js'
 
 // Mock model for testing
-const createMockModel = () => ({
-  generate: vi.fn(),
-})
 
 // Sample tools for testing
 const calculatorTool: Tool = {
@@ -158,7 +146,7 @@ describe('AgenticLoop', () => {
           finishReason: 'stop',
         })
 
-      const result = await loop.run({
+      await loop.run({
         model: { generate: mockGenerate } as any,
         prompt: 'Calculate 10 + 5',
       })

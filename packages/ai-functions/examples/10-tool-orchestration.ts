@@ -28,7 +28,6 @@ import {
   createAgenticLoop,
   type Tool,
   type ToolCall,
-  type LoopResult,
 } from '../src/index.js'
 import { z } from 'zod'
 
@@ -172,7 +171,7 @@ const databaseTool = createTool({
 /**
  * Wrap a tool with logging middleware
  */
-function withLogging<T extends Tool>(tool: T): Tool {
+export function withLogging<T extends Tool>(tool: T): Tool {
   return wrapTool(tool, {
     before: (params) => {
       console.log(`  [LOG] Calling ${tool.name} with:`, JSON.stringify(params).substring(0, 100))
@@ -192,7 +191,7 @@ function withLogging<T extends Tool>(tool: T): Tool {
 /**
  * Create a toolset with common wrappers
  */
-function createProductionToolset(...tools: Tool[]): Tool[] {
+export function createProductionToolset(...tools: Tool[]): Tool[] {
   return tools.map((tool) => {
     // Apply wrappers in order
     let wrapped: Tool = tool

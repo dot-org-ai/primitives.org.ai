@@ -13,15 +13,7 @@
  * ```
  */
 
-import {
-  write,
-  list,
-  configure,
-  EmbeddingCache,
-  MemoryCache,
-  GenerationCache,
-  withRetry,
-} from '../src/index.js'
+import { write, list, configure, GenerationCache } from '../src/index.js'
 
 // ============================================================================
 // Document Store (In-memory for this example)

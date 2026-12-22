@@ -140,18 +140,14 @@ let asyncLocalStorage: {
   run: <T>(store: ExecutionContext, callback: () => T) => T
 } | null = null
 
-// Lazy initialization of AsyncLocalStorage
-let asyncLocalStorageInitialized = false
-
 // Initialize synchronously if possible (for Node.js environments)
 if (typeof process !== 'undefined' && process.versions?.node) {
   import('async_hooks')
     .then(({ AsyncLocalStorage }) => {
       asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>()
-      asyncLocalStorageInitialized = true
     })
     .catch(() => {
-      asyncLocalStorageInitialized = true
+      // No AsyncLocalStorage here: keep the global fallback
     })
 }
 

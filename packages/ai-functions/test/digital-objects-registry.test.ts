@@ -7,14 +7,13 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createMemoryProvider } from 'digital-objects'
 import type { DigitalObjectsProvider } from 'digital-objects'
+import type { DigitalObjectsFunctionRegistry } from '../src/digital-objects-registry.js'
 import {
   createDigitalObjectsRegistry,
-  DigitalObjectsFunctionRegistry,
   FUNCTION_NOUNS,
   FUNCTION_VERBS,
 } from '../src/digital-objects-registry.js'
 import { defineFunction } from '../src/index.js'
-import type { DefinedFunction } from '../src/types.js'
 
 describe('createDigitalObjectsRegistry', () => {
   let provider: DigitalObjectsProvider
@@ -24,7 +23,7 @@ describe('createDigitalObjectsRegistry', () => {
   })
 
   it('creates a registry with nouns defined', async () => {
-    const registry = await createDigitalObjectsRegistry({ provider })
+    await createDigitalObjectsRegistry({ provider })
 
     // Check that nouns were defined
     const nouns = await provider.listNouns()
@@ -37,7 +36,7 @@ describe('createDigitalObjectsRegistry', () => {
   })
 
   it('creates a registry with verbs defined', async () => {
-    const registry = await createDigitalObjectsRegistry({ provider })
+    await createDigitalObjectsRegistry({ provider })
 
     // Check that verbs were defined
     const verbs = await provider.listVerbs()

@@ -150,7 +150,6 @@ async function safeEmit(emit: TraceMiddlewareOptions['emit'], event: TraceEvent)
   } catch (err) {
     if (!_hasWarnedEmit) {
       _hasWarnedEmit = true
-      // eslint-disable-next-line no-console
       console.warn(
         `[ai-functions/traceMiddleware] emit() threw — subsequent emit errors will be silenced. ${
           err instanceof Error ? err.message : String(err)
