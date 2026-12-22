@@ -67,8 +67,34 @@ export interface ScopeOwners<Owner> {
 }
 
 /**
+ * Calls the object through one stub, so that calls arrive in order. A stub can stay broken
+ * after a failure, for example when the object is reset, so the next call takes a new one.
+ * The failed call is not repeated, because it may have had an effect.
+ */
+function lasting<Owner>(get: () => Owner): Owner {
+  let stub: Owner | undefined
+  const call = async (method: string, args: unknown[]) => {
+    const used = (stub ??= get())
+    try {
+      return await (used as Record<string, (...args: unknown[]) => unknown>)[method]!(...args)
+    } catch (error) {
+      if (stub === used) stub = undefined
+      throw error
+    }
+  }
+  return new Proxy({} as Owner & object, {
+    // It is no promise, though it is resolved from one
+    get: (_, method) =>
+      typeof method === 'string' && method !== 'then'
+        ? (...args: unknown[]) => call(method, args)
+        : undefined,
+  })
+}
+
+/**
  * Like {@link bindScope}, but the returned function resolves to the Durable Object that
- * owns the scope. `binding` tells a host without the binding what to configure.
+ * owns the scope. Only its methods can be used. They stay usable after a call has failed.
+ * `binding` tells a host without the binding what to configure.
  */
 export function bindOwner<Owner>(
   owners: ScopeOwners<Owner> | undefined,
@@ -80,8 +106,28 @@ export function bindOwner<Owner>(
   let owner: Owner | undefined
   return async () => {
     const name = await resolve()
-    return (owner ??= owners.get(owners.idFromName(name) as never))
+    return (owner ??= lasting(() => owners.get(owners.idFromName(name) as never)))
   }
+}
+
+interface EntryWriter {
+  put(entries: Record<string, unknown>): Promise<void>
+}
+
+/**
+ * Store all entries or none. Without a transaction, the entries before one that is too
+ * large stay written, even within a single `put()`.
+ */
+export async function putAll(
+  storage: { transaction(write: (tx: EntryWriter) => Promise<void>): Promise<void> },
+  entries: [key: string, value: unknown][]
+): Promise<void> {
+  await storage.transaction(async (tx) => {
+    // One call accepts 128 keys
+    for (let i = 0; i < entries.length; i += 128) {
+      await tx.put(Object.fromEntries(entries.slice(i, i + 128)))
+    }
+  })
 }
 
 /**
