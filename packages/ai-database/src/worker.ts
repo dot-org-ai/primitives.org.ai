@@ -397,6 +397,7 @@ import {
   readOrder,
   readParams,
   readTime,
+  readWeight,
   whereSql,
 } from './worker/filters.js'
 import { mergeEntity } from './merge-entity.js'
@@ -3646,14 +3647,7 @@ export class DatabaseDO extends DurableObjectBase {
       'rrfK',
     ])
 
-    const {
-      type: rawType,
-      query: rawQuery,
-      where,
-      ftsWeight: rawFtsWeight = 0.5,
-      semanticWeight: rawSemanticWeight = 0.5,
-      rrfK: rawRrfK = 60,
-    } = body
+    const { type: rawType, query: rawQuery, where } = body
 
     if (!rawType) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
@@ -3666,9 +3660,9 @@ export class DatabaseDO extends DurableObjectBase {
     const type = rawType as string
     const query = rawQuery as string
     const limit = readCount(body.limit, 'limit') ?? 10
-    const ftsWeight = rawFtsWeight as number
-    const semanticWeight = rawSemanticWeight as number
-    const rrfK = rawRrfK as number
+    const ftsWeight = readWeight(body.ftsWeight, 'ftsWeight') ?? 0.5
+    const semanticWeight = readWeight(body.semanticWeight, 'semanticWeight') ?? 0.5
+    const rrfK = readWeight(body.rrfK, 'rrfK') ?? 60
 
     // Get FTS results
     const ftsRanks = new Map<string, number>()

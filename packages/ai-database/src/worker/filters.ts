@@ -273,6 +273,15 @@ export function readMinScore(value: unknown): number | undefined {
   return value
 }
 
+/** Read a weight, or another number that scores are computed with */
+export function readWeight(value: unknown, name: string): number | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw invalid(name, 'must be a number, zero or more')
+  }
+  return value
+}
+
 /** Read the names of the fields to search in */
 export function readFields(value: unknown): string[] | undefined {
   if (value === undefined || value === null) return undefined

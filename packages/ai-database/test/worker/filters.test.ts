@@ -264,6 +264,20 @@ it('deletes nothing when it cannot read how far to go', async () => {
   })
 })
 
+it('refuses a weight that is not a number, zero or more', async () => {
+  await insertData(stub, { id: 'a', type: 'Post', data: { title: 'x' } })
+  const ask = (options: Row) =>
+    doJSON(stub, '/search/hybrid', { type: 'Post', query: 'x', ...options })
+  for (const name of ['ftsWeight', 'semanticWeight', 'rrfK']) {
+    for (const value of ['1', 'high', -1, [], {}, true]) {
+      await refused(await ask({ [name]: value }), name)
+    }
+    for (const value of [0, 0.7, null, undefined]) {
+      expect(await idsOf(await ask({ [name]: value }))).toEqual(['a'])
+    }
+  }
+})
+
 it('refuses an option that it does not know', async () => {
   const query = { type: 'Post', query: 'x' }
   const bodies: Array<[string, Row, string]> = [
