@@ -5889,3 +5889,9 @@ choose body or publication. Later/self reference TS2372/TS2373
 static only, never native; no linked TDZ execution claim.
 Node/Bun2/2 scoped authored exact, normalized prior-read row
 repin same sources and model-focused1/1 each. No runtime edits.
+
+### Ordered two-formal defaults: independent scoped audit
+- Exact P `d3e655c20854bf84d841f59b64446a2d375abb93` / RPC `9a36d7923e76ad3131576fa48e663c365c4ccb10`, archived under `ordered-default-audit.HTLKZD`. Exact fixture directory and both oracle files match held `a38c009106808b5bff9f1cb97e94bd8ba9d29423`.
+- Cwd was the archive's `rpc/experiments/durable-follow-up`; `DO_NOT_TRACK=1`, archive-local `ORDINARY_PROGRAM_CUT_ROOT`, pinned local YAML and TS5.9.3 via `INLINE_PROGRAM_YAML` and `HELD_TSC`. Ran `node --test structural-esm-linked-ordered-default.test.mjs structural-esm-linked-ordered-default-oracle.test.mjs` and corresponding `bun test`: 4/4 each. Only authored originals, neutral and socketless local MessageChannel; static wrong later/self reads never run. No repository-root or broad rerun; prepared broad still streaming at audit.
+- Common phase-only hold `376887b8c55ce001b5422710c94493b343f08c44`: `checkParameterDefaultEpisode` across 13 frozen profiles/lanes (3 static denials) and 8 malformed witnesses, Node/Bun 2/2 each on `structural-esm-linked-default-common-oracle.test.mjs`; validates argc/presence, left-to-right binding, actual earlier same-frame read, scalar owner write, abrupt cutoff. No general TDZ, wire undefined, or authority claim.
+- Read-only next seam: original imported scalar CALL is capped at two actuals. Prefer one rest-only formal with two literal scalar actuals and confined fresh dense array reads at indices 0/1; do not assume prefix+2 or arbitrary spread/escape admitted.
