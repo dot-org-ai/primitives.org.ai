@@ -7,6 +7,7 @@ import { TaskServiceCore, TaskStateDO } from '../../packages/digital-tasks/src/w
 
 export { TaskStateDO }
 export { PurchaseOwner } from './purchase.mjs'
+export { CardProvider, EffectOwner } from './effects.mjs'
 
 const scope = {
   tenant: 'one',
@@ -294,6 +295,10 @@ export default {
       const { input, payload } = await request.json()
       const key = env.PURCHASES.idFromName(JSON.stringify(input))
       return Response.json(await env.PURCHASES.get(key).probe(input, payload))
+    }
+    if (path === '/effect') {
+      const { input, first } = await request.json()
+      return Response.json(await env.EFFECTS.getByName(JSON.stringify(input)).probe(input, first))
     }
     if (path === '/task-result') {
       const { provider, callers, ready } = await request.json()
