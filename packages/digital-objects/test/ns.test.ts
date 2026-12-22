@@ -276,8 +276,8 @@ const createMockSqlStorage = (): MockSqlStorage => {
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
 
-    // Handle SELECT * FROM actions WHERE subject = ? OR object = ? (edges both)
-    if (sql.includes('SELECT * FROM actions WHERE subject = ? OR object = ?')) {
+    // Handle SELECT * FROM actions WHERE (subject = ? OR object = ?) (edges both)
+    if (sql.includes('SELECT * FROM actions WHERE (subject = ? OR object = ?)')) {
       let results = tables
         .get('actions')!
         .filter((a) => a.subject === params[0] || a.object === params[1])

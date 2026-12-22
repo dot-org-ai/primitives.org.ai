@@ -1118,7 +1118,7 @@ export class NS implements DigitalObjectsProvider {
       sql = 'SELECT * FROM actions WHERE object = ?'
       params.push(id)
     } else {
-      sql = 'SELECT * FROM actions WHERE subject = ? OR object = ?'
+      sql = 'SELECT * FROM actions WHERE (subject = ? OR object = ?)'
       params.push(id, id)
     }
 

@@ -213,6 +213,28 @@ describe('fetchNamespace', () => {
   })
 })
 
+describe('the verb of edges() and related()', () => {
+  it('applies in every direction', async () => {
+    const client = stored(names().mine)
+    for (const id of ['a', 'b', 'c', 'd']) await client.create('Item', {}, id)
+    for (const verb of ['like', 'hide']) {
+      await client.perform(verb, 'a', verb === 'like' ? 'b' : 'c')
+      await client.perform(verb, verb === 'like' ? 'c' : 'd', 'a')
+    }
+    for (const [direction, ids] of [
+      ['out', ['b']],
+      ['in', ['c']],
+      ['both', ['b', 'c']],
+    ] as const) {
+      const edges = await client.edges('a', 'like', direction)
+      expect(edges.map(({ verb }) => verb)).toEqual(ids.map(() => 'like'))
+      const things = await client.related('a', 'like', direction)
+      expect(things.map(({ id }) => id).sort()).toEqual(ids)
+    }
+    expect(await client.edges('a', undefined, 'both')).toHaveLength(4)
+  })
+})
+
 describe('where in search()', () => {
   it('is applied before the limit, with the types of its values', async () => {
     const client = stored(names().mine)
