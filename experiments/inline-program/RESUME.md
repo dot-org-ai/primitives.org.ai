@@ -4560,3 +4560,18 @@ and matched `bun test`, both 4/4. Independent oracle byte-identical;
 three held outcomes all actual, with JS/TS/GraphDL byte equality and
 socketless evidence. Prepared broad nonterminal at audit; no duplicate
 broad. Next independent provider-local helper originals await shape agreement.
+
+### Shared predicate compatibility defect and repaired focused audit
+
+The uncorrected lazy-entry broader footer is 1078/1082: three prior
+logical-assignment cases regressed, plus the known provenance baseline.
+Corrected P `98a64a802cbf940b832f2636bfec058d8559da52` / unchanged RPC
+`b32a44da54d10bb309d4afc5c7fa4f3fc823e832`. Both standalone assignment
+and module guard reach the same closed predicate; assignment preflight
+now keeps the still-used decode/encode requirements without demanding the
+removed adapter callback. No change to runtime operation order or
+provenance. Isolated archive `logical-repair-audit.H1L8zN`, experiment
+cwd and local fixture paths only: Node and Bun
+`structural-logical-assignment.test.mjs structural-esm-entry-logical-guard.test.mjs`
+each 6/6. Corrected scoped broader footer pending at audit; no second
+broad run. Provider-local hold not started pending gate.
