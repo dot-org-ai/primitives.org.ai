@@ -468,6 +468,7 @@ describe('HumanRequestProcessor', () => {
       const webhookResult = await processor.handleWebhook('email', {
         type: 'email_reply',
         requestId: submitResult.requestId!,
+        verifiedDomain: 'example.com',
         from: 'manager@example.com',
         content: 'APPROVED\n\nGo ahead.',
       })

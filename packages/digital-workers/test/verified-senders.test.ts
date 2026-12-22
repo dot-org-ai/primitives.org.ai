@@ -1,0 +1,145 @@
+/** Anyone can write a From header, so an email decides nothing unless the host verified it. */
+import { describe, expect, it, vi } from 'vitest'
+import { createHumanRequestProcessor, InMemoryRequestStore } from '../src/runtime.js'
+import {
+  createEmailTransportWithProvider,
+  isApproved,
+  isRejected,
+  parseApprovalReply,
+} from '../src/transports/email.js'
+
+const email = createEmailTransportWithProvider({
+  name: 'test',
+  send: async () => ({ success: true, messageId: 'mail_1' }),
+})
+
+const ask = async (data: { type?: 'approval' | 'question'; responders?: string[] } = {}) => {
+  const store = new InMemoryRequestStore()
+  const onComplete = vi.fn()
+  const processor = createHumanRequestProcessor({ store, transports: { email }, onComplete })
+  const { requestId } = await processor.submitRequest({
+    type: 'approval',
+    target: 'ann@example.com',
+    content: 'Pay invoice 7',
+    transport: 'email',
+    ...data,
+  })
+  const reply = (fields: { from?: string; content?: string; verifiedDomain?: unknown }) =>
+    processor.handleWebhook('email', {
+      type: 'email_reply',
+      requestId: requestId!,
+      from: 'ann@example.com',
+      content: 'APPROVED',
+      ...(fields as { verifiedDomain?: string }),
+    })
+  return { reply, onComplete, request: () => store.get(requestId!) }
+}
+
+/** What a host may pass when it did not verify the domain in From */
+const unverified: Array<[string, unknown]> = [
+  ['nothing', undefined],
+  ['null', null],
+  ['an empty domain', ''],
+  ['a boolean', true],
+  ['the domain of the envelope sender', 'attacker.test'],
+  ['a parent domain', 'com'],
+  ['a domain with the same ending', 'notexample.com'],
+  ['a header', 'mx.example.com; dmarc=pass header.from=example.com'],
+]
+
+describe('HumanRequestProcessor', () => {
+  it.each(unverified)('leaves the request pending when given %s', async (_name, verifiedDomain) => {
+    for (const type of ['approval', 'question'] as const) {
+      for (const content of ['APPROVED', 'REJECTED']) {
+        const { reply, request, onComplete } = await ask({ type })
+        const result = await reply({ content, verifiedDomain })
+        expect(result.success).toBe(false)
+        expect(result.error).toMatch(/verifiedDomain/)
+        expect(await request()).toMatchObject({ status: 'pending' })
+        expect(await request()).not.toHaveProperty('result')
+        expect(onComplete).not.toHaveBeenCalled()
+      }
+    }
+  })
+
+  it.each(['example.com', 'Example.COM', ' example.com '])(
+    'accepts a reply when the host verified %j',
+    async (verifiedDomain) => {
+      const { reply, request } = await ask()
+      // An unverified copy first must not use up the request
+      await reply({})
+      expect(await reply({ from: 'Ann <Ann@Example.com>', verifiedDomain })).toMatchObject({
+        success: true,
+      })
+      expect((await request())?.result?.approved).toBe(true)
+    }
+  )
+
+  it('refuses a From header that names two people', async () => {
+    const { reply, request } = await ask()
+    for (const from of [
+      'eve@attacker.test, Ann <ann@example.com>',
+      'eve@example.com, Ann <ann@example.com>',
+      'Eve <eve@example.com>, Ann <ann@example.com>',
+    ]) {
+      for (const verifiedDomain of ['attacker.test', 'example.com']) {
+        expect((await reply({ from, verifiedDomain })).success).toBe(false)
+      }
+    }
+    expect((await request())?.status).toBe('pending')
+  })
+
+  it('refuses a verified person who was not asked, and accepts a named delegate', async () => {
+    const delegate = { from: 'bob@example.com', verifiedDomain: 'example.com' }
+    const only = await ask()
+    expect((await only.reply(delegate)).error).toMatch(/not from the person who was asked/)
+    const both = await ask({ responders: ['ann@example.com', 'bob@example.com'] })
+    expect((await both.reply(delegate)).success).toBe(true)
+  })
+})
+
+describe('parseApprovalReply', () => {
+  const parse = (text: string, verifiedDomain?: unknown) =>
+    parseApprovalReply({
+      from: 'ann@example.com',
+      to: '',
+      subject: 'Request ID: apr_1',
+      text,
+      ...(verifiedDomain !== undefined && { verifiedDomain: verifiedDomain as string }),
+      headers: { 'Authentication-Results': 'mx.example.com; dmarc=pass header.from=example.com' },
+    })
+
+  it.each(unverified)('gives no decision when given %s', (_name, verifiedDomain) => {
+    for (const text of ['APPROVED', 'REJECTED']) {
+      const reply = parse(text, verifiedDomain)
+      expect(reply).toMatchObject({
+        isApprovalResponse: false,
+        senderVerified: false,
+        requestId: 'apr_1',
+        rawContent: text,
+      })
+      expect(reply).not.toHaveProperty('approved')
+      expect(isApproved(reply) || isRejected(reply)).toBe(false)
+      expect(() => email.toApprovalResult(reply)).toThrow(/verifiedDomain/)
+    }
+  })
+
+  it('takes a reply that does not say whether it was verified as unverified', () => {
+    // Such as one that an earlier release parsed and the host stored
+    const stored = { isApprovalResponse: true, approved: true, from: 'ann@example.com' }
+    expect(isApproved(stored)).toBe(false)
+    expect(isRejected({ ...stored, approved: false })).toBe(false)
+    expect(() => email.toApprovalResult(stored)).toThrow(/verifiedDomain/)
+  })
+
+  it('gives the decision of a verified sender', () => {
+    const reply = parse('APPROVED', 'example.com')
+    expect(reply).toMatchObject({ approved: true, senderVerified: true })
+    expect(email.toApprovalResult(reply).approved).toBe(true)
+    // The host can tell an unclear reply from an unverified one
+    expect(parse('Maybe', 'example.com')).toMatchObject({
+      isApprovalResponse: false,
+      senderVerified: true,
+    })
+  })
+})

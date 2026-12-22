@@ -29,6 +29,7 @@ async function setup(withChecker = false) {
       processor.handleWebhook('email', {
         type: 'email_reply',
         requestId: email.id,
+        verifiedDomain: 'example.com',
         from: 'ann@example.com',
         content: 'APPROVED',
       }),

@@ -222,7 +222,36 @@ await processor.submitRequest({
 await processor.handleSlackWebhook({ headers, body })
 ```
 
-Any other response returns `success: false` with a reason, and the request stays pending. `handleSlackWebhook()` verifies Slack's signature. An email From header can be forged, so verify the sender (SPF, DKIM or DMARC) before you pass a reply to `handleWebhook()`.
+Any other response returns `success: false` with a reason, and the request stays pending. `handleSlackWebhook()` verifies Slack's signature.
+
+### Email senders
+
+Anyone can write any address in a From header. The library sees only the parsed message, so **your code must say which domain it verified**, in `verifiedDomain`:
+
+```typescript
+// `mail` comes from your inbound mail provider, `requestId` from the request that was sent
+const fromDomain = mail.from.address.split('@').pop()
+
+await processor.handleWebhook('email', {
+  type: 'email_reply',
+  requestId,
+  from: mail.from.address,
+  content: mail.text,
+  // Only when your provider reports that DMARC passed for this message
+  ...(mail.dmarcResult === 'pass' && { verifiedDomain: fromDomain }),
+})
+```
+
+Without `verifiedDomain`, or when it is not exactly the domain in `from`, the reply neither approves, refuses nor answers. The request stays pending. `parseApprovalReply()` takes the same field, gives no decision without it and reports `senderVerified`.
+
+- Take the result from your provider's API, or from the mail server that you run. **Do not copy it from an `Authentication-Results` header that the sender could have written.** Such a header counts only if your own server added it, and removes any that arrive under its name.
+- An SPF or DKIM pass alone is not enough. Both can pass for a domain of the attacker's choice while From shows another one. DMARC also compares that domain with the one in From, so use its result.
+- DMARC proves the domain, not the person. If your provider does not stop one user from sending as another in the same domain, neither does this.
+- Do not reply automatically to an unverified email. Its From address may belong to somebody else.
+
+To let a delegate answer, or the members of a group address, name each person in `responders`. A delegate who is not listed is refused, also when they write "on behalf of" the approver. Do not list the group address itself, because anyone who can send as the group could then decide.
+
+### Email replies
 
 An email reply approves only when its first line holds a clear decision, such as "APPROVED", above the first sign of a quoted or forwarded message. The requester wrote the quoted text, so text below that sign can stop an approval but never give one. Ask people who reply below the quote to write their decision at the top.
 
