@@ -94,6 +94,16 @@ Changing the buyer, units, scope, generation or current grant prevents replay.
 The driver simulates the Workflows binding and step acknowledgement. SQLite
 and process restarts are real. No outside payment occurs in this transaction.
 
+The [effect fixture](./workerd/effects.mjs) adds 24 cases. The first process
+stops before the provider is called, after it acted, or after a lost reply. The
+provider keeps its own SQLite file and either deduplicates keys or repeats them.
+A second process retries under a new release, with other arguments, with a fresh
+key or after the grant is revoked. Each history is then compared with the
+provider's statement. The [fault tests](../packages/digital-objects/test/effects.integration.ts)
+in `test:owner` stop the runner at every call it makes, and again at every call
+of the recovery. The provider is a local double. No real provider's
+deduplication is tested.
+
 These are exhaustive checks over the named finite models. They cover selected
 behavior per package. They leave arbitrary payloads, longer histories, hidden
 state, scheduling, production infrastructure and scale outside the claim.
@@ -135,10 +145,9 @@ tool settlement, service disputes and verification of evidence. A passing
 scenario covers only its stated domain. A type-only check can establish what
 a TypeScript consumer may declare. Runtime enforcement needs its own observer.
 
-Important outstanding checks include concurrent reservations across processes,
-the outcome of a crash between an outside effect and its receipt, independent
-proof that a later projection contains an earlier write, and the custody of
-the approved profile and collected evidence.
+Important outstanding checks include the behavior of real providers after a lost
+reply, independent proof that a later projection contains an earlier write, and
+the custody of the approved profile and collected evidence.
 
 ## Journal compatibility
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { isDeepStrictEqual } from 'node:util'
-import { ownerProperties, purchases, retries } from './progress.mjs'
+import { effects, ownerProperties, purchases, retries } from './progress.mjs'
 import { assignments, checkFeature } from '../../packages/digital-specs/src/finite.mjs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -34,7 +34,12 @@ try {
       const result = await request('/purchase', 'POST', 200, JSON.stringify({ input }))
       orders.set(JSON.stringify(input), result)
     }
-    return { receipt, committed, attempts, orders }
+    const calls = new Map()
+    for (const input of assignments(effects)) {
+      const result = await request('/effect', 'POST', 200, JSON.stringify({ input, first: true }))
+      calls.set(JSON.stringify(input), result)
+    }
+    return { receipt, committed, attempts, orders, calls }
   })
   await runWorkerd(config, directory, async (request) => {
     const retry = await request('/save', 'POST')
@@ -77,6 +82,17 @@ try {
           restored: isDeepStrictEqual(state, retry.reloaded),
           retry: result,
           after: retry.state,
+        }
+      }
+      if (path === '/effect') {
+        const first = before.calls.get(key)
+        const next = await request(path, 'POST', 200, JSON.stringify({ input, first: false }))
+        return {
+          first: first.outcome,
+          restored: isDeepStrictEqual(first.after, next.before),
+          retry: next.outcome,
+          after: next.after,
+          final: next.final,
         }
       }
       if (path !== '/retry-state') return request(path, 'POST', 200, key)

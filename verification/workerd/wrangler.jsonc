@@ -6,9 +6,16 @@
     "bindings": [
       { "name": "OWNERS", "class_name": "TestOwner" },
       { "name": "PURCHASES", "class_name": "PurchaseOwner" },
+      { "name": "EFFECTS", "class_name": "EffectOwner" },
+      { "name": "CARDS", "class_name": "CardProvider" },
       { "name": "TASK_STATE", "class_name": "TaskStateDO" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["TestOwner", "TaskStateDO", "PurchaseOwner"] }],
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["TestOwner", "TaskStateDO", "PurchaseOwner", "EffectOwner", "CardProvider"]
+    }
+  ],
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "private-test-journal" }]
 }

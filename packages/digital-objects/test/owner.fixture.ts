@@ -51,4 +51,59 @@ export class TestOwner extends DurableOwner<{ DIRECTORY: DurableObjectNamespace<
   }
 }
 
+/** Has nowhere to deliver, so it leaves no alarms behind. */
+export class EffectWriter extends DurableOwner {
+  grant(route: Route) { this.ctx.storage.kv.put('grant', routeKey(route)) }
+  /** End this instance. The next request constructs a new one from its SQLite file. */
+  restart() { this.ctx.abort('restarted') }
+  erase() {
+    const { sql } = this.ctx.storage
+    for (const { name } of sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE name LIKE 'owner_%'").toArray())
+      sql.exec(`DELETE FROM ${name}`)
+  }
+  protected override get maxBatchSize() { return 2 }
+  protected override async authorize(route: Route) {
+    if (this.ctx.storage.kv.get('grant') !== routeKey(route)) throw Error('forbidden')
+  }
+}
+
+export interface Payment { id: string, key: string, amount: string }
+
+/** An outside service with its own storage. It knows nothing about our journal or processes. */
+export class Provider extends DurableObject {
+  constructor(ctx: DurableObjectState, env: unknown) {
+    super(ctx, env as never)
+    ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS calls (account TEXT PRIMARY KEY, n INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS payments (
+        account TEXT NOT NULL, n INTEGER NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL,
+        amount TEXT NOT NULL, PRIMARY KEY(account,n)
+      );
+    `)
+  }
+  async pay(account: string, key: string, body: string, amount: string, dedupes: boolean): Promise<Payment> {
+    const { sql } = this.ctx.storage
+    sql.exec('INSERT INTO calls VALUES(?,1) ON CONFLICT(account) DO UPDATE SET n=n+1', account)
+    const rows = sql.exec<{ n: number, key: string, body: string }>(
+      'SELECT n,key,body FROM payments WHERE account=?', account
+    ).toArray()
+    const prior = dedupes ? rows.find(row => row.key === key) : undefined
+    if (prior && prior.body !== body) throw Error('key_reused')
+    const n = prior?.n ?? rows.length + 1
+    if (!prior) sql.exec('INSERT INTO payments VALUES(?,?,?,?,?)', account, n, key, body, amount)
+    return { id: 'pay_' + n, key, amount }
+  }
+  async find(account: string, key: string): Promise<Payment | null> {
+    return (await this.payments(account)).find(payment => payment.key === key) ?? null
+  }
+  async payments(account: string): Promise<Payment[]> {
+    return this.ctx.storage.sql.exec<{ n: number, key: string, amount: string }>(
+      'SELECT n,key,amount FROM payments WHERE account=? ORDER BY n', account
+    ).toArray().map(({ n, key, amount }) => ({ id: 'pay_' + n, key, amount }))
+  }
+  async calls(account: string): Promise<number> {
+    return this.ctx.storage.sql.exec<{ n: number }>('SELECT n FROM calls WHERE account=?', account).toArray()[0]?.n ?? 0
+  }
+}
+
 export default { fetch() { return new Response('no public access', { status: 403 }) } }

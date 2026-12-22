@@ -177,6 +177,85 @@ as a business identifier. Exclude tokens and binding configuration. Journal
 rows include private content and session metadata. The evidence API exposes
 no command import or mechanism to create, unfreeze or reroute a writer.
 
+### Effects outside the owner
+
+A receipt proves what the owner committed. It cannot prove that a card was charged. If a process
+stops between the charge and its receipt, a plain retry may charge twice.
+`digital-objects/durable-effects` records the intent and a budget reservation before the call, and
+one outcome after it.
+
+```ts
+import { createEffectRunner } from 'digital-objects/durable-effects'
+
+const effects = createEffectRunner({
+  owner, // a DurableOwner with maxBatchSize of at least 2, or its stub
+  route,
+  actor,
+  session,
+  replaces: null, // the previous route, after a move
+  authorize: (effect) => grants.check(effect), // 'granted', 'denied' or 'waiting'
+  provider: (operation, version) => providers[`${operation}@${version}`],
+})
+
+await effects.setLimit('cards/2026-12', { currency: 'USD', amount: '10000' })
+const effect = await effects.run({
+  key: 'order-7/charge',
+  operation: 'Card.charge',
+  version: 'v1',
+  input: { order: 'order-7' },
+  reserve: { budget: 'cards/2026-12', currency: 'USD', amount: '250' },
+})
+```
+
+`run` starts the Action or recovers it, so repeat it after any error. Give the key a business
+meaning and keep it for retries. A workflow step does not replace this, because a step whose result
+was never stored runs again.
+
+| The same key with | Result |
+| --- | --- |
+| The same arguments, from any session, process, batch or release | The one Action, under the version that accepted it |
+| Other arguments, or another actor | `idempotency_conflict` |
+
+A new key is a new Action, even with equal arguments.
+
+The provider declares `idempotentForMs`, which is how long it deduplicates a repeated key. Within
+that time an unanswered call is repeated with the same provider key, after checking the grant again.
+After it, or with 0, the call is never repeated. The effect stays `active` with the reason
+`awaiting-evidence` until `lookup` finds a receipt or `reconcile` supplies evidence:
+
+```ts
+await effects.reconcile('order-7/charge', { outcome: 'absent', source: 'statement:2026-12-22' })
+```
+
+Statuses are those of `digital-objects/action-status`. Only a provider receipt or `reconcile` gives
+`completed`. A reply without a usable receipt, or one that costs more than was reserved, also awaits
+evidence. A `waiting` grant leaves the effect `pending`. A denied grant makes a pending effect
+`refused` and releases its reservation. If the provider may already have acted, denial stops further
+calls and the effect awaits evidence.
+
+If a receipt arrives after an effect was recorded as `failed`, `run` throws `outcome_conflict` and
+keeps the receipt in `conflict`. The budget is not adjusted. A person has to resolve it.
+
+The host has these duties:
+
+- Throw `EffectRejected` only if the provider states that the key has no effect and never will.
+  Every other error is treated as ambiguous.
+- Authenticate reconciliation evidence, and who may call `reconcile` and `setLimit`.
+- Never pass on commands for the types `Effect`, `EffectBudget` and `EffectCarry` from a caller.
+- Keep a provider for each version until its Actions have ended.
+- Name the period in the budget ID. A new period is a new budget.
+
+**Moving to a new route.** Copy the other records first, drain the old owner, then call
+`carryEffects(from, to)`. It copies every key and budget, fences the old owner permanently and only
+then lets the new one act. Pass the old route as `replaces`. Until the move completes, the new
+runner throws `effects_not_carried`. Repeat the call after any failure. Tenant and environment
+cannot change.
+
+**Checking the result.** `auditEffects(pin, rows, statement, prior)` replays the whole journal and
+compares it with the provider's own statement. It rejects a completion without a receipt, without
+evidence, or without its own statement line, and any reservation that does not balance. `unmatched`
+lists charges that have no completed effect yet.
+
 ### Reservations and SQLite upgrade
 
 Reserve against integer `remaining` and `next` fields. An accepted sale records the

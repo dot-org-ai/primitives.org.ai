@@ -14,10 +14,12 @@ export default defineWorkersConfig({
           durableObjects: {
             WRITERS: { className: 'TestOwner', useSQLite: true },
             DIRECTORY: { className: 'Directory', useSQLite: true },
+            EFFECTS: { className: 'EffectWriter', useSQLite: true },
+            PROVIDERS: { className: 'Provider', useSQLite: true },
           },
         },
       },
     },
-    include: ['test/owner.integration.ts'],
+    include: ['test/owner.integration.ts', 'test/effects.integration.ts'],
   },
 })
