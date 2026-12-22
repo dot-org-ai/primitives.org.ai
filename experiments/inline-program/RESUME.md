@@ -5684,3 +5684,37 @@ throw17 retains only seed2; late throw17 retains 11, no further
 callback or publication; no output array. Unseeded source is
 compile-only and not executed. Scoped peer Node/Bun2/2 each.
 No implementation or broader run by auditor.
+
+### Exact Reduce audit and common no-destination traversal
+
+P `2b11382afbde35967eada1bdd0110ea95d7ae248` / RPC
+`4ca0cf1827935a6ac84a9f1301743c00bcd15a01`, independent isolate
+`array-reduce-audit.60cuzb`. Scope durable-follow-up with local
+fixture paths and DO_NOT_TRACK: Node/Bun
+`structural-esm-linked-array-reduce.test.mjs structural-esm-linked-array-reduce-oracle.test.mjs`
+4/4 each, independent hold byte-identical. Actual shared cursor,
+binary callback with carried input/result, no destination Array and
+stage cutoff. Reduce prepared20s broad pending at audit; prior
+traversal join **1194/1195** across 438 files, sole historical provenance.
+
+Combined four-profile independent phase
+`47591d7fdd931e08c50bcd8e0f57bf765a51f07c`, Node/Bun1/1,
+22 execution/static old shapes, eight forged roles/key/accumulator/
+extra-destination/publication controls. Conjunct with old checks,
+no decoder/runtime/authority.
+
+Read-only Map→Reduce: current decoder pins Map to own literal
+len2 and immediate scalar read sum in a three-statement body;
+Reduce pins literal len3, exactly one owned Array plus an exact
+private leaf, same three-statement shape, while cursor enforces
+that length. Do not claim current composability. Smallest honest
+new cut: retain prior dense Map len2 and allow only one exact
+immediately following Reduce on that validated two-element *result*
+slot (no other input or alias), one known unary/different binary
+leaf plus owner function, initial2; prove actual allocated result
+identity and two accepted accumulator updates, no secondary
+destination, Map abrupt suppresses any Reduce activation.
+Bound leaf values preserve exact scalar policy; no general length/
+branch/sparse/wire new authority. Exact foil compare preexisting
+same-mapped-value separate owner substitution or same total with
+reversed source order. No source candidate authored yet.
