@@ -143,4 +143,23 @@ describe('Bedrock request signatures', () => {
       expect(key).toBe(`bedrock-batch/input/${jobName}.jsonl`)
     }
   )
+
+  it.each([
+    { jobName: '../other' },
+    { jobName: '..' },
+    { jobName: 'job', s3InputPrefix: 'input/../other' },
+    { jobName: 'job', s3InputPrefix: './input' },
+    { jobName: 'job', s3OutputPrefix: 'output/..' },
+  ])('are not made for a key that a URL would change: %o', async (names) => {
+    await expect(
+      createBedrockBatchJob([{ id: 'a', prompt: 'hi' }], 'model', { ...names, roleArn: 'arn:role' })
+    ).rejects.toThrow(/`\.\.`/)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it('are made for names with other dots', async () => {
+    const jobName = 'v1..2.'
+    await createBedrockBatchJob([], 'model', { jobName, roleArn: 'arn:role' })
+    expect(send.mock.calls[0]![0]).toMatch(/\/v1\.\.2\.\.jsonl$/)
+  })
 })

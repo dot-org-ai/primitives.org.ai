@@ -7,4 +7,4 @@
 Signatures now include the `host` header, which AWS requires. Two kinds of requests had a wrong signature and are fixed:
 
 - Calls through Cloudflare AI Gateway are signed for Amazon's URL instead of the gateway's.
-- `createBedrockBatchJob` encodes the S3 key of its upload, so a job name or prefix can have spaces and other special characters.
+- `createBedrockBatchJob` encodes the S3 key of its upload, so a job name or prefix can have spaces and other special characters. It refuses a `.` or `..` part, which sent the upload to another key than the job reads.

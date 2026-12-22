@@ -496,6 +496,12 @@ export async function createBedrockBatchJob(
 
   const inputKey = `${options.s3InputPrefix || 'bedrock-batch/input'}/${options.jobName}.jsonl`
   const outputPrefix = `${options.s3OutputPrefix || 'bedrock-batch/output'}/${options.jobName}/`
+  // A URL drops these parts, so the upload would go to another key than the job reads
+  if (`${inputKey}/${outputPrefix}`.split('/').some((part) => part === '.' || part === '..')) {
+    throw new Error(
+      'The job name and the S3 prefixes of a Bedrock batch cannot have `.` or `..` parts'
+    )
+  }
 
   const s3Url = `https://${config.bucket}.s3.${config.region}.amazonaws.com/${encodeS3Key(
     inputKey
