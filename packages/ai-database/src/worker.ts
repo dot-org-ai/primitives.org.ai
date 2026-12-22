@@ -1574,7 +1574,7 @@ export class DatabaseDO extends DurableObjectBase {
   private rejectNewPrototypeKeys(object: string, data: unknown): void {
     try {
       rejectPrototypeKeys(data)
-    } catch (error) {
+    } catch {
       const held = this.sql.exec('SELECT previous_data FROM _events WHERE object = ?', object)
       const past = held.toArray().map((row) => {
         const { previous_data } = row as Pick<EventRow, 'previous_data'>
