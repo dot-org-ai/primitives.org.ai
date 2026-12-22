@@ -424,6 +424,7 @@ regular npm dependencies:
 ## Stratified Package Layers
 
 This section provides detailed layer analysis with actual package.json dependencies and layer rules.
+The "External Deps" columns leave out peer dependencies.
 
 ### Layer 0: Foundation
 

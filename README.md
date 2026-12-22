@@ -123,8 +123,7 @@ Every package under `packages/` has an [executable contract](./verification/READ
 
 ## Documentation
 
-- [Getting Started](https://primitives.org.ai/docs)
-- [API Reference](https://primitives.org.ai/docs/api)
+- [Getting Started](./docs/getting-started.md)
 - [Examples](./examples)
 
 ## Installation
