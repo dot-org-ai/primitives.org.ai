@@ -5138,3 +5138,18 @@ mixed 20s scoped full nonterminal at audit.
 Next mixed scalar branch fixture proposal awaits confirmed actual
 gate (branches over individually validated existing operations;
 wrong key in unchosen arm remains statically denied).
+
+Mixed aggregate prepared scoped 20s full **1144/1145** across
+409 files, sole historical authored-mock provenance. No audit
+duplicate broad.
+
+Independent mixed aggregate branch originals
+`094fe413b36d9ee892c230973e13f973d068c689`, strict TS5.9.3 exact
+erased JS and typed GraphDL, named barrel choose(2/3). Both return
+[10]/10 from the sum. n2 puts only Record.v, n3 puts only Array[0],
+alternate final own stores and exact guard selection. Dormant else
+uses invalid array string key, TS7015 never native. Scoped
+`structural-esm-linked-mixed-branch-reference-oracle.test.mjs`
+Node/Bun2/2 each. No primitive/source compiler change made by audit;
+existing grammar reuse is reported by implementer, pending exact
+paired pin and independent archive verification.
