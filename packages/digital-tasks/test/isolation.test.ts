@@ -225,6 +225,23 @@ describe('claims', () => {
   })
 })
 
+describe('a session', () => {
+  it.each([
+    ['own', env],
+    ['earlier', { ...env, TASK_GLOBAL_SCOPE: base }],
+  ])('works again after its %s object resets, and repeats no call', async (_, host) => {
+    const service = open(base, host)
+    await service.create({ id: 'first', name: 'first', description: 'First' })
+    const name = host === env ? scopeName(base) : 'global'
+    await runInDurableObject(owner(name), (_, state) => state.abort('deployed')).catch(() => {})
+
+    const create = (id: string) => service.create({ id, name: id, description: id })
+    await expect(create('lost')).rejects.toThrow()
+    await create('second')
+    expect((await service.list()).map(({ id }) => id).sort()).toEqual(['first', 'second'])
+  })
+})
+
 describe('trusted scope', () => {
   const service = (host: Partial<Env>) =>
     new TaskService(createExecutionContext(), { ...env, ...host })
