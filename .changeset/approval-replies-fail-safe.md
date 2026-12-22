@@ -37,6 +37,12 @@ that was sent, so that its words never approve and its full copy is recognized.
 `HumanRequestProcessor` does this itself. Without `sent`, a condition or question in a
 request that Outlook quotes stops the approval. A body longer than 200,000 characters gives no decision.
 
+HTML entities in a reply are decoded once: the names of the Latin-1 characters and common
+punctuation, and all numbers. `Per&ograve; domani` below "APPROVED" stops the approval, as
+`Però domani` does. A reply that still holds an entity decides nothing, neither an approval nor
+a refusal: a name that is not known here, such as `&omicron;`, one that was encoded twice, as in
+`&amp;ograve;`, or one without its semicolon. Links are not checked for this.
+
 Request and notification emails now escape the keys and values of `context` and
 `metadata`, which were inserted into the HTML unchanged.
 
@@ -49,7 +55,7 @@ passed DMARC. For a group address or a delegate, name each person in `responders
 
 `EmailTransport.toApprovalResult` throws when the reply contains no decision, where
 it used to return a rejection. An email that names two request IDs now yields none.
-Requests sent by `approve()` carry the ID that it reports, on email and Slack.
+Requests sent by `approve()` and `ask()` carry the ID that they report, on email and Slack.
 
 `EvaluatorPanel` approved any prose answer that did not start with "reject" or
 "no". It now follows the rule above and otherwise rejects, so a reviewer who answers in

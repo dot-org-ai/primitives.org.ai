@@ -749,6 +749,9 @@ describe('large bodies', () => {
     ' ',
     '<img alt=',
     '&lt;',
+    '&a',
+    '&amp;amp;',
+    '&ograve',
   ])('stay fast when filled with %j', (part) => {
     const filled = part.repeat(Math.ceil(190_000 / part.length))
     const started = Date.now()

@@ -441,7 +441,7 @@ function readAttributes(source: string): Map<string, string> {
 function isHidden(name: string, attributes: Map<string, string>): boolean {
   if (STRUCK.has(name) || FIELDS.has(name) || attributes.has('hidden')) return true
   const style = attributes.get('style') ?? ''
-  if (style.length > MAX_STYLE_LENGTH) return true
+  if (style.length > MAX_STYLE_LENGTH || hasEntity(style)) return true
   return HIDING_STYLE.test(
     style
       .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -450,18 +450,83 @@ function isHidden(name: string, attributes: Map<string, string>): boolean {
   )
 }
 
+// Names of U+00A0 to U+00FF, in order
+const LATIN_NAMES =
+  'nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml'.split(
+    ' '
+  )
+const ENTITIES = new Map<string, string>([
+  ...LATIN_NAMES.map((name, i): [string, string] => [name, String.fromCharCode(0xa0 + i)]),
+  ...Object.entries({
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: "'",
+    lsquo: '\u2018',
+    rsquo: '\u2019',
+    sbquo: '\u201a',
+    ldquo: '\u201c',
+    rdquo: '\u201d',
+    bdquo: '\u201e',
+    lsaquo: '\u2039',
+    rsaquo: '\u203a',
+    ndash: '\u2013',
+    mdash: '\u2014',
+    hellip: '\u2026',
+    bull: '\u2022',
+    euro: '\u20ac',
+    trade: '\u2122',
+    ensp: '\u2002',
+    emsp: '\u2003',
+    thinsp: '\u2009',
+    zwnj: '\u200c',
+    zwj: '\u200d',
+    lrm: '\u200e',
+    rlm: '\u200f',
+    OElig: '\u0152',
+    oelig: '\u0153',
+    Scaron: '\u0160',
+    scaron: '\u0161',
+    Yuml: '\u0178',
+  }),
+])
+
+// Its sign means "not", but does not stop an approval as the word does
+ENTITIES.delete('not')
+
+/** Decode the common entities, once. Others stay, and `hasEntity()` finds them. */
 function decodeEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&[lr]squo;|&apos;/gi, "'")
-    .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (entity, hex: string, decimal: string) => {
-      const code = hex ? parseInt(hex, 16) : parseInt(decimal, 10)
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : entity
-    })
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
+  return text.replace(
+    /&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z][a-z0-9]{1,9}));/gi,
+    (entity, hex?: string, decimal?: string, name?: string) =>
+      (name ? ENTITIES.get(name) : fromCode(hex ? parseInt(hex, 16) : Number(decimal))) ?? entity
+  )
+}
+
+// Browsers read the codes 128 to 159 as Windows-1252, where 146 is an apostrophe. Not with
+// TextDecoder, because some versions of Workers read them as control characters.
+const WINDOWS_1252 =
+  '\u20ac\ufffd\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\ufffd\u017d\ufffd\ufffd\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\ufffd\u017e\u0178'
+
+function fromCode(code: number): string | undefined {
+  if (code >= 0x80 && code < 0xa0) return WINDOWS_1252[code - 0x80]
+  const isCharacter = code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code < 0xe000)
+  return isCharacter ? String.fromCodePoint(code) : undefined
+}
+
+const ENTITY = new RegExp(
+  `&(?:#[\\dx]|[a-z][a-z\\d]+;|(?:not|${[...ENTITIES.keys()].join('|')}))`,
+  'i'
+)
+
+/**
+ * Whether decoded text still holds an entity: one that is unknown, was encoded twice or
+ * lacks its semicolon. The words of the person are then not certain.
+ */
+export function hasEntity(text: string): boolean {
+  // The parameters of a link look the same, as in `?a=1&copy=2`
+  return ENTITY.test(text.replace(/https?:\/\/\S+/g, ' '))
 }
 
 /** The index of the ">" that ends a tag. One inside a quoted attribute does not. */

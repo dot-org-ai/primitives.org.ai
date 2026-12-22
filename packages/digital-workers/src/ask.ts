@@ -429,6 +429,8 @@ async function sendQuestion<T>(
       metadata: {
         ...options.context,
         recipient: options.recipient,
+        // Last, so that a requestId in the context cannot replace this request's own ID
+        requestId,
       },
     }
 
