@@ -140,21 +140,38 @@ let asyncLocalStorage: {
   run: <T>(store: ExecutionContext, callback: () => T) => T
 } | null = null
 
-// Synchronous, because calls that run before the storage is ready would share one context
-if (typeof process !== 'undefined' && process.versions?.node) {
-  const hooks = process.getBuiltinModule?.('node:async_hooks')
-  if (hooks) {
-    asyncLocalStorage = new hooks.AsyncLocalStorage<ExecutionContext>()
-  } else {
-    // Runtimes without getBuiltinModule() can only load it in the background
-    import('async_hooks')
-      .then(({ AsyncLocalStorage }) => {
-        asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>()
-      })
-      .catch(() => {
-        // No AsyncLocalStorage here: keep the global fallback
-      })
+// Workers report no Node version at some compatibility settings, so do not ask for one
+if (typeof process !== 'undefined') {
+  try {
+    // Synchronous, because calls that run before the storage is ready lose their settings after
+    // the first `await`
+    const hooks = process.getBuiltinModule?.('node:async_hooks')
+    if (hooks?.AsyncLocalStorage) {
+      asyncLocalStorage = new hooks.AsyncLocalStorage<ExecutionContext>()
+    }
+  } catch {
+    // A partial polyfill of process: load it below
   }
+}
+
+if (!asyncLocalStorage && (isNode() || isWorkerd())) {
+  // Runtimes without a working getBuiltinModule() can only load it in the background
+  import('node:async_hooks')
+    .then(({ AsyncLocalStorage }) => {
+      asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>()
+    })
+    .catch(() => {
+      // No AsyncLocalStorage here: keep the global fallback
+    })
+}
+
+function isNode(): boolean {
+  return typeof process !== 'undefined' && Boolean(process.versions?.node)
+}
+
+function isWorkerd(): boolean {
+  const { navigator } = globalThis as { navigator?: { userAgent?: string } }
+  return navigator?.userAgent === 'Cloudflare-Workers'
 }
 
 // ============================================================================

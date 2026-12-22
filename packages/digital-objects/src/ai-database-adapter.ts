@@ -151,7 +151,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
 
       if (id === undefined) return insert(type, data)
 
-      // Not every provider rejects a duplicate: the one in memory replaces the thing
+      // Do not rely on every provider to reject a duplicate
       if (creating.has(id)) throw exists(type, id)
       creating.add(id)
       try {

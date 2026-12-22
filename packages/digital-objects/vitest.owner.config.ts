@@ -26,6 +26,7 @@ export default defineWorkersConfig({
       'test/effects.integration.ts',
       'test/namespace.integration.ts',
       'test/batch.integration.ts',
+      'test/replacing.integration.ts',
     ],
   },
 })

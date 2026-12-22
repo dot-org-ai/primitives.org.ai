@@ -7,6 +7,7 @@
  */
 
 import { isTerminalActionStatus, type ActionStatusType } from 'digital-objects/action-status'
+import { CreationTimes } from 'digital-objects/creation-times'
 import type {
   DBProvider,
   ListOptions,
@@ -642,6 +643,7 @@ export class MemoryProvider implements DBProvider {
   // Events: chronological log
   private events: Event[] = []
   private eventHandlers = new Map<string, Array<(event: Event) => void | Promise<void>>>()
+  private creationTimes = new CreationTimes()
 
   // Actions: id -> action
   private actions = new Map<string, Action>()
@@ -650,7 +652,9 @@ export class MemoryProvider implements DBProvider {
   private artifacts = new Map<string, Artifact>()
 
   // Concurrency control
+  private readonly concurrency: number
   private semaphore: Semaphore
+  private readonly selfLimiting = new WeakSet<(event: Event) => void | Promise<void>>()
 
   // Embedding configuration
   private embeddingsConfig: EmbeddingsConfig
@@ -665,7 +669,8 @@ export class MemoryProvider implements DBProvider {
   private embeddingDimensions: number
 
   constructor(options: MemoryProviderOptions = {}) {
-    this.semaphore = new Semaphore(options.concurrency ?? 10)
+    this.concurrency = options.concurrency ?? 10
+    this.semaphore = new Semaphore(this.concurrency)
     this.embeddingsConfig = options.embeddings ?? {}
     this.useAiFunctions = options.useAiFunctions ?? false
     if (options.embeddingProvider !== undefined) {
@@ -1227,11 +1232,8 @@ export class MemoryProvider implements DBProvider {
       throw new EntityAlreadyExistsError(type, entityId, 'create')
     }
 
-    const entity = {
-      ...data,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
+    const now = new Date(this.creationTimes.next(`${type}/${entityId}`)).toISOString()
+    const entity = { ...data, createdAt: now, updatedAt: now }
 
     store.set(entityId, entity)
 
@@ -1314,7 +1316,11 @@ export class MemoryProvider implements DBProvider {
 
   /** Delete an entity and its artifacts, but not its relations */
   private async remove(type: string, id: string): Promise<boolean> {
-    if (!this.getTypeStore(type).delete(id)) return false
+    const store = this.getTypeStore(type)
+    const stored = store.get(id)
+    if (!stored) return false
+    this.creationTimes.deleted(`${type}/${id}`, String(stored['createdAt']))
+    store.delete(id)
 
     // Emit type-specific and global events
     const eventData = { $id: id, $type: type }
@@ -1504,9 +1510,15 @@ export class MemoryProvider implements DBProvider {
 
     this.events.push(event)
 
-    // Trigger handlers (with concurrency control)
-    const handlers = this.getEventHandlers(event.event)
-    await this.semaphore.map(handlers, (handler) => Promise.resolve(handler(event)))
+    // The limit belongs to this call. In a Worker, a request that ends while its handler runs
+    // never frees a slot, so with a shared limit it would block the writes of other requests.
+    const slots = new Semaphore(this.concurrency)
+    await Promise.all(
+      this.getEventHandlers(event.event).map((handler) => {
+        const handle = async () => handler(event)
+        return this.selfLimiting.has(handler) ? handle() : slots.run(handle)
+      })
+    )
 
     return event
   }
@@ -1564,8 +1576,17 @@ export class MemoryProvider implements DBProvider {
     return false
   }
 
-  on(pattern: string, handler: (event: Event) => void | Promise<void>): () => void {
+  /**
+   * @param options.selfLimiting - The handler limits its own time, so it does not count towards
+   *   the `concurrency` of the emit() that calls it
+   */
+  on(
+    pattern: string,
+    handler: (event: Event) => void | Promise<void>,
+    options: { selfLimiting?: boolean } = {}
+  ): () => void {
     validateEventPattern(pattern)
+    if (options.selfLimiting) this.selfLimiting.add(handler)
 
     if (!this.eventHandlers.has(pattern)) {
       this.eventHandlers.set(pattern, [])

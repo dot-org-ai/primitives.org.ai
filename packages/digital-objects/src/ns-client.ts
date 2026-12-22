@@ -225,6 +225,13 @@ export class NSClient implements DigitalObjectsProvider {
     })
   }
 
+  async put<T>(noun: string, data: T, id: string): Promise<Thing<T>> {
+    return this.request(`/things/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ noun, data }),
+    })
+  }
+
   async delete(id: string): Promise<boolean> {
     const result = await this.request<{ deleted: boolean }>(`/things/${encodeURIComponent(id)}`, {
       method: 'DELETE',

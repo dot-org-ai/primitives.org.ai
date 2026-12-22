@@ -244,6 +244,9 @@ const stats = await importJSONL(provider, jsonl)
 // { nouns: 1, verbs: 1, things: 1, actions: 0 }
 ```
 
+A thing replaces the one with the same ID. If a line is not valid, the import stops there: earlier
+lines stay imported, and the thing that the line would replace is kept.
+
 ### Export to R2
 
 ```typescript

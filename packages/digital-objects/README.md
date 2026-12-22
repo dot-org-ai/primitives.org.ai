@@ -528,6 +528,7 @@ unaffected by the upgrade. Check that `name` does not come from the request.
 // POST /things       - Create a thing
 // GET  /things/:id   - Get a thing
 // PATCH /things/:id  - Update a thing
+// PUT /things/:id    - Create a thing or replace all of it
 // DELETE /things/:id - Delete a thing
 // POST /actions      - Perform an action
 // GET  /related/:id  - Get related things

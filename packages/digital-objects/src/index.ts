@@ -62,6 +62,9 @@ export {
 // Memory Provider
 export { MemoryProvider, createMemoryProvider } from './memory-provider.js'
 
+// Create or replace a thing, on any provider
+export { putThing } from './put-thing.js'
+
 // Linguistic utilities
 export {
   deriveNoun,

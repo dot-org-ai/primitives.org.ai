@@ -120,8 +120,9 @@ export interface DBProvider {
 
   /**
    * Take back a create() (optional). Removes the entity only if it is still the one that create()
-   * returned as `created`, which is that same object, and never touches relations. Does nothing when the entity is gone or
-   * belongs to another caller. Without this method, undo leaves records with a caller's own id.
+   * returned as `created`, which is that same object, even if others have updated it since. Never
+   * touches relations. Does nothing when the entity is gone or belongs to another caller. Without
+   * this method, undo leaves records with a caller's own id.
    */
   undoCreate?(type: string, id: string, created: Record<string, unknown>): Promise<void>
 

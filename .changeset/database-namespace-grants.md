@@ -14,6 +14,8 @@ the new `DATABASE_NAMESPACE` variable and refuses any other name.
 - If callers use several namespaces, authenticate each caller in your own
   `WorkerEntrypoint` and return `new DatabaseServiceCore({ namespace, authorize })`.
   The `authorize` check runs before every operation and every event delivery.
+- Return a new `DatabaseServiceCore` to each caller. Releasing one ends the subscriptions made
+  through it, so a caller that releases a shared one ends those of everyone.
 - Replace `new DatabaseServiceCore('name')` with
   `new DatabaseServiceCore({ namespace: 'name' })`. The namespace is now required,
   and must be 1-64 letters, digits, hyphens or underscores.
@@ -33,5 +35,16 @@ subscriber whose `authorize` check takes longer than 5 seconds misses that event
 This service keeps its data in memory, so there is nothing to migrate. `DatabaseDO`
 and the names of its objects are not affected.
 
-A handler passed to `on()` over RPC now receives events. Before, Workers RPC released
-it when `on()` returned, and every matching `emit()` then failed.
+A handler passed to `on()` over RPC now receives the events caused by calls on the same
+service object, not those of another one that the same request opened. Before,
+Workers RPC released it when `on()` returned, and every matching `emit()` then failed.
+Delivery to other callers is not supported, unless a Durable Object hosts
+`DatabaseServiceCore`. That object does not hibernate while a handler is subscribed. Other
+clients can write while a handler is subscribed, and when its client disconnects, also in
+the middle of a call. The subscription ends when its service is released, when the
+connection is lost, or when the handler takes longer than 10 seconds. An event waits at
+most those 10 seconds for all such handlers together.
+
+The `concurrency` option of the in-memory provider now limits the handlers of each event
+on their own, not those of all events together. A request that ended while its handler ran
+kept its slot, so that after 10 of them no write with a matching handler finished.

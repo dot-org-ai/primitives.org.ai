@@ -6,9 +6,23 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { createMemoryProvider, type DigitalObjectsProvider } from 'digital-objects'
 import {
   createDigitalObjectsAdapter,
+  createDigitalObjectsAdapterSync,
   createSimpleAdapter,
   type DigitalObjectsDatabaseContext,
 } from '../src/digital-objects-adapter.js'
+import { storesAgain } from './stores-again.suite.js'
+
+describe.each([
+  ['createDigitalObjectsAdapter', createDigitalObjectsAdapter],
+  [
+    'createDigitalObjectsAdapterSync',
+    (...args: Parameters<typeof createDigitalObjectsAdapterSync>) =>
+      createDigitalObjectsAdapterSync(...args)(),
+  ],
+  ['createSimpleAdapter', createSimpleAdapter],
+])('%s, storing an artifact key again', (_, create) => {
+  storesAgain(() => createMemoryProvider(), create)
+})
 
 describe('createDigitalObjectsAdapter', () => {
   let provider: DigitalObjectsProvider
@@ -156,6 +170,14 @@ describe('createDigitalObjectsAdapter', () => {
 
       const content = await adapter.getArtifact('compiled-module')
       expect(content).toBe('export default function() {}')
+    })
+
+    it('keeps another object that has the key as its ID', async () => {
+      const workflow = await provider.create('Workflow', { name: 'orders' }, 'orders')
+      await expect(
+        adapter.storeArtifact({ key: 'orders', type: 'ast', sourceHash: 'a', content: 1 })
+      ).rejects.toThrow('Artifact key "orders" already belongs to another object')
+      expect(await provider.get('orders')).toEqual(workflow)
     })
 
     it('should return null for non-existent artifact', async () => {

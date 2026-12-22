@@ -354,10 +354,18 @@ export function createDatabaseContext(options: DatabaseContextOptions): EventSou
       // Use key as ID for easy lookup. Storing a key again replaces the artifact, and create()
       // rejects an id that exists.
       const data = { metadata: undefined, ...storedArtifact }
-      if (await db.get(ENTITY_TYPES.ARTIFACT, artifact.key)) {
-        await db.update(ENTITY_TYPES.ARTIFACT, artifact.key, data)
-      } else {
+      const replace = () => db.update(ENTITY_TYPES.ARTIFACT, artifact.key, data)
+      const exists = async () => Boolean(await db.get(ENTITY_TYPES.ARTIFACT, artifact.key))
+      if (await exists()) {
+        await replace()
+        return
+      }
+      try {
         await db.create(ENTITY_TYPES.ARTIFACT, data, artifact.key)
+      } catch (error) {
+        // Another caller may have stored the key in the meantime
+        if (!(await exists())) throw error
+        await replace()
       }
     },
 

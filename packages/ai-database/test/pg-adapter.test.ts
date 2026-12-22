@@ -1295,6 +1295,16 @@ describe('PostgresProvider — Tier 4 vector search', () => {
   })
 })
 
+describe('PostgresProvider duplicate ids', () => {
+  it('says that an executor without RETURNING rows gives the same error', async () => {
+    const executor = (async () => []) as PgExecutor
+    const adapter = new PostgresProvider({ executor, namespace: 'tenant-1' })
+    await expect(adapter.create('Post', 'p', {})).rejects.toThrow(
+      /Entity already exists.*PgExecutor that returns no rows/
+    )
+  })
+})
+
 createUndoSuite('PostgresProvider', {
   factory: () =>
     new PostgresProvider({ executor: makeFakeExecutor(new FakeStore()), namespace: 'tenant-1' }),

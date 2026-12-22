@@ -134,6 +134,7 @@ import {
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
+import { uniqueTimestamp } from './unique-timestamp.js'
 
 // =============================================================================
 // Executor shape — driver-agnostic
@@ -533,8 +534,8 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     validateEntityData(data)
 
     const entityId = id ?? genId()
-    const now = new Date().toISOString()
-    const payload = { ...data, createdAt: now, updatedAt: now }
+    const now = new Date()
+    const payload = { ...data, createdAt: uniqueTimestamp(now), updatedAt: now.toISOString() }
 
     // An id is unique in its namespace, whatever its type
     const inserted = await this.executor(
@@ -543,7 +544,12 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
        RETURNING id`,
       [this.namespace, entityId, type, JSON.stringify(payload)]
     )
-    if (inserted.length === 0) throw new EntityAlreadyExistsError(type, entityId, 'create')
+    if (inserted.length === 0) {
+      const error = new EntityAlreadyExistsError(type, entityId, 'create')
+      error.message +=
+        '. A PgExecutor that returns no rows for INSERT ... RETURNING also causes this'
+      throw error
+    }
 
     return { ...payload, $id: entityId, $type: type }
   }

@@ -36,6 +36,7 @@ interface DigitalObjectsProvider {
   list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]>
   find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]>
   update<T>(id: string, data: Partial<T>): Promise<Thing<T>>
+  put?<T>(noun: string, data: T, id: string): Promise<Thing<T>> // create, or replace all of it
   delete(id: string): Promise<boolean>
   search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]>
 
