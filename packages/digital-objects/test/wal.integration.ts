@@ -9,6 +9,7 @@ import {
   createSnapshot,
   replayWAL,
   restoreSnapshot,
+  type Snapshot,
   type WALEntry,
 } from '../src/r2-persistence.js'
 
@@ -201,6 +202,30 @@ describe('snapshots and the WAL', () => {
     await append(4, T + 6)
     expect(await compactWAL(r2(), ns, T + 100)).toBe(1)
     expect(await replayed()).toEqual([4])
+  })
+
+  it('refuse a snapshot of another namespace', async () => {
+    await append(1)
+    const shop = ns
+    ns = `${shop}/eu"${'x'.repeat(300)}`
+    for (const n of [1, 2]) await append(n, T + n)
+    const other = await snapshot(T + 10, { timestamp: true })
+    const stored = await (await r2().get(other.key))!.json<Snapshot>()
+    // A copy in the place of this namespace is no better
+    await r2().put(`snapshots/${shop}/latest.json`, JSON.stringify(stored))
+    ns = shop
+    for (const call of [
+      () => compactWAL(r2(), ns, other),
+      () => compactWAL(r2(), ns),
+      () => compactWAL(r2(), ns, T + 10),
+      () => replayWAL(new MemoryProvider(), r2(), ns, other),
+      () => replayWAL(new MemoryProvider(), r2(), ns, stored),
+      () => replayWAL(new MemoryProvider(), r2(), ns, T + 10),
+    ])
+      await expect(call(), String(call)).rejects.toThrow('namespace')
+    expect(await replayed()).toEqual([1])
+    ns = other.key.slice('snapshots/'.length, other.key.lastIndexOf('/'))
+    expect(await compactWAL(r2(), ns, other)).toBe(2)
   })
 
   it('count only what the stored snapshot covers when an older one replaced it', async () => {

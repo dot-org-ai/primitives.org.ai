@@ -178,15 +178,30 @@ async function listWAL(r2: SnapshotBucket, namespace: string, from?: number): Pr
   )
 }
 
+function requireNamespace(actual: string, namespace: string): void {
+  if (actual !== namespace)
+    throw new ValidationError(
+      'The snapshot is of another namespace, so it does not cover this WAL',
+      [{ field: 'namespace', message: `Expected ${namespace}, not ${actual}` }]
+    )
+}
+
 /** Which entries a stored snapshot covers. Undefined if there is none, or if it does not say. */
 async function readCoverage(
   r2: SnapshotBucket,
+  namespace: string,
   key: string
 ): Promise<{ timestamp: number; wal: Position } | undefined> {
-  // createSnapshot() writes these fields first, so the rest can stay in R2
-  const head = await (await r2.get(key, { range: { offset: 0, length: 256 } }))?.text()
-  const [, timestamp, wal] = /"timestamp":\s*(\d+),\s*"wal":\s*"([\d._]+)"/.exec(head ?? '') ?? []
-  return wal ? { timestamp: Number(timestamp), wal: parsePosition(wal)! } : undefined
+  // createSnapshot() writes these fields first, so the rest can stay in R2. A name in R2 has at most
+  // 1,024 bytes, and JSON can need six for one of them.
+  const head = await (await r2.get(key, { range: { offset: 0, length: 8_192 } }))?.text()
+  const [, timestamp, wal, name] =
+    /"timestamp":\s*(\d+),\s*"wal":\s*"([\d._]+)",\s*"namespace":\s*("(?:[^"\\]|\\.)*")/.exec(
+      head ?? ''
+    ) ?? []
+  if (!wal || !name) return undefined
+  requireNamespace(JSON.parse(name) as string, namespace)
+  return { timestamp: Number(timestamp), wal: parsePosition(wal)! }
 }
 
 const latestSnapshot = (namespace: string) => `snapshots/${namespace}/latest.json`
@@ -194,7 +209,7 @@ const latestSnapshot = (namespace: string) => `snapshots/${namespace}/latest.jso
 /** The same for the snapshot that was made at this time */
 async function coverageAt(r2: SnapshotBucket, namespace: string, timestamp: number) {
   for (const key of [`snapshots/${namespace}/${timestamp}.json`, latestSnapshot(namespace)]) {
-    const coverage = await readCoverage(r2, key)
+    const coverage = await readCoverage(r2, namespace, key)
     if (coverage?.timestamp === timestamp) return coverage.wal
   }
   return undefined
@@ -351,6 +366,10 @@ export async function appendWAL(
   )
 }
 
+/** A snapshot, or what createSnapshot() returned for it */
+type ReplayStart = Pick<Snapshot, 'timestamp' | 'wal'> &
+  Partial<Pick<Snapshot, 'namespace'> & Pick<SnapshotResult, 'key'>>
+
 /**
  * Replay WAL entries on top of current state, in the order of writing
  *
@@ -367,10 +386,12 @@ export async function replayWAL(
   provider: DigitalObjectsProvider,
   r2: SnapshotBucket,
   namespace: string,
-  after?: number | Pick<Snapshot, 'timestamp' | 'wal'>
+  after?: number | ReplayStart
 ): Promise<number> {
-  const { timestamp = undefined, wal = undefined } =
-    typeof after === 'object' ? after : { timestamp: after }
+  const start: Partial<ReplayStart> = typeof after === 'number' ? { timestamp: after } : after ?? {}
+  const { timestamp, wal } = start
+  if (start.namespace !== undefined) requireNamespace(start.namespace, namespace)
+  else if (start.key) await readCoverage(r2, namespace, start.key)
   const covered = wal
     ? parsePosition(wal)
     : timestamp && (await coverageAt(r2, namespace, timestamp))
@@ -432,6 +453,7 @@ export async function replayWAL(
  * The snapshot is the one given, by result or by timestamp, or else the latest. With any other
  * timestamp, it deletes the entries before that time that the latest snapshot covers. Without a
  * snapshot, or with one of an earlier version, which does not say what it covers, it deletes nothing.
+ * It refuses a snapshot of another namespace.
  */
 export async function compactWAL(
   r2: SnapshotBucket,
@@ -441,11 +463,11 @@ export async function compactWAL(
   let covered: Position | undefined
   let time = Infinity
   if (typeof before === 'object') {
-    covered = (await readCoverage(r2, before.key))?.wal
+    covered = (await readCoverage(r2, namespace, before.key))?.wal
   } else {
     if (before) covered = await coverageAt(r2, namespace, before)
     if (!covered) {
-      covered = (await readCoverage(r2, latestSnapshot(namespace)))?.wal
+      covered = (await readCoverage(r2, namespace, latestSnapshot(namespace)))?.wal
       if (before) time = before
     }
   }

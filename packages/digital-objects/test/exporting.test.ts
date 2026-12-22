@@ -94,7 +94,7 @@ describe('a WAL of more than one R2 page', () => {
   it('is replayed and compacted in full', async () => {
     const keys = Array.from({ length: 2_500 }, (_, n) => `wal/shop/${1_000_000 + n}.json`)
     const objects = new Set(keys)
-    const snapshot = JSON.stringify({ timestamp: 1, wal: '1002498_0' })
+    const snapshot = JSON.stringify({ timestamp: 1, wal: '1002498_0', namespace: 'shop' })
     // R2 lists and deletes at most 1,000 objects in one call
     const bucket = {
       list: async ({ cursor }: { cursor?: string }) => {
