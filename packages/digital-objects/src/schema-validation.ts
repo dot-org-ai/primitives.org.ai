@@ -8,6 +8,11 @@
 import type { FieldDefinition, ExtendedFieldDefinition, ValidationOptions } from './types.js'
 import { ValidationError } from './errors.js'
 
+/** Refuse to store a thing with an empty id: `/things/:id` cannot address it. */
+export function requireThingId(id: string): void {
+  if (!id) throw new ValidationError('A thing needs an id', [{ field: 'id', message: 'Required' }])
+}
+
 /**
  * Schema validation error with detailed context
  *

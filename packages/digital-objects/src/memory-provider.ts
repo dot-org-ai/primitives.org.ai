@@ -30,7 +30,7 @@ import {
   ActionStatus,
 } from './types.js'
 import { deriveNoun, deriveVerb } from './linguistic.js'
-import { validateData } from './schema-validation.js'
+import { requireThingId, validateData } from './schema-validation.js'
 import { CreationTimes } from './creation-times.js'
 import { ConflictError, NotFoundError, ValidationError, TokenStratumViolation } from './errors.js'
 
@@ -203,6 +203,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     }
 
     const thingId = id ?? generateId()
+    requireThingId(thingId)
     if (this.things.has(thingId)) {
       throw new ConflictError(`create ${noun}/${thingId}: Entity already exists`)
     }
@@ -211,6 +212,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
   }
 
   async put<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>> {
+    requireThingId(id)
     if (options?.validate) {
       validateData(data as Record<string, unknown>, this.nouns.get(noun)?.schema, options)
     }

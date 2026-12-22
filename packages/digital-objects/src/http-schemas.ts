@@ -22,7 +22,7 @@ export const VerbDefinitionSchema = z.object({
 export const CreateThingSchema = z.object({
   noun: z.string().min(1),
   data: z.record(z.any()),
-  id: z.string().optional(),
+  id: z.string().min(1).optional(),
 })
 
 export const PutThingSchema = z.object({

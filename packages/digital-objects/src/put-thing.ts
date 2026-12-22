@@ -1,4 +1,5 @@
 import { ValidationError } from './errors.js'
+import { requireThingId } from './schema-validation.js'
 import type { DigitalObjectsProvider, Thing } from './types.js'
 
 /**
@@ -27,6 +28,7 @@ export async function putThing<T>(
     )
 
   if (id === undefined) return provider.create(noun, data)
+  requireThingId(id)
   if (provider.put) return provider.put(noun, data, id)
 
   const existing = await provider.get(id)

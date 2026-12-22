@@ -65,6 +65,13 @@ describe('DigitalObjectsWorker over a service binding', () => {
     expect(stored.join()).toContain('"exported"')
   })
 
+  it('refuses to store a thing with an empty id', async () => {
+    const service = (await binding.open()) as DigitalObjectsService
+    await expect((async () => service.create('Unnamed', {}, ''))()).rejects.toThrow('id')
+    await expect((async () => service.put('Unnamed', {}, ''))()).rejects.toThrow('id')
+    expect(await service.list('Unnamed')).toEqual([])
+  })
+
   it('refuses a namespace other than the configured one', async () => {
     for (const namespace of ['other', 'default', 'Bound'])
       await expect((async () => binding.open(namespace).list('Post'))()).rejects.toThrow(

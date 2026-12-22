@@ -1389,12 +1389,12 @@ describe('NS Durable Object', () => {
   })
 
   describe('Edge Cases', () => {
-    it('should handle empty string IDs', async () => {
-      const thing = await ns.create('Post', { title: 'Test' }, '')
-      expect(thing.id).toBe('')
-
-      const retrieved = await ns.get('')
-      expect(retrieved!.data.title).toBe('Test')
+    it('should refuse empty string IDs', async () => {
+      await expect(ns.create('Post', { title: 'Test' }, '')).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+        errors: [{ field: 'id' }],
+      })
+      expect(await ns.get('')).toBeNull()
     })
 
     it('should handle special characters in noun names', async () => {

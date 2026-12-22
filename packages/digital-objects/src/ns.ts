@@ -30,7 +30,7 @@ import {
 } from './types.js'
 import { actionStatusOf, normalizeActionStatus, storedActionStatuses } from './action-status.js'
 import { deriveNoun, deriveVerb } from './linguistic.js'
-import { validateData } from './schema-validation.js'
+import { requireThingId, validateData } from './schema-validation.js'
 import { NotFoundError, ValidationError, errorToResponse } from './errors.js'
 import { CreationTimes } from './creation-times.js'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
@@ -700,6 +700,7 @@ export class NS implements DigitalObjectsProvider {
     }
 
     const thingId = id ?? crypto.randomUUID()
+    requireThingId(thingId)
     const now = this.creationTimes.next(thingId)
 
     this.sql.exec(
@@ -876,6 +877,7 @@ export class NS implements DigitalObjectsProvider {
   }
 
   async put<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>> {
+    requireThingId(id)
     await this.ensureInitialized()
 
     if (options?.validate) {
