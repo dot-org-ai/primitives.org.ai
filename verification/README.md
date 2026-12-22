@@ -45,7 +45,11 @@ from npm, so it needs a network. It publishes nothing. It fails on a `workspace:
 range, on a dependency on a package that is not published from here, on a missing file and on an entry
 point that does not load. `notForNode` in [its source](./installable/check.mjs) lists the entry points
 that Node cannot load, most of them because they need Workers: for those it only checks the files. It
-does not run install scripts or check type declarations.
+does not run install scripts.
+
+It also type-checks a program that imports every entry point, with `skipLibCheck` off. Entry points
+that need Workers are checked with the types of Workers, and there only errors in our own packages
+count. `brokenDeclarations` lists the packages of others whose declarations have errors of their own.
 
 To record and replay package comparisons without rerunning observers, use
 

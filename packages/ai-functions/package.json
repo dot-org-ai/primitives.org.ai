@@ -47,6 +47,7 @@
     "@ai-sdk/amazon-bedrock": "^3.0.0",
     "@ai-sdk/provider": "^3.0.7",
     "@org.ai/types": "workspace:*",
+    "@types/json-schema": "^7.0.15",
     "ai": "^6.0.0",
     "ai-evaluate": "workspace:^",
     "ai-providers": "workspace:^",

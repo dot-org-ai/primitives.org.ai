@@ -32,12 +32,12 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@types/chai": "^5.2.0",
     "chai": "^5.1.0"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.8.0",
     "@cloudflare/workers-types": "^4.20250109.0",
-    "@types/chai": "^5.2.0",
     "vitest": "^2.1.0"
   },
   "optionalDependencies": {

@@ -14,6 +14,7 @@ import {
   isPublishable,
   manifestProblems,
   readPackageJson,
+  rootDir,
   toPublishedManifest,
 } from '../../scripts/packages.ts'
 
@@ -45,6 +46,46 @@ const notForNode = new Map([
   ['human-in-the-loop/worker', worker],
 ])
 
+// Load in Node, but their types need those of Workers, and sometimes of an optional peer
+const needsWorkerTypes = new Map([
+  ['ai-evaluate/codemode', ['@cloudflare/codemode']],
+  // Take the types of agents and goals from ./worker
+  ['autonomous-agents/client', []],
+  ['autonomous-agents/client/core', []],
+  ['autonomous-agents/transports/rpc', []],
+  ['digital-objects/ns', []],
+])
+
+// Packages of others whose declarations have errors of their own. Errors anywhere else count.
+const brokenDeclarations = new Set([
+  // Reached through `rpc.do`, from ./client and ./transports/rpc
+  '@dotdo/capnweb',
+  '@dotdo/types',
+  'capnweb',
+  'rpc.do',
+  // Reached from ai-database/docs-rels
+  'drizzle-orm',
+  // Its only entry point with the payment types also names D1Database
+  'id.org.ai',
+])
+
+// TypeScript as a user has it, except that skipLibCheck is off
+const { typescript, '@types/node': node } = readPackageJson(rootDir).devDependencies
+const compiler = [`typescript@${typescript}`, `@types/node@${node}`]
+// The version this repository builds with
+const workersTypes = '@cloudflare/workers-types@4.20251202.0'
+const compilerOptions = {
+  target: 'ES2022',
+  module: 'NodeNext',
+  strict: true,
+  skipLibCheck: false,
+  noEmit: true,
+}
+
+const needsWorker = new Set(
+  [...notForNode].filter(([, error]) => error === worker).map(([entry]) => entry)
+)
+
 const npmjs = 'https://registry.npmjs.org/'
 const minutes = 60_000
 
@@ -62,16 +103,16 @@ function run(command, args, cwd) {
     child.on('error', reject)
     child.on('close', (code, signal) => {
       clearTimeout(timer)
-      resolve({ code: code ?? signal, output: output.trim().split('\n').slice(-15).join('\n') })
+      resolve({ code: code ?? signal, output: output.trim() })
     })
   })
 }
 
+const tail = (output) => output.split('\n').slice(-15).join('\n') || '(no output)'
+
 async function mustRun(command, args, cwd) {
   const { code, output } = await run(command, args, cwd)
-  if (code !== 0) {
-    throw Error(`${command} ${args[0]} exited with ${code}\n${output || '(no output)'}`)
-  }
+  if (code !== 0) throw Error(`${command} ${args[0]} exited with ${code}\n${tail(output)}`)
 }
 
 async function forEachInParallel(items, limit, task) {
@@ -160,8 +201,28 @@ async function importAll(entries, work) {
   const results = join(work, 'failures.json')
   await rm(results, { force: true })
   const { code, output } = await run(process.execPath, ['import.mjs', ...entries], work)
-  if (code !== 0 || !existsSync(results)) throw Error(`import exited with ${code}\n${output}`)
+  if (code !== 0 || !existsSync(results)) throw Error(`import exited with ${code}\n${tail(output)}`)
   return JSON.parse(await readFile(results, 'utf8'))
+}
+
+const packageOf = (error) => {
+  const [scope, name] = error.split('(')[0].split('node_modules/').at(-1).split('/')
+  return scope.startsWith('@') ? `${scope}/${name}` : scope
+}
+
+/** Type-checks a program that imports the entry points, and every declaration they reach. */
+async function typeErrors(entries, options, work) {
+  if (!entries.length) return []
+  const imports = entries.map((entry, index) => `export * as entry${index} from '${entry}'`)
+  await writeFile(join(work, 'types.ts'), imports.join('\n'))
+  const config = { compilerOptions: { ...compilerOptions, ...options }, files: ['types.ts'] }
+  await writeFile(join(work, 'tsconfig.json'), JSON.stringify(config))
+  const tsc = join('node_modules', 'typescript', 'bin', 'tsc')
+  const { code, output } = await run(process.execPath, [tsc, '--pretty', 'false'], work)
+  if (code === 0) return []
+  const errors = output.split('\n').filter((line) => /error TS\d+/.test(line))
+  if (!errors.length) return [`tsc exited with ${code}\n${tail(output)}`]
+  return errors
 }
 
 /** Installs one package in an empty folder and returns what is wrong with it. */
@@ -206,6 +267,25 @@ async function check({ manifest }, work, registry) {
     } else if (failure && !expected) {
       problems.push(`import of ${entry} failed: ${message}`)
     }
+  }
+
+  const typed = Object.entries(entries)
+    .filter(([, target]) => target?.types)
+    .map(([path]) => name + path.slice(1))
+  if (!typed.length) return problems
+  await mustRun('npm', ['install', ...compiler, ...flags], work)
+  const inNode = typed.filter((entry) => !needsWorker.has(entry) && !needsWorkerTypes.has(entry))
+  const nodeErrors = await typeErrors(inNode, { types: ['node'] }, work)
+  problems.push(...nodeErrors.filter((error) => !brokenDeclarations.has(packageOf(error))))
+  if (inNode.length < typed.length) {
+    const typePeers = typed.flatMap((entry) => needsWorkerTypes.get(entry) ?? [])
+    const wanted = typePeers.map((peer) => `${peer}@${peerDependencies[peer]}`)
+    await mustRun('npm', ['install', workersTypes, ...wanted, ...flags], work)
+    // The types of Workers, Node and the DOM contradict each other, so only our own errors count
+    const types = ['@cloudflare/workers-types', 'node']
+    const options = { types, lib: ['ES2022', 'ESNext.Disposable'] }
+    const workerErrors = await typeErrors(typed, options, work)
+    problems.push(...workerErrors.filter((error) => versions.has(packageOf(error))))
   }
   return problems
 }

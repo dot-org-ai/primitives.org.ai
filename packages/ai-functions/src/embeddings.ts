@@ -21,13 +21,14 @@ export type {
 // Re-export Cloudflare provider from ai-providers
 export { cloudflare, cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL } from 'ai-providers/cloudflare'
 
+import type { EmbeddingModel } from 'ai'
 import { cosineSimilarity, embed as aiEmbed, embedMany as aiEmbedMany } from 'ai'
 import { cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL } from 'ai-providers/cloudflare'
 
 /**
  * Get the default embedding model (Cloudflare @cf/baai/bge-m3)
  */
-export function getDefaultEmbeddingModel() {
+export function getDefaultEmbeddingModel(): EmbeddingModel {
   return cloudflareEmbedding(DEFAULT_CF_EMBEDDING_MODEL)
 }
 

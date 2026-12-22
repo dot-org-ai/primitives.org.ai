@@ -29,19 +29,40 @@
  * no PAX tar headers (paths over 100 characters are dropped).
  */
 
-import type {
-  CreateWorkerOptions,
-  CreateWorkerResult,
-  FileSystem,
-} from '@cloudflare/worker-bundler'
 import type { WorkerModule } from './types.js'
 import { cyrb53, stableStringify } from './shared.js'
 
 /** The bundler's entry module name; also the `mainModule` it hands back when bundling */
 export const BUNDLER_ENTRY = 'index.js'
 
-/** The slice of `@cloudflare/worker-bundler` this module uses */
-export type CreateWorker = (options: CreateWorkerOptions) => Promise<CreateWorkerResult>
+// The slice of `@cloudflare/worker-bundler` this module uses. Written out here because
+// the bundler's own declarations need the global types of Cloudflare Workers.
+
+/** The files the bundler reads and writes */
+export interface BundlerFileSystem {
+  read(path: string): string | null
+  write(path: string, content: string | { data: Uint8Array<ArrayBuffer> }): void
+  delete(path: string): void
+  list(prefix?: string): string[]
+  flush(): Promise<void>
+}
+
+/** What `resolveImports` passes to the bundler */
+export interface BundlerOptions {
+  files: BundlerFileSystem
+  entryPoint: string
+  bundle: boolean
+  externals: string[]
+}
+
+/** What `resolveImports` reads from the bundler's result */
+export interface BundlerResult {
+  mainModule: string
+  modules: Record<string, string | WorkerModule>
+  warnings?: string[] | undefined
+}
+
+export type CreateWorker = (options: BundlerOptions) => Promise<BundlerResult>
 
 /** Input to `resolveImports` */
 export interface ResolveImportsOptions {
@@ -92,7 +113,7 @@ export class BundlerUnavailableError extends Error {
  * (the base) serves many builds, each writing its own entry on top, without
  * a build seeing another's files.
  */
-export class MemoryFiles implements FileSystem {
+export class MemoryFiles implements BundlerFileSystem {
   private readonly files = new Map<string, string>()
   private readonly deleted = new Set<string>()
 
@@ -277,7 +298,7 @@ export async function resolveImports(options: ResolveImportsOptions): Promise<Re
 
   const resolved: ResolvedImports = {
     mainModule: result.mainModule,
-    modules: result.modules as Record<string, string | WorkerModule>,
+    modules: result.modules,
     warnings: result.warnings ?? [],
     cached: false,
   }
