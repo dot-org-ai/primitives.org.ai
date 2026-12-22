@@ -5279,3 +5279,20 @@ protected helper, Array mismatch, return escape, additional call.
 Unsupported arbitrary source, lifetime escape, async, wire objects.
 Actual same-byte compiler/neutral/socketless sampling remains
 separate, not extrapolated from the independent enumeration.
+
+### Exact finite borrow audit
+
+RPC `adf2aba97f035d7054beaf06b4fcd63d71eb313a` / unchanged primitive
+`5ce05ee4b3d2247e6b07281e4d16f5f553771c97`, archived independently
+`finite-borrow-audit.FZN7Vr`. Only
+`structural-esm-linked-finite-record-borrow.test.mjs
+structural-esm-record-borrow-finite-held.test.mjs` Node/Bun 3/3
+each in durable-follow-up with local held paths, DO_NOT_TRACK.
+Independent hold and self-test byte identical. Actual 48 neutral/8
+socketless, 112 equal-output wrong-owner pairs; 5 authored static
+controls for both input languages, no malformed source execution.
+Prepared 20s broader still pending at audit. Proposed next
+non-authorizing versioned static ownership/effect evidence must
+distinguish may/would operations and branch reach from actual effects,
+maintain exact owner/structural locator, and not widen source runtime
+or convey permissions. Exact witness schema pending.
