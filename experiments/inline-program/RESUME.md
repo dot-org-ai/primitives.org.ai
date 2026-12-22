@@ -5759,3 +5759,23 @@ namespace filters omit the ambiguous name. Reuse already frozen
 original/decoder graphs; optionally join one existing held readiness
 scope only as a distinct proof of no effects before successful link.
 Avoid claim about general export resolution, scheduler or permission.
+
+### Exact confined Map → Reduce audit
+
+P `c2a78667eb19de202843c46e3beb72d134383489` / RPC
+`22c82f8a7d222577db87f32befd0a6e9d85fe146`, independently
+archived `map-reduce-audit.ZyAPX8`, scoped only
+`structural-esm-linked-array-map-reduce.test.mjs
+structural-esm-linked-array-map-reduce-oracle.test.mjs` Node/Bun
+4/4 each with DO_NOT_TRACK and pinned local paths. Peer exact
+byte match. Actual admission binds second consumer to physical
+fresh Map destination and rejects earlier equal-shape source or
+third declaration before effects; actual neutral/local socketless
+callbacks preserve exact stage/rank and no later stages after
+failure. Prepared broader running. No native negative execution,
+host, deployment, general source parity or authority assertion.
+
+Next independent cyclic route proof corpus awaiting exact schema:
+frozen supported graph and query results including missing and
+ambiguity refusal vs namespace omission. No source/runtime changes
+or extractor duplication.
