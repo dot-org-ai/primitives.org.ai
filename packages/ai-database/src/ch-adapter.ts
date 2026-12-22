@@ -611,7 +611,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
 
     const sql = `SELECT t.id AS id, t.type AS type, t.data AS data
        FROM ${this.database}.actions a
-       INNER JOIN ${this.database}.things FINAL t
+       INNER JOIN ${this.database}.things AS t FINAL
          ON t.ns = a.ns AND t.id = a.object
        WHERE a.ns = ${quote(this.namespace)} AND a.subject = ${quote(id)} AND a.verb = ${quote(
       relation
@@ -1100,8 +1100,8 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     }
 
     const sql = `SELECT t.id AS id, t.type AS type, t.data AS data, ${scoreExpr} AS score
-       FROM ${this.database}.embeddings FINAL e
-       INNER JOIN ${this.database}.things FINAL t
+       FROM ${this.database}.embeddings AS e FINAL
+       INNER JOIN ${this.database}.things AS t FINAL
          ON t.ns = e.ns AND t.id = e.thing_id
        WHERE e.ns = ${quote(this.namespace)} AND t.type = ${quote(type)}
        ORDER BY ${orderExpr}

@@ -195,7 +195,7 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
     // SELECT statements ending in FORMAT JSON
     if (head === 'SELECT') {
       // embeddings JOIN things — vectorSearch
-      if (/FROM\s+\w+\.embeddings\s+FINAL\s+e/i.test(trimmed)) {
+      if (/FROM\s+\w+\.embeddings\s+AS\s+e\s+FINAL/i.test(trimmed)) {
         return jsonResp(vectorSearchFromChStore(store, trimmed))
       }
       // verbs reads
