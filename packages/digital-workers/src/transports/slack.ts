@@ -779,8 +779,10 @@ export class SlackTransport {
 
       if (payload.type === 'question') {
         const choices = payload.actions?.map((a) => a.label)
+        const requestId = payload.metadata?.['requestId']
         return this.sendQuestion(target, payload.body, {
           ...(choices !== undefined && { choices }),
+          ...(typeof requestId === 'string' && requestId && { requestId }),
         })
       }
 

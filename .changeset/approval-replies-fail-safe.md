@@ -55,7 +55,7 @@ passed DMARC. For a group address or a delegate, name each person in `responders
 
 `EmailTransport.toApprovalResult` throws when the reply contains no decision, where
 it used to return a rejection. An email that names two request IDs now yields none.
-Requests sent by `approve()` carry the ID that it reports, on email and Slack.
+Requests sent by `approve()` and `ask()` carry the ID that they report, on email and Slack.
 
 `EvaluatorPanel` approved any prose answer that did not start with "reject" or
 "no". It now follows the rule above and otherwise rejects, so a reviewer who answers in
