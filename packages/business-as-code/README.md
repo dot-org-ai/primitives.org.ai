@@ -554,6 +554,8 @@ const growth = calculateGrowthRate(current, previous)
 - **Terms** — An acceptance carries the complete quote as that interface showed it. Any difference is refused. `compareReceipt` lists each difference between a presented receipt and the approval you kept.
 - **Evidence** — A result counts only if it comes from the agreed origin and names the same order, definition, input and provider. The predicate then reads the named result. Payment never establishes delivery.
 
+A receipt can also pin how its price was set. `selectCatalog` applies a versioned rule to a snapshot of definitions. A partial read never removes an offer, and an explicit local price survives a new default. `decidePrice` derives a price from a cost basis in exact minor units and rounds up once. A missing or expired basis holds the price. The same journal records proposals, releases, trial assignments and the terms each buyer saw. A price below the margin floor stops selling at once, while accepted orders keep their terms. Receipts carry references only. `explainPrice` gives the seller the cost and margin behind an order, so never return a whole `Purchases` value to a buyer.
+
 An exact retry returns the original receipt, even after a lost reply or a change of operator. `offersUsing` finds the offers that promise or depend on a definition. Depending on a supplier's work gives no right to resell it.
 
 ### $ Helper

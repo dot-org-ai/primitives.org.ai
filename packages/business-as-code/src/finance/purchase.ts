@@ -1,4 +1,12 @@
 import type { BookScope } from './books.js'
+import type { CatalogChange, CatalogEntries } from './offer-catalog.js'
+import { pricing$, pricingBook, pricingShapes } from './offer-pricing.js'
+import type {
+  PricingEvent,
+  PurchaseExposure,
+  QuotePricing,
+  RecordedDecision,
+} from './offer-pricing.js'
 import type { ProofPredicate } from './proof-predicate.js'
 import {
   bool,
@@ -69,6 +77,8 @@ export interface PurchaseQuote {
   readonly delivery: DeliveryTerms
   /** The supplier offer being resold. Using a supplier's work internally needs no entry. */
   readonly resale: { readonly seller: BookScope; readonly offer: string } | null
+  /** Pins a policy-based price. Null for terms the seller set directly. */
+  readonly pricing: QuotePricing | null
   readonly until: number
 }
 
@@ -114,6 +124,7 @@ export type PurchaseEvent = {
     }
   | { readonly kind: 'result'; readonly result: DeliveryResult }
   | { readonly kind: 'transfer'; readonly operator: string }
+  | PricingEvent
 )
 
 export type DeliveryStatus = 'open' | 'met' | 'failed'
@@ -127,6 +138,8 @@ export interface PurchaseReceipt {
   readonly acceptedAt: number
   readonly mandate: Delegation
   readonly quote: PurchaseQuote
+  /** The terms the buyer saw. A later price or catalog change never alters it. */
+  readonly exposure: PurchaseExposure | null
   /** Who currently answers for the order on the seller's side. */
   readonly operator: string
   readonly payment: {
@@ -139,11 +152,18 @@ export interface PurchaseReceipt {
   readonly results: readonly AttestedResult[]
 }
 
+/** The seller's view. Give a buyer its receipt only, since decisions disclose costs. */
 export interface Purchases {
   readonly scope: BookScope
   readonly operator: string
   readonly events: readonly PurchaseEvent[]
   readonly receipts: readonly PurchaseReceipt[]
+  readonly catalog: CatalogEntries
+  /** From the most recent selection. */
+  readonly changes: readonly CatalogChange[]
+  readonly decisions: readonly RecordedDecision[]
+  /** The decision on sale for each offer. */
+  readonly released: Readonly<Record<string, string>>
 }
 
 const act = {
@@ -188,6 +208,7 @@ const quote$ = fields({
   collector: ref,
   delivery: fields({ predicate: predicate$, origins: dictionary(ref) }),
   resale: nullable(fields({ seller: scope$, offer: ref })),
+  pricing: nullable(pricing$),
   until: tick,
 })
 const result$ = fields({
@@ -208,6 +229,7 @@ const shapes = {
   pay: { order: ref, reference: ref, price: charge$ },
   result: { result: result$ },
   transfer: { operator: ref },
+  ...pricingShapes,
 }
 
 function verifiersOf(predicate: ProofPredicate): readonly string[] {
@@ -289,12 +311,14 @@ const attested$ = fields({
   passed: bool,
   origin: ref,
 })
+const seen$ = fields({ id: ref, quote: ref, price: charge$, unit: ref, at: tick })
 const receipt$ = fields({
   order: ref,
   sellerOrder: nullable(ref),
   acceptedAt: tick,
   mandate: delegation$,
   quote: quote$,
+  exposure: nullable(seen$),
   operator: ref,
   payment: nullable(fields({ reference: ref, price: charge$, origin: ref })),
   delivery: oneOf('open', 'met', 'failed'),
@@ -330,6 +354,14 @@ export function compareReceipt(
     authorizeAct(mandate, purchaseOf(quote, mandate.delegate), receipt.acceptedAt)
   )
   if (receipt.acceptedAt >= quote.until) found.push('quote: Quote expired')
+  const { exposure } = receipt
+  if (quote.pricing && !exposure) found.push('exposure')
+  if (exposure) {
+    if (exposure.quote !== quote.id) found.push('exposure.quote')
+    if (!same(exposure.price, quote.price)) found.push('exposure.price')
+    if (quote.pricing && exposure.unit !== quote.pricing.unit) found.push('exposure.unit')
+    if (exposure.at > receipt.acceptedAt) found.push('exposure.at')
+  }
   if (receipt.payment) {
     if (!same(receipt.payment.price, quote.price)) found.push('payment.price')
     if (receipt.payment.origin !== quote.collector) found.push('payment.origin')
@@ -358,6 +390,7 @@ export function replayPurchases(
   const quotes = new Map<string, PurchaseQuote>()
   const receipts = new Map<string, OpenReceipt>()
   const used = { quote: new Set<string>(), order: new Set<string>(), evidence: new Set<string>() }
+  const pricing = pricingBook(scope)
   let operator = scope.company
 
   const once = (kind: keyof typeof used, id: string, reason: string) => {
@@ -426,6 +459,7 @@ export function replayPurchases(
           const resale = { ...sale, delegate: scope.company, seller, input: offer }
           requireGrant({ ...resale, operation: 'resell' }, at)
         }
+        pricing.checkQuote(quote, at)
         quotes.set(quote.id, quote)
         break
       }
@@ -441,6 +475,7 @@ export function replayPurchases(
         const committed = spent.get(mandate.id) ?? 0n
         authorizeAct(mandate, purchaseOf(quote, by), at, committed)
         check(!receipts.has(order), 'Order already recorded')
+        const exposure = pricing.checkAcceptance(quote, at)
         once('quote', quote.id, 'Quote already accepted')
         spent.set(mandate.id, committed + BigInt(quote.price.amount))
         receipts.set(order, {
@@ -449,6 +484,7 @@ export function replayPurchases(
           acceptedAt: at,
           mandate,
           quote,
+          exposure,
           operator,
           payment: null,
           delivery: 'open',
@@ -493,13 +529,30 @@ export function replayPurchases(
         for (const receipt of receipts.values()) receipt.operator = operator
         break
       }
+      default:
+        if (event.kind === 'expose') check(quotes.has(event.exposure.quote), 'Unknown quote')
+        pricing.apply(event, operator)
     }
     journal.commit(event)
   }
 
   return parse(
-    { scope, operator, events: journal.events(), receipts: [...receipts.values()] },
+    {
+      scope,
+      operator,
+      events: journal.events(),
+      receipts: [...receipts.values()],
+      ...pricing.view(),
+    },
     () => {},
     'purchases'
   )
+}
+
+/** Seller only. Recover the decision, cost basis and margin behind an accepted order. */
+export function explainPrice(purchases: Purchases, order: string): RecordedDecision | null {
+  const receipt = purchases.receipts.find((row) => row.order === order)
+  check(receipt, 'Unknown order')
+  const id = receipt.quote.pricing?.decision
+  return purchases.decisions.find((row) => row.pricing.decision === id) ?? null
 }

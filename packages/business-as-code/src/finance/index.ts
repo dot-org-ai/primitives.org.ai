@@ -63,7 +63,32 @@ export type {
   PurchaseReceipt,
   Purchases,
 } from './purchase.js'
-export { authorizeAct, compareReceipt, evaluateDelivery, replayPurchases } from './purchase.js'
+export {
+  authorizeAct,
+  compareReceipt,
+  evaluateDelivery,
+  explainPrice,
+  replayPurchases,
+} from './purchase.js'
+export type {
+  CatalogChange,
+  CatalogEntries,
+  CatalogEntry,
+  CatalogItem,
+  CatalogRule,
+  CatalogSnapshot,
+  FieldValue,
+} from './offer-catalog.js'
+export { selectCatalog } from './offer-catalog.js'
+export type { CostBasis, PriceDecision, PriceInputs, PricePolicy } from './price-decision.js'
+export { decidePrice } from './price-decision.js'
+export type {
+  Exposure,
+  PricingEvent,
+  PurchaseExposure,
+  QuotePricing,
+  RecordedDecision,
+} from './offer-pricing.js'
 export type { CatalogOffer, OfferGraph, OfferPath, OfferedDefinition } from './offer-graph.js'
 export { offersUsing } from './offer-graph.js'
 

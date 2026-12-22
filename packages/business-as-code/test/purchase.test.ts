@@ -65,6 +65,7 @@ const quote: PurchaseQuote = {
     origins: { citation: 'auditor', whole: 'auditor' },
   },
   resale: null,
+  pricing: null,
   until: 60,
 }
 const result: DeliveryResult = {
@@ -194,6 +195,7 @@ describe('one receipt', () => {
         acceptedAt: 12,
         mandate,
         quote,
+        exposure: null,
         operator: 'desk-co',
         payment: { reference: 'charge-1', price: usd('500'), origin: 'processor' },
         delivery: 'met',
