@@ -19,7 +19,7 @@ export default [
     id: 'service-delivery',
     given: 'an order may require clarification, quality review or a dispute decision',
     when: 'a worker proposes the next state before or after delivery',
-    then: 'delivery requires review, disputes require a human decision and failures cannot become deliveries',
+    then: 'delivery requires review, disputes require a human decision, an expired review reopens the dispute and failures cannot become deliveries',
     domains: {
       from: [...executing, ...resolving, ...closed],
       to: [...executing, ...resolving, ...closed],
@@ -43,10 +43,11 @@ export default [
       const retry = from === 'QUALITY_REVIEW' && to === 'DELIVERING'
       const dispute = ['DELIVERED', 'ACCEPTED'].includes(from) && to === 'DISPUTED'
       const escalate = from === 'DISPUTED' && to === 'ESCALATED_TO_HUMAN_REVIEW'
+      const expired = from === 'ESCALATED_TO_HUMAN_REVIEW' && to === 'DISPUTED'
       const ruling = from === 'ESCALATED_TO_HUMAN_REVIEW' && ['REFUNDED', 'CLOSED'].includes(to)
       return {
         customer,
-        allowed: ordinary || cancel || clarify || retry || dispute || escalate || ruling,
+        allowed: ordinary || cancel || clarify || retry || dispute || escalate || expired || ruling,
       }
     },
     async observe({ from, to }) {

@@ -214,6 +214,19 @@ export type {
   ClarificationResponse,
   InvokeOpts,
   WorkerRef,
+  DisputeCase,
+  DisputeErrorCode,
+  DisputeAuthority,
+  DisputeRepo,
+  DisputeRecord,
+  DisputeTerms,
+  ServiceDispute,
+  DisputeReview,
+  DisputeRemedy,
+  DisputeDecisionInput,
+  DisputeDecision,
+  DisputeReceipt,
+  DisputeReceiptClaim,
 } from './invoke/index.js'
 export {
   TRANSITIONS,
@@ -222,6 +235,18 @@ export {
   canTransition,
   InvocationHandleImpl,
   createInvocationHandle,
+  DisputeError,
+  loadDispute,
+  escalateDispute,
+  decideDispute,
+  completeDisputeRemedy,
+  getDisputeRepo,
+  configureDisputeRepo,
+  configureDisputeAuthority,
+  __resetDisputesForTests,
+  InMemoryDisputeRepo,
+  AiDatabaseDisputeRepo,
+  DisputeRepoSchema,
 } from './invoke/index.js'
 
 // ----------------------------------------------------------------------------

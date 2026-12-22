@@ -541,11 +541,11 @@ Feature: Primitive contracts
     When the identity facade renders the default HTTP denial
     Then missing authentication returns 401, throttling 429 and other denials 403
 
-  @model(57b6057e15f20b35bdb33e7853b16c6a4697989836a391aaca54c32dfb224141)
+  @model(a22faa67ff95f0956a1f72578136ec5faf23ffbb1938b3713cb9bcee59743cb9)
   Scenario: services-as-software/service-delivery
     Given an order may require clarification, quality review or a dispute decision
     When a worker proposes the next state before or after delivery
-    Then delivery requires review, disputes require a human decision and failures cannot become deliveries
+    Then delivery requires review, disputes require a human decision, an expired review reopens the dispute and failures cannot become deliveries
 
   @model(85a4335caf936e272b4beda7a7e8e2ea70f2be11354a14fc9c5ab980bd9d6db3)
   Scenario: services-as-software/service-handoff

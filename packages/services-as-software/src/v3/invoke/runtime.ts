@@ -27,6 +27,13 @@
 import type { ServiceInstance } from '../service.js'
 import { CascadeAlreadyFailedError, runCascade } from './cascade-walker.js'
 import { ClarificationInbox } from './clarification-inbox.js'
+import {
+  captureDisputeTerms,
+  followDispute,
+  openDispute,
+  type DisputeCase,
+  type DisputeOpening,
+} from './dispute.js'
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import { InvocationHandleImpl, type InvocationHandle } from './handle.js'
 import type { InvokeOpts } from './invoke-opts.js'
@@ -64,11 +71,12 @@ export function createInvocationHandle<TIn, TOut>(
   opts?: InvokeOpts
 ): InvocationHandle<TOut> {
   const handle = new InvocationHandleImpl<TOut>(mintInvocationId())
+  const terms = captureDisputeTerms(svc, opts)
 
   // Kick off on next-tick so the caller has a chance to attach a `for await`
   // consumer before any events fire.
   queueMicrotask(() => {
-    void driveInvocation(svc, input, handle, opts)
+    void driveInvocation(svc, input, handle, terms, opts)
   })
 
   return handle
@@ -90,6 +98,15 @@ function transition<TOut>(handle: InvocationHandleImpl<TOut>, to: InvocationStat
   handle.emit({ kind: 'state-changed', state: to, at: new Date() })
 }
 
+/** Emit the legal transitions from the handle's state to the dispute's state. */
+function advanceDispute<TOut>(handle: InvocationHandleImpl<TOut>, to: DisputeCase['state']): void {
+  if (handle.state === 'DELIVERED' || handle.state === 'ACCEPTED') transition(handle, 'DISPUTED')
+  if (handle.state === 'DISPUTED' && to !== 'DISPUTED') {
+    transition(handle, 'ESCALATED_TO_HUMAN_REVIEW')
+  }
+  if (handle.state !== to) transition(handle, to)
+}
+
 /**
  * Drive an invocation through the FSM happy path, delegating cascade
  * execution to {@link runCascade} for the DELIVERING phase. Settles the
@@ -100,6 +117,7 @@ async function driveInvocation<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   input: TIn,
   handle: InvocationHandleImpl<TOut>,
+  terms: DisputeOpening,
   opts?: InvokeOpts
 ): Promise<void> {
   // Per-invocation rendezvous shared between the cascade walker (registers
@@ -107,7 +125,8 @@ async function driveInvocation<TIn, TOut>(
   // the matching response). Lives for the lifetime of this invocation.
   const inbox = new ClarificationInbox()
 
-  // Wire the buyer-control hooks. Cancel / dispute drive the FSM directly;
+  // Wire the buyer-control hooks. Cancel drives the FSM directly;
+  // `dispute` opens a stored case that waits for a reviewer;
   // `clarify` delivers into the per-invocation inbox so a paused human-step
   // walker can resume.
   // TODO(round 9): replace the in-memory inbox with workflow-signal dispatch.
@@ -128,12 +147,10 @@ async function driveInvocation<TIn, TOut>(
     }
   }
   handle.onDispute = async (reason: string): Promise<void> => {
-    if (canTransition(handle.state, 'DISPUTED')) {
-      transition(handle, 'DISPUTED')
-      transition(handle, 'ESCALATED_TO_HUMAN_REVIEW')
-      transition(handle, 'CLOSED')
-      handle.emit({ kind: 'failed', reason: 'external-failure', detail: reason })
-    }
+    if (handle.state !== 'DISPUTED' && !canTransition(handle.state, 'DISPUTED')) return
+    // The stored case drives the handle, including rulings made elsewhere.
+    followDispute(handle.id, ({ state }) => advanceDispute(handle, state))
+    await openDispute(handle.id, terms, reason)
   }
 
   try {

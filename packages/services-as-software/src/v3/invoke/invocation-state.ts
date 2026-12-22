@@ -94,6 +94,7 @@ export const TRANSITIONS: readonly Transition[] = [
   { from: 'DELIVERED', to: 'DISPUTED', trigger: 'buyer-dispute' },
   { from: 'ACCEPTED', to: 'DISPUTED', trigger: 'buyer-dispute' },
   { from: 'DISPUTED', to: 'ESCALATED_TO_HUMAN_REVIEW', trigger: 'dispute-escalated' },
+  { from: 'ESCALATED_TO_HUMAN_REVIEW', to: 'DISPUTED', trigger: 'review-expired' },
   { from: 'ESCALATED_TO_HUMAN_REVIEW', to: 'REFUNDED', trigger: 'human-rules-refund' },
   { from: 'ESCALATED_TO_HUMAN_REVIEW', to: 'CLOSED', trigger: 'human-rules-no-refund' },
 
