@@ -11,7 +11,7 @@ Remove entities by ID.
 import { DB } from 'ai-database'
 
 const { db } = DB({
-  Post: { title: 'string' },
+  Post: { title: 'string', status: 'string', deletedAt: 'date?' },
 })
 ```
 
@@ -85,14 +85,9 @@ await db.Post.update('hello', {
   deletedAt: new Date(),
 })
 
-// Query excludes soft-deleted by default
-const posts = await db.Post.list()
-// doesn't include soft-deleted
-
-// Include soft-deleted
-const all = await db.Post.list({
-  where: { deletedAt: { $exists: true } },
-})
+// Filter in code: list() also returns soft-deleted records
+const posts = await db.Post.list().filter((post) => !post.deletedAt)
+const deleted = await db.Post.list().filter((post) => post.deletedAt)
 ```
 
 ## Artifacts

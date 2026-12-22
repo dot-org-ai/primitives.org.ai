@@ -1,9 +1,9 @@
 ---
 title: queries
-description: SQL, Document, and Graph query styles
+description: Filters, operators and search
 ---
 
-ai-database unifies three query paradigms in a single API.
+Filter records by their fields, follow relationships, or search their text.
 
 ## Import
 
@@ -11,17 +11,10 @@ ai-database unifies three query paradigms in a single API.
 import { DB } from 'ai-database'
 
 const { db } = DB({
-  Post: { title: 'string', published: 'boolean' },
+  Post: { title: 'string', status: 'string', published: 'boolean', views: 'number', author: 'Author.posts' },
+  Author: { name: 'string', verified: 'boolean' },
 })
 ```
-
-## Query Styles
-
-| Style | Best For | Example |
-|-------|----------|---------|
-| SQL | Relational data, comparisons | `price: { $gt: 100 }` |
-| Document | Nested data, arrays | `'profile.city': 'SF'` |
-| Graph | Relationships, traversal | `$rel: { type: 'follows' }` |
 
 ## Basic Queries
 
@@ -45,71 +38,54 @@ const recent = await db.Post.list({
 
 ## Operators
 
-| Category | Operators |
-|----------|-----------|
-| Comparison | `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte` |
-| Set | `$in`, `$nin` |
-| Array | `$contains`, `$containsAll`, `$size` |
-| String | `$startsWith`, `$endsWith`, `$regex` |
-| Existence | `$exists`, `$type` |
-| Logical | `$and`, `$or`, `$not` |
-| Graph | `$rel`, `$relCount` |
+Without operators, a filter compares top-level fields exactly. Every provider does that. What else works depends on the provider:
 
-## SQL-Style
+| Provider | Operators | Nested names such as `'metadata.wordCount'` | An operator it does not know |
+|----------|-----------|------------------------------|------------------------------|
+| `createDOSqliteAdapter` (`DatabaseDO`) | `$eq`, `$ne`, `$gt`, `$gte`, `$lt`, `$lte`, `$in`, `$nin` | Yes | Throws an error |
+| Memory (the default), PostgreSQL, ClickHouse, `createRDBAdapter` | None | No | Matches nothing |
+| `createDigitalObjectsProvider` | None | No, throws an error | Matches nothing, or throws an error for a name such as `$or` |
+| Snapshots of `createDurableProvider` | None | No | Throws an error |
 
-```typescript
-const posts = await db.Post.find({
-  publishedAt: { $gte: lastWeek },
-  views: { $gt: 100 },
-  status: { $in: ['published', 'featured'] },
-})
-```
+No provider has operators for arrays, text patterns, the existence of a field, logic or relationships, such as `$contains`, `$regex`, `$exists`, `$or` and `$rel`. Filter the results in code instead.
 
-## Document-Style
+## Filter with Operators
+
+These need `createDOSqliteAdapter`:
 
 ```typescript
-const posts = await db.Post.find({
-  'metadata.wordCount': { $gte: 1000 },
-  tags: { $containsAll: ['ai', 'tutorial'] },
-})
-```
-
-## Graph-Style
-
-```typescript
-const posts = await db.Post.find({
-  $rel: {
-    type: 'authored',
-    from: {
-      type: 'User',
-      where: { verified: true },
-    },
+const posts = await db.Post.list({
+  where: {
+    views: { $gt: 100 },
+    status: { $in: ['published', 'featured'] },
+    'metadata.wordCount': { $gte: 1000 },
   },
 })
 ```
 
-## Combining Styles
+`$ne` and `$nin` skip records that do not have the field, or have `null` in it. Natural language queries, and the metadata filter of `/traverse/filter` on `DatabaseDO`, include records without the field.
 
-Mix all three in a single query:
+## Filter in Code
+
+This works with every provider. It reads every record that `list()` or `find()` returns:
 
 ```typescript
-const posts = await db.Post.find({
-  // SQL-style: comparisons
-  publishedAt: { $gte: lastWeek },
+const popular = await db.Post.list().filter((post) => Number(post.views) > 100)
 
-  // Document-style: nested fields
-  'metadata.wordCount': { $gte: 1000 },
-  tags: { $containsAll: ['ai', 'tutorial'] },
+const either = await db.Post.list().filter(
+  (post) => post.status === 'published' || post.published === true
+)
+```
 
-  // Graph-style: relationships
-  $rel: {
-    type: 'authored',
-    from: {
-      type: 'User',
-      where: { verified: true },
-    },
-  },
-})
+## Filter by Relationship
+
+Find the related records first, then use their ids:
+
+```typescript
+const authors = await db.Author.find({ verified: true })
+const posts = (
+  await Promise.all(authors.map((author) => db.Post.find({ author: author.$id })))
+).flat()
 ```
 
 ## Search vs Query
@@ -122,7 +98,7 @@ const drafts = await db.Post.find({
 })
 ```
 
-**Search** finds by semantic similarity:
+**Search** finds records that contain the text:
 
 ```typescript
 const results = await db.Post.search('AI tutorials for beginners')
@@ -131,8 +107,7 @@ const results = await db.Post.search('AI tutorials for beginners')
 Combine both:
 
 ```typescript
-const results = await db.Post.search({
-  query: 'AI tutorials',
+const results = await db.Post.search('AI tutorials', {
   where: { published: true },
 })
 ```

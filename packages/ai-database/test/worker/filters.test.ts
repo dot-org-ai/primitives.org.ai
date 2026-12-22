@@ -102,6 +102,45 @@ describe('where', () => {
     expect(await found.json()).toMatchObject({ id: 'bob' })
   })
 
+  it('tells booleans from numbers', async () => {
+    const flags = { one: 1, yes: true, zero: 0, no: false, none: null }
+    for (const [id, flag] of Object.entries(flags)) {
+      await insertData(stub, { id, type: 'Flag', data: { title: 'person', flag } })
+    }
+    await insertData(stub, { id: '1', type: 'Flag', data: { title: 'person' } })
+    const cases: Array<[unknown, string[]]> = [
+      [true, ['yes']],
+      [1, ['one']],
+      [false, ['no']],
+      [0, ['zero']],
+      [{ $eq: true }, ['yes']],
+      [{ $in: [true, 0] }, ['yes', 'zero']],
+      [{ $in: [false, null] }, ['1', 'no', 'none']],
+      [{ $ne: true }, ['no', 'one', 'zero']],
+      [{ $nin: [1, false] }, ['yes', 'zero']],
+      [{ $gte: 0 }, ['one', 'zero']],
+      [{ $lt: 1 }, ['zero']],
+    ]
+    for (const path of routes) {
+      const flagged = (where: unknown) => ask(path, where, { type: 'Flag' })
+      for (const [flag, expected] of cases) {
+        const found = await idsOf(await flagged({ flag }))
+        expect([path, flag, found.sort()]).toEqual([path, flag, expected])
+      }
+      expect(await idsOf(await flagged({ $id: true }))).toEqual([])
+      expect(await idsOf(await flagged({ $id: '1' }))).toEqual(['1'])
+    }
+  })
+
+  it('sorts records without the field last, or first when descending', async () => {
+    const list = async (order?: string) =>
+      idsOf(await doJSON(stub, '/query/list', { type: 'Person', orderBy: 'age', order, limit: 10 }))
+    await insertData(stub, { id: 'eve', type: 'Person', data: {} })
+    expect(await list()).toEqual(['ann', 'bob', 'cat', 'eve'])
+    expect(await list('asc')).toEqual(['ann', 'bob', 'cat', 'eve'])
+    expect(await list('desc')).toEqual(['cat', 'eve', 'bob', 'ann'])
+  })
+
   it('refuses the rest', async () => {
     for (const path of [...routes, '/query/find']) {
       for (const [where, reason] of unreadable) await refused(await ask(path, where), reason)
@@ -125,9 +164,9 @@ describe('where', () => {
       doJSON(stub, '/query/search', { type: 'Person', query: 'person', ...options })
     for (const ask of [list, search]) {
       expect(await idsOf(await ask({ orderBy: 'first-name', order: 'desc' }))).toEqual([
+        'cat',
         'bob',
         'ann',
-        'cat',
       ])
       expect(await idsOf(await ask({ orderBy: '$id', order: 'desc', limit: 1 }))).toEqual(['cat'])
       expect(await idsOf(await ask({ limit: 0 }))).toEqual([])
@@ -225,6 +264,20 @@ it('deletes nothing when it cannot read how far to go', async () => {
   })
 })
 
+it('refuses a weight that is not a number, zero or more', async () => {
+  await insertData(stub, { id: 'a', type: 'Post', data: { title: 'x' } })
+  const ask = (options: Row) =>
+    doJSON(stub, '/search/hybrid', { type: 'Post', query: 'x', ...options })
+  for (const name of ['ftsWeight', 'semanticWeight', 'rrfK']) {
+    for (const value of ['1', 'high', -1, [], {}, true]) {
+      await refused(await ask({ [name]: value }), name)
+    }
+    for (const value of [0, 0.7, null, undefined]) {
+      expect(await idsOf(await ask({ [name]: value }))).toEqual(['a'])
+    }
+  }
+})
+
 it('refuses an option that it does not know', async () => {
   const query = { type: 'Post', query: 'x' }
   const bodies: Array<[string, Row, string]> = [
@@ -311,6 +364,83 @@ describe('events', () => {
     expect(await replay({ actor: 'ann' })).toHaveLength(2)
     expect(await replay({ event: 'Blog_Post.*' })).toHaveLength(1)
     await refused(await doJSON(stub, '/events/replay', { until: 'soon' }), 'until')
+  })
+})
+
+describe('a large where', () => {
+  // A query of a Durable Object can have 100 parameters
+  const fields = (count: number, value: (n: number) => unknown): Row =>
+    Object.fromEntries(Array.from({ length: count }, (_, n) => [`field-${n}`, value(n)]))
+  const numbers = fields(48, (n) => n)
+  const texts = fields(48, (n) => `text ${n}`)
+  const flags = fields(48, (n) => n % 2 === 0)
+  const records: Record<string, Row> = { numbers, texts, flags, bare: {} }
+  const cases: Array<[string, Row, string[]]> = [
+    ['equal numbers', numbers, ['numbers']],
+    ['equal text', texts, ['texts']],
+    ['equal booleans', flags, ['flags']],
+    ['$eq', fields(48, (n) => ({ $eq: n })), ['numbers']],
+    ['$in', fields(48, (n) => ({ $in: [n, null] })), ['numbers', 'bare']],
+    ['$gte', fields(48, (n) => ({ $gte: n })), ['numbers', 'texts']],
+    ['$ne', fields(48, () => ({ $ne: 'other' })), ['numbers', 'texts', 'flags']],
+    ['$nin', fields(48, () => ({ $nin: ['other', null] })), ['numbers', 'texts', 'flags']],
+    ['null', fields(48, () => null), ['bare']],
+    ['60 of null', fields(60, () => null), ['bare']],
+    ['$ne null', fields(48, () => ({ $ne: null })), ['numbers', 'texts', 'flags']],
+  ]
+
+  it('is applied, with a sort and a page', async () => {
+    for (const [id, data] of Object.entries(records)) {
+      for (const rank of [1, 2]) {
+        const post = { title: 'x', rank, ...data }
+        await insertData(stub, { id: `${id}-${rank}`, type: 'Post', data: post })
+      }
+    }
+    for (const [path, query] of [
+      ['/query/list', {}],
+      ['/query/search', { query: 'x' }],
+    ] as const) {
+      for (const [name, where, matching] of cases) {
+        const ask = async (options: Row) =>
+          idsOf(await doJSON(stub, path, { type: 'Post', where, ...query, ...options }))
+        const sorted = [2, 1].flatMap((rank) => matching.map((id) => `${id}-${rank}`))
+        const sort = { orderBy: 'rank', order: 'desc' }
+        expect([name, await ask(sort)]).toEqual([name, sorted])
+        expect([name, await ask({ ...sort, limit: 1, offset: 1 })]).toEqual([name, [sorted[1]]])
+      }
+    }
+  })
+
+  it('works through the adapter, which passes on why one is refused', async () => {
+    const provider = createDOSqliteAdapter({
+      namespace: env.DATABASE,
+      defaultCascadeId: crypto.randomUUID(),
+    } as never)
+    for (const [id, data] of Object.entries(records)) {
+      await provider.create('Post', id, { title: 'x', ...data })
+    }
+    for (const [name, where, matching] of cases) {
+      const options = { where, orderBy: 'title', limit: 5, offset: 0 }
+      for (const rows of [
+        await provider.list('Post', options),
+        await provider.search('Post', 'x', options),
+      ]) {
+        expect([name, rows.map((row) => row['$id'])]).toEqual([name, matching])
+      }
+    }
+    const where = fields(100, (n) => ({ $gte: n }))
+    await expect(provider.list('Post', { where })).rejects.toThrow('too many conditions')
+  })
+
+  it('is refused when one query cannot hold it', async () => {
+    const where = fields(60, (n) => ({ $gte: n }))
+    for (const path of ['/query/list', '/query/find']) {
+      await refused(await doJSON(stub, path, { type: 'Post', where }), 'too many conditions')
+    }
+    for (const path of ['/query/search', '/search/semantic', '/search/hybrid']) {
+      const body = { type: 'Post', query: 'x', where }
+      await refused(await doJSON(stub, path, body), 'too many conditions')
+    }
   })
 })
 

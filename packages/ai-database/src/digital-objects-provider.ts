@@ -60,11 +60,13 @@ export function createDigitalObjectsProvider(): DBProvider {
     ...dbProvider,
     async create(type, id, data) {
       rejectPrototypeKeys(data)
-      return dbProvider.create(type, id, data)
+      const now = new Date().toISOString()
+      return dbProvider.create(type, id, { ...data, createdAt: now, updatedAt: now })
     },
     async update(type, id, data) {
       rejectPrototypeKeys(data)
-      return dbProvider.update(type, id, data)
+      const { createdAt: _ignored, ...changes } = data
+      return dbProvider.update(type, id, { ...changes, updatedAt: new Date().toISOString() })
     },
     async relate(fromType, fromId, relation, toType, toId, metadata) {
       rejectPrototypeKeys(metadata, 'metadata')

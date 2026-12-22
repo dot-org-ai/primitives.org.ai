@@ -384,18 +384,23 @@ import { bindNamespace, checkNamespace, type NamespaceGrant } from 'digital-obje
 import { MemoryProvider } from './memory-provider.js'
 import { rejectPrototypeKeys, validateEventPattern, ValidationError } from './validation.js'
 import {
+  amongSql,
+  checkParameters,
   eventSql,
   metadataFilter,
   orderSql,
   pageSql,
   readBody,
   readCount,
+  readDirection,
   readFields,
   readMinScore,
   readOrder,
   readParams,
   readTime,
+  readWeight,
   whereSql,
+  type Bind,
 } from './worker/filters.js'
 import { mergeEntity } from './merge-entity.js'
 import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
@@ -1967,7 +1972,7 @@ export class DatabaseDO extends DurableObjectBase {
     const id = url.searchParams.get('id') // for bidirectional traversal
     const relationParam = url.searchParams.get('relation')
     const typeFilter = url.searchParams.get('type')
-    const direction = url.searchParams.get('direction') // 'in', 'out', 'both'
+    const direction = readDirection(url.searchParams.get('direction'))
     const maxDepthParam = url.searchParams.get('maxDepth')
     const includeMetadata = url.searchParams.get('includeMetadata') === 'true'
 
@@ -2093,11 +2098,11 @@ export class DatabaseDO extends DurableObjectBase {
     for (let i = 0; i < effectiveRelations.length; i++) {
       const rel = effectiveRelations[i]!
       if (currentIds.length === 0) break
-      const placeholders = currentIds.map(() => '?').join(',')
+      const from = amongSql('from_id', currentIds)
       const rows = this.sql
         .exec(
-          `SELECT to_id, metadata FROM _rels WHERE from_id IN (${placeholders}) AND relation = ?`,
-          ...currentIds,
+          `SELECT to_id, metadata FROM _rels WHERE ${from.sql} AND relation = ?`,
+          ...from.params,
           rel
         )
         .toArray()
@@ -2184,9 +2189,9 @@ export class DatabaseDO extends DurableObjectBase {
     _sourceId?: string,
     metadataMap?: Map<string, Record<string, unknown>>
   ): Response {
-    const placeholders = ids.map(() => '?').join(',')
-    let query = `SELECT * FROM _data WHERE id IN (${placeholders})`
-    const params: unknown[] = [...ids]
+    const among = amongSql('id', ids)
+    let query = `SELECT * FROM _data WHERE ${among.sql}`
+    const params = [...among.params]
 
     if (typeFilter !== null) {
       query += ' AND type = ?'
@@ -2257,12 +2262,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Fetch the entities
-    const placeholders = matchingIds.map(() => '?').join(',')
-    const entities = this.sql
-      .exec(`SELECT * FROM _data WHERE id IN (${placeholders})`, ...matchingIds)
-      .toArray()
-
-    return Response.json(entities.map((r) => this.deserializeDataRow(r)))
+    return this.fetchEntitiesByIds(matchingIds, null)
   }
 
   /**
@@ -2416,23 +2416,19 @@ export class DatabaseDO extends DurableObjectBase {
   ): DeserializedDataRow[] {
     const option = (name: 'orderBy' | 'order' | 'limit' | 'offset') =>
       options instanceof URLSearchParams ? options.get(name) : options[name]
+    const params: unknown[] = []
+    const bind: Bind = (value) => `?${params.push(value)}`
     const conditions = [
-      ...(type === undefined ? [] : [{ sql: 'type = ?', params: [type] }]),
-      ...whereSql(where),
+      ...(type === undefined ? [] : [`type = ${bind(type)}`]),
+      ...whereSql(where, bind),
     ]
-    const parts = [
-      ...conditions.map(({ sql, params }, n) => ({
-        sql: `${n === 0 ? 'WHERE' : 'AND'} ${sql}`,
-        params,
-      })),
-      orderSql(option('orderBy'), option('order')),
-      pageSql(option('limit'), option('offset')),
-    ]
+    const filter = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+    const sort = orderSql(option('orderBy'), option('order'), bind)
+    const page = pageSql(option('limit'), option('offset'))
+    params.push(...page.params)
+    checkParameters(params)
     return this.sql
-      .exec(
-        `SELECT * FROM _data ${parts.map(({ sql }) => sql).join(' ')}`,
-        ...parts.flatMap(({ params }) => params)
-      )
+      .exec(`SELECT * FROM _data ${filter} ${sort} ${page.sql}`, ...params)
       .toArray()
       .map((row) => this.deserializeDataRow(row))
   }
@@ -3649,14 +3645,7 @@ export class DatabaseDO extends DurableObjectBase {
       'rrfK',
     ])
 
-    const {
-      type: rawType,
-      query: rawQuery,
-      where,
-      ftsWeight: rawFtsWeight = 0.5,
-      semanticWeight: rawSemanticWeight = 0.5,
-      rrfK: rawRrfK = 60,
-    } = body
+    const { type: rawType, query: rawQuery, where } = body
 
     if (!rawType) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
@@ -3669,9 +3658,9 @@ export class DatabaseDO extends DurableObjectBase {
     const type = rawType as string
     const query = rawQuery as string
     const limit = readCount(body.limit, 'limit') ?? 10
-    const ftsWeight = rawFtsWeight as number
-    const semanticWeight = rawSemanticWeight as number
-    const rrfK = rawRrfK as number
+    const ftsWeight = readWeight(body.ftsWeight, 'ftsWeight') ?? 0.5
+    const semanticWeight = readWeight(body.semanticWeight, 'semanticWeight') ?? 0.5
+    const rrfK = readWeight(body.rrfK, 'rrfK') ?? 60
 
     // Get FTS results
     const ftsRanks = new Map<string, number>()
