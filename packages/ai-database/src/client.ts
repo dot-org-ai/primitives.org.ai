@@ -20,6 +20,7 @@
  * @packageDocumentation
  */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 import {
   RPC,
   http,
@@ -176,7 +177,7 @@ export interface Action {
   action: string
   actor: string
   object?: string
-  status: 'pending' | 'in_progress' | 'completed' | 'failed'
+  status: ActionStatusType
   progress?: number
   total?: number
   data?: unknown

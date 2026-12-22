@@ -10,6 +10,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./action-status": {
+      "types": "./dist/action-status.d.ts",
+      "import": "./dist/action-status.js"
+    },
     "./ns": {
       "types": "./dist/ns-exports.d.ts",
       "import": "./dist/ns-exports.js"

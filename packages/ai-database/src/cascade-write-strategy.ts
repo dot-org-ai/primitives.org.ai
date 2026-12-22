@@ -51,6 +51,7 @@
  * @packageDocumentation
  */
 
+import { isTerminalActionStatus } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { DBProviderPort, ShardingModel, SVOAction } from './db-provider-port.js'
 import { getProviderCapabilities } from './db-provider-port.js'
@@ -752,8 +753,7 @@ export function buildPgCommitBatchSql(input: {
   }
   for (const a of actions) {
     const status = a.status ?? 'pending'
-    const completedAt =
-      status === 'completed' || status === 'failed' || status === 'cancelled' ? now : null
+    const completedAt = isTerminalActionStatus(status) ? now : null
     params.push(
       namespace,
       a.id ?? generateId(),

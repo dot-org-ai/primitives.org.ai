@@ -870,6 +870,20 @@ describe('PostgresProvider — SVO recordAction / queryActions', () => {
     expect(filtered[0]?.object).toBe('r1')
   })
 
+  it('queryActions() reads and finds rows stored under an earlier status list', async () => {
+    for (const status of ['pending', 'approved', 'running', 'in_progress', 'refused']) {
+      await adapter.recordAction({ verb: 'publish', object: status, status: status as never })
+    }
+    const pending = await adapter.queryActions({ status: 'pending' })
+    expect(pending.map((a) => [a.object, a.status, a.approval])).toEqual([
+      ['pending', 'pending', undefined],
+      ['approved', 'pending', 'approved'],
+    ])
+    const moved = await adapter.queryActions({ status: ['active', 'refused'] })
+    expect(moved.map((a) => a.status)).toEqual(['active', 'active', 'refused'])
+    expect(moved[2]!.completedAt).toBeDefined()
+  })
+
   it('queryActions() filters by status', async () => {
     await adapter.recordAction({ verb: 'create', status: 'completed' })
     await adapter.recordAction({ verb: 'create', status: 'pending' })

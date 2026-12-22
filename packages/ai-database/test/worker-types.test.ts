@@ -8,7 +8,12 @@
  */
 
 import { describe, it, expect, expectTypeOf } from 'vitest'
-import { DatabaseService, DatabaseServiceCore, DatabaseDO } from '../src/worker.js'
+import {
+  DatabaseService,
+  DatabaseServiceCore,
+  DatabaseDO,
+  type ActionStatus,
+} from '../src/worker.js'
 
 /**
  * Type definitions that mirror Cloudflare Workers types.
@@ -160,6 +165,26 @@ describe('Worker Mock Type Compatibility', () => {
     it('should be instantiable with namespace', () => {
       const service = new DatabaseServiceCore('test-namespace')
       expect(service).toBeInstanceOf(DatabaseServiceCore)
+    })
+
+    it('accepts the statuses it used to declare and returns the canonical ones', async () => {
+      const service = new DatabaseServiceCore('action-status')
+      const { id } = (await service.createAction({ action: 'embed', actor: 'system' }))!
+
+      expect(await service.updateAction(id, { status: 'approved' })).toMatchObject({
+        status: 'pending',
+        approval: 'approved',
+      })
+      expect(await service.updateAction(id, { status: 'in_progress' })).toMatchObject({
+        status: 'active',
+        approval: 'approved',
+      })
+      expect((await service.getAction(id))!.status).toBe('active')
+      expect(await service.listActions({ status: 'in_progress' })).toHaveLength(1)
+      expect(await service.listActions({ status: 'active' })).toHaveLength(1)
+      await expect(service.updateAction(id, { status: 'bogus' })).rejects.toThrow(
+        'Unknown Action status'
+      )
     })
 
     it('should have CRUD methods with proper signatures', () => {
@@ -323,7 +348,7 @@ describe('Events and Actions API Types', () => {
     action: string
     actor: string
     object?: string
-    status: 'pending' | 'in_progress' | 'completed' | 'failed'
+    status: ActionStatus
     progress?: number
     total?: number
     data?: unknown
@@ -389,7 +414,7 @@ describe('Events and Actions API Types', () => {
         id: 'action-2',
         action: 'embeddings.batch',
         actor: 'system',
-        status: 'in_progress',
+        status: 'active',
         progress: 50,
         total: 100,
         createdAt: new Date().toISOString(),

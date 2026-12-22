@@ -179,9 +179,9 @@ export interface DeserializedEventRow {
 export type DatabaseEventHandler = (event: DeserializedEventRow) => void | Promise<void>
 
 /**
- * Action status type
+ * Action status type. The list lives in digital-objects.
  */
-export type ActionStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
+export type ActionStatus = ActionStatusType
 
 /**
  * Action interface
@@ -192,6 +192,8 @@ export interface Action {
   actor: string
   object?: string
   status: ActionStatus
+  reason?: string
+  approval?: 'approved'
   progress?: number
   total?: number
   data?: unknown
@@ -356,6 +358,11 @@ try {
   RpcTarget = MockRpcTarget
   DurableObjectBase = MockDurableObject
 }
+import {
+  actionStatusOf,
+  normalizeActionStatus,
+  type ActionStatusType,
+} from 'digital-objects/action-status'
 import { MemoryProvider } from './memory-provider.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
 import type {
@@ -751,7 +758,7 @@ export class DatabaseServiceCore extends RpcTarget {
   }
 
   /**
-   * Update an action
+   * Update an action. A status from an earlier list, such as `in_progress`, is still accepted.
    */
   async updateAction(
     id: string,
@@ -765,13 +772,16 @@ export class DatabaseServiceCore extends RpcTarget {
     }
     if ('updateAction' in this.provider) {
       const providerWithUpdateAction = this.provider as ProviderWithUpdateAction
-      return providerWithUpdateAction.updateAction(id, updates)
+      return providerWithUpdateAction.updateAction(id, {
+        ...updates,
+        ...(updates.status !== undefined && normalizeActionStatus(updates.status)),
+      })
     }
     return null
   }
 
   /**
-   * List actions
+   * List actions. A status from an earlier list, such as `in_progress`, is still accepted.
    */
   async listActions(options?: {
     status?: string
@@ -795,7 +805,9 @@ export class DatabaseServiceCore extends RpcTarget {
     }
     if ('listActions' in this.provider) {
       const providerWithListActions = this.provider as ProviderWithListActions
-      return providerWithListActions.listActions(options)
+      return providerWithListActions.listActions(
+        options?.status ? { ...options, status: actionStatusOf(options.status) } : options
+      )
     }
     return []
   }

@@ -48,13 +48,17 @@ const action = await Action.from('Approve invoice #1234 as admin')
 Actions have a lifecycle:
 
 ```typescript
-action.status  // 'pending' | 'approved' | 'executing' | 'completed' | 'failed'
+action.status  // 'pending' | 'active' | 'completed' | 'failed' | 'cancelled' | 'refused'
 
 // Check state
 action.isPending    // true if not yet executed
 action.isCompleted  // true if successfully executed
 action.isFailed     // true if execution failed
 ```
+
+Approval is not a status. An approved action stays `pending` until it starts, and carries `approval: 'approved'`. An action that is not allowed to run ends as `refused`, not `failed`.
+
+The list comes from `digital-objects`. See [Action Status](/digital-objects/actions#action-status).
 
 ## Queuing Actions
 

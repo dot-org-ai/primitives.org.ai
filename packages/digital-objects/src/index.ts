@@ -45,6 +45,20 @@ export type {
 // Validation utilities and constants
 export { validateDirection, MAX_BATCH_SIZE, ActionStatus } from './types.js'
 
+// Action status: the one list, and the reader for the words used before it
+export {
+  ACTION_STATUSES,
+  ACTION_STATUS_WORDS,
+  PENDING_REASONS,
+  actionStatusOf,
+  isActionStatus,
+  isTerminalActionStatus,
+  normalizeActionStatus,
+  storedActionStatuses,
+  type ActionState,
+  type PendingReason,
+} from './action-status.js'
+
 // Memory Provider
 export { MemoryProvider, createMemoryProvider } from './memory-provider.js'
 

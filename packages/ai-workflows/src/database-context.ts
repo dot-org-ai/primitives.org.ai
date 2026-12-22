@@ -34,6 +34,7 @@
  * @packageDocumentation
  */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 import type { DatabaseContext, ActionData, ArtifactData } from './types.js'
 
 /**
@@ -60,7 +61,7 @@ export interface StoredAction {
   actor: string
   object: string
   action: string
-  status: 'pending' | 'active' | 'completed' | 'failed'
+  status: ActionStatusType
   metadata: string // JSON serialized
   result?: string // JSON serialized
   createdAt: number

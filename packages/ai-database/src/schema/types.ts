@@ -6,6 +6,7 @@
  * @packageDocumentation
  */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 import type {
   ParsedField,
   ParsedEntity,
@@ -303,7 +304,7 @@ export interface DBAction {
   /** Object data/parameters for the action */
   objectData?: Record<string, unknown>
   /** Action status */
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatusType
   /** Current progress count */
   progress?: number
   /** Total items to process */

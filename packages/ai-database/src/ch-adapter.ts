@@ -91,6 +91,12 @@
  * @packageDocumentation
  */
 
+import {
+  isTerminalActionStatus,
+  normalizeActionStatus,
+  storedActionStatuses,
+} from 'digital-objects/action-status'
+import type { ActionState } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
 import type {
@@ -675,17 +681,14 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
   // ===========================================================================
 
   async recordAction<T extends Record<string, unknown> = Record<string, unknown>>(
-    input: Omit<SVOAction<T>, 'id' | 'createdAt' | 'status'> & {
+    input: Omit<SVOAction<T>, 'id' | 'createdAt' | keyof ActionState> & {
       status?: SVOAction['status']
     }
   ): Promise<SVOAction<T>> {
     const id = genId()
     const status = input.status ?? 'pending'
     const createdAt = new Date()
-    const completedAt =
-      status === 'completed' || status === 'failed' || status === 'cancelled'
-        ? createdAt
-        : undefined
+    const completedAt = isTerminalActionStatus(status) ? createdAt : undefined
 
     const row = {
       ns: this.namespace,
@@ -745,7 +748,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       }
     }
     if (query.status) {
-      const statuses = Array.isArray(query.status) ? query.status : [query.status]
+      const statuses = [query.status].flat().flatMap(storedActionStatuses)
       const inList = statuses.map((s) => quote(s)).join(', ')
       conditions.push(`status IN (${inList})`)
     }
@@ -784,7 +787,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       const action: SVOAction<T> = {
         id: String(row['id']),
         verb: String(row['verb']),
-        status: (row['status'] as SVOAction['status']) ?? 'pending',
+        ...normalizeActionStatus(row['status'] ?? 'pending'),
         createdAt: asDate(row['created_at']) ?? new Date(0),
       }
       const subject = asString(row['subject'])
@@ -939,8 +942,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       const lines = actions
         .map((a) => {
           const status = a.status ?? 'pending'
-          const completed =
-            status === 'completed' || status === 'failed' || status === 'cancelled' ? nowStr : null
+          const completed = isTerminalActionStatus(status) ? nowStr : null
           return JSON.stringify({
             ns: this.namespace,
             id: a.id ?? genId(),

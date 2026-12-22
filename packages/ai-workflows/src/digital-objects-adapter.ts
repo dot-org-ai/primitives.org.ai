@@ -254,7 +254,7 @@ export async function createDigitalObjectsAdapter(
     async createAction(action: ActionData): Promise<string> {
       const stepData: StepActionData = {
         stepName: `${action.actor}.${action.action}.${action.object}`,
-        status: (action.status as ActionStatusType) ?? 'pending',
+        status: action.status ?? 'pending',
       }
       if (action.metadata) {
         stepData.metadata = action.metadata

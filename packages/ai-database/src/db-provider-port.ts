@@ -28,6 +28,7 @@
  * @packageDocumentation
  */
 
+import type { ActionState, ActionStatusType } from 'digital-objects/action-status'
 import type { DBProvider, Transaction } from './schema/provider.js'
 import type {
   ListOptions,
@@ -293,12 +294,18 @@ export interface SVOAction<T extends Record<string, unknown> = Record<string, un
   data?: T
 
   /** Action lifecycle status. */
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatusType
+
+  /** Why it is pending, or why it ended. Set when the stored status said so. */
+  reason?: string
+
+  /** Allowed, whether or not it has started. Set when the stored status said so. */
+  approval?: 'approved'
 
   /** When the Action record was created. */
   createdAt: Date
 
-  /** When the Action transitioned to a terminal status (completed/failed/cancelled). */
+  /** When the Action transitioned to a terminal status (completed/failed/cancelled/refused). */
   completedAt?: Date
 }
 
@@ -420,7 +427,7 @@ export interface DBProviderSVO {
    * Required when `capabilities.hasActionRecording` is `true`.
    */
   recordAction<T extends Record<string, unknown> = Record<string, unknown>>(
-    input: Omit<SVOAction<T>, 'id' | 'createdAt' | 'status'> & {
+    input: Omit<SVOAction<T>, 'id' | 'createdAt' | keyof ActionState> & {
       status?: SVOAction['status']
     }
   ): Promise<SVOAction<T>>

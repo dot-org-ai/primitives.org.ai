@@ -52,6 +52,8 @@
  * @packageDocumentation
  */
 
+import { isTerminalActionStatus, normalizeActionStatus } from 'digital-objects/action-status'
+import type { ActionState } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
 import type {
@@ -785,7 +787,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   }
 
   async recordAction<T extends Record<string, unknown> = Record<string, unknown>>(
-    input: Omit<SVOAction<T>, 'id' | 'createdAt' | 'status'> & {
+    input: Omit<SVOAction<T>, 'id' | 'createdAt' | keyof ActionState> & {
       status?: SVOAction['status']
     }
   ): Promise<SVOAction<T>> {
@@ -801,7 +803,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     if (input.object !== undefined) data['object'] = input.object
     if (input.roles !== undefined) data['roles'] = input.roles
     if (input.data !== undefined) data['data'] = input.data
-    if (status === 'completed' || status === 'failed' || status === 'cancelled') {
+    if (isTerminalActionStatus(status)) {
       data['completedAt'] = createdAt.toISOString()
     }
 
@@ -819,7 +821,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     const action: SVOAction<T> = {
       id: row.id,
       verb: persistedData['verb'] as string,
-      status: (persistedData['status'] as SVOAction['status']) ?? 'completed',
+      ...normalizeActionStatus(persistedData['status'] ?? 'completed'),
       createdAt: new Date(row.created_at),
       ...(persistedData['subject'] !== undefined && {
         subject: persistedData['subject'] as string,
@@ -864,7 +866,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
       const action: SVOAction<T> = {
         id: row.id,
         verb: data['verb'] as string,
-        status: (data['status'] as SVOAction['status']) ?? 'completed',
+        ...normalizeActionStatus(data['status'] ?? 'completed'),
         createdAt: new Date(row.created_at),
         ...(data['subject'] !== undefined && { subject: data['subject'] as string }),
         ...(data['object'] !== undefined && { object: data['object'] as string }),
