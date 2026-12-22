@@ -5214,3 +5214,14 @@ known own field read/write and scalar return only, no rebinding,
 storage, capture, suspension, reentry or escape. If admitted,
 require exact planned marker + decode/runtime owner checks unchanged;
 erasure or annotation alone cannot authorize borrowed identity.
+
+Independent finite private Record borrow proof hold
+`1135ed4002d0a70efed2d6e6ba6df15153676e60`, precisely two caller
+selection cases and 30 rows, 20 malformed controls. Node shape check
+only at initial pin; actual proposed checker still pending. Includes
+copied/unissued or wrong-owner offer, same-shape rival allocation,
+wrong destination frame, pre-take bind, readonly formal rebinding,
+foreign key, duplicate consumption, scalar vs escaping result.
+Symbolic atoms are abstract names, not runtime token/auth claims.
+Abstract proof separate from typed runtime borrow and prospective
+structural erased inference.
