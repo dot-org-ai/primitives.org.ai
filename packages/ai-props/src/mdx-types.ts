@@ -75,7 +75,7 @@ export interface CompileMDXOptions {
  */
 export interface CompiledMDXFunction {
   (props: Record<string, Record<string, unknown>>): string
-  /** Exported metadata from MDX */
+  /** The `metadata` export, read as a data literal and never run */
   metadata?: Record<string, unknown>
 }
 

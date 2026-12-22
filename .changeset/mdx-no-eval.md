@@ -1,0 +1,15 @@
+---
+'ai-props': patch
+---
+
+**Security fix:** `compileMDX` no longer runs code from the MDX text. It used to pass the first
+`export const NAME = {...}` to `new Function`, so MDX written by a model or a user could run any
+code. Cloudflare Workers block `new Function`, and there the metadata was silently lost.
+
+- Only `export const metadata` is read, as a data literal, in every runtime. Nested objects,
+  comments, trailing commas and template literals without substitutions work.
+- **Behavior change:** `metadata` that is not a data literal, such as `{ date: new Date() }`, now
+  rejects with an error that gives the line and column. The key `__proto__` also rejects.
+- A `metadata` export that spans several lines no longer leaves text in the output.
+- `throw new Error` is rejected only inside an MDX expression. Prose, code samples and strings that
+  contain those words now compile.
