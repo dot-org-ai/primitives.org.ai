@@ -23,6 +23,9 @@
  *   dependencies), so repeated evaluations of the same code never rebuild;
  * - installed `node_modules`, keyed by the dependencies alone, so a new entry
  *   over the same packages bundles without touching the registry.
+ * Every caller of the host shares them, so the keys are whole inputs rather than
+ * hashes, and an install that a caller's own `node_modules/` files could have
+ * changed is not kept.
  *
  * Known bundler limits (0.2.x, experimental): flat `node_modules` (one
  * version per package), text-only tarball extraction (no `.wasm` / `.node`),
@@ -199,7 +202,7 @@ const resolvedCache = new BoundedMap<string, ResolvedImports>(64)
 /** Installed `node_modules` layers by dependencies; each can be megabytes */
 const installedCache = new BoundedMap<string, MemoryFiles>(8)
 
-/** The hash under which a set of dependencies is cached */
+/** A short id for a set of dependencies, to compare or label them */
 export function dependenciesHash(dependencies: Record<string, string>): string {
   return cyrb53(stableStringify(dependencies))
 }
@@ -269,12 +272,12 @@ export function overrideBundler(createWorker: CreateWorker | null): void {
  */
 export async function resolveImports(options: ResolveImportsOptions): Promise<ResolvedImports> {
   const { entry, dependencies, files = {}, externals = [], bundle = true } = options
-  const resolvedKey = cyrb53(stableStringify({ entry, dependencies, files, externals, bundle }))
+  const resolvedKey = stableStringify({ entry, dependencies, files, externals, bundle })
   const hit = resolvedCache.get(resolvedKey)
   if (hit) return { ...hit, cached: true }
 
   const createWorker = options.createWorker ?? (await loadBundler())
-  const depsKey = dependenciesHash(dependencies)
+  const depsKey = stableStringify(dependencies)
   const installed = installedCache.get(depsKey) ?? null
   const fs = new MemoryFiles(installed, {
     ...files,
@@ -292,7 +295,8 @@ export async function resolveImports(options: ResolveImportsOptions): Promise<Re
   // First build for these dependencies: keep what it installed - only
   // node_modules, never this build's entry, package.json or `files` - as the
   // base for the next one, which writes its own sources on top.
-  if (!installed && fs.hasOwn('node_modules/')) {
+  const suppliesPackages = Object.keys(files).some((path) => path.startsWith('node_modules/'))
+  if (!installed && !suppliesPackages && fs.hasOwn('node_modules/')) {
     installedCache.set(depsKey, fs.layer('node_modules/'))
   }
 
