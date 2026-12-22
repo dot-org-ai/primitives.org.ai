@@ -191,30 +191,33 @@ await notify({
 
 ### Role & Team Management
 
-#### `Role(definition)`
+#### `defineRole(definition)`
 
 Define a human role.
 
 ```typescript
-const techLead = Role({
+const techLead = defineRole({
   id: 'tech-lead',
   name: 'Tech Lead',
   description: 'Technical leadership',
-  capabilities: ['approve-prs', 'deploy-prod'],
-  escalatesTo: 'engineering-manager',
+  skills: ['approve-prs', 'deploy-prod'],
+  escalateTo: 'engineering-manager',
 })
 ```
 
-#### `Team(definition)`
+#### `defineTeam(definition)`
 
 Define a team.
 
 ```typescript
-const engineering = Team({
+const engineering = defineTeam({
   id: 'engineering',
   name: 'Engineering Team',
-  members: ['alice', 'bob', 'charlie'],
-  lead: 'alice',
+  members: [
+    { id: 'alice', name: 'Alice', type: 'human' },
+    { id: 'bob', name: 'Bob', type: 'human' },
+  ],
+  lead: { id: 'alice', name: 'Alice', type: 'human' },
 })
 ```
 
@@ -238,17 +241,22 @@ const alice = registerHuman({
 
 ### Goals & Performance Tracking
 
-#### `Goals(definition)`
+#### `defineGoals(goals)`
 
 Define goals for a team or individual.
 
 ```typescript
-const q1Goals = Goals({
-  id: 'q1-2024',
-  objectives: ['Launch v2.0', 'Improve performance by 50%'],
-  successCriteria: ['Release by March 31', 'Pass benchmarks'],
-  targetDate: new Date('2024-03-31'),
-})
+const q1Goals = defineGoals([
+  {
+    id: 'launch-v2',
+    name: 'Launch v2.0',
+    description: 'Release v2.0 to all customers',
+    target: 100,
+    progress: 0,
+    status: 'not-started',
+    targetDate: new Date('2024-03-31'),
+  },
+])
 ```
 
 #### `kpis(kpi)`
@@ -458,7 +466,8 @@ Human-in-the-loop implements the `Worker` interface from `digital-workers`, enab
 
 ```typescript
 import { Workflow } from 'ai-workflows'
-import { registerWorkerActions, withWorkers } from 'digital-workers'
+import { createDollar } from 'business-as-code'
+import { workers } from 'digital-workers'
 import type { Worker } from 'digital-workers'
 
 // Define a human worker with contacts
@@ -474,20 +483,19 @@ const alice: Worker = {
   },
 }
 
-const workflow = Workflow($ => {
-  registerWorkerActions($)
-  const worker$ = withWorkers($)
+const workflow = Workflow(workflow => {
+  const $ = createDollar({ workflow }).extend(workers)
 
-  $.on.Expense.submitted(async (expense) => {
+  $.on.Expense.submitted<Expense>(async (expense, $) => {
     // Request approval from manager using Worker Actions
-    const approval = await worker$.approve(
+    const approval = await $.approve(
       `Expense: $${expense.amount} for ${expense.description}`,
       alice,
       { via: 'slack', timeout: 86400000 }
     )
 
     if (approval.approved) {
-      await worker$.notify(
+      await $.notify(
         expense.submitter,
         'Your expense has been approved!',
         { via: 'email' }
@@ -495,9 +503,9 @@ const workflow = Workflow($ => {
     }
   })
 
-  $.on.Deployment.requested(async (deploy) => {
+  $.on.Deployment.requested<Deployment>(async (deploy, $) => {
     // Ask human for confirmation
-    const confirmed = await worker$.ask(
+    const confirmed = await $.ask(
       alice,
       `Proceed with deployment of ${deploy.version} to ${deploy.env}?`,
       { schema: { proceed: 'boolean', notes: 'string' } }
@@ -616,6 +624,31 @@ const mcpServer = createMCPServer({
   },
 })
 ```
+
+## Review worker
+
+`human-in-the-loop/worker` stores requests, decisions and feedback in a
+`HumanReviewStateDO` Durable Object. Each tenant, environment, namespace,
+branch and variant has its own object.
+
+`HumanReviewWorker` serves one scope, read from the `HUMAN_REVIEW_SCOPE`
+variable, and refuses connections without it. A host with several tenants
+authenticates each caller and constructs the service with that caller's grant.
+`authorize` runs before every operation.
+
+```ts
+import { HumanReviewServiceCore } from 'human-in-the-loop/worker'
+
+const session = await authenticate(request)
+const reviews = new HumanReviewServiceCore(env, {
+  scope: session.scope, // from the verified session, never from request input
+  authorize: () => sessions.isActive(session.id),
+})
+```
+
+Only a current assignee can decide an assigned request. Assigning or escalating
+it replaces the earlier reviewers. A decided request cannot be reopened. The
+service trusts the host to check that `decidedBy` names the authenticated person.
 
 ## Architecture
 

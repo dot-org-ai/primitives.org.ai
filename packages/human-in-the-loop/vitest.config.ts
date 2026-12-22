@@ -15,13 +15,23 @@ export default defineWorkersConfig({
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
           durableObjects: {
-            HUMAN_REVIEW_STATE: 'HumanReviewWorker',
+            HUMAN_REVIEW_STATE: 'HumanReviewStateDO',
+          },
+          // The one scope that open() serves
+          bindings: {
+            HUMAN_REVIEW_SCOPE: {
+              tenant: 'test-tenant',
+              env: 'test',
+              ns: 'shop',
+              branch: 'main',
+              variant: 'control',
+            },
           },
         },
       },
     },
 
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    include: ['test/**/*.test.ts'],
     testTimeout: 60000, // Human review operations can take time
     hookTimeout: 30000,
 

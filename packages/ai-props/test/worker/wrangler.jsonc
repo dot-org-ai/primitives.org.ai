@@ -1,0 +1,9 @@
+{
+  // Worker under test. Unlike the package's wrangler.jsonc it binds no Workers AI, and no
+  // .dev.vars file sits next to it, so a run never reaches a hosted model by accident.
+  "name": "ai-props",
+  "main": "../../src/worker.ts",
+  "compatibility_date": "2025-01-20",
+  "compatibility_flags": ["nodejs_compat_v2"],
+  "services": [{ "binding": "PROPS", "service": "ai-props" }]
+}

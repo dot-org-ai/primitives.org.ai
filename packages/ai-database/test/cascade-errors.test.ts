@@ -1,20 +1,7 @@
 /**
  * Tests for Cascade Error Handling Consistency
  *
- * These tests verify that cascade.ts properly throws errors instead of
- * silently returning null/undefined when AI generation fails.
- *
- * RED Phase Tests (aip-zxw4):
- * - Tests should FAIL initially, proving inconsistent error handling
- *
- * Current Problematic Patterns in cascade.ts:
- * - Line 202-206: generateEntityDataWithAI catches errors and returns null
- * - Line 435-441: generateAIFields catches errors and continues silently
- *
- * Expected Behavior:
- * - AI generation failures should throw AIGenerationError
- * - Errors should propagate through the cascade chain
- * - Partial generation errors should be reported
+ * A failed model call rejects with AIGenerationError. It never becomes a null or a placeholder.
  *
  * @packageDocumentation
  */
@@ -53,18 +40,6 @@ describe('Cascade Error Handling Consistency', () => {
   })
 
   describe('generateEntityDataWithAI Error Handling', () => {
-    /**
-     * BUG: generateEntityDataWithAI catches errors and returns null
-     *
-     * Location: cascade.ts:202-206
-     * Current:
-     *   } catch (error) {
-     *     console.warn(`AI generation failed for ${type}, falling back...`, error)
-     *     return null
-     *   }
-     *
-     * Expected: Should throw AIGenerationError, not return null
-     */
     it('should throw AIGenerationError when AI generation fails (not return null)', async () => {
       // Configure mock to throw an error
       mockGenerateObject.mockRejectedValue(new Error('API rate limit exceeded'))
@@ -76,8 +51,6 @@ describe('Cascade Error Handling Consistency', () => {
         },
       })
 
-      // Currently this silently falls back to placeholder generation
-      // It SHOULD throw an AIGenerationError
       let threwError = false
       let errorInstance: unknown = null
 
@@ -93,12 +66,6 @@ describe('Cascade Error Handling Consistency', () => {
       expect(errorInstance).toBeInstanceOf(AIGenerationError)
     })
 
-    /**
-     * BUG: AI API network errors are silently swallowed
-     *
-     * When the AI service is unavailable (network error, timeout, etc.),
-     * the error should propagate so the caller can handle it appropriately.
-     */
     it('should propagate network errors from AI service', async () => {
       mockGenerateObject.mockRejectedValue(new Error('ECONNREFUSED: Connection refused'))
 
@@ -109,14 +76,9 @@ describe('Cascade Error Handling Consistency', () => {
         },
       })
 
-      // Currently: Network error is caught, returns null, uses placeholder
-      // Expected: Network error should propagate to caller
       await expect(db.Article.create({ title: 'Tech News' })).rejects.toThrow()
     })
 
-    /**
-     * BUG: AI model errors (invalid model, quota exceeded) are swallowed
-     */
     it('should throw on AI model errors', async () => {
       mockGenerateObject.mockRejectedValue(new Error('Model quota exceeded'))
 
@@ -131,17 +93,6 @@ describe('Cascade Error Handling Consistency', () => {
   })
 
   describe('generateAIFields Error Handling', () => {
-    /**
-     * BUG: generateAIFields catches errors and continues silently
-     *
-     * Location: cascade.ts:435-441
-     * Current:
-     *   } catch (error) {
-     *     console.warn(`AI field generation failed for ${typeName}...`, error)
-     *   }
-     *
-     * Expected: Should throw AIGenerationError or call onError callback
-     */
     it('should throw AIGenerationError when field generation fails', async () => {
       mockGenerateObject.mockRejectedValue(new Error('Invalid schema for generation'))
 
@@ -153,8 +104,6 @@ describe('Cascade Error Handling Consistency', () => {
         },
       })
 
-      // Currently: Error is caught, logged, uses placeholder values
-      // Expected: Should throw AIGenerationError
       await expect(db.Review.create({ rating: 5 })).rejects.toThrow(AIGenerationError)
     })
 
@@ -174,7 +123,6 @@ describe('Cascade Error Handling Consistency', () => {
         },
       })
 
-      // Expected: Error should be thrown, not silently ignored
       await expect(db.MultiField.create({})).rejects.toThrow(AIGenerationError)
     })
   })

@@ -27,6 +27,8 @@ import type { ServiceDefinition } from './types.js'
  *   },
  * })
  * ```
+ *
+ * @deprecated Use `Service` from `services-as-software`.
  */
 export function Service(definition: ServiceDefinition): ServiceDefinition {
   if (!definition.name) {
@@ -54,7 +56,10 @@ export function calculateHourlyPrice(service: ServiceDefinition, hours: number):
 /**
  * Calculate monthly retainer equivalent
  */
-export function calculateMonthlyRetainer(service: ServiceDefinition, hoursPerMonth: number): number {
+export function calculateMonthlyRetainer(
+  service: ServiceDefinition,
+  hoursPerMonth: number
+): number {
   if (service.pricingModel !== 'hourly' || !service.price) {
     throw new Error('Service must use hourly pricing model')
   }
@@ -78,10 +83,10 @@ export function parseDeliveryTimeToDays(deliveryTime?: string): number {
   const lower = deliveryTime.toLowerCase()
 
   // Parse patterns like "2 weeks", "3 days", "1 month"
-  const match = lower.match(/(\d+)\s*(day|days|week|weeks|month|months|hour|hours)/)
+  const match = lower.match(/(\d+(?:\.\d+)?)\s*(day|days|week|weeks|month|months|hour|hours)/)
   if (!match) return 0
 
-  const value = parseInt(match[1] || '0', 10)
+  const value = parseFloat(match[1] || '0')
   const unit = match[2]
 
   switch (unit) {
@@ -109,7 +114,10 @@ export function estimateCompletionDate(service: ServiceDefinition, startDate?: D
   const start = startDate || new Date()
   const days = parseDeliveryTimeToDays(service.deliveryTime)
   const completion = new Date(start)
-  completion.setDate(completion.getDate() + days)
+  // Whole days keep the local time of day. The remainder is added as elapsed time.
+  const wholeDays = Math.floor(days)
+  completion.setDate(completion.getDate() + wholeDays)
+  completion.setTime(completion.getTime() + Math.round((days - wholeDays) * 24 * 60 * 60 * 1000))
   return completion
 }
 

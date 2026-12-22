@@ -70,7 +70,9 @@
  * @packageDocumentation
  */
 
+import { getExecutionLevels } from '../graph/topological-sort.js'
 import { DurableStep, type StepConfig, type RetryConfig, StepContext } from './durable-step.js'
+import { runSchedule } from './step-scheduler.js'
 
 // ============================================================================
 // Type Definitions
@@ -114,7 +116,16 @@ export interface StepDefinition<TInput = unknown, TOutput = unknown> {
 export interface DependencyOptions {
   /** Dependency type: 'hard' (default) or 'soft' (can proceed on failure) */
   type?: 'hard' | 'soft'
-  /** Timeout for waiting on dependency */
+  /**
+   * How long this step waits for the dependency (string like '30 seconds' or number in ms)
+   *
+   * Measured from when the dependency starts, and covers its retries but not time
+   * spent queued. If the dependency has not finished by then, a hard dependent fails
+   * with `DependencyTimeoutError` without running its `onError()` handler, and a soft
+   * dependent runs without the result. The dependency is not cancelled, and a run that
+   * continues still waits for it before returning. Use the dependency's own step
+   * timeout to stop it.
+   */
   timeout?: string | number
 }
 
@@ -167,7 +178,12 @@ export interface BuiltWorkflow<TInput = unknown, TResults = Record<string, unkno
   readonly metadata?: WorkflowBuilderConfig
   /** Whether compatible with Cloudflare Workflows */
   readonly isCloudflareCompatible: boolean
-  /** Execute the workflow */
+  /**
+   * Execute the workflow in this process
+   *
+   * Applies dependency timeouts, but not step retries or step timeouts. For those,
+   * run `DurableGraph.fromBuilt(workflow)` with `TopologicalExecutor`.
+   */
   execute: (input?: TInput) => Promise<TResults>
 }
 
@@ -190,6 +206,7 @@ export interface StepChain {
   /** Declare dependencies for this step */
   dependsOn(step: string, options?: DependencyOptions): StepChain
   dependsOn(steps: string[]): StepChain
+  dependsOn(...steps: string[]): StepChain
   /** Set timeout for this step */
   timeout(duration: string | number): StepChain
   /** Set retry configuration */
@@ -349,6 +366,7 @@ class WorkflowBuilderImpl
   }
 
   dependsOn(stepOrSteps: string | string[], options?: DependencyOptions): StepChain
+  dependsOn(...steps: string[]): StepChain
   dependsOn(...steps: (string | string[] | DependencyOptions | undefined)[]): StepChain {
     if (!this._currentStep) {
       throw new Error('No current step to add dependencies to')
@@ -716,49 +734,34 @@ class WorkflowBuilderImpl
       },
     }
 
-    // Track which steps are completed
-    const completed = new Set<string>()
-    const inProgress = new Set<string>()
-    const pending = new Set(executionOrder)
+    const nodes = executionOrder.map((id) => ({ id, dependencies: dependencyGraph.get(id) ?? [] }))
+    const position = new Map(executionOrder.map((id, index) => [id, index]))
+    const levels = getExecutionLevels(nodes).map(({ level, nodes: ids }) => ({
+      level,
+      nodes: ids.sort((a, b) => position.get(a)! - position.get(b)!),
+    }))
 
-    // Execute steps respecting dependencies
-    while (pending.size > 0) {
-      // Find steps that can be executed (all dependencies satisfied)
-      const ready: string[] = []
-      for (const stepName of pending) {
-        const deps = dependencyGraph.get(stepName) || []
-        if (deps.every((d) => completed.has(d)) && !inProgress.has(stepName)) {
-          ready.push(stepName)
-        }
-      }
-
-      if (ready.length === 0 && pending.size > 0) {
-        throw new Error('Deadlock detected: no steps can be executed')
-      }
-
-      // Execute ready steps in parallel
-      const execPromises = ready.map(async (stepName) => {
-        inProgress.add(stepName)
+    await runSchedule({
+      levels,
+      dependencies: (stepName) =>
+        stepMap.get(stepName)!.dependencies.map(({ name, options }) => ({
+          id: name,
+          soft: options?.type === 'soft',
+          timeout: options?.timeout,
+        })),
+      onDependencyTimeout: (error) => {
+        throw error
+      },
+      run: async (stepName) => {
         const step = stepMap.get(stepName)!
-
         try {
-          const result = await step.fn(input, ctx)
-          results[stepName] = result
+          results[stepName] = await step.fn(input, ctx)
         } catch (error) {
-          if (step.errorHandler) {
-            results[stepName] = await step.errorHandler(error as Error, ctx)
-          } else {
-            throw error
-          }
-        } finally {
-          inProgress.delete(stepName)
-          completed.add(stepName)
-          pending.delete(stepName)
+          if (!step.errorHandler) throw error
+          results[stepName] = await step.errorHandler(error as Error, ctx)
         }
-      })
-
-      await Promise.all(execPromises)
-    }
+      },
+    })
 
     return results
   }
@@ -854,8 +857,9 @@ export class WorkflowBuilder {
    */
   dependsOn(step: string, options?: DependencyOptions): WorkflowBuilder
   dependsOn(steps: string[]): WorkflowBuilder
-  dependsOn(stepOrSteps: string | string[], options?: DependencyOptions): WorkflowBuilder {
-    this.impl.dependsOn(stepOrSteps, options)
+  dependsOn(...steps: string[]): WorkflowBuilder
+  dependsOn(...args: (string | string[] | DependencyOptions | undefined)[]): WorkflowBuilder {
+    this.impl.dependsOn(...(args as string[]))
     return this
   }
 

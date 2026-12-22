@@ -3,14 +3,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createWorkflowRuntime } from 'ai-workflows'
 import {
   handleNotify,
   handleAsk,
   handleApprove,
   handleDecide,
   handleDo,
-  registerWorkerActions,
-  withWorkers,
+  workers,
   notify,
   ask,
   approve as approveAction,
@@ -55,14 +55,17 @@ const createMockContext = () => {
         if (!handlers[namespace]) {
           handlers[namespace] = {}
         }
-        return new Proxy({}, {
-          get: (_, event: string) => {
-            return (handler: unknown) => {
-              handlers[namespace][event] = handler
-            }
+        return new Proxy(
+          {},
+          {
+            get: (_, event: string) => {
+              return (handler: unknown) => {
+                handlers[namespace][event] = handler
+              }
+            },
           }
-        })
-      }
+        )
+      },
     }),
     every: {} as any,
     state: {},
@@ -235,10 +238,7 @@ describe('Action Handlers', () => {
       const result = await handleApprove(data, mockContext as any)
 
       // Default mock returns approved: false
-      expect(mockContext.send).toHaveBeenCalledWith(
-        'Worker.rejected',
-        expect.any(Object)
-      )
+      expect(mockContext.send).toHaveBeenCalledWith('Worker.rejected', expect.any(Object))
     })
   })
 
@@ -270,10 +270,7 @@ describe('Action Handlers', () => {
 
       await handleDecide(data, mockContext as any)
 
-      expect(mockContext.send).toHaveBeenCalledWith(
-        'Worker.decided',
-        expect.any(Object)
-      )
+      expect(mockContext.send).toHaveBeenCalledWith('Worker.decided', expect.any(Object))
     })
   })
 
@@ -310,29 +307,64 @@ describe('Action Handlers', () => {
   })
 })
 
-describe('registerWorkerActions', () => {
-  it('should register handlers with context', () => {
-    const mockContext = createMockContext()
+describe('workers extension', () => {
+  it('registers every handler on a context', () => {
+    const registered: Record<string, unknown> = {}
+    const on = {
+      Worker: new Proxy(
+        {},
+        {
+          get: (_, event: string) => (handler: unknown) => {
+            registered[event] = handler
+          },
+        }
+      ),
+    }
+    workers.install?.({ ...createMockContext(), on } as any)
 
-    registerWorkerActions(mockContext as any)
+    expect(registered).toEqual({
+      notify: handleNotify,
+      ask: handleAsk,
+      approve: handleApprove,
+      decide: handleDecide,
+      do: handleDo,
+    })
+  })
 
-    // The handlers should be registered (via the proxy)
-    // We can't easily verify this without more introspection
-    expect(mockContext).toBeDefined()
+  it('registers the handlers its verbs dispatch to', async () => {
+    const { $, getEventRegistry } = createWorkflowRuntime()
+    const members = workers.members($)
+    workers.install?.({ ...$, ...members })
+
+    expect(getEventRegistry().map(({ noun, event }) => `${noun}.${event}`)).toEqual([
+      'Worker.notify',
+      'Worker.ask',
+      'Worker.approve',
+      'Worker.decide',
+      'Worker.do',
+    ])
+    const result = await members.notify(alice, 'Hello', { via: 'slack' })
+    expect(result.via).toEqual(['slack'])
+  })
+
+  it('adds only the worker verbs', () => {
+    const members = workers.members(createMockContext() as any)
+    expect(Object.keys(members)).toEqual(['notify', 'ask', 'approve', 'decide'])
   })
 })
 
-describe('withWorkers', () => {
+describe('workers extension verbs', () => {
   let mockContext: ReturnType<typeof createMockContext>
+  const extend = () => workers.members(mockContext as any)
 
   beforeEach(() => {
     mockContext = createMockContext()
   })
 
   it('should extend context with notify', async () => {
-    const worker$ = withWorkers(mockContext as any)
+    const $ = extend()
 
-    const result = await worker$.notify(alice, 'Test message', { via: 'slack' })
+    const result = await $.notify(alice, 'Test message', { via: 'slack' })
 
     expect(mockContext.do).toHaveBeenCalledWith(
       'Worker.notify',
@@ -345,9 +377,9 @@ describe('withWorkers', () => {
   })
 
   it('should extend context with ask', async () => {
-    const worker$ = withWorkers(mockContext as any)
+    const $ = extend()
 
-    const result = await worker$.ask<string>(alice, 'Question?')
+    const result = await $.ask<string>(alice, 'Question?')
 
     expect(mockContext.do).toHaveBeenCalledWith(
       'Worker.ask',
@@ -360,9 +392,9 @@ describe('withWorkers', () => {
   })
 
   it('should extend context with approve', async () => {
-    const worker$ = withWorkers(mockContext as any)
+    const $ = extend()
 
-    const result = await worker$.approve('Request', alice)
+    const result = await $.approve('Request', alice)
 
     expect(mockContext.do).toHaveBeenCalledWith(
       'Worker.approve',
@@ -375,9 +407,9 @@ describe('withWorkers', () => {
   })
 
   it('should extend context with decide', async () => {
-    const worker$ = withWorkers(mockContext as any)
+    const $ = extend()
 
-    const result = await worker$.decide({
+    const result = await $.decide({
       options: ['A', 'B'],
       criteria: ['speed'],
     })
@@ -392,13 +424,13 @@ describe('withWorkers', () => {
     expect(result.choice).toBeDefined()
   })
 
-  it('should preserve original context methods', () => {
-    const worker$ = withWorkers(mockContext as any)
+  it('should leave the original context members alone', () => {
+    const { send, do: run, state, log } = mockContext
+    const members = extend()
 
-    expect(worker$.send).toBe(mockContext.send)
-    expect(worker$.do).toBe(mockContext.do)
-    expect(worker$.state).toBe(mockContext.state)
-    expect(worker$.log).toBe(mockContext.log)
+    expect(Object.keys(members).filter((key) => key in mockContext)).toEqual([])
+    expect(mockContext).toMatchObject({ send, do: run, state, log })
+    expect('notify' in mockContext).toBe(false)
   })
 })
 
@@ -445,11 +477,7 @@ describe('Standalone Functions', () => {
     })
 
     it('should support batch approval', async () => {
-      const results = await approve.batch(
-        ['Request 1', 'Request 2'],
-        alice,
-        { via: 'slack' }
-      )
+      const results = await approve.batch(['Request 1', 'Request 2'], alice, { via: 'slack' })
 
       expect(results).toHaveLength(2)
     })

@@ -1,10 +1,155 @@
-import { TestWorkflow as Workflow, type Env } from '../../../src/worker.js'
-import { AllTiersFailed, CascadeTimeout } from '../../../src/worker/durable-step.js'
+import { WorkerEntrypoint } from 'cloudflare:workers'
+import { TestWorkflow as Workflow, WorkflowServiceCore, type Env } from '../../../src/worker.js'
+import { AllTiersFailed, CascadeTimeout, DurableStep } from '../../../src/worker/durable-step.js'
+import { DurableGraph, TopologicalExecutor } from '../../../src/worker/topological-executor.js'
+import { WorkflowBuilder } from '../../../src/worker/workflow-builder.js'
+
+type Step = Parameters<Workflow['run']>[1]
+
+/** Diamond graph that records each step function it actually calls */
+function diamond(executed: string[], failing?: string) {
+  const step = (name: string) => async () => {
+    executed.push(name)
+    if (name === failing) throw new Error(`${name} interrupted`)
+    return { [name]: true }
+  }
+  // One attempt, so an interruption does not wait for the default Workflows retries
+  return DurableGraph.fromBuilder(
+    WorkflowBuilder.create('diamond', { retries: { limit: 0, delay: 0 } })
+      .step('A', step('A'))
+      .step('B', step('B'))
+      .dependsOn('A')
+      .step('C', step('C'))
+      .dependsOn('A')
+      .step('D', step('D'))
+      .dependsOn('B', 'C')
+  )
+}
+
+/** Stop after A, store the progress in a real durable step, then resume from what was stored */
+async function interruptAndResume(step: Step) {
+  const interrupted = new TopologicalExecutor(diamond([], 'B'))
+  const error = await interrupted.run(step, {}).then(
+    () => undefined,
+    (thrown: Error) => thrown.message
+  )
+  const resumeFrom = await step.do('save-progress', async () => {
+    const { completedSteps, results } = interrupted.getStateSnapshot()
+    return { completedSteps, results: results as Record<string, { [name: string]: boolean }> }
+  })
+
+  const stepsExecuted: string[] = []
+  // Workflows numbers repeated step names, so B runs here as a new step
+  const resumed = await new TopologicalExecutor(diamond(stepsExecuted), { resumeFrom }).run(
+    step,
+    {}
+  )
+  return { error, resumeFrom, stepsExecuted, resumed }
+}
+
+const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
+  'topo-exec-test': async (step) => {
+    const result = await new TopologicalExecutor(diamond([])).run(step, {})
+    return { executionOrder: result.executionOrder, stepResults: result.results }
+  },
+  'persist-test': async (step) => {
+    const executor = new TopologicalExecutor(diamond([]))
+    const result = await executor.run(step, {})
+    return {
+      checkpointedSteps: executor.getStateSnapshot().completedSteps,
+      allCompleted: result.status === 'complete',
+    }
+  },
+  'topo-resume-test': async (step) => {
+    const { error, resumeFrom, stepsExecuted } = await interruptAndResume(step)
+    return {
+      error,
+      resumedFromStep: stepsExecuted[0],
+      stepsSkipped: resumeFrom.completedSteps,
+      stepsExecuted,
+    }
+  },
+  'real-workflow-exec': async (step) => {
+    const result = await new TopologicalExecutor(diamond([])).run(step, {})
+    return { finalResult: result['D'], executionComplete: result.status === 'complete' }
+  },
+  'topo-durability-test': async (step) => {
+    const { resumeFrom, resumed } = await interruptAndResume(step)
+    return {
+      checkpoints: resumeFrom.completedSteps.length,
+      recoveredState:
+        resumed.status === 'complete' &&
+        JSON.stringify(resumed['A']) === JSON.stringify(resumeFrom.results['A']),
+    }
+  },
+  'topo-concurrency-test': async (step) => {
+    let running = 0
+    let peak = 0
+    const executor = new TopologicalExecutor({ maxConcurrency: 2 })
+    for (const id of ['A', 'B', 'C', 'D', 'E']) {
+      executor.addStep(id, [], async () => {
+        peak = Math.max(peak, ++running)
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        running--
+        return id
+      })
+    }
+    const { succeeded } = await executor.run(step, {})
+    return { peak, succeeded }
+  },
+  'topo-dependency-timeout-test': async (step) => {
+    let finishSlow!: () => void
+    const dependentRan = new Promise<void>((resolve) => (finishSlow = resolve))
+    const graph = DurableGraph.fromBuilder(
+      WorkflowBuilder.create('dependency-timeout')
+        .step('slow', async () => {
+          await dependentRan
+          return { late: true }
+        })
+        .step('dependent', async (_input, ctx) => {
+          finishSlow()
+          return { saw: Object.keys(ctx.results) }
+        })
+        .dependsOn('slow', { type: 'soft', timeout: 50 })
+    )
+    const { results } = await graph.execute(step, {})
+    return { results }
+  },
+  'durable-step-integration': async (step) => {
+    // Each DurableStep makes a nested durable call through its own StepContext
+    const nested = (name: string) =>
+      new DurableStep(name, async (_input: unknown, ctx) =>
+        ctx!.do(`${name}-nested`, async () => ({ id: ctx!.metadata.id }))
+      )
+    const graph = DurableGraph.fromBuilder(
+      WorkflowBuilder.create('durable-steps')
+        .step(nested('first'))
+        .step(nested('second'))
+        .dependsOn('first')
+    )
+    const executor = new TopologicalExecutor(graph)
+    const { results } = await executor.run(step, {})
+    return {
+      stepsDurable: ['first', 'second'].every(
+        (name) => (results[name] as { id: string }).id === name
+      ),
+      allStepsCheckpointed:
+        executor.getStateSnapshot().completedSteps.length === executor.getStepCount(),
+    }
+  },
+}
+
+export { WorkflowService } from '../../../src/worker.js'
 
 // Miniflare reports the errored terminal status but drops the exception and its history.
 // Record the actual exception in local test storage and propagate it to the runtime.
 export class TestWorkflow extends Workflow {
   override async run(...args: Parameters<Workflow['run']>) {
+    const scenario = Object.keys(topologicalScenarios).find((prefix) =>
+      args[0].instanceId.startsWith(prefix)
+    )
+    if (scenario) return topologicalScenarios[scenario]!(args[1])
+
     try {
       return await super.run(...args)
     } catch (error) {

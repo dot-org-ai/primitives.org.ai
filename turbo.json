@@ -13,6 +13,14 @@
       "dependsOn": ["build"],
       "outputs": []
     },
+    "@org.ai/config#test": {
+      "cache": false
+    },
+    "business-as-code#test": {
+      "dependsOn": ["build"],
+      "inputs": ["$TURBO_DEFAULT$", "../../docs/business-api-inventory.md"],
+      "outputs": []
+    },
     "typecheck": {
       "dependsOn": ["^build"],
       "outputs": []

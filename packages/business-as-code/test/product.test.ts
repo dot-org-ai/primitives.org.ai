@@ -92,10 +92,16 @@ describe('Product', () => {
       expect(calculateGrossMargin(product)).toBe(0)
     })
 
-    it('should handle zero cogs (returns 0 since cogs is falsy)', () => {
-      // The implementation treats cogs: 0 as missing (falsy check)
-      const product = Product({ name: 'Test', price: 100, cogs: 0 })
+    it('treats a null cost as missing', () => {
+      const product = Product({ name: 'Test', price: 100, cogs: null as unknown as number })
       expect(calculateGrossMargin(product)).toBe(0)
+      expect(calculateGrossProfit(product, 10)).toBe(0)
+    })
+
+    it('treats a cost of 0 as known', () => {
+      const product = Product({ name: 'Test', price: 100, cogs: 0 })
+      expect(calculateGrossMargin(product)).toBe(100)
+      expect(calculateGrossProfit(product, 10)).toBe(1000)
     })
 
     it('should handle high cogs (low margin)', () => {

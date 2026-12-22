@@ -2,6 +2,7 @@
  * Workflow definition (automation sequences)
  */
 
+import { readField, runCondition } from './condition.js'
 import type { WorkflowDefinition, WorkflowAction, WorkflowTrigger } from './types.js'
 
 /**
@@ -57,6 +58,8 @@ import type { WorkflowDefinition, WorkflowAction, WorkflowTrigger } from './type
  *   ],
  * })
  * ```
+ *
+ * @deprecated Use `WorkflowBuilder` from `ai-workflows`, which builds a workflow that runs.
  */
 export function Workflow(definition: WorkflowDefinition): WorkflowDefinition {
   if (!definition.name) {
@@ -159,63 +162,68 @@ export function isWebhookTrigger(trigger: WorkflowTrigger): boolean {
   return trigger.type === 'webhook'
 }
 
+const WAIT_UNITS = new Map<string, number>(
+  (
+    [
+      [1, 'ms msec msecs millis millisecond milliseconds'],
+      [1000, 's sec secs second seconds'],
+      [60 * 1000, 'm min mins minute minutes'],
+      [60 * 60 * 1000, 'h hr hrs hour hours'],
+      [24 * 60 * 60 * 1000, 'd day days'],
+      [7 * 24 * 60 * 60 * 1000, 'w wk wks week weeks'],
+    ] as const
+  ).flatMap(([size, names]) => names.split(' ').map((name) => [name, size] as const))
+)
+
 /**
  * Parse wait duration to milliseconds
+ *
+ * Reads one amount (`5 min`, `1.5 hours`), amounts in a row (`1h30m`) or the upper end of a range
+ * (`5-10 minutes`), and ignores the words around them. Text without a number returns 0.
+ *
+ * @throws {RangeError} If an amount has no unit or an unknown one, such as `2 months`. Returning 0
+ * would skip the wait.
  */
 export function parseWaitDuration(duration: string): number {
-  const match = duration.match(
-    /(\d+)\s*(ms|millisecond|milliseconds|s|second|seconds|m|minute|minutes|h|hour|hours|d|day|days)/
-  )
-  if (!match) return 0
+  const text = duration.replace(/\d+(?:\.\d+)?\s*(?:-|–|to)\s*(?=\.?\d)/g, '')
+  const unreadable = () => new RangeError(`Cannot read the wait duration "${duration}"`)
+  let total: number | undefined
+  let end = 0
 
-  const value = parseInt(match[1] || '0', 10)
-  const unit = match[2]
-
-  switch (unit) {
-    case 'ms':
-    case 'millisecond':
-    case 'milliseconds':
-      return value
-    case 's':
-    case 'second':
-    case 'seconds':
-      return value * 1000
-    case 'm':
-    case 'minute':
-    case 'minutes':
-      return value * 60 * 1000
-    case 'h':
-    case 'hour':
-    case 'hours':
-      return value * 60 * 60 * 1000
-    case 'd':
-    case 'day':
-    case 'days':
-      return value * 24 * 60 * 60 * 1000
-    default:
-      return 0
+  for (const match of text.matchAll(/(\d{1,3}(?:,\d{3})+|\d*\.?\d+)\s*([a-z]*)/gi)) {
+    const [whole, amount = '', unit = ''] = match
+    // Words end the duration, as in "5 minutes after 2 failures".
+    if (total !== undefined && !/^(?:\s|,|and)*$/.test(text.slice(end, match.index))) break
+    // A capital M could mean months, so single letters must be lowercase.
+    const size = WAIT_UNITS.get(unit.length > 1 ? unit.toLowerCase() : unit)
+    if (size === undefined) {
+      // A bare number before the duration is not an amount, as in "Step 2: 5 minutes".
+      if (unit === '' && total === undefined) continue
+      throw unreadable()
+    }
+    total = (total ?? 0) + Number(amount.replaceAll(',', '')) * size
+    end = match.index + whole.length
   }
+
+  if (total === undefined && /[1-9]/.test(text)) throw unreadable()
+  return total ?? 0
 }
 
 /**
- * Evaluate condition (simple implementation)
+ * Evaluate a workflow condition against context values.
+ *
+ * A condition may use field paths (`customer.plan` or `{{customer.plan}}`), numbers, quoted
+ * strings, `true`, `false`, `null`, `undefined`, the comparisons `===`, `!==`, `==`, `!=`, `>`,
+ * `>=`, `<` and `<=`, the operators `&&`, `||` and `!`, and parentheses. Paths read own properties
+ * only. The condition is false when the first name or a parent in a path does not exist. A missing
+ * last name reads as `undefined`.
+ *
+ * @throws {SyntaxError} If the condition uses anything else, such as a call or an assignment.
+ *
+ * @deprecated Use `WorkflowBuilder.when` from `ai-workflows`.
  */
 export function evaluateCondition(condition: string, context: Record<string, unknown>): boolean {
-  // This is a simplified implementation
-  // In production, use a proper expression evaluator
-  try {
-    // Replace variable references with actual values
-    let expression = condition
-    for (const [key, value] of Object.entries(context)) {
-      const regex = new RegExp(`\\b${key}\\b`, 'g')
-      expression = expression.replace(regex, JSON.stringify(value))
-    }
-
-    // Evaluate the expression (unsafe in production - use a proper evaluator)
-    return Boolean(eval(expression))
-  } catch {
-    return false
-  }
+  return runCondition(condition, context)
 }
 
 /**
@@ -223,20 +231,15 @@ export function evaluateCondition(condition: string, context: Record<string, unk
  */
 export function fillTemplate(template: string, context: Record<string, unknown>): string {
   return template.replace(/\{\{([^}]+)\}\}/g, (_, path) => {
-    const value = getNestedValue(context, path.trim())
+    const value = readField(context, path.trim()).value
     return String(value ?? '')
   })
 }
 
 /**
- * Get nested value from object by path
- */
-function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
-  return path.split('.').reduce((acc: any, part) => acc?.[part], obj)
-}
-
-/**
  * Validate workflow definition
+ *
+ * @deprecated Use `WorkflowBuilder` from `ai-workflows`.
  */
 export function validateWorkflow(workflow: WorkflowDefinition): {
   valid: boolean

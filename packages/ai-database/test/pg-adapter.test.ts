@@ -19,6 +19,7 @@
  * for this adapter-logic suite.
  */
 
+import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   PostgresProvider,
@@ -172,6 +173,7 @@ function makeFakeExecutor(store: FakeStore): PgExecutor {
             created_at: new Date(),
             updated_at: new Date(),
           })
+          return [{ id }]
         }
         return []
       }
@@ -263,7 +265,10 @@ function makeFakeExecutor(store: FakeStore): PgExecutor {
     // DELETE
     if (head === 'DELETE') {
       if (/FROM\s+\w+\.things/i.test(trimmed)) {
-        const [ns, _type, id] = params as [string, string, string]
+        const [ns, type, id, createdAt] = params as [string, string, string, string?]
+        const row = store.things.get(store.thingKey(ns, id))
+        if (row?.type !== type) return []
+        if (createdAt !== undefined && row.data['createdAt'] !== createdAt) return []
         store.things.delete(store.thingKey(ns, id))
         return []
       }
@@ -722,6 +727,23 @@ describe('PostgresProvider — Tier 1 CRUD', () => {
     expect(updated['$id']).toBe('u1')
   })
 
+  it('keeps its own createdAt whatever the data says', async () => {
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const created = await adapter.create('User', 'u1', { name: 'Alice', createdAt })
+    expect(created['createdAt']).not.toBe(createdAt)
+
+    const updated = await adapter.update('User', 'u1', { createdAt })
+    expect(updated['createdAt']).toBe(created['createdAt'])
+    expect((await adapter.get('User', 'u1'))!['createdAt']).toBe(created['createdAt'])
+  })
+
+  it('update() removes a field set to undefined', async () => {
+    await adapter.create('User', 'u1', { name: 'Alice', team: 'eng' })
+    const updated = await adapter.update('User', 'u1', { team: undefined })
+    expect(updated).not.toHaveProperty('team')
+    expect(await adapter.get('User', 'u1')).not.toHaveProperty('team')
+  })
+
   it('update() throws EntityNotFoundError for missing rows', async () => {
     await expect(adapter.update('User', 'missing', { x: 1 })).rejects.toThrow()
   })
@@ -868,6 +890,20 @@ describe('PostgresProvider — SVO recordAction / queryActions', () => {
     const filtered = await adapter.queryActions({ subject: 'priya', object: 'r1' })
     expect(filtered.length).toBe(1)
     expect(filtered[0]?.object).toBe('r1')
+  })
+
+  it('queryActions() reads and finds rows stored under an earlier status list', async () => {
+    for (const status of ['pending', 'approved', 'running', 'in_progress', 'refused']) {
+      await adapter.recordAction({ verb: 'publish', object: status, status: status as never })
+    }
+    const pending = await adapter.queryActions({ status: 'pending' })
+    expect(pending.map((a) => [a.object, a.status, a.approval])).toEqual([
+      ['pending', 'pending', undefined],
+      ['approved', 'pending', 'approved'],
+    ])
+    const moved = await adapter.queryActions({ status: ['active', 'refused'] })
+    expect(moved.map((a) => a.status)).toEqual(['active', 'active', 'refused'])
+    expect(moved[2]!.completedAt).toBeDefined()
   })
 
   it('queryActions() filters by status', async () => {
@@ -1257,4 +1293,9 @@ describe('PostgresProvider — Tier 4 vector search', () => {
     expect(hits[0]?.entity['title']).toBe('Alpha')
     expect(hits[0]?.entity['words']).toBe(3)
   })
+})
+
+createUndoSuite('PostgresProvider', {
+  factory: () =>
+    new PostgresProvider({ executor: makeFakeExecutor(new FakeStore()), namespace: 'tenant-1' }),
 })

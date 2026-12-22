@@ -247,7 +247,7 @@ import {
 } from 'business-as-code'
 
 const hourlyRate = calculateHourlyPrice(service, 40)  // hours
-const days = parseDeliveryTimeToDays(service)         // 14
+const days = parseDeliveryTimeToDays(service.deliveryTime) // 14
 const completion = estimateCompletionDate(service)    // Date
 ```
 
@@ -366,7 +366,17 @@ import {
 
 const sendActions = getActionsByType(workflow.actions!, 'send')
 const conditional = getConditionalActions(workflow.actions!)
+
+evaluateCondition('{{customer.plan}} == "enterprise"', { customer: { plan: 'enterprise' } }) // true
 ```
+
+`evaluateCondition` never runs code from the condition. A condition may contain:
+
+- field paths, such as `customer.plan` or `{{customer.plan}}`, which read own properties only
+- numbers, quoted strings, `true`, `false`, `null` and `undefined`
+- `===`, `!==`, `==`, `!=`, `>`, `>=`, `<`, `<=`, `&&`, `||`, `!` and parentheses
+
+Anything else throws a `SyntaxError`, including calls, assignments, arithmetic and brackets.
 
 ### KPIs (Key Performance Indicators)
 
@@ -485,6 +495,51 @@ const atRisk = getKeyResultsAtRisk(okrList[0].keyResults!)
 const q2OKRs = getOKRsByPeriod(okrList, 'Q2 2024')
 ```
 
+### Objectives measured from evidence
+
+Pass the body of a Gherkin `Objectives:` section or the text inside an `okr` block to `parseObjectives` from `business-as-code/objectives`. The result is the same validated graph you can write in TypeScript.
+
+```okr
+Period: 2027-Q1
+
+Objective care: Resolve customer problems the first time
+  Owner: team Support
+  Depends on: response
+  Key result durable: Durable resolution rate at least 80% over 100 observations
+
+Objective response: Keep the inbox responsive
+  Owner: service Partner
+  Key result latency: p95 latency in ms at most 250
+```
+
+Give each objective and key result a stable ID. Separate links with commas. Use `Owner: agent Sam` or `Owner: human Jo` to identify individual contributors. Percentages become fractions (80% becomes 0.8) and retain `unit: 'percent'` for display. The observation count is a minimum. The metric name, including any units, must match the snapshot exactly. The caller defines the metric, supplies the cohort and collects evidence.
+
+Use `business-as-code/objectives` for a portable graph of commitments. Each key result inherits the objective's owner and the graph's period. `contributesTo` records alignment. `dependsOn` requires every key result of each named objective to be met. Each owner needs its own evidence. Evidence is matched by owner name, so give every owner a distinct name.
+
+```ts
+import { evaluateObjectives, type ObjectiveGraph } from 'business-as-code/objectives'
+
+const graph: ObjectiveGraph = {
+  $type: 'ObjectiveGraph', period: '2026-Q4',
+  objectives: [
+    { id: 'care', level: 'team', owner: 'Support', objective: 'Resolve tickets',
+      dependsOn: ['response'],
+      keyResults: [{ id: 'resolution', metric: 'confirmedRate', atLeast: 0.8, minObservations: 10 }] },
+    { id: 'response', level: 'service', owner: 'Partner', objective: 'Reply on time',
+      keyResults: [{ id: 'late', metric: 'lateReplies', atMost: 0 }] },
+  ],
+}
+const rows = evaluateObjectives(graph, [
+  { owner: 'Support', metric: 'confirmedRate', period: '2026-Q4',
+    value: 0.9, observations: 20, source: 'ledger://tickets/2026-Q4' },
+])
+// Support measured 'met' but is 'blocked' while the partner's result is 'pending'.
+```
+
+Allowed levels are `studio`, `portfolio`, `startup`, `team`, `role` (optional `actor` of `human` or `agent`) and `service`. Use `validateObjectives` for structured input. Links name objective IDs. Each link type must be acyclic on its own. A team can contribute to a startup whose objective depends on that team. Each key result has a unique ID and one inclusive bound.
+
+The caller supplies authenticated snapshots with a source and a single value per owner, metric and period. Missing evidence is `pending`. Fewer observations than the minimum (default 1) yields `insufficient`. A missed target stays `missed` even when `blockedBy` lists unmet dependencies. The evaluator reads no clock, runs no expressions and never averages child results.
+
 ### Financials
 
 Calculate financial metrics and statements:
@@ -515,7 +570,7 @@ import {
   calculateBurnRate,
   calculateRunway,
   calculateCAC,
-  calculateLTV,
+  calculateLTVMetric,
   calculateLTVtoCAC,
   calculatePaybackPeriod,
   calculateARR,
@@ -536,7 +591,8 @@ import {
 // SaaS metrics
 const mrr = calculateMRR(subscriptions)
 const arr = calculateARR(mrr)
-const ltv = calculateLTV(avgRevenue, churnRate)
+// churnRate is a monthly fraction (0.05 is 5%). To pass a percentage, use customerChurnRate.
+const ltv = calculateLTVMetric({ arpu: 99, grossMargin: 80, churnRate: 0.05 }).value
 const cac = calculateCAC(marketingSpend, newCustomers)
 const ltvCacRatio = calculateLTVtoCAC(ltv, cac)
 
@@ -545,6 +601,48 @@ const burnRate = calculateBurnRate(cashStart, cashEnd, months)
 const runway = calculateRunway(cash, burnRate)
 const growth = calculateGrowthRate(current, previous)
 ```
+
+### Purchase receipts
+
+`replayPurchases` from `business-as-code/finance` turns an ordered history into one receipt per order. Each receipt binds the buyer's delegation, the quoted terms, both order IDs, payment and delivery evidence. The trusted host supplies the clock and scope and authenticates who sent each event.
+
+- **Authority** — A delegation covers one delegate, buyer, seller, environment, operation, definition and input, up to a cumulative limit until it expires or is revoked. An acceptance uses up a purchase limit, and a quote uses up a sell or resell limit. This is deliberate: an unaccepted quote keeps its share of the limit even after it expires, because the seller was bound while it stood. Revoking a grant stops new acts but does not withdraw quotes already issued. A grant to verify never permits a sale, a read or a deployment.
+- **Terms** — An acceptance carries the complete quote as that interface showed it. Any difference is refused. `compareReceipt` lists each difference between a presented receipt and the approval you kept.
+- **Evidence** — A result counts only if it comes from the agreed origin and names the same order, definition, input and provider. The predicate then reads the named result. Payment never establishes delivery.
+- **Result history** — A receipt lists every accepted result, including failed and superseded ones, with its position and a total count.
+
+What a receipt proves depends on who wrote it and what you can compare it with:
+
+| You have | You can detect |
+| --- | --- |
+| Only the receipt and your approval | Different terms, and results that someone dropped or moved without renumbering the rest |
+| An origin's own complete statements about the order | Any result from that origin that the receipt hides, adds, changes or reorders |
+| The journal from a host you trust | The same for every origin |
+
+The seller usually produces the receipt and can renumber it, so an empty list from `compareReceipt` does not show that the seller disclosed every result. Nothing in a receipt is signed, so it does not prove that an origin made a statement or that a payment happened. To check, get the statements from the origin or a trusted journal and pass them as `records`. A copy of the journal from the seller adds no proof.
+
+A receipt can also pin how its price was set. `selectCatalog` applies a versioned rule to a snapshot of definitions. A partial read never removes an offer, and an explicit local price survives a new default. Setting one stops the earlier price until you release a decision that matches it. `decidePrice` derives a price from a cost basis in exact minor units and rounds up once. A missing or expired basis holds the price. The same journal records proposals, releases, trial assignments and the terms each buyer saw. A price below the margin floor stops selling at once, while accepted orders keep their terms. Receipts carry references only. `explainPrice` gives the seller the cost and margin behind an order, so never return a whole `Purchases` value to a buyer.
+
+An exact retry returns the original receipt, even after a lost reply or a change of operator. `offersUsing` finds the offers that promise or depend on a definition. Depending on a supplier's work gives no right to resell it. It refuses offers that resell each other in a circle, since none of them would deliver.
+
+### Settlement
+
+`replaySettlement` follows each sale, supplier bill and sponsor credit from the accepted agreement to confirmed money. It records decisions and evidence but never moves funds.
+
+- **One bill, one collection** — An allocation reserves part of a bill from a sale, a sponsor credit or an invoice. Nothing else can claim that part while it is pending or confirmed. The agreed collector can collect only from sales whose proceeds it holds.
+- **Assigned is not funded** — A credit shows what is assigned, pending, funded and still available. A discount lowers the amount due. Funding pays part of it.
+- **Authorized draws** — A draw starts from gross revenue at the agreed rate, before costs. The unpaid balance, available proceeds and authorization can then lower it. Only an accepted advance with recovery terms and the seller's authorization permits one. A grant or SAFE never does.
+- **Reversals** — Each return names the movement it reverses, and only the collector that recorded a charge can record its refund. Refunding a customer leaves supplier payments and draws in place until their own evidence arrives.
+
+**The host must choose independent observers.** The names in `observers` decide whose payment evidence counts, so an observer must be independent of every party whose movement it reports. The replay refuses what it can see for itself:
+
+- The seller cannot be an observer.
+- Whoever requested a collection, funding, invoice payment or draw cannot confirm, cancel or return it. A sponsor therefore never confirms its own funding or draw.
+- A supplier may confirm that it was paid, but not that it paid money back. It cannot cancel or return a payment of its own bill either, because that would let it collect again.
+
+The collector's own record does count for a customer's charge and refund, because the accepted quote names it. The replay cannot see that two names have the same owner. That check stays with the host.
+
+`saleOf` takes the seller, orders and price from a purchase receipt. `settlementBookEvents` turns confirmed movements into postings, so `replayBooks` can close the month against an independent bank statement.
 
 ### $ Helper
 
@@ -584,28 +682,142 @@ $.log('event', data)        // Log business event
 
 ### Context Management
 
-Share business context across your application:
+Give each business its own `$`. Its context reaches only the code you pass it to:
 
 ```typescript
-import { updateContext, getContext, resetContext } from 'business-as-code'
+import { createDollar } from 'business-as-code'
 
-// Set context
-updateContext({
-  business: company,
-  goals: goals,
-  kpis: kpiList,
-  financials: metrics,
+const $ = createDollar({
+  context: {
+    business: company,
+    goals: goals,
+    kpis: kpiList,
+    financials: metrics,
+  },
 })
 
-// Access context
-const ctx = getContext()
-console.log(ctx.business?.name)
-
-// Reset context
-resetContext()
+console.log($.context.business?.name)
 ```
 
+`updateContext`, `getContext` and `resetContext` are deprecated. They change one context that every importer shares.
+
+### Bind `$` to a Workflow
+
+`createDollar({ workflow })` puts the money members and the workflow members on one object. Handlers receive that same `$`.
+
+```typescript
+import { Workflow } from 'ai-workflows'
+import { createDollar } from 'business-as-code'
+import { workers } from 'digital-workers'
+
+const workflow = Workflow(workflow => {
+  const $ = createDollar({ workflow }).extend(workers)
+
+  $.on.Order.placed<{ total: number; cost: number }>(async (order, $) => {
+    const margin = $.margin(order.total, order.cost)
+    if (margin < 20) await $.notify('finance', `Low margin: ${margin}%`)
+  })
+})
+```
+
+A path runs the action of the same name, so `$.Order.ship(order)` is `$.do('Order.ship', order)`. Declare paths to type them: `createDollar<{ Order: { ship(order: Order): Promise<Receipt> } }>({ workflow })`.
+
+The default `$` has no workflow. `$.on` and `$.send` on it are type errors.
+
+### Extend `$`
+
+`$.extend()` is the only way to add members. It returns a new `$` and never changes the one it is called on.
+
+```typescript
+import { $, type DollarExtension } from 'business-as-code'
+
+const pricing = {
+  name: 'pricing',
+  members: ($) => ({
+    markup: (cost: number, percent: number) => $.format(cost * (1 + percent / 100)),
+  }),
+} satisfies DollarExtension<object, typeof $>
+
+const my$ = $.extend(pricing)
+my$.markup(100, 25) // "$125"
+```
+
+- `members` returns a plain object and must be free of side effects. Redefining an existing member throws.
+- `install` is optional. It registers handlers, and runs once per workflow.
+- The second type parameter of `DollarExtension` states what the extension needs `$` to have. Extending a `$` without it is a type error.
+- The new `$` starts from a shallow copy of the business context. Later calls to `updateContext()` affect only the default `$`.
+
+Packages below this one can import the `DollarExtension` type from `org.ai`.
+
+### Use a Remote Client
+
+Pass any client object as `remote`. Members that `$` does not define come from it unchanged, so an `rpc.do` proxy keeps its paths, tagged templates and promise pipelining. This package does not import a transport.
+
+```typescript
+import { RPC } from 'rpc.do'
+import { createDollar } from 'business-as-code'
+
+const $ = createDollar({ remote: RPC<MyApi>('https://my-do.example.com') })
+
+await $.users.create({ name: 'Alice' })
+await $.do('users.create', { name: 'Bob' }) // for a name computed at runtime
+$.margin(100, 60)
+```
+
+With both a workflow and a remote, `$.do` and `$.try` use the workflow and paths use the remote. Use `createDollar<UntypedRemote>({ remote })` when the client has no types.
+
+### Changes and Decisions
+
+A `Change` proposes edits to Things. A `Decision` records why it was merged or refused, and never
+changes.
+
+```typescript
+import { decideChange, openChange } from 'business-as-code/changes'
+
+const change = openChange({
+  id: 'change-1',
+  base: 41,
+  edits: [{ thing: 'offers/pro', base: 7, after: { price: 120 } }],
+})
+
+const result = decideChange(
+  change,
+  {
+    id: 'decision-1',
+    outcome: 'merged',
+    rationale: 'Costs rose',
+    decisionMaker: 'roles/pricing',
+    decidedDate: '2026-12-22',
+  },
+  { 'offers/pro': 7 } // the current Versions
+)
+```
+
+If `offers/pro` has moved past Version 7, `result.status` is `reviewing`, `result.change.conflicts`
+names it, and there is no Decision. Your store applies the edits, in the transaction that read the
+Versions.
+
+### Settings
+
+A `Setting` is a named value that a namespace sets. Its children inherit the value and can override
+it.
+
+```typescript
+import { resolveSetting } from 'business-as-code/settings'
+
+resolveSetting('seats', 'acme.example', {
+  settings: [{ namespace: 'studio', name: 'seats', value: 5 }],
+  defaults: [{ type: 'SaaS', name: 'seats', value: 1 }],
+  parentOf: (namespace) => (namespace === 'acme.example' ? 'studio' : undefined),
+})
+// { value: 5, source: 'inherited', from: 'studio' }
+```
+
+A default with `locked: true` beats every namespace.
+
 ## API Reference
+
+Some older helpers are deprecated, and your editor names the replacement for each. The [inventory](../../docs/business-api-inventory.md) lists every export and whether it will stay.
 
 ### Entity Functions
 
@@ -640,6 +852,7 @@ resetContext()
 | `$.runway(cash, burnRate)` | Runway in months |
 | `$.context` | Access business context |
 | `$.log(event, data?)` | Log business event |
+| `$.extend(extension)` | Return a new `$` with more members |
 
 ### Types
 
@@ -1126,43 +1339,23 @@ Market intelligence entities.
 
 ```typescript
 import {
-  // Entity definitions (Noun pattern)
-  Business, Vision, Value,                    // business
-  Organization, Department, Team,              // organization
-  Goal, OKR, KeyResult, KPI, Metric,          // goals
-  Product, Service, Feature, PricingPlan,      // offerings
-  Process, Workflow, Policy,                   // operations
-  Budget, Revenue, Expense, Investment,        // financials
-  Customer, Account, Contact, Segment,         // customers
-  Deal, Pipeline, Contract, Subscription,      // sales
-  Campaign, Lead, Audience, Content, Funnel,   // marketing
-  Partner, Vendor, Affiliate, Partnership,     // partnerships
-  Agreement, License, Compliance,              // legal
-  Risk, Mitigation, Incident, Control,         // risk
-  Project, Task, Milestone, Sprint, Epic,      // projects
-  Meeting, Decision, ActionItem, Feedback,     // communication
-  Asset, Inventory, Equipment, Facility,       // assets
-  Market, Competitor, Trend, Opportunity,      // market
-
-  // All entities by category
-  AllBusinessEntities,
-  BusinessEntityCategories,
-
-  // Flat entity access
-  Entities,
+  Entities, // every entity, by name
+  AllBusinessEntities, // the same entities, by category
+  BusinessEntityCategories, // the category names
 } from 'business-as-code'
 
 // Access entity definitions
-console.log(Business.properties)  // Property definitions
-console.log(Business.actions)     // Available actions
-console.log(Business.events)      // Possible events
+const { Customer, Deal } = Entities
+console.log(Customer.properties) // Property definitions
+console.log(Customer.actions) // Available actions
+console.log(Deal.events) // Possible events
 
-// All 16 entity categories
+// All 17 entity categories
 console.log(AllBusinessEntities.business)       // Business, Vision, Value
 console.log(AllBusinessEntities.organization)   // Organization, Department, Team, Position, Role, Worker
 console.log(AllBusinessEntities.goals)          // Goal, OKR, KeyResult, KPI, Metric, Initiative
 console.log(AllBusinessEntities.offerings)      // Product, Service, Feature, PricingPlan, RoadmapItem
-console.log(AllBusinessEntities.operations)     // Process, ProcessStep, Workflow, WorkflowAction, WorkflowRun, Policy
+console.log(AllBusinessEntities.operations)     // Process, ProcessStep, Workflow, WorkflowAction, WorkflowRun, Policy, Change, Setting
 console.log(AllBusinessEntities.financials)     // Budget, Revenue, Expense, Investment, FinancialPeriod, Forecast
 console.log(AllBusinessEntities.customers)      // Customer, Account, Contact, Segment, Persona, Interaction
 console.log(AllBusinessEntities.sales)          // Deal, Pipeline, Stage, Contract, Subscription, Quote, Order, Invoice
@@ -1171,6 +1364,7 @@ console.log(AllBusinessEntities.partnerships)   // Partner, Vendor, Affiliate, P
 console.log(AllBusinessEntities.legal)          // Agreement, License, IntellectualProperty, Compliance, LegalPolicy, Trademark
 console.log(AllBusinessEntities.risk)           // Risk, Mitigation, Incident, Control, Assessment, Issue
 console.log(AllBusinessEntities.projects)       // Project, Task, Milestone, Sprint, Deliverable, Epic, Story, Resource
+console.log(AllBusinessEntities.planning)       // WorkItem, WorkItemComment, WorkItemEvent, Comment, Event, Plan
 console.log(AllBusinessEntities.communication)  // Meeting, Decision, ActionItem, Announcement, Feedback, Discussion
 console.log(AllBusinessEntities.assets)         // Asset, Inventory, Equipment, Facility, Software, DataAsset
 console.log(AllBusinessEntities.market)         // Market, Competitor, Trend, Opportunity, SWOT, Industry

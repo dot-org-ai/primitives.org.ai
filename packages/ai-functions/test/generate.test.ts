@@ -11,11 +11,12 @@
 
 import { describe, it, expect, beforeAll } from 'vitest'
 import { generateObject, generateText } from '../src/index.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
-describe.skipIf(!hasGateway)('generateObject', () => {
+describe.skipIf(skipReason)(liveTitle('generateObject', skipReason), () => {
   it('generates a simple object with string fields', async () => {
     const { object } = await generateObject({
       model: 'sonnet',
@@ -122,7 +123,7 @@ describe.skipIf(!hasGateway)('generateObject', () => {
   })
 })
 
-describe.skipIf(!hasGateway)('generateText', () => {
+describe.skipIf(skipReason)(liveTitle('generateText', skipReason), () => {
   it('generates simple text response', async () => {
     const { text } = await generateText({
       model: 'sonnet',

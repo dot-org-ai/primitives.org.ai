@@ -376,6 +376,9 @@ importers:
       ai-functions:
         specifier: workspace:*
         version: link:../ai-functions
+      digital-objects:
+        specifier: workspace:*
+        version: link:../digital-objects
       digital-workers:
         specifier: workspace:*
         version: link:../digital-workers
@@ -413,6 +416,9 @@ importers:
       business-as-code:
         specifier: workspace:*
         version: link:../business-as-code
+      digital-objects:
+        specifier: workspace:*
+        version: link:../digital-objects
       digital-products:
         specifier: workspace:*
         version: link:../digital-products
@@ -441,6 +447,9 @@ importers:
       ai-functions:
         specifier: workspace:*
         version: link:../ai-functions
+      ai-workflows:
+        specifier: workspace:*
+        version: link:../ai-workflows
       digital-workers:
         specifier: workspace:*
         version: link:../digital-workers
@@ -462,6 +471,9 @@ importers:
 
   packages/digital-objects:
     dependencies:
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       rpc.do:
         specifier: ^0.2.3
         version: 0.2.3(oauth.do@0.2.3(hono@4.11.7)(jose@6.2.3)(react-dom@19.2.1(react@19.2.0))(react@19.2.0))
@@ -484,6 +496,9 @@ importers:
 
   packages/digital-products:
     dependencies:
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       ai-database:
         specifier: workspace:*
         version: link:../ai-database
@@ -561,6 +576,9 @@ importers:
 
   packages/digital-tools:
     dependencies:
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       ai-database:
         specifier: workspace:*
         version: link:../ai-database
@@ -699,6 +717,9 @@ importers:
 
   packages/services-as-software:
     dependencies:
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       '@standard-schema/spec':
         specifier: ^1.0.0
         version: 1.1.0
@@ -727,6 +748,9 @@ importers:
         specifier: ^3.23.0
         version: 3.25.76
     devDependencies:
+      digital-products:
+        specifier: workspace:*
+        version: link:../digital-products
       human-in-the-loop:
         specifier: workspace:*
         version: link:../human-in-the-loop

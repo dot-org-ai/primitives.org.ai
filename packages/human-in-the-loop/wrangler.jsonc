@@ -18,7 +18,7 @@
     "bindings": [
       {
         "name": "HUMAN_REVIEW_STATE",
-        "class_name": "HumanReviewWorker"
+        "class_name": "HumanReviewStateDO"
       }
     ]
   },
@@ -28,16 +28,24 @@
     {
       "tag": "v1",
       "new_classes": ["HumanReviewWorker"]
+    },
+    // v1 named the entrypoint, which never stored anything. Applied tags cannot change.
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["HumanReviewStateDO"]
     }
   ],
 
   // The default export (HumanReviewWorker) extends WorkerEntrypoint
-  // The connect() method returns HumanReviewServiceCore (RpcTarget)
+  // The open() method returns HumanReviewServiceCore (RpcTarget)
   // All public methods on HumanReviewServiceCore are exposed via RPC
 
   // Environment variables
   // These are loaded from .dev.vars or .env in local development
   "vars": {
-    // Placeholder - actual values come from .dev.vars
+    // Required. The worker refuses connections until its single scope is set.
+    // "HUMAN_REVIEW_SCOPE": {
+    //   "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control"
+    // }
   }
 }

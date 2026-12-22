@@ -35,7 +35,12 @@ import {
   generateContextAwareValue,
   generateNaturalLanguageContent,
   generateEntity,
+  getAIGenerationConfig,
+  dropDraftText,
+  markPlaceholders,
 } from './cascade.js'
+import { generateId, recordWrites } from './recorded-writes.js'
+import { upsertEntity } from './upsert.js'
 import { resolveBackwardFuzzy, getFuzzyThreshold } from './semantic.js'
 import {
   isNotFoundError,
@@ -210,11 +215,7 @@ export function storedEntityOperations<T>(
     async upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        const existing = await provider.get(typeName, id)
-        const result = existing
-          ? await provider.update(typeName, id, data)
-          : await provider.create(typeName, id, data)
-        return hydrate(result) as T
+        return hydrate(await upsertEntity(provider, typeName, id, data)) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -356,6 +357,75 @@ export function createEntityOperations<T>(
   const resolveProvider = providerFor(schema)
   const hydrate = (row: Record<string, unknown>) =>
     hydrateEntity(row, entity, schema, resolveProvider)
+  async function resolveDraft(
+    draft: Draft<T>,
+    options?: ResolveOptions,
+    store?: DBProvider
+  ): Promise<Resolved<T>> {
+    // Draft<T> interface requires $phase: 'draft', so we can access it directly
+    if (draft.$phase !== 'draft') {
+      throw new Error('Cannot resolve entity: not a draft (missing $phase: "draft")')
+    }
+
+    const { provider: recorded, undo } = recordWrites(store ?? (await resolveProvider()))
+    const resolved: Record<string, unknown> = { ...draft }
+    const errors: Array<{ field: string; error: string }> = []
+
+    delete resolved['$refs']
+    resolved['$phase'] = 'resolved'
+
+    const refs = draft.$refs
+
+    for (const [fieldName, refSpec] of Object.entries(refs)) {
+      const { provider, undo: undoField } = recordWrites(recorded)
+      try {
+        if (Array.isArray(refSpec)) {
+          const resolvedIds: string[] = []
+          for (const spec of refSpec) {
+            const resolvedId = await resolveReferenceSpec(
+              spec,
+              resolved,
+              schema,
+              provider,
+              generateContextAwareValue,
+              generateEntity
+            )
+            if (resolvedId) {
+              resolvedIds.push(resolvedId)
+              options?.onResolved?.(fieldName, resolvedId)
+            }
+          }
+          resolved[fieldName] = resolvedIds
+        } else {
+          const resolvedId = await resolveReferenceSpec(
+            refSpec,
+            resolved,
+            schema,
+            provider,
+            generateContextAwareValue,
+            generateEntity
+          )
+          if (resolvedId) {
+            resolved[fieldName] = resolvedId
+            options?.onResolved?.(fieldName, resolvedId)
+          }
+        }
+      } catch (err) {
+        if (options?.onError !== 'skip') throw await undo(err)
+        const failure = await undoField(err)
+        const errorMsg = failure instanceof Error ? failure.message : String(failure)
+        errors.push({ field: fieldName, error: errorMsg })
+      }
+    }
+
+    if (errors.length > 0 || options?.onError === 'skip') {
+      // resolved is typed as Record<string, unknown>, so we can assign $errors directly
+      resolved['$errors'] = errors
+    }
+
+    return resolved as Resolved<T>
+  }
+
   return {
     ...storedEntityOperations<T>(typeName, resolveProvider, hydrate),
 
@@ -363,11 +433,13 @@ export function createEntityOperations<T>(
       idOrData: string | Omit<T, '$id' | '$type'>,
       maybeData?: Omit<T, '$id' | '$type'>
     ): Promise<T> {
-      const entityId = (typeof idOrData === 'string' && idOrData) || crypto.randomUUID()
+      let entityId = typeof idOrData === 'string' ? idOrData : ''
       const data = typeof idOrData === 'string' ? maybeData! : idOrData
 
       try {
-        const provider = await resolveProvider()
+        // Referenced entities are created outside the transaction, so that they can be searched
+        const { provider, undo } = recordWrites(await resolveProvider())
+        entityId ||= generateId(provider)
 
         // Use transaction if provider supports it, to ensure atomicity of cascade
         const useTransaction = hasTransactionSupport(provider)
@@ -378,7 +450,10 @@ export function createEntityOperations<T>(
         try {
           const draft = await this.draft!(data, { _skipPromptlessRefs: true })
           Object.assign(draft, { $id: entityId, $type: typeName })
-          const resolved = (await this.resolve!(draft)) as Record<string, unknown>
+          if (getAIGenerationConfig().enabled) {
+            dropDraftText(draft, data as Record<string, unknown>, entity)
+          }
+          const resolved: Record<string, unknown> = await resolveDraft(draft, undefined, provider)
 
           // Collect edge metadata before stripping resolution markers from the row.
           const exact: PendingRelation[] = []
@@ -413,6 +488,7 @@ export function createEntityOperations<T>(
             schema,
             provider
           )
+          markPlaceholders(backward, (resolved['$placeholderFields'] as string[]) ?? [])
           const finalData = await generateAIFields(backward, typeName, entity, schema, provider)
           const result = await writeTarget.create(typeName, entityId, finalData)
           await writeRelations(writeTarget, typeName, entityId, exact, fuzzy, '_')
@@ -430,7 +506,7 @@ export function createEntityOperations<T>(
               // Ignore rollback errors
             }
           }
-          throw innerError
+          throw await undo(innerError)
         }
       } catch (error) {
         // Wrap provider errors with context
@@ -575,6 +651,7 @@ export function createEntityOperations<T>(
               data as Record<string, unknown>
             )
             draftData[fieldName] = generatedText
+            markPlaceholders(draftData, [fieldName])
 
             if (options?.stream && options.onChunk) {
               options.onChunk(generatedText)
@@ -587,71 +664,7 @@ export function createEntityOperations<T>(
       return draftData as Draft<T>
     },
 
-    async resolve(draft: Draft<T>, options?: ResolveOptions): Promise<Resolved<T>> {
-      // Draft<T> interface requires $phase: 'draft', so we can access it directly
-      if (draft.$phase !== 'draft') {
-        throw new Error('Cannot resolve entity: not a draft (missing $phase: "draft")')
-      }
-
-      const provider = await resolveProvider()
-      const resolved: Record<string, unknown> = { ...draft }
-      const errors: Array<{ field: string; error: string }> = []
-
-      delete resolved['$refs']
-      resolved['$phase'] = 'resolved'
-
-      const refs = draft.$refs
-
-      for (const [fieldName, refSpec] of Object.entries(refs)) {
-        try {
-          if (Array.isArray(refSpec)) {
-            const resolvedIds: string[] = []
-            for (const spec of refSpec) {
-              const resolvedId = await resolveReferenceSpec(
-                spec,
-                resolved,
-                schema,
-                provider,
-                generateContextAwareValue,
-                generateEntity
-              )
-              if (resolvedId) {
-                resolvedIds.push(resolvedId)
-                options?.onResolved?.(fieldName, resolvedId)
-              }
-            }
-            resolved[fieldName] = resolvedIds
-          } else {
-            const resolvedId = await resolveReferenceSpec(
-              refSpec,
-              resolved,
-              schema,
-              provider,
-              generateContextAwareValue,
-              generateEntity
-            )
-            if (resolvedId) {
-              resolved[fieldName] = resolvedId
-              options?.onResolved?.(fieldName, resolvedId)
-            }
-          }
-        } catch (err) {
-          const errorMsg = err instanceof Error ? err.message : String(err)
-          if (options?.onError === 'skip') {
-            errors.push({ field: fieldName, error: errorMsg })
-          } else {
-            throw err
-          }
-        }
-      }
-
-      if (errors.length > 0 || options?.onError === 'skip') {
-        // resolved is typed as Record<string, unknown>, so we can assign $errors directly
-        resolved['$errors'] = errors
-      }
-
-      return resolved as Resolved<T>
-    },
+    resolve: (draft: Draft<T>, options?: ResolveOptions) => resolveDraft(draft, options),
   }
 }
 

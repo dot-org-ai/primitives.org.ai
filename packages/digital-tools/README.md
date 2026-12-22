@@ -1141,6 +1141,32 @@ const customer = await stripe.createCustomer({
 })
 ```
 
+`allProviders` lists the ID of every built-in provider by category. After `registerAllProviders()`, each of those IDs resolves through `getProvider` and `createProvider`.
+
+### On one `$`
+
+`registerTool` and the `registerXProviders` functions fill registries shared by the whole process. To give tools or providers to one `$` only, extend it:
+
+```typescript
+import { $ } from 'business-as-code'
+import { createToolExecutor, emailProviders, providers, tools, webTools } from 'digital-tools'
+
+const support = $.extend(tools(webTools)).extend(providers(emailProviders))
+
+const resend = await support.providers.create('email.resend', { apiKey })
+const agent = createToolExecutor({ executor: { type: 'agent', id: 'a1', name: 'Ada' } }, support.tools)
+```
+
+`$.tools.execute(id, input)` runs a tool directly, with no audience check. `builtinProviders` holds every built-in provider. A `$` takes one `tools` and one `providers` extension, so combine lists before you extend.
+
+An adapter omits the optional operations its service cannot perform. Check for one before you call it:
+
+```typescript
+if (meeting.endMeeting) {
+  await meeting.endMeeting(meetingId)
+}
+```
+
 ## License
 
 MIT

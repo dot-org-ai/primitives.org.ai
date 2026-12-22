@@ -17,10 +17,7 @@ export const DEFAULT_CACHE_TTL = 5 * 60 * 1000
 /**
  * Create a cache key from schema and context
  */
-export function createCacheKey(
-  schema: unknown,
-  context?: Record<string, unknown>
-): string {
+export function createCacheKey(schema: unknown, context?: Record<string, unknown>): string {
   const schemaStr = typeof schema === 'string' ? schema : JSON.stringify(schema)
   const contextStr = context ? JSON.stringify(sortObject(context)) : ''
   return `${hashString(schemaStr)}:${hashString(contextStr)}`
@@ -33,7 +30,7 @@ function hashString(str: string): string {
   let hash = 0
   for (let i = 0; i < str.length; i++) {
     const char = str.charCodeAt(i)
-    hash = ((hash << 5) - hash) + char
+    hash = (hash << 5) - hash + char
     hash = hash & hash // Convert to 32-bit integer
   }
   return hash.toString(36)
@@ -43,12 +40,14 @@ function hashString(str: string): string {
  * Sort object keys for consistent hashing
  */
 function sortObject(obj: Record<string, unknown>): Record<string, unknown> {
-  const sorted: Record<string, unknown> = {}
+  // Without a prototype, `__proto__` is an ordinary key and stays part of the hash
+  const sorted: Record<string, unknown> = Object.create(null)
   for (const key of Object.keys(obj).sort()) {
     const value = obj[key]
-    sorted[key] = value && typeof value === 'object' && !Array.isArray(value)
-      ? sortObject(value as Record<string, unknown>)
-      : value
+    sorted[key] =
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? sortObject(value as Record<string, unknown>)
+        : value
   }
   return sorted
 }
@@ -81,7 +80,7 @@ export class MemoryPropsCache implements PropsCache {
     this.cache.set(key, {
       props,
       timestamp: Date.now(),
-      key
+      key,
     })
   }
 
@@ -198,7 +197,7 @@ export class LRUPropsCache implements PropsCache {
     this.cache.set(key, {
       props,
       timestamp: Date.now(),
-      key
+      key,
     })
   }
 

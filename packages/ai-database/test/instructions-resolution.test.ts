@@ -15,10 +15,20 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
 import { resolveProvider } from '../src/schema/provider.js'
 import { resolveInstructions, resolveContextPath } from '../src/schema/resolve.js'
+
+// Return the prompt as the value of every generated field, so the assertions
+// below check what the model is told, without credentials or a real model.
+vi.mock('ai-functions', () => ({
+  generateObject: vi.fn(
+    async ({ schema, prompt }: { schema: Record<string, unknown>; prompt: string }) => ({
+      object: Object.fromEntries(Object.keys(schema).map((field) => [field, prompt])),
+    })
+  ),
+}))
 
 describe('$instructions Template Variable Resolution', () => {
   beforeEach(() => {
@@ -529,6 +539,24 @@ describe('$instructions Template Variable Resolution', () => {
       )
 
       expect(result).toBe('Entity TestName has value TestValue')
+    })
+
+    it.each([
+      ['replacement patterns', "$& $' $` $1 $$"],
+      ['template syntax', '{value}'],
+    ])('should insert values containing %s literally', async (_, name) => {
+      const provider = createMemoryProvider()
+      const { db } = DB({ Entity: { name: 'string', value: 'string' } })
+
+      const result = await resolveInstructions(
+        '{name} then {value} then {name}',
+        { name, value: 'V' },
+        'Entity',
+        db.$schema,
+        provider
+      )
+
+      expect(result).toBe(`${name} then V then ${name}`)
     })
 
     it('should handle missing fields with empty string', async () => {

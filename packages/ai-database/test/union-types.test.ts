@@ -11,9 +11,11 @@
  * enabling polymorphic relationships in the schema.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, parseSchema } from '../src/index.js'
 import type { DatabaseSchema } from '../src/schema.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 describe('Union Type Resolution', () => {
   beforeEach(() => {

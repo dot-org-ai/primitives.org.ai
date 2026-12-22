@@ -7,6 +7,7 @@ import { TaskServiceCore, TaskStateDO } from '../../packages/digital-tasks/src/w
 
 export { TaskStateDO }
 export { PurchaseOwner } from './purchase.mjs'
+export { CardProvider, EffectOwner } from './effects.mjs'
 
 const scope = {
   tenant: 'one',
@@ -295,6 +296,10 @@ export default {
       const key = env.PURCHASES.idFromName(JSON.stringify(input))
       return Response.json(await env.PURCHASES.get(key).probe(input, payload))
     }
+    if (path === '/effect') {
+      const { input, first } = await request.json()
+      return Response.json(await env.EFFECTS.getByName(JSON.stringify(input)).probe(input, first))
+    }
     if (path === '/task-result') {
       const { provider, callers, ready } = await request.json()
       if (![1, 2].includes(callers)) return new Response(null, { status: 400 })
@@ -310,7 +315,7 @@ export default {
         TASK_STATE: env.TASK_STATE,
         ...(provider !== 'missing' && { AI }),
       }
-      const service = new TaskServiceCore(bindings)
+      const service = new TaskServiceCore(bindings, { scope })
       const { id } = await service.create({
         name: 'review',
         description: 'Review proposal',
@@ -323,7 +328,7 @@ export default {
       })
       const { refused } = await raceTaskAttempts(
         callers,
-        () => new TaskServiceCore(bindings).executeWithAI(id),
+        () => new TaskServiceCore(bindings, { scope }).executeWithAI(id),
         ready
           ? [
               `Task ${id} is already in progress`,
@@ -345,7 +350,7 @@ export default {
     if (path === '/retry-task') {
       const { limit, prior, callers } = await request.json()
       if (![1, 2].includes(callers)) return new Response(null, { status: 400 })
-      const service = new TaskServiceCore(env)
+      const service = new TaskServiceCore(env, { scope })
       const { id } = await service.create({
         name: 'review',
         description: 'Review proposal',
@@ -355,14 +360,18 @@ export default {
       await service.execute(id)
       await service.updateProgress(id, 50)
       await service.fail(id, 'supplier unavailable')
-      const result = await raceTaskAttempts(callers, () => new TaskServiceCore(env).retry(id), [
-        'Cannot retry task that is not failed',
-        `Task ${id} has exceeded max retries (${limit})`,
-      ])
+      const result = await raceTaskAttempts(
+        callers,
+        () => new TaskServiceCore(env, { scope }).retry(id),
+        ['Cannot retry task that is not failed', `Task ${id} has exceeded max retries (${limit})`]
+      )
       return Response.json({ id, ...result })
     }
     if (path === '/retry-state') {
-      const task = await new TaskServiceCore(env).getStatus(await request.text())
+      const id = await request.text()
+      const task = await new TaskServiceCore(env, { scope }).getStatus(id)
+      const other = new TaskServiceCore(env, { scope: { ...scope, tenant: 'two' } })
+      if (await other.getStatus(id)) throw Error('task crossed its tenant boundary')
       return Response.json({
         status: task.status,
         count: task.metadata.retryCount,

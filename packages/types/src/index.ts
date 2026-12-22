@@ -34,9 +34,12 @@ export type EventHandlerType<TOutput = unknown, TInput = unknown> = (
 ) => TOutput | void | Promise<TOutput | void>
 
 /**
- * Workflow execution context interface
- * Provides methods for event handling, scheduling, and state management.
- * This is a base interface that packages can extend with more specific types.
+ * The canonical workflow context, the workflow half of `$`.
+ *
+ * Every other definition derives from this one. `WorkflowContext` in
+ * `ai-workflows` narrows `on` and `every` to its typed proxies and adds history,
+ * logging and database access. The context of a single durable run is a
+ * different thing: see `DurableRunContext` in `ai-workflows/durable-execution`.
  *
  * Execution semantics:
  *
@@ -89,6 +92,43 @@ export interface WorkflowContextType {
 
   /** Get a value from state */
   get: <T>(key: string) => T | undefined
+}
+
+/**
+ * An extension of `$`, the one way for a package to add members to it.
+ *
+ * The type lives here so any layer can publish an extension without importing
+ * `business-as-code`, which owns `$` and applies extensions with `$.extend()`.
+ *
+ * @template Members - What the extension adds to `$`
+ * @template Needs - What it requires `$` to have already. Extending a `$` without
+ *   these is a type error.
+ *
+ * @example
+ * ```ts
+ * const audit: DollarExtension<
+ *   { audit(id: string): string },
+ *   Pick<WorkflowContextType, 'send'>
+ * > = {
+ *   name: 'audit',
+ *   members: ($) => ({ audit: (id) => $.send('Audit.requested', { id }) }),
+ * }
+ * ```
+ */
+export interface DollarExtension<Members extends object, Needs = unknown> {
+  /** Unique per `$`. Adding the same name twice throws. */
+  readonly name: string
+
+  /**
+   * Build the members as a plain object. This must be free of side effects: it
+   * runs again when a handler is delivered a different workflow context.
+   */
+  readonly members: ($: Needs) => Members
+
+  /**
+   * Register event handlers or schedules. Runs once per workflow, when added.
+   */
+  readonly install?: ($: Needs & Members) => void
 }
 
 /**
@@ -284,6 +324,33 @@ export const FunctionKinds = ['code', 'generative', 'agentic', 'human'] as const
  * vocabulary.
  */
 export type FunctionKind = (typeof FunctionKinds)[number]
+
+/**
+ * Who or what performs work: one kind of worker per {@link FunctionKind}. The
+ * worker for an `agentic` function is an `agent`.
+ *
+ * This is the vocabulary behind `WorkerType` in `digital-workers` and
+ * `digital-tasks`. The {@link WorkerType} interface here is an entity.
+ */
+export type WorkerKind = Exclude<FunctionKind, 'agentic'> | 'agent'
+
+/** The kind of worker that performs each kind of function. */
+export const WorkerKindByFunction = {
+  code: 'code',
+  generative: 'generative',
+  agentic: 'agent',
+  human: 'human',
+} as const satisfies Record<FunctionKind, WorkerKind>
+
+/** Every {@link WorkerKind}, for validation at runtime. */
+export const WorkerKinds: readonly WorkerKind[] = FunctionKinds.map(
+  (kind) => WorkerKindByFunction[kind]
+)
+
+/** Whether a value names a {@link WorkerKind}. */
+export function isWorkerKind(value: unknown): value is WorkerKind {
+  return WorkerKinds.some((kind) => kind === value)
+}
 
 // ============================================================================
 // Things Collection Types (do-p9q)

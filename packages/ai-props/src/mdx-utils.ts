@@ -59,6 +59,21 @@ export function createParseError(
 }
 
 /**
+ * Reject a key that would set the prototype of the object it is assigned to
+ *
+ * Call this before `object[key] = value` when the key comes from parsed text. Every other key,
+ * `constructor` and `prototype` included, becomes an ordinary own property.
+ *
+ * @param key - Key read from the text
+ * @param where - What the key belongs to, for the error message
+ */
+export function assertSafeKey(key: string, where: string): void {
+  if (key === '__proto__') {
+    throw createParseError(`Invalid ${where}: the key \`__proto__\` is not allowed`)
+  }
+}
+
+/**
  * Parse YAML frontmatter
  *
  * Handles basic YAML types: strings, numbers, booleans, arrays, and nested objects.
@@ -110,6 +125,7 @@ export function parseYAML(yaml: string): Record<string, unknown> {
     const keyMatch = line.match(/^(\s*)([\w$]+):\s*(.*)$/)
     if (keyMatch && keyMatch[2] !== undefined && keyMatch[3] !== undefined) {
       const key = keyMatch[2]
+      assertSafeKey(key, 'frontmatter')
       const value = keyMatch[3].trim()
 
       // If the value is empty, this might be a nested object or array
@@ -225,6 +241,7 @@ export function extractPropsFromTag(tag: string): Record<string, unknown> {
     const name = match[1]
     const value = match[2]
     if (name !== undefined && value !== undefined) {
+      assertSafeKey(name, 'component props')
       props[name] = value
     }
   }
@@ -235,6 +252,7 @@ export function extractPropsFromTag(tag: string): Record<string, unknown> {
     const name = match[1]
     const exprValue = match[2]
     if (name !== undefined && exprValue !== undefined) {
+      assertSafeKey(name, 'component props')
       try {
         // Try to parse as JSON
         props[name] = JSON.parse(exprValue)
@@ -259,7 +277,7 @@ export function extractPropsFromTag(tag: string): Record<string, unknown> {
   while ((match = booleanPropRegex.exec(tag)) !== null) {
     const name = match[1]
     // Only add if not already defined
-    if (name !== undefined && !(name in props)) {
+    if (name !== undefined && !Object.hasOwn(props, name)) {
       props[name] = true
     }
   }
@@ -407,7 +425,8 @@ export function serializeProps(props: Record<string, unknown>): string {
  * @returns Object with sorted keys
  */
 export function sortObject(obj: Record<string, unknown>): Record<string, unknown> {
-  const sorted: Record<string, unknown> = {}
+  // Without a prototype, `__proto__` is an ordinary key and stays part of the hash
+  const sorted: Record<string, unknown> = Object.create(null)
   for (const key of Object.keys(obj).sort()) {
     const value = obj[key]
     sorted[key] =

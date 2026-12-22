@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, expectTypeOf } from 'vitest'
+import { WorkerKinds } from 'org.ai'
 import type {
   Worker,
   WorkerType,
@@ -42,6 +43,12 @@ describe('Worker Types', () => {
       expect(worker.name).toBe('Test Worker')
       expect(worker.type).toBe('human')
       expect(worker.status).toBe('available')
+    })
+
+    it('has one worker type per kind of function', () => {
+      expectTypeOf<WorkerType>().toEqualTypeOf<'code' | 'generative' | 'agent' | 'human'>()
+      const types: WorkerType[] = ['code', 'generative', 'agent', 'human']
+      expect([...WorkerKinds].sort()).toEqual([...types].sort())
     })
 
     it('should support human type', () => {

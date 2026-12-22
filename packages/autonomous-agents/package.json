@@ -10,9 +10,21 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./session": {
+      "types": "./dist/session.d.ts",
+      "import": "./dist/session.js"
+    },
     "./worker": {
       "import": "./dist/worker.js",
       "types": "./dist/worker.d.ts"
+    },
+    "./client/core": {
+      "types": "./dist/client-core.d.ts",
+      "import": "./dist/client-core.js"
+    },
+    "./transports/rpc": {
+      "types": "./dist/transports/rpc.d.ts",
+      "import": "./dist/transports/rpc.js"
     },
     "./client": {
       "import": "./dist/client.js",
@@ -29,6 +41,7 @@
   },
   "dependencies": {
     "ai-functions": "workspace:*",
+    "digital-objects": "workspace:*",
     "digital-workers": "workspace:*",
     "org.ai": "workspace:*",
     "rpc.do": "*",

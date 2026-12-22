@@ -1,10 +1,10 @@
 /**
  * Tests for schema parsing and bi-directional relationships
  *
- * These tests use REAL AI calls through Cloudflare AI Gateway - NO MOCKS.
+ * Generation runs against the deterministic model in ./utils/fixture-model.ts.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   parseSchema,
   DB,
@@ -51,6 +51,9 @@ import type {
   ThingFlat,
   ThingExpanded,
 } from '../src/schema.js'
+import { FIXTURE_MARK, expectGenerated, generateObject } from './utils/fixture-model.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 describe('Thing types (mdxld)', () => {
   describe('ThingFlat', () => {
@@ -1291,10 +1294,11 @@ describe('Forward Fuzzy Resolution (~>)', () => {
      */
 
     // Reset provider between tests to ensure isolation
-    // Enable AI generation with real Cloudflare AI Gateway calls
+    // The fixture model answers in place of ai-functions
     beforeEach(() => {
       setProvider(null as any)
       configureAIGeneration({ enabled: true, model: 'sonnet' })
+      generateObject.mockClear()
     })
 
     it('mixes found and generated entities for ~>Category[] field', async () => {
@@ -1355,13 +1359,12 @@ describe('Forward Fuzzy Resolution (~>)', () => {
       const outdoorCategory = generatedCategories[0]
       expect(outdoorCategory?.$generated).toBe(true)
 
-      // Verify generated category has proper structure with real AI-generated values
+      // Verify generated category has proper structure with values from the model
       expect(outdoorCategory).toHaveProperty('name')
-      expect(typeof outdoorCategory?.name).toBe('string')
-      expect(outdoorCategory?.name.length).toBeGreaterThan(0)
+      expect(outdoorCategory?.name).toContain(FIXTURE_MARK)
       expect(outdoorCategory).toHaveProperty('slug')
-      expect(typeof outdoorCategory?.slug).toBe('string')
-      expect(outdoorCategory?.slug.length).toBeGreaterThan(0)
+      expect(outdoorCategory?.slug).toContain(FIXTURE_MARK)
+      expectGenerated(outdoorCategory, 'Category')
     })
 
     it('applies threshold per-entity in array', async () => {
@@ -1421,8 +1424,8 @@ describe('Forward Fuzzy Resolution (~>)', () => {
       for (const tag of generatedTags) {
         expect(tag).toBeDefined()
         expect(tag).toHaveProperty('name')
-        expect(typeof tag?.name).toBe('string')
-        expect(tag?.name.length).toBeGreaterThan(0)
+        expect(tag?.name).toContain(FIXTURE_MARK)
+        expectGenerated(tag, 'Tag')
       }
     })
 
@@ -1512,8 +1515,8 @@ describe('Forward Fuzzy Resolution (~>)', () => {
         expect(tech?.$generated).toBe(true)
         // Verify generated entity has proper structure
         expect(tech).toHaveProperty('name')
-        expect(typeof tech?.name).toBe('string')
-        expect(tech?.name.length).toBeGreaterThan(0)
+        expect(tech?.name).toContain(FIXTURE_MARK)
+        expectGenerated(tech, 'Technology')
       }
     })
 
@@ -1571,8 +1574,8 @@ describe('Forward Fuzzy Resolution (~>)', () => {
       for (const dept of generated) {
         expect(dept).toBeDefined()
         expect(dept).toHaveProperty('name')
-        expect(typeof dept?.name).toBe('string')
-        expect(dept?.name.length).toBeGreaterThan(0)
+        expect(dept?.name).toContain(FIXTURE_MARK)
+        expectGenerated(dept, 'Department')
       }
     })
 

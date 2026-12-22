@@ -1,10 +1,11 @@
 # ai-functions Tests
 
-Integration tests for ai-functions using real AI models via Cloudflare AI Gateway.
+Tests for ai-functions. The default run needs no credentials and calls no model.
 
-## Prerequisites
+## Live Tests
 
-Set environment variables in `.env` at the project root:
+Suites that judge a real model run only with `AI_LIVE_TESTS=true`. Set credentials in the shell or in
+`.env` at the project root:
 
 ```bash
 AI_GATEWAY_URL=https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_name}
@@ -19,11 +20,17 @@ The AI Gateway should have secrets configured for:
 ## Running Tests
 
 ```bash
-# Run all tests
+# Run offline
 pnpm test
 
+# Also run the live tests, which cost money
+pnpm test:live
+
+# Run the evals on real models
+pnpm test:evals
+
 # Run specific test file
-npx vitest run test/generate.test.ts
+pnpm test test/generation-offline.test.ts
 
 # Watch mode
 npx vitest
@@ -37,8 +44,9 @@ npx vitest run --reporter=verbose
 | File | Description |
 |------|-------------|
 | `schema.test.ts` | Pure unit tests for schema conversion (no AI calls) |
-| `embeddings.test.ts` | Embedding utility tests (mostly pure, 2 skipped API tests) |
-| `generate.test.ts` | generateObject/generateText with real AI calls |
+| `embeddings.test.ts` | Embedding utilities, and requests to Cloudflare answered by a fixture |
+| `generation-offline.test.ts` | Generation functions on a fixture model |
+| `generate.test.ts` | generateObject/generateText with real AI calls (live) |
 | `ai-proxy.test.ts` | AI() proxy and schema functions |
 | `define.test.ts` | Function registry and defineFunction |
 
@@ -46,18 +54,21 @@ npx vitest run --reporter=verbose
 
 Tests use:
 - **vitest** for test runner
-- **dotenv** for loading env vars from parent directories
+- **`support/model-environment.ts`** to remove credentials, or to load `.env` for a live run
 - **Sequential execution** to avoid rate limiting (`singleFork: true`)
 - **60s timeout** for AI calls
 
 ## How It Works
 
-### No Mocking
+### Fixture Model
 
-Tests call real AI models through Cloudflare AI Gateway. This ensures:
-- Actual API compatibility
-- Real response validation
-- Gateway caching for efficiency
+Offline tests replace the model lookup in `ai-providers` with a fixture model. Prompts, schemas and
+answers still pass through the real AI SDK.
+
+### Real Models
+
+Live tests call real models through Cloudflare AI Gateway. They check API compatibility and the
+quality of the answers.
 
 ### Gateway Caching
 
@@ -78,10 +89,12 @@ All models route through OpenRouter:
 ```typescript
 import { describe, it, expect } from 'vitest'
 import { generateObject } from '../src/generate.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
-const hasGateway = !!process.env.AI_GATEWAY_URL
+// Only for tests that judge a real model
+const skipReason = liveSkipReason('AI_GATEWAY_URL')
 
-describe.skipIf(!hasGateway)('my tests', () => {
+describe.skipIf(skipReason)(liveTitle('my tests', skipReason), () => {
   it('generates output', async () => {
     const { object } = await generateObject({
       model: 'sonnet',
@@ -97,9 +110,6 @@ describe.skipIf(!hasGateway)('my tests', () => {
 ## Debugging
 
 ```bash
-# Check env loading
-node -e "require('dotenv').config({ path: '../../../.env' }); console.log(process.env.AI_GATEWAY_URL)"
-
 # Run single test with logs
-npx vitest run test/generate.test.ts -t "generates simple"
+pnpm test:live test/generate.test.ts -t "generates simple"
 ```

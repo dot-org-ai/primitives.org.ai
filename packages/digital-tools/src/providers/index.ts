@@ -16,6 +16,7 @@ export {
   createProvider,
   listProviders,
   defineProvider,
+  type ProviderDefinition,
 } from './registry.js'
 
 // Email providers
@@ -53,6 +54,15 @@ export {
   registerSpreadsheetProviders,
   spreadsheetProviders,
 } from './spreadsheet/index.js'
+
+// Marketing providers
+export {
+  mailchimpInfo,
+  mailchimpProvider,
+  createMailchimpProvider,
+  registerMarketingProviders,
+  marketingProviders,
+} from './marketing/index.js'
 
 // Media providers
 export {
@@ -189,51 +199,62 @@ export {
   storageProviders,
 } from './storage/index.js'
 
-// Import for registration
-import { registerEmailProviders } from './email/index.js'
-import { registerMessagingProviders } from './messaging/index.js'
-import { registerSpreadsheetProviders } from './spreadsheet/index.js'
-import { registerMediaProviders } from './media/index.js'
-import { registerTaskProviders } from './tasks/index.js'
-import { registerFinanceProviders } from './finance/index.js'
-import { registerKnowledgeProviders } from './knowledge/index.js'
-import { registerCRMProviders } from './crm/index.js'
-import { registerSupportProviders } from './support/index.js'
-import { registerProjectManagementProviders } from './project-management/index.js'
-import { registerEcommerceProviders } from './ecommerce/index.js'
-import { registerDevelopmentProviders } from './development/index.js'
-import { registerFormsProviders } from './forms/index.js'
-import { registerAnalyticsProviders } from './analytics/index.js'
-import { registerVideoConferencingProviders } from './video-conferencing/index.js'
-import { registerCalendarProviders } from './calendar/index.js'
-import { registerStorageProviders } from './storage/index.js'
+import { emailProviders } from './email/index.js'
+import { messagingProviders } from './messaging/index.js'
+import { spreadsheetProviders } from './spreadsheet/index.js'
+import { marketingProviders } from './marketing/index.js'
+import { mediaProviders } from './media/index.js'
+import { taskProviders } from './tasks/index.js'
+import { financeProviders } from './finance/index.js'
+import { knowledgeProviders } from './knowledge/index.js'
+import { supportProviders } from './support/index.js'
+import { projectManagementProviders } from './project-management/index.js'
+import { crmProviders } from './crm/index.js'
+import { ecommerceProviders } from './ecommerce/index.js'
+import { developmentProviders } from './development/index.js'
+import { formsProviders } from './forms/index.js'
+import { analyticsProviders } from './analytics/index.js'
+import { videoConferencingProviders } from './video-conferencing/index.js'
+import { calendarProviders } from './calendar/index.js'
+import { storageProviders } from './storage/index.js'
 
+/**
+ * Every built-in provider, for `$.extend(providers(builtinProviders))`
+ */
+export const builtinProviders = [
+  ...emailProviders,
+  ...messagingProviders,
+  ...spreadsheetProviders,
+  ...marketingProviders,
+  ...mediaProviders,
+  ...taskProviders,
+  ...financeProviders,
+  ...knowledgeProviders,
+  ...supportProviders,
+  ...projectManagementProviders,
+  ...crmProviders,
+  ...ecommerceProviders,
+  ...developmentProviders,
+  ...formsProviders,
+  ...analyticsProviders,
+  ...videoConferencingProviders,
+  ...calendarProviders,
+  ...storageProviders,
+]
 
 /**
  * Register all built-in providers in the global registry
  */
 export function registerAllProviders(): void {
-  registerEmailProviders()
-  registerMessagingProviders()
-  registerSpreadsheetProviders()
-  registerMediaProviders()
-  registerTaskProviders()
-  registerFinanceProviders()
-  registerKnowledgeProviders()
-  registerSupportProviders()
-  registerProjectManagementProviders()
-  registerCRMProviders()
-  registerEcommerceProviders()
-  registerDevelopmentProviders()
-  registerFormsProviders()
-  registerAnalyticsProviders()
-  registerVideoConferencingProviders()
-  registerCalendarProviders()
-  registerStorageProviders()
+  for (const provider of builtinProviders) provider.register()
 }
 
 /**
- * All providers by category (single-word identifiers)
+ * IDs of all built-in providers, grouped by single-word tool category.
+ *
+ * Each ID is the adapter's own `info.id`, so it can be passed to `getProvider` or
+ * `createProvider` once `registerAllProviders` has run. Its prefix can differ from
+ * the category key.
  */
 export const allProviders = {
   // Message category (email, messaging)
@@ -242,22 +263,23 @@ export const allProviders = {
 
   // Productivity
   calendar: ['calendar.google-calendar', 'calendar.cal-com'],
-  task: ['task.todoist'],
+  task: ['tasks.todoist'],
 
   // Project management & Code
-  project: ['project.linear'],
-  code: ['code.github'],
+  project: ['project-management.linear'],
+  code: ['development.github'],
 
   // Business
-  sales: ['sales.hubspot'],
+  sales: ['crm.hubspot'],
   finance: ['finance.stripe'],
   support: ['support.zendesk'],
-  commerce: ['commerce.shopify'],
+  marketing: ['marketing.mailchimp'],
+  commerce: ['ecommerce.shopify'],
 
   // Content
   knowledge: ['knowledge.notion'],
   media: ['media.cloudinary'],
-  form: ['form.typeform'],
+  form: ['forms.typeform'],
   analytics: ['analytics.mixpanel'],
 
   // Office suite
@@ -266,12 +288,7 @@ export const allProviders = {
   presentation: [], // TODO: Google Slides, PowerPoint providers
 
   // Communication
-  meeting: [
-    'meeting.zoom',
-    'meeting.google-meet',
-    'meeting.teams',
-    'meeting.jitsi',
-  ],
+  meeting: ['video-conferencing.zoom', 'meeting.google-meet', 'meeting.teams', 'meeting.jitsi'],
 
   // Infrastructure
   storage: ['storage.s3'],

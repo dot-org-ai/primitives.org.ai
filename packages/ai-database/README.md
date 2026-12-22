@@ -387,8 +387,28 @@ const company = await db.Company.create(
 | `maxDepth` | `number` | `0` | Maximum recursion depth |
 | `cascadeTypes` | `string[]` | - | Only cascade to these types |
 | `onProgress` | `function` | - | Progress callback |
-| `onError` | `function` | - | Error handler |
-| `stopOnError` | `boolean` | `false` | Stop on first error |
+| `onError` | `function` | - | Called with each error. It does not change what happens next |
+| `stopOnError` | `boolean` | `true` | Reject on the first error and remove everything stored |
+
+### When a Model Call Fails
+
+`create()` rejects with an `AIGenerationError` and removes every record it stored, the root
+included. The message says whether no model is configured or the call failed, and `cause` holds the
+original error. If a record cannot be removed, the message names it.
+
+This is an undo, not a transaction: other readers can see a record before it is removed, and a
+process that dies during the cascade leaves what it had stored.
+
+To keep the part that worked, pass `stopOnError: false`. The cascade skips what failed and lists it:
+
+```typescript
+const company = await db.Company.create(
+  { name: 'TechCorp' },
+  { cascade: true, stopOnError: false }
+)
+
+company.$errors // [{ type: 'Company', id: '...', field: 'departments', error: '...' }]
+```
 
 ---
 
@@ -685,7 +705,7 @@ interface Env {
 export default {
   async fetch(request: Request, env: Env) {
     // Direct RPC via service binding - no HTTP overhead
-    const service = env.AI_DATABASE.connect('my-namespace')
+    const service = env.AI_DATABASE.open('my-namespace')
     const post = await service.create('Post', { title: 'Hello' })
     return Response.json(post)
   }
@@ -727,6 +747,21 @@ const authors = await service.related('Post', post.$id, 'author')
 await service.emit({ event: 'Post.published', actor: userId, object: post.$id })
 const events = await service.listEvents({ event: 'Post.published' })
 ```
+
+**With your own transport:**
+
+`ai-database/client/core` takes a transport and never loads `rpc.do`:
+
+```typescript
+import { createDatabaseClient, type DatabaseTransport } from 'ai-database/client/core'
+
+declare const transport: DatabaseTransport // your implementation of connect(url, options)
+
+const client = createDatabaseClient(transport, 'https://database.example.com')
+const service = await client.connect('my-namespace')
+```
+
+The HTTP adapter behind `ai-database/client` is available as `rpcTransport` from `ai-database/transports/rpc`.
 
 ### TypeScript Setup for Service Bindings
 
@@ -934,76 +969,17 @@ try {
 - Simple two-table schema (`_data` and `_rels`)
 - Graph traversal and relationship queries
 
-### Creating an RDB Provider Adapter
+### Using RDB as the Provider
 
 ```typescript
-import { setProvider, DB } from 'ai-database'
-import type { DBProvider, ListOptions, SearchOptions } from 'ai-database'
+import { setProvider, DB, RDBProviderAdapter } from 'ai-database'
 import { RDB } from '@dotdo/rdb'
-
-// Adapter to bridge RDB and ai-database interfaces
-class RDBProviderAdapter implements DBProvider {
-  private rdb: RDB
-
-  constructor(sqlStorage: SqlStorage) {
-    this.rdb = new RDB(sqlStorage)
-  }
-
-  async get(type: string, id: string) {
-    const entity = await this.rdb.get(type, id)
-    if (!entity) return null
-    return { $id: entity.id, $type: entity.type, ...entity }
-  }
-
-  async list(type: string, options?: ListOptions) {
-    const entities = await this.rdb.list(type, options)
-    return entities.map(e => ({ $id: e.id, $type: e.type, ...e }))
-  }
-
-  async search(type: string, query: string, options?: SearchOptions) {
-    // RDB uses filter-based search; perform text matching
-    const all = await this.rdb.list(type, options)
-    return all
-      .filter(e => JSON.stringify(e).toLowerCase().includes(query.toLowerCase()))
-      .map(e => ({ $id: e.id, $type: e.type, ...e }))
-  }
-
-  async create(type: string, id: string | undefined, data: Record<string, unknown>) {
-    const entity = await this.rdb.create(type, data, id)
-    return { $id: entity.id, $type: entity.type, ...entity }
-  }
-
-  async update(type: string, id: string, data: Record<string, unknown>) {
-    const entity = await this.rdb.update(type, id, data)
-    return { $id: entity.id, $type: entity.type, ...entity }
-  }
-
-  async delete(type: string, id: string): Promise<boolean> {
-    const exists = await this.rdb.get(type, id)
-    if (!exists) return false
-    await this.rdb.delete(type, id)
-    return true
-  }
-
-  async related(type: string, id: string, relation: string) {
-    const entities = await this.rdb.related(type, id, relation)
-    return entities.map(e => ({ $id: e.id, $type: e.type, ...e }))
-  }
-
-  async relate(fromType: string, fromId: string, relation: string, toType: string, toId: string, metadata?: object) {
-    await this.rdb.relate(fromType, fromId, relation, toType, toId, metadata)
-  }
-
-  async unrelate(fromType: string, fromId: string, relation: string, toType: string, toId: string) {
-    await this.rdb.unrelate(fromType, fromId, relation, toType, toId)
-  }
-}
 
 // Usage in a Durable Object
 export class MyDO extends DurableObject {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    setProvider(new RDBProviderAdapter(ctx.storage.sql))
+    setProvider(new RDBProviderAdapter(new RDB(ctx.storage.sql)))
   }
 }
 
@@ -1024,6 +1000,7 @@ When using RDB as a provider:
 - **No semantic search**: Fuzzy operators (`~>`, `<~`) require vector embeddings. Use exact operators (`->`, `<-`) instead, or use MemoryProvider for semantic matching.
 - **No events/actions API**: RDB focuses on core CRUD and relationships.
 - **Text search only**: The `search()` method performs text matching, not semantic similarity.
+- **Whole types are read**: `search()`, and `list()` with `where` or `orderBy`, read every record of the type and match in the adapter. Only `list({ limit, offset })` reads a single page.
 
 ---
 
@@ -1339,10 +1316,13 @@ const { db } = DB(schema, {
 ```
 
 When AI is disabled:
-- Prompt fields generate deterministic placeholder text
+- Generated fields hold deterministic placeholder text, and `$placeholderFields` on the record lists them
 - Fuzzy operators (`~>`, `<~`) fall back to text search
 - No API calls are made to AI providers
 - Tests run faster and don't require API keys
+
+This is the only way to get placeholder values. With generation on, a missing model or a failed call
+rejects.
 
 ---
 

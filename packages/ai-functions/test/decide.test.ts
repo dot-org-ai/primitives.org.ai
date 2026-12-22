@@ -9,15 +9,16 @@
 import { describe, it, expect } from 'vitest'
 import { generateObject } from '../src/generate.js'
 import { z } from 'zod'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL
+const skipReason = liveSkipReason('AI_GATEWAY_URL')
 
 // ============================================================================
 // Real AI Decision Tests
 // ============================================================================
 
-describe.skipIf(!hasGateway)('decide() - LLM as Judge with Real AI', () => {
+describe.skipIf(skipReason)(liveTitle('decide() - LLM as Judge with Real AI', skipReason), () => {
   describe('basic comparison', () => {
     it('compares two options and returns the better one', async () => {
       const optionA = { name: 'Simple Solution', complexity: 'low', time: '1 day' }
@@ -177,7 +178,7 @@ describe('decide() pattern tests', () => {
 // Edge Cases
 // ============================================================================
 
-describe.skipIf(!hasGateway)('decide() edge cases', () => {
+describe.skipIf(skipReason)(liveTitle('decide() edge cases', skipReason), () => {
   it('handles identical options', async () => {
     const result = await generateObject({
       model: 'haiku',

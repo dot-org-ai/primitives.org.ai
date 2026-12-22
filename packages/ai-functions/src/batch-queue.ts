@@ -391,6 +391,9 @@ export class BatchQueue {
           getLogger().error('Batch auto-submit failed:', error)
           throw error
         })
+      // Callers may read the failure from the error event or submissionError
+      // instead, so nobody awaiting this promise must not crash the process.
+      this._autoSubmitPromise.catch(() => {})
     }
 
     return item

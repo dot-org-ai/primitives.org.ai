@@ -181,7 +181,12 @@ import {
   generateContextAwareValue,
   generateNaturalLanguageContent,
   DEFAULT_MAX_DEPTH,
+  dropDraftText,
+  dropFields,
+  markPlaceholders,
 } from './schema/cascade.js'
+import { generateId, recordWrites } from './schema/recorded-writes.js'
+import { upsertEntity } from './schema/upsert.js'
 
 // Import entity operation factories for internal use
 import {
@@ -681,8 +686,23 @@ export interface CascadeOptions {
   onProgress?: (progress: CascadeProgress) => void
   /** Error callback for handling cascade errors */
   onError?: (error: Error, context: { type: string; depth: number }) => void
-  /** Stop cascade on first error */
+  /**
+   * Whether a failure stops the cascade (default: true).
+   *
+   * By default create() rejects and removes everything it stored, the root included. With `false`
+   * the cascade skips what failed and goes on, and the returned entity lists the failures in
+   * `$errors`.
+   */
   stopOnError?: boolean
+}
+
+/** A relation that a cascade with `stopOnError: false` could not fill, listed in `$errors` */
+export interface CascadeError {
+  /** Entity that is missing the relation */
+  type: string
+  id: string
+  field: string
+  error: string
 }
 
 /**
@@ -1390,13 +1410,7 @@ export function DB<TSchema extends DatabaseSchema>(
 
           for (const record of records) {
             const { $id, ...data } = record
-            // Upsert: check if exists, then update or create
-            const existing = await provider.get(entityName, $id)
-            if (existing) {
-              await provider.update(entityName, $id, data as Record<string, unknown>)
-            } else {
-              await provider.create(entityName, $id, data as Record<string, unknown>)
-            }
+            await upsertEntity(provider, entityName, $id, data as Record<string, unknown>)
           }
 
           return { count: records.length }
@@ -1502,13 +1516,7 @@ export function DB<TSchema extends DatabaseSchema>(
     },
 
     async set(type: string, id: string, data: Record<string, unknown>) {
-      const provider = await getProvider()
-      const existing = await provider.get(type, id)
-      if (existing) {
-        // Replace entirely (not merge)
-        return provider.update(type, id, data)
-      }
-      return provider.create(type, id, data)
+      return upsertEntity(await getProvider(), type, id, data)
     },
 
     async generate(options: GenerateOptions) {
@@ -1591,8 +1599,8 @@ function parseUrl(url: string): { type: string; id: string } {
 /**
  * Generate an entity based on its type and context
  *
- * For testing, generates deterministic content based on the prompt and type.
- * In production, this would integrate with AI generation.
+ * Calls the model unless generation is off. Then it returns deterministic placeholder values
+ * and lists them in `$placeholderFields`.
  *
  * @param type - The type of entity to generate
  * @param prompt - Optional prompt for generation context
@@ -1603,8 +1611,13 @@ async function generateEntity(
   type: string,
   prompt: string | undefined,
   context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
-  schema: ParsedSchema
+  schema: ParsedSchema,
+  generation?: AIGenerationConfig
 ): Promise<Record<string, unknown>> {
+  if ((generation ?? getAIGenerationConfig()).enabled) {
+    return cascadeGenerateEntity(type, prompt, context, schema, 0, generation)
+  }
+
   const entity = schema.entities.get(type)
   if (!entity) throw new Error(`Unknown type: ${type}`)
 
@@ -1653,6 +1666,7 @@ async function generateEntity(
       if (field.type === 'string') {
         const value = generateContextAwareValue(fieldName, type, fullContext, prompt)
         data[fieldName] = field.isArray ? [value] : value
+        markPlaceholders(data, [fieldName])
       }
     } else if (field.operator === '<-' && field.direction === 'backward') {
       // Backward relation to parent - set the parent's ID if this entity's
@@ -1670,7 +1684,8 @@ async function generateEntity(
           field.relatedType!,
           field.prompt,
           { parent: type, parentData: data },
-          schema
+          schema,
+          generation
         )
         // We need to create the nested entity too, but we can't do that here
         // because we don't have access to the provider yet.
@@ -1695,7 +1710,8 @@ async function resolveForwardExact(
   entity: ParsedEntity,
   schema: ParsedSchema,
   provider: DBProvider,
-  parentId: string
+  parentId: string,
+  generation?: AIGenerationConfig
 ): Promise<{
   data: Record<string, unknown>
   pendingRelations: PendingRelation[]
@@ -1744,7 +1760,8 @@ async function resolveForwardExact(
         generateType,
         field.prompt,
         { parent: typeName, parentData: data, parentId },
-        schema
+        schema,
+        generation
       )
 
       // Resolve any pending nested relations in the generated data
@@ -1783,15 +1800,17 @@ async function resolveForwardExact(
  * @param options - Cascade options including maxDepth and type filters
  * @param depth - Current recursion depth
  * @param progress - Progress tracking object (mutated)
+ * @param errors - Collects the failures that `stopOnError: false` steps over (mutated)
  */
 async function cascadeGenerate(
   entity: Record<string, unknown>,
   entityDef: ParsedEntity,
   schema: ParsedSchema,
-  provider: DBProvider,
+  store: DBProvider,
   options: CascadeOptions,
   depth: number,
   progress: CascadeProgress,
+  errors: CascadeError[],
   generation?: AIGenerationConfig
 ): Promise<void> {
   const maxDepth = options.maxDepth ?? 3
@@ -1830,6 +1849,8 @@ async function cascadeGenerate(
     }
     options.onProgress?.({ ...progress, phase: 'generating' })
 
+    const { provider, undo } = recordWrites(store)
+    const existing = entity[fieldName]
     try {
       const relatedEntityDef = schema.entities.get(field.relatedType!)
       if (!relatedEntityDef) continue
@@ -1849,6 +1870,7 @@ async function cascadeGenerate(
               options,
               depth + 1,
               progress,
+              errors,
               generation
             )
           }
@@ -1866,6 +1888,7 @@ async function cascadeGenerate(
             options,
             depth + 1,
             progress,
+            errors,
             generation
           )
         }
@@ -1884,7 +1907,11 @@ async function cascadeGenerate(
           generation
         )
 
-        const created = await provider.create(field.relatedType!, undefined, generated)
+        const created = await provider.create(
+          field.relatedType!,
+          undefined,
+          await resolveNestedPending(generated, relatedEntityDef, schema, provider)
+        )
 
         // Update the parent entity with the new relation
         const existingIds = (entity[fieldName] as string[]) || []
@@ -1915,6 +1942,7 @@ async function cascadeGenerate(
           options,
           depth + 1,
           progress,
+          errors,
           generation
         )
       } else {
@@ -1928,7 +1956,11 @@ async function cascadeGenerate(
           generation
         )
 
-        const created = await provider.create(field.relatedType!, undefined, generated)
+        const created = await provider.create(
+          field.relatedType!,
+          undefined,
+          await resolveNestedPending(generated, relatedEntityDef, schema, provider)
+        )
 
         // Update the parent entity with the new relation
         await provider.update(entityDef.name, entityId, { [fieldName]: created['$id'] })
@@ -1948,12 +1980,22 @@ async function cascadeGenerate(
           options,
           depth + 1,
           progress,
+          errors,
           generation
         )
       }
     } catch (error) {
       options.onError?.(error as Error, { type: field.relatedType!, depth })
-      if (options.stopOnError) throw error
+      // create() takes back the whole graph. Otherwise take back this field only and go on.
+      if (options.stopOnError !== false) throw error
+      entity[fieldName] = existing
+      const failure = await undo(error)
+      errors.push({
+        type: entityDef.name,
+        id: entityId,
+        field: fieldName,
+        error: failure instanceof Error ? failure.message : String(failure),
+      })
     }
   }
 }
@@ -2124,7 +2166,8 @@ async function resolveForwardFuzzy(
   entity: ParsedEntity,
   schema: ParsedSchema,
   provider: DBProvider,
-  parentId: string
+  parentId: string,
+  generation?: AIGenerationConfig
 ): Promise<{
   data: Record<string, unknown>
   pendingRelations: PendingRelation[]
@@ -2247,7 +2290,8 @@ async function resolveForwardFuzzy(
               generateType,
               hintStr,
               { parent: typeName, parentData: data, parentId },
-              schema
+              schema,
+              generation
             )
 
             // Resolve any pending nested relations
@@ -2310,7 +2354,8 @@ async function resolveForwardFuzzy(
             generateType,
             searchQuery, // Use searchQuery which prioritizes hint over field.prompt
             { parent: typeName, parentData: data, parentId },
-            schema
+            schema,
+            generation
           )
 
           // Resolve any pending nested relations
@@ -2359,7 +2404,8 @@ async function resolveReferenceSpec(
   spec: ReferenceSpec,
   contextData: Record<string, unknown>,
   schema: ParsedSchema,
-  provider: DBProvider
+  provider: DBProvider,
+  generation?: AIGenerationConfig
 ): Promise<string | null> {
   const targetEntity = schema.entities.get(spec.type)
   if (!targetEntity) {
@@ -2406,7 +2452,19 @@ async function resolveReferenceSpec(
   }
 
   // Create a new entity
-  const generatedData: Record<string, unknown> = {}
+  let generatedData: Record<string, unknown> = {}
+  const useModel = (generation ?? getAIGenerationConfig()).enabled
+  if (useModel) {
+    const generated = await cascadeGenerateEntity(
+      spec.type,
+      spec.prompt,
+      { parent: String(contextData['$type'] ?? ''), parentData: contextData },
+      schema,
+      0,
+      generation
+    )
+    generatedData = await resolveNestedPending(generated, targetEntity, schema, provider)
+  }
 
   // Build context for generation from contextData
   const genCtxParts: string[] = []
@@ -2430,8 +2488,8 @@ async function resolveReferenceSpec(
   }
   const genCtx = genCtxParts.filter(Boolean).join(' | ')
 
-  // Generate default values for the target entity's fields
-  for (const [fieldName, field] of targetEntity.fields) {
+  // With generation off, fill the target entity's fields with placeholder values
+  for (const [fieldName, field] of useModel ? [] : targetEntity.fields) {
     if (!field.isRelation) {
       const isPrompt = isPromptField(field)
       // Generate both required fields and optional prompt fields
@@ -2449,6 +2507,7 @@ async function resolveReferenceSpec(
         } else if (field.type === 'boolean') {
           generatedData[fieldName] = false
         }
+        if (fieldName in generatedData) markPlaceholders(generatedData, [fieldName])
       }
     } else if (field.isRelation && field.operator === '->' && !field.isArray && !field.isOptional) {
       // Recursively resolve nested forward exact relations
@@ -2460,7 +2519,13 @@ async function resolveReferenceSpec(
         resolved: false,
         ...(field.prompt !== undefined && { prompt: field.prompt }),
       }
-      const nestedId = await resolveReferenceSpec(nestedSpec, generatedData, schema, provider)
+      const nestedId = await resolveReferenceSpec(
+        nestedSpec,
+        generatedData,
+        schema,
+        provider,
+        generation
+      )
       if (nestedId) {
         generatedData[fieldName] = nestedId
       }
@@ -2492,7 +2557,22 @@ function createSchemaOperations(
   const ops = {
     ...storedEntityOperations<Row>(typeName, resolveProvider, hydrate),
 
-    async create(first: unknown, second?: unknown, third?: unknown): Promise<Row> {
+    async create(
+      first: unknown,
+      second?: unknown,
+      third?: unknown,
+      /** Internal: the recorded provider of this creation */
+      provider?: DBProvider
+    ): Promise<Row> {
+      if (!provider) {
+        const recorded = recordWrites(await resolveProvider())
+        try {
+          return await ops.create(first, second, third, recorded.provider)
+        } catch (error) {
+          throw await recorded.undo(error)
+        }
+      }
+
       // Normalize (data, options?) and (id, data, options?) exactly once.
       const [id, input, opts] =
         typeof first === 'string' ? [first, second, third] : [undefined, first, second]
@@ -2502,7 +2582,7 @@ function createSchemaOperations(
       if (options?.draftOnly) return draft
 
       // Child entities reference this ID during resolution. Cascade owns arrays.
-      const entityId = id || crypto.randomUUID()
+      const entityId = id || generateId(provider)
       draft['$id'] = entityId
       for (const [name, spec] of Object.entries(draft.$refs)) {
         if (Array.isArray(spec)) {
@@ -2510,7 +2590,9 @@ function createSchemaOperations(
           draft[name] = undefined
         }
       }
-      const data: Row = { ...(await ops.resolve(draft)) }
+      const enabled = (generation ?? getAIGenerationConfig()).enabled
+      if (enabled) dropDraftText(draft, supplied, entity)
+      const data: Row = { ...(await ops.resolve(draft, undefined, provider)) }
       delete data['$phase']
       delete data['$refs']
       delete data['$errors']
@@ -2522,30 +2604,38 @@ function createSchemaOperations(
       const dependencies = entity.schema?.['$context']
       const instructions = entity.schema?.['$instructions']
       if (
-        (generation?.enabled ?? getAIGenerationConfig().enabled) ||
+        enabled ||
         (Array.isArray(dependencies) && dependencies.length > 0) ||
         (typeof instructions === 'string' && instructions.includes('{'))
       ) {
         for (const [name, field] of entity.fields) {
           if (!field.isRelation && isPromptField(field) && supplied[name] == null) {
-            delete data[name]
+            dropFields(data, [name])
           }
         }
       }
 
-      const provider = await resolveProvider()
       const { data: resolvedData, pendingRelations } = await resolveForwardExact(
         typeName,
         data,
         entity,
         schema,
         provider,
-        entityId
+        entityId,
+        generation
       )
 
       // Resolve forward fuzzy (~>) fields by semantic search then generation
       const { data: fuzzyResolvedData, pendingRelations: fuzzyPendingRelations } =
-        await resolveForwardFuzzy(typeName, resolvedData, entity, schema, provider, entityId)
+        await resolveForwardFuzzy(
+          typeName,
+          resolvedData,
+          entity,
+          schema,
+          provider,
+          entityId,
+          generation
+        )
 
       // Resolve backward fuzzy (<~) fields by semantic search against existing entities
       const backwardResolvedData = await resolveBackwardFuzzy(
@@ -2596,11 +2686,23 @@ function createSchemaOperations(
           typesGenerated: [typeName],
         }
 
+        const errors: CascadeError[] = []
+
         // Report initial progress
         options.onProgress?.({ ...progress })
 
         try {
-          await cascadeGenerate(result, entity, schema, provider, options, 0, progress, generation)
+          await cascadeGenerate(
+            result,
+            entity,
+            schema,
+            provider,
+            options,
+            0,
+            progress,
+            errors,
+            generation
+          )
 
           // Report completion
           progress.phase = 'complete'
@@ -2608,8 +2710,9 @@ function createSchemaOperations(
         } catch (error) {
           progress.phase = 'error'
           options.onProgress?.({ ...progress })
-          if (options.stopOnError) throw error
+          throw error
         }
+        if (errors.length > 0) result['$errors'] = errors
       }
 
       return hydrate(result)
@@ -2649,6 +2752,7 @@ function createSchemaOperations(
               field.type
             )
             draftData[fieldName] = generatedText
+            markPlaceholders(draftData, [fieldName])
             if (options?.stream && options.onChunk) {
               options.onChunk(generatedText)
             }
@@ -2742,13 +2846,18 @@ function createSchemaOperations(
       return draft
     },
 
-    async resolve(draft: unknown, options?: ResolveOptions): Promise<Resolved<Row>> {
+    async resolve(
+      draft: unknown,
+      options?: ResolveOptions,
+      /** Internal: the provider of the creation that this belongs to */
+      store?: DBProvider
+    ): Promise<Resolved<Row>> {
       // Validate that this is actually a draft - use type guard for safe access
       if (!isDraft(draft)) {
         throw new Error('Cannot resolve entity: not a draft (missing $phase: "draft")')
       }
 
-      const provider = await resolveProvider()
+      const { provider: recorded, undo } = recordWrites(store ?? (await resolveProvider()))
       const resolved: Resolved<Row> = { ...draft, $phase: 'resolved' }
       const errors: Array<{ field: string; error: string }> = []
 
@@ -2766,12 +2875,19 @@ function createSchemaOperations(
 
       // Resolve each reference
       for (const [fieldName, refSpec] of Object.entries(refs)) {
+        const { provider, undo: undoField } = recordWrites(recorded)
         try {
           if (Array.isArray(refSpec)) {
             // Array of references
             const resolvedIds: string[] = []
             for (const spec of refSpec) {
-              const resolvedId = await resolveReferenceSpec(spec, resolved, schema, provider)
+              const resolvedId = await resolveReferenceSpec(
+                spec,
+                resolved,
+                schema,
+                provider,
+                generation
+              )
               if (resolvedId) {
                 resolvedIds.push(resolvedId)
                 options?.onResolved?.(fieldName, resolvedId)
@@ -2780,7 +2896,13 @@ function createSchemaOperations(
             resolved[fieldName] = resolvedIds
           } else {
             // Single reference
-            const resolvedId = await resolveReferenceSpec(refSpec, resolved, schema, provider)
+            const resolvedId = await resolveReferenceSpec(
+              refSpec,
+              resolved,
+              schema,
+              provider,
+              generation
+            )
             if (resolvedId) {
               resolved[fieldName] = resolvedId
               resolved[`${fieldName}$autoGenerated`] = true
@@ -2788,12 +2910,10 @@ function createSchemaOperations(
             }
           }
         } catch (err) {
-          const errorMsg = err instanceof Error ? err.message : String(err)
-          if (options?.onError === 'skip') {
-            errors.push({ field: fieldName, error: errorMsg })
-          } else {
-            throw err
-          }
+          if (options?.onError !== 'skip') throw await undo(err)
+          const failure = await undoField(err)
+          const errorMsg = failure instanceof Error ? failure.message : String(failure)
+          errors.push({ field: fieldName, error: errorMsg })
         }
       }
 

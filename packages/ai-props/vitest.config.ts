@@ -1,4 +1,8 @@
 import { defineConfig } from 'vitest/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+// These tests never call a hosted model, so AI_LIVE_TESTS has no effect here
+prepareModelEnvironment([])
 
 export default defineConfig({
   test: {

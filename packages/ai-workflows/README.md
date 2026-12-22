@@ -229,6 +229,40 @@ const levels = getExecutionLevels(steps)
 // ]
 ```
 
+### Graph Execution
+
+Run a `WorkflowBuilder` definition level by level, with independent steps in parallel:
+
+```typescript
+import { DurableGraph, TopologicalExecutor, WorkflowBuilder } from 'ai-workflows/worker'
+
+const graph = DurableGraph.fromBuilder(
+  WorkflowBuilder.create('order')
+    .step('validate', validateOrder)
+    .step('charge', chargePayment).dependsOn('validate')
+    .step('reserve', reserveStock).dependsOn('validate')
+    .step('ship', shipOrder).dependsOn('charge', 'reserve')
+)
+const executor = new TopologicalExecutor(graph, { continueOnError: true })
+
+// Inside a Cloudflare WorkflowEntrypoint. Each step is checkpointed.
+const result = await executor.run(step, event.payload)
+result.results.ship // Step output
+result.errors // Errors by step ID
+result.blocked // Steps skipped because a dependency failed
+
+// Anywhere else. Retries and timeouts apply, but nothing is persisted.
+await executor.run({ orderId: 'order-123' })
+```
+
+Set `maxConcurrency` to limit how many steps run at once. To limit how long a step waits for
+a dependency, use `.dependsOn('charge', { timeout: '30 seconds' })`. A hard dependent then
+fails with `DependencyTimeoutError`. A soft one runs without the result. The dependency itself
+keeps running.
+
+Outside Workflows, store `executor.getStateSnapshot()` and pass it to a new executor as
+`resumeFrom` to continue an interrupted run.
+
 ## Barriers and Joins
 
 Coordinate parallel operations with barrier semantics:

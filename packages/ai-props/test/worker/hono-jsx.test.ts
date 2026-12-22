@@ -4,7 +4,7 @@
  * RED phase: These tests define the expected behavior for hono/jsx integration
  * in a real Cloudflare Workers environment using @cloudflare/vitest-pool-workers.
  *
- * NO MOCKS - all tests run against real Workers runtime and AI Gateway bindings.
+ * All tests run against the real Workers runtime. Models are answered by the fixture gateway.
  *
  * The hono/jsx integration should:
  * 1. Collect hydration data from props used during render
@@ -916,22 +916,6 @@ describe('AI props with hono/jsx', () => {
       expect(result.props.ctaText).toBeDefined()
     })
 
-    it('uses real AI Gateway for generation', async () => {
-      const schema = {
-        productName: 'Name for a tech product',
-        tagline: 'Marketing tagline for the product',
-      }
-
-      const result = await generateProps({
-        schema,
-        context: { industry: 'technology', audience: 'developers' },
-      })
-
-      expect(result.props).toBeDefined()
-      expect(typeof result.props.productName).toBe('string')
-      expect((result.props.productName as string).length).toBeGreaterThan(0)
-    })
-
     it('streams rendered output with props', async () => {
       const AIHero = createAIComponent({
         name: 'Hero',
@@ -994,7 +978,7 @@ describe('AI props with hono/jsx', () => {
 
       expect(techResult.props.headline).toBeDefined()
       expect(artResult.props.headline).toBeDefined()
-      // Different contexts should ideally produce different headlines
+      expect(artResult.props.headline).not.toBe(techResult.props.headline)
     })
   })
 
@@ -1028,10 +1012,8 @@ describe('AI props with hono/jsx', () => {
       })
 
       // Different context should not use cache
-      // Note: this might still be cached in some implementations
-      // but the cache key should be different
-      expect(result1.props).toBeDefined()
-      expect(result2.props).toBeDefined()
+      expect(result2.cached).toBe(false)
+      expect(result2.props.title).not.toBe(result1.props.title)
     })
   })
 
@@ -1092,7 +1074,7 @@ describe('hono/jsx integration with PropsServiceCore', () => {
       description: 'Component description',
     }
 
-    // Add unique context to ensure fresh cache key at AI Gateway level
+    // Add unique context to ensure a fresh cache key
     const context = {
       testId: `rpc-test-${Date.now()}`,
       purpose: 'hono/jsx integration test',

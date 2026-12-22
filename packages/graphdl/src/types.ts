@@ -351,6 +351,8 @@ export interface ParsedField {
   name: string
   /** Field type (string, number, etc.) */
   type: string
+  /** Declared named scalar after binding. Its primitive base is in type. */
+  scalarType?: string
   /** Whether the field is an array */
   isArray: boolean
   /** Whether the field is optional */
@@ -359,7 +361,7 @@ export interface ParsedField {
   isRelation: boolean
   /** Whether the field is required (! modifier) */
   isRequired?: boolean
-  /** Whether the field must be unique (! modifier) */
+  /** Whether the field must be unique (! in legacy Graph, ## in noun@1) */
   isUnique?: boolean
   /** Whether the field is indexed (# modifier) */
   isIndexed?: boolean
@@ -393,6 +395,8 @@ export interface ParsedField {
   structName?: string
   /** Enum name for enum<Name> generic */
   enumName?: string
+  /** Allowed values of an inline choice field in the noun@1 profile */
+  enumValues?: string[]
   /** Reference target for ref<Target> generic */
   refTarget?: string
   /** Element type for list<T> generic */

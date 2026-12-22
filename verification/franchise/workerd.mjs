@@ -68,6 +68,17 @@ try {
     const { due, onTime, autonomy, agentOnly } = retried.desks[index].score
     assert.deepEqual([due, onTime, autonomy, agentOnly], [1, 1, 'pass', 'pass'])
   }
+  // Later processes restore from a snapshot and still match a full replay.
+  for (const { desks } of [interrupted, replaced, finished, retried]) {
+    for (const { state, opened, history } of desks) {
+      assert.ok(opened <= 4, 'Unbounded replay')
+      assert.equal(history.revision, state.revision)
+      assert.equal(history.unreadable, 0)
+      assert.equal(history.snapshots.length, Math.min(2, Math.floor(state.revision / 4)))
+    }
+  }
+  for (const index of [0, 1])
+    assert.equal(retried.desks[index].history.digest, finished.desks[index].history.digest)
   console.log('PASS workerd recovered both desks after lost charge replies and agent handoffs')
 } finally {
   await rm(directory, { recursive: true, force: true })

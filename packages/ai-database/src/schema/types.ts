@@ -6,6 +6,7 @@
  * @packageDocumentation
  */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 import type {
   ParsedField,
   ParsedEntity,
@@ -303,7 +304,7 @@ export interface DBAction {
   /** Object data/parameters for the action */
   objectData?: Record<string, unknown>
   /** Action status */
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatusType
   /** Current progress count */
   progress?: number
   /** Total items to process */
@@ -533,7 +534,7 @@ export interface NLQueryPlan {
   filters?: Record<string, unknown>
   /** Search terms */
   search?: string
-  /** Time range */
+  /** Keep records created in this range, both ends included */
   timeRange?: { since?: Date; until?: Date }
   /** Relationships to follow */
   include?: string[]

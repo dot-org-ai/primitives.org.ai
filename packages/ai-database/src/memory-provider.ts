@@ -6,6 +6,7 @@
  * Supports automatic embedding generation on create/update.
  */
 
+import { isTerminalActionStatus, type ActionStatusType } from 'digital-objects/action-status'
 import type {
   DBProvider,
   ListOptions,
@@ -15,6 +16,7 @@ import type {
   HybridSearchOptions,
 } from './schema.js'
 import type { Transaction } from './schema/provider.js'
+import { recordWrites } from './schema/recorded-writes.js'
 import {
   cosineSimilarity,
   computeRRF,
@@ -39,6 +41,7 @@ import {
 } from './validation.js'
 import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
 import { logWarn } from './logger.js'
+import { updateEntity } from './merge-entity.js'
 
 // =============================================================================
 // Semaphore for Concurrency Control
@@ -184,7 +187,11 @@ export interface Action {
   /** Object data/parameters */
   objectData?: Record<string, unknown>
   /** Action status */
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatusType
+  /** Why it is pending, or why it ended */
+  reason?: string
+  /** Allowed, whether or not it has started */
+  approval?: 'approved'
   /** Progress count */
   progress?: number
   /** Total items */
@@ -917,7 +924,9 @@ export class MemoryProvider implements DBProvider {
     validateSearchQuery(query)
     validateSearchOptions(options)
 
-    const all = await this.list(type, options)
+    // Paging applies to the matches, not to the records they are looked for in
+    const { limit, offset, ...matching } = options ?? {}
+    const all = await this.list(type, matching)
     const queryLower = query.toLowerCase()
     let fields = options?.fields || ['$all']
 
@@ -952,7 +961,8 @@ export class MemoryProvider implements DBProvider {
     }
 
     scored.sort((a, b) => b.score - a.score)
-    return scored.map((s) => s.entity)
+    const start = offset ?? 0
+    return scored.slice(start, limit ? start + limit : undefined).map((s) => s.entity)
   }
 
   /**
@@ -1261,11 +1271,7 @@ export class MemoryProvider implements DBProvider {
       throw new EntityNotFoundError(type, id, 'update')
     }
 
-    const updated = {
-      ...existing,
-      ...data,
-      updatedAt: new Date().toISOString(),
-    }
+    const updated = updateEntity(existing, data)
 
     store.set(id, updated)
 
@@ -1295,13 +1301,21 @@ export class MemoryProvider implements DBProvider {
     validateTypeName(type)
     validateEntityId(id)
 
-    const store = this.getTypeStore(type)
+    if (!(await this.remove(type, id))) return false
 
-    if (!store.has(id)) {
-      return false
+    // Clean up relations
+    for (const [key, targets] of this.relations) {
+      if (key.startsWith(`${type}:${id}:`)) {
+        this.relations.delete(key)
+      }
+      targets.delete(`${type}:${id}`)
     }
+    return true
+  }
 
-    store.delete(id)
+  /** Delete an entity and its artifacts, but not its relations */
+  private async remove(type: string, id: string): Promise<boolean> {
+    if (!this.getTypeStore(type).delete(id)) return false
 
     // Emit type-specific and global events
     const eventData = { $id: id, $type: type }
@@ -1316,18 +1330,15 @@ export class MemoryProvider implements DBProvider {
       objectData: eventData,
     })
 
-    // Clean up relations
-    for (const [key, targets] of this.relations) {
-      if (key.startsWith(`${type}:${id}:`)) {
-        this.relations.delete(key)
-      }
-      targets.delete(`${type}:${id}`)
-    }
-
     // Clean up artifacts
     await this.deleteArtifact(`${type}/${id}`)
 
     return true
+  }
+
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    const stored = this.getTypeStore(type).get(id)
+    if (stored && stored['createdAt'] === created['createdAt']) await this.remove(type, id)
   }
 
   // ===========================================================================
@@ -1717,13 +1728,17 @@ export class MemoryProvider implements DBProvider {
 
   async updateAction(
     id: string,
-    updates: Partial<Pick<Action, 'status' | 'progress' | 'result' | 'error'>>
+    updates: Partial<
+      Pick<Action, 'status' | 'reason' | 'approval' | 'progress' | 'result' | 'error'>
+    >
   ): Promise<Action> {
     const action = this.actions.get(id)
     if (!action) {
       throw new EntityNotFoundError('Action', id, 'updateAction')
     }
 
+    // A reason explains one status, so it does not outlive it.
+    if (updates.status && updates.status !== action.status) delete action.reason
     Object.assign(action, updates)
 
     if (updates.status === 'active' && !action.startedAt) {
@@ -1765,6 +1780,16 @@ export class MemoryProvider implements DBProvider {
         event: 'Action.cancelled',
         object: action.id,
         objectData: { action: action.action },
+      })
+    }
+
+    if (updates.status === 'refused') {
+      action.completedAt = new Date()
+      await this.emit({
+        actor: action.actor,
+        event: 'Action.refused',
+        object: action.id,
+        objectData: { action: action.action, reason: action.reason ?? action.error },
       })
     }
 
@@ -1821,6 +1846,7 @@ export class MemoryProvider implements DBProvider {
     }
 
     action.status = 'pending'
+    delete action.reason
     delete action.error
     delete action.startedAt
     delete action.completedAt
@@ -1840,11 +1866,7 @@ export class MemoryProvider implements DBProvider {
     if (!action) {
       throw new EntityNotFoundError('Action', id, 'cancelAction')
     }
-    if (
-      action.status === 'completed' ||
-      action.status === 'failed' ||
-      action.status === 'cancelled'
-    ) {
+    if (isTerminalActionStatus(action.status)) {
       throw new Error(`Cannot cancel finished action: ${id}`)
     }
 
@@ -2003,6 +2025,7 @@ export class MemoryProvider implements DBProvider {
       completed: number
       failed: number
       cancelled: number
+      refused: number
     }
     artifacts: number
     concurrency: { active: number; pending: number }
@@ -2017,7 +2040,7 @@ export class MemoryProvider implements DBProvider {
       relationCount += targets.size
     }
 
-    const actionStats = { pending: 0, active: 0, completed: 0, failed: 0, cancelled: 0 }
+    const actionStats = { pending: 0, active: 0, completed: 0, failed: 0, cancelled: 0, refused: 0 }
     for (const action of this.actions.values()) {
       actionStats[action.status]++
     }
@@ -2125,6 +2148,7 @@ export class MemoryTransaction implements Transaction {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }
+    if (id && (await this.get(type, id))) throw new EntityAlreadyExistsError(type, id, 'create')
     this.getBuffer(type).set(entityId, entity)
     const result = { ...entity, $id: entityId, $type: type }
     this.ops.push({ kind: 'create', type, id: entityId, data, result })
@@ -2141,7 +2165,7 @@ export class MemoryTransaction implements Transaction {
     const existing = await this.get(type, id)
     if (!existing) throw new Error(`update ${type}/${id}: Entity not found`)
     const { $id: _id, $type: _type, ...rest } = existing
-    const updated = { ...rest, ...data, updatedAt: new Date().toISOString() }
+    const updated = updateEntity(rest, data)
     this.getBuffer(type).set(id, updated)
     const result = { ...updated, $id: id, $type: type }
     this.ops.push({ kind: 'update', type, id, data, result })
@@ -2186,20 +2210,29 @@ export class MemoryTransaction implements Transaction {
     this.assertActive()
     this.committed = true
 
-    // Replay all operations against the real provider
+    const { provider, undo } = recordWrites(this.provider)
+    try {
+      await this.replay(provider)
+    } catch (error) {
+      // Creates, updates and relations are taken back. A delete is not.
+      throw await undo(error)
+    }
+  }
+
+  private async replay(provider: DBProvider): Promise<void> {
     for (const op of this.ops) {
       switch (op.kind) {
         case 'create':
-          await this.provider.create(op.type, op.id, op.data)
+          await provider.create(op.type, op.id, op.data)
           break
         case 'update':
-          await this.provider.update(op.type, op.id, op.data)
+          await provider.update(op.type, op.id, op.data)
           break
         case 'delete':
-          await this.provider.delete(op.type, op.id)
+          await provider.delete(op.type, op.id)
           break
         case 'relate':
-          await this.provider.relate(
+          await provider.relate(
             op.fromType,
             op.fromId,
             op.relation,

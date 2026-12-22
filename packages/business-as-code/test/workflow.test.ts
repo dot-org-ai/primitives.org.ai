@@ -2,7 +2,7 @@
  * Tests for workflow.ts - Workflow definition and automation sequences
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   Workflow,
   getActionsInOrder,
@@ -269,6 +269,58 @@ describe('Workflow', () => {
   })
 
   describe('parseWaitDuration()', () => {
+    const second = 1000
+    const minute = 60 * second
+    const hour = 60 * minute
+    const day = 24 * hour
+
+    it.each([
+      [['ms', 'msec', 'msecs', 'millis', 'millisecond', 'milliseconds'], 1],
+      [['s', 'sec', 'secs', 'second', 'seconds'], second],
+      [['m', 'min', 'mins', 'minute', 'minutes'], minute],
+      [['h', 'hr', 'hrs', 'hour', 'hours'], hour],
+      [['d', 'day', 'days'], day],
+      [['w', 'wk', 'wks', 'week', 'weeks'], 7 * day],
+    ])('reads the units %j', (units, size) => {
+      for (const unit of units) {
+        expect(parseWaitDuration(`5${unit}`)).toBe(5 * size)
+        expect(parseWaitDuration(`5 ${unit}`)).toBe(5 * size)
+      }
+    })
+
+    it.each([
+      ['1h30m', 90 * minute],
+      ['1 hour 30 minutes', 90 * minute],
+      ['1 day, 2 hours and 5 min', day + 2 * hour + 5 * minute],
+      ['1.5h', 90 * minute],
+      ['.5 hours', 30 * minute],
+      ['1,500 ms', 1500],
+      ['5 Minutes', 5 * minute],
+      ['Wait 24 hours.', day],
+      ['Step 2: 5 minutes', 5 * minute],
+      ['5 minutes after 2 failures', 5 * minute],
+      ['5-10 minutes', 10 * minute],
+      ['5 to 10 minutes', 10 * minute],
+      ['0', 0],
+      ['0 minutes', 0],
+    ])('reads %s', (duration, expected) => {
+      expect(parseWaitDuration(duration)).toBe(expected)
+    })
+
+    it.each([
+      '2 months',
+      '3 business days',
+      '2 fortnights',
+      '30',
+      '5M',
+      'P1M',
+      '1 hour 30',
+      '1h 2 months',
+      '2 months 5 minutes',
+    ])('throws for %s instead of not waiting', (duration) => {
+      expect(() => parseWaitDuration(duration)).toThrow(RangeError)
+    })
+
     it('should parse milliseconds', () => {
       expect(parseWaitDuration('100 ms')).toBe(100)
       expect(parseWaitDuration('500 milliseconds')).toBe(500)
@@ -290,6 +342,8 @@ describe('Workflow', () => {
       expect(parseWaitDuration('2 hours')).toBe(7200000)
       expect(parseWaitDuration('1 hour')).toBe(3600000)
       expect(parseWaitDuration('24 h')).toBe(86400000)
+      expect(parseWaitDuration('24h')).toBe(86400000)
+      expect(parseWaitDuration('1.5 hours')).toBe(5400000)
     })
 
     it('should parse days', () => {
@@ -325,8 +379,105 @@ describe('Workflow', () => {
       expect(evaluateCondition('status === "active"', { status: 'active' })).toBe(true)
     })
 
-    it('should return false for invalid conditions', () => {
-      expect(evaluateCondition('invalid syntax {{}}', {})).toBe(false)
+    it('reads nested fields, with or without template braces', () => {
+      const context = { customer: { plan: 'enterprise', score: -0.5 } }
+      expect(evaluateCondition('customer.plan == "enterprise"', context)).toBe(true)
+      expect(evaluateCondition("{{customer.plan}} == 'enterprise'", context)).toBe(true)
+      expect(evaluateCondition('{{ customer.plan }} != "enterprise"', context)).toBe(false)
+      expect(evaluateCondition('customer.score < -0.25', context)).toBe(true)
+      expect(evaluateCondition('customer.missing === undefined', context)).toBe(true)
+    })
+
+    it('reads a context key that contains dots', () => {
+      expect(evaluateCondition('customer.plan == "pro"', { 'customer.plan': 'pro' })).toBe(true)
+    })
+
+    it.each([
+      ['a === true || b === true && c === true', true],
+      ['(a === true || b === true) && c === true', false],
+      ['!b && a', true],
+      ['!(a && b)', true],
+      ['a && missing > 1', false],
+      ['a || missing > 1', true],
+      ['!(missing > 1)', false],
+      ['none == null && none === null', true],
+      ['count != null', true],
+      ['count >= 5 && count <= 5', true],
+      ['count < 5 || count > 5', false],
+      ['count !== 5', false],
+      ['count == "5"', true],
+      ['count === "5"', false],
+      ['count > 4.5e0', true],
+      ['since > "2024-01-01"', true],
+      ['name === "a && b"', true],
+      ['name === "say \\"name\\""', false],
+      ['record != null', true],
+      ['record == "[object Object]"', false],
+    ])('evaluates %s as %s', (condition, expected) => {
+      const context = {
+        a: true,
+        b: false,
+        c: false,
+        count: 5,
+        none: null,
+        name: 'a && b',
+        since: new Date('2024-06-01T00:00:00Z'),
+        record: {},
+      }
+      expect(evaluateCondition(condition, context)).toBe(expected)
+    })
+
+    it.each([
+      '',
+      'invalid syntax {{}}',
+      '(globalThis.__conditionRan = true) === true',
+      'run()',
+      'items[0] > 1',
+      'a = 1',
+      'a + 1 > 1',
+      'a < b < c',
+      'a > 1 AND b > 2',
+      'age > 24h',
+      'a ? b : c',
+      'a; b',
+      '`a` === a',
+      '"open',
+      '(a > 1',
+      'a > 1)',
+      'a > 010',
+      '{{a > 1}}',
+      '{{a',
+      'a === "\\x41"',
+    ])('rejects %s', (condition) => {
+      const run = vi.fn()
+      expect(() => evaluateCondition(condition, { a: 2, b: 3, c: 4, items: [2], run })).toThrow(
+        SyntaxError
+      )
+      expect(run).not.toHaveBeenCalled()
+      expect(globalThis).not.toHaveProperty('__conditionRan')
+    })
+
+    it('rejects very deep nesting', () => {
+      const condition = '('.repeat(5000) + 'a' + ')'.repeat(5000)
+      expect(() => evaluateCondition(condition, { a: true })).toThrow(SyntaxError)
+    })
+
+    it('rejects a malformed condition even where evaluation would stop early', () => {
+      expect(() => evaluateCondition('a || run()', { a: true })).toThrow(SyntaxError)
+    })
+
+    it.each(['__proto__', 'constructor', 'prototype'])('rejects the field name %s', (name) => {
+      expect(() => evaluateCondition(`${name} != null`, {})).toThrow(SyntaxError)
+      expect(() => evaluateCondition(`user.${name}.name != null`, { user: {} })).toThrow(
+        SyntaxError
+      )
+    })
+
+    it('reads own properties only', () => {
+      const user = Object.create({ admin: true })
+      expect(evaluateCondition('user.admin === true', { user })).toBe(false)
+      expect(evaluateCondition('user.toString', { user: {} })).toBe(false)
+      expect(evaluateCondition('toString', {})).toBe(false)
     })
   })
 
@@ -350,6 +501,10 @@ describe('Workflow', () => {
         user: { name: 'Charlie' },
       })
       expect(result).toBe('Welcome Charlie!')
+    })
+
+    it('reads own properties only', () => {
+      expect(fillTemplate('[{{user.constructor.name}}{{toString}}]', { user: {} })).toBe('[]')
     })
 
     it('should handle deeply nested paths', () => {

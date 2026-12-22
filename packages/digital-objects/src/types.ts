@@ -9,6 +9,10 @@
  * - Event sourcing and audit trails
  */
 
+import type { ActionStatusType } from './action-status.js'
+
+export { ActionStatus, type ActionStatusType } from './action-status.js'
+
 /**
  * Query limit constants to prevent memory exhaustion
  */
@@ -213,22 +217,11 @@ export interface Action<T = Record<string, unknown>> {
   roles?: Partial<Record<FrameRole, ThingRef | string>> | undefined // Remaining Frame slots
   data?: T | undefined // Payload/metadata
   status: ActionStatusType
+  reason?: string | undefined // Why it is pending, or why it ended. See ActionState
+  approval?: 'approved' | undefined // Allowed, whether or not it has started
   createdAt: Date
   completedAt?: Date | undefined
 }
-
-/**
- * ActionStatus constants - use these instead of string literals
- */
-export const ActionStatus = {
-  PENDING: 'pending',
-  ACTIVE: 'active',
-  COMPLETED: 'completed',
-  FAILED: 'failed',
-  CANCELLED: 'cancelled',
-} as const
-
-export type ActionStatusType = (typeof ActionStatus)[keyof typeof ActionStatus]
 
 /**
  * Field definition for schemas

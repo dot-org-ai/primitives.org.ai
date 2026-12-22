@@ -12,9 +12,10 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
 
 // Check for AI Gateway availability
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 describe('ai-functions Embeddings Integration', () => {
   beforeEach(() => {
@@ -212,9 +213,9 @@ describe('ai-functions Embeddings Integration', () => {
  * Real AI Gateway Integration Tests
  *
  * These tests use actual AI Gateway calls for embedding generation.
- * They are skipped when AI_GATEWAY_URL is not configured.
+ * They run only with AI_LIVE_TESTS=true.
  */
-describe.skipIf(!hasGateway)('Real AI Gateway Embeddings Integration', () => {
+describe.skipIf(skipReason)(liveTitle('Real AI Gateway Embeddings Integration', skipReason), () => {
   beforeEach(() => {
     setProvider(createMemoryProvider({ useAiFunctions: true }))
   })

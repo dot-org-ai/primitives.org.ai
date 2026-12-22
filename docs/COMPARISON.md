@@ -308,11 +308,14 @@ const result = await ai.analyze(text)
 `digital-workers` provides a single interface for both AI agents and humans:
 
 ```typescript
-import { worker$ } from 'digital-workers'
+import { createDollar } from 'business-as-code'
+import { workers } from 'digital-workers'
+
+const $ = createDollar({ workflow }).extend(workers)
 
 // Same interface, different implementations
-await worker$.approve('Deploy to production', alice)  // Human
-await worker$.approve('Validate code style', linter)  // AI agent
+await $.approve('Deploy to production', alice)  // Human
+await $.approve('Validate code style', linter)  // AI agent
 
 // Swap implementations without changing workflow code
 ```

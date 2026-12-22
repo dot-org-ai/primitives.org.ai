@@ -28,7 +28,7 @@
  *
  * // Use the VC firm example
  * const portfolio = vcFirm.getPortfolioSummary()
- * console.log(portfolio.unicorns) // 6
+ * console.log(portfolio.unicorns) // 1
  * ```
  *
  * @packageDocumentation

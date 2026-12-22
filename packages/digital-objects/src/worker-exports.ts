@@ -27,7 +27,7 @@
  *
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const service = env.DIGITAL_OBJECTS.connect('my-namespace')
+ *     const service = env.DIGITAL_OBJECTS.open('my-namespace')
  *     const post = await service.create('Post', { title: 'Hello' })
  *     return Response.json(post)
  *   }

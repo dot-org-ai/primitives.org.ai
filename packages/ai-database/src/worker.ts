@@ -16,7 +16,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const db = env.AI_DATABASE.connect('my-namespace')
+ *     const db = env.AI_DATABASE.open('my-namespace')
  *     const post = await db.create('Post', { title: 'Hello' })
  *     return Response.json(post)
  *   }
@@ -57,6 +57,7 @@ export interface SqlStorageResult {
  */
 export interface MockDurableObjectStorage {
   sql: SqlStorage
+  transactionSync?<T>(run: () => T): T
 }
 
 /**
@@ -179,9 +180,9 @@ export interface DeserializedEventRow {
 export type DatabaseEventHandler = (event: DeserializedEventRow) => void | Promise<void>
 
 /**
- * Action status type
+ * Action status type. The list lives in digital-objects.
  */
-export type ActionStatus = 'pending' | 'in_progress' | 'completed' | 'failed'
+export type ActionStatus = ActionStatusType
 
 /**
  * Action interface
@@ -192,6 +193,8 @@ export interface Action {
   actor: string
   object?: string
   status: ActionStatus
+  reason?: string
+  approval?: 'approved'
   progress?: number
   total?: number
   data?: unknown
@@ -225,6 +228,8 @@ export interface CreateDataBody {
 
 export interface UpdateDataBody {
   data: Record<string, unknown>
+  /** Names of fields to remove */
+  remove?: string[]
 }
 
 export interface CreateRelBody {
@@ -356,7 +361,14 @@ try {
   RpcTarget = MockRpcTarget
   DurableObjectBase = MockDurableObject
 }
+import {
+  actionStatusOf,
+  normalizeActionStatus,
+  type ActionStatusType,
+} from 'digital-objects/action-status'
 import { MemoryProvider } from './memory-provider.js'
+import { mergeEntity } from './merge-entity.js'
+import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
 import type {
   ListOptions,
@@ -375,7 +387,7 @@ export interface Env {
 
 /**
  * Global namespace registry for in-memory providers (used when no DO binding is available)
- * This enables namespace isolation and persistence across connect() calls in tests
+ * This enables namespace isolation and persistence across open() calls in tests
  */
 const namespaceProviders = new Map<string, MemoryProvider>()
 
@@ -504,6 +516,11 @@ export class DatabaseServiceCore extends RpcTarget {
    */
   async delete(type: string, id: string): Promise<boolean> {
     return this.provider.delete(type, id)
+  }
+
+  /** Take back a create(). See DBProvider.undoCreate(). */
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    return this.provider.undoCreate(type, id, created)
   }
 
   // ===========================================================================
@@ -751,7 +768,7 @@ export class DatabaseServiceCore extends RpcTarget {
   }
 
   /**
-   * Update an action
+   * Update an action. A status from an earlier list, such as `in_progress`, is still accepted.
    */
   async updateAction(
     id: string,
@@ -765,13 +782,16 @@ export class DatabaseServiceCore extends RpcTarget {
     }
     if ('updateAction' in this.provider) {
       const providerWithUpdateAction = this.provider as ProviderWithUpdateAction
-      return providerWithUpdateAction.updateAction(id, updates)
+      return providerWithUpdateAction.updateAction(id, {
+        ...updates,
+        ...(updates.status !== undefined && normalizeActionStatus(updates.status)),
+      })
     }
     return null
   }
 
   /**
-   * List actions
+   * List actions. A status from an earlier list, such as `in_progress`, is still accepted.
    */
   async listActions(options?: {
     status?: string
@@ -795,7 +815,9 @@ export class DatabaseServiceCore extends RpcTarget {
     }
     if ('listActions' in this.provider) {
       const providerWithListActions = this.provider as ProviderWithListActions
-      return providerWithListActions.listActions(options)
+      return providerWithListActions.listActions(
+        options?.status ? { ...options, status: actionStatusOf(options.status) } : options
+      )
     }
     return []
   }
@@ -901,6 +923,7 @@ export class DatabaseServiceCore extends RpcTarget {
  */
 export class DatabaseDO extends DurableObjectBase {
   private sql!: SqlStorage
+  private schemas: SchemaRegistry
   private initialized = false
 
   // Pipeline state for R2 streaming
@@ -919,6 +942,7 @@ export class DatabaseDO extends DurableObjectBase {
   constructor(state: MockDurableObjectState, env: unknown) {
     super(state, env)
     this.sql = state.storage.sql
+    this.schemas = new SchemaRegistry(state.storage)
   }
 
   private ensureSchema(): void {
@@ -1018,6 +1042,8 @@ export class DatabaseDO extends DurableObjectBase {
     )
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_embeddings_type ON _embeddings(entity_type)`)
 
+    this.schemas.createTables()
+
     this.initialized = true
   }
 
@@ -1034,7 +1060,13 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleListData(url)
       }
       if (path === '/data' && method === 'POST') {
-        return this.handleInsertData(request)
+        return await this.handleInsertData(request)
+      }
+
+      // Route: /data/:id/undo-create
+      const undoMatch = path.match(/^\/data\/([^/]+)\/undo-create$/)
+      if (undoMatch && method === 'POST') {
+        return await this.handleUndoCreate(decodeURIComponent(undoMatch[1]!), request)
       }
 
       // Route: /data/:id (get, update, delete)
@@ -1042,7 +1074,7 @@ export class DatabaseDO extends DurableObjectBase {
       if (dataMatch) {
         const id = decodeURIComponent(dataMatch[1]!)
         if (method === 'GET') return this.handleGetData(id)
-        if (method === 'PATCH') return this.handleUpdateData(id, request)
+        if (method === 'PATCH') return await this.handleUpdateData(id, request)
         if (method === 'DELETE') return this.handleDeleteData(id, url, request)
       }
 
@@ -1080,6 +1112,12 @@ export class DatabaseDO extends DurableObjectBase {
       // Route: /meta/version (schema version)
       if (path === '/meta/version' && method === 'GET') {
         return this.handleGetVersion()
+      }
+
+      // Route: /schema and /schema/* (stored schemas and migrations)
+      if (path === '/schema' || path.startsWith('/schema/')) {
+        const response = await this.handleSchema(path, url, request)
+        if (response) return response
       }
 
       // Route: /query/list (GET for simple, POST for complex)
@@ -1233,6 +1271,9 @@ export class DatabaseDO extends DurableObjectBase {
 
       return Response.json({ error: 'Not found' }, { status: 404 })
     } catch (err: unknown) {
+      if (err instanceof SchemaRegistryError) {
+        return Response.json({ error: err.message }, { status: err.status })
+      }
       const message = err instanceof Error ? err.message : 'Internal error'
       return Response.json({ error: message }, { status: 500 })
     }
@@ -1296,8 +1337,9 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Record with this id already exists' }, { status: 409 })
     }
 
+    const record = this.schemas.prepareInsert(type, data ?? {})
     const now = new Date().toISOString()
-    const dataJson = JSON.stringify(data ?? {})
+    const dataJson = JSON.stringify(record)
 
     this.sql.exec(
       'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
@@ -1314,7 +1356,7 @@ export class DatabaseDO extends DurableObjectBase {
       event: `${type}.created`,
       actor,
       object: `${type}/${id}`,
-      data: data ?? {},
+      data: record,
     })
 
     // Note: Embedding generation happens lazily when first queried or via batch/warmup/search
@@ -1323,7 +1365,7 @@ export class DatabaseDO extends DurableObjectBase {
     const result = {
       id,
       type,
-      data: data ?? {},
+      data: record,
       created_at: now,
       updated_at: now,
     }
@@ -1347,8 +1389,18 @@ export class DatabaseDO extends DurableObjectBase {
     const existing = this.deserializeDataRow(rows[0])
     const body = (await request.json()) as UpdateDataBody
 
+    const { remove = [] } = body
+    if (!Array.isArray(remove) || remove.some((field) => typeof field !== 'string')) {
+      return Response.json({ error: 'remove must be an array of field names' }, { status: 400 })
+    }
+
     // Merge data fields (shallow merge)
-    const mergedData = { ...existing.data, ...(body.data ?? {}) }
+    const changes = {
+      ...(body.data ?? {}),
+      ...Object.fromEntries(remove.map((field) => [field, undefined])),
+    }
+    const mergedData = mergeEntity(existing.data, changes)
+    this.schemas.checkUpdate(existing.type, id, mergedData, Object.keys(changes))
     const now = new Date().toISOString()
     const dataJson = JSON.stringify(mergedData)
 
@@ -1384,6 +1436,39 @@ export class DatabaseDO extends DurableObjectBase {
     return Response.json(result)
   }
 
+  /**
+   * Take back an insert: delete the record only if it is still the one created at `created_at`,
+   * and leave relationships alone.
+   */
+  private async handleUndoCreate(id: string, request: Request): Promise<Response> {
+    const { type, created_at } = (await request.json()) as { type?: string; created_at?: string }
+    const [row] = this.sql
+      .exec(
+        'SELECT * FROM _data WHERE id = ? AND type = ? AND created_at = ?',
+        id,
+        type ?? '',
+        created_at ?? ''
+      )
+      .toArray()
+    if (!row) return Response.json({ deleted: false })
+
+    this.removeRecord(this.deserializeDataRow(row), request)
+    return Response.json({ deleted: true })
+  }
+
+  /** Delete a record and its embedding, and emit the event */
+  private removeRecord(entity: ReturnType<DatabaseDO['deserializeDataRow']>, request?: Request) {
+    const { id, type, data } = entity
+    this.sql.exec('DELETE FROM _data WHERE id = ?', id)
+    this.sql.exec('DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
+    this.emitEvent({
+      event: `${type}.deleted`,
+      actor: request?.headers.get('X-Actor') ?? 'system',
+      object: `${type}/${id}`,
+      data,
+    })
+  }
+
   private handleDeleteData(id: string, url?: URL, request?: Request): Response {
     const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
     if (rows.length === 0) {
@@ -1403,27 +1488,10 @@ export class DatabaseDO extends DurableObjectBase {
       cascadeDeleted = this.cascadeDelete(id, cascadeDepth, new Set([id]))
     }
 
-    // Delete the record
-    this.sql.exec('DELETE FROM _data WHERE id = ?', id)
-
     // Cascade: remove relationships involving this id
     this.sql.exec('DELETE FROM _rels WHERE from_id = ? OR to_id = ?', id, id)
 
-    // Delete embedding for this entity
-    this.sql.exec(
-      'DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
-      entity['type'],
-      id
-    )
-
-    // Emit Type.deleted event
-    const actor = request?.headers.get('X-Actor') ?? 'system'
-    this.emitEvent({
-      event: `${entity['type']}.deleted`,
-      actor,
-      object: `${entity['type']}/${id}`,
-      data: entity['data'],
-    })
+    this.removeRecord(entity, request)
 
     const result: Record<string, unknown> = { deleted: true }
     if (cascadeDeleted !== undefined) {
@@ -2066,6 +2134,61 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   // ===========================================================================
+  // _schema handlers
+  // ===========================================================================
+
+  private async handleSchema(
+    path: string,
+    url: URL,
+    request: Request
+  ): Promise<Response | undefined> {
+    if (request.method === 'GET') {
+      switch (path) {
+        case '/schema': {
+          const version = url.searchParams.get('version')
+          if (version !== null && !/^\d+$/.test(version)) {
+            return Response.json({ error: 'version must be an integer' }, { status: 400 })
+          }
+          return Response.json(this.schemas.get(version === null ? undefined : Number(version)))
+        }
+        case '/schema/version':
+          return Response.json({ version: this.schemas.version() })
+        case '/schema/history':
+          return Response.json(this.schemas.history())
+        case '/schema/migrations':
+          return Response.json(this.schemas.migrations())
+      }
+      return undefined
+    }
+    if (request.method !== 'POST') return undefined
+
+    const routes = ['/schema', '/schema/migrate', '/schema/diff', '/schema/validate']
+    if (!routes.includes(path)) return undefined
+
+    let body: unknown
+    try {
+      body = await request.json()
+    } catch {
+      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+
+    if (path === '/schema') {
+      return Response.json({ success: true, version: this.schemas.set(body) })
+    }
+    if (path === '/schema/migrate') {
+      return Response.json({ success: true, version: this.schemas.migrate(body) })
+    }
+    if (path === '/schema/diff') {
+      const changes = this.schemas.diff(body)
+      return Response.json({ hasChanges: changes.length > 0, changes })
+    }
+    const { type, data } = (body ?? {}) as Partial<CreateDataBody>
+    if (!type) return Response.json({ error: 'type field is required' }, { status: 400 })
+    const errors = this.schemas.validate(type, data ?? {})
+    return Response.json({ valid: errors.length === 0, errors })
+  }
+
+  // ===========================================================================
   // Query handlers
   // ===========================================================================
 
@@ -2625,6 +2748,11 @@ export class DatabaseDO extends DurableObjectBase {
 
   /**
    * Handle POST /events/rebuild - rebuild entity from events
+   *
+   * The stored schema is reported on, not enforced. The history was valid under the schema of its
+   * day, and refusing it or filling in defaults would lose or change it. `schemaErrors` in the
+   * response lists where the record breaks the current schema. A later PATCH checks the fields it
+   * changes, as for any record older than the schema. Unique fields are not compared with others.
    */
   private async handleRebuildEntity(request: Request): Promise<Response> {
     let body: Record<string, unknown>
@@ -2648,7 +2776,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     // Get all events for this object in chronological order
     const rows = this.sql
-      .exec('SELECT * FROM _events WHERE object = ? ORDER BY timestamp ASC', object as string)
+      .exec('SELECT * FROM _events WHERE object = ? ORDER BY timestamp, rowid', object as string)
       .toArray()
 
     if (rows.length === 0) {
@@ -2668,7 +2796,10 @@ export class DatabaseDO extends DurableObjectBase {
         entityData = (event['data'] as Record<string, unknown>) ?? {}
         hasData = true
       } else if (eventType.endsWith('.updated')) {
-        entityData = { ...entityData, ...((event['data'] as Record<string, unknown>) ?? {}) }
+        const data = (event['data'] as Record<string, unknown>) ?? {}
+        // PATCH records the whole record, without the fields it removed, and what was there before.
+        // An event posted to /events can hold only the changes.
+        entityData = event['previousData'] ? data : { ...entityData, ...data }
         hasData = true
       }
       // Skip .deleted events - we want to restore to the state before deletion
@@ -2705,6 +2836,7 @@ export class DatabaseDO extends DurableObjectBase {
       data: entityData,
       rebuilt: true,
       eventsApplied: rows.length,
+      schemaErrors: this.schemas.validate(type, entityData),
     })
   }
 
@@ -3901,21 +4033,32 @@ export class DatabaseDO extends DurableObjectBase {
 /**
  * DatabaseService - WorkerEntrypoint for RPC access
  *
- * Provides `connect(namespace)` method that returns an RpcTarget service
+ * Provides `open(namespace)` method that returns an RpcTarget service
  * with all database operations.
  *
  * When used standalone (in tests), uses an in-memory provider with namespace isolation.
  */
 export class DatabaseService extends WorkerEntrypoint<Env> {
   /**
-   * Connect to a namespace and get an RPC-enabled service
+   * Open a namespace and get an RPC-enabled service
    *
-   * @param namespace - The namespace to connect to (defaults to 'default')
+   * @param namespace - The namespace to open (defaults to 'default')
    * @param options - Optional provider configuration
    * @returns DatabaseServiceCore instance for RPC calls
    */
-  connect(namespace?: string, options?: MemoryProviderOptions): DatabaseServiceCore {
+  open(namespace?: string, options?: MemoryProviderOptions): DatabaseServiceCore {
     return new DatabaseServiceCore(namespace ?? 'default', options)
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(namespace?: string, options?: MemoryProviderOptions): DatabaseServiceCore {
+    return this.open(namespace, options)
   }
 
   /**

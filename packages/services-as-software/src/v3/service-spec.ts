@@ -42,6 +42,7 @@ import type { EvaluatorPanel } from './evaluator-panel.js'
 import type {
   CatalogShape,
   DeliveryShape,
+  Duration,
   OnboardingShape,
   OrderShape,
   PortalShape,
@@ -65,6 +66,11 @@ export type { CatalogShape, OrderShape, OnboardingShape, DeliveryShape, PortalSh
 export interface OversightPolicy {
   mode: AgentMode
   promotionPolicy?: PromotionPolicy
+  /**
+   * Time allowed for a dispute review (ADR-0008). Defaults to 14 days, with a
+   * ceiling of 30. The other states in the ADR are not enforced yet.
+   */
+  maxDwell?: { ESCALATED_TO_HUMAN_REVIEW?: Duration }
 }
 
 // ============================================================================

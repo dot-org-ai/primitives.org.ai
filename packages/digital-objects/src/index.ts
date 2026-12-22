@@ -45,6 +45,20 @@ export type {
 // Validation utilities and constants
 export { validateDirection, MAX_BATCH_SIZE, ActionStatus } from './types.js'
 
+// Action status: the one list, and the reader for the words used before it
+export {
+  ACTION_STATUSES,
+  ACTION_STATUS_WORDS,
+  PENDING_REASONS,
+  actionStatusOf,
+  isActionStatus,
+  isTerminalActionStatus,
+  normalizeActionStatus,
+  storedActionStatuses,
+  type ActionState,
+  type PendingReason,
+} from './action-status.js'
+
 // Memory Provider
 export { MemoryProvider, createMemoryProvider } from './memory-provider.js'
 
@@ -150,7 +164,7 @@ export type {
 } from './do.js'
 
 // Noun() Factory - High-level entity definition API
-export { Noun } from './noun.js'
+export { Noun, defineNoun } from './noun.js'
 export type {
   PropertyValue,
   NounDefinitionInput,
@@ -180,6 +194,7 @@ export {
   subscribeToEvents,
   clearEventBus,
 } from './noun-proxy.js'
+export { nouns, type NounSet } from './noun-extension.js'
 export { registerNoun, getNounSchema, getAllNouns, clearRegistry } from './noun-registry.js'
 export { parseProperty, parseNounDefinition, isVerbDeclaration } from './noun-parse.js'
 

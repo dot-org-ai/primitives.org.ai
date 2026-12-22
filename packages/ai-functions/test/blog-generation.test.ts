@@ -1,8 +1,7 @@
 /**
- * Blog Post Generation Live Tests
+ * Blog Post Generation Tests
  *
- * These tests run LIVE against real AI providers by default.
- * They verify the complete blog generation workflow:
+ * These tests verify the complete blog generation workflow:
  *
  * ```ts
  * const titles = await list`10 blog post titles about ${topic}`
@@ -10,25 +9,19 @@
  * ```
  *
  * Tests cover:
- * - Real API calls to OpenAI, Anthropic, etc.
  * - Action/event storage in the database
  * - Both realtime and batch execution modes
- * - Multiple providers
  *
- * Run with:
+ * These parts are ours, so the tests run offline on a fixture model. The Live suite at the end
+ * runs the same workflow against OpenAI and Anthropic:
  * ```bash
- * pnpm test blog-generation.live
- * ```
- *
- * Skip live tests (CI without API keys):
- * ```bash
- * SKIP_LIVE_TESTS=true pnpm test blog-generation.live
+ * AI_LIVE_TESTS=true pnpm test test/blog-generation.test.ts
  * ```
  *
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, afterEach, beforeAll } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   configure,
   resetContext,
@@ -37,36 +30,52 @@ import {
   getModel,
   getBatchMode,
 } from '../src/context.js'
-import { createBatch, withBatch, type BatchProvider } from '../src/batch-queue.js'
+import { createBatch } from '../src/batch-queue.js'
 import { generateObject, generateText } from '../src/generate.js'
 
 // Database provider for action/event storage
-import { createMemoryProvider, type MemoryProvider, type Action, type Event } from '../../ai-database/src/memory-provider.js'
+import {
+  createMemoryProvider,
+  type MemoryProvider,
+  type Action,
+  type Event,
+} from '../../ai-database/src/memory-provider.js'
 
 // Batch storage
 import '../src/batch/memory.js'
 import { configureMemoryAdapter, clearBatches, getBatches } from '../src/batch/memory.js'
 
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
+
 // ============================================================================
 // Configuration
 // ============================================================================
 
-const SKIP_LIVE = process.env.SKIP_LIVE_TESTS === 'true'
-const describeLive = SKIP_LIVE ? describe.skip : describe
+const MODELS = { openai: 'gpt-4o-mini', anthropic: 'claude-sonnet-4-20250514' } as const
 
-// Detect available providers
-const hasOpenAI = !!process.env.OPENAI_API_KEY
-const hasAnthropic = !!process.env.ANTHROPIC_API_KEY
+// The fixture model writes the title and post that the prompt asks for. Any other model name
+// reaches the real resolver, as does every call in the Live suite.
+const fixture = vi.hoisted(() => ({ model: 'gpt-4o-mini', enabled: true }))
 
-// Provider configs
-const PROVIDERS: Record<string, { model: string; available: boolean }> = {
-  openai: { model: 'gpt-4o-mini', available: hasOpenAI },
-  anthropic: { model: 'claude-sonnet-4-20250514', available: hasAnthropic },
-}
-
-// Get first available provider
-const defaultProvider = Object.entries(PROVIDERS).find(([, cfg]) => cfg.available)?.[0] || 'openai'
-const defaultModel = PROVIDERS[defaultProvider]?.model || 'gpt-4o-mini'
+vi.mock('../src/generate.js', async (importActual) => {
+  const actual = await importActual<typeof import('../src/generate.js')>()
+  const useFixture = (model: unknown) => fixture.enabled && model === fixture.model
+  return {
+    ...actual,
+    generateObject: vi.fn(async (options: Parameters<typeof actual.generateObject>[0]) => {
+      if (!useFixture(options.model)) return actual.generateObject(options)
+      const count = Number(options.prompt?.match(/exactly (\d+)/)?.[1])
+      return {
+        object: { titles: Array.from({ length: count }, (_, i) => `Fixture title ${i + 1}`) },
+      }
+    }),
+    generateText: vi.fn(async (options: Parameters<typeof actual.generateText>[0]) => {
+      if (!useFixture(options.model)) return actual.generateText(options)
+      const heading = options.prompt?.match(/"(# .*)"/)?.[1]
+      return { text: `${heading}\n\nFixture introduction, sections and conclusion.` }
+    }),
+  }
+})
 
 // ============================================================================
 // Database Setup
@@ -86,7 +95,7 @@ async function createAction(data: {
   total?: number
 }): Promise<Action> {
   return db.createAction({
-    actor: 'test:live',
+    actor: 'test:blog',
     action: data.action,
     object: data.object,
     objectData: data.objectData,
@@ -94,7 +103,10 @@ async function createAction(data: {
   })
 }
 
-async function generateTitles(topic: string, count: number): Promise<{ titles: string[]; action: Action }> {
+async function generateTitles(
+  topic: string,
+  count: number
+): Promise<{ titles: string[]; action: Action }> {
   const action = await createAction({
     action: 'generate',
     object: 'BlogTitles',
@@ -153,10 +165,10 @@ async function generatePosts(
     })
 
     titles.forEach((title, i) => {
-      batch.add(
-        `Write a blog post starting with "# ${title}"\n\nBe concise.`,
-        { customId: `post-${i}`, metadata: { title } }
-      )
+      batch.add(`Write a blog post starting with "# ${title}"\n\nBe concise.`, {
+        customId: `post-${i}`,
+        metadata: { title },
+      })
     })
 
     const { completion } = await batch.submit()
@@ -183,20 +195,13 @@ async function generatePosts(
 // Tests
 // ============================================================================
 
-describeLive('Blog Generation (Live)', () => {
-  beforeAll(() => {
-    console.log('\n🔴 LIVE TEST MODE')
-    console.log(`   Default provider: ${defaultProvider}`)
-    console.log(`   OpenAI available: ${hasOpenAI}`)
-    console.log(`   Anthropic available: ${hasAnthropic}\n`)
-  })
-
+describe('Blog Generation', () => {
   beforeEach(() => {
     resetContext()
     db = createMemoryProvider()
     capturedEvents = []
     db.on('*', (e) => capturedEvents.push(e))
-    configure({ provider: defaultProvider as BatchProvider, model: defaultModel, batchMode: 'immediate' })
+    configure({ provider: 'openai', model: fixture.model, batchMode: 'immediate' })
     clearBatches()
     configureMemoryAdapter({})
   })
@@ -221,15 +226,17 @@ describeLive('Blog Generation (Live)', () => {
       // Verify action tracking
       expect(action.status).toBe('completed')
       expect(action.result).toEqual({ titles })
-    }, 30000)
+    })
 
     it('generates a blog post from a title', async () => {
       const title = 'The Future of AI Development'
       const post = await generatePost(title)
 
       expect(post).toContain(`# ${title}`)
-      expect(post.length).toBeGreaterThan(200)
-    }, 30000)
+      expect(generateText).toHaveBeenLastCalledWith(
+        expect.objectContaining({ model: fixture.model, maxTokens: 800 })
+      )
+    })
 
     it('generates multiple posts from titles', async () => {
       const { titles } = await generateTitles('startup growth', 2)
@@ -242,7 +249,7 @@ describeLive('Blog Generation (Live)', () => {
 
       expect(action.progress).toBe(2)
       expect(action.total).toBe(2)
-    }, 60000)
+    })
   })
 
   // ==========================================================================
@@ -256,8 +263,8 @@ describeLive('Blog Generation (Live)', () => {
       expect(action.action).toBe('generate')
       expect(action.act).toBe('generates')
       expect(action.activity).toBe('generating')
-      expect(action.actor).toBe('test:live')
-    }, 30000)
+      expect(action.actor).toBe('test:blog')
+    })
 
     it('tracks action lifecycle timestamps', async () => {
       const { action } = await generateTitles('test', 2)
@@ -268,7 +275,7 @@ describeLive('Blog Generation (Live)', () => {
       expect(final?.completedAt).toBeInstanceOf(Date)
       expect(final?.startedAt!.getTime()).toBeGreaterThanOrEqual(final?.createdAt!.getTime()!)
       expect(final?.completedAt!.getTime()).toBeGreaterThanOrEqual(final?.startedAt!.getTime()!)
-    }, 30000)
+    })
 
     it('emits events for state transitions', async () => {
       await generateTitles('test', 2)
@@ -279,7 +286,7 @@ describeLive('Blog Generation (Live)', () => {
       expect(eventTypes).toContain('Action.created')
       expect(eventTypes).toContain('Action.started')
       expect(eventTypes).toContain('Action.completed')
-    }, 30000)
+    })
 
     it('stores action result data', async () => {
       const { titles, action } = await generateTitles('AI development', 3)
@@ -287,7 +294,7 @@ describeLive('Blog Generation (Live)', () => {
       const stored = await db.getAction(action.id)
       expect(stored?.result).toEqual({ titles })
       expect(stored?.objectData).toEqual({ topic: 'AI development', count: 3 })
-    }, 30000)
+    })
 
     it('queries actions by status', async () => {
       await generateTitles('topic 1', 2)
@@ -295,7 +302,7 @@ describeLive('Blog Generation (Live)', () => {
 
       const completed = await db.listActions({ status: 'completed' })
       expect(completed.length).toBe(2)
-    }, 60000)
+    })
 
     it('queries events by type pattern', async () => {
       await generateTitles('test', 2)
@@ -305,7 +312,7 @@ describeLive('Blog Generation (Live)', () => {
 
       expect(created.length).toBeGreaterThanOrEqual(1)
       expect(allAction.length).toBeGreaterThanOrEqual(3) // created, started, completed
-    }, 30000)
+    })
   })
 
   // ==========================================================================
@@ -318,14 +325,12 @@ describeLive('Blog Generation (Live)', () => {
     })
 
     it('executes requests immediately', async () => {
-      const start = Date.now()
       const { titles } = await generateTitles('quick test', 2)
-      const elapsed = Date.now() - start
 
       expect(titles).toHaveLength(2)
-      // Should complete in reasonable time (not batched/delayed)
-      expect(elapsed).toBeLessThan(30000)
-    }, 30000)
+      // Nothing was queued as a batch
+      expect(getBatches().size).toBe(0)
+    })
 
     it('tracks progress during sequential generation', async () => {
       const titles = ['Post One', 'Post Two']
@@ -336,7 +341,7 @@ describeLive('Blog Generation (Live)', () => {
       const final = await db.getAction(action.id)
       expect(final?.progress).toBe(2)
       expect(final?.total).toBe(2)
-    }, 60000)
+    })
   })
 
   // ==========================================================================
@@ -352,7 +357,8 @@ describeLive('Blog Generation (Live)', () => {
       const titles = ['Batch Post 1', 'Batch Post 2']
       const { posts, action } = await generatePosts(titles, 'batch')
 
-      expect(posts).toHaveLength(2)
+      expect(posts.map((post) => post.split('\n')[0])).toEqual(titles.map((title) => `# ${title}`))
+      expect(action.result).toEqual({ count: 2 })
 
       // Verify batch was stored
       const batches = getBatches()
@@ -361,7 +367,7 @@ describeLive('Blog Generation (Live)', () => {
       const [, batch] = [...batches.entries()][0]
       expect(batch.items).toHaveLength(2)
       expect(batch.status).toBe('completed')
-    }, 90000)
+    })
 
     it('stores batch metadata', async () => {
       const batch = createBatch({
@@ -376,61 +382,7 @@ describeLive('Blog Generation (Live)', () => {
 
       const stored = getBatches().get(job.id)
       expect(stored?.options.metadata?.task).toBe('test-batch')
-    }, 30000)
-  })
-
-  // ==========================================================================
-  // Multi-Provider Tests
-  // ==========================================================================
-
-  describe('Multi-Provider', () => {
-    it.skipIf(!hasOpenAI)('generates with OpenAI', async () => {
-      configure({ provider: 'openai', model: 'gpt-4o-mini' })
-
-      const { titles } = await generateTitles('OpenAI test', 2)
-      expect(titles).toHaveLength(2)
-      expect(getProvider()).toBe('openai')
-    }, 30000)
-
-    it.skipIf(!hasAnthropic)('generates with Anthropic', async () => {
-      configure({ provider: 'anthropic', model: 'claude-sonnet-4-20250514' })
-
-      const { titles } = await generateTitles('Anthropic test', 2)
-      expect(titles).toHaveLength(2)
-      expect(getProvider()).toBe('anthropic')
-    }, 30000)
-
-    it.skipIf(!hasOpenAI || !hasAnthropic)('switches providers mid-workflow', async () => {
-      // Generate titles with OpenAI
-      configure({ provider: 'openai', model: 'gpt-4o-mini' })
-      const { titles } = await generateTitles('cross-provider test', 2)
-
-      // Generate posts with Anthropic
-      const posts = await withContext(
-        { provider: 'anthropic', model: 'claude-sonnet-4-20250514' },
-        async () => {
-          expect(getProvider()).toBe('anthropic')
-          return Promise.all(titles.slice(0, 1).map(generatePost))
-        }
-      )
-
-      expect(posts).toHaveLength(1)
-      expect(getProvider()).toBe('openai') // restored
-    }, 60000)
-
-    it.skipIf(!hasOpenAI || !hasAnthropic)('runs providers in parallel', async () => {
-      const [openaiResult, anthropicResult] = await Promise.all([
-        withContext({ provider: 'openai', model: 'gpt-4o-mini' }, () =>
-          generateTitles('OpenAI parallel', 2)
-        ),
-        withContext({ provider: 'anthropic', model: 'claude-sonnet-4-20250514' }, () =>
-          generateTitles('Anthropic parallel', 2)
-        ),
-      ])
-
-      expect(openaiResult.titles).toHaveLength(2)
-      expect(anthropicResult.titles).toHaveLength(2)
-    }, 60000)
+    })
   })
 
   // ==========================================================================
@@ -488,8 +440,8 @@ describeLive('Blog Generation (Live)', () => {
 
       const final = await db.getAction(action.id)
       expect(final?.status).toBe('failed')
-      expect(final?.error).toBeDefined()
-    }, 30000)
+      expect(final?.error).toBeTruthy()
+    })
   })
 
   // ==========================================================================
@@ -505,6 +457,107 @@ describeLive('Blog Generation (Live)', () => {
 
       expect(stats.actions.completed).toBe(2)
       expect(stats.events).toBeGreaterThan(0)
-    }, 60000)
+    })
   })
+})
+
+// ============================================================================
+// Live Tests
+// ============================================================================
+
+const skipOpenAI = liveSkipReason('OPENAI_API_KEY')
+const skipAnthropic = liveSkipReason('ANTHROPIC_API_KEY')
+const skipBoth = liveSkipReason('OPENAI_API_KEY+ANTHROPIC_API_KEY')
+
+describe('Blog Generation (Live)', () => {
+  beforeEach(() => {
+    fixture.enabled = false
+    resetContext()
+    db = createMemoryProvider()
+    clearBatches()
+    configureMemoryAdapter({})
+  })
+
+  afterEach(() => {
+    fixture.enabled = true
+    resetContext()
+    clearBatches()
+    db.clear()
+  })
+
+  const single = [
+    ['openai', skipOpenAI],
+    ['anthropic', skipAnthropic],
+  ] as const
+
+  for (const [provider, skipReason] of single) {
+    it.skipIf(skipReason)(
+      liveTitle(`generates titles and posts with ${provider}`, skipReason),
+      async () => {
+        configure({ provider, model: MODELS[provider], batchMode: 'immediate' })
+
+        const { titles } = await generateTitles('building AI products', 2)
+        expect(titles).toHaveLength(2)
+
+        const { posts } = await generatePosts(titles)
+        posts.forEach((post, i) => {
+          expect(post).toContain(`# ${titles[i]}`)
+          expect(post.length).toBeGreaterThan(200)
+        })
+      },
+      120000
+    )
+
+    it.skipIf(skipReason)(
+      liveTitle(`generates a batch of posts with ${provider}`, skipReason),
+      async () => {
+        configure({ provider, model: MODELS[provider], batchMode: 'deferred' })
+
+        const { posts } = await generatePosts(['Batch Post 1', 'Batch Post 2'], 'batch')
+        expect(posts[0]).toContain('# Batch Post 1')
+        expect(posts[1]).toContain('# Batch Post 2')
+      },
+      120000
+    )
+  }
+
+  it.skipIf(skipBoth)(
+    liveTitle('switches providers mid-workflow', skipBoth),
+    async () => {
+      // Generate titles with OpenAI
+      configure({ provider: 'openai', model: MODELS.openai })
+      const { titles } = await generateTitles('cross-provider test', 2)
+
+      // Generate posts with Anthropic
+      const posts = await withContext(
+        { provider: 'anthropic', model: MODELS.anthropic },
+        async () => {
+          expect(getProvider()).toBe('anthropic')
+          return Promise.all(titles.slice(0, 1).map(generatePost))
+        }
+      )
+
+      expect(posts).toHaveLength(1)
+      expect(getProvider()).toBe('openai') // restored
+    },
+    60000
+  )
+
+  it.skipIf(skipBoth)(
+    liveTitle('runs providers in parallel', skipBoth),
+    async () => {
+      const [openaiResult, anthropicResult] = await Promise.all([
+        withContext({ provider: 'openai', model: MODELS.openai }, () =>
+          generateTitles('OpenAI parallel', 2)
+        ),
+        withContext({ provider: 'anthropic', model: MODELS.anthropic }, () =>
+          generateTitles('Anthropic parallel', 2)
+        ),
+      ])
+
+      expect(openaiResult.titles).toHaveLength(2)
+      expect(anthropicResult.titles).toHaveLength(2)
+    },
+    60000
+  )
 })

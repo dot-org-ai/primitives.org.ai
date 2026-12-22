@@ -20,6 +20,7 @@
  * Integration tests against a real ClickHouse instance are out of scope.
  */
 
+import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   ClickHouseProvider,
@@ -195,7 +196,7 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
     // SELECT statements ending in FORMAT JSON
     if (head === 'SELECT') {
       // embeddings JOIN things — vectorSearch
-      if (/FROM\s+\w+\.embeddings\s+FINAL\s+e/i.test(trimmed)) {
+      if (/FROM\s+\w+\.embeddings\s+AS\s+e\s+FINAL/i.test(trimmed)) {
         return jsonResp(vectorSearchFromChStore(store, trimmed))
       }
       // verbs reads
@@ -240,6 +241,8 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
       if (/FROM\s+\w+\.actions/i.test(trimmed)) {
         return jsonResp(queryActionsFromStore(store, trimmed))
       }
+      // The store keeps one row per id, so there is never a second creation to find
+      if (/^SELECT count\(\)/i.test(trimmed)) return jsonResp([{ count: '0' }])
       // things reads
       if (/FROM\s+\w+\.things/i.test(trimmed)) {
         return jsonResp(queryThingsFromStore(store, trimmed))
@@ -254,7 +257,10 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
         const ns = matchEq(trimmed, 'ns') ?? ''
         const type = matchEq(trimmed, 'type') ?? ''
         const id = matchEq(trimmed, 'id') ?? ''
-        store.things.delete(store.thingKey(ns, type, id))
+        const createdAt = trimmed.match(/'createdAt'\) = '([^']+)'/)?.[1]
+        const key = store.thingKey(ns, type, id)
+        if (createdAt && store.things.get(key)?.data['createdAt'] !== createdAt) return ''
+        store.things.delete(key)
         return ''
       }
       if (/FROM\s+\w+\.actions/i.test(trimmed)) {
@@ -647,6 +653,26 @@ describe('ClickHouseProvider — Tier 1 CRUD', () => {
     expect(updated['team']).toBe('eng')
   })
 
+  it('keeps its own createdAt whatever the data says', async () => {
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const created = await adapter.create('User', 'u1', { name: 'Alice', createdAt })
+    expect(created['createdAt']).not.toBe(createdAt)
+
+    await new Promise((r) => setTimeout(r, 5))
+    const updated = await adapter.update('User', 'u1', { createdAt })
+    expect(updated['createdAt']).toBe(created['createdAt'])
+    expect((await adapter.get('User', 'u1'))!['createdAt']).toBe(created['createdAt'])
+    const [row] = store.things.values()
+    expect(String(row!.created_at)).toContain(String(created['createdAt']).slice(11, 23))
+  })
+
+  it('update() removes a field set to undefined', async () => {
+    await adapter.create('User', 'u1', { name: 'Alice', team: 'eng' })
+    const updated = await adapter.update('User', 'u1', { team: undefined })
+    expect(updated).not.toHaveProperty('team')
+    expect(await adapter.get('User', 'u1')).not.toHaveProperty('team')
+  })
+
   it('update() throws EntityNotFoundError for missing rows', async () => {
     await expect(adapter.update('User', 'missing', { x: 1 })).rejects.toThrow()
   })
@@ -790,6 +816,20 @@ describe('ClickHouseProvider — SVO recordAction / queryActions', () => {
     const filtered = await adapter.queryActions({ subject: 'priya', object: 'r1' })
     expect(filtered.length).toBe(1)
     expect(filtered[0]?.object).toBe('r1')
+  })
+
+  it('queryActions() reads and finds rows stored under an earlier status list', async () => {
+    for (const status of ['pending', 'approved', 'running', 'in_progress', 'refused']) {
+      await adapter.recordAction({ verb: 'publish', object: status, status: status as never })
+    }
+    const pending = await adapter.queryActions({ status: 'pending' })
+    expect(pending.map((a) => [a.object, a.status, a.approval])).toEqual([
+      ['pending', 'pending', undefined],
+      ['approved', 'pending', 'approved'],
+    ])
+    const moved = await adapter.queryActions({ status: ['active', 'refused'] })
+    expect(moved.map((a) => a.status)).toEqual(['active', 'active', 'refused'])
+    expect(moved[2]!.completedAt).toBeDefined()
   })
 
   it('queryActions() filters by status', async () => {
@@ -1172,4 +1212,9 @@ describe('ClickHouseProvider — Tier 4 vector search', () => {
     expect(hits[0]?.entity['title']).toBe('Alpha')
     expect(hits[0]?.entity['words']).toBe(3)
   })
+})
+
+createUndoSuite('ClickHouseProvider', {
+  factory: () =>
+    new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' }),
 })

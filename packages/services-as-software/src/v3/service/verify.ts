@@ -34,6 +34,11 @@ export interface VerifyOpts {
   /** Optional explicit fixtures; auto-synthesised when omitted. */
   fixtures?: VerifyFixture[]
   /**
+   * Verifiers for `external` predicates, such as `$.verifiers`. Without it they
+   * come from the process-wide registry. A fixture's own `context` takes priority.
+   */
+  verifiers?: EvaluationContext['verifiers']
+  /**
    * When `true`, verify-time {@link InvocationEvent}s emitted by the cascade
    * walker fan out to the canonical SVO Action log tagged with
    * `cascadeEventTags` (per v3 §10). Emission goes through the configured
@@ -144,6 +149,7 @@ function snapshotVersionVector(svc: ServiceInstance<unknown, unknown>): VersionV
 async function runFixture<TIn, TOut>(
   svc: ServiceInstance<TIn, TOut>,
   fixture: VerifyFixture,
+  verifiers: EvaluationContext['verifiers'],
   events?: InvocationEvent<TOut>[]
 ): Promise<{
   passes: VerificationEvaluatorPass[]
@@ -177,7 +183,11 @@ async function runFixture<TIn, TOut>(
 
   if (failure) return { passes, failure }
 
-  const context: EvaluationContext = { output: deliveredOutput, ...fixture.context }
+  const context: EvaluationContext = {
+    output: deliveredOutput,
+    ...(verifiers && { verifiers }),
+    ...fixture.context,
+  }
   const reject = (detail: string) => ({ passes, failure: { reason: 'predicate-failed', detail } })
   // An explicit fixture can repeat the contract. Run a shared predicate
   // only once, especially when it calls an external verifier.
@@ -227,7 +237,7 @@ export async function verifyService<TIn, TOut>(
     opts?.emitToCascadeEventLog === true ? [] : undefined
 
   for (const [index, fixture] of fixtures.entries()) {
-    const { passes, failure } = await runFixture(svc, fixture, events)
+    const { passes, failure } = await runFixture(svc, fixture, opts?.verifiers, events)
     evaluatorPasses.push(...passes)
     if (failure) failures.push(failure)
     else passingFixtures.push(`${reportId}#fixture-${index}`)

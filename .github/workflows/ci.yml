@@ -24,13 +24,14 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm verify:entrypoints
 
   verification:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        suite: [contracts, workflow-workers]
+        suite: [contracts, workflow-workers, database-workers]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,3 +66,8 @@ jobs:
           pnpm exec turbo build --filter=ai-workflows...
           pnpm --filter ai-workflows test:sm-workers
           pnpm --filter ai-workflows exec vitest run --config vitest.workers.config.ts
+      - name: Run database tests that require Durable Objects
+        if: matrix.suite == 'database-workers'
+        run: |
+          pnpm exec turbo build --filter=ai-database...
+          pnpm --filter ai-database test:workers

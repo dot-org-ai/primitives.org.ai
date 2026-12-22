@@ -137,7 +137,7 @@ export type {
 // ----------------------------------------------------------------------------
 
 export { verifyService } from './service/verify.js'
-export { publishService } from './service/publish.js'
+export { publishService, recoverPublication } from './service/publish.js'
 export { requiresReverify, BEHAVIORAL_FIELDS } from './service/reverify-policy.js'
 
 // Predicate evaluator (cluster-1 sb-v3-migration gap-fix)
@@ -151,11 +151,12 @@ export type {
 
 // External-verifier registry for `kind: 'external'` predicates
 export {
+  verifiers,
   registerVerifier,
   getVerifier,
   __resetVerifiersForTests,
 } from './service/external-verifiers.js'
-export type { ExternalVerifier, ExternalVerifierResult } from './service/external-verifiers.js'
+export type { ExternalVerifier, ExternalVerifierResult, VerifierSet } from './service/external-verifiers.js'
 
 export {
   // Async repo factory accessors + configure functions (round 5+)
@@ -164,6 +165,7 @@ export {
   configureMarketplaceRepo,
   configureRuntimeUnitRepo,
   __resetMarketplaceReposForTests,
+  listingAudiences,
   // Adapter implementations
   InMemoryMarketplaceRepo,
   InMemoryRuntimeUnitRepo,
@@ -214,6 +216,19 @@ export type {
   ClarificationResponse,
   InvokeOpts,
   WorkerRef,
+  DisputeCase,
+  DisputeErrorCode,
+  DisputeAuthority,
+  DisputeRepo,
+  DisputeRecord,
+  DisputeTerms,
+  ServiceDispute,
+  DisputeReview,
+  DisputeRemedy,
+  DisputeDecisionInput,
+  DisputeDecision,
+  DisputeReceipt,
+  DisputeReceiptClaim,
 } from './invoke/index.js'
 export {
   TRANSITIONS,
@@ -222,6 +237,18 @@ export {
   canTransition,
   InvocationHandleImpl,
   createInvocationHandle,
+  DisputeError,
+  loadDispute,
+  escalateDispute,
+  decideDispute,
+  completeDisputeRemedy,
+  getDisputeRepo,
+  configureDisputeRepo,
+  configureDisputeAuthority,
+  __resetDisputesForTests,
+  InMemoryDisputeRepo,
+  AiDatabaseDisputeRepo,
+  DisputeRepoSchema,
 } from './invoke/index.js'
 
 // ----------------------------------------------------------------------------

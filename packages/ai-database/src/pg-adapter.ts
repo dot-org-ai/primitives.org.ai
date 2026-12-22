@@ -103,6 +103,12 @@
  * @packageDocumentation
  */
 
+import {
+  isTerminalActionStatus,
+  normalizeActionStatus,
+  storedActionStatuses,
+} from 'digital-objects/action-status'
+import type { ActionState } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
 import type {
@@ -126,7 +132,8 @@ import {
   validateListOptions,
   validateSearchOptions,
 } from './validation.js'
-import { EntityNotFoundError } from './errors.js'
+import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
+import { updateEntity } from './merge-entity.js'
 
 // =============================================================================
 // Executor shape — driver-agnostic
@@ -138,6 +145,9 @@ import { EntityNotFoundError } from './errors.js'
  * Returns rows as plain objects. Both `@neondatabase/serverless`'s `neon()`
  * function and `postgres.js`'s `sql.unsafe()` (used through
  * {@link createPgClientExecutor}) match this signature.
+ *
+ * Must return the rows of `INSERT ... RETURNING` too. create() reads them to tell whether the id
+ * was free, and reports a conflict when there are none.
  *
  * @param sql - Parameterised SQL with `$1`, `$2`, ... placeholders.
  * @param params - Positional parameter values. May be `undefined` for queries
@@ -526,11 +536,14 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const now = new Date().toISOString()
     const payload = { ...data, createdAt: now, updatedAt: now }
 
-    await this.executor(
+    // An id is unique in its namespace, whatever its type
+    const inserted = await this.executor(
       `INSERT INTO ${this.schema}.things (ns, id, type, data) VALUES ($1, $2, $3, $4::jsonb)
-       ON CONFLICT ON CONSTRAINT things_pk DO NOTHING`,
+       ON CONFLICT ON CONSTRAINT things_pk DO NOTHING
+       RETURNING id`,
       [this.namespace, entityId, type, JSON.stringify(payload)]
     )
+    if (inserted.length === 0) throw new EntityAlreadyExistsError(type, entityId, 'create')
 
     return { ...payload, $id: entityId, $type: type }
   }
@@ -547,7 +560,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const existing = await this.get(type, id)
     if (!existing) throw new EntityNotFoundError(type, id, 'update')
     const { $id: _id, $type: _type, ...rest } = existing as Record<string, unknown>
-    const merged = { ...rest, ...data, updatedAt: new Date().toISOString() }
+    const merged = updateEntity(rest, data)
 
     await this.executor(
       `UPDATE ${this.schema}.things SET data = $1::jsonb, updated_at = now()
@@ -578,6 +591,14 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       [this.namespace, id]
     )
     return true
+  }
+
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    await this.executor(
+      `DELETE FROM ${this.schema}.things
+       WHERE ns = $1 AND type = $2 AND id = $3 AND data->>'createdAt' = $4`,
+      [this.namespace, type, id, created['createdAt']]
+    )
   }
 
   // ===========================================================================
@@ -662,17 +683,14 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   // ===========================================================================
 
   async recordAction<T extends Record<string, unknown> = Record<string, unknown>>(
-    input: Omit<SVOAction<T>, 'id' | 'createdAt' | 'status'> & {
+    input: Omit<SVOAction<T>, 'id' | 'createdAt' | keyof ActionState> & {
       status?: SVOAction['status']
     }
   ): Promise<SVOAction<T>> {
     const id = genId()
     const status = input.status ?? 'pending'
     const createdAt = new Date()
-    const completedAt =
-      status === 'completed' || status === 'failed' || status === 'cancelled'
-        ? createdAt
-        : undefined
+    const completedAt = isTerminalActionStatus(status) ? createdAt : undefined
 
     await this.executor(
       `INSERT INTO ${this.schema}.actions
@@ -736,7 +754,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       }
     }
     if (query.status) {
-      const statuses = Array.isArray(query.status) ? query.status : [query.status]
+      const statuses = [query.status].flat().flatMap(storedActionStatuses)
       const placeholders = statuses.map(() => `$${n++}`).join(', ')
       conditions.push(`status IN (${placeholders})`)
       for (const s of statuses) params.push(s)
@@ -767,7 +785,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       const action: SVOAction<T> = {
         id: String(row['id']),
         verb: String(row['verb']),
-        status: (row['status'] as SVOAction['status']) ?? 'pending',
+        ...normalizeActionStatus(row['status'] ?? 'pending'),
         createdAt: asDate(row['created_at']) ?? new Date(0),
       }
       const subject = asString(row['subject'])
@@ -918,10 +936,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     }
     for (const a of actions) {
       const status = a.status ?? 'pending'
-      const completedAt =
-        status === 'completed' || status === 'failed' || status === 'cancelled'
-          ? now.toISOString()
-          : null
+      const completedAt = isTerminalActionStatus(status) ? now.toISOString() : null
       params.push(
         this.namespace,
         a.id ?? genId(),

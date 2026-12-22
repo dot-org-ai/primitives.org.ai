@@ -1,5 +1,5 @@
 /**
- * Schema and Migrations Tests for ai-database DO SQLite (RED phase)
+ * Schema and Migrations Tests for ai-database DO SQLite
  *
  * Tests schema management and migrations in Durable Object SQLite storage:
  * - _schema table for storing entity type definitions
@@ -11,9 +11,6 @@
  * Uses @cloudflare/vitest-pool-workers for real Cloudflare Workers execution.
  * NO MOCKS - tests run against real Durable Objects with SQLite storage.
  *
- * These tests SHOULD FAIL initially because schema management is not implemented yet.
- * This is the RED phase of TDD - we define the expected behavior first.
- *
  * Bead: aip-r7vl
  *
  * @packageDocumentation
@@ -22,10 +19,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { env } from 'cloudflare:test'
 
-// ============================================================================
-// This import will FAIL because DatabaseDO is not exported from worker.ts yet.
-// That is intentional -- this is the RED phase of TDD.
-// ============================================================================
 import { DatabaseDO } from '../../src/worker.js'
 
 // ============================================================================
@@ -999,5 +992,84 @@ describe('Schema - concurrent safety', () => {
 
     // Write should eventually succeed (after lock release) or be rejected during migration
     expect([200, 409, 503]).toContain(writeResult.status)
+  })
+})
+
+// ============================================================================
+// 11. Refused changes
+// ============================================================================
+
+describe('Schema - refused changes', () => {
+  let stub: DurableObjectStub
+
+  beforeEach(() => {
+    stub = getStub()
+  })
+
+  it.each([
+    ['a schema that is not an object', ['User']],
+    ['a field without a definition', { User: { name: 1 } }],
+    ['an unknown constraint', { User: { name: 'string @uniqe' } }],
+    ['a limit that is not a number', { User: { age: 'number @min(low)' } }],
+    ['a broken pattern', { User: { name: 'string @pattern("(")' } }],
+    ['a default of the wrong type', { User: { age: 'number = "old"' } }],
+  ])('should reject %s and keep the version', async (_, schema) => {
+    const res = await doJSON(stub, '/schema', schema)
+    expect(res.status).toBe(400)
+
+    const version = await doRequest(stub, '/schema/version')
+    expect(await version.json()).toEqual({ version: 0 })
+  })
+
+  it('should undo the whole change when existing records break @unique', async () => {
+    for (const id of ['a', 'b']) {
+      await insertData(stub, { id, type: 'User', data: { email: 'same@example.com' } })
+    }
+
+    const res = await doJSON(stub, '/schema', {
+      User: { email: 'string @unique', status: 'string = "active"' },
+    })
+
+    expect(res.status).toBe(409)
+    expect(await (await doRequest(stub, '/schema')).json()).toEqual({})
+    const record = (await (await doRequest(stub, '/data/a')).json()) as Record<string, unknown>
+    expect(record.data).toEqual({ email: 'same@example.com' })
+  })
+
+  it('should undo the statements that ran before a migration failed', async () => {
+    await insertData(stub, { id: 'a', type: 'User', data: { name: 'Alice' } })
+
+    const res = await doJSON(stub, '/schema/migrate', {
+      version: 1,
+      up: "UPDATE _data SET data = '{}'; UPDATE missing_table SET x = 1;",
+    })
+
+    expect(res.status).toBe(400)
+    const record = (await (await doRequest(stub, '/data/a')).json()) as Record<string, unknown>
+    expect(record.data).toEqual({ name: 'Alice' })
+    expect(await (await doRequest(stub, '/schema/migrations')).json()).toEqual([])
+  })
+
+  it('should refuse a migration that is not after the current version', async () => {
+    await runMigration(stub, { version: 2, up: 'SELECT 1' })
+
+    const res = await doJSON(stub, '/schema/migrate', { version: 2, up: 'SELECT 1' })
+    expect(res.status).toBe(409)
+  })
+
+  it('should keep the version when the same schema is set again', async () => {
+    await setSchema(stub, { User: { name: 'string' } })
+    expect(await setSchema(stub, { User: { name: 'string' } })).toMatchObject({ version: 1 })
+  })
+
+  it('should let a record keep its own unique value and refuse a taken one', async () => {
+    await setSchema(stub, { User: { email: 'string @unique' } })
+    await insertData(stub, { id: 'a', type: 'User', data: { email: 'a@example.com' } })
+    await insertData(stub, { id: 'b', type: 'User', data: { email: 'b@example.com' } })
+
+    const own = await doJSON(stub, '/data/a', { data: { email: 'a@example.com' } }, 'PATCH')
+    expect(own.status).toBe(200)
+    const taken = await doJSON(stub, '/data/a', { data: { email: 'b@example.com' } }, 'PATCH')
+    expect(taken.status).toBe(409)
   })
 })

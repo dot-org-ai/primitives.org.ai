@@ -21,6 +21,7 @@
  * @packageDocumentation
  */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 import { DataLoader, lookupReference, matchedType } from './dataloader.js'
 import type { DBProvider } from './schema.js'
 import type { createRelationHydrator } from './schema/resolve.js'
@@ -142,7 +143,7 @@ export interface ForEachActionsAPI {
 export interface ForEachActionState {
   id: string
   type: string
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatusType
   progress?: number
   total?: number
   data: {

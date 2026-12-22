@@ -7,6 +7,7 @@
 import type { FunctionRef, HumanFunctionRef } from 'digital-tools'
 
 import { validateTriggers } from '../binding.js'
+import { reviewWindow } from '../invoke/dispute.js'
 import { createInvocationHandle } from '../invoke/runtime.js'
 import type { ServiceSpec } from '../service-spec.js'
 import type { ServiceInstance } from '../service.js'
@@ -198,6 +199,9 @@ export function define<TIn, TOut>(
   //     collections-handoff, human-agent, sdr-review, etc.). Triggers with
   //     `action !== 'route-to'` skip the target check.
   validateTriggers(expanded.binding.cascade, expanded.binding.triggers, expanded.name)
+
+  // 2c. Reject a dispute review window outside the ADR-0008 limits.
+  reviewWindow(expanded.oversight?.maxDwell?.ESCALATED_TO_HUMAN_REVIEW)
 
   // 3. Resolve archetype + merge defaults.
   const archetype = archetypes.get(expanded.archetype)

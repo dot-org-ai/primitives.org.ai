@@ -8,9 +8,10 @@
  * - RDB search(): (type: string, filter: Filter, options?: SearchOptions) => Promise<Entity[]>
  *
  * This adapter:
- * 1. Converts ai-database's string query to RDB's Filter object (using $regex for text search)
- * 2. Normalizes RDB entities (id/type) to ai-database format ($id/$type)
- * 3. Maintains full compatibility with ai-database's DBProvider interface
+ * 1. Matches search text itself. RDB compiles its `$regex` filter to the REGEXP operator, which
+ *    SQLite has no function for
+ * 2. Reads page by page, because RDB returns at most 100 rows unless asked for more
+ * 3. Normalizes RDB entities (id/type) to ai-database format ($id/$type)
  *
  * @example
  * ```ts
@@ -31,7 +32,7 @@
  *   Post: { title: 'string', author: '->User' }
  * })
  *
- * // search() works with string queries (adapter converts to Filter)
+ * // search() works with string queries (the adapter matches the text)
  * const results = await db.Post.search('TypeScript')
  * ```
  *
@@ -40,6 +41,7 @@
 
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
+import { mergeEntity } from './merge-entity.js'
 
 /**
  * RDB Entity interface (from @dotdo/rdb)
@@ -54,26 +56,6 @@ interface RDBEntity {
 }
 
 /**
- * RDB Filter type (from @dotdo/rdb)
- *
- * MongoDB-style filter operators for search operations.
- */
-type FilterOperator =
-  | { $eq: unknown }
-  | { $ne: unknown }
-  | { $gt: number | string }
-  | { $gte: number | string }
-  | { $lt: number | string }
-  | { $lte: number | string }
-  | { $in: unknown[] }
-  | { $nin: unknown[] }
-  | { $regex: string }
-  | { $exists: boolean }
-
-type FilterValue = unknown | FilterOperator
-type Filter = Record<string, FilterValue>
-
-/**
  * RDB DBProvider interface (from @dotdo/rdb)
  *
  * Simplified interface for adapter compatibility.
@@ -83,11 +65,6 @@ interface RDBProvider {
   list(
     type: string,
     options?: { limit?: number; offset?: number; orderBy?: string; order?: 'asc' | 'desc' }
-  ): Promise<RDBEntity[]>
-  search(
-    type: string,
-    filter: Filter,
-    options?: { limit?: number; offset?: number }
   ): Promise<RDBEntity[]>
   create(type: string, data: Record<string, unknown>, id?: string): Promise<RDBEntity>
   update(type: string, id: string, data: Record<string, unknown>): Promise<RDBEntity>
@@ -118,61 +95,62 @@ interface RDBProvider {
 /**
  * Normalizes an RDB entity to ai-database format
  *
- * RDB uses: { id: 'xxx', type: 'User', name: 'John' }
- * ai-database uses: { $id: 'xxx', $type: 'User', name: 'John' }
+ * RDB uses: { id: 'xxx', type: 'User', name: 'John', _created_at: '...', _updated_at: '...' }
+ * ai-database uses: { $id: 'xxx', $type: 'User', name: 'John', createdAt: '...', updatedAt: '...' }
  */
 function normalizeEntity(entity: RDBEntity): Record<string, unknown> {
-  const { id, type, ...rest } = entity
-  return {
-    $id: id,
-    $type: type,
-    ...rest,
-  }
+  const { id, type, _created_at: createdAt, _updated_at: updatedAt, ...rest } = entity
+  return { ...rest, $id: id, $type: type, createdAt, updatedAt }
 }
 
-/**
- * Default fields to search when no specific fields are provided.
- * These are common text fields found in most entity types.
- */
-const DEFAULT_SEARCH_FIELDS = ['title', 'name', 'content', 'description', 'body', 'text']
+type Entity = Record<string, unknown>
 
-/**
- * Converts a string search query to an RDB Filter object
- *
- * By default, creates a $regex filter that searches across all string fields.
- * If fields option is provided, restricts search to those fields.
- *
- * @param query - The search string
- * @param field - The specific field to search
- * @returns Filter object for RDB search()
- */
-function stringQueryToFilter(query: string, field: string): Filter {
-  // Escape regex special characters in the query
-  const escapedQuery = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const PAGE_SIZE = 1000
 
-  return {
-    [field]: { $regex: escapedQuery },
-  }
+/** RDB binds one SQL parameter per related entity, and Durable Objects allow 100 per statement */
+const RELATED_PAGE_SIZE = 100
+
+/** Set by the provider, so not part of the text that search() matches by default */
+const METADATA_FIELDS = new Set(['$id', '$type', 'createdAt', 'updatedAt'])
+
+function matchesWhere(entity: Entity, where: Entity = {}): boolean {
+  return Object.entries(where).every(([field, value]) => entity[field] === value)
 }
 
-/**
- * Get the list of fields to search
- *
- * @param options - Search options that may include specific fields
- * @returns Array of field names to search
- */
-function getSearchFields(options?: SearchOptions): string[] {
-  if (options?.fields && options.fields.length > 0) {
-    return options.fields
-  }
-  return DEFAULT_SEARCH_FIELDS
+function containsText(entity: Entity, text: string, fields?: string[]): boolean {
+  const searched = fields?.length
+    ? fields.filter((field) => Object.hasOwn(entity, field))
+    : Object.keys(entity).filter((field) => !METADATA_FIELDS.has(field))
+  return searched.some((field) => {
+    const value = entity[field]
+    const content = typeof value === 'string' ? value : JSON.stringify(value) ?? ''
+    return content.toLowerCase().includes(text)
+  })
+}
+
+function sortBy(entities: Entity[], field: string, order: ListOptions['order']): Entity[] {
+  const direction = order === 'desc' ? -1 : 1
+  return entities.sort((a, b) => {
+    const left = a[field] as string | number | null | undefined
+    const right = b[field] as string | number | null | undefined
+    if (left === right) return 0
+    if (left == null) return direction
+    if (right == null) return -direction
+    return left < right ? -direction : left > right ? direction : 0
+  })
+}
+
+function paginate(entities: Entity[], { offset = 0, limit }: ListOptions = {}): Entity[] {
+  return entities.slice(offset, limit === undefined ? undefined : offset + limit)
 }
 
 /**
  * RDB Provider Adapter
  *
  * Wraps an RDB DBProvider to make it compatible with ai-database's DBProvider interface.
- * The primary adaptation is converting string search queries to RDB Filter objects.
+ *
+ * Filtering, searching and sorting happen here, over every row of the type. Only a list() without
+ * `where` and `orderBy` reads just the rows it returns.
  */
 export class RDBProviderAdapter implements DBProvider {
   private rdb: RDBProvider
@@ -194,134 +172,53 @@ export class RDBProviderAdapter implements DBProvider {
     return entity ? normalizeEntity(entity) : null
   }
 
-  /**
-   * List entities of a type
-   *
-   * If a `where` filter is provided, we apply it client-side after fetching
-   * since RDB's list() method doesn't support where filters natively.
-   */
-  async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
-    const listOptions: {
-      limit?: number
-      offset?: number
-      orderBy?: string
-      order?: 'asc' | 'desc'
-    } = {}
-
-    // If we have where filters, we need to fetch all and filter client-side
-    // We apply pagination after filtering
-    const hasWhereFilter = options?.where && Object.keys(options.where).length > 0
-
-    if (!hasWhereFilter) {
-      if (options?.limit !== undefined) {
-        listOptions.limit = options.limit
-      }
-      if (options?.offset !== undefined) {
-        listOptions.offset = options.offset
-      }
-    }
-
-    if (options?.orderBy !== undefined) {
-      listOptions.orderBy = options.orderBy
-    }
-    if (options?.order !== undefined) {
-      listOptions.order = options.order
-    }
-
-    let entities = await this.rdb.list(type, listOptions)
-
-    // Apply where filter client-side
-    if (hasWhereFilter && options?.where) {
-      const whereFilter = options.where
-      entities = entities.filter((entity) => {
-        for (const [key, value] of Object.entries(whereFilter)) {
-          if (entity[key] !== value) {
-            return false
-          }
-        }
-        return true
+  /** Read every entity of a type. Ordering by id keeps the pages from overlapping. */
+  private async all(type: string): Promise<Entity[]> {
+    const entities = new Map<string, Entity>()
+    for (let offset = 0; ; offset += PAGE_SIZE) {
+      const page = await this.rdb.list(type, {
+        limit: PAGE_SIZE,
+        offset,
+        orderBy: 'id',
+        order: 'asc',
       })
+      for (const entity of page) entities.set(entity.id, normalizeEntity(entity))
+      if (page.length < PAGE_SIZE) return [...entities.values()]
     }
-
-    let results = entities.map(normalizeEntity)
-
-    // Apply pagination after client-side filtering
-    if (hasWhereFilter) {
-      if (options?.offset) {
-        results = results.slice(options.offset)
-      }
-      if (options?.limit) {
-        results = results.slice(0, options.limit)
-      }
-    }
-
-    return results
   }
 
   /**
-   * Search entities using a string query
+   * List entities of a type, ordered by id unless `orderBy` is given
+   */
+  async list(type: string, options: ListOptions = {}): Promise<Record<string, unknown>[]> {
+    const { where, orderBy, order, limit, offset = 0 } = options
+    if (!where && !orderBy && limit !== undefined) {
+      const page = await this.rdb.list(type, { limit, offset, orderBy: 'id', order: 'asc' })
+      return page.map(normalizeEntity)
+    }
+
+    const entities = (await this.all(type)).filter((entity) => matchesWhere(entity, where))
+    if (orderBy) sortBy(entities, orderBy, order)
+    return paginate(entities, options)
+  }
+
+  /**
+   * Find entities whose text contains `query`, ignoring case
    *
-   * This is the key adaptation point:
-   * - ai-database expects: search(type, query: string)
-   * - RDB expects: search(type, filter: Filter)
-   *
-   * The adapter converts the string query to $regex Filters for text search.
-   * Since RDB doesn't support $or at the top level, we search each field
-   * separately and deduplicate results.
+   * Looks at every field, or only at `options.fields`.
    */
   async search(
     type: string,
     query: string,
-    options?: SearchOptions
+    options: SearchOptions = {}
   ): Promise<Record<string, unknown>[]> {
-    const fields = getSearchFields(options)
-    const seenIds = new Set<string>()
-    const results: Record<string, unknown>[] = []
-
-    // Search each field and collect unique results
-    // This is necessary because RDB doesn't support $or at the top level
-    for (const field of fields) {
-      const filter = stringQueryToFilter(query, field)
-
-      try {
-        const entities = await this.rdb.search(type, filter, {
-          // Don't apply limit/offset per-field, we'll apply after deduplication
-        })
-
-        for (const entity of entities) {
-          if (!seenIds.has(entity.id)) {
-            seenIds.add(entity.id)
-            results.push(normalizeEntity(entity))
-          }
-        }
-      } catch {
-        // Field might not exist on this entity type, continue to next field
-      }
-    }
-
-    // Apply where filter client-side
-    let finalResults = results
-    if (options?.where && Object.keys(options.where).length > 0) {
-      const whereFilter = options.where
-      finalResults = finalResults.filter((entity) => {
-        for (const [key, value] of Object.entries(whereFilter)) {
-          if (entity[key] !== value) {
-            return false
-          }
-        }
-        return true
-      })
-    }
-
-    // Apply limit and offset after collecting and filtering all results
-    if (options?.offset) {
-      finalResults = finalResults.slice(options.offset)
-    }
-    if (options?.limit) {
-      finalResults = finalResults.slice(0, options.limit)
-    }
-
-    return finalResults
+    const text = query.toLowerCase()
+    const { where, orderBy, order, fields } = options
+    const entities = (await this.all(type)).filter(
+      (entity) => matchesWhere(entity, where) && containsText(entity, text, fields)
+    )
+    if (orderBy) sortBy(entities, orderBy, order)
+    return paginate(entities, options)
   }
 
   /**
@@ -345,7 +242,8 @@ export class RDBProviderAdapter implements DBProvider {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const entity = await this.rdb.update(type, id, data)
-    return normalizeEntity(entity)
+    // RDB stores JSON, which has no undefined, but returns the fields it was given
+    return mergeEntity(normalizeEntity(entity), {})
   }
 
   /**
@@ -354,28 +252,26 @@ export class RDBProviderAdapter implements DBProvider {
    * @returns true if deleted, false if entity didn't exist
    */
   async delete(type: string, id: string): Promise<boolean> {
-    try {
-      // Check if entity exists first
-      const existing = await this.rdb.get(type, id)
-      if (!existing) {
-        return false
-      }
-
-      await this.rdb.delete(type, id)
-      return true
-    } catch {
-      return false
-    }
+    if (!(await this.rdb.get(type, id))) return false
+    await this.rdb.delete(type, id)
+    return true
   }
 
   /**
    * Get related entities
    */
   async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
-    const entities = await this.rdb.related(type, id, relation, {
-      direction: 'outgoing',
-    })
-    return entities.map(normalizeEntity)
+    const entities = new Map<string, Entity>()
+    for (let offset = 0; ; offset += RELATED_PAGE_SIZE) {
+      const page = await this.rdb.related(type, id, relation, {
+        direction: 'outgoing',
+        limit: RELATED_PAGE_SIZE,
+        offset,
+      })
+      // A short page can be a full one whose targets were partly deleted, so only an empty one ends
+      if (page.length === 0) return [...entities.values()]
+      for (const entity of page) entities.set(entity.id, normalizeEntity(entity))
+    }
   }
 
   /**

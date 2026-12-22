@@ -19,6 +19,7 @@ import type {
   UrlOptions,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
+import { base64url, sha1 } from '../signing.js'
 
 const CLOUDINARY_API_VERSION = 'v1_1'
 
@@ -87,6 +88,15 @@ export const cloudinaryInfo: ProviderInfo = {
 }
 
 /**
+ * Sign the part of a delivery URL that follows the signature
+ *
+ * @see https://cloudinary.com/documentation/delivery_url_signatures
+ */
+export async function signDeliveryPath(path: string, apiSecret: string): Promise<string> {
+  return `s--${base64url(await sha1(path + apiSecret)).slice(0, 8)}--`
+}
+
+/**
  * Create Cloudinary media provider
  */
 export function createCloudinaryProvider(config: ProviderConfig): MediaProvider {
@@ -103,18 +113,8 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
     return 'Basic ' + Buffer.from(`${apiKey}:${apiSecret}`).toString('base64')
   }
 
-  function buildTransformUrl(
-    publicId: string,
-    resourceType: string,
-    transforms?: TransformOptions
-  ): string {
-    const protocol = secure ? 'https' : 'http'
-    const baseUrl = `${protocol}://res.cloudinary.com/${cloudName}`
-
-    if (!transforms) {
-      return `${baseUrl}/${resourceType}/upload/${publicId}`
-    }
-
+  /** The transformation and public ID, which is the part of the URL a signature covers. */
+  function deliveryPath(publicId: string, transforms: TransformOptions = {}): string {
     const parts: string[] = []
     if (transforms.width) parts.push(`w_${transforms.width}`)
     if (transforms.height) parts.push(`h_${transforms.height}`)
@@ -122,8 +122,12 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
     if (transforms.quality) parts.push(`q_${transforms.quality}`)
     if (transforms.format) parts.push(`f_${transforms.format}`)
 
-    const transformation = parts.length > 0 ? parts.join(',') + '/' : ''
-    return `${baseUrl}/${resourceType}/upload/${transformation}${publicId}`
+    return parts.length > 0 ? `${parts.join(',')}/${publicId}` : publicId
+  }
+
+  function deliveryUrl(resourceType: string, path: string): string {
+    const protocol = secure ? 'https' : 'http'
+    return `${protocol}://res.cloudinary.com/${cloudName}/${resourceType}/upload/${path}`
   }
 
   return {
@@ -394,31 +398,31 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
         throw new Error(`Asset not found: ${assetId}`)
       }
 
-      return buildTransformUrl(assetId, asset.resourceType, transformations)
+      return deliveryUrl(asset.resourceType, deliveryPath(assetId, transformations))
     },
 
     async getUrl(assetId: string, options?: UrlOptions): Promise<string> {
+      if (options?.expiration) {
+        throw new Error(
+          'Cloudinary delivery URLs cannot expire: a URL signature does not cover an expiration time'
+        )
+      }
+
       // Get asset to determine resource type
       const asset = await this.get(assetId)
       if (!asset) {
         throw new Error(`Asset not found: ${assetId}`)
       }
 
-      let url = buildTransformUrl(assetId, asset.resourceType, options?.transformation)
-
-      // Add signed URL parameters if requested
-      if (options?.signed) {
-        // For signed URLs, we'd need to implement signature generation
-        // This is a simplified version - production would need proper signing
-        const timestamp = options.expiration
-          ? Math.floor(options.expiration.getTime() / 1000)
-          : Math.floor(Date.now() / 1000) + 3600 // 1 hour default
-
-        // Note: This would need proper signature generation in production
-        url += `?timestamp=${timestamp}`
+      if (!options?.signed) {
+        return deliveryUrl(asset.resourceType, deliveryPath(assetId, options?.transformation))
       }
 
-      return url
+      // Cloudinary checks the signature against the public ID as encoded in the URL
+      const encodedId = encodeURIComponent(assetId).replace(/%3A/g, ':').replace(/%2F/g, '/')
+      const path = deliveryPath(encodedId, options.transformation)
+      const signature = await signDeliveryPath(path, apiSecret)
+      return deliveryUrl(asset.resourceType, `${signature}/${path}`)
     },
   }
 }

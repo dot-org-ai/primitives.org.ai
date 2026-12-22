@@ -1589,6 +1589,7 @@ export interface TransformOptions {
 export interface UrlOptions {
   transformation?: TransformOptions
   signed?: boolean
+  /** Adapters that cannot enforce an expiration reject this option */
   expiration?: Date
 }
 

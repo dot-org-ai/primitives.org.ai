@@ -14,7 +14,7 @@
  *
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const provider = createWorkerProvider(env.AI_DATABASE.connect('my-ns'))
+ *     const provider = createWorkerProvider(env.AI_DATABASE.open('my-ns'))
  *     const posts = await provider.list('Post')
  *     return Response.json(posts)
  *   }
@@ -27,7 +27,7 @@
  * import { DB } from 'ai-database'
  * import { createWorkerProvider } from 'ai-database/worker'
  *
- * const provider = createWorkerProvider(env.AI_DATABASE.connect('my-ns'))
+ * const provider = createWorkerProvider(env.AI_DATABASE.open('my-ns'))
  * const { Post } = DB(schema, { provider })
  *
  * const posts = await Post.list()
@@ -59,7 +59,7 @@ import type {
  * Interface for the DatabaseServiceCore methods exposed via RPC.
  *
  * This matches the methods available on DatabaseServiceCore from ../worker.ts.
- * When using Cloudflare Workers service bindings, the worker.connect() method
+ * When using Cloudflare Workers service bindings, the worker.open() method
  * returns an object with these RPC methods.
  */
 export interface DatabaseWorkerService {
@@ -72,6 +72,7 @@ export interface DatabaseWorkerService {
   create(type: string, data: Record<string, unknown>, id?: string): Promise<Record<string, unknown>>
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
   delete(type: string, id: string): Promise<boolean>
+  undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void>
 
   // Search Operations
   search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
@@ -174,7 +175,7 @@ export interface WorkerProviderOptions {
  * This adapter bridges the gap between the Cloudflare Worker RPC interface
  * and the DBProvider interface used by ai-database's DB() factory.
  *
- * @param worker - The worker service binding (from env.AI_DATABASE.connect())
+ * @param worker - The worker service binding (from env.AI_DATABASE.open())
  * @param options - Optional configuration
  * @returns A DBProviderExtended that delegates to the worker service
  *
@@ -184,7 +185,7 @@ export interface WorkerProviderOptions {
  * export default {
  *   async fetch(request: Request, env: Env) {
  *     // Connect to the ai-database worker service
- *     const service = env.AI_DATABASE.connect('my-namespace')
+ *     const service = env.AI_DATABASE.open('my-namespace')
  *
  *     // Create a provider from the service
  *     const provider = createWorkerProvider(service)
@@ -263,6 +264,10 @@ export function createWorkerProvider(
 
     async delete(type: string, id: string): Promise<boolean> {
       return worker.delete(type, id)
+    },
+
+    async undoCreate(type, id, created) {
+      return worker.undoCreate(type, id, created)
     },
 
     async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
@@ -538,6 +543,7 @@ export function createBasicWorkerProvider(
     create: full.create,
     update: full.update,
     delete: full.delete,
+    ...(full.undoCreate && { undoCreate: full.undoCreate }),
     related: full.related,
     relate: full.relate,
     unrelate: full.unrelate,

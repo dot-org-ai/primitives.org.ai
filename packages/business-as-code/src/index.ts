@@ -86,6 +86,29 @@ export {
   type OperationStatus,
 } from './operations.js'
 
+// Change, Decision and Setting
+export {
+  CHANGE_STATUSES,
+  decideChange,
+  openChange,
+  type Change,
+  type ChangeEdit,
+  type ChangeStatus,
+  type DecideChangeInput,
+  type DecideChangeResult,
+  type Decision,
+  type OpenChangeInput,
+  type Version,
+  type Versions,
+} from './changes.js'
+export {
+  resolveSetting,
+  type ResolvedSetting,
+  type Setting,
+  type SettingDefault,
+  type SettingSources,
+} from './settings.js'
+
 // Export all types
 export type {
   Currency,
@@ -308,8 +331,26 @@ export {
   validateFinancials,
 } from './financials.js'
 
-// Export $ helper and context management
-export { $, createBusinessOperations, updateContext, getContext, resetContext } from './dollar.js'
+// Export $, its extension point and context management
+export {
+  $,
+  createDollar,
+  createBusinessOperations,
+  updateContext,
+  getContext,
+  resetContext,
+} from './dollar.js'
+export type {
+  Dollar,
+  DollarExtension,
+  DollarOn,
+  DollarOptions,
+  DollarWorkflow,
+  RemoteActions,
+  RemotePath,
+  UntypedRemote,
+  WorkflowDollar,
+} from './dollar.js'
 
 // Export SaaS metrics
 export type {
@@ -546,6 +587,8 @@ export {
   WorkflowAction as WorkflowActionEntity,
   WorkflowRun as WorkflowRunEntity,
   Policy as PolicyEntity,
+  Change as ChangeEntity,
+  Setting as SettingEntity,
   OperationsEntities,
   OperationsCategories,
 
@@ -558,6 +601,9 @@ export {
   Forecast as ForecastEntity,
   FinancialEntities,
   FinancialCategories,
+
+  // Communication
+  Decision as DecisionEntity,
 
   // All
   AllBusinessEntities,

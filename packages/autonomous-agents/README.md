@@ -28,7 +28,8 @@ Autonomous agents implement the `Worker` interface from `digital-workers`, enabl
 
 ```typescript
 import { Agent } from 'autonomous-agents'
-import { registerWorkerActions, withWorkers } from 'digital-workers'
+import { createDollar } from 'business-as-code'
+import { workers } from 'digital-workers'
 import { Workflow } from 'ai-workflows'
 
 // Create an autonomous agent
@@ -47,20 +48,19 @@ const codeReviewer = Agent({
 })
 
 // Use in workflows
-const workflow = Workflow($ => {
-  registerWorkerActions($)
-  const worker$ = withWorkers($)
+const workflow = Workflow(workflow => {
+  const $ = createDollar({ workflow }).extend(workers)
 
-  $.on.PR.opened(async (pr) => {
+  $.on.PR.opened<PullRequest>(async (pr, $) => {
     // Ask the AI agent to review
-    const review = await worker$.ask(
+    const review = await $.ask(
       codeReviewer,
       `Review PR #${pr.number}: ${pr.title}`,
       { schema: { approved: 'boolean', comments: ['string'] } }
     )
 
     if (!review.approved) {
-      await worker$.notify(pr.author, `Code review needs changes: ${review.comments.join(', ')}`)
+      await $.notify(pr.author, `Code review needs changes: ${review.comments.join(', ')}`)
     }
   })
 })
@@ -128,6 +128,29 @@ if (approval.status === 'approved') {
   await supervisedAgent.do('Deploy application', { version: '2.0.0' })
 }
 ```
+
+## Agent Sessions
+
+An `AgentSession` is one run of an agent. It is not a browser session, a login session or a visit.
+
+```typescript
+import { endAgentSession, startAgentSession } from 'autonomous-agents/session'
+
+const session = startAgentSession({
+  id: 'session-1',
+  agent: 'agents/reviewer',
+  startedAt: '2026-12-22T10:00:00Z',
+})
+
+endAgentSession(session, {
+  status: 'completed', // or 'released', 'expired', 'revoked'
+  endedAt: '2026-12-22T10:20:00Z',
+  turns: 12,
+  costUsd: 0.8,
+})
+```
+
+`AgentSession` is also the Noun, ready for `defineNoun` in `digital-objects`.
 
 ## Teams
 

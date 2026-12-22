@@ -6,53 +6,48 @@
 # Run all tests
 pnpm test
 
-# Run once (non-watch mode)
-pnpm test run
+# Run the Durable Object and Worker tests in workerd
+pnpm test:workers
+
+# Also run the tests that call a real model
+pnpm test:live
 
 # Run specific test file
-pnpm test src/schema.test.ts
+pnpm test test/schema.test.ts
 
 # Build and test together
-pnpm build && pnpm test run
+pnpm build && pnpm test
 ```
+
+No test needs credentials. See [docs/TESTING.md](../../docs/TESTING.md) for live models and `RDB_SRC`.
 
 ## Test Structure
 
 ```
 ai-database/
-├── src/
-│   ├── index.test.ts              # Integration tests (47 tests)
-│   ├── memory-provider.test.ts    # Provider tests (81 tests)
-│   ├── schema.test.ts             # Schema parsing (89 tests)
-│   ├── actions.test.ts            # Action tests (37 tests)
-│   ├── events.test.ts             # Event tests (18 tests)
-│   └── __tests__/
-│       ├── schema-validation.test.ts  # Schema validation (57 tests)
-│       └── nl-queries.test.ts         # NL queries (24 tests)
 ├── test/
-│   ├── security.test.ts           # Security tests (64 tests)
-│   ├── edge-cases.test.ts         # Edge cases (43 tests)
-│   ├── provider-resolution.test.ts # URL parsing (38 tests)
-│   ├── generation-*.test.ts       # AI generation tests
-│   ├── cascade-*.test.ts          # Cascade tests
-│   └── ...                        # 40+ additional test files
-├── vitest.config.ts               # Test configuration
-├── TEST_SUMMARY.md                # Comprehensive summary
+│   ├── *.test.ts                  # Node tests, run by `pnpm test`
+│   ├── compliance/                # Provider interface checks
+│   ├── modules/, schema/          # Tests of single modules
+│   └── worker/                    # workerd tests, run by `pnpm test:workers`
+├── vitest.config.ts               # Node configuration
+├── vitest.workers.config.ts       # workerd configuration
+├── TEST_SUMMARY.md                # Results of 2026-01-15
 └── TESTING.md                     # This file
 ```
 
-**Total**: 1,409 tests across 50 files
+The counts below are from 2026-01-15. Run the suite for current ones.
 
 ## Test Categories
 
 ### Core Unit Tests (353 tests)
-- `src/schema.test.ts` - Schema parsing and validation (89 tests)
-- `src/memory-provider.test.ts` - Provider implementation (81 tests)
-- `src/__tests__/schema-validation.test.ts` - Schema validation (57 tests)
-- `src/index.test.ts` - Full DB API with typed operations (47 tests)
-- `src/actions.test.ts` - Action handling (37 tests)
-- `src/__tests__/nl-queries.test.ts` - Natural language queries (24 tests)
-- `src/events.test.ts` - Event system (18 tests)
+- `test/schema.test.ts` - Schema parsing and validation (89 tests)
+- `test/memory-provider.test.ts` - Provider implementation (81 tests)
+- `test/schema-validation.test.ts` - Schema validation (57 tests)
+- `test/index.test.ts` - Full DB API with typed operations (47 tests)
+- `test/actions.test.ts` - Action handling (37 tests)
+- `test/nl-queries.test.ts` - Natural language queries (24 tests)
+- `test/events.test.ts` - Event system (18 tests)
 
 ### Schema & Type Tests (230 tests)
 - `test/regex-bypass.test.ts` - Regex bypass handling (89 tests)
@@ -359,7 +354,7 @@ it('handles large data', async () => {
 
 ```bash
 # By file
-pnpm test src/schema.test.ts
+pnpm test test/schema.test.ts
 
 # By pattern
 pnpm test -t "creates entity"
@@ -368,7 +363,7 @@ pnpm test -t "creates entity"
 ### Watch Mode
 
 ```bash
-pnpm test
+pnpm exec vitest
 # Tests will re-run on file changes
 ```
 
@@ -395,11 +390,8 @@ Add to `.vscode/launch.json`:
 
 ## Test Coverage
 
-Currently not configured, but can be added:
-
 ```bash
-# Add to package.json scripts
-"test:coverage": "vitest run --coverage"
+pnpm test:coverage
 ```
 
 ## Continuous Integration
@@ -426,7 +418,7 @@ jobs:
           cache: 'pnpm'
       - run: pnpm install
       - run: pnpm build
-      - run: pnpm test run
+      - run: pnpm test
 ```
 
 ## Troubleshooting

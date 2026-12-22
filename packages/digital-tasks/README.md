@@ -112,7 +112,7 @@ const task = await createTask({
   function: FunctionDefinition,  // The function to execute
   input?: unknown,               // Input data for the function
   priority?: TaskPriority,       // 'low' | 'normal' | 'high' | 'urgent' | 'critical'
-  allowedWorkers?: WorkerType[], // 'agent' | 'human' | 'team' | 'any'
+  allowedWorkers?: WorkerType[], // 'code' | 'generative' | 'agent' | 'human' | 'team' | 'any'
   assignTo?: WorkerRef,          // Assign to a specific worker
   dependencies?: string[],       // Task IDs this task depends on
   scheduledFor?: Date,           // Schedule for later execution
@@ -259,7 +259,10 @@ calling the provider. A missing binding, provider error or empty text result
 leaves the task failed. Successful text output completes the task and
 satisfies its dependants. Use `retry(id)` to reopen a failed attempt.
 Late AI replies cannot finish a cancelled task or a newer attempt.
-Manual operations take a task ID and apply to the current attempt.
+The same applies to a worker that calls `complete`, `fail` or `updateProgress`.
+The connection that started a task can only update that attempt. After a retry,
+any other connection must pass the attempt it holds, which is the started task's
+`metadata.retryCount`, as in `complete(id, output, { attempt: 1 })`.
 
 The Worker service checks the same schedule and dependencies when listing
 ready tasks, starting a task directly or dequeuing it. A delay passed to
@@ -267,6 +270,51 @@ ready tasks, starting a task directly or dequeuing it. A delay passed to
 Scheduling and enqueueing are limited to waiting tasks. The Durable Object
 persists the outcome, dependent tasks and queue membership together.
 Deploy the service and its Durable Object together so both use the same RPCs.
+
+##### Scopes
+
+Each tenant, environment, namespace, branch and variant has its own Durable
+Object, so identical task IDs, dependencies and queues never meet. A task that
+depends on an ID from another scope waits as if that ID did not exist.
+
+`TaskService` serves one scope, read from the `TASK_SCOPE` variable. Without a
+complete scope it refuses connections. Callers cannot choose a scope.
+
+```jsonc
+// wrangler.jsonc
+"vars": {
+  "TASK_SCOPE": { "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control" }
+}
+```
+
+A host with several tenants authenticates each caller and supplies a grant.
+The scope is fixed for the connection. `authorize` runs before every operation,
+so a connection held after access is revoked stops working.
+
+```ts
+import { TaskServiceCore } from 'digital-tasks/worker'
+
+const session = await authenticate(request)
+const tasks = new TaskServiceCore(env, {
+  scope: session.scope, // from the verified session, never from request input
+  authorize: () => sessions.isActive(session.id),
+})
+```
+
+##### Upgrading a deployment that has tasks
+
+Earlier versions kept every task in one object named `global`. Those tasks stay
+where they are. If any exist, every operation fails until `TASK_GLOBAL_SCOPE`
+names the scope that owns them.
+
+- **One tenant.** Set `TASK_GLOBAL_SCOPE` to the same value as `TASK_SCOPE`.
+  That scope keeps using the existing object. No data moves.
+- **Several tenants sharing the object.** Stored tasks carry no tenant, so only
+  you can divide them. Set `TASK_GLOBAL_SCOPE` to a scope that no tenant holds.
+  Read the tasks through it, then create each one under its owner's scope.
+
+Keep the variable set for as long as the old tasks exist. Its value grants
+access to all of them, so never point it at another tenant.
 
 ### Project DSL
 
@@ -526,7 +574,7 @@ type TaskPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical'
 
 ```typescript
 interface WorkerRef {
-  type: WorkerType  // 'agent' | 'human' | 'team' | 'any'
+  type: WorkerType  // 'code' | 'generative' | 'agent' | 'human' | 'team' | 'any'
   id: string
   name?: string
   role?: string

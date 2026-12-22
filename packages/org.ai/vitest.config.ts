@@ -10,7 +10,7 @@ export default defineConfig({
 
     globals: false,
     environment: 'node',
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    include: ['test/**/*.test.ts'],
     exclude: ['node_modules/**', 'dist/**'],
     testTimeout: 30000,
     hookTimeout: 15000,

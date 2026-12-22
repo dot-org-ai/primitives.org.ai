@@ -6,7 +6,7 @@
  * `KV` and `SANDBOX_HOST` are the extra bindings wrangler.test.jsonc declares
  * for the `bindings`, `tails` and `facet` tests.
  */
-import type { SandboxEnv } from '../../src/types.js'
+import type { SandboxEnv, TestServiceBinding } from '../../src/types.js'
 import type { TailEventSummary } from './ping-worker.js'
 
 declare global {
@@ -23,6 +23,8 @@ declare global {
         drain(): Promise<TailEventSummary[]>
         fetch(input: RequestInfo, init?: RequestInit): Promise<Response>
       }
+      /** Service binding to the ai-tests `TestService` (ping-worker.ts) */
+      AI_TESTS: Extract<TestServiceBinding, { open(): unknown }>
       /** A real KV namespace: a raw host binding the sandbox must never forward */
       KV: KVNamespace
       /** The SandboxHost Durable Object namespace (SQLite): owner of the sandbox facets */

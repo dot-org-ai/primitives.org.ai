@@ -12,7 +12,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { Noun } from '../src/noun.js'
+import { Noun, defineNoun } from '../src/noun.js'
+import { nouns } from '../src/noun-extension.js'
 import { parseProperty, parseNounDefinition, isVerbDeclaration } from '../src/noun-parse.js'
 import { clearRegistry, getNounSchema, getAllNouns } from '../src/noun-registry.js'
 import { setProvider, MemoryNounProvider } from '../src/noun-proxy.js'
@@ -569,5 +570,24 @@ describe('$schema access', () => {
   it('should expose name via $name', () => {
     const Contact = Noun('Contact', { name: 'string!' })
     expect(Contact['$name']).toBe('Contact')
+  })
+})
+
+describe('nouns on one $', () => {
+  it('defines and holds nouns without touching the process-wide registry', () => {
+    clearRegistry()
+    const contact = defineNoun('Contact', { name: 'string!', qualify: 'Qualified' })
+    expect(contact.verbs.get('qualify')?.event).toBe('qualified')
+
+    const { members } = nouns([contact])
+    const set = members({}).nouns
+    expect(set.list()).toEqual([contact])
+    expect(set.get('Contact')).toBe(contact)
+    expect(set.has('Deal')).toBe(false)
+    expect(getAllNouns().size).toBe(0)
+
+    // Noun() still registers what defineNoun() builds.
+    expect(Noun('Contact', { name: 'string!', qualify: 'Qualified' }).$schema).toEqual(contact)
+    expect(getNounSchema('Contact')).toEqual(contact)
   })
 })

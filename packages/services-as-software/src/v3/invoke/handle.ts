@@ -69,7 +69,13 @@ export interface InvocationHandle<TOut> {
   cancel(reason?: string): Promise<void>
   /**
    * Mark the delivered (or accepted) result as disputed. The FSM transitions
-   * `DELIVERED|ACCEPTED → DISPUTED → ESCALATED_TO_HUMAN_REVIEW`.
+   * `DELIVERED|ACCEPTED → DISPUTED → ESCALATED_TO_HUMAN_REVIEW` and waits
+   * there for `decideDispute`. Repeating the call has no effect while a review
+   * is pending and requests a new review after one expires. It does nothing
+   * before delivery or after settlement.
+   *
+   * `result` keeps the delivered payload. `state` follows the stored case when
+   * this process reads or changes it.
    */
   dispute(reason: string): Promise<void>
 }
@@ -180,6 +186,12 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
       const err = new Error(`invocation failed (${event.reason}): ${event.detail}`)
       ;(err as Error & { reason?: string }).reason = event.reason
       this.resultDeferred.reject(err)
+      this.closeAllSubscriptions()
+    } else if (
+      event.kind === 'state-changed' &&
+      (event.state === 'REFUNDED' || event.state === 'CLOSED')
+    ) {
+      // A settled dispute ends the stream of a consumer that attached after delivery.
       this.closeAllSubscriptions()
     }
   }

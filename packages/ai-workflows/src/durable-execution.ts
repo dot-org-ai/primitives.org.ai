@@ -136,8 +136,11 @@ import type { WorkflowRuntime } from './runtime.js'
  *
  * The context is bound to one workflow run; calls on it are routed to the
  * adapter that started the run.
+ *
+ * This is not `$`. It describes one replayable run, with an input and steps. The
+ * `WorkflowContext` in `ai-workflows` describes a long-lived event registry.
  */
-export interface WorkflowContext<TInput = unknown> {
+export interface DurableRunContext<TInput = unknown> {
   /** The input value the workflow was invoked with. */
   readonly input: TInput
 
@@ -170,6 +173,12 @@ export interface WorkflowContext<TInput = unknown> {
 }
 
 /**
+ * @deprecated Renamed to {@link DurableRunContext}. `WorkflowContext` now means
+ * only the `$` handed to event and schedule handlers.
+ */
+export type WorkflowContext<TInput = unknown> = DurableRunContext<TInput>
+
+/**
  * A user-authored workflow body.
  *
  * The body must be deterministic across replays — see the "Rules of
@@ -178,7 +187,7 @@ export interface WorkflowContext<TInput = unknown> {
  * executions converge on the same outcome.
  */
 export type WorkflowFn<TResult = unknown, TInput = unknown> = (
-  ctx: WorkflowContext<TInput>
+  ctx: DurableRunContext<TInput>
 ) => Promise<TResult>
 
 // =============================================================================
@@ -305,7 +314,7 @@ export interface DurableExecutionAdapter {
   /**
    * Run a workflow body to completion. The adapter assigns the run a
    * stable `instanceId`, persists it (where applicable), and invokes `fn`
-   * with a {@link WorkflowContext}.
+   * with a {@link DurableRunContext}.
    *
    * Resolves with the workflow's return value. Rejects with whatever the
    * body or its steps reject with — callers must handle both
@@ -483,7 +492,7 @@ function createLocalExecution(
 
   // Each workflow context owns its memo. Cache the whole attempt, including
   // retries and instrumentation, so concurrent callers observe the same work.
-  function makeStep(memo?: Map<string, Promise<unknown>>): WorkflowContext['step'] {
+  function makeStep(memo?: Map<string, Promise<unknown>>): DurableRunContext['step'] {
     return function step<T>(
       name: string,
       configOrFn: StepConfig | (() => Promise<T>),
@@ -563,10 +572,14 @@ function createLocalExecution(
         },
       }
       if (timeout !== undefined) {
-        cancelTimeout = setLocalTimeout(() => {
-          waiter.remove()
-          reject(new WaitForEventTimeoutError(name, timeout))
-        }, parseDuration(timeout), true)
+        cancelTimeout = setLocalTimeout(
+          () => {
+            waiter.remove()
+            reject(new WaitForEventTimeoutError(name, timeout))
+          },
+          parseDuration(timeout),
+          true
+        )
       }
       queue.add(waiter)
       waiters.set(name, queue)
@@ -702,13 +715,13 @@ export interface InProcessDurableExecutionOptions extends InMemoryDurableExecuti
 
 /**
  * Workflow context handed to bodies invoked through
- * {@link createInProcessDurableExecution}. Identical to {@link WorkflowContext}
+ * {@link createInProcessDurableExecution}. Identical to {@link DurableRunContext}
  * but with an optional `runtime` reference exposing the wrapping
  * {@link WorkflowRuntime} (when one was supplied at construction time).
  *
  * `runtime` is `undefined` when the adapter was constructed without a runtime.
  */
-export interface InProcessWorkflowContext<TInput = unknown> extends WorkflowContext<TInput> {
+export interface InProcessWorkflowContext<TInput = unknown> extends DurableRunContext<TInput> {
   /** The `WorkflowRuntime` wrapped by the adapter, if any. */
   readonly runtime?: WorkflowRuntime
 }

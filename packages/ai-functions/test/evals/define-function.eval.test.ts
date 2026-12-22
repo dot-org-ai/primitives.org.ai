@@ -4,13 +4,14 @@
  * Tests the defineFunction API with real AI calls across multiple models.
  * Ensures that defined functions work correctly with generative, agentic, and code types.
  *
- * Run with: pnpm test -- test/evals/define-function.eval.test.ts
+ * Run with: pnpm test:live test/evals/define-function.eval.test.ts
  * Run specific model: MODEL=sonnet pnpm test -- test/evals/define-function.eval.test.ts
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { define, defineFunction, functions } from '../../src/index.js'
 import { EVAL_MODELS, type EvalModel, type ModelTier } from '../../src/eval/models.js'
+import { liveSkipReason, liveTitle } from '../support/model-environment.js'
 
 // Configuration
 const EVAL_TIERS: ModelTier[] = (process.env.EVAL_TIERS?.split(',') as ModelTier[]) || ['fast']
@@ -26,12 +27,12 @@ function getTestModels(): EvalModel[] {
 }
 
 // Skip if no API access
-const hasAPI = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY || !!process.env.OPENAI_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY')
 
 // Test timeout for AI calls
 const AI_TIMEOUT = 30000
 
-describe.skipIf(!hasAPI)('defineFunction Evals', () => {
+describe.skipIf(skipReason)(liveTitle('defineFunction Evals', skipReason), () => {
   const models = getTestModels()
 
   beforeEach(() => {

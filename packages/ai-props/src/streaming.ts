@@ -551,36 +551,40 @@ export async function streamMDXWithProps(
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
-        // Read from source stream
-        const { done, value } = await reader.read()
+        // A stream does not call pull() again until something is enqueued, so keep reading until
+        // there is a full chunk
+        const chunksBefore = chunksProcessed
+        while (chunksProcessed === chunksBefore) {
+          const { done, value } = await reader.read()
 
-        if (done) {
-          // Flush remaining buffer
-          if (buffer.length > 0) {
-            controller.enqueue(buffer)
-            bytesProcessed += buffer.length
-            chunksProcessed++
+          if (done) {
+            // Flush remaining buffer
+            if (buffer.length > 0) {
+              controller.enqueue(buffer)
+              bytesProcessed += buffer.length
+              chunksProcessed++
+            }
+            tracker.update(bytesProcessed, chunksProcessed, 'complete')
+            controller.close()
+            return
           }
-          tracker.update(bytesProcessed, chunksProcessed, 'complete')
-          controller.close()
-          return
-        }
 
-        // Append to buffer
-        const newBuffer = new Uint8Array(buffer.length + value.length)
-        newBuffer.set(buffer)
-        newBuffer.set(value, buffer.length)
-        buffer = newBuffer
+          // Append to buffer
+          const newBuffer = new Uint8Array(buffer.length + value.length)
+          newBuffer.set(buffer)
+          newBuffer.set(value, buffer.length)
+          buffer = newBuffer
 
-        // Emit full chunks
-        while (buffer.length >= chunkSize) {
-          const chunk = buffer.slice(0, chunkSize)
-          controller.enqueue(chunk)
-          buffer = buffer.slice(chunkSize)
+          // Emit full chunks
+          while (buffer.length >= chunkSize) {
+            const chunk = buffer.slice(0, chunkSize)
+            controller.enqueue(chunk)
+            buffer = buffer.slice(chunkSize)
 
-          bytesProcessed += chunk.length
-          chunksProcessed++
-          tracker.update(bytesProcessed, chunksProcessed, 'streaming')
+            bytesProcessed += chunk.length
+            chunksProcessed++
+            tracker.update(bytesProcessed, chunksProcessed, 'streaming')
+          }
         }
       },
 

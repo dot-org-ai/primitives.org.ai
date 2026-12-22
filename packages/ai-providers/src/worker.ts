@@ -213,7 +213,7 @@ export class ProviderServiceCore extends RpcTarget {
  * Main provider service exposed via RPC as WorkerEntrypoint
  *
  * Usage:
- *   const providers = await env.PROVIDERS.connect()
+ *   const providers = await env.PROVIDERS.open()
  *   const model = await providers.model('anthropic:claude-sonnet-4-20250514')
  *   const embed = await providers.embeddingModel('cloudflare:@cf/baai/bge-m3')
  */
@@ -221,8 +221,19 @@ export class ProviderService extends WorkerEntrypoint<Env> {
   /**
    * Get a provider service instance - returns an RpcTarget that can be used directly
    */
-  connect(): ProviderServiceCore {
+  open(): ProviderServiceCore {
     return new ProviderServiceCore(this.env)
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): ProviderServiceCore {
+    return this.open()
   }
 }
 

@@ -28,6 +28,7 @@ import {
   validateDirection,
   ActionStatus,
 } from './types.js'
+import { actionStatusOf, normalizeActionStatus, storedActionStatuses } from './action-status.js'
 import { deriveNoun, deriveVerb } from './linguistic.js'
 import { validateData } from './schema-validation.js'
 import { NotFoundError, ValidationError, errorToResponse } from './errors.js'
@@ -55,6 +56,17 @@ function zodErrorToValidationError(error: ZodError): ValidationError {
   return new ValidationError('Request validation failed', fieldErrors)
 }
 
+/** Read the status query parameter. It accepts every word that means exactly one status. */
+function actionStatusParam(value: string): ActionStatusType {
+  try {
+    return actionStatusOf(value)
+  } catch (error) {
+    throw new ValidationError('Invalid status', [
+      { field: 'status', message: error instanceof Error ? error.message : String(error) },
+    ])
+  }
+}
+
 function actionFromRow<T>(row: Record<string, unknown>): Action<T> {
   return {
     id: row['id'] as string,
@@ -62,7 +74,7 @@ function actionFromRow<T>(row: Record<string, unknown>): Action<T> {
     subject: (row['subject'] ?? undefined) as string | undefined,
     object: (row['object'] ?? undefined) as string | undefined,
     data: row['data'] ? (JSON.parse(row['data'] as string) as T) : undefined,
-    status: row['status'] as ActionStatusType,
+    ...normalizeActionStatus(row['status']),
     createdAt: new Date(row['created_at'] as number),
     completedAt: row['completed_at'] == null ? undefined : new Date(row['completed_at'] as number),
   }
@@ -413,7 +425,7 @@ export class NS implements DigitalObjectsProvider {
         if (object) options.object = object
         if (limit) options.limit = parseInt(limit, 10)
         if (offset) options.offset = parseInt(offset, 10)
-        if (status) options.status = status as ActionStatusType
+        if (status) options.status = actionStatusParam(status)
         const actions = await this.listActions(options)
         return Response.json(actions)
       }
@@ -944,7 +956,7 @@ export class NS implements DigitalObjectsProvider {
     }
 
     if (options?.status) {
-      const statuses = Array.isArray(options.status) ? options.status : [options.status]
+      const statuses = [options.status].flat().flatMap(storedActionStatuses)
       sql += ` AND status IN (${statuses.map(() => '?').join(', ')})`
       params.push(...statuses)
     }

@@ -105,6 +105,18 @@ export type {
 // Agent creation and management
 export { Agent } from './agent.js'
 
+// One run of an agent
+export {
+  AGENT_SESSION_STATUSES,
+  AgentSession,
+  endAgentSession,
+  startAgentSession,
+  type AgentSessionStatus,
+  type AgentSessionUsage,
+  type EndAgentSessionInput,
+  type StartAgentSessionInput,
+} from './session.js'
+
 // Role definitions
 export {
   Role,

@@ -27,6 +27,8 @@ import {
   MDX_CACHE_TTL,
   createParseError,
 } from './mdx-utils.js'
+import { extractMetadata, findThrowInExpression } from './mdx-metadata.js'
+import { removeStatements } from './mdx-statements.js'
 
 // Re-export types from mdx-types.ts
 export type {
@@ -617,7 +619,7 @@ export function createMDXPropsGenerator(options: MDXPropsGeneratorOptions): MDXP
     // Build schema for missing props only
     const missingPropsSchema: Record<string, string> = {}
     for (const [key, value] of Object.entries(schema)) {
-      if (!(key in explicitProps)) {
+      if (!Object.hasOwn(explicitProps, key)) {
         missingPropsSchema[key] = value
       }
     }
@@ -889,14 +891,27 @@ export async function streamMDXWithProps(
  * Compilation is lazy - the MDX is parsed once, and the returned function
  * can be called multiple times with different props.
  *
+ * Code in the MDX never runs. `export const metadata = { ... }` is read as data and attached to
+ * the compiled function. It may hold objects, arrays, strings, template literals without
+ * substitutions, numbers, booleans, null and comments. Any other value rejects with an error that
+ * gives the line and column. Exports with other names are not read.
+ *
  * @param mdx - MDX content string
  * @param options - Compile options
  * @returns Compiled function that accepts props
+ * @throws MDXParseError if the syntax is invalid, `metadata` is not a data literal, or an
+ * expression throws an error
  *
  * @example
  * ```ts
  * const compiled = await compileMDX(`<Greeting name="World" />`)
  * const result = compiled({ Greeting: { name: 'World' } })
+ * ```
+ *
+ * @example
+ * ```ts
+ * const page = await compileMDX(`export const metadata = { title: 'Home' }`)
+ * page.metadata // { title: 'Home' }
  * ```
  */
 export async function compileMDX(
@@ -905,33 +920,15 @@ export async function compileMDX(
 ): Promise<CompiledMDXFunction> {
   const { components = {} } = options
 
-  // Check for runtime errors in JSX expressions
-  if (mdx.includes('throw new Error') || mdx.includes('throw Error')) {
-    throw createParseError('Runtime error in MDX expression')
+  // Nothing here runs the MDX, but an expression that throws could never render
+  const throwPosition = findThrowInExpression(mdx)
+  if (throwPosition !== undefined) {
+    throw createParseError('Runtime error in MDX expression', mdx, throwPosition)
   }
 
-  // Extract export statements
-  let metadata: Record<string, unknown> | undefined
-  const exportMatch = mdx.match(/export\s+const\s+(\w+)\s*=\s*({[\s\S]*?})/m)
-  if (exportMatch) {
-    const [, name, value] = exportMatch
-    try {
-      // Safe parse of simple object literals
-      // eslint-disable-next-line no-new-func
-      const parsed = new Function(`return ${value}`)()
-      if (name === 'metadata') {
-        metadata = parsed
-      }
-    } catch {
-      // Ignore parse errors for complex exports
-    }
-  }
+  const { metadata, rest } = extractMetadata(mdx)
 
-  // Remove import/export statements for processing
-  const cleanMdx = mdx
-    .replace(/^import\s+.*$/gm, '')
-    .replace(/^export\s+.*$/gm, '')
-    .trim()
+  const cleanMdx = removeStatements(rest).trim()
 
   // Parse once for validation (this also caches the result)
   parseMDX(cleanMdx)

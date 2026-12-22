@@ -89,6 +89,7 @@ graph TD
 
     %% Application layer
     autonomous-agents --> ai-functions
+    autonomous-agents --> digital-objects
     autonomous-agents --> digital-workers
     human-in-the-loop --> ai-functions
     human-in-the-loop --> digital-workers
@@ -397,6 +398,8 @@ These packages have zero dependencies on other workspace packages. They form the
 
 **Layer Rule**: Layer 0 packages MUST NOT import from any other workspace packages.
 
+**Transport Rule** (all layers): only `src/transports/rpc.ts` may import `rpc.do`, and only the compatibility entry `src/client.ts` may import that adapter. Other source uses the transport port in `src/client-core.ts`. `packages/config/test/adapter-law.test.mjs` enforces this.
+
 ### Layer 1: Provider Infrastructure
 
 Depends only on Layer 0.
@@ -446,7 +449,7 @@ Depends on Layer 0-4.
 
 | Package | Internal Deps | Purpose |
 |---------|--------------|---------|
-| `autonomous-agents` | ai-functions, digital-workers | Autonomous agent primitives |
+| `autonomous-agents` | ai-functions, digital-objects, digital-workers | Autonomous agent primitives |
 | `human-in-the-loop` | ai-functions, digital-workers | Human oversight primitives |
 | `business-as-code` | ai-functions, ai-database | Business logic as code |
 | `services-as-software` | ai-functions, ai-database, digital-workers | AI-powered services |

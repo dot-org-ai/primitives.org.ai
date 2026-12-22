@@ -2,7 +2,8 @@
  * Tests for worker actions module
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { handleNotify, handleAsk, handleApprove, handleDecide, handleDo, registerWorkerActions, withWorkers, notify, ask, decide, } from '../src/actions.js';
+import { createWorkflowRuntime } from 'ai-workflows';
+import { handleNotify, handleAsk, handleApprove, handleDecide, handleDo, workers, notify, ask, decide, } from '../src/actions.js';
 import { approve } from '../src/approve.js';
 // Mock WorkflowContext
 const createMockContext = () => {
@@ -36,9 +37,9 @@ const createMockContext = () => {
                         return (handler) => {
                             handlers[namespace][event] = handler;
                         };
-                    }
+                    },
                 });
-            }
+            },
         }),
         every: {},
         state: {},
@@ -234,23 +235,53 @@ describe('Action Handlers', () => {
         });
     });
 });
-describe('registerWorkerActions', () => {
-    it('should register handlers with context', () => {
-        const mockContext = createMockContext();
-        registerWorkerActions(mockContext);
-        // The handlers should be registered (via the proxy)
-        // We can't easily verify this without more introspection
-        expect(mockContext).toBeDefined();
+describe('workers extension', () => {
+    it('registers every handler on a context', () => {
+        const registered = {};
+        const on = {
+            Worker: new Proxy({}, {
+                get: (_, event) => (handler) => {
+                    registered[event] = handler;
+                },
+            }),
+        };
+        workers.install?.({ ...createMockContext(), on });
+        expect(registered).toEqual({
+            notify: handleNotify,
+            ask: handleAsk,
+            approve: handleApprove,
+            decide: handleDecide,
+            do: handleDo,
+        });
+    });
+    it('registers the handlers its verbs dispatch to', async () => {
+        const { $, getEventRegistry } = createWorkflowRuntime();
+        const members = workers.members($);
+        workers.install?.({ ...$, ...members });
+        expect(getEventRegistry().map(({ noun, event }) => `${noun}.${event}`)).toEqual([
+            'Worker.notify',
+            'Worker.ask',
+            'Worker.approve',
+            'Worker.decide',
+            'Worker.do',
+        ]);
+        const result = await members.notify(alice, 'Hello', { via: 'slack' });
+        expect(result.via).toEqual(['slack']);
+    });
+    it('adds only the worker verbs', () => {
+        const members = workers.members(createMockContext());
+        expect(Object.keys(members)).toEqual(['notify', 'ask', 'approve', 'decide']);
     });
 });
-describe('withWorkers', () => {
+describe('workers extension verbs', () => {
     let mockContext;
+    const extend = () => workers.members(mockContext);
     beforeEach(() => {
         mockContext = createMockContext();
     });
     it('should extend context with notify', async () => {
-        const worker$ = withWorkers(mockContext);
-        const result = await worker$.notify(alice, 'Test message', { via: 'slack' });
+        const $ = extend();
+        const result = await $.notify(alice, 'Test message', { via: 'slack' });
         expect(mockContext.do).toHaveBeenCalledWith('Worker.notify', expect.objectContaining({
             action: 'notify',
             message: 'Test message',
@@ -258,8 +289,8 @@ describe('withWorkers', () => {
         expect(result.sent).toBe(true);
     });
     it('should extend context with ask', async () => {
-        const worker$ = withWorkers(mockContext);
-        const result = await worker$.ask(alice, 'Question?');
+        const $ = extend();
+        const result = await $.ask(alice, 'Question?');
         expect(mockContext.do).toHaveBeenCalledWith('Worker.ask', expect.objectContaining({
             action: 'ask',
             question: 'Question?',
@@ -267,8 +298,8 @@ describe('withWorkers', () => {
         expect(result.answer).toBeDefined();
     });
     it('should extend context with approve', async () => {
-        const worker$ = withWorkers(mockContext);
-        const result = await worker$.approve('Request', alice);
+        const $ = extend();
+        const result = await $.approve('Request', alice);
         expect(mockContext.do).toHaveBeenCalledWith('Worker.approve', expect.objectContaining({
             action: 'approve',
             request: 'Request',
@@ -276,8 +307,8 @@ describe('withWorkers', () => {
         expect(result.approved).toBe(true);
     });
     it('should extend context with decide', async () => {
-        const worker$ = withWorkers(mockContext);
-        const result = await worker$.decide({
+        const $ = extend();
+        const result = await $.decide({
             options: ['A', 'B'],
             criteria: ['speed'],
         });
@@ -287,12 +318,12 @@ describe('withWorkers', () => {
         }));
         expect(result.choice).toBeDefined();
     });
-    it('should preserve original context methods', () => {
-        const worker$ = withWorkers(mockContext);
-        expect(worker$.send).toBe(mockContext.send);
-        expect(worker$.do).toBe(mockContext.do);
-        expect(worker$.state).toBe(mockContext.state);
-        expect(worker$.log).toBe(mockContext.log);
+    it('should leave the original context members alone', () => {
+        const { send, do: run, state, log } = mockContext;
+        const members = extend();
+        expect(Object.keys(members).filter((key) => key in mockContext)).toEqual([]);
+        expect(mockContext).toMatchObject({ send, do: run, state, log });
+        expect('notify' in mockContext).toBe(false);
     });
 });
 describe('Standalone Functions', () => {

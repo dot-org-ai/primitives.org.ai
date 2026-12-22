@@ -32,7 +32,7 @@ it('extracts email addresses from text', async () => {
 | **E2E/Evals** | Test real AI responses | Slowest | Real AI APIs |
 
 - **Unit tests**: Use mocks, run without network access
-- **Integration tests**: May use real providers, skip when APIs unavailable
+- **Integration tests**: May use real providers. Live models only with `AI_LIVE_TESTS=true`
 - **Evals**: Real AI calls, used for quality validation
 
 ### Test Isolation
@@ -66,16 +66,73 @@ describe('provider operations', () => {
 pnpm test           # Run all tests via Turbo
 ```
 
-### Unit Tests Only
+### Offline by Default
+
+The ai-functions, ai-database and ai-props suites need no credentials. Their Vitest configs remove model
+credentials from the environment, so a run gives the same result on every machine. Tests of our own
+logic use a fixture model. A test that judges a real model is skipped, and its name says why:
+
+```
+Forward Fuzzy (~>) with Real AI Gateway [skipped: set AI_LIVE_TESTS=true to call a real model]
+```
+
+### Live Model Tests
+
+A live run calls hosted models and costs money. Set `AI_LIVE_TESTS=true` and provide credentials in
+the shell or in a `.env` file at the repository root. The shell wins over the file.
 
 ```bash
-pnpm test:unit      # Unit tests (excludes evals/e2e)
+pnpm --filter ai-functions test:live                           # Whole suite, live tests included
+pnpm --filter ai-functions test:live test/generate.test.ts     # One file
+pnpm --filter ai-database test:live
+pnpm --filter ai-props test:live                               # Only the live tests, in workerd
+```
+
+Suites whose credentials are missing stay skipped and name the variables they need. Run live tests
+through the package scripts: `turbo test` does not pass `AI_LIVE_TESTS` on.
+
+### Worker Tests
+
+Tests that need workerd and real Durable Objects run separately from `pnpm test`:
+
+```bash
+pnpm --filter ai-database test:workers
+pnpm --filter ai-props test:worker
+```
+
+Both runs are offline. In ai-props a fixture gateway answers the requests that the AI SDK sends, so
+the tests cover the whole path to the model and back. `test/worker/support/fixture-calls.ts` shows a
+test what the model was asked. The live tests are all in `test/worker/live-model.test.ts`.
+
+The ai-database run binds no Workers AI, so `DatabaseDO` uses its deterministic embeddings, and
+it refuses outbound requests. With `AI_LIVE_TESTS=true` it reads `wrangler.jsonc` and binds the
+hosted Workers AI, which needs a Cloudflare login.
+
+### RDB Tests
+
+`test/rdb-integration.test.ts` and `test/compliance/rdb-adapter.compliance.test.ts` in ai-database
+run the shipped `RDBProviderAdapter` over an in-memory stand-in for `RDB`. They run a second time
+over the real class, on SQLite, when the separate `rdb` repository is checked out next to this one
+or `RDB_SRC` names its `src` directory:
+
+```bash
+RDB_SRC=/path/to/rdb/src pnpm --filter ai-database test rdb
+```
+
+### Postgres and ClickHouse Tests
+
+`test/real-databases.test.ts` in ai-database runs both adapters over real servers when these are
+set. It needs `psql`, and drops and recreates its own `ai_database_test` schema and database:
+
+```bash
+PG_TEST_URL=postgresql://user@localhost/db CLICKHOUSE_TEST_URL=http://localhost:8123 \
+  pnpm --filter ai-database test real-databases
 ```
 
 ### With Coverage
 
 ```bash
-pnpm test:coverage  # Run with coverage reporting
+pnpm --filter ai-functions exec vitest run --coverage
 ```
 
 ### Package-Specific
@@ -94,17 +151,17 @@ pnpm test -- --grep "generateObject"
 
 ### Eval Tests
 
-Eval tests make real AI calls and validate output quality:
+Eval tests make real AI calls and validate output quality. The scripts set `AI_LIVE_TESTS=true`:
 
 ```bash
 # Run all eval tests
-pnpm test:evals
+pnpm --filter ai-functions test:evals
 
 # Run specific eval suite
-MODEL=sonnet pnpm test -- test/evals/primitives.eval.test.ts
+MODEL=sonnet pnpm --filter ai-functions test:evals:primitives
 
 # Run evals for specific tiers
-EVAL_TIERS=fast,standard pnpm test:evals
+EVAL_TIERS=fast,standard pnpm --filter ai-functions test:evals
 ```
 
 ## Package-Specific Notes
@@ -131,13 +188,17 @@ describe('database operations', () => {
 
 ### ai-functions
 
-Tests can make real AI calls when API credentials are available, but skip gracefully when not.
+Test our logic on a fixture model. Mock the model lookup, not `generateObject`, so that the test runs
+through the real AI SDK. `test/generation-offline.test.ts` shows the pattern.
+
+Gate a test on a real model only when it judges what the model answers:
 
 ```typescript
-// Skip tests if no API configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
-describe.skipIf(!hasGateway)('generateObject', () => {
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+
+describe.skipIf(skipReason)(liveTitle('generateObject', skipReason), () => {
   it('generates a simple object', async () => {
     const { object } = await generateObject({
       model: 'sonnet',
@@ -150,7 +211,7 @@ describe.skipIf(!hasGateway)('generateObject', () => {
 ```
 
 **Key patterns:**
-- Use `describe.skipIf(!hasGateway)` for tests requiring AI
+- Pass `liveSkipReason` the alternatives that suffice. Join variables needed together with `+`
 - Set appropriate timeouts (30-60s for AI calls)
 - Validate output structure, not exact content
 - Use AI Gateway for cached, reproducible responses
@@ -314,14 +375,17 @@ poolOptions: {
 
 ### Environment Variables
 
-Required for certain test suites:
+Live suites read these. Offline runs of ai-functions, ai-database and ai-props
+ignore the credentials:
 
 | Variable | Purpose |
 |----------|---------|
+| `AI_LIVE_TESTS` | `true` lets tests call hosted models |
 | `AI_GATEWAY_URL` | Cloudflare AI Gateway URL |
 | `AI_GATEWAY_TOKEN` | Gateway authentication |
 | `ANTHROPIC_API_KEY` | Direct Anthropic API access |
 | `OPENAI_API_KEY` | Direct OpenAI API access |
+| `RDB_SRC` | `src` directory of an `rdb` checkout |
 | `MODEL` | Specific model for eval tests |
 | `EVAL_TIERS` | Comma-separated: `fast`, `standard`, `comprehensive` |
 
@@ -371,10 +435,10 @@ AI tests should be **truly deterministic**. Flaky AI tests waste time and erode 
 
 ```bash
 # Run deterministic eval suite
-pnpm test -- test/evals/deterministic.eval.test.ts
+pnpm --filter ai-functions test:live test/evals/deterministic.eval.test.ts
 
 # With specific model
-TEST_MODEL=haiku pnpm test -- test/evals/deterministic.eval.test.ts
+TEST_MODEL=haiku pnpm --filter ai-functions test:live test/evals/deterministic.eval.test.ts
 ```
 
 ### Test File: `deterministic.eval.test.ts`
@@ -431,19 +495,17 @@ Aim for meaningful coverage, not 100%:
 Generate coverage reports:
 
 ```bash
-pnpm test:coverage
+pnpm --filter ai-functions exec vitest run --coverage
 # Reports output to coverage/ directory
 ```
 
 ## Continuous Integration
 
-Tests run automatically on:
-- Pull requests
-- Pushes to main
-- Release branches
+`.github/workflows/ci.yml` runs on pull requests and pushes to main:
 
-CI configuration runs:
-1. Type checking (`pnpm typecheck`)
-2. Linting (`pnpm lint`)
-3. Unit tests (`pnpm test:unit`)
-4. Integration tests (with API keys in CI secrets)
+1. `pnpm build`, `pnpm typecheck` and `pnpm test`, without model credentials
+2. Primitive contract checks
+3. ai-workflows Worker tests
+4. ai-database Worker tests (`pnpm --filter ai-database test:workers`)
+
+CI runs no live suite.

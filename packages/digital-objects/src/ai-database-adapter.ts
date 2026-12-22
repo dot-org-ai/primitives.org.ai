@@ -5,6 +5,7 @@
  * This enables ai-database to use digital-objects as its storage backend.
  */
 
+import { ConflictError } from './errors.js'
 import type { DigitalObjectsProvider, Thing, ListOptions as DOListOptions } from './types.js'
 
 // These types match ai-database's DBProvider interface
@@ -46,6 +47,8 @@ export interface DBProvider {
   ): Promise<Record<string, unknown>>
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
   delete(type: string, id: string): Promise<boolean>
+  /** Remove an entity only if it is still the one that create() returned as `created` */
+  undoCreate?(type: string, id: string, created: Record<string, unknown>): Promise<void>
 
   // Relation operations
   related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]>
@@ -64,6 +67,13 @@ export interface DBProvider {
     toType: string,
     toId: string
   ): Promise<void>
+  hasRelation?(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toType: string,
+    toId: string
+  ): Promise<boolean>
 }
 
 /**
@@ -87,10 +97,25 @@ function entityToData(entity: Record<string, unknown>): Record<string, unknown> 
   return data
 }
 
+function exists(type: string, id: string): Error {
+  return new ConflictError(`create ${type}/${id}: Entity already exists`)
+}
+
 /**
  * Create a DBProvider adapter from a DigitalObjectsProvider
  */
 export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBProvider {
+  const creating = new Set<string>()
+  // Entities do not carry their creation time, so remember it for undoCreate()
+  const createdAt = new WeakMap<object, number>()
+
+  async function insert(type: string, data: Record<string, unknown>, id?: string) {
+    const thing = await provider.create(type, entityToData(data), id)
+    const entity = thingToEntity(thing)
+    createdAt.set(entity, new Date(thing.createdAt).getTime())
+    return entity
+  }
+
   return {
     async get(type: string, id: string): Promise<Record<string, unknown> | null> {
       const thing = await provider.get(id)
@@ -124,8 +149,17 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
         await provider.defineNoun({ name: type })
       }
 
-      const thing = await provider.create(type, entityToData(data), id)
-      return thingToEntity(thing)
+      if (id === undefined) return insert(type, data)
+
+      // Not every provider rejects a duplicate: the one in memory replaces the thing
+      if (creating.has(id)) throw exists(type, id)
+      creating.add(id)
+      try {
+        if (await provider.get(id)) throw exists(type, id)
+        return await insert(type, data, id)
+      } finally {
+        creating.delete(id)
+      }
     },
 
     async update(
@@ -139,6 +173,12 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
 
     async delete(_type: string, id: string): Promise<boolean> {
       return provider.delete(id)
+    },
+
+    async undoCreate(type, id, created): Promise<void> {
+      const thing = await provider.get(id)
+      if (thing?.noun !== type) return
+      if (new Date(thing.createdAt).getTime() === createdAt.get(created)) await provider.delete(id)
     },
 
     async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
@@ -164,6 +204,11 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       }
 
       await provider.perform(relation, fromId, toId, metadata)
+    },
+
+    async hasRelation(_fromType, fromId, relation, _toType, toId): Promise<boolean> {
+      const actions = await provider.listActions({ verb: relation, subject: fromId, object: toId })
+      return actions.length > 0
     },
 
     async unrelate(

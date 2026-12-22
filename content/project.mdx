@@ -13,138 +13,101 @@ Projects are concrete initiatives with defined scope, deliverables, and timeline
 A **Project** is a bounded effort to produce specific deliverables. Unlike ongoing operations, projects have a clear start, end, and success criteria.
 
 ```typescript
-import { Project } from 'business-as-code'
+import { createProject, task } from 'digital-tasks'
 
-const project = Project('Customer Portal Redesign', {
-  plan: retentionPlan,
-
-  deliverables: [
-    'New dashboard UI',
-    'Self-service account management',
-    'Usage analytics page',
+const portal = createProject({
+  name: 'Customer Portal Redesign',
+  tasks: [
+    task('Design the new dashboard'),
+    task('Build self-service account management'),
+    task('Build the usage analytics page'),
   ],
-
-  timeline: {
-    start: '2024-03-01',
-    end: '2024-05-15',
-  },
-
-  team: ['@alice', '@bob', '@carol'],
 })
 ```
+
+Tasks run in order unless you say otherwise.
 
 ## Creating Projects
 
 ```typescript
-import { Project } from 'business-as-code'
+import { parallel, sequential } from 'digital-tasks'
 
-const project = Project('API v2 Development', {
-  // Optional link to plan
-  plan: apiModernizationPlan,
-
-  // What we're building
+const apiV2 = createProject({
+  name: 'API v2 Development',
   description: 'Build next-generation REST and GraphQL APIs',
-
-  deliverables: [
-    'REST API with OpenAPI spec',
-    'GraphQL API with schema',
-    'SDK for JavaScript and Python',
-    'API documentation site',
+  owner: { type: 'human', id: 'sarah' },
+  tags: ['api'],
+  tasks: [
+    task('Design the API', { priority: 'high' }),
+    parallel(task('Build the REST API'), task('Build the GraphQL API')),
+    sequential(task('Write the documentation'), task('Publish the SDKs')),
   ],
-
-  // Timeline
-  timeline: {
-    start: '2024-02-01',
-    end: '2024-04-30',
-    milestones: [
-      { name: 'API Design Complete', date: '2024-02-15' },
-      { name: 'Alpha Release', date: '2024-03-15' },
-      { name: 'Beta Release', date: '2024-04-15' },
-    ],
-  },
-
-  // Resources
-  team: {
-    lead: '@sarah',
-    members: ['@mike', '@lisa', '@john'],
-  },
-  budget: 75000,
+  // Your own fields
+  metadata: { start: '2026-02-01', end: '2026-04-30', budget: 75000 },
 })
 ```
 
 ## Project Tasks
 
-Projects contain tasks:
+A project describes its tasks. `materializeProject` creates them, with each task waiting for the ones before it:
 
 ```typescript
-import { Task } from 'digital-tasks'
+import { getReadyTasks, materializeProject } from 'digital-tasks'
 
-// Add tasks to project
-await project.addTask(Task('Design API schema'))
-await project.addTask(Task('Implement authentication'))
-await project.addTask(Task('Write integration tests'))
+const { tasks } = await materializeProject(apiV2)
 
-// Get all tasks
-const tasks = await project.tasks()
-
-// Task completion drives project progress
-project.progress  // Based on completed tasks
+getReadyTasks(tasks).map((ready) => ready.tool?.name)
+// ['Design the API']
 ```
 
 ## Project Boards
 
-```typescript
-// Kanban-style board
-const board = await project.board()
-// {
-//   backlog: [task1, task2],
-//   todo: [task3],
-//   inProgress: [task4, task5],
-//   review: [task6],
-//   done: [task7, task8, task9]
-// }
+Group the tasks by status to draw a board:
 
-// Move tasks
-await task4.moveTo('review')
+```typescript
+const board = Object.groupBy(tasks, (item) => item.status)
+```
+
+To share a project as a checklist, use `toMarkdown`:
+
+```typescript
+import { toMarkdown } from 'digital-tasks'
+
+toMarkdown(portal)
+// # Customer Portal Redesign
+//
+// - [ ] Design the new dashboard
+//
+// - [ ] Build self-service account management
+//
+// - [ ] Build the usage analytics page
 ```
 
 ## Milestones
 
+A task can hold subtasks. Use one as a milestone:
+
 ```typescript
-// Track milestone progress
-const milestones = project.milestones
-
-for (const milestone of milestones) {
-  console.log(milestone.name, milestone.status, milestone.progress)
-}
-
-// Mark milestone complete
-await project.completeMilestone('Alpha Release')
+const beta = task('Beta release', {
+  subtasks: [task('Fix launch blockers'), task('Invite beta customers')],
+})
 ```
 
 ## Project Health
 
+A task is blocked while a task it depends on is not finished. Compare the ready tasks with the open ones to see what is waiting:
+
 ```typescript
-project.health  // 'healthy' | 'at_risk' | 'critical'
-
-// Health factors
-project.schedule.status    // 'on_track' | 'behind' | 'ahead'
-project.budget.status      // 'on_track' | 'over' | 'under'
-project.scope.status       // 'stable' | 'creeping' | 'reduced'
-
-// Blockers
-const blockers = await project.blockers()
+const open = tasks.filter((item) => item.status !== 'completed')
+const waiting = open.length - getReadyTasks(open).length
 ```
 
 ## Project States
 
-```typescript
-project.status  // 'planning' | 'active' | 'paused' | 'completed' | 'cancelled'
+A new project has the status `draft`. The other states are `active`, `paused`, `completed` and `cancelled`. The package does not store projects or change their status, so save each change yourself:
 
-await project.start()
-await project.pause('Waiting for dependency')
-await project.resume()
-await project.complete()
+```typescript
+const active = { ...portal, status: 'active' as const, updatedAt: new Date() }
 ```
 
 ## See Also

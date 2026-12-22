@@ -8,6 +8,15 @@ import { RpcTarget } from 'cloudflare:workers'
 import type { TestResult, TestResults, TestFn, HookFn, RegisteredTest } from './types.js'
 
 /**
+ * Keep a callback for later. One that arrived over RPC is a stub, which the
+ * runtime disposes when the call that carried it returns, unless it is duplicated.
+ */
+function keep<Fn extends TestFn | HookFn>(fn: Fn): Fn {
+  const { dup } = fn as { dup?: () => Fn }
+  return typeof dup === 'function' ? dup.call(fn) : fn
+}
+
+/**
  * Test runner that collects and runs tests
  */
 export class TestRunner extends RpcTarget {
@@ -20,21 +29,32 @@ export class TestRunner extends RpcTarget {
 
   /**
    * Define a test suite
+   *
+   * Over RPC the callback runs in the caller, so this returns a promise that
+   * settles when the suite is complete. Await it before the next definition.
    */
-  describe(name: string, fn: () => void): void {
+  describe(name: string, fn: () => void | Promise<void>): void | Promise<void> {
     const prevSuite = this.currentSuite
     const prevBeforeEach = [...this.beforeEachHooks]
     const prevAfterEach = [...this.afterEachHooks]
 
     this.currentSuite = this.currentSuite ? `${this.currentSuite} > ${name}` : name
 
-    try {
-      fn()
-    } finally {
+    const restore = () => {
       this.currentSuite = prevSuite
       this.beforeEachHooks = prevBeforeEach
       this.afterEachHooks = prevAfterEach
     }
+
+    let result: void | Promise<void>
+    try {
+      result = fn()
+    } catch (error) {
+      restore()
+      throw error
+    }
+    if (typeof result?.then === 'function') return Promise.resolve(result).finally(restore)
+    restore()
   }
 
   /**
@@ -44,11 +64,11 @@ export class TestRunner extends RpcTarget {
     const fullName = this.currentSuite ? `${this.currentSuite} > ${name}` : name
     this.tests.push({
       name: fullName,
-      fn,
+      fn: keep(fn),
       hooks: {
         before: [...this.beforeEachHooks],
-        after: [...this.afterEachHooks]
-      }
+        after: [...this.afterEachHooks],
+      },
     })
   }
 
@@ -68,7 +88,7 @@ export class TestRunner extends RpcTarget {
       name: fullName,
       fn: null,
       hooks: { before: [], after: [] },
-      skip: true
+      skip: true,
     })
   }
 
@@ -79,12 +99,12 @@ export class TestRunner extends RpcTarget {
     const fullName = this.currentSuite ? `${this.currentSuite} > ${name}` : name
     this.tests.push({
       name: fullName,
-      fn,
+      fn: keep(fn),
       hooks: {
         before: [...this.beforeEachHooks],
-        after: [...this.afterEachHooks]
+        after: [...this.afterEachHooks],
       },
-      only: true
+      only: true,
     })
   }
 
@@ -92,28 +112,28 @@ export class TestRunner extends RpcTarget {
    * Register a beforeEach hook
    */
   beforeEach(fn: HookFn): void {
-    this.beforeEachHooks.push(fn)
+    this.beforeEachHooks.push(keep(fn))
   }
 
   /**
    * Register an afterEach hook
    */
   afterEach(fn: HookFn): void {
-    this.afterEachHooks.push(fn)
+    this.afterEachHooks.push(keep(fn))
   }
 
   /**
    * Register a beforeAll hook
    */
   beforeAll(fn: HookFn): void {
-    this.beforeAllHooks.push(fn)
+    this.beforeAllHooks.push(keep(fn))
   }
 
   /**
    * Register an afterAll hook
    */
   afterAll(fn: HookFn): void {
-    this.afterAllHooks.push(fn)
+    this.afterAllHooks.push(keep(fn))
   }
 
   /**
@@ -124,10 +144,8 @@ export class TestRunner extends RpcTarget {
     const results: TestResult[] = []
 
     // Check for .only tests
-    const hasOnly = this.tests.some(t => t.only)
-    const testsToRun = hasOnly
-      ? this.tests.filter(t => t.only || t.skip)
-      : this.tests
+    const hasOnly = this.tests.some((t) => t.only)
+    const testsToRun = hasOnly ? this.tests.filter((t) => t.only || t.skip) : this.tests
 
     // Run beforeAll hooks
     for (const hook of this.beforeAllHooks) {
@@ -141,7 +159,7 @@ export class TestRunner extends RpcTarget {
             name: test.name,
             passed: false,
             error: `beforeAll hook failed: ${error}`,
-            duration: 0
+            duration: 0,
           })
         }
         return this.buildResults(results, startTime)
@@ -155,7 +173,7 @@ export class TestRunner extends RpcTarget {
           name: test.name,
           passed: true,
           skipped: true,
-          duration: 0
+          duration: 0,
         })
         continue
       }
@@ -181,14 +199,14 @@ export class TestRunner extends RpcTarget {
         results.push({
           name: test.name,
           passed: true,
-          duration: Date.now() - testStart
+          duration: Date.now() - testStart,
         })
       } catch (e) {
         results.push({
           name: test.name,
           passed: false,
           error: e instanceof Error ? e.message : String(e),
-          duration: Date.now() - testStart
+          duration: Date.now() - testStart,
         })
       }
     }
@@ -221,11 +239,11 @@ export class TestRunner extends RpcTarget {
   private buildResults(results: TestResult[], startTime: number): TestResults {
     return {
       total: results.length,
-      passed: results.filter(r => r.passed && !r.skipped).length,
-      failed: results.filter(r => !r.passed).length,
-      skipped: results.filter(r => r.skipped).length,
+      passed: results.filter((r) => r.passed && !r.skipped).length,
+      failed: results.filter((r) => !r.passed).length,
+      skipped: results.filter((r) => r.skipped).length,
       tests: results,
-      duration: Date.now() - startTime
+      duration: Date.now() - startTime,
     }
   }
 }

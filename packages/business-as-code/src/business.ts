@@ -43,10 +43,9 @@ export function Business(definition: BusinessDefinition): BusinessDefinition {
     throw new Error('Business name is required')
   }
 
-  // Return validated business definition
+  // An unknown founding date stays absent.
   return {
     ...definition,
-    foundedAt: definition.foundedAt || new Date(),
     teamSize: definition.teamSize || 0,
     values: definition.values || [],
     metadata: definition.metadata || {},
@@ -79,20 +78,23 @@ export function getTotalTeamSize(business: BusinessDefinition): number {
  * Get department by name
  */
 export function getDepartment(business: BusinessDefinition, name: string) {
-  return business.structure?.departments?.find(d => d.name === name)
+  return business.structure?.departments?.find((d) => d.name === name)
 }
 
 /**
  * Get team by name
  */
 export function getTeam(business: BusinessDefinition, name: string) {
-  return business.structure?.teams?.find(t => t.name === name)
+  return business.structure?.teams?.find((t) => t.name === name)
 }
 
 /**
  * Validate business definition
  */
-export function validateBusiness(business: BusinessDefinition): { valid: boolean; errors: string[] } {
+export function validateBusiness(business: BusinessDefinition): {
+  valid: boolean
+  errors: string[]
+} {
   const errors: string[] = []
 
   if (!business.name) {

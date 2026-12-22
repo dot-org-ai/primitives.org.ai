@@ -20,6 +20,7 @@
  * dependency so the adapter remains testable in plain Node.
  */
 
+import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   DOSqliteAdapter,
@@ -99,6 +100,15 @@ class MockDO {
         return jsonResponse(entity)
       }
 
+      const undoMatch = path.match(/^\/data\/([^/]+)\/undo-create$/)
+      if (undoMatch && method === 'POST') {
+        const id = decodeURIComponent(undoMatch[1]!)
+        const body = (await req.json()) as { type: string; created_at: string }
+        const entity = this.entities.get(id)
+        const ours = entity?.type === body.type && entity.created_at === body.created_at
+        return jsonResponse({ deleted: ours && this.entities.delete(id) })
+      }
+
       // /data/:id
       const dataMatch = path.match(/^\/data\/(.+)$/)
       if (dataMatch) {
@@ -110,8 +120,9 @@ class MockDO {
         }
         if (method === 'PATCH') {
           if (!entity) return jsonResponse({ error: 'Not found' }, 404)
-          const body = (await req.json()) as { data?: Record<string, unknown> }
+          const body = (await req.json()) as { data?: Record<string, unknown>; remove?: string[] }
           const merged = { ...entity.data, ...(body.data ?? {}) }
+          for (const field of body.remove ?? []) delete merged[field]
           const now = new Date().toISOString()
           const updated: MockEntity = { ...entity, data: merged, updated_at: now }
           this.entities.set(id, updated)
@@ -552,6 +563,24 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
     expect(updated.age).toBe(31)
   })
 
+  it('keeps its own createdAt whatever the data says', async () => {
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const created = await adapter.create('User', 'u1', { name: 'Alice', createdAt })
+    expect(created['createdAt']).not.toBe(createdAt)
+
+    const updated = await adapter.update('User', 'u1', { createdAt })
+    expect(updated['createdAt']).toBe(created['createdAt'])
+    expect((await adapter.get('User', 'u1'))!['createdAt']).toBe(created['createdAt'])
+  })
+
+  it('update removes a field set to undefined', async () => {
+    await adapter.create('User', 'u1', { name: 'Alice', age: 30, team: 'eng' })
+    const updated = await adapter.update('User', 'u1', { age: undefined, team: null })
+    expect(updated).not.toHaveProperty('age')
+    expect(updated.team).toBeNull()
+    expect(await adapter.get('User', 'u1')).not.toHaveProperty('age')
+  })
+
   it('delete returns true on success and false when missing', async () => {
     await adapter.create('User', 'u1', { name: 'Alice' })
     expect(await adapter.delete('User', 'u1')).toBe(true)
@@ -681,6 +710,20 @@ describe('DOSqliteAdapter — SVO Action recording', () => {
     const toJamal = await adapter.queryActions({ role: { recipient: 'jamal' } })
     expect(toJamal).toHaveLength(1)
     expect(toJamal[0]!.object).toBe('msg-1')
+  })
+
+  it('queryActions reads and finds rows stored under an earlier status list', async () => {
+    for (const status of ['pending', 'approved', 'running', 'in_progress', 'refused']) {
+      await adapter.recordAction({ verb: 'publish', object: status, status: status as never })
+    }
+    const pending = await adapter.queryActions({ status: 'pending' })
+    expect(pending.map((a) => [a.object, a.status, a.approval])).toEqual([
+      ['pending', 'pending', undefined],
+      ['approved', 'pending', 'approved'],
+    ])
+    const moved = await adapter.queryActions({ status: ['active', 'refused'] })
+    expect(moved.map((a) => a.status)).toEqual(['active', 'active', 'refused'])
+    expect(moved[2]!.completedAt).toBeDefined()
   })
 
   it('queryActions filters by status', async () => {
@@ -985,4 +1028,9 @@ describe('DOSqliteAdapter — Tier 4 vector search (Vectorize sidecar)', () => {
       expect(bound.capabilities.vectorSearch).toBeDefined()
     })
   })
+})
+
+createUndoSuite('DOSqliteAdapter', {
+  factory: () => new DOSqliteAdapter({ namespace: new MockNamespace(), defaultCascadeId: 'c-1' }),
+  relatesMissingRecords: false,
 })
