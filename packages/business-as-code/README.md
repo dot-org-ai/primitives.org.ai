@@ -485,6 +485,51 @@ const atRisk = getKeyResultsAtRisk(okrList[0].keyResults!)
 const q2OKRs = getOKRsByPeriod(okrList, 'Q2 2024')
 ```
 
+### Objectives measured from evidence
+
+Pass the body of a Gherkin `Objectives:` section or the text inside an `okr` block to `parseObjectives` from `business-as-code/objectives`. The result is the same validated graph you can write in TypeScript.
+
+```okr
+Period: 2027-Q1
+
+Objective care: Resolve customer problems the first time
+  Owner: team Support
+  Depends on: response
+  Key result durable: Durable resolution rate at least 80% over 100 observations
+
+Objective response: Keep the inbox responsive
+  Owner: service Partner
+  Key result latency: p95 latency in ms at most 250
+```
+
+Give each objective and key result a stable ID. Separate links with commas. Use `Owner: agent Sam` or `Owner: human Jo` to identify individual contributors. Percentages become fractions (80% becomes 0.8) and retain `unit: 'percent'` for display. The observation count is a minimum. The metric name, including any units, must match the snapshot exactly. The caller defines the metric, supplies the cohort and collects evidence.
+
+Use `business-as-code/objectives` for a portable graph of commitments. Each key result inherits the objective's owner and the graph's period. `contributesTo` records alignment. `dependsOn` requires every key result of each named objective to be met. Each owner needs its own evidence.
+
+```ts
+import { evaluateObjectives, type ObjectiveGraph } from 'business-as-code/objectives'
+
+const graph: ObjectiveGraph = {
+  $type: 'ObjectiveGraph', period: '2026-Q4',
+  objectives: [
+    { id: 'care', level: 'team', owner: 'Support', objective: 'Resolve tickets',
+      dependsOn: ['response'],
+      keyResults: [{ id: 'resolution', metric: 'confirmedRate', atLeast: 0.8, minObservations: 10 }] },
+    { id: 'response', level: 'service', owner: 'Partner', objective: 'Reply on time',
+      keyResults: [{ id: 'late', metric: 'lateReplies', atMost: 0 }] },
+  ],
+}
+const rows = evaluateObjectives(graph, [
+  { owner: 'Support', metric: 'confirmedRate', period: '2026-Q4',
+    value: 0.9, observations: 20, source: 'ledger://tickets/2026-Q4' },
+])
+// Support measured 'met' but is 'blocked' while the partner's result is 'pending'.
+```
+
+Allowed levels are `studio`, `portfolio`, `startup`, `team`, `role` (optional `actor` of `human` or `agent`) and `service`. Use `validateObjectives` for structured input. Links name objective IDs. Each link type must be acyclic on its own. A team can contribute to a startup whose objective depends on that team. Each key result has a unique ID and one inclusive bound.
+
+The caller supplies authenticated snapshots with a source and a single value per owner, metric and period. Missing evidence is `pending`. Fewer observations than the minimum (default 1) yields `insufficient`. A missed target stays `missed` even when `blockedBy` lists unmet dependencies. The evaluator reads no clock, runs no expressions and never averages child results.
+
 ### Financials
 
 Calculate financial metrics and statements:

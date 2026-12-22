@@ -17,6 +17,10 @@
     "./finance": {
       "import": "./dist/finance/index.js",
       "types": "./dist/finance/index.d.ts"
+    },
+    "./objectives": {
+      "types": "./dist/objectives/index.d.ts",
+      "import": "./dist/objectives/index.js"
     }
   },
   "scripts": {

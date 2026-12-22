@@ -74,6 +74,83 @@ console.log(publish)
 
 ## API Reference
 
+### Behavior specifications
+
+`@graphdl/core/behavior` binds expanded scenarios to named operations. A host such
+as MDXE parses the source, expands examples and resolves each step's phase first.
+Use `@vocabulary(support:1)` to select `support@1`. A second `@` would start a new Gherkin tag. Without a selector,
+all supplied vocabularies participate. Each step must match exactly once.
+
+```typescript
+import { bindBehavior, runBehavior } from '@graphdl/core/behavior'
+
+const plan = bindBehavior({
+  uri: 'support.feature',
+  cases: [{
+    name: 'Close a ticket', line: 2, tags: ['@vocabulary(support:1)'],
+    steps: [
+      { line: 3, phase: 'when', text: 'I close the ticket' },
+      { line: 4, phase: 'then', text: 'the ticket is closed' },
+    ],
+  }],
+}, [{
+  name: 'support@1',
+  bind({ text }) {
+    if (text === 'I close the ticket') return { phase: 'when', op: 'Ticket.close' }
+    if (text === 'the ticket is closed') return { phase: 'then', op: 'Ticket.check' }
+    return null
+  },
+}])
+
+const report = runBehavior(plan, {
+  createState: () => ({ closed: false }),
+  execute(ticket, step) {
+    if (step.op === 'Ticket.close') ticket.closed = true
+    if (step.op === 'Ticket.check') return { expected: true, actual: ticket.closed }
+    return undefined
+  },
+})
+```
+
+Each case starts with fresh state and must end with a Then. Each Then returns
+JSON `expected`, `actual` and optional `evidence`. A mismatch yields `passed: false`.
+Invalid plans or missing observations throw. Results preserve source lines and
+optional `exampleLine` for outlines. The synchronous runner is advisory
+(`attested: false`). Bindings and runtimes are trusted host code. Keep the
+approved spec, external observations and release authority with an independent verifier.
+
+### Extending a Feature
+
+Gherkin keeps text before the first scenario, rule or background in `feature.description`.
+For a controlled vocabulary, use `parseDeclarations` on that description. Every
+registered section is required exactly once. Unknown headings and unindented
+statements are errors. Ordinary Gherkin consumers can still read the scenarios.
+
+```gherkin
+@vocabulary(support:1)
+Feature: Keep support responsive
+  Objectives:
+    Period: 2027-Q1
+    Objective replies: Respond promptly
+      Owner: team Support
+      Key result speed: p95 response in minutes at most 15
+
+  Scenario: A request arrives
+    When a customer opens a ticket
+    Then a timer starts
+```
+
+```ts
+import { parseDeclarations } from '@graphdl/core/behavior'
+import { parseObjectives } from 'business-as-code/objectives'
+
+const { Objectives } = parseDeclarations(feature.description, { Objectives: parseObjectives })
+```
+
+The host chooses the readers for each vocabulary. GraphDL has no runtime dependency
+on the Gherkin parser, a business domain, MDX, or a verifier. Readers should only
+interpret data. A scenario illustrates a rule and cannot supply a metric observation.
+
 ### Graph DSL
 
 The `Graph()` function is the primary way to define entity schemas.
