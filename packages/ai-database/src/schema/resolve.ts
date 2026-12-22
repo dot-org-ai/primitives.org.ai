@@ -95,19 +95,17 @@ export async function resolveInstructions(
   schema: ParsedSchema,
   provider: DBProvider
 ): Promise<string> {
-  const pattern = /\{([^}]+)\}/g
-  let resolved = instructions
+  // Substitute in one pass, so text inserted for one variable is never read again
+  let resolved = ''
+  let end = 0
 
-  // Find all matches first to avoid issues with modifying string during iteration
-  const matches = [...instructions.matchAll(pattern)]
-
-  for (const match of matches) {
-    const path = match[1]!
-    const value = await resolveContextPath(path, entity, typeName, schema, provider)
-    resolved = resolved.replace(match[0], templateText(value))
+  for (const match of instructions.matchAll(/\{([^}]+)\}/g)) {
+    const value = await resolveContextPath(match[1]!, entity, typeName, schema, provider)
+    resolved += instructions.slice(end, match.index) + templateText(value)
+    end = match.index + match[0].length
   }
 
-  return resolved
+  return resolved + instructions.slice(end)
 }
 
 /**
