@@ -8,6 +8,7 @@ import {
   createProvider,
   getProvider,
   listProviders,
+  builtinProviders,
   registerAllProviders,
 } from '../src/providers/index.js'
 
@@ -39,6 +40,7 @@ describe('advertised providers', () => {
   it('lists every registered provider exactly once', () => {
     const registered = listProviders().map(({ info }) => info.id)
     expect([...advertised].sort()).toEqual(registered.sort())
+    expect(builtinProviders.map(({ info }) => info.id).sort()).toEqual(registered)
   })
 
   it('includes the marketing provider', () => {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import { $ } from 'business-as-code'
 import { createMemoryProvider, DB } from 'ai-database'
 import {
   AND,
@@ -30,6 +31,7 @@ import {
   getRuntimeUnitRepo,
   publishService,
   registerVerifier,
+  verifiers,
   verifyService,
   type EvaluationContext,
   type PanelVerdict,
@@ -200,6 +202,24 @@ describe('Service.verify', () => {
     })
     expect(report.passed).toBe(true)
     expect(verify).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses the verifiers it is given instead of the process-wide registry', async () => {
+    const wide = vi.fn(async () => ({ passed: true }))
+    registerVerifier({ name: 'auditor', verify: wide })
+    const verify = vi.fn(async () => ({ passed: false, detail: 'not audited' }))
+    const scoped = $.extend(verifiers([{ name: 'auditor', verify }]))
+    const service = defineService(evidence)
+
+    const report = await service.verify({ verifiers: scoped.verifiers })
+    expect(report.passed).toBe(false)
+    expect(report.failures[0]?.detail).toContain('not audited')
+    expect(wide).not.toHaveBeenCalled()
+    await expectRejectedWithoutWrites(service.publish())
+
+    verify.mockResolvedValue({ passed: true, detail: '' })
+    expect((await service.verify({ verifiers: scoped.verifiers })).passed).toBe(true)
+    expect(wide).not.toHaveBeenCalled()
   })
 
   it('requires named rubric items and the overall pass rate in addition to the contract', async () => {

@@ -107,6 +107,9 @@ export {
   listMCPTools,
 } from './registry.js'
 
+// Export the $ extensions
+export { tools, providers, type ToolSet, type ProviderSet } from './extension.js'
+
 // Export tool definition helpers
 export { defineTool, defineAndRegister, createToolExecutor, toolBuilder } from './define.js'
 
@@ -247,6 +250,7 @@ export {
   createProvider,
   listProviders,
   defineProvider,
+  type ProviderDefinition,
 
   // Email providers
   sendgridProvider,
@@ -268,6 +272,25 @@ export {
 
   // Registration helpers
   registerAllProviders,
+  builtinProviders,
+  emailProviders,
+  messagingProviders,
+  spreadsheetProviders,
+  marketingProviders,
+  mediaProviders,
+  taskProviders,
+  financeProviders,
+  knowledgeProviders,
+  supportProviders,
+  projectManagementProviders,
+  crmProviders,
+  ecommerceProviders,
+  developmentProviders,
+  formsProviders,
+  analyticsProviders,
+  videoConferencingProviders,
+  calendarProviders,
+  storageProviders,
   registerEmailProviders,
   registerMessagingProviders,
   registerSpreadsheetProviders,

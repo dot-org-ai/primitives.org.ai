@@ -7,13 +7,7 @@
  * @packageDocumentation
  */
 
-import type {
-  AnyTool,
-  ToolCategory,
-  ToolQuery,
-  ToolRegistry,
-  MCPTool,
-} from './types.js'
+import type { AnyTool, ToolCategory, ToolQuery, ToolRegistry, MCPTool } from './types.js'
 
 /**
  * In-memory tool registry implementation
@@ -59,18 +53,13 @@ class InMemoryToolRegistry implements ToolRegistry {
 
     // Filter by tags
     if (options.tags && options.tags.length > 0) {
-      results = results.filter(
-        (t) => t.tags && options.tags!.some((tag) => t.tags!.includes(tag))
-      )
+      results = results.filter((t) => t.tags && options.tags!.some((tag) => t.tags!.includes(tag)))
     }
 
     // Filter by audience
     if (options.audience) {
       results = results.filter(
-        (t) =>
-          t.audience === options.audience ||
-          t.audience === 'both' ||
-          !t.audience
+        (t) => t.audience === options.audience || t.audience === 'both' || !t.audience
       )
     }
 
@@ -137,9 +126,9 @@ export function toMCP(tool: AnyTool): MCPTool {
 }
 
 /**
- * Convert all registered tools to MCP format
+ * Convert all registered tools to MCP format, or those of `$.tools`
  */
-export function listMCPTools(reg: ToolRegistry = registry): MCPTool[] {
+export function listMCPTools(reg: Pick<ToolRegistry, 'list' | 'get'> = registry): MCPTool[] {
   return reg.list().map((id) => toMCP(reg.get(id)!))
 }
 
@@ -158,13 +147,14 @@ export function getTool(id: string): AnyTool | undefined {
 }
 
 /**
- * Execute a tool by ID
+ * Execute a tool by ID, from the global registry unless given another
  */
 export async function executeTool<TInput, TOutput>(
   id: string,
-  input: TInput
+  input: TInput,
+  reg: Pick<ToolRegistry, 'get'> = registry
 ): Promise<TOutput> {
-  const tool = registry.get(id)
+  const tool = reg.get(id)
   if (!tool) {
     throw new Error(`Tool "${id}" not found`)
   }
