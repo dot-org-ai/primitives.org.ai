@@ -9,7 +9,8 @@ one that is not updated can still lose entries in these ways. Then make a new sn
 
 - Each entry has its own key, and entries sort in the order in which they were written, also across
   writers, restarts and clock changes. Entries of earlier versions are read with them.
-- `appendWAL()` lists the WAL before it writes, so it costs two R2 Class A operations instead of one.
+- `appendWAL()` lists the WAL before it writes, so it usually costs two R2 Class A operations instead
+  of one. A writer whose clock is behind needs one more list for each 1,000 later entries.
 - `createSnapshot()` records which entries it covers. **`compactWAL()` deletes only those.** Without a
   snapshot from this version it deletes nothing and returns 0. Before, `compactWAL(r2, namespace)`
   deleted everything, also what no snapshot held.

@@ -166,8 +166,10 @@ one process and one millisecond by the order of the calls.
 
 A `timestamp` is in milliseconds since 1970 and has at most 13 digits.
 
-To find its place, each append lists the WAL once before it writes. R2 bills both as Class A
-operations.
+To find its place, each append lists the WAL from its own timestamp on before it writes. That is
+one list for each 1,000 entries that are later than the clock of the writer, and at least one, so
+usually one. With 5,000 later entries it is six. R2 bills each list and each write as a Class A
+operation. A clock that is far behind makes appends slow until the WAL is compacted.
 
 The keys look like `wal/my-namespace/1734800000000_000000_<writer>_<call>.json`. Entries of earlier
 versions, such as `wal/my-namespace/1734800000000.json`, are read in the same order.

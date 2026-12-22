@@ -343,7 +343,10 @@ let appended = 0
  * Call it after the write itself is stored. An entry sorts after every entry whose append had
  * finished before, whoever wrote it and whatever the clocks say, so await each append before the
  * next write to the same records. Appends that run at the same time sort by timestamp, and those of
- * one process and one millisecond by the order of the calls. Each append also lists the WAL once.
+ * one process and one millisecond by the order of the calls.
+ *
+ * Each append first lists the entries that are later than its timestamp: one list for each 1,000 of
+ * them, and at least one.
  */
 export async function appendWAL(
   r2: SnapshotBucket,
