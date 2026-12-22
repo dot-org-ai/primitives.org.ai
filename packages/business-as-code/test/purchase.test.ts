@@ -533,7 +533,7 @@ describe('shared definitions', () => {
 
 describe('purchase journal', () => {
   it('refuses a list with a hole', () => {
-    const predicates = [External({ verifier: 'citation', spec: null }), , undefined]
+    const predicates = [External({ verifier: 'citation', spec: null })]
     predicates.length = 2
     Object.assign(predicates, { note: 'hides the hole from a key count' })
     const delivery = { predicate: { kind: 'and', predicates }, origins: { citation: 'auditor' } }
