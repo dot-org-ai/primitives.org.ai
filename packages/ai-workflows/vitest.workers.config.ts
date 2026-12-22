@@ -22,6 +22,7 @@ export default defineWorkersConfig({
         singleWorker: true,
         miniflare: {
           kvNamespaces: ['CASCADE_FAILURES'],
+          durableObjects: { NS: { className: 'NS', useSQLite: true } },
           // Binds the fixture to itself so tests can call WorkflowService over real RPC
           serviceBindings: {
             WORKFLOWS: { name: kCurrentWorker, entrypoint: 'WorkflowService' },

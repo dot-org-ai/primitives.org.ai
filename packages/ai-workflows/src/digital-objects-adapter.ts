@@ -26,6 +26,7 @@
  */
 
 import type { DigitalObjectsProvider, Thing, Action, ActionStatusType } from 'digital-objects'
+import { putThing } from 'digital-objects/put-thing'
 import { listWorkflowHistory } from './database-context.js'
 import type { DatabaseContext, ActionData, ArtifactData } from './types.js'
 
@@ -276,8 +277,13 @@ export async function createDigitalObjectsAdapter(
         ...artifact,
         ...(workflowId && { workflowId }),
       }
-      // Use artifact.key as the ID for easy retrieval
-      await provider.create<ArtifactThingData>('Artifact', artifactData, artifact.key)
+      // Use artifact.key as the ID for easy retrieval. Storing a key again replaces all of the
+      // artifact, but nouns share their IDs, so the key may also belong to a workflow.
+      const existing = await provider.get(artifact.key)
+      if (existing && existing.noun !== 'Artifact') {
+        throw new Error(`Artifact key "${artifact.key}" already belongs to another object`)
+      }
+      await putThing(provider, 'Artifact', artifactData, artifact.key)
     },
 
     async getArtifact(key: string): Promise<unknown | null> {
