@@ -229,6 +229,7 @@ const PROTOCOL_INJECTION_PATTERNS = [
 /**
  * Dangerous control characters that should be rejected
  */
+// eslint-disable-next-line no-control-regex -- matching control characters is this pattern's purpose
 const CONTROL_CHARACTERS = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/
 
 /**
@@ -484,30 +485,6 @@ function calculateObjectDepth(obj: unknown, currentDepth: number = 0): number {
     if (depth > maxDepth) maxDepth = depth
   }
   return maxDepth
-}
-
-/**
- * Check for prototype pollution in object data
- */
-function containsPrototypePollution(obj: unknown): boolean {
-  if (obj === null || typeof obj !== 'object') {
-    return false
-  }
-
-  if (Array.isArray(obj)) {
-    return obj.some(containsPrototypePollution)
-  }
-
-  for (const key of Object.keys(obj)) {
-    if (DANGEROUS_PROPERTIES.has(key)) {
-      return true
-    }
-    if (containsPrototypePollution((obj as Record<string, unknown>)[key])) {
-      return true
-    }
-  }
-
-  return false
 }
 
 /**

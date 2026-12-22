@@ -318,7 +318,7 @@ export function parseUrl(url: string): EntityId {
     }
 
     throw new Error(`Invalid entity URL: ${url}`)
-  } catch (e) {
+  } catch {
     // Not a valid URL - treat as a type/id path
     const parts = url.split('/').filter(Boolean)
 

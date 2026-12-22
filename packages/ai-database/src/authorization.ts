@@ -11,7 +11,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, Verb } from './schema.js'
+import type { Noun } from './schema.js'
 
 // =============================================================================
 // Core FGA Primitives

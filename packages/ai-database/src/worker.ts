@@ -381,9 +381,8 @@ import type {
 /**
  * Environment bindings for the worker
  */
-export interface Env {
-  // Add any required bindings here
-}
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- an interface, so that a consumer can add its bindings by declaration merging
+export interface Env {}
 
 /**
  * Global namespace registry for in-memory providers (used when no DO binding is available)
@@ -2387,14 +2386,6 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   /**
-   * Escape special characters in LIKE patterns
-   */
-  private escapeLikePattern(pattern: string): string {
-    // Escape %, _, and \ for LIKE
-    return pattern.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_')
-  }
-
-  /**
    * Calculate a simple relevance score based on term matches
    */
   private calculateRelevanceScore(text: string, query: string): number {
@@ -2405,7 +2396,7 @@ export class DatabaseDO extends DurableObjectBase {
     if (terms.length === 0) return 0
 
     let matchCount = 0
-    let exactMatch = lowerText.includes(lowerQuery)
+    const exactMatch = lowerText.includes(lowerQuery)
 
     for (const term of terms) {
       if (lowerText.includes(term)) {
@@ -2438,10 +2429,6 @@ export class DatabaseDO extends DurableObjectBase {
     if (!searchQuery || typeof searchQuery !== 'string') {
       return Response.json({ error: 'query field is required' }, { status: 400 })
     }
-
-    // Escape the search query for LIKE
-    const escapedQuery = this.escapeLikePattern(searchQuery)
-    const likePattern = `%${escapedQuery}%`
 
     // Get all records of this type
     const rows = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()

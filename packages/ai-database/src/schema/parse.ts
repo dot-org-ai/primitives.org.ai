@@ -9,7 +9,6 @@
 import type {
   PrimitiveType,
   FieldDefinition,
-  EntitySchema,
   DatabaseSchema,
   ParsedField,
   ParsedEntity,

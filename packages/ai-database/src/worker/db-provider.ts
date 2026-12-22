@@ -203,10 +203,8 @@ export interface WorkerProviderOptions {
  */
 export function createWorkerProvider(
   worker: DatabaseWorkerService,
-  options: WorkerProviderOptions = {}
+  _options: WorkerProviderOptions = {}
 ): DBProviderExtended {
-  const { namespace } = options
-
   // Track event subscriptions for cleanup
   const subscriptionHandlers = new Map<() => void, string>()
 
@@ -227,7 +225,7 @@ export function createWorkerProvider(
       const result = await worker.get(type, id)
       if (!result) return null
       // Worker returns EntityResult with $id/$type, extract data
-      const { $id, $type, ...data } = result as { $id?: string; $type?: string }
+      const { $id, $type: _type, ...data } = result as { $id?: string; $type?: string }
       return { $id: $id ?? id, ...data }
     },
 

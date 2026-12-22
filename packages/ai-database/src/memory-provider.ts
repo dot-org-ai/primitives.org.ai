@@ -22,7 +22,7 @@ import {
   extractEmbeddableText,
   generateContentHash,
 } from './semantic.js'
-import { DEFAULT_EMBEDDING_DIMENSIONS, EMBEDDING_DIMENSIONS } from './constants.js'
+import { DEFAULT_EMBEDDING_DIMENSIONS } from './constants.js'
 import { SEMANTIC_VECTORS, DEFAULT_VECTOR, BASE_VECTOR_DIMENSIONS } from './semantic-vectors.js'
 import {
   validateTypeName,
@@ -35,7 +35,6 @@ import {
   validateArtifactUrl,
   validateListOptions,
   validateSearchOptions,
-  validateFieldName,
   isDangerousField,
 } from './validation.js'
 import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
