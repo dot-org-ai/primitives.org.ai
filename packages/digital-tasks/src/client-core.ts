@@ -80,6 +80,16 @@ export interface ExecuteOptions {
   worker?: WorkerRef
 }
 
+/** Identify the attempt that produced a result. */
+export interface AttemptOptions {
+  /**
+   * The `metadata.retryCount` of the started task, or 0 if it is absent.
+   * The connection that started a task supplies this itself. Any other
+   * connection needs it once the task has been retried.
+   */
+  attempt?: number
+}
+
 export interface ListOptions {
   status?: TaskStatus | TaskStatus[]
   priority?: TaskPriority
@@ -121,16 +131,21 @@ export interface TaskServiceAPI {
   execute(taskId: string, options?: ExecuteOptions): Promise<TaskData>
 
   /** Complete a task with output */
-  complete(taskId: string, output: unknown): Promise<TaskData>
+  complete(taskId: string, output: unknown, options?: AttemptOptions): Promise<TaskData>
 
   /** Fail a task with error */
-  fail(taskId: string, error: string | Error): Promise<TaskData>
+  fail(taskId: string, error: string | Error, options?: AttemptOptions): Promise<TaskData>
 
   /** Get task status */
   getStatus(taskId: string): Promise<TaskData | null>
 
   /** Update task progress */
-  updateProgress(taskId: string, percent: number, step?: string): Promise<TaskData>
+  updateProgress(
+    taskId: string,
+    percent: number,
+    step?: string,
+    options?: AttemptOptions
+  ): Promise<TaskData>
 
   /** Cancel a task */
   cancel(taskId: string, reason?: string): Promise<boolean>
