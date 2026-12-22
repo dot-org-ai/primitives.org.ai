@@ -91,24 +91,80 @@ ${generateTestFrameworkCode()}
       });
     }
 
-    // Connect to get the TestServiceCore via RPC
-    const testService = await __testBinding__.connect();
+    // Get the TestServiceCore via RPC. A service binding always has open(); its
+    // connect() opens a TCP socket, so only a plain object may supply that instead.
+    const testService = await (typeof __testBinding__.open === 'function'
+      ? __testBinding__.open()
+      : __testBinding__.connect());
 
-    // Create global test functions that proxy to the RPC service
-    const describe = (name, fn) => testService.describe(name, fn);
-    const it = (name, fn) => testService.it(name, fn);
-    const test = (name, fn) => testService.test(name, fn);
-    const expect = (value, message) => testService.expect(value, message);
-    const should = (value) => testService.should(value);
-    const assert = testService.assert;
-    const beforeEach = (fn) => testService.beforeEach(fn);
-    const afterEach = (fn) => testService.afterEach(fn);
-    const beforeAll = (fn) => testService.beforeAll(fn);
-    const afterAll = (fn) => testService.afterAll(fn);
+    // Assertions run in the service, so their results arrive later than the test
+    // code expects. Record the end of each chain, called or not, and settle them
+    // before the test ends: 'expect(1).to.equal(2)' must fail without an await.
+    let __chains__ = new Set();
+    const __track__ = (target, parent) => {
+      const chain = { target };
+      __chains__.delete(parent);
+      __chains__.add(chain);
+      return new Proxy(function () {}, {
+        get(_, key) {
+          if (key === 'then') return (resolve, reject) => Promise.resolve(target).then(resolve, reject);
+          if (typeof key === 'symbol') return undefined;
+          return __track__(target[key], chain);
+        },
+        apply(_, __, args) {
+          const result = target(...args);
+          Promise.resolve(result).catch(() => {}); // reported by __settle__()
+          return __track__(result, chain);
+        },
+      });
+    };
+    const __settle__ = async () => {
+      const chains = __chains__;
+      __chains__ = new Set();
+      for (const { target } of chains) await target;
+    };
+    const __settled__ = (fn) => async () => {
+      await fn();
+      await __settle__();
+    };
+
+    // Suites also run in the service. Register one definition at a time, so that
+    // each lands in the suite that encloses it.
+    let __definitions__ = [];
+    const __define__ = (method, name, fn) =>
+      void __definitions__.push(() => testService[method](name, fn && __settled__(fn)));
+    const __hook__ = (method) => (fn) =>
+      void __definitions__.push(() => testService[method](__settled__(fn)));
+    const __registerAll__ = async () => {
+      const definitions = __definitions__;
+      __definitions__ = [];
+      for (const register of definitions) await register();
+      await __settle__();
+    };
+
+    const describe = (name, fn) =>
+      void __definitions__.push(() =>
+        testService.describe(name, async () => {
+          await fn();
+          await __registerAll__();
+        })
+      );
+    const it = (name, fn) => __define__('it', name, fn);
+    const test = (name, fn) => __define__('test', name, fn);
+    const expect = (value, message) => __track__(testService.expect(value, message));
+    const should = (value) => __track__(testService.should(value));
+    const assert = new Proxy(function () {}, {
+      get: (_, key) => __track__(testService.assert)[key],
+      apply: (_, __, args) => __track__(testService.assert)(...args),
+    });
+    const beforeEach = __hook__('beforeEach');
+    const afterEach = __hook__('afterEach');
+    const beforeAll = __hook__('beforeAll');
+    const afterAll = __hook__('afterAll');
 
     // Add skip/only modifiers
-    it.skip = (name, fn) => testService.skip(name, fn);
-    it.only = (name, fn) => testService.only(name, fn);
+    it.skip = (name, fn) => __define__('skip', name, fn);
+    it.only = (name, fn) => __define__('only', name, fn);
     test.skip = it.skip;
     test.only = it.only;
 `
@@ -117,6 +173,7 @@ ${generateTestFrameworkCode()}
     ? generateTestRunnerCode()
     : `
     try {
+      await __registerAll__();
       testResults = await testService.run();
     } catch (e) {
       console.error('Test run error:', e.message);

@@ -4,7 +4,8 @@
 //
 // `PING` is a service binding to this worker's own `Ping` WorkerEntrypoint
 // (ping-worker.ts): a real RPC stub for the `bindings` tests. `TAIL` binds its
-// `TailStub` WorkerEntrypoint: a tail worker for the `tails` tests. `KV` is a
+// `TailStub` WorkerEntrypoint: a tail worker for the `tails` tests. `AI_TESTS`
+// binds the ai-tests service, for the tests that run on it. `KV` is a
 // real KV namespace: a raw host binding the sandbox must refuse to forward.
 // `SANDBOX_HOST` is the `SandboxHost` Durable Object (SQLite) that owns the
 // sandbox facets of the `facet` / `sandboxId` tests; `evaluate()` reaches it
@@ -17,7 +18,8 @@
   "worker_loaders": [{ "binding": "loader" }],
   "services": [
     { "binding": "PING", "service": "ai-evaluate-workers-test", "entrypoint": "Ping" },
-    { "binding": "TAIL", "service": "ai-evaluate-workers-test", "entrypoint": "TailStub" }
+    { "binding": "TAIL", "service": "ai-evaluate-workers-test", "entrypoint": "TailStub" },
+    { "binding": "AI_TESTS", "service": "ai-evaluate-workers-test", "entrypoint": "TestService" }
   ],
   "kv_namespaces": [{ "binding": "KV", "id": "ai-evaluate-test-kv" }],
   "durable_objects": {
