@@ -99,11 +99,7 @@ export function calculateEBITDAMargin(revenue: number, ebitda: number): number {
 /**
  * Calculate burn rate (monthly cash burn)
  */
-export function calculateBurnRate(
-  cashStart: number,
-  cashEnd: number,
-  months: number
-): number {
+export function calculateBurnRate(cashStart: number, cashEnd: number, months: number): number {
   if (months === 0) return 0
   return (cashStart - cashEnd) / months
 }
@@ -127,6 +123,8 @@ export function calculateCAC(marketingSpend: number, newCustomers: number): numb
 
 /**
  * Calculate customer lifetime value (LTV)
+ *
+ * @deprecated Use `calculateLTVMetric`. It takes a monthly churn fraction, not a lifetime.
  */
 export function calculateLTV(
   averageRevenuePerCustomer: number,
@@ -138,6 +136,8 @@ export function calculateLTV(
 
 /**
  * Calculate LTV:CAC ratio
+ *
+ * @deprecated Use `calculateLTVtoCACRatio`.
  */
 export function calculateLTVtoCAC(ltv: number, cac: number): number {
   if (cac === 0) return 0
@@ -146,6 +146,8 @@ export function calculateLTVtoCAC(ltv: number, cac: number): number {
 
 /**
  * Calculate payback period (months to recover CAC)
+ *
+ * @deprecated Use `calculateLTVtoCACRatio`, whose `paybackMonths` is after gross margin.
  */
 export function calculatePaybackPeriod(cac: number, monthlyRevPerCustomer: number): number {
   if (monthlyRevPerCustomer === 0) return 0
@@ -154,6 +156,8 @@ export function calculatePaybackPeriod(cac: number, monthlyRevPerCustomer: numbe
 
 /**
  * Calculate annual recurring revenue (ARR)
+ *
+ * @deprecated Use `calculateARRMetric`.
  */
 export function calculateARR(mrr: number): number {
   return mrr * 12
@@ -177,11 +181,7 @@ export function calculateGrowthRate(currentRevenue: number, previousRevenue: num
 /**
  * Calculate compound annual growth rate (CAGR)
  */
-export function calculateCAGR(
-  beginningValue: number,
-  endingValue: number,
-  years: number
-): number {
+export function calculateCAGR(beginningValue: number, endingValue: number, years: number): number {
   if (beginningValue === 0 || years === 0) return 0
   return (Math.pow(endingValue / beginningValue, 1 / years) - 1) * 100
 }
@@ -324,9 +324,10 @@ export function compareMetrics(
 /**
  * Validate financial metrics
  */
-export function validateFinancials(
-  metrics: FinancialMetrics
-): { valid: boolean; errors: string[] } {
+export function validateFinancials(metrics: FinancialMetrics): {
+  valid: boolean
+  errors: string[]
+} {
   const errors: string[] = []
 
   if (metrics.revenue && metrics.revenue < 0) {

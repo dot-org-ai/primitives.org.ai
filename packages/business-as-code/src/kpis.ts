@@ -138,6 +138,9 @@ export function calculateAchievement(kpi: KPIDefinition): number {
 
 /**
  * Check if KPI meets target
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Its bounds state the direction. This one guesses the direction from the name.
  */
 export function meetsTarget(kpi: KPIDefinition): boolean {
   if (kpi.target === undefined || kpi.current === undefined) return false
@@ -193,6 +196,9 @@ export function getKPIsByFrequency(kpis: KPIDefinition[], frequency: TimePeriod)
 
 /**
  * Get KPIs that meet their targets
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Its bounds state the direction. This one guesses the direction from the name.
  */
 export function getKPIsOnTarget(kpis: KPIDefinition[]): KPIDefinition[] {
   return kpis.filter(meetsTarget)
@@ -200,6 +206,9 @@ export function getKPIsOnTarget(kpis: KPIDefinition[]): KPIDefinition[] {
 
 /**
  * Get KPIs that don't meet their targets
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Its bounds state the direction. This one guesses the direction from the name.
  */
 export function getKPIsOffTarget(kpis: KPIDefinition[]): KPIDefinition[] {
   return kpis.filter((kpi) => !meetsTarget(kpi))
@@ -207,6 +216,9 @@ export function getKPIsOffTarget(kpis: KPIDefinition[]): KPIDefinition[] {
 
 /**
  * Calculate overall KPI health score (0-100)
+ *
+ * @deprecated Use `evaluateObjectives` from `business-as-code/objectives`.
+ * Its bounds state the direction. This one guesses the direction from the name.
  */
 export function calculateHealthScore(kpis: KPIDefinition[]): number {
   if (kpis.length === 0) return 0
@@ -304,6 +316,8 @@ export function comparePerformance(
 
 /**
  * Validate KPI definitions
+ *
+ * @deprecated Use `validateObjectives` from `business-as-code/objectives`.
  */
 export function validateKPIs(kpis: KPIDefinition[]): { valid: boolean; errors: string[] } {
   const errors: string[] = []
