@@ -1,5 +1,5 @@
 ---
-"digital-workers": minor
+'digital-workers': minor
 ---
 
 **Action required if one process serves several customers.** Pass each customer's transports to
@@ -12,4 +12,5 @@ use nothing else, and throw if it is `undefined`. To fill one, pass a registry t
 `transport.register(registry)`, `registerSlackTransport(config, registry)` or
 `registerTransport(name, handler, registry)`. `getTransportHandler`, `hasTransport`,
 `listTransports`, `sendViaTransport` and `sendToMultipleTransports` take a registry as their
-last argument. Without one, all of these use the registry shared by the process, as before.
+last argument. If you leave it out, all of these use the registry shared by the process, as
+before. If you pass `undefined`, they throw.

@@ -794,8 +794,8 @@ export class SlackTransport {
    * Register this transport in a registry. Without one, it is registered for the whole process,
    * so give a registry in a process that serves several customers.
    */
-  register(registry?: TransportRegistry): void {
-    registerTransport('slack', this.getHandler(), registry)
+  register(...registry: [registry?: TransportRegistry]): void {
+    registerTransport('slack', this.getHandler(), ...registry)
   }
 
   // ===========================================================================
@@ -1224,10 +1224,10 @@ export function createSlackTransport(
  */
 export function registerSlackTransport(
   config: Omit<SlackTransportConfig, 'transport'>,
-  registry?: TransportRegistry
+  ...registry: [registry?: TransportRegistry]
 ): SlackTransport {
   const transport = createSlackTransport(config)
-  transport.register(registry)
+  transport.register(...registry)
   return transport
 }
 

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { approve, ask, notify, type Worker } from '../../src/index.js'
 import { createEmailTransport } from '../../src/transports/email.js'
-import { createSlackTransport } from '../../src/transports/slack.js'
+import { createSlackTransport, registerSlackTransport } from '../../src/transports/slack.js'
 import {
   getTransportHandler,
   hasTransport,
@@ -124,6 +124,39 @@ describe('the registry functions', () => {
     })
     await sendToMultipleTransports(['telegram'], payload, undefined, registry)
     expect(sent).toHaveLength(2)
+  })
+
+  it('refuse a registry that is undefined, and use the shared one only when it is left out', async () => {
+    const shared = account('email')
+    const handler = shared.registry.get('email')!
+    registerTransport('email', handler)
+    const unknown = new Map<string, TransportRegistry>().get('unknown') as TransportRegistry
+    const payload: MessagePayload = { to: 'x', body, type: 'notification' }
+    const email = createEmailTransport({ from: 'a@example.com', apiKey: 'test' })
+    const slack = { botToken: 'xoxb-test', signingSecret: 'test' }
+
+    const calls: [string, () => unknown][] = [
+      ['registerTransport', () => registerTransport('email', vi.fn(), unknown)],
+      ['getTransportHandler', () => getTransportHandler('email', unknown)],
+      ['hasTransport', () => hasTransport('email', unknown)],
+      ['listTransports', () => listTransports(unknown)],
+      ['sendViaTransport', () => sendViaTransport('email', payload, undefined, unknown)],
+      [
+        'sendToMultipleTransports',
+        () => sendToMultipleTransports(['email'], payload, undefined, unknown),
+      ],
+      ['email.register', () => email.register(unknown)],
+      ['slack.register', () => createSlackTransport(slack).register(unknown)],
+      ['registerSlackTransport', () => registerSlackTransport(slack, unknown)],
+    ]
+    for (const [name, call] of calls) {
+      await expect((async () => call())(), name).rejects.toThrow('registry')
+    }
+    expect(shared.sent).toEqual([])
+    expect(getTransportHandler('email')).toBe(handler)
+    expect(hasTransport('slack')).toBe(false)
+    await sendToMultipleTransports(['email'], payload)
+    expect(shared.sent).toHaveLength(1)
   })
 
   it('register an email and a Slack transport for one customer', () => {

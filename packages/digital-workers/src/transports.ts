@@ -343,6 +343,16 @@ export function transportsOf(options: DeliveryOptions): Transports {
 }
 
 /**
+ * The registry that a caller passed as the last argument, or the shared one if there was no
+ * such argument. An `undefined` registry is refused for the reason given at `transportsOf`.
+ */
+function registryOf<T extends Transports>(given: [registry?: T]): T | TransportRegistry {
+  if (given.length === 0) return sharedRegistry
+  if (!given[0]) throw new Error('The registry argument is given but has no value')
+  return given[0]
+}
+
+/**
  * Register a transport handler in a registry. Without one, it is registered for the whole
  * process and replaces the handler that anyone else registered, so give a registry in a
  * process that serves several customers.
@@ -350,9 +360,9 @@ export function transportsOf(options: DeliveryOptions): Transports {
 export function registerTransport(
   transport: Transport,
   handler: TransportHandler,
-  registry: TransportRegistry = sharedRegistry
+  ...registry: [registry?: TransportRegistry]
 ): void {
-  registry.set(transport, handler)
+  registryOf(registry).set(transport, handler)
 }
 
 /**
@@ -360,23 +370,23 @@ export function registerTransport(
  */
 export function getTransportHandler(
   transport: Transport,
-  registry: Transports = sharedRegistry
+  ...registry: [registry?: Transports]
 ): TransportHandler | undefined {
-  return registry.get(transport)
+  return registryOf(registry).get(transport)
 }
 
 /**
  * Check if transport is registered
  */
-export function hasTransport(transport: Transport, registry: Transports = sharedRegistry): boolean {
-  return registry.has(transport)
+export function hasTransport(transport: Transport, ...registry: [registry?: Transports]): boolean {
+  return registryOf(registry).has(transport)
 }
 
 /**
  * List registered transports
  */
-export function listTransports(registry: Transports = sharedRegistry): Transport[] {
-  return Array.from(registry.keys())
+export function listTransports(...registry: [registry?: Transports]): Transport[] {
+  return Array.from(registryOf(registry).keys())
 }
 
 // =============================================================================
@@ -390,9 +400,9 @@ export async function sendViaTransport(
   transport: Transport,
   payload: MessagePayload,
   config?: TransportConfig,
-  registry: Transports = sharedRegistry
+  ...registry: [registry?: Transports]
 ): Promise<DeliveryResult> {
-  const handler = registry.get(transport)
+  const handler = registryOf(registry).get(transport)
   if (!handler) {
     return {
       success: false,
@@ -419,12 +429,11 @@ export async function sendToMultipleTransports(
   transports: Transport[],
   payload: MessagePayload,
   configs?: Record<Transport, TransportConfig>,
-  registry: Transports = sharedRegistry
+  ...registry: [registry?: Transports]
 ): Promise<DeliveryResult[]> {
+  const used = registryOf(registry)
   const results = await Promise.all(
-    transports.map((transport) =>
-      sendViaTransport(transport, payload, configs?.[transport], registry)
-    )
+    transports.map((transport) => sendViaTransport(transport, payload, configs?.[transport], used))
   )
   return results
 }

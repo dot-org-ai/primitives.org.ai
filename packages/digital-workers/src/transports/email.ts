@@ -1113,8 +1113,8 @@ export class EmailTransport {
    * Register this transport in a registry. Without one, it is registered for the whole process,
    * so give a registry in a process that serves several customers.
    */
-  register(registry?: TransportRegistry): void {
-    registerTransport('email', this.createHandler(), registry)
+  register(...registry: [registry?: TransportRegistry]): void {
+    registerTransport('email', this.createHandler(), ...registry)
   }
 }
 
