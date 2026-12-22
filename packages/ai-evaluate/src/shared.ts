@@ -158,21 +158,68 @@ export const SANDBOX_URL = 'http://sandbox/execute'
  */
 export const EVALUATE_PATH = '/evaluate'
 
+/** The first 32 bits of the fractional parts of `root` of the first `count` primes */
+function primeConstants(count: number, root: (prime: number) => number): Uint32Array {
+  const primes: number[] = []
+  for (let n = 2; primes.length < count; n++) if (primes.every((p) => n % p !== 0)) primes.push(n)
+  return Uint32Array.from(primes, (prime) => (root(prime) % 1) * 2 ** 32)
+}
+
+const SHA256_START = primeConstants(8, Math.sqrt)
+const SHA256_ROUNDS = primeConstants(64, Math.cbrt)
+
 /**
- * cyrb53: fast, well-distributed ~53-bit string hash. A cache key, not a
- * security hash.
+ * SHA-256 of bytes, or of text as UTF-8, in hexadecimal. Written out because the ids that use it are
+ * calculated synchronously: `crypto.subtle` is asynchronous, and `node:crypto` needs a compatibility
+ * flag on the host worker.
  */
-export const cyrb53 = (input: string): string => {
-  let h1 = 0xdeadbeef
-  let h2 = 0x41c6ce57
-  for (let i = 0; i < input.length; i++) {
-    const ch = input.charCodeAt(i)
-    h1 = Math.imul(h1 ^ ch, 2654435761)
-    h2 = Math.imul(h2 ^ ch, 1597334677)
+export function sha256(input: string | Uint8Array): string {
+  const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input
+  // The message, a 1 bit, zeros, and the length in bits as 64 bits, in blocks of 64 bytes
+  const padded = new Uint8Array(Math.ceil((bytes.length + 9) / 64) * 64)
+  padded.set(bytes)
+  padded[bytes.length] = 0x80
+  const view = new DataView(padded.buffer)
+  view.setUint32(padded.length - 8, Math.floor(bytes.length / 2 ** 29))
+  view.setUint32(padded.length - 4, bytes.length * 8)
+
+  const rotate = (x: number, by: number) => (x >>> by) | (x << (32 - by))
+  const state = SHA256_START.slice()
+  const words = new Uint32Array(64)
+  for (let block = 0; block < padded.length; block += 64) {
+    for (let i = 0; i < 16; i++) words[i] = view.getUint32(block + i * 4)
+    for (let i = 16; i < 64; i++) {
+      const x = words[i - 15]!
+      const y = words[i - 2]!
+      words[i] =
+        words[i - 16]! +
+        (rotate(x, 7) ^ rotate(x, 18) ^ (x >>> 3)) +
+        words[i - 7]! +
+        (rotate(y, 17) ^ rotate(y, 19) ^ (y >>> 10))
+    }
+    let [a, b, c, d, e, f, g, h] = state as unknown as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number
+    ]
+    for (let i = 0; i < 64; i++) {
+      const t1 =
+        h +
+        (rotate(e, 6) ^ rotate(e, 11) ^ rotate(e, 25)) +
+        ((e & f) ^ (~e & g)) +
+        SHA256_ROUNDS[i]! +
+        words[i]!
+      const t2 = (rotate(a, 2) ^ rotate(a, 13) ^ rotate(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))
+      ;[h, g, f, e, d, c, b, a] = [g, f, e, (d + t1) | 0, c, b, a, (t1 + t2) | 0]
+    }
+    for (const [i, word] of [a, b, c, d, e, f, g, h].entries()) state[i]! += word
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)
+  return Array.from(state, (word) => word.toString(16).padStart(8, '0')).join('')
 }
 
 /**
@@ -191,9 +238,10 @@ export function stableStringify(value: unknown): string {
         v instanceof ArrayBuffer
           ? new Uint8Array(v)
           : new Uint8Array(v.buffer, v.byteOffset, v.byteLength)
-      return { $bytes: bytes.byteLength, $hash: cyrb53(String.fromCharCode(...bytes)) }
+      return { $bytes: bytes.byteLength, $hash: sha256(bytes) }
     }
-    const sorted: Record<string, unknown> = {}
+    // Without a prototype, so that a key named `__proto__` is a key like any other
+    const sorted: Record<string, unknown> = Object.create(null)
     for (const key of Object.keys(v as Record<string, unknown>).sort()) {
       sorted[key] = (v as Record<string, unknown>)[key]
     }
@@ -239,10 +287,10 @@ function workerIdentity(spec: WorkerCode) {
  * (`SANDBOX_JSON_MODULE`) - a `'cached'` isolate whose env holds sandbox A's
  * `SandboxHost` stub is never handed sandbox B's script.
  *
- * Uses a stable (sorted-key) JSON serialization hashed with cyrb53.
+ * Uses a stable (sorted-key) JSON serialization hashed with SHA-256.
  */
 export const workerCodeId = (spec: WorkerCode): string =>
-  `sandbox-${cyrb53(stableStringify(workerIdentity(spec)))}`
+  `sandbox-${sha256(stableStringify(workerIdentity(spec)))}`
 
 /**
  * Create an error result with consistent structure

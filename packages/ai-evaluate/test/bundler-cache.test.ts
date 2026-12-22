@@ -1,15 +1,8 @@
 /** The bundler's caches serve every caller of a host, so no caller may decide what another receives. */
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { BUNDLER_ENTRY, clearBundlerCache, resolveImports } from '../src/bundler.js'
 import type { CreateWorker } from '../src/bundler.js'
-
-// Stands in for two inputs that someone made to have the same short hash
-vi.mock('../src/shared.js', async (original) => ({
-  ...(await original<object>()),
-  cyrb53: () => 'same',
-}))
-
-const { BUNDLER_ENTRY, clearBundlerCache, resolveImports } = await import('../src/bundler.js')
 
 const LODASH = { lodash: '4.17.21' }
 
@@ -68,12 +61,5 @@ describe('the bundler caches', () => {
     const second = await resolveImports({ entry: 'a', dependencies, createWorker: later })
     expect(hadPackages).toBe(false)
     expect(second.modules['bundle.js']).toContain('registry its-dependency@1.0.0')
-  })
-
-  it('compare whole inputs, not their short hash', async () => {
-    await bundle({ entry: 'attacker', dependencies: { evil: '1.0.0' } })
-    expect(await bundle({ entry: 'victim', dependencies: LODASH })).toBe(
-      'victim\nregistry lodash@4.17.21'
-    )
   })
 })

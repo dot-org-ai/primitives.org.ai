@@ -463,7 +463,7 @@ spec into an isolate:
 
 `workerCodeId(spec)` content-addresses the spec - `mainModule`, `modules`,
 `compatibilityDate`, `compatibilityFlags`, `allowExperimental`, `limits`, and
-whether outbound fetch is blocked. Bindings (`env`, `tails`, a `globalOutbound`
+whether outbound fetch is blocked - with SHA-256. Bindings (`env`, `tails`, a `globalOutbound`
 service) never change the id, so the same code with different bindings is still
 one unique worker. What must not be shared across callers goes into `modules`
 instead, where it is hashed: the fetch allowlist as `outbound.json`, and with a

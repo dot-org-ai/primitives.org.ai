@@ -34,7 +34,7 @@
  */
 
 import type { WorkerModule } from './types.js'
-import { cyrb53, stableStringify } from './shared.js'
+import { sha256, stableStringify } from './shared.js'
 
 /** The bundler's entry module name; also the `mainModule` it hands back when bundling */
 export const BUNDLER_ENTRY = 'index.js'
@@ -203,9 +203,9 @@ const resolvedCache = new BoundedMap<string, ResolvedImports>(64)
 /** Installed `node_modules` layers by dependencies; each can be megabytes */
 const installedCache = new BoundedMap<string, MemoryFiles>(8)
 
-/** A short id for a set of dependencies, to compare or label them */
+/** An id for a set of dependencies, to compare or label them */
 export function dependenciesHash(dependencies: Record<string, string>): string {
-  return cyrb53(stableStringify(dependencies))
+  return sha256(stableStringify(dependencies))
 }
 
 /** Drop both caches (tests) */
