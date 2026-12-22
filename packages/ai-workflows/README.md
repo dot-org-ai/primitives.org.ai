@@ -446,7 +446,9 @@ Everyone with access to a scope can read and destroy all of its workflows, for e
 history, errors, metrics, delayed events and schedules. They survive idle time, restarts and
 deployments, until you destroy them.
 
-- A change is stored completely, or refused with an error, before the call returns. State and
+- A change is stored before the call returns. If it is too large or cannot be stored, it is
+  refused with an error and undone. A refused `restart()` or `import()`, or a delay past the
+  year 2189, can still leave part of its change behind. State and
   event data must be structured-cloneable, and at most about 2 MB for each event and for the
   state, definition and errors of a workflow together.
 - History keeps the latest 10,000 entries of each workflow.
