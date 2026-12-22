@@ -127,6 +127,19 @@ export function createProviderComplianceSuite(
           await expect(provider.create('User', 'john', { name: 'Jane' })).rejects.toThrow()
         })
 
+        it('sets the timestamps itself when the data supplies them', async () => {
+          const supplied = '2001-01-01T00:00:00.000Z'
+          const result = await provider.create('User', 'john', {
+            createdAt: supplied,
+            updatedAt: supplied,
+          })
+
+          for (const row of [result, await provider.get('User', 'john')]) {
+            expect(Date.now() - Date.parse(row!.createdAt as string)).toBeLessThan(60_000)
+            expect(row!.updatedAt).not.toBe(supplied)
+          }
+        })
+
         it('stores createdAt and updatedAt timestamps', async () => {
           const result = await provider.create('User', 'john', { name: 'John' })
 
@@ -196,6 +209,18 @@ export function createProviderComplianceSuite(
 
         it('throws error if entity does not exist', async () => {
           await expect(provider.update('User', 'nonexistent', { name: 'Jane' })).rejects.toThrow()
+        })
+
+        it('keeps createdAt when the update supplies one', async () => {
+          const created = await provider.create('User', 'john', { name: 'John' })
+          const createdAt = '2001-01-01T00:00:00.000Z'
+
+          const result = await provider.update('User', 'john', { createdAt, updatedAt: createdAt })
+
+          for (const row of [result, await provider.get('User', 'john')]) {
+            expect(row!.createdAt).toBe(created.createdAt)
+            expect(row!.updatedAt).not.toBe(createdAt)
+          }
         })
 
         it('removes a field set to undefined and keeps one set to null', async () => {

@@ -133,7 +133,7 @@ import {
   validateSearchOptions,
 } from './validation.js'
 import { EntityNotFoundError } from './errors.js'
-import { mergeEntity } from './merge-entity.js'
+import { updateEntity } from './merge-entity.js'
 
 // =============================================================================
 // Executor shape — driver-agnostic
@@ -554,7 +554,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const existing = await this.get(type, id)
     if (!existing) throw new EntityNotFoundError(type, id, 'update')
     const { $id: _id, $type: _type, ...rest } = existing as Record<string, unknown>
-    const merged = { ...mergeEntity(rest, data), updatedAt: new Date().toISOString() }
+    const merged = updateEntity(rest, data)
 
     await this.executor(
       `UPDATE ${this.schema}.things SET data = $1::jsonb, updated_at = now()

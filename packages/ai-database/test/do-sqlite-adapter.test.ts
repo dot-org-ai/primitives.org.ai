@@ -553,6 +553,16 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
     expect(updated.age).toBe(31)
   })
 
+  it('keeps its own createdAt whatever the data says', async () => {
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const created = await adapter.create('User', 'u1', { name: 'Alice', createdAt })
+    expect(created['createdAt']).not.toBe(createdAt)
+
+    const updated = await adapter.update('User', 'u1', { createdAt })
+    expect(updated['createdAt']).toBe(created['createdAt'])
+    expect((await adapter.get('User', 'u1'))!['createdAt']).toBe(created['createdAt'])
+  })
+
   it('update removes a field set to undefined', async () => {
     await adapter.create('User', 'u1', { name: 'Alice', age: 30, team: 'eng' })
     const updated = await adapter.update('User', 'u1', { age: undefined, team: null })

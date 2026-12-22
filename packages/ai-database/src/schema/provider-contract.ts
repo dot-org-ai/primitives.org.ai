@@ -76,7 +76,10 @@ export interface DBProvider {
   /** Search entities */
   search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
 
-  /** Create an entity */
+  /**
+   * Create an entity. A provider that keeps `createdAt` and `updatedAt` sets both itself and
+   * ignores values in `data`, here and in update(). Store a date of your own under another name.
+   */
   create(
     type: string,
     id: string | undefined,

@@ -121,7 +121,7 @@ import {
   validateSearchOptions,
 } from './validation.js'
 import { EntityNotFoundError } from './errors.js'
-import { mergeEntity } from './merge-entity.js'
+import { updateEntity } from './merge-entity.js'
 
 // =============================================================================
 // Fetcher shape — driver-agnostic
@@ -556,7 +556,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     if (!existing) throw new EntityNotFoundError(type, id, 'update')
     const { $id: _id, $type: _type, ...rest } = existing as Record<string, unknown>
     const now = new Date()
-    const merged = { ...mergeEntity(rest, data), updatedAt: now.toISOString() }
+    const merged = updateEntity(rest, data, now)
 
     // ReplacingMergeTree: a fresh row with a higher `version` supersedes
     // the prior row on merge. For read-after-write consistency we use
@@ -566,7 +566,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       id,
       type,
       data: JSON.stringify(merged),
-      created_at: chDateTime(now),
+      created_at: chDateTime(asDate(merged['createdAt']) ?? now),
       updated_at: chDateTime(now),
       version: now.getTime(),
     }

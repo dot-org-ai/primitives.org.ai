@@ -13,3 +13,12 @@ export function mergeEntity(
     Object.entries({ ...existing, ...changes }).filter(([, value]) => value !== undefined)
   )
 }
+
+/** As mergeEntity, with the timestamps in the record: createdAt stays and updatedAt moves on */
+export function updateEntity(
+  existing: Record<string, unknown>,
+  { createdAt: _ignored, ...changes }: Record<string, unknown>,
+  now = new Date()
+): Record<string, unknown> {
+  return { ...mergeEntity(existing, changes), updatedAt: now.toISOString() }
+}

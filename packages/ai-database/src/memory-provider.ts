@@ -40,7 +40,7 @@ import {
 } from './validation.js'
 import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
 import { logWarn } from './logger.js'
-import { mergeEntity } from './merge-entity.js'
+import { updateEntity } from './merge-entity.js'
 
 // =============================================================================
 // Semaphore for Concurrency Control
@@ -1270,10 +1270,7 @@ export class MemoryProvider implements DBProvider {
       throw new EntityNotFoundError(type, id, 'update')
     }
 
-    const updated = {
-      ...mergeEntity(existing, data),
-      updatedAt: new Date().toISOString(),
-    }
+    const updated = updateEntity(existing, data)
 
     store.set(id, updated)
 
@@ -2161,7 +2158,7 @@ export class MemoryTransaction implements Transaction {
     const existing = await this.get(type, id)
     if (!existing) throw new Error(`update ${type}/${id}: Entity not found`)
     const { $id: _id, $type: _type, ...rest } = existing
-    const updated = { ...mergeEntity(rest, data), updatedAt: new Date().toISOString() }
+    const updated = updateEntity(rest, data)
     this.getBuffer(type).set(id, updated)
     const result = { ...updated, $id: id, $type: type }
     this.ops.push({ kind: 'update', type, id, data, result })
