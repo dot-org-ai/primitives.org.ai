@@ -1,5 +1,5 @@
 ---
-"ai-workflows": minor
+'ai-workflows': minor
 ---
 
 **Breaking: hosts of the ai-workflows service must change their configuration.** Until they do,
@@ -32,10 +32,22 @@ list, read, change and destroy the workflows of the others, or send events into 
 only that scope. An optional `authorize` check runs before every operation and before a
 listener receives an event.
 
-`WorkflowService.open()` returns a `WorkflowServiceSession`. It leaves out `createWithSetup`,
-`registerWorkflow` and `createTestContext`, whose functions never worked from another Worker,
-and `getStateAdapter` and the methods for persisted state, which always failed there because the
-service has no database.
+`WorkflowService.open()` returns a `WorkflowServiceSession`, which leaves out these methods:
 
-Hosted workflows still live in memory and end when the object is evicted or redeployed. Workflow
-IDs are now random.
+- `createWithSetup` and `registerWorkflow`, because a hosted workflow must be data that can be
+  stored. The setup function of `createWithSetup` did run over RPC, and its `$.set` and `$.send`
+  took effect, but event handlers and the steps of `registerWorkflow` never worked from another
+  Worker. Use `createFromDefinition()` with `initialContext`, then `setState()` and `emit()`.
+- `createTestContext`, which worked over RPC for `set`, `get`, `send` and `getState`. It only
+  needs memory, so import it from `ai-workflows` instead.
+- `getStateAdapter` and the methods for persisted state, which always failed there because the
+  service has no database.
+
+**Hosted workflows are now stored** in the Durable Object, with their state, history, delayed
+events and schedules. They survive idle time, restarts and deployments, so destroy the ones you
+no longer need. Workflows that exist only in the memory of the old version are lost when you
+deploy. Delayed events and schedules enter history exactly once. Listeners hear of them at most
+once and must subscribe again after a restart. State must be structured-cloneable, history keeps
+the latest 10,000 entries, and a workflow cannot have a `db` option.
+
+Workflow IDs are now random.

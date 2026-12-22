@@ -1,8 +1,8 @@
 /**
  * The workflows of one scope, and the connection through which clients reach them.
  *
- * WorkflowStateDO holds the running workflows in memory, as their timers and listeners
- * cannot be stored. They end when the object is evicted, restarted or redeployed.
+ * WorkflowStateDO stores its workflows, so they outlive its memory. Listeners are not
+ * stored. They last as long as the connection of their client and the memory of the object.
  */
 
 import { DurableObject, RpcTarget } from 'cloudflare:workers'
@@ -14,6 +14,7 @@ import {
   type ScopeOwners,
 } from 'digital-objects/scope'
 import { WorkflowServiceCore } from '../worker.js'
+import { HostedWorkflow, WorkflowStore } from './hosted-workflow.js'
 import { retain, type WorkflowErrorListener, type WorkflowEventListener } from './workflow-entry.js'
 
 /**
@@ -94,6 +95,43 @@ const METHODS = [
 
 type Method = (typeof METHODS)[number]
 
+/** Methods after which there is nothing to store */
+const READS: ReadonlySet<Method> = new Set<Method>([
+  'hasStatePersistence',
+  'export',
+  'getStatus',
+  'getPendingEvents',
+  'subscribeToEvents',
+  'getEventHistory',
+  'getState',
+  'getValue',
+  'getStateSnapshot',
+  'hasValue',
+  'getValues',
+  'get',
+  'list',
+  'has',
+  'listByName',
+  'listByStatus',
+  'count',
+  'getAll',
+  'find',
+  'getDefinition',
+  'getRegisteredEvents',
+  'getRegisteredSchedules',
+  'canHandle',
+  'getErrors',
+  'setErrorHandler',
+  'getMetrics',
+  'getAggregateMetrics',
+  'parseEvent',
+  'toCron',
+  'intervalToMs',
+  'formatInterval',
+  'toJSON',
+  'describe',
+])
+
 type Remote<F> = F extends (...args: infer Args) => infer Result
   ? (...args: Args) => Promise<Awaited<Result>>
   : never
@@ -110,16 +148,27 @@ export interface WorkflowStateEnv {
  * The host selects the instance, so nothing here accepts or reports a scope.
  */
 export class WorkflowStateDO extends DurableObject {
-  readonly #service = new WorkflowServiceCore()
+  readonly #workflows = new WorkflowStore(this.ctx.storage)
+  readonly #service = new WorkflowServiceCore(undefined, {
+    workflows: this.#workflows,
+    Entry: HostedWorkflow,
+  })
 
   /** Returns errors as data, because an exception would break the caller's stub. */
   async call(name: Method, args: unknown[]): Promise<Answer<unknown>> {
     const method = this.#service[name] as (...args: unknown[]) => unknown
+    const run = () => method.apply(this.#service, args)
     try {
-      return { value: await method.apply(this.#service, args) }
+      await this.#workflows.rearm()
+      return { value: await (READS.has(name) ? run() : this.#workflows.change(run)) }
     } catch (error) {
       return { denied: error instanceof Error ? error.message : String(error) }
     }
+  }
+
+  /** Sends the delayed events and runs the schedules that are due */
+  override alarm(): Promise<void> {
+    return this.#workflows.runDue()
   }
 }
 

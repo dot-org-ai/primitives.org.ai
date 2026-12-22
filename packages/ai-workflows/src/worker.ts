@@ -65,7 +65,9 @@ import {
   type WorkflowErrorRecord,
   type WorkflowEventListener,
   type WorkflowEventSubscription,
+  type WorkflowHost,
   type WorkflowMetrics,
+  type WorkflowRegistry,
   type WorkflowRetryResult,
   type WorkflowRunStatus,
   type WorkflowStatusInfo,
@@ -206,7 +208,8 @@ export class WorkflowServiceCore extends RpcTarget {
   // These are #private because every other method of an RpcTarget, including a
   // TypeScript `private` one, can be called over RPC.
 
-  readonly #workflows = new Map<string, WorkflowEntry>()
+  readonly #workflows: WorkflowRegistry
+  readonly #Entry: typeof WorkflowEntry
 
   #entry(workflowId: string): WorkflowEntry {
     const entry = this.#workflows.get(workflowId)
@@ -223,9 +226,12 @@ export class WorkflowServiceCore extends RpcTarget {
    * Create a WorkflowServiceCore instance
    *
    * @param database - Optional database connection for state persistence
+   * @param host - Internal. Set by WorkflowStateDO, which stores its workflows.
    */
-  constructor(database?: DatabaseConnection) {
+  constructor(database?: DatabaseConnection, host?: WorkflowHost) {
     super()
+    this.#workflows = host?.workflows ?? new Map<string, WorkflowEntry>()
+    this.#Entry = host?.Entry ?? WorkflowEntry
     if (database) {
       this.stateAdapter = new WorkflowStateAdapter(database)
     }
@@ -548,7 +554,7 @@ export class WorkflowServiceCore extends RpcTarget {
   create(name?: string, options: WorkflowOptions = {}): WorkflowInstanceInfo {
     const id = generateWorkflowId()
     // Empty setup: this workflow has no handlers of its own
-    return this.#add(new WorkflowEntry(id, () => {}, options, name ?? id))
+    return this.#add(new this.#Entry(id, () => {}, options, name ?? id))
   }
 
   /**
@@ -563,7 +569,7 @@ export class WorkflowServiceCore extends RpcTarget {
     setup: ($: WorkflowContext) => void,
     options: WorkflowOptions = {}
   ): WorkflowInstanceInfo {
-    return this.#add(new WorkflowEntry(generateWorkflowId(), setup, options))
+    return this.#add(new this.#Entry(generateWorkflowId(), setup, options))
   }
 
   /**
@@ -578,7 +584,7 @@ export class WorkflowServiceCore extends RpcTarget {
     const { name, initialContext } = definition
     const options = initialContext ? { context: initialContext } : {}
     return this.#add(
-      new WorkflowEntry(generateWorkflowId(), () => {}, options, name, structuredClone(definition))
+      new this.#Entry(generateWorkflowId(), () => {}, options, name, structuredClone(definition))
     )
   }
 
@@ -709,8 +715,9 @@ export class WorkflowServiceCore extends RpcTarget {
   }
 
   /**
-   * Send an event after a delay. The timer lives in this isolate and is
-   * cancelled when the workflow is stopped, restarted or destroyed.
+   * Send an event after a delay. It is cancelled when the workflow is stopped, restarted or
+   * destroyed. A workflow hosted by WorkflowStateDO keeps it when the process ends; one in
+   * your own WorkflowServiceCore does not.
    *
    * @param delayMs - Delay in milliseconds
    * @returns ID for `cancelScheduledEvent()`
@@ -1174,7 +1181,7 @@ export class WorkflowServiceCore extends RpcTarget {
       }
     }
 
-    this.#add(new WorkflowEntry(id, setup, {}, workflow.name, undefined, schedules))
+    this.#add(new this.#Entry(id, setup, {}, workflow.name, undefined, schedules))
     return { id }
   }
 }
