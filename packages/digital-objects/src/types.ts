@@ -9,6 +9,7 @@
  * - Event sourcing and audit trails
  */
 
+import { ValidationError } from './errors.js'
 import type { ActionStatusType } from './action-status.js'
 
 export { ActionStatus, type ActionStatusType } from './action-status.js'
@@ -38,6 +39,14 @@ export function validateDirection(direction: string): Direction {
     throw new Error(`Invalid direction: "${direction}". Must be "in", "out", or "both".`)
   }
   return direction
+}
+
+/** Refuses anything but the kinds that exportPage() knows */
+export function validateExportKind(kind: unknown): void {
+  if (kind !== 'things' && kind !== 'actions')
+    throw new ValidationError('Export things or actions', [
+      { field: 'kind', message: 'Expected things or actions' },
+    ])
 }
 
 /**

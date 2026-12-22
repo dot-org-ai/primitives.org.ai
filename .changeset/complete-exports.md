@@ -16,3 +16,4 @@ meanwhile may be missing, so stop the writes if the parts must agree.
   optional for providers of your own. If you implement `DigitalObjectsAPI`, add it.
 - `replayWAL()` and `compactWAL()` handle more than 1,000 entries. Before, they ignored the rest.
 - `NS` keeps action data that is `false`, `0` or an empty string. Before, it was lost.
+- `exportPage()` refuses any kind but `things` and `actions`.

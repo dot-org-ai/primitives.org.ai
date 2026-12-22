@@ -236,6 +236,19 @@ describe('the ai-database adapter over NS', () => {
   })
 })
 
+describe('an orderBy that is no field name', () => {
+  it('is a mistake of the caller, not of the server', async () => {
+    const stub = env.NS.get(env.NS.newUniqueId())
+    for (const path of ['things?noun=Item', 'search?q=a']) {
+      const response = await stub.fetch(
+        `https://ns.test/${path}&orderBy=${encodeURIComponent("a') --")}`
+      )
+      expect(response.status, path).toBe(400)
+      expect(await response.text()).toContain('orderBy')
+    }
+  })
+})
+
 describe('the verb of edges() and related()', () => {
   it('applies in every direction', async () => {
     const client = stored(names().mine)

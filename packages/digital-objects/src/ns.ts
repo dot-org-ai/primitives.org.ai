@@ -25,6 +25,7 @@ import type {
 } from './types.js'
 import {
   DEFAULT_LIMIT,
+  validateExportKind,
   MAX_LIMIT,
   EXPORT_PAGE_SIZE,
   MAX_BATCH_SIZE,
@@ -530,9 +531,9 @@ export class NS implements DigitalObjectsProvider {
       if (path.startsWith('/export/') && method === 'GET') {
         const kind = path.slice('/export/'.length)
         const after = Number(url.searchParams.get('after') ?? 0)
-        if ((kind !== 'things' && kind !== 'actions') || !Number.isSafeInteger(after) || after < 0)
-          throw new ValidationError('Export things or actions, after a position that NS returned', [
-            { field: 'after', message: 'Invalid kind or position' },
+        if (!Number.isSafeInteger(after) || after < 0)
+          throw new ValidationError('Export after a position that NS returned', [
+            { field: 'after', message: 'Invalid position' },
           ])
         return Response.json(await this.exportPage(kind as 'things', after))
       }
@@ -811,7 +812,9 @@ export class NS implements DigitalObjectsProvider {
     if (options?.orderBy) {
       // Validate orderBy field to prevent SQL injection
       if (!validateOrderByField(options.orderBy)) {
-        throw new Error(`Invalid orderBy field: ${options.orderBy}`)
+        throw new ValidationError(`Invalid orderBy field: ${options.orderBy}`, [
+          { field: 'orderBy', message: 'Expected a field name' },
+        ])
       }
       sql += ` ORDER BY json_extract(data, '$.${options.orderBy}')`
       sql += options.order === 'desc' ? ' DESC' : ' ASC'
@@ -1084,6 +1087,7 @@ export class NS implements DigitalObjectsProvider {
   ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
     await this.ensureInitialized()
 
+    validateExportKind(kind)
     const table = kind === 'things' ? 'things' : 'actions'
     const decode = kind === 'things' ? thingFromRow : actionFromRow
     const items: (Thing<unknown> | Action<unknown>)[] = []

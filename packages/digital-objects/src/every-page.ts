@@ -1,5 +1,6 @@
 /** Reads of a DigitalObjectsProvider that need more than one page. */
 import { ValidationError } from './errors.js'
+import { DEFAULT_LIMIT } from './types.js'
 import type { Action, DigitalObjectsProvider } from './types.js'
 
 /**
@@ -19,7 +20,8 @@ export async function everyPage<Item extends { id: string }>(
       throw new Error('The provider ignores the offset. Update the NS Worker, if it is an NS.')
     first = page[0]?.id
     for (const item of page) all.push(item)
-    if (page.length < size || all.length >= limit) return all
+    // A page of 100 or more can be the most that a provider gives, and not the last one
+    if (page.length < Math.min(size, DEFAULT_LIMIT) || all.length >= limit) return all
   }
 }
 

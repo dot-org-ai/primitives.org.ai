@@ -89,6 +89,18 @@ export function exportsEverything(open: () => Promise<Run> | Run) {
     })
   }, 60_000)
 
+  it('refuses to export another kind', async () => {
+    await (
+      await open()
+    )(async (source) => {
+      for (const kind of ['nouns', 'Things', '', undefined])
+        await expect(
+          (async () => source.exportPage!(kind as 'things'))(),
+          String(kind)
+        ).rejects.toThrow('Export things or actions')
+    })
+  })
+
   it('keeps action data that is false, zero, empty or null', async () => {
     await (
       await open()

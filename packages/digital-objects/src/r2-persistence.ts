@@ -72,15 +72,17 @@ async function* listed<Item extends { id: string }>(
 ): AsyncGenerator<Item> {
   const size = DEFAULT_LIMIT
   let last: Item | undefined
-  for (let offset = 0; ; offset += size) {
+  for (let offset = 0; ; ) {
     // Read the last record again: if it has moved, others have too, and some would be missed
     const page = await read(
       last ? { limit: size + 1, offset: offset - 1 } : { limit: size, offset }
     )
     if (last && page.shift()?.id !== last.id)
       throw new Error('The records changed during the export. Export again while nothing writes.')
+    // A short page does not mean the end: the provider can have a lower limit of its own
+    if (!page.length) return
     yield* page
-    if (page.length < size) return
+    offset += page.length
     last = page.at(-1)
   }
 }

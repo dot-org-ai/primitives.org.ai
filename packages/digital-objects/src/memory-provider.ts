@@ -26,6 +26,7 @@ import type {
 } from './types.js'
 import {
   DEFAULT_LIMIT,
+  validateExportKind,
   MAX_LIMIT,
   EXPORT_PAGE_SIZE,
   MAX_BATCH_SIZE,
@@ -569,6 +570,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     kind: 'things' | 'actions',
     after = 0
   ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    validateExportKind(kind)
     const records: Map<string, Thing | Action> = kind === 'things' ? this.things : this.actions
     const positions = kind === 'things' ? this.thingPositions : this.actionPositions
     const items: (Thing | Action)[] = []

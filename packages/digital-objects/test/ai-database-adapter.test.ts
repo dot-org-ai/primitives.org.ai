@@ -665,6 +665,25 @@ describe('ai-database Adapter', () => {
       )
     })
 
+    it('are never cut short in silence by an NS from before the offset', async () => {
+      const old = new MemoryProvider()
+      // It gave 100 related things, whatever the limit, and always the first
+      old.related = () => memoryProvider.related('hub', 'has', 'both')
+      old.search = (query, options) => memoryProvider.search(query, { limit: options?.limit })
+      const adapter = createDBProviderAdapter(old)
+      await expect(adapter.related('Part', 'hub', 'has')).rejects.toThrow('Update the NS Worker')
+      await expect(adapter.search('Part', 'part')).rejects.toThrow('Update the NS Worker')
+      expect(await adapter.search('Part', 'part', { limit: 200 })).toHaveLength(200)
+    })
+
+    it('are all read from a provider with smaller pages', async () => {
+      const capped = Object.assign(Object.create(memoryProvider) as MemoryProvider, {
+        list: (noun: string, options?: { limit?: number }) =>
+          memoryProvider.list(noun, { ...options, limit: Math.min(options?.limit ?? 100, 100) }),
+      })
+      expect(await createDBProviderAdapter(capped).list('Part')).toHaveLength(COUNT)
+    })
+
     it('leave no relation behind when they are unrelated', async () => {
       for (let n = 0; n < COUNT; n++) await memoryProvider.perform('has', 'hub', 'part-0')
       await adapter.unrelate(...link, 'part-0')
