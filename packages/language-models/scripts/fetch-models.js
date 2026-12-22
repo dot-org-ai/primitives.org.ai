@@ -1,6 +1,6 @@
 #!/usr/bin/env npx tsx
 /**
- * Fetch models from OpenRouter API and save to data/models.json
+ * Fetch models from OpenRouter API and save to data/models.js
  *
  * Fetches from both:
  * - /api/v1/models - Basic model info
@@ -12,7 +12,9 @@ import { writeFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const OUTPUT_PATH = join(__dirname, '..', 'data', 'models.json');
+const OUTPUT_PATH = join(__dirname, '..', 'data', 'models.js');
+const HEADER =
+  '// Written by scripts/fetch-models.ts. A module and not JSON, because every runtime and bundler can import it.';
 async function fetchModels() {
     console.log('Fetching models from OpenRouter API...');
     // Fetch basic model info
@@ -75,7 +77,7 @@ async function fetchModels() {
     console.log(`Enriched ${enrichedCount} models with provider routing info`);
     // Sort by created date (newest first)
     models.sort((a, b) => (b.created || 0) - (a.created || 0));
-    writeFileSync(OUTPUT_PATH, JSON.stringify(models, null, 2));
+    writeFileSync(OUTPUT_PATH, `${HEADER}\nexport default ${JSON.stringify(models, null, 2)}\n`);
     console.log(`Saved to ${OUTPUT_PATH}`);
     // Print some stats
     const providers = new Set(models.map((m) => m.id.split('/')[0]));

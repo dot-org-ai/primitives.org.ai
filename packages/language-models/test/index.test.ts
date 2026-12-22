@@ -291,14 +291,14 @@ describe('end-to-end workflows', () => {
   })
 
   describe('data directory integration', () => {
-    it('loads models from data/models.json', () => {
+    it('loads models from data/models.js', () => {
       const models = list()
       // Should load from data directory, even if empty
       expect(Array.isArray(models)).toBe(true)
     })
 
-    it('handles missing data file gracefully', () => {
-      // Even without data/models.json, functions should not throw
+    it('handles an unknown model gracefully', () => {
+      // An unknown model should not throw
       expect(() => list()).not.toThrow()
       expect(() => get('test/model')).not.toThrow()
       expect(() => search('test')).not.toThrow()

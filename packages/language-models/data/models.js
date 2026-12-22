@@ -1,4 +1,5 @@
-[
+// Written by scripts/fetch-models.ts. A module and not JSON, because every runtime and bundler can import it.
+export default [
   {
     "id": "amazon/nova-2-lite-v1:free",
     "canonical_slug": "amazon/nova-2-lite-v1",

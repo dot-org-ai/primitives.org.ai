@@ -13,7 +13,7 @@
  *   data into a policy by applying heuristics (newest frontier model is best,
  *   price within a family is inversely correlated with capability, etc.)
  *
- * Source of truth: OpenRouter raw catalog (data/models.json) + heuristics.
+ * Source of truth: OpenRouter raw catalog (data/models.js) + heuristics.
  * Strategy: runtime derivation, cached. A static snapshot generator could be
  * added later (see `derivePolicy` — it's pure, so you can pre-compute it).
  *

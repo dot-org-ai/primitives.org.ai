@@ -42,7 +42,7 @@ import type { BudgetTracker, ModelPricing } from '../budget.js'
  * Pricing overlay supplied to the middleware. Mirrors the
  * `BudgetConfig.customPricing` shape — keyed on model id, value is the
  * per-million USD rate. Sourced (in services-as-software) from the
- * `language-models/data/models.json` catalog so Llama / DeepSeek / Mistral /
+ * `language-models/data/models.js` catalog so Llama / DeepSeek / Mistral /
  * Qwen / Grok / Perplexity Sonar all get their real per-token rate.
  */
 export type PricingOverlay = Record<string, ModelPricing>

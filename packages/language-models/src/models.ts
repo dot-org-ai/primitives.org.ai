@@ -2,10 +2,8 @@
  * Model listing and resolution
  */
 
-import { createRequire } from 'module'
+import models from '../data/models.js'
 import { ALIASES } from './aliases.js'
-
-const require = createRequire(import.meta.url)
 
 /**
  * Provider endpoint information for direct API access
@@ -39,31 +37,18 @@ export interface ModelInfo {
   endpoint?: ProviderEndpoint
 }
 
-// Load models from JSON
-let modelsCache: ModelInfo[] | null = null
-
-function loadModels(): ModelInfo[] {
-  if (modelsCache) return modelsCache
-  try {
-    modelsCache = require('../data/models.json')
-    return modelsCache!
-  } catch {
-    return []
-  }
-}
-
 /**
  * List all available models
  */
 export function list(): ModelInfo[] {
-  return loadModels()
+  return models
 }
 
 /**
  * Get a model by exact ID
  */
 export function get(id: string): ModelInfo | undefined {
-  return loadModels().find((m) => m.id === id)
+  return models.find((m) => m.id === id)
 }
 
 /**
@@ -72,7 +57,7 @@ export function get(id: string): ModelInfo | undefined {
  */
 export function search(query: string): ModelInfo[] {
   const q = query.toLowerCase()
-  return loadModels().filter(
+  return models.filter(
     (m) => m.id.toLowerCase().includes(q) || m.name.toLowerCase().includes(q)
   )
 }
