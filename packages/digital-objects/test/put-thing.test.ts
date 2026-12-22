@@ -42,6 +42,19 @@ describe('a provider without put()', () => {
       'Error: refused {"title":"old"}',
     ])
   })
+
+  it('does not claim that the old thing is there if only the reply of create() was lost', async () => {
+    const things = withoutPut()
+    await things.create('Post', { title: 'old' }, 'one')
+    const create = things.create.bind(things)
+    things.create = async (...args) => {
+      await create(...args)
+      throw new Error('lost reply')
+    }
+    const error = await putThing(things, 'Post', { title: 'new' }, 'one').catch((e) => e)
+    expect((await things.get('one'))?.data).toEqual({ title: 'new' })
+    expect(error.message).toContain('may be missing, or hold either the old or the new data')
+  })
 })
 
 it('still gives an imported thing without an id a new one', async () => {

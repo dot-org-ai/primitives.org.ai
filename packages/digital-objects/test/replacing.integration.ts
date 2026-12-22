@@ -71,6 +71,12 @@ describe('NS routes', () => {
     return (work) => work(things)
   })
 
+  it('refuses an empty id', async () => {
+    const things = client(await open())
+    await expect(things.put!('Post', {}, '')).rejects.toMatchObject({ statusCode: 400 })
+    expect(await things.list('Post')).toEqual([])
+  })
+
   it('replaces in one request', async () => {
     const sent: string[] = []
     const things = client(await open(), sent)

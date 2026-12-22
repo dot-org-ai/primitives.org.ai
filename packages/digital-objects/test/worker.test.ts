@@ -164,6 +164,7 @@ describe('Namespace grants', () => {
       get: () => service.get(post.id),
       list: () => service.list('Post'),
       update: () => service.update(post.id, { title: 'Changed' }),
+      put: () => service.put('Post', {}, post.id),
       delete: () => service.delete(post.id),
       relate: () => service.relate(post.id, 'about', post.id),
       unrelate: () => service.unrelate(post.id, 'about', post.id),

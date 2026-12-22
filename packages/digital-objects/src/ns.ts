@@ -330,8 +330,8 @@ export class NS implements DigitalObjectsProvider {
 
       if (path.startsWith('/things/') && method === 'PUT') {
         const id = decodeURIComponent(path.slice('/things/'.length))
-        const rawBody = await request.json()
-        const { noun, data } = PutThingSchema.parse(rawBody)
+        const rawBody = (await request.json()) as object
+        const { noun, data } = PutThingSchema.parse({ ...rawBody, id })
         const thing = await this.put(noun, data, id)
         return Response.json(thing)
       }

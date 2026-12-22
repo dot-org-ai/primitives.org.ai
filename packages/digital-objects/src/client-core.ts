@@ -31,6 +31,7 @@ export interface DigitalObjectsAPI {
   get<T>(id: string): Promise<Thing<T> | null>
   list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]>
   update<T>(id: string, data: Partial<T>): Promise<Thing<T>>
+  put<T>(noun: string, data: T, id: string): Promise<Thing<T>>
   delete(id: string): Promise<boolean>
 
   // Relationships

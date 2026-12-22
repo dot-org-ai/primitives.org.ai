@@ -26,6 +26,7 @@ export const CreateThingSchema = z.object({
 })
 
 export const PutThingSchema = z.object({
+  id: z.string().min(1),
   noun: z.string().min(1),
   data: z.record(z.any()),
 })

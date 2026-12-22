@@ -7,6 +7,9 @@
   also when several callers store the key for the first time at once. Providers that reject duplicate
   ids made it fail. The digital-objects adapter does the same, and refuses a key that is the id of
   another kind of thing, such as a workflow.
+- Workflows: if two `DurableWorkflow`s with one `instanceId` initialize at the same moment on the
+  memory provider, the second is rejected, as on `NS`. It replaced the first. Calling `initialize()`
+  again restores the workflow.
 - Digital objects: **behavior change:** `create()` rejects an id that exists, in the memory provider
   and in the ai-database adapter, as `NS` already did. They replaced the thing. Use `update()` to
   change a thing, or `put()` to replace it. Ids are unique across nouns, so `create('Page', data, id)`
@@ -15,9 +18,12 @@
   things that exist on every provider. They failed on `NS`. If the new thing is not valid or cannot
   be stored, the old one stays.
 - Digital objects: add `put(noun, data, id)`, which creates a thing or replaces all of it in one
-  step, to `MemoryProvider`, `NS` (`PUT /things/:id`) and `NSClient`. It is optional in
-  `DigitalObjectsProvider`. `putThing()` uses it, and works with providers that do not have it.
-  `NSClient` needs it on the server for restores and imports, so deploy `NS` first.
+  step, to `MemoryProvider`, `NS` (`PUT /things/:id`), `NSClient` and `DigitalObjectsService`. It is
+  optional in `DigitalObjectsProvider`. `putThing()` uses it, and works with providers that do not
+  have it.
+- **Action required:** deploy `NS` and `DigitalObjectsWorker` before their clients. Over `NSClient`
+  or RPC, restores, imports and `storeArtifact()` of `ai-workflows` need the new `put()` on the
+  server, also for ids and keys that do not exist yet.
 - Digital objects: `update()` and `updateMany()` of `NS` never set `updatedAt` before `createdAt`.
 - Digital objects: a thing that is deleted and created again in the same millisecond gets a later
   `createdAt`, so that undo in `ai-database` cannot mistake one for the other.
