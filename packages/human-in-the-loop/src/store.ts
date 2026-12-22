@@ -3,12 +3,13 @@
  */
 
 import type {
+  AnswerOptions,
   HumanStore,
   HumanRequest,
   HumanRequestStatus,
   ReviewQueue,
 } from './types.js'
-import { assertDecidable } from './decidable.js'
+import { assertDecidable, assertEscalatable } from './decidable.js'
 
 /**
  * Simple in-memory implementation of HumanStore
@@ -51,8 +52,14 @@ export class InMemoryHumanStore implements HumanStore {
    * Get a request by ID
    */
   async get<T extends HumanRequest>(id: string): Promise<T | null> {
-    const request = this.requests.get(id)
-    return request ? (request as T) : null
+    return this.#read(id) as T | null
+  }
+
+  /**
+   * Read a request without waiting, so that a check and the write after it are one step
+   */
+  #read(id: string): HumanRequest | null {
+    return this.requests.get(id) ?? null
   }
 
   /**
@@ -125,17 +132,19 @@ export class InMemoryHumanStore implements HumanStore {
    */
   async complete<T extends HumanRequest>(
     id: string,
-    response: T['response']
+    response: T['response'],
+    answer?: AnswerOptions
   ): Promise<T> {
-    const request = await this.get<T>(id)
+    const request = this.#read(id)
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
-    assertDecidable(request)
+    assertDecidable(request, answer)
 
     return this.update<T>(id, {
       status: 'completed' as HumanRequestStatus,
       response,
+      ...(answer && { respondedBy: answer.respondedBy }),
       completedAt: new Date(),
     } as Partial<T>)
   }
@@ -143,16 +152,17 @@ export class InMemoryHumanStore implements HumanStore {
   /**
    * Reject a request
    */
-  async reject(id: string, reason: string): Promise<HumanRequest> {
-    const request = await this.get(id)
+  async reject(id: string, reason: string, answer?: AnswerOptions): Promise<HumanRequest> {
+    const request = this.#read(id)
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
-    assertDecidable(request)
+    assertDecidable(request, answer)
 
     return this.update(id, {
       status: 'rejected' as HumanRequestStatus,
       rejectionReason: reason,
+      ...(answer && { respondedBy: answer.respondedBy }),
       completedAt: new Date(),
     })
   }
@@ -161,10 +171,11 @@ export class InMemoryHumanStore implements HumanStore {
    * Escalate a request
    */
   async escalate(id: string, to: string): Promise<HumanRequest> {
-    const request = await this.get(id)
+    const request = this.#read(id)
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
+    assertEscalatable(request)
 
     return this.update(id, {
       status: 'escalated' as HumanRequestStatus,
@@ -177,7 +188,7 @@ export class InMemoryHumanStore implements HumanStore {
    * Cancel a request
    */
   async cancel(id: string): Promise<HumanRequest> {
-    const request = await this.get(id)
+    const request = this.#read(id)
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }

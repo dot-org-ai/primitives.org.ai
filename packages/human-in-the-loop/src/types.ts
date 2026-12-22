@@ -325,8 +325,28 @@ export interface ApprovalWorkflow {
   status?: 'pending' | 'in_progress' | 'completed' | 'rejected'
 }
 
+/** Who answers a request */
+export interface AnswerOptions {
+  /**
+   * The person who answers, as the caller has authenticated them. The answer is refused
+   * unless this is exactly the current `assignee`, or one of them.
+   */
+  respondedBy: string
+}
+
 /**
  * Human-in-the-loop store interface
+ *
+ * `HumanManager` checks a request before it calls `complete()`, `reject()` or
+ * `escalate()`, but only the store can check and write in one step. A store that several
+ * callers or processes share must therefore refuse, in the same transaction as the write:
+ *
+ * - a decision on a request that is closed, or whose timeout has passed;
+ * - an answer by someone who is not the assignee, when `answer` says who answers;
+ * - an escalation of a request that is completed, rejected or cancelled.
+ *
+ * Set `completedAt` with every decision. The manager uses it to notice that an
+ * escalation overwrote one.
  */
 export interface HumanStore {
   /** Create a new request */
@@ -342,10 +362,14 @@ export interface HumanStore {
   list<T extends HumanRequest>(filters?: ReviewQueue['filters'], limit?: number): Promise<T[]>
 
   /** Complete a request */
-  complete<T extends HumanRequest>(id: string, response: T['response']): Promise<T>
+  complete<T extends HumanRequest>(
+    id: string,
+    response: T['response'],
+    answer?: AnswerOptions
+  ): Promise<T>
 
   /** Reject a request */
-  reject(id: string, reason: string): Promise<HumanRequest>
+  reject(id: string, reason: string, answer?: AnswerOptions): Promise<HumanRequest>
 
   /** Escalate a request */
   escalate(id: string, to: string): Promise<HumanRequest>

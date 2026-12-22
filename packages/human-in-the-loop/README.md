@@ -439,14 +439,14 @@ Manually manage requests:
 // Get a request
 const request = await human.getRequest('req_123')
 
+// `user` is the person your application has signed in
+const answer = { respondedBy: user.email }
+
 // Complete with response
-await human.completeRequest('req_123', {
-  approved: true,
-  comments: 'Looks good!',
-})
+await human.completeRequest('req_123', { approved: true, comments: 'Looks good!' }, answer)
 
 // Reject
-await human.rejectRequest('req_123', 'Not ready yet')
+await human.rejectRequest('req_123', 'Not ready yet', answer)
 
 // Escalate
 await human.escalateRequest('req_123', 'manager@example.com')
@@ -454,6 +454,12 @@ await human.escalateRequest('req_123', 'manager@example.com')
 // Cancel
 await human.cancelRequest('req_123')
 ```
+
+**Pass `respondedBy` with every answer.** The answer is then refused unless `respondedBy` is exactly the current `assignee`, or one of them. A request that has only a `role` or `team` has no assignee, so nobody can answer it with `respondedBy` until you escalate it to a person. Without `respondedBy`, the library cannot tell who answers: anyone who can reach your code can, including the person who was asked before an escalation.
+
+`escalateRequest()` throws when the request is completed, rejected or cancelled. A request that has only timed out can be escalated, which starts its timeout again.
+
+If you write your own `HumanStore`, make `complete()`, `reject()` and `escalate()` check the request in the same transaction as the write, and set `completedAt` with every decision. The `HumanStore` type lists the checks. The manager checks first, but another process can change the request in between.
 
 ## Integration with digital-workers
 
