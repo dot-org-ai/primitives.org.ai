@@ -54,6 +54,15 @@ export {
   spreadsheetProviders,
 } from './spreadsheet/index.js'
 
+// Marketing providers
+export {
+  mailchimpInfo,
+  mailchimpProvider,
+  createMailchimpProvider,
+  registerMarketingProviders,
+  marketingProviders,
+} from './marketing/index.js'
+
 // Media providers
 export {
   cloudinaryInfo,
@@ -193,6 +202,7 @@ export {
 import { registerEmailProviders } from './email/index.js'
 import { registerMessagingProviders } from './messaging/index.js'
 import { registerSpreadsheetProviders } from './spreadsheet/index.js'
+import { registerMarketingProviders } from './marketing/index.js'
 import { registerMediaProviders } from './media/index.js'
 import { registerTaskProviders } from './tasks/index.js'
 import { registerFinanceProviders } from './finance/index.js'
@@ -208,7 +218,6 @@ import { registerVideoConferencingProviders } from './video-conferencing/index.j
 import { registerCalendarProviders } from './calendar/index.js'
 import { registerStorageProviders } from './storage/index.js'
 
-
 /**
  * Register all built-in providers in the global registry
  */
@@ -216,6 +225,7 @@ export function registerAllProviders(): void {
   registerEmailProviders()
   registerMessagingProviders()
   registerSpreadsheetProviders()
+  registerMarketingProviders()
   registerMediaProviders()
   registerTaskProviders()
   registerFinanceProviders()
@@ -233,7 +243,11 @@ export function registerAllProviders(): void {
 }
 
 /**
- * All providers by category (single-word identifiers)
+ * IDs of all built-in providers, grouped by single-word tool category.
+ *
+ * Each ID is the adapter's own `info.id`, so it can be passed to `getProvider` or
+ * `createProvider` once `registerAllProviders` has run. Its prefix can differ from
+ * the category key.
  */
 export const allProviders = {
   // Message category (email, messaging)
@@ -242,22 +256,23 @@ export const allProviders = {
 
   // Productivity
   calendar: ['calendar.google-calendar', 'calendar.cal-com'],
-  task: ['task.todoist'],
+  task: ['tasks.todoist'],
 
   // Project management & Code
-  project: ['project.linear'],
-  code: ['code.github'],
+  project: ['project-management.linear'],
+  code: ['development.github'],
 
   // Business
-  sales: ['sales.hubspot'],
+  sales: ['crm.hubspot'],
   finance: ['finance.stripe'],
   support: ['support.zendesk'],
-  commerce: ['commerce.shopify'],
+  marketing: ['marketing.mailchimp'],
+  commerce: ['ecommerce.shopify'],
 
   // Content
   knowledge: ['knowledge.notion'],
   media: ['media.cloudinary'],
-  form: ['form.typeform'],
+  form: ['forms.typeform'],
   analytics: ['analytics.mixpanel'],
 
   // Office suite
@@ -266,12 +281,7 @@ export const allProviders = {
   presentation: [], // TODO: Google Slides, PowerPoint providers
 
   // Communication
-  meeting: [
-    'meeting.zoom',
-    'meeting.google-meet',
-    'meeting.teams',
-    'meeting.jitsi',
-  ],
+  meeting: ['video-conferencing.zoom', 'meeting.google-meet', 'meeting.teams', 'meeting.jitsi'],
 
   // Infrastructure
   storage: ['storage.s3'],

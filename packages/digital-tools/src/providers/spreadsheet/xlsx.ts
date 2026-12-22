@@ -21,7 +21,6 @@ import type {
   AddSheetOptions,
   UpdateResult,
   AppendResult,
-  ImportOptions,
   PaginatedResult,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
@@ -127,6 +126,8 @@ export function createXlsxProvider(config: ProviderConfig): SpreadsheetProvider 
     return letter
   }
 
+  // Workbooks live in memory. Reading and writing files is not implemented, so the
+  // optional import and export operations are absent.
   return {
     info: xlsxInfo,
 
@@ -533,36 +534,6 @@ export function createXlsxProvider(config: ProviderConfig): SpreadsheetProvider 
         updatedColumns: totalCols,
         updatedCells: totalCells,
       }
-    },
-
-    async export(spreadsheetId: string, format: 'xlsx' | 'csv' | 'pdf'): Promise<Buffer> {
-      // In a real implementation, this would use SheetJS to generate the file
-      const workbook = spreadsheets.get(spreadsheetId)
-      if (!workbook) {
-        throw new Error(`Spreadsheet ${spreadsheetId} not found`)
-      }
-
-      // Placeholder - would use xlsx.write() in real implementation
-      const content = JSON.stringify({
-        name: workbook.name,
-        sheets: Array.from(workbook.sheets.entries()).map(([name, sheet]) => ({
-          name,
-          data: sheet.data,
-        })),
-      })
-
-      return Buffer.from(content, 'utf-8')
-    },
-
-    async import(
-      file: Buffer,
-      format: 'xlsx' | 'csv',
-      options?: ImportOptions
-    ): Promise<SpreadsheetData> {
-      // In a real implementation, this would use SheetJS to parse the file
-      // For now, create an empty spreadsheet
-      const name = options?.name || `Imported_${Date.now()}`
-      return this.create(name)
     },
   }
 }

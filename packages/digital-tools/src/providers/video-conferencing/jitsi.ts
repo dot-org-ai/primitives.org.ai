@@ -16,8 +16,6 @@ import type {
   MeetingData,
   MeetingListOptions,
   PaginatedResult,
-  ParticipantData,
-  MeetingRecordingData,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
 
@@ -148,6 +146,8 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
     }
   }
 
+  // Jitsi has no built-in API for participants, and recordings need a separate Jibri
+  // setup, so those optional operations are absent.
   return {
     info: jitsiInfo,
 
@@ -299,19 +299,6 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
       meetings.set(meetingId, meeting)
 
       return true
-    },
-
-    async getParticipants(meetingId: string): Promise<ParticipantData[]> {
-      // Jitsi doesn't provide a built-in API for participant data
-      // This would require setting up Jitsi Meet API with prosody modules
-      // or integrating with jitsi-videobridge stats
-      return []
-    },
-
-    async getRecordings(meetingId: string): Promise<MeetingRecordingData[]> {
-      // Jitsi recordings would need to be configured with Jibri
-      // and would require integration with your recording storage
-      return []
     },
   }
 }

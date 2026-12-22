@@ -16,8 +16,6 @@ import type {
   MeetingData,
   MeetingListOptions,
   PaginatedResult,
-  ParticipantData,
-  MeetingRecordingData,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
 
@@ -224,6 +222,8 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     }
   }
 
+  // This adapter cannot end a live meeting or read participants and recordings,
+  // so those optional operations are absent. Use deleteMeeting to cancel a meeting.
   return {
     info: teamsInfo,
 
@@ -379,24 +379,6 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
           nextCursor: response['@odata.nextLink'],
         }),
       }
-    },
-
-    endMeeting: async function (meetingId: string): Promise<boolean> {
-      // Microsoft Teams doesn't support programmatically ending meetings
-      // We can delete the meeting instead
-      return await this.deleteMeeting!(meetingId)
-    },
-
-    async getParticipants(meetingId: string): Promise<ParticipantData[]> {
-      // Microsoft Graph API doesn't provide detailed participant data
-      // This would require Teams Meeting Recording APIs with admin consent
-      return []
-    },
-
-    async getRecordings(meetingId: string): Promise<MeetingRecordingData[]> {
-      // Microsoft Teams recordings are stored in OneDrive/SharePoint
-      // This would require additional Graph API calls with different permissions
-      return []
     },
   }
 }

@@ -507,29 +507,29 @@ describe('All Providers Collection', () => {
     expect(allProviders.spreadsheet).toContain('spreadsheet.xlsx')
     expect(allProviders.spreadsheet).toContain('spreadsheet.google-sheets')
 
-    expect(allProviders.task).toContain('task.todoist')
+    expect(allProviders.task).toContain('tasks.todoist')
 
-    expect(allProviders.project).toContain('project.linear')
+    expect(allProviders.project).toContain('project-management.linear')
 
-    expect(allProviders.code).toContain('code.github')
+    expect(allProviders.code).toContain('development.github')
 
-    expect(allProviders.sales).toContain('sales.hubspot')
+    expect(allProviders.sales).toContain('crm.hubspot')
 
     expect(allProviders.finance).toContain('finance.stripe')
 
     expect(allProviders.support).toContain('support.zendesk')
 
-    expect(allProviders.commerce).toContain('commerce.shopify')
+    expect(allProviders.commerce).toContain('ecommerce.shopify')
 
     expect(allProviders.knowledge).toContain('knowledge.notion')
 
     expect(allProviders.media).toContain('media.cloudinary')
 
-    expect(allProviders.form).toContain('form.typeform')
+    expect(allProviders.form).toContain('forms.typeform')
 
     expect(allProviders.analytics).toContain('analytics.mixpanel')
 
-    expect(allProviders.meeting).toContain('meeting.zoom')
+    expect(allProviders.meeting).toContain('video-conferencing.zoom')
     expect(allProviders.meeting).toContain('meeting.google-meet')
     expect(allProviders.meeting).toContain('meeting.teams')
     expect(allProviders.meeting).toContain('meeting.jitsi')
