@@ -15,9 +15,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mermaid, type MermaidGenerateFn } from '../src/index.js'
 import { fromMermaid } from 'ai-workflows'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip live tests if no gateway / API key configured (matches define.test.ts).
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 const VALID_DIAGRAM = `stateDiagram-v2
   [*] --> idle
@@ -155,7 +156,7 @@ describe('mermaid() — offline retry path (no live model)', () => {
   })
 })
 
-describe.skipIf(!hasGateway)('mermaid() — live integration (LLM-dependent)', () => {
+describe.skipIf(skipReason)(liveTitle('mermaid() — live integration (LLM-dependent)', skipReason), () => {
   it('returns a string that fromMermaid parses into a runnable config', async () => {
     const source = await mermaid(
       'a traffic light state machine with red, green, and yellow states that ' +

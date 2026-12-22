@@ -18,9 +18,6 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider, setNLQueryGenerator } from '../src/index.js'
 import type { NLQueryResult, NLQueryGenerator, NLQueryContext, NLQueryPlan } from '../src/index.js'
 
-// Check for AI Gateway availability
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
-
 // NL query feature tests - implementation complete
 describe('Natural Language Query Execution', () => {
   beforeEach(() => {

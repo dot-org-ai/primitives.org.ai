@@ -6,9 +6,10 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { define, defineFunction, functions, createFunctionRegistry, resetGlobalRegistry } from '../src/index.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 describe('functions registry', () => {
   beforeEach(() => {
@@ -415,7 +416,7 @@ describe('code function execution (deterministic)', () => {
   })
 })
 
-describe.skipIf(!hasGateway)('generative function execution', () => {
+describe.skipIf(skipReason)(liveTitle('generative function execution', skipReason), () => {
   beforeEach(() => {
     resetGlobalRegistry()
   })
@@ -452,7 +453,7 @@ describe.skipIf(!hasGateway)('generative function execution', () => {
   })
 })
 
-describe.skipIf(!hasGateway)('auto-define', () => {
+describe.skipIf(skipReason)(liveTitle('auto-define', skipReason), () => {
   beforeEach(() => {
     resetGlobalRegistry()
   })

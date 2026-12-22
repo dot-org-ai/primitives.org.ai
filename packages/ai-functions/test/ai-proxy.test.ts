@@ -6,9 +6,10 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { aiProxy as ai, AI, functions, withTemplate } from '../src/index.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 describe('ai proxy', () => {
   beforeEach(() => {
@@ -39,7 +40,7 @@ describe('ai proxy', () => {
   })
 })
 
-describe.skipIf(!hasGateway)('ai proxy auto-define', () => {
+describe.skipIf(skipReason)(liveTitle('ai proxy auto-define', skipReason), () => {
   beforeEach(() => {
     functions.clear()
   })
@@ -75,7 +76,7 @@ describe.skipIf(!hasGateway)('ai proxy auto-define', () => {
   })
 })
 
-describe.skipIf(!hasGateway)('AI() schema functions', () => {
+describe.skipIf(skipReason)(liveTitle('AI() schema functions', skipReason), () => {
   it('creates schema-based functions', async () => {
     const client = AI({
       sentiment: {

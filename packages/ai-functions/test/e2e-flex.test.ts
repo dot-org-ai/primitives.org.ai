@@ -13,12 +13,13 @@ import { getFlexAdapter, type BatchItem, type BatchResult } from '../src/batch-q
 
 // Import the OpenAI adapter to register it
 import { configureOpenAI } from '../src/batch/openai.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 import '../src/batch/openai.js'
 
 // Skip tests if no API key (either direct or via gateway)
-const hasApiKey = !!(process.env.OPENAI_API_KEY || (process.env.AI_GATEWAY_URL && process.env.AI_GATEWAY_TOKEN))
+const skipReason = liveSkipReason('OPENAI_API_KEY', 'AI_GATEWAY_URL+AI_GATEWAY_TOKEN')
 
-describe.skipIf(!hasApiKey)('E2E Flex Tier Processing', () => {
+describe.skipIf(skipReason)(liveTitle('E2E Flex Tier Processing', skipReason), () => {
   beforeAll(() => {
     // If using gateway, configure the base URL
     if (process.env.AI_GATEWAY_URL && process.env.AI_GATEWAY_TOKEN && !process.env.OPENAI_API_KEY) {

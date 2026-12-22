@@ -655,16 +655,18 @@ export function decide(
       }
     )
 
-    // Override resolve to return the actual option
+    // Override resolve to return the actual option. AIPromise rejects assignment, so define it.
     const originalResolve = promise.resolve.bind(promise)
-    ;(promise as { resolve: () => Promise<T> }).resolve = async () => {
-      const result = (await originalResolve()) as { chosenIndex: string | number }
-      const index =
-        typeof result.chosenIndex === 'string'
-          ? parseInt(result.chosenIndex, 10)
-          : result.chosenIndex
-      return options[index - 1] as T
-    }
+    Object.defineProperty(promise, 'resolve', {
+      value: async (): Promise<T> => {
+        const result = (await originalResolve()) as { chosenIndex: string | number }
+        const index =
+          typeof result.chosenIndex === 'string'
+            ? parseInt(result.chosenIndex, 10)
+            : result.chosenIndex
+        return options[index - 1] as T
+      },
+    })
 
     return promise
   }

@@ -16,19 +16,20 @@ import { getFlexAdapter, type BatchItem } from '../src/batch-queue.js'
 
 // Import the Bedrock adapter to register it
 import { configureAWSBedrock, bedrockFlexAdapter } from '../src/batch/bedrock.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 import '../src/batch/bedrock.js'
 
 // Skip tests if no AWS credentials
 // NOTE: Unlike OpenAI/Google, Bedrock via AI Gateway still requires AWS SigV4 signing
 // Gateway alone is NOT sufficient - you need AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY
-const hasCredentials = !!(process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY)
+const skipReason = liveSkipReason('AWS_ACCESS_KEY_ID+AWS_SECRET_ACCESS_KEY')
 
 // Claude Opus 4.5 model ID on Bedrock
 const CLAUDE_OPUS_MODEL = 'anthropic.claude-opus-4-20250514-v1:0'
 // Fallback to Sonnet if Opus isn't available
 const CLAUDE_SONNET_MODEL = 'anthropic.claude-sonnet-4-20250514-v1:0'
 
-describe.skipIf(!hasCredentials)('E2E Bedrock Flex Tier Processing', () => {
+describe.skipIf(skipReason)(liveTitle('E2E Bedrock Flex Tier Processing', skipReason), () => {
   beforeAll(() => {
     // Configure Bedrock - can use either direct AWS credentials or AI Gateway
     configureAWSBedrock({
@@ -169,7 +170,7 @@ describe.skipIf(!hasCredentials)('E2E Bedrock Flex Tier Processing', () => {
 })
 
 // Optional test with Claude Opus 4.5 (may not be available in all regions)
-describe.skipIf(!hasCredentials)('E2E Bedrock with Claude Opus 4.5', () => {
+describe.skipIf(skipReason)(liveTitle('E2E Bedrock with Claude Opus 4.5', skipReason), () => {
   it.skip('processes with Claude Opus 4.5', async () => {
     const items: BatchItem[] = [
       {

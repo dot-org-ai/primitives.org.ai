@@ -164,6 +164,9 @@ export class AIPromise<T> implements PromiseLike<T> {
   /** Cached resolver promise */
   private _resolver: Promise<T> | null = null
 
+  /** Resolution in progress, shared by every caller of resolve() */
+  private _resolution: Promise<T> | null = null
+
   /** Resolved value (cached after first resolution) */
   private _resolvedValue: T | undefined
 
@@ -215,12 +218,22 @@ export class AIPromise<T> implements PromiseLike<T> {
 
   /**
    * Resolve this promise
+   *
+   * Callers that arrive while the model is answering share its answer, so reading several
+   * properties of one promise makes one model call. A failure is not kept: resolving again retries.
    */
   async resolve(): Promise<T> {
     if (this._isResolved) {
       return this._resolvedValue as T
     }
+    this._resolution ??= this._generate().finally(() => {
+      this._resolution = null
+    })
+    return this._resolution
+  }
 
+  /** Get the value from the parent promise or from the model */
+  private async _generate(): Promise<T> {
     // If this is a property access on a parent, resolve the parent first
     if (this._parent) {
       const parentValue = await this._parent.resolve()

@@ -12,9 +12,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { AIPromise, createTextPromise, createObjectPromise, createListPromise } from '../src/ai-promise.js'
 import { ai, list, write } from '../src/primitives.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip integration tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 // ============================================================================
 // Unit Tests (Mock-based)
@@ -97,7 +98,7 @@ describe('AIPromise.stream() - Unit Tests', () => {
 // Integration Tests (Real AI calls)
 // ============================================================================
 
-describe.skipIf(!hasGateway)('AIPromise.stream() - Integration Tests', () => {
+describe.skipIf(skipReason)(liveTitle('AIPromise.stream() - Integration Tests', skipReason), () => {
   describe('Text Streaming', () => {
     it('should stream text chunks from ai template', async () => {
       const promise = write`Say hello in 3 words`

@@ -17,9 +17,10 @@ import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import { DEFAULT_EMBEDDING_DIMENSIONS } from '../src/constants.js'
 import { createMockSemanticProvider } from './utils/mock-semantic.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
 
 // Check for AI Gateway availability
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 describe('configurable embedding dimensions', () => {
   beforeEach(() => {
@@ -193,7 +194,7 @@ describe('configurable embedding dimensions', () => {
  * These tests verify embedding dimensions with real AI Gateway calls.
  * They are skipped when AI_GATEWAY_URL is not configured.
  */
-describe.skipIf(!hasGateway)('Real AI Gateway Embedding Dimensions', () => {
+describe.skipIf(skipReason)(liveTitle('Real AI Gateway Embedding Dimensions', skipReason), () => {
   const schema = {
     Article: {
       title: 'string',

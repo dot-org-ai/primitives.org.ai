@@ -1,21 +1,12 @@
 import { defineConfig } from 'vitest/config'
 import { resolve } from 'path'
-import { readFileSync, existsSync } from 'fs'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
 
-// Manually load .env file since dotenv may not be available
-const envPath = resolve(__dirname, '../../.env')
-if (existsSync(envPath)) {
-  const envContent = readFileSync(envPath, 'utf-8')
-  for (const line of envContent.split('\n')) {
-    const trimmed = line.trim()
-    if (trimmed && !trimmed.startsWith('#')) {
-      const [key, ...valueParts] = trimmed.split('=')
-      if (key && valueParts.length > 0) {
-        process.env[key] = valueParts.join('=')
-      }
-    }
-  }
-}
+// Offline unless AI_LIVE_TESTS=true. A live run also reads the root .env.
+prepareModelEnvironment([resolve(__dirname, '../../.env')])
+
+// Tests choose their own provider: never open a database configured for this machine.
+delete process.env['DATABASE_URL']
 
 export default defineConfig({
   test: {
@@ -27,15 +18,9 @@ export default defineConfig({
 
     globals: true,
     environment: 'node',
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
-    // test/worker/** and test/core-schema.test.ts require @cloudflare/vitest-pool-workers
-    // (they import 'cloudflare:test' and use DurableObject stubs with SQLite storage).
-    // They cannot run in the Node.js vitest environment configured here.
-    // To enable them, create a separate vitest config with:
-    //   pool: '@cloudflare/vitest-pool-workers'
-    // and the wrangler.jsonc bindings (DATABASE DO, AI Gateway).
-    // These are RED-phase TDD tests for the DO SQLite layer covering: core schema CRUD,
-    // events/pipeline, query operations, relationships, and semantic search.
+    include: ['test/**/*.test.ts'],
+    // These import 'cloudflare:test' and need workerd, so `pnpm test:workers` runs them with
+    // vitest.workers.config.ts.
     exclude: ['node_modules/**', 'dist/**', 'test/worker/**', 'test/core-schema.test.ts'],
     testTimeout: 30000,
     hookTimeout: 15000,

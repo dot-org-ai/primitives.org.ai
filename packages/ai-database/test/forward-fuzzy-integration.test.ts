@@ -20,9 +20,10 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
 
 // Check for AI Gateway availability
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 describe('Forward Fuzzy (~>) Semantic Search', () => {
   beforeEach(() => {
@@ -266,7 +267,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
  * These tests use actual AI Gateway calls for semantic matching.
  * They are skipped when AI_GATEWAY_URL is not configured.
  */
-describe.skipIf(!hasGateway)('Forward Fuzzy (~>) with Real AI Gateway', () => {
+describe.skipIf(skipReason)(liveTitle('Forward Fuzzy (~>) with Real AI Gateway', skipReason), () => {
   beforeEach(() => {
     setProvider(createMemoryProvider({ useAiFunctions: true }))
   })

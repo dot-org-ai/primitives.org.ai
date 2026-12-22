@@ -1,11 +1,10 @@
 /**
  * Tests for embedding utilities
  *
- * Pure unit tests for utility functions that don't require AI API calls.
- * Gateway-dependent tests are skipped if no gateway is configured.
+ * Unit tests that make no AI API calls. Requests to Cloudflare are answered by a fixture.
  */
 
-import { describe, it, expect } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import {
   cosineSimilarity,
   findSimilar,
@@ -13,6 +12,9 @@ import {
   clusterBySimilarity,
   averageEmbeddings,
   normalizeEmbedding,
+  embedText,
+  embedTexts,
+  DEFAULT_CF_EMBEDDING_MODEL,
 } from '../src/index.js'
 
 describe('cosineSimilarity', () => {
@@ -262,23 +264,50 @@ describe('normalizeEmbedding', () => {
   })
 })
 
-// Skip API-dependent tests if no gateway
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.CF_ACCOUNT_ID
+describe('embedText and embedTexts', () => {
+  const request = vi.fn<typeof fetch>()
 
-describe.skipIf(!hasGateway)('embedText and embedTexts', () => {
-  // These tests would require actual API calls
-  // They're here as placeholders for when the gateway is available
-
-  it.skip('embeds a single text', async () => {
-    // const { embedText } = await import('../src/index.js')
-    // const { embedding } = await embedText('hello world')
-    // expect(Array.isArray(embedding)).toBe(true)
-    // expect(embedding.length).toBeGreaterThan(0)
+  beforeEach(() => {
+    // The fixture answers with a vector that holds the length of the text
+    request.mockReset().mockImplementation(async (_url, init) => {
+      const { text } = JSON.parse(String(init?.body)) as { text: string }
+      return Response.json({ success: true, result: { data: [[text.length, 1]] } })
+    })
+    vi.stubGlobal('fetch', request)
+    vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', 'fixture-account')
+    vi.stubEnv('CLOUDFLARE_API_TOKEN', 'fixture-token')
+    vi.stubEnv('CLOUDFLARE_AI_GATEWAY', undefined)
   })
 
-  it.skip('embeds multiple texts', async () => {
-    // const { embedTexts } = await import('../src/index.js')
-    // const { embeddings } = await embedTexts(['doc1', 'doc2', 'doc3'])
-    // expect(embeddings).toHaveLength(3)
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
+  })
+
+  it('embeds a single text with the default Cloudflare model', async () => {
+    const { embedding } = await embedText('hello world')
+
+    expect(embedding).toEqual([11, 1])
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(String(request.mock.calls[0]![0])).toBe(
+      `https://api.cloudflare.com/client/v4/accounts/fixture-account/ai/run/${DEFAULT_CF_EMBEDDING_MODEL}`
+    )
+  })
+
+  it('embeds multiple texts in order', async () => {
+    const { embeddings } = await embedTexts(['a', 'bbb', 'cc'])
+
+    expect(embeddings).toEqual([
+      [1, 1],
+      [3, 1],
+      [2, 1],
+    ])
+  })
+
+  it('fails when Cloudflare credentials are missing', async () => {
+    vi.stubEnv('CLOUDFLARE_API_TOKEN', undefined)
+
+    await expect(embedText('hello')).rejects.toThrow('Cloudflare credentials required')
+    expect(request).not.toHaveBeenCalled()
   })
 })

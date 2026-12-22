@@ -42,9 +42,18 @@ import {
   isBatchMapPromise,
   BATCH_MAP_SYMBOL,
 } from '../src/batch-map.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip integration tests that require AI gateway
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+
+/**
+ * Wait for a generation that a test starts only as a side effect. It rejects without
+ * a model, and left running it would disturb the timing of the next test file.
+ */
+async function settle(promise: Promise<unknown>): Promise<void> {
+  await promise.catch(() => {})
+}
 
 // ============================================================================
 // 1. AIPromise Class Construction and Identification
@@ -235,34 +244,38 @@ describe('Property Access Tracking', () => {
 
 describe('Promise Interface', () => {
   describe('then()', () => {
-    it('returns a promise from then()', () => {
+    it('returns a promise from then()', async () => {
       const promise = new AIPromise<string>('test')
       const result = promise.then((val) => val)
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
     })
 
-    it('chains multiple then() calls', () => {
+    it('chains multiple then() calls', async () => {
       const promise = new AIPromise<string>('test')
       const result = promise.then((val) => val).then((val) => val.length)
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
     })
   })
 
   describe('catch()', () => {
-    it('returns a promise from catch()', () => {
+    it('returns a promise from catch()', async () => {
       const promise = new AIPromise<string>('test')
       const result = promise.catch((err) => 'fallback')
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
     })
   })
 
   describe('finally()', () => {
-    it('returns a promise from finally()', () => {
+    it('returns a promise from finally()', async () => {
       const promise = new AIPromise<string>('test')
       const result = promise.finally(() => {})
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
     })
@@ -275,6 +288,7 @@ describe('Promise Interface', () => {
       const result = promise.finally(() => {
         finallyCalled = true
       })
+      await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
     })
@@ -831,6 +845,7 @@ describe('Error Handling', () => {
           throw new Error('Test error')
         })
         .catch((err) => 'caught')
+      await settle(result)
 
       // This tests the catch method behavior - it should handle the thrown error
       expect(result).toBeInstanceOf(Promise)
@@ -843,9 +858,11 @@ describe('Error Handling', () => {
       const result = promise.finally(() => {
         finallyCalled = true
       })
+      await settle(result)
 
       // finally() should return a promise
       expect(result).toBeInstanceOf(Promise)
+      expect(finallyCalled).toBe(true)
     })
   })
 })
@@ -988,12 +1005,13 @@ describe('Resolution State Management', () => {
     expect(promise.isResolved).toBe(false)
   })
 
-  it('caches resolver promise', () => {
+  it('caches resolver promise', async () => {
     const promise = new AIPromise<string>('test')
 
     // Call then twice
     const result1 = promise.then((v) => v)
     const result2 = promise.then((v) => v)
+    await settle(Promise.all([result1, result2]))
 
     // Both should use the same resolver
     // (We can't directly test the internal _resolver, but the behavior should be consistent)
@@ -1006,7 +1024,7 @@ describe('Resolution State Management', () => {
 // Integration Tests (Real AI calls)
 // ============================================================================
 
-describe.skipIf(!hasGateway)('AIPromise Integration Tests', () => {
+describe.skipIf(skipReason)(liveTitle('AIPromise Integration Tests', skipReason), () => {
   describe('Basic Resolution', () => {
     it('resolves a text promise', async () => {
       const promise = createTextPromise('Say hello in exactly 2 words')

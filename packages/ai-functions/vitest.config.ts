@@ -1,22 +1,12 @@
 import { defineConfig } from 'vitest/config'
-import { config } from 'dotenv'
 import { resolve } from 'path'
-import { existsSync } from 'fs'
+import { prepareModelEnvironment } from './test/support/model-environment.js'
 
-// Load .env from current directory, parent directories, and root
-// This supports primitives being used as a submodule
-const envPaths = [
-  resolve(process.cwd(), '.env'),
-  resolve(process.cwd(), '..', '.env'),
-  resolve(process.cwd(), '..', '..', '.env'),
-  resolve(process.cwd(), '..', '..', '..', '.env'),
-]
-
-for (const envPath of envPaths) {
-  if (existsSync(envPath)) {
-    config({ path: envPath })
-  }
-}
+// Offline unless AI_LIVE_TESTS=true. A live run also reads .env from parent directories, which
+// supports primitives being used as a submodule.
+prepareModelEnvironment(
+  ['.env', '../.env', '../../.env', '../../../.env'].map((path) => resolve(process.cwd(), path))
+)
 
 export default defineConfig({
   test: {

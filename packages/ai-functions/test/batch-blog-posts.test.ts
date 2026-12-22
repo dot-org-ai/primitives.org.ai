@@ -22,15 +22,16 @@ import { z } from 'zod'
 // Memory adapter for testing - simulates batch processing locally
 // Import from .ts file for proper vite resolution
 import { configureMemoryAdapter, clearBatches } from '../src/batch/memory.ts'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip AI-dependent tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL
+const skipReason = liveSkipReason('AI_GATEWAY_URL')
 
 // ============================================================================
 // Real AI Tests (require gateway)
 // ============================================================================
 
-describe.skipIf(!hasGateway)('Batch Blog Post Generation with Real AI', () => {
+describe.skipIf(skipReason)(liveTitle('Batch Blog Post Generation with Real AI', skipReason), () => {
   it('generates blog post titles using real AI', async () => {
     const result = await generateObject({
       model: 'haiku',
