@@ -141,6 +141,7 @@ function getConfig(): BedrockConfig {
 // AWS SigV4 (delegated to optional @smithy/signature-v4 if available)
 // ============================================================================
 
+/** Sign a request to `url`, which must be Amazon's own, even if the request goes through a proxy. */
 async function signRequest(
   method: string,
   url: string,
@@ -171,6 +172,8 @@ async function signRequest(
         ...(config.sessionToken !== undefined && { sessionToken: config.sessionToken }),
       },
       sha256: sha256Module.Sha256,
+      // S3 signs the path as it is sent; the other services encode it once more
+      uriEscapePath: service !== 's3',
     })
 
     const { protocol, host, hostname, pathname } = new URL(url)
@@ -313,8 +316,8 @@ async function processBedrockItem(
 /**
  * Process a Bedrock item via Cloudflare AI Gateway.
  *
- * Note: AI Gateway routes the request but doesn't handle authentication —
- * Bedrock still requires AWS SigV4 signing.
+ * The gateway passes our AWS signature on, so it must be for Amazon's URL and not for the
+ * gateway's. Both have the model id in the form of Cloudflare's example, with a plain `:`.
  * @see https://developers.cloudflare.com/ai-gateway/usage/providers/bedrock/
  */
 async function processBedrockItemViaGateway(
@@ -322,9 +325,9 @@ async function processBedrockItemViaGateway(
   config: BedrockConfig,
   model: string
 ): Promise<BatchResult> {
-  const url = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${
-    config.region
-  }/model/${encodeURIComponent(model)}/invoke`
+  const path = `model/${encodeURIComponent(model).replace(/%3A/g, ':')}/invoke`
+  const amazonUrl = `https://bedrock-runtime.${config.region}.amazonaws.com/${path}`
+  const url = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${config.region}/${path}`
 
   const body: Record<string, unknown> = {
     anthropic_version: 'bedrock-2023-05-31',
@@ -343,7 +346,7 @@ async function processBedrockItemViaGateway(
     )
   }
 
-  const headers = await signRequest('POST', url, bodyStr, config, 'bedrock')
+  const headers = await signRequest('POST', amazonUrl, bodyStr, config, 'bedrock')
   headers.set('cf-aig-authorization', `Bearer ${config.gatewayToken}`)
 
   const response = await fetch(url, { method: 'POST', headers, body: bodyStr })
@@ -452,6 +455,13 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
 // True S3-based batch inference (separate from the BatchProvider adapter)
 // ============================================================================
 
+/** Encode an object key for a URL as AWS does: everything but `/` and the unreserved characters. */
+function encodeS3Key(key: string): string {
+  return encodeURIComponent(key)
+    .replace(/%2F/g, '/')
+    .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+}
+
 /**
  * Create and submit a true Bedrock batch inference job.
  * Requires S3 bucket access and proper IAM setup.
@@ -487,7 +497,9 @@ export async function createBedrockBatchJob(
   const inputKey = `${options.s3InputPrefix || 'bedrock-batch/input'}/${options.jobName}.jsonl`
   const outputPrefix = `${options.s3OutputPrefix || 'bedrock-batch/output'}/${options.jobName}/`
 
-  const s3Url = `https://${config.bucket}.s3.${config.region}.amazonaws.com/${inputKey}`
+  const s3Url = `https://${config.bucket}.s3.${config.region}.amazonaws.com/${encodeS3Key(
+    inputKey
+  )}`
   const content = jsonlLines.join('\n')
 
   const s3Response = await fetch(s3Url, {
