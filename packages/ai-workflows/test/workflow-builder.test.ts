@@ -209,23 +209,25 @@ describe('Sequential and Parallel Steps', () => {
     })
 
     it('parallel steps execute concurrently', async () => {
-      const startTimes: Record<string, number> = {}
+      const events: string[] = []
 
       const built = workflow('concurrent')
         .parallel([
           {
             name: 'slow1',
             fn: async () => {
-              startTimes.slow1 = Date.now()
-              await new Promise((r) => setTimeout(r, 50))
+              events.push('slow1:start')
+              await new Promise((r) => setTimeout(r, 10))
+              events.push('slow1:end')
               return { done: 1 }
             },
           },
           {
             name: 'slow2',
             fn: async () => {
-              startTimes.slow2 = Date.now()
-              await new Promise((r) => setTimeout(r, 50))
+              events.push('slow2:start')
+              await new Promise((r) => setTimeout(r, 10))
+              events.push('slow2:end')
               return { done: 2 }
             },
           },
@@ -234,9 +236,8 @@ describe('Sequential and Parallel Steps', () => {
 
       await built.execute({})
 
-      // Both should start at approximately the same time
-      const timeDiff = Math.abs(startTimes.slow1 - startTimes.slow2)
-      expect(timeDiff).toBeLessThan(20)
+      // Both start before either ends
+      expect(events).toEqual(['slow1:start', 'slow2:start', 'slow1:end', 'slow2:end'])
     })
 
     it('parallel results are merged', async () => {
@@ -670,15 +671,16 @@ describe('Loops', () => {
     })
 
     it('supports parallel iteration with concurrency option', async () => {
-      const startTimes: number[] = []
+      const events: string[] = []
 
       const built = workflow('parallel-foreach')
         .step('init', async () => ({ items: [1, 2, 3, 4] }))
         .forEach(
           (ctx) => ctx.result.items,
           workflow('slow-process').step('slow', async () => {
-            startTimes.push(Date.now())
-            await new Promise((r) => setTimeout(r, 50))
+            events.push('start')
+            await new Promise((r) => setTimeout(r, 10))
+            events.push('end')
             return {}
           }),
           { concurrency: 2 }
@@ -687,13 +689,11 @@ describe('Loops', () => {
 
       await built.execute({})
 
-      // With concurrency 2, items 1&2 should start together, then 3&4
-      // So first two should have similar start times, last two should have similar start times
-      const diff12 = Math.abs(startTimes[0] - startTimes[1])
-      const diff34 = Math.abs(startTimes[2] - startTimes[3])
-
-      expect(diff12).toBeLessThan(20)
-      expect(diff34).toBeLessThan(20)
+      // All four items ran, and at most two were in progress at once
+      let running = 0
+      const inProgress = events.map((event) => (event === 'start' ? ++running : --running))
+      expect(events.filter((event) => event === 'start')).toHaveLength(4)
+      expect(Math.max(...inProgress)).toBe(2)
     })
 
     it('handles empty arrays gracefully', async () => {

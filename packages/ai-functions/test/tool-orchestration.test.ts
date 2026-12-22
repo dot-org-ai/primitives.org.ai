@@ -24,10 +24,14 @@ const calculatorTool: Tool = {
   }),
   execute: async ({ operation, a, b }) => {
     switch (operation) {
-      case 'add': return a + b
-      case 'subtract': return a - b
-      case 'multiply': return a * b
-      case 'divide': return b !== 0 ? a / b : 'Division by zero'
+      case 'add':
+        return a + b
+      case 'subtract':
+        return a - b
+      case 'multiply':
+        return a * b
+      case 'divide':
+        return b !== 0 ? a / b : 'Division by zero'
     }
   },
 }
@@ -50,7 +54,7 @@ const slowTool: Tool = {
     delay: z.number(),
   }),
   execute: async ({ delay }) => {
-    await new Promise(resolve => setTimeout(resolve, delay))
+    await new Promise((resolve) => setTimeout(resolve, delay))
     return 'completed'
   },
 }
@@ -79,7 +83,8 @@ describe('AgenticLoop', () => {
       })
 
       // Mock model response that calls calculator then finishes
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [{ name: 'calculator', arguments: { operation: 'add', a: 5, b: 3 } }],
           finishReason: 'tool_call',
@@ -107,7 +112,8 @@ describe('AgenticLoop', () => {
         maxSteps: 10,
       })
 
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [{ name: 'calculator', arguments: { operation: 'add', a: 5, b: 3 } }],
           finishReason: 'tool_call',
@@ -136,7 +142,8 @@ describe('AgenticLoop', () => {
         maxSteps: 5,
       })
 
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [{ name: 'calculator', arguments: { operation: 'add', a: 10, b: 5 } }],
           finishReason: 'tool_call',
@@ -154,9 +161,9 @@ describe('AgenticLoop', () => {
       // Verify the second call received the tool result in messages
       const secondCall = mockGenerate.mock.calls[1][0]
       expect(secondCall.messages).toBeDefined()
-      expect(secondCall.messages.some((m: any) =>
-        m.role === 'tool' && m.content.includes('15')
-      )).toBe(true)
+      expect(
+        secondCall.messages.some((m: any) => m.role === 'tool' && m.content.includes('15'))
+      ).toBe(true)
     })
   })
 
@@ -194,22 +201,27 @@ describe('AgenticLoop', () => {
         finishReason: 'tool_call',
       })
 
-      await expect(loop.run({
-        model: { generate: mockGenerate } as any,
-        prompt: 'Keep adding',
-      })).rejects.toThrow('Max steps exceeded')
+      await expect(
+        loop.run({
+          model: { generate: mockGenerate } as any,
+          prompt: 'Keep adding',
+        })
+      ).rejects.toThrow('Max steps exceeded')
     })
   })
 
   describe('parallel tool execution', () => {
     it('should execute multiple tool calls in parallel', async () => {
+      const events: string[] = []
       const timingTool: Tool = {
         name: 'timing',
-        description: 'Returns execution order',
+        description: 'Records execution order',
         parameters: z.object({ id: z.string() }),
         execute: async ({ id }) => {
-          await new Promise(r => setTimeout(r, 10))
-          return { id, time: Date.now() }
+          events.push(`start:${id}`)
+          await new Promise((r) => setTimeout(r, 10))
+          events.push(`end:${id}`)
+          return id
         },
       }
 
@@ -219,7 +231,8 @@ describe('AgenticLoop', () => {
         parallelExecution: true,
       })
 
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [
             { name: 'timing', arguments: { id: 'a' } },
@@ -233,16 +246,15 @@ describe('AgenticLoop', () => {
           finishReason: 'stop',
         })
 
-      const startTime = Date.now()
       const result = await loop.run({
         model: { generate: mockGenerate } as any,
         prompt: 'Run all',
       })
-      const elapsed = Date.now() - startTime
 
       expect(result.toolCalls).toHaveLength(3)
-      // Parallel execution should be faster than sequential (3 * 10ms)
-      expect(elapsed).toBeLessThan(40)
+      // Every call starts before the first one ends
+      expect(events).toHaveLength(6)
+      expect(events.slice(0, 3)).toEqual(['start:a', 'start:b', 'start:c'])
     })
 
     it('should respect parallel execution limit', async () => {
@@ -253,7 +265,7 @@ describe('AgenticLoop', () => {
         parameters: z.object({ id: z.string() }),
         execute: async ({ id }) => {
           executionOrder.push(`start:${id}`)
-          await new Promise(r => setTimeout(r, 20))
+          await new Promise((r) => setTimeout(r, 20))
           executionOrder.push(`end:${id}`)
           return id
         },
@@ -266,7 +278,8 @@ describe('AgenticLoop', () => {
         maxParallelCalls: 2,
       })
 
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [
             { name: 'track', arguments: { id: '1' } },
@@ -294,7 +307,7 @@ describe('AgenticLoop', () => {
         else concurrentStarts--
         maxConcurrent = Math.max(maxConcurrent, concurrentStarts)
       }
-      expect(maxConcurrent).toBeLessThanOrEqual(2)
+      expect(maxConcurrent).toBe(2)
     })
   })
 
@@ -314,11 +327,13 @@ describe('AgenticLoop', () => {
       // Abort after 50ms
       setTimeout(() => controller.abort(), 50)
 
-      await expect(loop.run({
-        model: { generate: mockGenerate } as any,
-        prompt: 'Run slow tool',
-        abortSignal: controller.signal,
-      })).rejects.toThrow('Aborted')
+      await expect(
+        loop.run({
+          model: { generate: mockGenerate } as any,
+          prompt: 'Run slow tool',
+          abortSignal: controller.signal,
+        })
+      ).rejects.toThrow('Aborted')
     })
   })
 
@@ -328,10 +343,13 @@ describe('AgenticLoop', () => {
       const loop = new AgenticLoop({
         tools: [calculatorTool],
         maxSteps: 5,
-        onStep: (step) => { steps.push(step) },
+        onStep: (step) => {
+          steps.push(step)
+        },
       })
 
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [{ name: 'calculator', arguments: { operation: 'add', a: 1, b: 2 } }],
           finishReason: 'tool_call',
@@ -438,31 +456,31 @@ describe('ToolRouter', () => {
   describe('parallel routing', () => {
     it('should route multiple calls in parallel', async () => {
       const router = new ToolRouter()
-      const executionTimes: number[] = []
+      const events: string[] = []
 
       const timingTool: Tool = {
         name: 'time',
-        description: 'Records time',
+        description: 'Records execution order',
         parameters: z.object({ id: z.number() }),
         execute: async ({ id }) => {
-          await new Promise(r => setTimeout(r, 20))
-          executionTimes.push(Date.now())
+          events.push(`start:${id}`)
+          await new Promise((r) => setTimeout(r, 20))
+          events.push(`end:${id}`)
           return id
         },
       }
 
       router.register(timingTool)
 
-      const startTime = Date.now()
       await router.routeAllParallel([
         { name: 'time', arguments: { id: 1 } },
         { name: 'time', arguments: { id: 2 } },
         { name: 'time', arguments: { id: 3 } },
       ])
-      const elapsed = Date.now() - startTime
 
-      // Should complete in ~20ms, not 60ms
-      expect(elapsed).toBeLessThan(50)
+      // Every call starts before the first one ends
+      expect(events).toHaveLength(6)
+      expect(events.slice(0, 3)).toEqual(['start:1', 'start:2', 'start:3'])
     })
   })
 })
@@ -556,7 +574,8 @@ describe('Tool Error Recovery', () => {
         maxSteps: 5,
       })
 
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [{ name: 'failing', arguments: { message: 'test' } }],
           finishReason: 'tool_call',
@@ -595,7 +614,8 @@ describe('Tool Error Recovery', () => {
         maxToolRetries: 3,
       })
 
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [{ name: 'flakey', arguments: {} }],
           finishReason: 'tool_call',
@@ -623,7 +643,8 @@ describe('Tool Error Recovery', () => {
         continueOnError: true,
       })
 
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [
             { name: 'calculator', arguments: { operation: 'add', a: 1, b: 2 } },
@@ -655,7 +676,8 @@ describe('Tool Error Recovery', () => {
         toolTimeout: 50, // 50ms timeout
       })
 
-      const mockGenerate = vi.fn()
+      const mockGenerate = vi
+        .fn()
         .mockResolvedValueOnce({
           toolCalls: [{ name: 'slow', arguments: { delay: 1000 } }],
           finishReason: 'tool_call',
@@ -699,7 +721,8 @@ describe('Integration with generateText', () => {
       maxSteps: 5,
     })
 
-    const mockGenerate = vi.fn()
+    const mockGenerate = vi
+      .fn()
       .mockResolvedValueOnce({
         toolCalls: [{ name: 'calculator', arguments: { operation: 'add', a: 2, b: 3 } }],
         finishReason: 'tool_call',
@@ -733,7 +756,8 @@ describe('Token Usage Tracking', () => {
       trackUsage: true,
     })
 
-    const mockGenerate = vi.fn()
+    const mockGenerate = vi
+      .fn()
       .mockResolvedValueOnce({
         toolCalls: [{ name: 'calculator', arguments: { operation: 'add', a: 1, b: 2 } }],
         finishReason: 'tool_call',

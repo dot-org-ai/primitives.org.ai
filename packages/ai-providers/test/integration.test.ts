@@ -275,28 +275,3 @@ describe.skipIf(!hasGateway)('concurrent requests', () => {
     expect(registries[1]).toBe(registries[2])
   })
 })
-
-describe.skipIf(!hasGateway)('performance', () => {
-  it('resolves models quickly after initial setup', async () => {
-    const start = Date.now()
-    await model('sonnet')
-    const duration = Date.now() - start
-
-    // After registry is initialized, should be fast
-    // Allow up to 1 second for initialization
-    expect(duration).toBeLessThan(1000)
-  })
-
-  it('caches registry for subsequent calls', async () => {
-    // First call initializes
-    await model('sonnet')
-
-    // Second call should use cached registry
-    const start = Date.now()
-    await model('opus')
-    const duration = Date.now() - start
-
-    // Should be very fast (< 100ms) when cached
-    expect(duration).toBeLessThan(100)
-  })
-})

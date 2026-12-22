@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { TestRunner, createRunner } from '../src/runner.js'
 
 describe('TestRunner', () => {
@@ -6,6 +6,10 @@ describe('TestRunner', () => {
 
   beforeEach(() => {
     runner = createRunner()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
   })
 
   describe('createRunner()', () => {
@@ -86,7 +90,7 @@ describe('TestRunner', () => {
 
     it('supports async tests', async () => {
       runner.it('async', async () => {
-        await new Promise(resolve => setTimeout(resolve, 10))
+        await new Promise((resolve) => setTimeout(resolve, 10))
       })
 
       const results = await runner.run()
@@ -143,8 +147,8 @@ describe('TestRunner', () => {
 
       const results = await runner.run()
       expect(results.total).toBe(2)
-      expect(results.tests.find(t => t.name === 'only')).toBeDefined()
-      expect(results.tests.find(t => t.name === 'skipped')).toBeDefined()
+      expect(results.tests.find((t) => t.name === 'only')).toBeDefined()
+      expect(results.tests.find((t) => t.name === 'skipped')).toBeDefined()
     })
   })
 
@@ -178,7 +182,7 @@ describe('TestRunner', () => {
     it('supports async hooks', async () => {
       let value = 0
       runner.beforeEach(async () => {
-        await new Promise(resolve => setTimeout(resolve, 1))
+        await new Promise((resolve) => setTimeout(resolve, 1))
         value = 42
       })
       runner.it('test', () => {
@@ -248,7 +252,7 @@ describe('TestRunner', () => {
     it('supports async hooks', async () => {
       let value = 0
       runner.beforeAll(async () => {
-        await new Promise(resolve => setTimeout(resolve, 1))
+        await new Promise((resolve) => setTimeout(resolve, 1))
         value = 42
       })
       runner.it('test', () => {
@@ -313,10 +317,18 @@ describe('TestRunner', () => {
 
     it('clears all hooks', async () => {
       let count = 0
-      runner.beforeEach(() => { count++ })
-      runner.afterEach(() => { count++ })
-      runner.beforeAll(() => { count++ })
-      runner.afterAll(() => { count++ })
+      runner.beforeEach(() => {
+        count++
+      })
+      runner.afterEach(() => {
+        count++
+      })
+      runner.beforeAll(() => {
+        count++
+      })
+      runner.afterAll(() => {
+        count++
+      })
       runner.reset()
       runner.it('test', () => {})
 
@@ -339,7 +351,9 @@ describe('TestRunner', () => {
     it('returns correct totals', async () => {
       runner.it('pass1', () => {})
       runner.it('pass2', () => {})
-      runner.it('fail', () => { throw new Error() })
+      runner.it('fail', () => {
+        throw new Error()
+      })
       runner.skip('skip', () => {})
 
       const results = await runner.run()
@@ -350,21 +364,28 @@ describe('TestRunner', () => {
     })
 
     it('tracks test durations', async () => {
+      let clock = 1_000
+      vi.spyOn(Date, 'now').mockImplementation(() => clock)
       runner.it('test', async () => {
-        await new Promise(resolve => setTimeout(resolve, 10))
+        clock += 25
       })
 
       const results = await runner.run()
-      expect(results.tests[0].duration).toBeGreaterThanOrEqual(10)
+      expect(results.tests[0].duration).toBe(25)
     })
 
     it('tracks total duration', async () => {
-      runner.it('test', async () => {
-        await new Promise(resolve => setTimeout(resolve, 10))
+      let clock = 1_000
+      vi.spyOn(Date, 'now').mockImplementation(() => clock)
+      runner.it('first', async () => {
+        clock += 25
+      })
+      runner.it('second', async () => {
+        clock += 5
       })
 
       const results = await runner.run()
-      expect(results.duration).toBeGreaterThanOrEqual(10)
+      expect(results.duration).toBe(30)
     })
 
     it('returns empty results for no tests', async () => {

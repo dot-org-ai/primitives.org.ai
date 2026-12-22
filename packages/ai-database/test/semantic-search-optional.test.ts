@@ -548,11 +548,8 @@ describe('ai-database without semantic search', () => {
         },
       })
 
-      // Wait for the async warning to be logged
-      await new Promise((resolve) => setTimeout(resolve, 100))
-
-      // Should warn that embeddings won't work
-      expect(warnMock).toHaveBeenCalled()
+      // Should warn, asynchronously, that embeddings won't work
+      await vi.waitFor(() => expect(warnMock).toHaveBeenCalled(), { timeout: 10_000 })
       expect(
         warnMock.mock.calls.some(
           (call) =>

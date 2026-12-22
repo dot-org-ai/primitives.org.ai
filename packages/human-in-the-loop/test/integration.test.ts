@@ -9,7 +9,7 @@
  * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys like ANTHROPIC_API_KEY)
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 // Import directly from source files to avoid module resolution issues in Workers
 import { Human, HumanManager } from '../src/human.js'
 import { InMemoryHumanStore } from '../src/store.js'
@@ -387,41 +387,47 @@ describe('HumanCircuitBreaker', () => {
     // Note: state getter auto-transitions after resetTimeoutMs
   })
 
-  it('should transition to half-open after timeout', async () => {
-    const breaker = new HumanCircuitBreaker({
-      failureThreshold: 2,
-      resetTimeoutMs: 50, // Very short for testing
-    })
+  it('should transition to half-open after timeout', () => {
+    vi.useFakeTimers()
+    try {
+      const breaker = new HumanCircuitBreaker({
+        failureThreshold: 2,
+        resetTimeoutMs: 50,
+      })
 
-    breaker.recordFailure()
-    breaker.recordFailure()
-    expect(breaker.state).toBe('open')
+      breaker.recordFailure()
+      breaker.recordFailure()
+      vi.advanceTimersByTime(49)
+      expect(breaker.state).toBe('open')
 
-    // Wait for reset timeout
-    await new Promise((resolve) => setTimeout(resolve, 100))
-
-    // Next state check should show half_open (note underscore)
-    const state = breaker.state
-    expect(['half_open', 'closed']).toContain(state)
+      vi.advanceTimersByTime(1)
+      expect(breaker.state).toBe('half_open')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
 describe('SLATracker', () => {
   it('should track request deadlines', () => {
-    const tracker = new SLATracker({
-      deadlineMs: 60000,
-      warningThresholdMs: 30000,
-    })
+    vi.useFakeTimers()
+    try {
+      const tracker = new SLATracker({
+        deadlineMs: 60000,
+        warningThresholdMs: 30000,
+      })
 
-    const requestId = 'req-123'
-    const result = tracker.track(requestId)
+      const requestId = 'req-123'
+      const result = tracker.track(requestId)
 
-    expect(result.deadline).toBeInstanceOf(Date)
-    expect(result.remainingMs).toBe(60000)
+      expect(result.deadline).toBeInstanceOf(Date)
+      expect(result.remainingMs).toBe(60000)
 
-    const remaining = tracker.getRemainingTime(requestId)
-    expect(remaining).toBeGreaterThan(59000) // Close to 60000
-    expect(remaining).toBeLessThanOrEqual(60000)
+      vi.advanceTimersByTime(500)
+      expect(tracker.getRemainingTime(requestId)).toBe(59500)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('should detect SLA violations', async () => {
