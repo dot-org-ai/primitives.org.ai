@@ -9,6 +9,7 @@
 
 import type {
   DigitalObjectsProvider,
+  ExportPage,
   Noun,
   NounDefinition,
   Verb,
@@ -24,6 +25,7 @@ import type {
 import {
   DEFAULT_LIMIT,
   MAX_LIMIT,
+  EXPORT_PAGE_SIZE,
   MAX_BATCH_SIZE,
   validateDirection,
   ActionStatus,
@@ -80,6 +82,16 @@ function actionFromRow<T>(row: Record<string, unknown>): Action<T> {
     ...normalizeActionStatus(row['status']),
     createdAt: new Date(row['created_at'] as number),
     completedAt: row['completed_at'] == null ? undefined : new Date(row['completed_at'] as number),
+  }
+}
+
+function thingFromRow<T>(row: Record<string, unknown>): Thing<T> {
+  return {
+    id: row['id'] as string,
+    noun: row['noun'] as string,
+    data: JSON.parse(row['data'] as string) as T,
+    createdAt: new Date(row['created_at'] as number),
+    updatedAt: new Date(row['updated_at'] as number),
   }
 }
 
@@ -514,6 +526,16 @@ export class NS implements DigitalObjectsProvider {
           actions as Array<{ verb: string; subject?: string; object?: string; data?: unknown }>
         )
         return Response.json(results)
+      }
+
+      if (path.startsWith('/export/') && method === 'GET') {
+        const kind = path.slice('/export/'.length)
+        const after = Number(url.searchParams.get('after') ?? 0)
+        if ((kind !== 'things' && kind !== 'actions') || !Number.isSafeInteger(after) || after < 0)
+          throw new ValidationError('Export things or actions, after a position that NS returned', [
+            { field: 'after', message: 'Invalid kind or position' },
+          ])
+        return Response.json(await this.exportPage(kind as 'things', after))
       }
 
       return Response.json({ error: 'NOT_FOUND', message: 'Endpoint not found' }, { status: 404 })
@@ -972,7 +994,7 @@ export class NS implements DigitalObjectsProvider {
       verb,
       subject ?? null,
       object ?? null,
-      data ? JSON.stringify(data) : null,
+      data === undefined ? null : JSON.stringify(data),
       ActionStatus.COMPLETED,
       now,
       now
@@ -1114,6 +1136,34 @@ export class NS implements DigitalObjectsProvider {
     return rows.map(actionFromRow<T>)
   }
 
+  // ==================== Export ====================
+
+  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
+  async exportPage(
+    kind: 'things' | 'actions',
+    after = 0
+  ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    await this.ensureInitialized()
+
+    const table = kind === 'things' ? 'things' : 'actions'
+    const decode = kind === 'things' ? thingFromRow : actionFromRow
+    const items: (Thing<unknown> | Action<unknown>)[] = []
+    let size = 0
+    // A rowid stays with its row, so deleting other rows does not move the next page
+    for (const row of this.sql.exec(
+      `SELECT rowid AS position, * FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+      after,
+      MAX_LIMIT
+    )) {
+      items.push(decode(row))
+      size += (row['data'] as string | null)?.length ?? 0
+      if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE)
+        return { items, next: row['position'] as number }
+    }
+    return { items }
+  }
+
   // ==================== Batch Operations ====================
 
   async createMany<T>(noun: string, items: T[]): Promise<Thing<T>[]> {
@@ -1238,7 +1288,7 @@ export class NS implements DigitalObjectsProvider {
           action.verb,
           action.subject ?? null,
           action.object ?? null,
-          action.data ? JSON.stringify(action.data) : null,
+          action.data === undefined ? null : JSON.stringify(action.data),
           ActionStatus.COMPLETED,
           now,
           now

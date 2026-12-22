@@ -56,6 +56,8 @@ const routes: [method: string, path: string, body?: string][] = [
   ['DELETE', '/actions/missing'],
   ['GET', '/edges/one'],
   ['GET', '/related/one'],
+  ['GET', '/export/things'],
+  ['GET', '/export/actions'],
   ['POST', '/batch/things', json({ noun: 'Post', items: [{ title: 'Batch' }] })],
   ['PATCH', '/batch/things', json({ updates: [{ id: 'one', data: { title: 'Changed' } }] })],
   ['DELETE', '/batch/things', json({ ids: ['one'] })],

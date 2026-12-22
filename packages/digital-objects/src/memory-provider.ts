@@ -6,6 +6,7 @@
 
 import type {
   DigitalObjectsProvider,
+  ExportPage,
   Noun,
   NounDefinition,
   Verb,
@@ -25,6 +26,7 @@ import type {
 import {
   DEFAULT_LIMIT,
   MAX_LIMIT,
+  EXPORT_PAGE_SIZE,
   MAX_BATCH_SIZE,
   validateDirection,
   ActionStatus,
@@ -138,6 +140,10 @@ export class MemoryProvider implements DigitalObjectsProvider {
   private things = new Map<string, Thing>()
   private actions = new Map<string, Action>()
   private creationTimes = new CreationTimes()
+  /** Where each record is in an export. A thing that is replaced keeps its place. */
+  private thingPositions = new Map<string, number>()
+  private actionPositions = new Map<string, number>()
+  private lastPosition = 0
 
   // ==================== Nouns ====================
 
@@ -244,6 +250,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
       updatedAt: new Date(now),
     }
     this.things.set(id, thing as Thing)
+    if (!this.thingPositions.has(id)) this.thingPositions.set(id, ++this.lastPosition)
     return thing
   }
 
@@ -396,6 +403,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     const thing = this.things.get(id)
     if (!thing) return false
     this.creationTimes.deleted(id, thing.createdAt)
+    this.thingPositions.delete(id)
     return this.things.delete(id)
   }
 
@@ -427,6 +435,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
       completedAt: new Date(),
     }
     this.actions.set(action.id, action as Action)
+    this.actionPositions.set(action.id, ++this.lastPosition)
     return action
   }
 
@@ -459,6 +468,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
   }
 
   async deleteAction(id: string): Promise<boolean> {
+    this.actionPositions.delete(id)
     return this.actions.delete(id)
   }
 
@@ -568,6 +578,29 @@ export class MemoryProvider implements DigitalObjectsProvider {
     return Promise.all(actions.map((a) => this.perform(a.verb, a.subject, a.object, a.data)))
   }
 
+  // ==================== Export ====================
+
+  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
+  async exportPage(
+    kind: 'things' | 'actions',
+    after = 0
+  ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    const records: Map<string, Thing | Action> = kind === 'things' ? this.things : this.actions
+    const positions = kind === 'things' ? this.thingPositions : this.actionPositions
+    const items: (Thing | Action)[] = []
+    let size = 0
+    // Both maps keep the order in which records were added
+    for (const [id, item] of records) {
+      const position = positions.get(id)!
+      if (position <= after) continue
+      items.push(item)
+      size += JSON.stringify(item.data)?.length ?? 0
+      if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE) return { items, next: position }
+    }
+    return { items }
+  }
+
   // ==================== Token Strata ====================
 
   /**
@@ -652,6 +685,8 @@ export class MemoryProvider implements DigitalObjectsProvider {
     this.verbs.clear()
     this.things.clear()
     this.actions.clear()
+    this.thingPositions.clear()
+    this.actionPositions.clear()
   }
 }
 

@@ -311,6 +311,16 @@ export interface ActionOptions extends ListOptions {
   status?: ActionStatusType | ActionStatusType[]
 }
 
+/** Part of an export: the records in storage order, and where the next page starts */
+export interface ExportPage<Item> {
+  items: Item[]
+  /** Pass this as `after` for the next page. Absent when there is no more. */
+  next?: number
+}
+
+/** A page of an export ends once its data has this many characters: one RPC call carries 32 MiB */
+export const EXPORT_PAGE_SIZE = 4_000_000
+
 /**
  * DigitalObjectsProvider - Core storage interface
  *
@@ -369,6 +379,14 @@ export interface DigitalObjectsProvider {
   performMany<T>(
     actions: Array<{ verb: string; subject?: string; object?: string; data?: T }>
   ): Promise<Action<T>[]>
+
+  /**
+   * Reads all things or all actions in pages of at most 1,000, also those whose noun or verb is
+   * not defined. Records that stay are read exactly once, whatever is created or deleted between
+   * two pages. `exportJSONL()` and `createSnapshot()` also work without this method.
+   */
+  exportPage?(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  exportPage?(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
 
   // Token strata (L0 — orthogonal to Frame)
   // Optional for backward compatibility; MemoryProvider implements them.

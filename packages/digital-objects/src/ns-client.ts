@@ -14,6 +14,7 @@ import type {
   Action,
   ListOptions,
   ActionOptions,
+  ExportPage,
 } from './types.js'
 import { NotFoundError, ServerError, NetworkError } from './errors.js'
 
@@ -332,6 +333,30 @@ export class NSClient implements DigitalObjectsProvider {
       params
     )
     return edges.map(decodeAction)
+  }
+
+  // ==================== Export ====================
+
+  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
+  async exportPage(
+    kind: 'things' | 'actions',
+    after?: number
+  ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    const params = new URLSearchParams()
+    if (after !== undefined) params.set('after', String(after))
+    try {
+      if (kind === 'things') return await this.request(`/export/things`, undefined, params)
+      const page = await this.request<ExportPage<ActionJSON<unknown>>>(
+        '/export/actions',
+        undefined,
+        params
+      )
+      return { ...page, items: page.items.map(decodeAction) }
+    } catch (error) {
+      if (!(error instanceof NotFoundError)) throw error
+      throw new ServerError('This NS has no GET /export. Update the NS Worker.', 404)
+    }
   }
 
   // ==================== Batch Operations ====================

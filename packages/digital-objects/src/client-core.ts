@@ -8,6 +8,7 @@ import type {
   Action,
   ListOptions,
   ActionOptions,
+  ExportPage,
   Direction,
 } from './types.js'
 
@@ -52,6 +53,10 @@ export interface DigitalObjectsAPI {
   perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>>
   listActions<T>(options?: ActionOptions): Promise<Action<T>[]>
   deleteAction(id: string): Promise<boolean>
+
+  // Export
+  exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
 
   // Search
   search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]>

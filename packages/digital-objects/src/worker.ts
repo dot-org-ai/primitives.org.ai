@@ -37,6 +37,7 @@ import type {
   ListOptions,
   ActionOptions,
   Direction,
+  ExportPage,
 } from './types.js'
 import { MemoryProvider } from './memory-provider.js'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
@@ -193,6 +194,17 @@ export class DigitalObjectsService extends RpcTarget {
 
   async deleteAction(id: string): Promise<boolean> {
     return (await this.#provider()).deleteAction(id)
+  }
+
+  // ==================== Export ====================
+
+  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
+  async exportPage(
+    kind: 'things' | 'actions',
+    after?: number
+  ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
+    return (await this.#provider()).exportPage(kind as 'things', after)
   }
 
   // ==================== Search ====================

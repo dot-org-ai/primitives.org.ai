@@ -532,6 +532,7 @@ unaffected by the upgrade. Check that `name` does not come from the request.
 // DELETE /things/:id - Delete a thing
 // POST /actions      - Perform an action
 // GET  /related/:id  - Get related things
+// GET  /export/things and /export/actions - A page of an export, after ?after=
 ```
 
 ### NS Client
@@ -602,7 +603,7 @@ const deleted = await compactWAL(r2, 'my-namespace', snapshotTimestamp)
 ### JSONL Export/Import
 
 ```typescript
-import { exportJSONL, importJSONL, exportToR2, importFromR2 } from 'digital-objects'
+import { exportJSONL, exportLines, importJSONL, exportToR2, importFromR2 } from 'digital-objects'
 
 // Export to string
 const jsonl = await exportJSONL(provider)
@@ -611,12 +612,19 @@ const jsonl = await exportJSONL(provider)
 const stats = await importJSONL(provider, jsonl)
 // stats = { nouns: 5, verbs: 3, things: 100, actions: 250 }
 
+// Export line by line, without holding everything in memory
+await importJSONL(otherProvider, exportLines(provider))
+
 // Export directly to R2
 await exportToR2(provider, r2, 'exports/backup.jsonl')
 
 // Import directly from R2
 await importFromR2(provider, r2, 'exports/backup.jsonl')
 ```
+
+Exports and snapshots hold every noun, verb, thing and action that stays from start to end. They
+are not a moment in time: what is written meanwhile may be missing. See
+[R2 Persistence](https://primitives.org.ai/digital-objects/r2-persistence#what-an-export-holds).
 
 ## ai-database Adapter
 

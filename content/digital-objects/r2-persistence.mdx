@@ -229,6 +229,33 @@ const jsonl = await exportJSONL(provider)
 // {"type":"action","data":{"id":"action_456",...}}
 ```
 
+### What an export holds
+
+`exportJSONL()`, `exportToR2()` and `createSnapshot()` hold **every** noun, verb, thing and action
+that exists from the start of the export to its end, each exactly once. This includes things and
+actions whose noun or verb was never defined.
+
+They are not a moment in time. Of a record that is created, changed or deleted during the export,
+they may hold the old state, the new one or neither, and an action may name a thing that is not in
+the export. If the parts must agree with each other, stop the writes until the export ends.
+
+An import gives actions a new ID and time and the status `completed`, and gives things a new
+creation time.
+
+These functions hold the whole export in memory, and a Worker has 128 MB. For more data, use
+`exportLines()`, which reads page by page and gives one line at a time:
+
+```typescript
+import { exportLines, importJSONL } from 'digital-objects'
+
+// Copy one namespace to another
+await importJSONL(target, exportLines(source))
+```
+
+An NS Worker from before this method existed refuses the export: update it first. A custom provider
+without `exportPage()` is read through `list()` and `listActions()`. That finds only things of
+defined nouns, and stops with an error if records move between two pages.
+
 ### Import from JSONL
 
 ```typescript

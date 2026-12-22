@@ -176,6 +176,7 @@ describe('Namespace grants', () => {
       perform: () => service.perform('write', post.id),
       listActions: () => service.listActions(),
       deleteAction: () => service.deleteAction('any'),
+      exportPage: () => service.exportPage('things'),
       search: () => service.search('Kept'),
     }
     const methods = Object.getOwnPropertyNames(DigitalObjectsService.prototype)

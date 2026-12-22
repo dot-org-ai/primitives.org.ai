@@ -6,14 +6,19 @@
  */
 
 import { putThing } from './put-thing.js'
-import type { DigitalObjectsProvider, Noun, Verb, Thing, Action } from './types.js'
+import { DEFAULT_LIMIT } from './types.js'
+import type { DigitalObjectsProvider, ExportPage, Noun, Verb, Thing, Action } from './types.js'
 
 // The root entry point also serves ordinary Node consumers. Expose only
 // the operations used here so it works without ambient Worker declarations.
 interface SnapshotBucket {
   put(key: string, value: string): Promise<unknown>
   get(key: string): Promise<{ text(): Promise<string>; json<T>(): Promise<T> } | null>
-  list(options: { prefix: string }): Promise<{ objects: readonly { key: string }[] }>
+  list(options: { prefix: string; cursor?: string }): Promise<{
+    objects: readonly { key: string }[]
+    truncated?: boolean
+    cursor?: string
+  }>
   delete(keys: string[]): Promise<void>
 }
 
@@ -59,8 +64,76 @@ export interface SnapshotResult {
   timestamp: number
 }
 
+type Kinds = { things: Thing<unknown>; actions: Action<unknown> }
+
+/** Everything of one kind in a provider without `exportPage()`, through its ordinary methods */
+async function* listed<Item extends { id: string }>(
+  read: (page: { limit: number; offset: number }) => Promise<Item[]>
+): AsyncGenerator<Item> {
+  const size = DEFAULT_LIMIT
+  let last: Item | undefined
+  for (let offset = 0; ; offset += size) {
+    // Read the last record again: if it has moved, others have too, and some would be missed
+    const page = await read(
+      last ? { limit: size + 1, offset: offset - 1 } : { limit: size, offset }
+    )
+    if (last && page.shift()?.id !== last.id)
+      throw new Error('The records changed during the export. Export again while nothing writes.')
+    yield* page
+    if (page.length < size) return
+    last = page.at(-1)
+  }
+}
+
+/** All things or all actions, a page at a time */
+async function* everything<Kind extends keyof Kinds>(
+  provider: DigitalObjectsProvider,
+  kind: Kind,
+  nouns: Noun[]
+): AsyncGenerator<Kinds[Kind]> {
+  if (provider.exportPage) {
+    let after: number | undefined
+    do {
+      const page = (await provider.exportPage(kind as 'things', after)) as ExportPage<Kinds[Kind]>
+      yield* page.items
+      after = page.next
+    } while (after !== undefined)
+  } else if (kind === 'actions') {
+    yield* listed((page) => provider.listActions(page)) as AsyncGenerator<Kinds[Kind]>
+  } else {
+    for (const { name } of nouns)
+      yield* listed((page) => provider.list(name, page)) as AsyncGenerator<Kinds[Kind]>
+  }
+}
+
+async function collect<Item>(items: AsyncIterable<Item>): Promise<Item[]> {
+  const all: Item[] = []
+  for await (const item of items) all.push(item)
+  return all
+}
+
+/** The WAL entries of a namespace, oldest first */
+async function listWAL(r2: SnapshotBucket, namespace: string) {
+  const entries: { key: string; timestamp: number }[] = []
+  let cursor: string | undefined
+  do {
+    // R2 lists at most 1,000 objects at a time
+    const page = await r2.list({ prefix: `wal/${namespace}/`, ...(cursor && { cursor }) })
+    for (const { key } of page.objects) {
+      entries.push({
+        key,
+        timestamp: parseInt(key.split('/').pop()?.replace('.json', '') ?? '0'),
+      })
+    }
+    cursor = page.truncated ? page.cursor : undefined
+  } while (cursor)
+  return entries.sort((a, b) => a.timestamp - b.timestamp)
+}
+
 /**
  * Create a complete snapshot of all data
+ *
+ * It is not a moment in time: what is written meanwhile may be in it or not. See `exportLines()`.
  */
 export async function createSnapshot(
   provider: DigitalObjectsProvider,
@@ -73,15 +146,8 @@ export async function createSnapshot(
   // Collect all data
   const [nouns, verbs] = await Promise.all([provider.listNouns(), provider.listVerbs()])
 
-  // Collect things for each noun type
-  const things: Thing<unknown>[] = []
-  for (const noun of nouns) {
-    const nounThings = await provider.list(noun.name)
-    things.push(...nounThings)
-  }
-
-  // Collect all actions
-  const actions = await provider.listActions()
+  const things = await collect(everything(provider, 'things', nouns))
+  const actions = await collect(everything(provider, 'actions', nouns))
 
   const snapshot: Snapshot = {
     version: 1,
@@ -182,16 +248,9 @@ export async function replayWAL(
   namespace: string,
   afterTimestamp?: number
 ): Promise<number> {
-  const list = await r2.list({ prefix: `wal/${namespace}/` })
-
-  // Sort by timestamp (filename)
-  const entries = list.objects
-    .map((obj) => ({
-      key: obj.key,
-      timestamp: parseInt(obj.key.split('/').pop()?.replace('.json', '') ?? '0'),
-    }))
-    .filter((e) => !afterTimestamp || e.timestamp > afterTimestamp)
-    .sort((a, b) => a.timestamp - b.timestamp)
+  const entries = (await listWAL(r2, namespace)).filter(
+    (e) => !afterTimestamp || e.timestamp > afterTimestamp
+  )
 
   let replayed = 0
 
@@ -236,70 +295,53 @@ export async function compactWAL(
   namespace: string,
   beforeTimestamp?: number
 ): Promise<number> {
-  const list = await r2.list({ prefix: `wal/${namespace}/` })
+  const toDelete = (await listWAL(r2, namespace))
+    .filter(({ timestamp }) => !beforeTimestamp || timestamp < beforeTimestamp)
+    .map(({ key }) => key)
 
-  const toDelete = list.objects
-    .filter((obj) => {
-      if (!beforeTimestamp) return true
-      const ts = parseInt(obj.key.split('/').pop()?.replace('.json', '') ?? '0')
-      return ts < beforeTimestamp
-    })
-    .map((obj) => obj.key)
-
-  if (toDelete.length > 0) {
-    await r2.delete(toDelete)
-  }
+  // R2 deletes at most 1,000 objects at a time
+  for (let i = 0; i < toDelete.length; i += 1000) await r2.delete(toDelete.slice(i, i + 1000))
 
   return toDelete.length
 }
 
 /**
- * Export all data as JSONL (JSON Lines) format
+ * Export all data as JSONL (JSON Lines), one line at a time, so that it need not fit in memory
+ *
+ * Every noun, verb, thing and action that stays from start to end is exported exactly once. The
+ * export is not a moment in time: of what is created, changed or deleted meanwhile, it may hold the
+ * old state, the new one or neither, and an action may name a thing that it lacks. Stop the writes
+ * first if the export must be consistent.
  */
-export async function exportJSONL(provider: DigitalObjectsProvider): Promise<string> {
-  const lines: string[] = []
-
-  // Export nouns
+export async function* exportLines(provider: DigitalObjectsProvider): AsyncGenerator<string> {
   const nouns = await provider.listNouns()
-  for (const noun of nouns) {
-    lines.push(JSON.stringify({ type: 'noun', data: noun }))
-  }
-
-  // Export verbs
-  const verbs = await provider.listVerbs()
-  for (const verb of verbs) {
-    lines.push(JSON.stringify({ type: 'verb', data: verb }))
-  }
-
-  // Export things
-  for (const noun of nouns) {
-    const things = await provider.list(noun.name)
-    for (const thing of things) {
-      lines.push(JSON.stringify({ type: 'thing', data: thing }))
-    }
-  }
-
-  // Export actions
-  const actions = await provider.listActions()
-  for (const action of actions) {
-    lines.push(JSON.stringify({ type: 'action', data: action }))
-  }
-
-  return lines.join('\n')
+  for (const data of nouns) yield JSON.stringify({ type: 'noun', data })
+  for (const data of await provider.listVerbs()) yield JSON.stringify({ type: 'verb', data })
+  for await (const data of everything(provider, 'things', nouns))
+    yield JSON.stringify({ type: 'thing', data })
+  for await (const data of everything(provider, 'actions', nouns))
+    yield JSON.stringify({ type: 'action', data })
 }
 
 /**
- * Import data from JSONL format
+ * Export all data as JSONL in one string. See `exportLines()` for what it holds.
+ */
+export async function exportJSONL(provider: DigitalObjectsProvider): Promise<string> {
+  return (await collect(exportLines(provider))).join('\n')
+}
+
+/**
+ * Import data from JSONL format, or from its lines, such as those of `exportLines()`
  */
 export async function importJSONL(
   provider: DigitalObjectsProvider,
-  jsonl: string
+  jsonl: string | AsyncIterable<string>
 ): Promise<{ nouns: number; verbs: number; things: number; actions: number }> {
   const stats = { nouns: 0, verbs: 0, things: 0, actions: 0 }
 
-  const lines = jsonl.trim().split('\n').filter(Boolean)
+  const lines = typeof jsonl === 'string' ? jsonl.trim().split('\n').filter(Boolean) : jsonl
 
-  for (const line of lines) {
+  for await (const line of lines) {
     const entry = JSON.parse(line) as { type: string; data: unknown }
 
     switch (entry.type) {
