@@ -134,6 +134,8 @@ describe('registerWorkflow schedules', () => {
     ['a negative interval', (every) => every(-1).hours(), /"-1 hours"/],
     ['a fractional interval', (every) => every(1.5).days(), /"1.5 days"/],
     ['an invalid cron expression', (every) => every('0 25 * * *'), /0 25 \* \* \*/],
+    ['a day that never comes', (every) => every('0 0 31 2 *'), /0 0 31 2 \*.*never/],
+    ['a named day that never comes', (every) => every('0 0 31 Feb *'), /0 0 31 Feb \*.*never/],
   ])('refuses %s', (_name, declare, message) => {
     expect(() => register(declare)).toThrow(message)
     expect(service.list()).toEqual([])

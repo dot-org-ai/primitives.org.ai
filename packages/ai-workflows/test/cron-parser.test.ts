@@ -8,6 +8,17 @@ import {
 } from '../src/cron-parser.js'
 
 describe('parseCron', () => {
+  it.each(['0 0 31 2 *', '0 0 30 Feb *', '0 0 31 4,6,9,11 *', '0 0 0 31 2 *', '0 0 * * 5-1'])(
+    'refuses %s, which never runs',
+    (expression) => {
+      expect(() => parseCron(expression)).toThrow(/never|Invalid cron/)
+    }
+  )
+
+  it.each(['0 0 29 2 *', '0 0 31 2,3 *', '0 0 31 2 1'])('accepts %s', (expression) => {
+    expect(getNextCronDate(parseCron(expression))).toBeInstanceOf(Date)
+  })
+
   describe('basic parsing', () => {
     it('should parse * * * * * (every minute)', () => {
       const cron = parseCron('* * * * *')
@@ -332,7 +343,8 @@ describe('getNextCronDateInZone', () => {
       '2026-01-31T19:00:00.000Z'
     )
     expect(next('0 0 29 2 *', '2026-01-01T00:00:00Z', 'UTC')).toBe('2028-02-29T00:00:00.000Z')
-    expect(next('0 0 31 2 *', '2026-01-01T00:00:00Z', 'UTC')).toBeUndefined()
+    const never = { ...parseCron('0 0 31 * *'), months: [2] }
+    expect(getNextCronDateInZone(never, 'UTC', new Date('2026-01-01T00:00:00Z'))).toBeNull()
   })
 
   it('runs a skipped time once, just after the clocks go forward', () => {

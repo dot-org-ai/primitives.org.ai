@@ -8,4 +8,8 @@ Workflows registered with `registerWorkflow()` now run at the time they declare.
 
 `registerWorkflow()` now throws for a schedule that it cannot honor: a time or timezone on an interval or on natural language, an unknown timezone, an unclear time such as `at('9')`, an interval that is not a positive whole number, or an invalid cron expression.
 
+It also throws for a cron expression that never runs, such as `0 0 31 2 *`. `parseCron()` and `createCronJob()` refuse it too.
+
+An interval such as `.every(2).days()` counts from the moment the workflow starts, and begins again when the process restarts. Intervals shorter than a second are now honored.
+
 Cron intervals and `createCronJob()` accept an optional `timezone`.

@@ -53,13 +53,16 @@ export function resolveScheduleTrigger(
   return { type: 'natural', description: schedule }
 }
 
+const CRON_CHARACTERS =
+  /^(?:[\d*\-/,\s]|\b(?:sun|mon|tue|wed|thu|fri|sat|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\b)+$/i
+
 /** The schedule if it is a cron expression. Words are left for the natural language converter. */
 function readCron(schedule: string): string | undefined {
   try {
     parseCron(schedule)
     return schedule
   } catch (error) {
-    if (!/^[\d*\-/,\s]+$/.test(schedule)) return undefined
+    if (!CRON_CHARACTERS.test(schedule)) return undefined
     const reason = error instanceof Error ? error.message : String(error)
     throw new Error(`Invalid cron expression "${schedule}": ${reason}`)
   }

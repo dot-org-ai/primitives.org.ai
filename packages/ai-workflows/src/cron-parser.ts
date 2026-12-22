@@ -139,8 +139,12 @@ function parseField(
     }
   }
 
+  if (values.size === 0) throw new Error(`Invalid cron field value: ${field} (empty range)`)
   return Array.from(values).sort((a, b) => a - b)
 }
+
+/** The most days that each month can have */
+const MONTH_LENGTHS = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 
 /**
  * Parse a cron expression
@@ -167,7 +171,7 @@ export function parseCron(expression: string): ParsedCron {
   const monthsField = fields[offset + 4]!
   const daysOfWeekField = fields[offset + 5]!
 
-  return {
+  const cron: ParsedCron = {
     seconds: parseField(secondsField, 0, 59),
     minutes: parseField(minutesField, 0, 59),
     hours: parseField(hoursField, 0, 23),
@@ -177,6 +181,16 @@ export function parseCron(expression: string): ParsedCron {
     dayOfMonthWildcard: daysOfMonthField === '*',
     dayOfWeekWildcard: daysOfWeekField === '*',
   }
+  const firstDay = cron.daysOfMonth[0]!
+  if (
+    cron.dayOfWeekWildcard &&
+    !cron.months.some((month) => firstDay <= MONTH_LENGTHS[month - 1]!)
+  ) {
+    throw new Error(
+      `Invalid cron expression: it never runs, because no selected month has a day ${firstDay}`
+    )
+  }
+  return cron
 }
 
 /**
