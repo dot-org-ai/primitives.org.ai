@@ -22,7 +22,7 @@ import type { ThingRef as SchemaThingRef } from 'schema.org.ai'
 import type { CapabilityTier, CapabilityProfile } from './capability-tiers.js'
 
 // Import consolidated types from org.ai
-import type { Role, Team, Goal, Goals, KPI, OKR, TeamMember, KeyResult } from 'org.ai'
+import type { Role, Team, Goal, Goals, KPI, OKR, TeamMember, KeyResult, WorkerKind } from 'org.ai'
 
 // Re-export org.ai types for convenience
 export type { Role, Team, Goal, Goals, KPI, OKR, TeamMember, KeyResult }
@@ -57,9 +57,16 @@ export type IdentityRef = SchemaThingRef
 // ============================================================================
 
 /**
- * Worker type - either an AI agent or a human
+ * Who or what performs the work:
+ *
+ * - `code` - a deterministic handler, with no model involved
+ * - `generative` - a single model call
+ * - `agent` - a model working in a loop with tools
+ * - `human` - a person
+ *
+ * Derived from the canonical `FunctionKind`, so the two cannot drift apart.
  */
-export type WorkerType = 'agent' | 'human'
+export type WorkerType = WorkerKind
 
 /**
  * Worker status

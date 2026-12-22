@@ -15,7 +15,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 
 ## 1. digital-workers
 
-**Description:** Abstract interface for organizing digital work, enabling workers (AI agents or humans) to be used interchangeably.
+**Description:** Abstract interface for organizing digital work, enabling workers (code, generative models, AI agents or humans) to be used interchangeably.
 
 ### Implemented Features
 

@@ -112,7 +112,7 @@ const task = await createTask({
   function: FunctionDefinition,  // The function to execute
   input?: unknown,               // Input data for the function
   priority?: TaskPriority,       // 'low' | 'normal' | 'high' | 'urgent' | 'critical'
-  allowedWorkers?: WorkerType[], // 'agent' | 'human' | 'team' | 'any'
+  allowedWorkers?: WorkerType[], // 'code' | 'generative' | 'agent' | 'human' | 'team' | 'any'
   assignTo?: WorkerRef,          // Assign to a specific worker
   dependencies?: string[],       // Task IDs this task depends on
   scheduledFor?: Date,           // Schedule for later execution
@@ -526,7 +526,7 @@ type TaskPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical'
 
 ```typescript
 interface WorkerRef {
-  type: WorkerType  // 'agent' | 'human' | 'team' | 'any'
+  type: WorkerType  // 'code' | 'generative' | 'agent' | 'human' | 'team' | 'any'
   id: string
   name?: string
   role?: string

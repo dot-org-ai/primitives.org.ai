@@ -4,7 +4,10 @@ import type { AutonomousStartup, LifecycleState } from '../src/index.js'
 import { business, agentWorker, badWorker, offer, tool, tenant, passFor } from './fixtures.js'
 
 /** Force a construct to a state for validating readiness invariants directly. */
-function at(state: LifecycleState, s: AutonomousStartup<LifecycleState>): AutonomousStartup<LifecycleState> {
+function at(
+  state: LifecycleState,
+  s: AutonomousStartup<LifecycleState>
+): AutonomousStartup<LifecycleState> {
   return { ...s, state } as AutonomousStartup<LifecycleState>
 }
 
@@ -28,11 +31,25 @@ describe('validateStartup', () => {
     expect(result.issues.some((i) => i.code === 'worker.type.invalid')).toBe(true)
   })
 
+  it.each(['code', 'generative', 'agent', 'human'] as const)('accepts a %s worker', (type) => {
+    const s = defineStartup({
+      name: 'Inbox Zero',
+      business,
+      workforce: [{ id: 'w', name: 'W', type, status: 'available', contacts: {} }],
+      tools: [tool],
+    })
+    expect(validateStartup(s).valid).toBe(true)
+  })
+
   it('warns on empty tools and empty pre-running workforce, but stays valid', () => {
     const result = validateStartup(defineStartup({ name: 'Inbox Zero', business }))
     expect(result.valid).toBe(true)
-    expect(result.issues.some((i) => i.code === 'tools.empty' && i.severity === 'warning')).toBe(true)
-    expect(result.issues.some((i) => i.code === 'workforce.empty' && i.severity === 'warning')).toBe(true)
+    expect(result.issues.some((i) => i.code === 'tools.empty' && i.severity === 'warning')).toBe(
+      true
+    )
+    expect(
+      result.issues.some((i) => i.code === 'workforce.empty' && i.severity === 'warning')
+    ).toBe(true)
   })
 
   it('requires something to sell once sellable', () => {

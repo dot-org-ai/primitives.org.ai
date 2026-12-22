@@ -102,7 +102,7 @@ defineTeam.removeMember = (team: WorkerTeam, memberId: string): WorkerTeam => ({
 })
 
 /**
- * Get all AI members of a team
+ * Get all AI members of a team: agents and generative workers
  *
  * @param team - The team
  * @returns Array of AI members
@@ -113,7 +113,16 @@ defineTeam.removeMember = (team: WorkerTeam, memberId: string): WorkerTeam => ({
  * console.log(aiMembers) // [Support Bot Alpha, Support Bot Beta]
  * ```
  */
-defineTeam.aiMembers = (team: WorkerTeam) => team.members.filter((m) => m.type === 'agent')
+defineTeam.aiMembers = (team: WorkerTeam) =>
+  team.members.filter((m) => m.type === 'agent' || m.type === 'generative')
+
+/**
+ * Get all code members of a team: deterministic workers with no model involved
+ *
+ * @param team - The team
+ * @returns Array of code members
+ */
+defineTeam.codeMembers = (team: WorkerTeam) => team.members.filter((m) => m.type === 'code')
 
 /**
  * Get all human members of a team
