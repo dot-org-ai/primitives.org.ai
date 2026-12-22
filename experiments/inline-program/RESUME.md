@@ -4666,3 +4666,18 @@ structural-esm-guard-finally-oracle.test.mjs` each 4/4; held model
 byte-identical. Four exact original paired episodes preserve helper vs
 finally Completion in the actual runtime. Prepared broad was not yet
 terminal; loop source awaits shared-transition grammar confirmation.
+
+Protected guard prepared scoped full **1092/1093** across 382 files,
+sole historical authored-mock provenance baseline. No duplicate broad.
+
+Independent initial linked counted-loop hold
+`b287aa243efc8ec87a3e14498c11b51302cf9d26`: exact strict TS5.9.3 and
+erased JS originals, typed GraphDL envelope, named barrel through
+provider choose. Literal cursor indices 0..2, single continue or
+same-value owned write at index1; separate literal guards
+`if(i===2){if(n===2){throw 17;}}`. Success pair both [6]/6,
+abrupt pair both throw17 with live6 and no publication or cursor
+advance from2. Only independent scoped Node/Bun
+`structural-esm-linked-counted-oracle.test.mjs`, 2/2 each, dormant
+unknown call TS2304 never natively executed. Portable decoder,
+scope, action/cursor, and paired execution remain to verify separately.
