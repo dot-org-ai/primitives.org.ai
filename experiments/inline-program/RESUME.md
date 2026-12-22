@@ -5366,3 +5366,20 @@ If protected region inside callee instead, validate exact scoped
 leaf no lifetime widening and no alias/reference escape. Current
 contract rejects such shapes; no native authoring until shared
 reducer and exact grammar confirmed.
+
+Alias borrow prepared scoped 20s terminal **1168/1169** across
+422 files, historical provenance only.
+
+Protected caller borrow exact held `ffc02139e380ca605f9c0efaf36128917c748646`,
+original source commit `fab565d77da9cf6ded6404db858cda2f13dd943f`
+unchanged thereafter. Strict TS5.9.3/erased/YAML, two definite
+Record allocations, one terminal private borrow in caller's
+protected body and no alias. Scope helper returns scalar and
+closes before caller cleanup on right.v, even if same physical
+right selected. n2 both [6]/6 (right final 5 or 7); n3 both
+throw17 (right final 5 or 8), retained earlier writes and no
+publication. Extra direct borrow in cleanup is admission-only
+negative (not a TypeScript type error claim); never natively run.
+Original scoped native/control Node/Bun2/2 each, updated pure
+phase test1/1. Candidate exact planner/decoder/paired run not
+verified at peer hold. No host or runtime semantics authority.
