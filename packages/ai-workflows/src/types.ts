@@ -26,55 +26,26 @@ export interface HandlerFunction<_T = unknown> {
  *
  * Note: Uses WorkflowContext (extends WorkflowContextType from @org.ai/types)
  * for workflow-specific features like OnProxy, EveryProxy, getState, log.
+ * TContext lets an extended `$` type the context its handlers receive.
  */
-export type EventHandler<TOutput = unknown, TInput = unknown> = (
+export type EventHandler<TOutput = unknown, TInput = unknown, TContext = WorkflowContext> = (
   data: TInput,
-  $: WorkflowContext
+  $: TContext
 ) => TOutput | void | Promise<TOutput | void>
 
 /**
  * Schedule handler function type
  */
-export type ScheduleHandler = ($: WorkflowContext) => void | Promise<void>
+export type ScheduleHandler<TContext = WorkflowContext> = ($: TContext) => void | Promise<void>
 
 /**
  * Workflow context ($) passed to handlers.
- * Extends WorkflowContextType from @org.ai/types with workflow-specific features.
+ *
+ * Derives from the canonical `WorkflowContextType` in `@org.ai/types`, which
+ * defines track, send, do, try, state, set and get. Only what this package
+ * narrows or adds is declared here.
  */
 export interface WorkflowContext extends WorkflowContextType {
-  /**
-   * Track an event (fire and forget)
-   * Best effort, no confirmation, swallows errors
-   * Use for telemetry and non-critical events
-   */
-  track: (event: string, data: unknown) => void
-
-  /**
-   * Send an event (durable)
-   * Guaranteed delivery, returns trackable EventId
-   */
-  send: <T = unknown>(event: string, data: T) => string
-
-  /**
-   * Do an action (durable, waits for result)
-   * Retries on failure, stores result durably
-   *
-   * Generic order follows Promise<T> convention:
-   * - TResult (first) is what the action returns
-   * - TInput (second) is what data is passed to the action
-   */
-  do: <TResult = unknown, TInput = unknown>(event: string, data: TInput) => Promise<TResult>
-
-  /**
-   * Try an action (non-durable, waits for result)
-   * Simple execution without durability guarantees
-   *
-   * Generic order follows Promise<T> convention:
-   * - TResult (first) is what the action returns
-   * - TInput (second) is what data is passed to the action
-   */
-  try: <TResult = unknown, TInput = unknown>(event: string, data: TInput) => Promise<TResult>
-
   /** Register event handler ($.on.Noun.event) */
   on: OnProxy
 
@@ -82,29 +53,10 @@ export interface WorkflowContext extends WorkflowContextType {
   every: EveryProxy
 
   /**
-   * Workflow state - read/write context data
-   * $.state.userId = '123'
-   * const id = $.state.userId
-   */
-  state: Record<string, unknown>
-
-  /**
    * Get the full workflow state (context + history)
    * Returns a copy to prevent mutation
    */
   getState: () => WorkflowState
-
-  /**
-   * Set a value in the context
-   * Alternative to $.state.key = value
-   */
-  set: <T = unknown>(key: string, value: T) => void
-
-  /**
-   * Get a value from the context
-   * Alternative to $.state.key
-   */
-  get: <T = unknown>(key: string) => T | undefined
 
   /** Log message */
   log: (message: string, data?: unknown) => void
@@ -197,23 +149,25 @@ export type OnProxy = {
  * Schedule handler with optional time modifiers
  * Allows $.every.Monday.at9am(handler) pattern
  */
-export type DayScheduleProxy = ((handler: ScheduleHandler) => void) & {
-  at6am: (handler: ScheduleHandler) => void
-  at7am: (handler: ScheduleHandler) => void
-  at8am: (handler: ScheduleHandler) => void
-  at9am: (handler: ScheduleHandler) => void
-  at10am: (handler: ScheduleHandler) => void
-  at11am: (handler: ScheduleHandler) => void
-  at12pm: (handler: ScheduleHandler) => void
-  atnoon: (handler: ScheduleHandler) => void
-  at1pm: (handler: ScheduleHandler) => void
-  at2pm: (handler: ScheduleHandler) => void
-  at3pm: (handler: ScheduleHandler) => void
-  at4pm: (handler: ScheduleHandler) => void
-  at5pm: (handler: ScheduleHandler) => void
-  at6pm: (handler: ScheduleHandler) => void
-  atmidnight: (handler: ScheduleHandler) => void
-  [timeKey: string]: (handler: ScheduleHandler) => void
+export type DayScheduleProxy<TContext = WorkflowContext> = ((
+  handler: ScheduleHandler<TContext>
+) => void) & {
+  at6am: (handler: ScheduleHandler<TContext>) => void
+  at7am: (handler: ScheduleHandler<TContext>) => void
+  at8am: (handler: ScheduleHandler<TContext>) => void
+  at9am: (handler: ScheduleHandler<TContext>) => void
+  at10am: (handler: ScheduleHandler<TContext>) => void
+  at11am: (handler: ScheduleHandler<TContext>) => void
+  at12pm: (handler: ScheduleHandler<TContext>) => void
+  atnoon: (handler: ScheduleHandler<TContext>) => void
+  at1pm: (handler: ScheduleHandler<TContext>) => void
+  at2pm: (handler: ScheduleHandler<TContext>) => void
+  at3pm: (handler: ScheduleHandler<TContext>) => void
+  at4pm: (handler: ScheduleHandler<TContext>) => void
+  at5pm: (handler: ScheduleHandler<TContext>) => void
+  at6pm: (handler: ScheduleHandler<TContext>) => void
+  atmidnight: (handler: ScheduleHandler<TContext>) => void
+  [timeKey: string]: (handler: ScheduleHandler<TContext>) => void
 }
 
 /**
@@ -222,44 +176,44 @@ export type DayScheduleProxy = ((handler: ScheduleHandler) => void) & {
  * Includes explicit known schedule patterns for IDE autocomplete while
  * preserving index signature for dynamic patterns.
  */
-export type EveryProxy = {
+export type EveryProxy<TContext = WorkflowContext> = {
   // Callable for natural language schedules
-  (description: string, handler: ScheduleHandler): void
+  (description: string, handler: ScheduleHandler<TContext>): void
 } & {
   // Known time units (for autocomplete)
-  second: (handler: ScheduleHandler) => void
-  minute: (handler: ScheduleHandler) => void
-  hour: (handler: ScheduleHandler) => void
-  day: (handler: ScheduleHandler) => void
-  week: (handler: ScheduleHandler) => void
-  month: (handler: ScheduleHandler) => void
-  year: (handler: ScheduleHandler) => void
+  second: (handler: ScheduleHandler<TContext>) => void
+  minute: (handler: ScheduleHandler<TContext>) => void
+  hour: (handler: ScheduleHandler<TContext>) => void
+  day: (handler: ScheduleHandler<TContext>) => void
+  week: (handler: ScheduleHandler<TContext>) => void
+  month: (handler: ScheduleHandler<TContext>) => void
+  year: (handler: ScheduleHandler<TContext>) => void
 
   // Known days of week with time modifiers
-  Monday: DayScheduleProxy
-  Tuesday: DayScheduleProxy
-  Wednesday: DayScheduleProxy
-  Thursday: DayScheduleProxy
-  Friday: DayScheduleProxy
-  Saturday: DayScheduleProxy
-  Sunday: DayScheduleProxy
-  weekday: DayScheduleProxy
-  weekend: DayScheduleProxy
-  midnight: (handler: ScheduleHandler) => void
-  noon: (handler: ScheduleHandler) => void
+  Monday: DayScheduleProxy<TContext>
+  Tuesday: DayScheduleProxy<TContext>
+  Wednesday: DayScheduleProxy<TContext>
+  Thursday: DayScheduleProxy<TContext>
+  Friday: DayScheduleProxy<TContext>
+  Saturday: DayScheduleProxy<TContext>
+  Sunday: DayScheduleProxy<TContext>
+  weekday: DayScheduleProxy<TContext>
+  weekend: DayScheduleProxy<TContext>
+  midnight: (handler: ScheduleHandler<TContext>) => void
+  noon: (handler: ScheduleHandler<TContext>) => void
 
   // Plural forms for specifying intervals
-  seconds: (value: number) => (handler: ScheduleHandler) => void
-  minutes: (value: number) => (handler: ScheduleHandler) => void
-  hours: (value: number) => (handler: ScheduleHandler) => void
-  days: (value: number) => (handler: ScheduleHandler) => void
-  weeks: (value: number) => (handler: ScheduleHandler) => void
+  seconds: (value: number) => (handler: ScheduleHandler<TContext>) => void
+  minutes: (value: number) => (handler: ScheduleHandler<TContext>) => void
+  hours: (value: number) => (handler: ScheduleHandler<TContext>) => void
+  days: (value: number) => (handler: ScheduleHandler<TContext>) => void
+  weeks: (value: number) => (handler: ScheduleHandler<TContext>) => void
 
   // Index signature for dynamic patterns
   [key: string]:
-    | ((handler: ScheduleHandler) => void)
-    | ((value: number) => (handler: ScheduleHandler) => void)
-    | DayScheduleProxy
+    | ((handler: ScheduleHandler<TContext>) => void)
+    | ((value: number) => (handler: ScheduleHandler<TContext>) => void)
+    | DayScheduleProxy<TContext>
 }
 
 /**

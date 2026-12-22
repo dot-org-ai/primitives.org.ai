@@ -605,6 +605,71 @@ console.log(ctx.business?.name)
 resetContext()
 ```
 
+### Bind `$` to a Workflow
+
+`createDollar({ workflow })` puts the money members and the workflow members on one object. Handlers receive that same `$`.
+
+```typescript
+import { Workflow } from 'ai-workflows'
+import { createDollar } from 'business-as-code'
+import { workers } from 'digital-workers'
+
+const workflow = Workflow(workflow => {
+  const $ = createDollar({ workflow }).extend(workers)
+
+  $.on.Order.placed<{ total: number; cost: number }>(async (order, $) => {
+    const margin = $.margin(order.total, order.cost)
+    if (margin < 20) await $.notify('finance', `Low margin: ${margin}%`)
+  })
+})
+```
+
+A path runs the action of the same name, so `$.Order.ship(order)` is `$.do('Order.ship', order)`. Declare paths to type them: `createDollar<{ Order: { ship(order: Order): Promise<Receipt> } }>({ workflow })`.
+
+The default `$` has no workflow. `$.on` and `$.send` on it are type errors.
+
+### Extend `$`
+
+`$.extend()` is the only way to add members. It returns a new `$` and never changes the one it is called on.
+
+```typescript
+import { $, type DollarExtension } from 'business-as-code'
+
+const pricing = {
+  name: 'pricing',
+  members: ($) => ({
+    markup: (cost: number, percent: number) => $.format(cost * (1 + percent / 100)),
+  }),
+} satisfies DollarExtension<object, typeof $>
+
+const my$ = $.extend(pricing)
+my$.markup(100, 25) // "$125"
+```
+
+- `members` returns a plain object and must be free of side effects. Redefining an existing member throws.
+- `install` is optional. It registers handlers, and runs once per workflow.
+- The second type parameter of `DollarExtension` states what the extension needs `$` to have. Extending a `$` without it is a type error.
+- The new `$` starts from a shallow copy of the business context. Later calls to `updateContext()` affect only the default `$`.
+
+Packages below this one can import the `DollarExtension` type from `org.ai`.
+
+### Use a Remote Client
+
+Pass any client object as `remote`. Members that `$` does not define come from it unchanged, so an `rpc.do` proxy keeps its paths, tagged templates and promise pipelining. This package does not import a transport.
+
+```typescript
+import { RPC } from 'rpc.do'
+import { createDollar } from 'business-as-code'
+
+const $ = createDollar({ remote: RPC<MyApi>('https://my-do.example.com') })
+
+await $.users.create({ name: 'Alice' })
+await $.do('users.create', { name: 'Bob' }) // for a name computed at runtime
+$.margin(100, 60)
+```
+
+With both a workflow and a remote, `$.do` and `$.try` use the workflow and paths use the remote. Use `createDollar<UntypedRemote>({ remote })` when the client has no types.
+
 ## API Reference
 
 ### Entity Functions
@@ -640,6 +705,7 @@ resetContext()
 | `$.runway(cash, burnRate)` | Runway in months |
 | `$.context` | Access business context |
 | `$.log(event, data?)` | Log business event |
+| `$.extend(extension)` | Return a new `$` with more members |
 
 ### Types
 

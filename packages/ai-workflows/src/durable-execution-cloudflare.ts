@@ -26,7 +26,7 @@
  *   2. **`createWorkflowEntrypoint(adapter)`.** Returns a
  *      {@link WorkflowEntrypointLike} subclass whose `run(event, step)`
  *      reads the workflow name from `event.payload.__wfName`, looks the body
- *      up in the registry, and invokes it with a {@link WorkflowContext} that
+ *      up in the registry, and invokes it with a {@link DurableRunContext} that
  *      delegates each port primitive to the CF `step` argument. Users export
  *      this class from their worker module and wire it through `wrangler.jsonc`:
  *
@@ -121,11 +121,11 @@
  * import {
  *   createCloudflareWorkflowsDurableExecution,
  *   createWorkflowEntrypoint,
- *   type WorkflowContext,
+ *   type DurableRunContext,
  * } from 'ai-workflows/durable-execution'
  *
  * const dx = createCloudflareWorkflowsDurableExecution({ binding: () => env.WORKFLOW })
- * async function cascade(ctx: WorkflowContext<{ customerId: string }>) {
+ * async function cascade(ctx: DurableRunContext<{ customerId: string }>) {
  *   const plan = await ctx.step('plan', () => generatePlan(ctx.input))
  *   await ctx.sleep('1 minute')
  *   return ctx.step('write', () => writeAll(plan))
@@ -154,7 +154,7 @@ import {
   type DurableExecutionAdapter,
   type StepConfig,
   type Subscription,
-  type WorkflowContext,
+  type DurableRunContext,
   type WorkflowFn,
 } from './durable-execution.js'
 
@@ -486,7 +486,7 @@ export function createCloudflareWorkflowsDurableExecution(
     instanceId: string,
     input: TInput,
     step: WorkflowStepLike
-  ): WorkflowContext<TInput> {
+  ): DurableRunContext<TInput> {
     // Auto-naming counter for sleep/waitForEvent (CF requires every primitive
     // to receive a stable, deterministic name). The body's control flow is
     // deterministic, so a strictly increasing counter yields stable names
@@ -495,7 +495,7 @@ export function createCloudflareWorkflowsDurableExecution(
     let sleepUntilCounter = 0
     const waitCounters = new Map<string, number>()
 
-    const ctx: WorkflowContext<TInput> = {
+    const ctx: DurableRunContext<TInput> = {
       input,
       instanceId,
       name,
@@ -649,7 +649,7 @@ export function createCloudflareWorkflowsDurableExecution(
     // can't run a single step in isolation. We mirror the in-memory stub's
     // behaviour for callers using `dx.step()` outside a `run`: execute the
     // function directly without memoization. Inside a body, the
-    // {@link WorkflowContext.step} delegate is used (which translates to
+    // {@link DurableRunContext.step} delegate is used (which translates to
     // `step.do`).
     void name
     const fn = typeof configOrFn === 'function' ? configOrFn : maybeFn!

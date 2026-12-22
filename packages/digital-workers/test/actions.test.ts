@@ -3,6 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createWorkflowRuntime } from 'ai-workflows'
 import {
   handleNotify,
   handleAsk,
@@ -11,6 +12,7 @@ import {
   handleDo,
   registerWorkerActions,
   withWorkers,
+  workers,
   notify,
   ask,
   approve as approveAction,
@@ -55,14 +57,17 @@ const createMockContext = () => {
         if (!handlers[namespace]) {
           handlers[namespace] = {}
         }
-        return new Proxy({}, {
-          get: (_, event: string) => {
-            return (handler: unknown) => {
-              handlers[namespace][event] = handler
-            }
+        return new Proxy(
+          {},
+          {
+            get: (_, event: string) => {
+              return (handler: unknown) => {
+                handlers[namespace][event] = handler
+              }
+            },
           }
-        })
-      }
+        )
+      },
     }),
     every: {} as any,
     state: {},
@@ -235,10 +240,7 @@ describe('Action Handlers', () => {
       const result = await handleApprove(data, mockContext as any)
 
       // Default mock returns approved: false
-      expect(mockContext.send).toHaveBeenCalledWith(
-        'Worker.rejected',
-        expect.any(Object)
-      )
+      expect(mockContext.send).toHaveBeenCalledWith('Worker.rejected', expect.any(Object))
     })
   })
 
@@ -270,10 +272,7 @@ describe('Action Handlers', () => {
 
       await handleDecide(data, mockContext as any)
 
-      expect(mockContext.send).toHaveBeenCalledWith(
-        'Worker.decided',
-        expect.any(Object)
-      )
+      expect(mockContext.send).toHaveBeenCalledWith('Worker.decided', expect.any(Object))
     })
   })
 
@@ -319,6 +318,29 @@ describe('registerWorkerActions', () => {
     // The handlers should be registered (via the proxy)
     // We can't easily verify this without more introspection
     expect(mockContext).toBeDefined()
+  })
+})
+
+describe('workers extension', () => {
+  it('registers the handlers its verbs dispatch to', async () => {
+    const { $, getEventRegistry } = createWorkflowRuntime()
+    const members = workers.members($)
+    workers.install?.({ ...$, ...members })
+
+    expect(getEventRegistry().map(({ noun, event }) => `${noun}.${event}`)).toEqual([
+      'Worker.notify',
+      'Worker.ask',
+      'Worker.approve',
+      'Worker.decide',
+      'Worker.do',
+    ])
+    const result = await members.notify(alice, 'Hello', { via: 'slack' })
+    expect(result.via).toEqual(['slack'])
+  })
+
+  it('adds only the worker verbs', () => {
+    const members = workers.members(createMockContext() as any)
+    expect(Object.keys(members)).toEqual(['notify', 'ask', 'approve', 'decide'])
   })
 })
 
@@ -445,11 +467,7 @@ describe('Standalone Functions', () => {
     })
 
     it('should support batch approval', async () => {
-      const results = await approve.batch(
-        ['Request 1', 'Request 2'],
-        alice,
-        { via: 'slack' }
-      )
+      const results = await approve.batch(['Request 1', 'Request 2'], alice, { via: 'slack' })
 
       expect(results).toHaveLength(2)
     })
