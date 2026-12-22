@@ -14,11 +14,23 @@ export function mergeEntity(
   )
 }
 
-/** As mergeEntity, with the timestamps in the record: createdAt stays and updatedAt moves on */
+/** The data of a new record of a batch. An import can say when its records were made. */
+export function stampEntity(data: Record<string, unknown>, now: string): Record<string, unknown> {
+  return { ...data, createdAt: data['createdAt'] ?? now, updatedAt: data['updatedAt'] ?? now }
+}
+
+/**
+ * As mergeEntity, with the timestamps in the record: createdAt stays and updatedAt moves on. A
+ * record without createdAt takes it from the changes.
+ */
 export function updateEntity(
   existing: Record<string, unknown>,
-  { createdAt: _ignored, ...changes }: Record<string, unknown>,
+  changes: Record<string, unknown>,
   now = new Date()
 ): Record<string, unknown> {
-  return { ...mergeEntity(existing, changes), updatedAt: now.toISOString() }
+  const createdAt = existing['createdAt'] ?? changes['createdAt']
+  return {
+    ...mergeEntity(existing, { ...changes, createdAt }),
+    updatedAt: now.toISOString(),
+  }
 }

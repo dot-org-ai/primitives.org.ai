@@ -374,17 +374,25 @@ describe('HumanCircuitBreaker', () => {
   })
 
   it('should close from half-open on success', () => {
-    const breaker = new HumanCircuitBreaker({
-      failureThreshold: 2,
-      resetTimeoutMs: 1, // Immediate transition
-    })
+    vi.useFakeTimers()
+    try {
+      const breaker = new HumanCircuitBreaker({
+        failureThreshold: 2,
+        resetTimeoutMs: 50,
+      })
 
-    breaker.recordFailure()
-    breaker.recordFailure()
-    expect(breaker.state).toBe('open')
+      breaker.recordFailure()
+      breaker.recordFailure()
+      expect(breaker.state).toBe('open')
 
-    // Wait for auto-transition to half-open
-    // Note: state getter auto-transitions after resetTimeoutMs
+      vi.advanceTimersByTime(50)
+      expect(breaker.state).toBe('half_open')
+
+      breaker.recordSuccess()
+      expect(breaker.state).toBe('closed')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('should transition to half-open after timeout', () => {

@@ -378,8 +378,7 @@ export function applyFilters<T extends Record<string, unknown>>(
 /**
  * Keep the entities created within a time range, both ends included
  *
- * @throws If there are entities and none of them says when it was created. Not every provider
- * stores that, and an empty result would look like an answer.
+ * @throws If an entity does not say when it was created. Leaving it out would look like an answer.
  */
 export function applyTimeRange<T extends Record<string, unknown>>(
   type: string,
@@ -387,8 +386,13 @@ export function applyTimeRange<T extends Record<string, unknown>>(
   { since, until }: NonNullable<NLQueryPlan['timeRange']>
 ): T[] {
   if (!since && !until) return entities
-  if (entities.length > 0 && entities.every((entity) => entity['createdAt'] == null)) {
-    throw new Error(`Cannot apply a time range to ${type}: its records have no createdAt`)
+  const undated = entities.filter((entity) => entity['createdAt'] == null)
+  if (undated.length > 0) {
+    const ids = undated.slice(0, 5).map((entity) => String(entity['$id']))
+    throw new Error(
+      `Cannot apply a time range to ${type}: ${undated.length} of ${entities.length} records lack ` +
+        `createdAt (${ids.join(', ')}${undated.length > ids.length ? ', ...' : ''})`
+    )
   }
   return applyFilters(entities, {
     createdAt: { ...(since && { $gte: since }), ...(until && { $lte: until }) },
