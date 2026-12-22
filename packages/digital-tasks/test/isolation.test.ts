@@ -277,6 +277,66 @@ describe('storage', () => {
       expect(await tasks.getTask('child'.padEnd(12, '-'))).toMatchObject({ status: 'blocked' })
     })
   })
+
+  it('starts when an older release stored a failed parent beside a child it cannot fail', async () => {
+    const scope = { ...base, branch: 'damaged' }
+    const failOnDependencyFailure = { failOnDependencyFailure: true }
+    await restarted(scope, async (tasks) => {
+      await tasks.createTask({ id: 'parent', name: 'parent' })
+      for (const id of ['full', 'small'])
+        await tasks.createTask({
+          id,
+          name: id,
+          dependencies: ['parent'],
+          metadata: failOnDependencyFailure,
+        })
+    })
+    await runInDurableObject(owner(scopeName(scope)), async (_, state) => {
+      const read = async (id: string) => (await state.storage.get<TaskData>(`task:${id}`))!
+      // Fill the child until its record has no room for an error
+      const child = await read('full')
+      let [fits, fails] = [0, 3_000_000]
+      while (fails - fits > 1) {
+        const size = Math.floor((fits + fails) / 2)
+        await state.storage.put('task:full', { ...child, description: 'x'.repeat(size) }).then(
+          () => (fits = size),
+          () => (fails = size)
+        )
+      }
+      // The write of the older release: it kept the parent and lost the child
+      const failed = { status: 'failed' as const, completedAt: new Date() }
+      const full = { ...(await read('full')), ...failed, error: 'dependency parent failed' }
+      await expect(
+        state.storage.put({
+          'task:parent': { ...(await read('parent')), ...failed, error: 'offline' },
+          'task:full': full,
+        })
+      ).rejects.toThrow('TOOBIG')
+      expect(await read('parent')).toMatchObject({ status: 'failed' })
+      expect(await read('full')).toMatchObject({ status: 'blocked' })
+    })
+
+    // Every start, not only the first
+    for (let start = 0; start < 2; start++) {
+      await restarted(scope, async (tasks) => {
+        expect(await tasks.getTask('parent')).toMatchObject({ status: 'failed', error: 'offline' })
+        expect(await tasks.getTask('full')).toMatchObject({ status: 'blocked' })
+        expect(await tasks.getTask('small')).toMatchObject({
+          status: 'failed',
+          error: 'dependency parent failed',
+        })
+        await tasks.createTask({ id: `new${start}`, name: 'new' })
+      })
+    }
+
+    // The way out for that child
+    await restarted(scope, async (tasks) => {
+      await tasks.transitionAttempt('parent', 'retry')
+      await tasks.transitionAttempt('parent', 'execute')
+      await tasks.finishTask('parent', { status: 'completed', output: 'done' }, 1)
+      expect(await tasks.getTask('full')).toMatchObject({ status: 'pending' })
+    })
+  })
 })
 
 describe('trusted scope', () => {

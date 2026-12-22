@@ -226,7 +226,18 @@ export class TaskStateDO extends DurableObject<Env> {
       if (task.status === 'queued') this.queue.add(task.id)
     }
     // Older owners wrote outcomes and notified children in separate RPCs.
-    await this.#commit([...this.tasks.values()])
+    const tasks = [...this.tasks.values()]
+    try {
+      await this.#commit([...tasks])
+    } catch {
+      // Older owners could also store a failed parent beside a child with no room for its error.
+      // Settle the others, and leave such a child as stored: it must not keep the scope from starting.
+      for (const task of tasks) {
+        await this.#commit([task]).catch((error: unknown) =>
+          console.warn(`Task ${task.id} stays ${task.status}: ${String(error)}`)
+        )
+      }
+    }
   }
 
   #remember(task: TaskData) {
