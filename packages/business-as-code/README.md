@@ -546,6 +546,16 @@ const runway = calculateRunway(cash, burnRate)
 const growth = calculateGrowthRate(current, previous)
 ```
 
+### Purchase receipts
+
+`replayPurchases` from `business-as-code/finance` turns an ordered history into one receipt per order. Each receipt binds the buyer's delegation, the quoted terms, both order IDs, payment and delivery evidence. The trusted host supplies the clock and scope and authenticates who sent each event.
+
+- **Authority** — A delegation covers one delegate, buyer, seller, environment, operation, definition and input, up to a cumulative limit until it expires or is revoked. A grant to verify never permits a sale, a read or a deployment.
+- **Terms** — An acceptance carries the complete quote as that interface showed it. Any difference is refused. `compareReceipt` lists each difference between a presented receipt and the approval you kept.
+- **Evidence** — A result counts only if it comes from the agreed origin and names the same order, definition, input and provider. The predicate then reads the named result. Payment never establishes delivery.
+
+An exact retry returns the original receipt, even after a lost reply or a change of operator. `offersUsing` finds the offers that promise or depend on a definition. Depending on a supplier's work gives no right to resell it.
+
 ### $ Helper
 
 Convenient helper for common business calculations:

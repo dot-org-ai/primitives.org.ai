@@ -47,6 +47,26 @@ export type {
 } from './books.js'
 export { BookError, replayBooks } from './books.js'
 
+// Purchases: delegated authority, quoted terms and delivery evidence on one receipt
+export type { Price } from './wire.js'
+export { TermsError, moneyOf, priceOf } from './wire.js'
+export type {
+  AttestedResult,
+  DelegatedAct,
+  DelegatedOperation,
+  Delegation,
+  DeliveryResult,
+  DeliveryStatus,
+  DeliveryTerms,
+  PurchaseEvent,
+  PurchaseQuote,
+  PurchaseReceipt,
+  Purchases,
+} from './purchase.js'
+export { authorizeAct, compareReceipt, evaluateDelivery, replayPurchases } from './purchase.js'
+export type { CatalogOffer, OfferGraph, OfferPath, OfferedDefinition } from './offer-graph.js'
+export { offersUsing } from './offer-graph.js'
+
 // Identity (cross-provider)
 export type { AgentIdentity, AgentMerchant } from './identity.js'
 
