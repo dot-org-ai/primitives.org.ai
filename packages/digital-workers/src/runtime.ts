@@ -127,6 +127,16 @@ export interface HumanRequestStore {
   get(id: string): Promise<HumanRequest | undefined>
   /** Update a request */
   update(id: string, data: UpdateRequestData): Promise<HumanRequest | undefined>
+  /**
+   * Update a request only if its status is `pending`, checking and writing in one step,
+   * such as `UPDATE ... WHERE id = ? AND status = 'pending'`. Returns undefined, and writes
+   * nothing, if it is not.
+   *
+   * Implement this when several processors share the store, such as one per web request.
+   * Without it, each processor records one decision per request, but two processors can
+   * both record one.
+   */
+  updatePending?(id: string, data: UpdateRequestData): Promise<HumanRequest | undefined>
   /** Find a request by external ID (transport message ID) */
   findByExternalId(externalId: string): Promise<HumanRequest | undefined>
   /** List all pending requests */
@@ -220,6 +230,11 @@ export class InMemoryRequestStore implements HumanRequestStore {
 
     this.requests.set(id, request)
     return request
+  }
+
+  async updatePending(id: string, data: UpdateRequestData): Promise<HumanRequest | undefined> {
+    // Nothing may be awaited between the check and the write
+    return this.requests.get(id)?.status === 'pending' ? this.update(id, data) : undefined
   }
 
   async findByExternalId(externalId: string): Promise<HumanRequest | undefined> {
@@ -415,6 +430,8 @@ export class HumanRequestProcessor {
   private checkIntervalMs: number
   private timeoutChecker: ReturnType<typeof setInterval> | null = null
   private destroyed = false
+  /** The last attempt to close each request, for a store without `updatePending()` */
+  private closing = new Map<string, Promise<unknown>>()
 
   constructor(config: ProcessorConfig) {
     this.store = config.store
@@ -485,7 +502,7 @@ export class HumanRequestProcessor {
       deliveryResult = await this.sendViaTransport(data.transport, transport, request)
     } catch (error) {
       // Update request status to failed
-      await this.store.update(request.id, { status: 'failed' })
+      await this.close(request.id, { status: 'failed' })
       return {
         success: false,
         requestId: request.id,
@@ -495,7 +512,7 @@ export class HumanRequestProcessor {
 
     if (!deliveryResult.success) {
       // Update request status to failed
-      await this.store.update(request.id, { status: 'failed' })
+      await this.close(request.id, { status: 'failed' })
       const errorResult: SubmitResult = {
         success: false,
         requestId: request.id,
@@ -655,12 +672,12 @@ export class HumanRequestProcessor {
       }
     }
 
-    // Update the request
-    await this.store.update(requestId, {
+    const isRecorded = await this.close(requestId, {
       status: 'completed',
       result,
       completedAt: new Date(),
     })
+    if (!isRecorded) return { success: false, requestId, error: await this.closedError(requestId) }
 
     // Notify requestor if configured
     if (this.notifyRequestor && request.notifyChannel) {
@@ -753,10 +770,11 @@ export class HumanRequestProcessor {
       }
     }
 
-    await this.store.update(requestId, {
+    const isCancelled = await this.close(requestId, {
       status: 'cancelled',
       completedAt: new Date(),
     })
+    if (!isCancelled) return { success: false, error: await this.closedError(requestId) }
 
     return { success: true }
   }
@@ -775,6 +793,37 @@ export class HumanRequestProcessor {
   // ===========================================================================
   // Private Methods
   // ===========================================================================
+
+  /**
+   * Close a request, unless something else closed it first
+   *
+   * @returns Whether this call closed it
+   */
+  private async close(id: string, data: UpdateRequestData): Promise<boolean> {
+    if (this.store.updatePending) {
+      // A store from the host may return null, as databases do
+      return (await this.store.updatePending(id, data)) != null
+    }
+    // One at a time, so that each sees what the previous one wrote
+    const previous = this.closing.get(id)
+    const attempt = (async () => {
+      await previous?.catch(() => {})
+      if ((await this.store.get(id))?.status !== 'pending') return false
+      await this.store.update(id, data)
+      return true
+    })()
+    this.closing.set(id, attempt)
+    try {
+      return await attempt
+    } finally {
+      if (this.closing.get(id) === attempt) this.closing.delete(id)
+    }
+  }
+
+  private async closedError(id: string): Promise<string> {
+    const status = (await this.store.get(id))?.status
+    return `Request '${id}' already completed with status '${status}'`
+  }
 
   private getTransport(transport: Transport): SlackTransport | EmailTransport | undefined {
     switch (transport) {
@@ -865,12 +914,12 @@ export class HumanRequestProcessor {
   }
 
   private async expire(request: HumanRequest): Promise<void> {
-    await this.store.update(request.id, {
+    const isExpired = await this.close(request.id, {
       status: 'expired',
       completedAt: new Date(),
     })
 
-    if (this.onTimeoutCallback) {
+    if (isExpired && this.onTimeoutCallback) {
       try {
         await this.onTimeoutCallback({
           requestId: request.id,
