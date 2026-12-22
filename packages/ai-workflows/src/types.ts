@@ -331,8 +331,10 @@ export interface WorkflowState {
  */
 export interface WorkflowHistoryEntry {
   timestamp: number
-  type: 'event' | 'schedule' | 'transition' | 'action'
+  type: 'event' | 'schedule' | 'transition' | 'action' | 'lifecycle'
   name: string
+  /** What happened, for lifecycle entries (e.g. 'paused') */
+  action?: string
   data?: unknown
 }
 

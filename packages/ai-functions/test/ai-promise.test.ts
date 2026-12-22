@@ -55,6 +55,14 @@ async function settle(promise: Promise<unknown>): Promise<void> {
   await promise.catch(() => {})
 }
 
+/**
+ * Wait for a generation that a test starts only as a side effect. It rejects without
+ * a model, and left running it would disturb the timing of the next test file.
+ */
+async function settle(promise: Promise<unknown>): Promise<void> {
+  await promise.catch(() => {})
+}
+
 // ============================================================================
 // 1. AIPromise Class Construction and Identification
 // ============================================================================

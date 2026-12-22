@@ -35,7 +35,11 @@ import {
 import { createCronJob, stopCronJob, type CronJob } from './cron-scheduler.js'
 import { intervalToMs, toCron } from './every.js'
 import { getLogger } from './logger.js'
-import { createWorkflowRuntime, parseEvent as runtimeParseEvent } from './runtime.js'
+import {
+  createWorkflowRuntime,
+  parseEvent as runtimeParseEvent,
+  type WorkflowObserver,
+} from './runtime.js'
 
 /**
  * Parse event string into noun and event.
@@ -107,7 +111,9 @@ let workflowCounter = 0
 
 export function Workflow(
   setup: ($: WorkflowContext) => void,
-  options: WorkflowOptions = {}
+  options: WorkflowOptions = {},
+  /** @internal */
+  observer?: WorkflowObserver
 ): WorkflowInstance {
   // Generate unique workflow ID
   const workflowId = `workflow-${++workflowCounter}-${Date.now()}`
@@ -120,6 +126,7 @@ export function Workflow(
     ...(options.context !== undefined && { context: options.context }),
     ...(options.db !== undefined && { db: options.db }),
     name: 'workflow',
+    ...(observer && { observer }),
   })
 
   const $ = runtime.$
@@ -153,6 +160,14 @@ export function Workflow(
           await handler($)
         } catch (error) {
           getLogger().error(`[workflow] Schedule handler error for "${name}":`, error)
+          observer?.onFailure({
+            source: 'schedule',
+            name,
+            error,
+            retry: async () => {
+              await handler($)
+            },
+          })
         }
       }
 

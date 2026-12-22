@@ -1,4 +1,5 @@
-import { TestWorkflow as Workflow, type Env } from '../../../src/worker.js'
+import { WorkerEntrypoint } from 'cloudflare:workers'
+import { TestWorkflow as Workflow, WorkflowServiceCore, type Env } from '../../../src/worker.js'
 import { AllTiersFailed, CascadeTimeout } from '../../../src/worker/durable-step.js'
 
 // Miniflare reports the errored terminal status but drops the exception and its history.
@@ -17,5 +18,13 @@ export class TestWorkflow extends Workflow {
       }
       throw error
     }
+  }
+}
+
+// A service binding has its own connect() for TCP sockets, which hides the RPC
+// method WorkflowService.connect(). Tests get the same object under another name.
+export class WorkflowServiceHost extends WorkerEntrypoint {
+  open() {
+    return new WorkflowServiceCore()
   }
 }

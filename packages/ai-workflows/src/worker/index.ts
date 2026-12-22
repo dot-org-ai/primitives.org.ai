@@ -141,7 +141,24 @@ export {
   TestWorkflow,
   type Env,
   type WorkflowInstanceInfo,
+  type WorkflowBatchResult,
+  type WorkflowAggregateMetrics,
+  type EmittedWorkflowEvent,
 } from '../worker.js'
+
+export type {
+  ExportedWorkflow,
+  PendingWorkflowEvent,
+  SerializableWorkflowDefinition,
+  WorkflowErrorListener,
+  WorkflowErrorRecord,
+  WorkflowEventListener,
+  WorkflowEventSubscription,
+  WorkflowMetrics,
+  WorkflowRetryResult,
+  WorkflowRunStatus,
+  WorkflowStatusInfo,
+} from './workflow-entry.js'
 
 // =============================================================================
 // WorkflowStateAdapter - Persistent workflow state storage

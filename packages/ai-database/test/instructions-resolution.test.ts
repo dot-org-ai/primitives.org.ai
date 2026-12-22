@@ -15,10 +15,20 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
 import { resolveProvider } from '../src/schema/provider.js'
 import { resolveInstructions, resolveContextPath } from '../src/schema/resolve.js'
+
+// Return the prompt as the value of every generated field, so the assertions
+// below check what the model is told, without credentials or a real model.
+vi.mock('ai-functions', () => ({
+  generateObject: vi.fn(
+    async ({ schema, prompt }: { schema: Record<string, unknown>; prompt: string }) => ({
+      object: Object.fromEntries(Object.keys(schema).map((field) => [field, prompt])),
+    })
+  ),
+}))
 
 describe('$instructions Template Variable Resolution', () => {
   beforeEach(() => {
