@@ -337,6 +337,46 @@ describe('EmailTransport', () => {
       expect(result.approved).toBe(true)
     })
 
+    // The longer reply tests run in Node, which has other Unicode tables than Workers
+    it.each([
+      ['Hi José,\n\nAPPROVED\n\nMerci à tous 🎉', true],
+      ['Hi Jose\u0301,\n\nAPPROVED', true], // The accent is a character of its own
+      ['APPROVED\n\nGrüße, Jürgen Weiß', true],
+      ['ＡＰＰＲＯＶＥＤ', true],
+      ['I don’t approve this — désolé 😕', false],
+      ['REJECTED\n\n予算を超えています', false],
+      ['Approved 👍🏽', undefined],
+      ['APPROVED\n\n👎', undefined],
+      ['APPROVED\n\nPerò non oggi', undefined],
+      ['APPROVED\n\nPero\u0300 domani', undefined],
+      ['APPROVED\n\n金曜日以降', undefined],
+      ['APPROVED\n\nТолько завтра', undefined],
+      ['APPROVED\n\nهل هذا نهائي؟', undefined],
+      ['承認します', undefined],
+    ])('should read %j as %s', (text, approved) => {
+      const result = transport.parseReply({
+        from: '李安 <manager@example.com>',
+        verifiedDomain: 'example.com',
+        to: 'approvals@example.com',
+        subject: 'Re: Approval – Büro 🏢',
+        text,
+      })
+      expect(result.approved).toBe(approved)
+      expect(result.isApprovalResponse).toBe(approved !== undefined)
+      expect(result.rawContent).toBe(text)
+    })
+
+    it('should keep accents and emoji in the notes', () => {
+      const result = transport.parseReply({
+        from: 'manager@example.com',
+        verifiedDomain: 'example.com',
+        to: 'approvals@example.com',
+        subject: 'Re: Approval',
+        html: '<p>APPROVED</p><p>Très bien, José 👩‍💻 &#233;&#x1F389;</p>',
+      })
+      expect(result).toMatchObject({ approved: true, notes: 'Très bien, José 👩‍💻 é🎉' })
+    })
+
     it('should handle non-approval emails', () => {
       const email: InboundEmail = {
         from: 'user@example.com',
