@@ -14,6 +14,7 @@ export default defineWorkersConfig({
         miniflare: {
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
+          bindings: { NS_NAMESPACE: 'bound' },
           durableObjects: {
             DIGITAL_OBJECTS: 'DigitalObjectsWorker',
           },

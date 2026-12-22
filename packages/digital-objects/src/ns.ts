@@ -32,6 +32,7 @@ import { actionStatusOf, normalizeActionStatus, storedActionStatuses } from './a
 import { deriveNoun, deriveVerb } from './linguistic.js'
 import { validateData } from './schema-validation.js'
 import { NotFoundError, ValidationError, errorToResponse } from './errors.js'
+import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
 import { ZodError } from 'zod'
 import {
   NounDefinitionSchema,
@@ -111,25 +112,6 @@ function validateOrderByField(field: string): boolean {
   return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field)
 }
 
-/**
- * Validates a namespace ID to ensure it contains only safe characters.
- * Used to validate the 'ns' query parameter before using it to identify a Durable Object.
- *
- * Allowed: alphanumeric characters, hyphens, underscores
- * Maximum length: 64 characters
- *
- * @param ns - The namespace ID to validate
- * @returns true if valid, false otherwise
- */
-export function validateNamespaceId(ns: string): boolean {
-  // Check length limit
-  if (ns.length > 64) return false
-  // Empty string is invalid
-  if (ns.length === 0) return false
-  // Allow alphanumeric, hyphens, underscores
-  return /^[a-zA-Z0-9_-]+$/.test(ns)
-}
-
 // Dangerous field names that could enable prototype pollution or other attacks
 const DANGEROUS_FIELDS = ['__proto__', 'constructor', 'prototype']
 
@@ -192,6 +174,8 @@ function escapeLikePattern(query: string): string {
 // Environment bindings
 export interface Env {
   NS: DurableObjectNamespace
+  /** The namespace that the default handler serves. It refuses requests when this is absent. */
+  NS_NAMESPACE?: string
   STORAGE?: R2Bucket
 }
 
@@ -1219,26 +1203,36 @@ export class NS implements DigitalObjectsProvider {
   }
 }
 
+/**
+ * Forward a request to the granted namespace's Durable Object.
+ *
+ * Access is checked on every call. The caller may repeat its namespace in the `ns`
+ * parameter, as NSClient does, but any other value is refused.
+ */
+export async function fetchNamespace(
+  request: Request,
+  env: Pick<Env, 'NS'>,
+  grant: NamespaceGrant
+): Promise<Response> {
+  let namespace: string
+  try {
+    namespace = await bindNamespace(grant)()
+    for (const requested of new URL(request.url).searchParams.getAll('ns'))
+      checkNamespace(namespace, requested)
+  } catch (error) {
+    const { body, status } = errorToResponse(error)
+    return Response.json(body, { status })
+  }
+  return env.NS.get(env.NS.idFromName(namespace)).fetch(request)
+}
+
+/**
+ * Serves the single namespace in the NS_NAMESPACE variable. It does not authenticate
+ * callers, so expose it only to trusted ones. A host with several tenants authenticates
+ * each caller and passes that caller's grant to {@link fetchNamespace}.
+ */
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const url = new URL(request.url)
-    const namespaceId = url.searchParams.get('ns') ?? 'default'
-
-    // Validate namespace ID format
-    if (!validateNamespaceId(namespaceId)) {
-      return Response.json(
-        {
-          error: 'INVALID_NAMESPACE',
-          message:
-            'Invalid namespace ID. Must be 1-64 characters, alphanumeric with hyphens and underscores only.',
-        },
-        { status: 400 }
-      )
-    }
-
-    const id = env.NS.idFromName(namespaceId)
-    const stub = env.NS.get(id)
-
-    return stub.fetch(request)
+    return fetchNamespace(request, env, { namespace: env.NS_NAMESPACE as string })
   },
 }

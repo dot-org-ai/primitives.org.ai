@@ -66,7 +66,7 @@ export default {
   },
 }
 `
-// Tasks and reviews refuse to open without a tenant scope
+// Objects, tasks and reviews refuse to open without a configured namespace or scope
 const scope = {
   tenant: 'test-tenant',
   env: 'test',
@@ -78,7 +78,7 @@ const config = {
   name: 'entrypoints-test',
   main: 'worker.mjs',
   compatibility_date: '2026-12-03',
-  vars: { TASK_SCOPE: scope, HUMAN_REVIEW_SCOPE: scope },
+  vars: { NS_NAMESPACE: 'shop', TASK_SCOPE: scope, HUMAN_REVIEW_SCOPE: scope },
   durable_objects: {
     bindings: [
       { name: 'TASK_STATE', class_name: 'TaskStateDO' },

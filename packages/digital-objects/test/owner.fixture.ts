@@ -1,6 +1,9 @@
 import { DurableObject } from 'cloudflare:workers'
 import { DurableOwner } from '../src/durable-worker.js'
 import { routeKey, type Head, type Route, type Version } from '../src/durable-contract.js'
+import { fetchNamespace, type Env } from '../src/ns-exports.js'
+
+export { NS } from '../src/ns-exports.js'
 
 export class Directory extends DurableObject {
   async grant(route: Route, floor?: Head | null) {
@@ -106,4 +109,18 @@ export class Provider extends DurableObject {
   }
 }
 
-export default { fetch() { return new Response('no public access', { status: 403 }) } }
+/** The sessions that the host below accepts, by bearer token. */
+export const sessions = new Map<string, { namespace: string; active: boolean }>()
+
+/** A host with several tenants. It authenticates the caller, then builds the grant. */
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const token = request.headers.get('authorization')?.replace('Bearer ', '') ?? ''
+    const session = sessions.get(token)
+    if (!session) return new Response('no public access', { status: 403 })
+    return fetchNamespace(request, env, {
+      namespace: session.namespace,
+      authorize: () => sessions.get(token)?.active === true,
+    })
+  },
+}

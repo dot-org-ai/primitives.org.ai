@@ -9,15 +9,19 @@
  * {
  *   "durable_objects": {
  *     "bindings": [{ "name": "NS", "class_name": "NS" }]
- *   }
+ *   },
+ *   "vars": { "NS_NAMESPACE": "my-namespace" }
  * }
  *
- * // worker.ts
- * export { NS } from 'digital-objects/ns'
+ * // worker.ts - serves the one namespace in NS_NAMESPACE to trusted callers
+ * export { NS, default } from 'digital-objects/ns'
  * ```
+ *
+ * A host with several tenants authenticates each caller and uses `fetchNamespace`.
  */
 
-export { NS } from './ns.js'
+export { NS, fetchNamespace, default } from './ns.js'
 export type { Env } from './ns.js'
+export type { NamespaceGrant } from './scope.js'
 export { createNSClient } from './ns-client.js'
 export type { NSClientOptions } from './ns-client.js'

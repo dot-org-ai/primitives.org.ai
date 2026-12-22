@@ -2,6 +2,9 @@
   "name": "digital-objects",
   "main": "dist/worker.js",
   "compatibility_date": "2024-09-25",
+  // Required. The worker refuses callers until its one namespace is set. Use the name that
+  // existing data is stored under: "default" if callers never sent one. See the README.
+  // "vars": { "NS_NAMESPACE": "default" },
   "durable_objects": {
     "bindings": [
       { "name": "NS", "class_name": "NS" },

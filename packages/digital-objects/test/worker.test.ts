@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { DigitalObjectsWorker, DigitalObjectsService } from '../src/worker'
 import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+import { createExecutionContext } from 'cloudflare:test'
 
 describe('DigitalObjectsWorker', () => {
   it('should extend WorkerEntrypoint', () => {
@@ -42,7 +43,7 @@ describe('DigitalObjectsService', () => {
 
 describe('DigitalObjectsService CRUD', () => {
   it('should create and get things', async () => {
-    const service = new DigitalObjectsService('test-crud')
+    const service = new DigitalObjectsService({ namespace: 'test-crud' })
     const created = await service.create('Post', { title: 'Hello' })
     expect(created.id).toBeDefined()
     expect(created.noun).toBe('Post')
@@ -54,14 +55,14 @@ describe('DigitalObjectsService CRUD', () => {
   })
 
   it('should update things', async () => {
-    const service = new DigitalObjectsService('test-update')
+    const service = new DigitalObjectsService({ namespace: 'test-update' })
     const created = await service.create('Post', { title: 'Hello' })
     const updated = await service.update(created.id, { title: 'Updated' })
     expect(updated.data.title).toBe('Updated')
   })
 
   it('should delete things', async () => {
-    const service = new DigitalObjectsService('test-delete')
+    const service = new DigitalObjectsService({ namespace: 'test-delete' })
     const created = await service.create('Post', { title: 'Hello' })
     const deleted = await service.delete(created.id)
     expect(deleted).toBe(true)
@@ -69,7 +70,7 @@ describe('DigitalObjectsService CRUD', () => {
   })
 
   it('should list things', async () => {
-    const service = new DigitalObjectsService('test-list')
+    const service = new DigitalObjectsService({ namespace: 'test-list' })
     await service.create('Post', { title: 'First' })
     await service.create('Post', { title: 'Second' })
     const posts = await service.list('Post')
@@ -79,7 +80,7 @@ describe('DigitalObjectsService CRUD', () => {
 
 describe('DigitalObjectsService relationships', () => {
   it('should create relationships with relate()', async () => {
-    const service = new DigitalObjectsService('test-relate')
+    const service = new DigitalObjectsService({ namespace: 'test-relate' })
     const user = await service.create('User', { name: 'Alice' })
     const post = await service.create('Post', { title: 'Hello' })
 
@@ -90,7 +91,7 @@ describe('DigitalObjectsService relationships', () => {
   })
 
   it('should find related things', async () => {
-    const service = new DigitalObjectsService('test-related')
+    const service = new DigitalObjectsService({ namespace: 'test-related' })
     const user = await service.create('User', { name: 'Bob' })
     const post1 = await service.create('Post', { title: 'First' })
     const post2 = await service.create('Post', { title: 'Second' })
@@ -103,7 +104,7 @@ describe('DigitalObjectsService relationships', () => {
   })
 
   it('should unrelate things', async () => {
-    const service = new DigitalObjectsService('test-unrelate')
+    const service = new DigitalObjectsService({ namespace: 'test-unrelate' })
     const user = await service.create('User', { name: 'Carol' })
     const post = await service.create('Post', { title: 'Hello' })
 
@@ -118,8 +119,8 @@ describe('DigitalObjectsService relationships', () => {
 
 describe('Namespace isolation', () => {
   it('should isolate data between namespaces', async () => {
-    const service1 = new DigitalObjectsService('ns-1')
-    const service2 = new DigitalObjectsService('ns-2')
+    const service1 = new DigitalObjectsService({ namespace: 'ns-1' })
+    const service2 = new DigitalObjectsService({ namespace: 'ns-2' })
 
     await service1.create('Post', { title: 'In NS1' })
     await service2.create('Post', { title: 'In NS2' })
@@ -131,5 +132,51 @@ describe('Namespace isolation', () => {
     expect(posts1[0].data.title).toBe('In NS1')
     expect(posts2.length).toBe(1)
     expect(posts2[0].data.title).toBe('In NS2')
+  })
+})
+
+describe('Namespace grants', () => {
+  it('refuses to open until a namespace is configured', () => {
+    const worker = new DigitalObjectsWorker(createExecutionContext(), {})
+    for (const namespace of [undefined, 'default', 'shop']) {
+      expect(() => worker.open(namespace)).toThrow('Set NS_NAMESPACE')
+      expect(() => worker.connect(namespace)).toThrow('Set NS_NAMESPACE')
+    }
+  })
+
+  it('refuses a missing or malformed namespace', () => {
+    for (const grant of [undefined, {}, { namespace: '' }, { namespace: 'a.b' }, 'shop'])
+      expect(() => new DigitalObjectsService(grant as never)).toThrow(/namespace/i)
+    expect(
+      () => new DigitalObjectsService({ namespace: 'shop', authorize: true } as never)
+    ).toThrow('invalid_grant')
+  })
+
+  it('checks access before every operation, including on an open connection', async () => {
+    let active = true
+    const service = new DigitalObjectsService({ namespace: 'revoked', authorize: () => active })
+    const post = await service.create('Post', { title: 'Kept' })
+    active = false
+    const calls: Record<string, () => Promise<unknown>> = {
+      defineNoun: () => service.defineNoun({ name: 'Post' }),
+      defineVerb: () => service.defineVerb({ name: 'write' }),
+      create: () => service.create('Post', {}),
+      get: () => service.get(post.id),
+      list: () => service.list('Post'),
+      update: () => service.update(post.id, { title: 'Changed' }),
+      delete: () => service.delete(post.id),
+      relate: () => service.relate(post.id, 'about', post.id),
+      unrelate: () => service.unrelate(post.id, 'about', post.id),
+      related: () => service.related(post.id),
+      perform: () => service.perform('write', post.id),
+      listActions: () => service.listActions(),
+      search: () => service.search('Kept'),
+    }
+    const methods = Object.getOwnPropertyNames(DigitalObjectsService.prototype)
+    expect(Object.keys(calls).sort()).toEqual(methods.filter((m) => m !== 'constructor').sort())
+    for (const [method, call] of Object.entries(calls))
+      await expect(call(), method).rejects.toThrow('Access to this namespace is denied')
+    active = true
+    expect(await service.list('Post')).toMatchObject([{ data: { title: 'Kept' } }])
   })
 })
