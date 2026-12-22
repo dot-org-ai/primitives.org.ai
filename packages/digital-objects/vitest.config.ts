@@ -1,4 +1,5 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { configDefaults } from 'vitest/config'
 
 export default defineWorkersConfig({
   test: {
@@ -21,6 +22,8 @@ export default defineWorkersConfig({
       },
     },
     include: ['test/**/*.test.ts'],
+    // Needs a real clock: see vitest.benchmark.config.ts
+    exclude: [...configDefaults.exclude, 'test/benchmark.test.ts'],
 
     // Coverage configuration
     coverage: {
