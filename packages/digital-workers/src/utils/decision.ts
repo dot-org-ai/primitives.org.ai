@@ -133,7 +133,8 @@ function hasQualifier(text: string): boolean {
 
 /** Whether a name states a condition, unlike "First National Bank" or "Do Not Reply" */
 export function isCondition(name: string): boolean {
-  const text = normalize(name)
+  // Common in the names of automatic senders, as in "First National Bank (no-reply)"
+  const text = normalize(name).replace(/\b(?:do[\s-]?not|no)[\s-]?(?:reply|respond)\b/g, '')
   const words = [...text.matchAll(new RegExp(QUALIFIER, 'g'))].map(([word]) => word)
   return (
     words.length > 1 ||

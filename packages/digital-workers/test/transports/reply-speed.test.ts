@@ -1,5 +1,5 @@
 /** Headers and bodies come from outside, so no input may take long to read. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createHumanRequestProcessor, InMemoryRequestStore } from '../../src/runtime.js'
 import {
   createEmailTransportWithProvider,
@@ -10,6 +10,9 @@ import { computeHmacSha256Hex, createSlackTransport } from '../../src/transports
 import { readApprovalDecision } from '../../src/utils/decision.js'
 
 const LENGTH = 200_000
+/** Normal input takes under 0.4 s here. CI machines are slower, and bad patterns take minutes. */
+const LIMIT_MS = 10_000
+vi.setConfig({ testTimeout: 120_000 })
 const PARTS = [
   ' ',
   '\t',
@@ -66,7 +69,7 @@ function timed(label: string, run: () => unknown): void {
   const started = Date.now()
   run()
   const elapsed = Date.now() - started
-  expect(elapsed, label).toBeLessThan(1000)
+  expect(elapsed, label).toBeLessThan(LIMIT_MS)
 }
 
 const sent = {
@@ -137,7 +140,7 @@ describe.each(PARTS)('stays fast with %j repeated', (part) => {
       for (const [label, call] of calls) {
         const started = Date.now()
         await call()
-        expect(Date.now() - started, `${label} ${frame[0]}`).toBeLessThan(1000)
+        expect(Date.now() - started, `${label} ${frame[0]}`).toBeLessThan(LIMIT_MS)
       }
     }
   }, 120_000)
