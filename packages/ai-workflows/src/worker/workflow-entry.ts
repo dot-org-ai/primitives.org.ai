@@ -21,6 +21,7 @@ import type {
   ScheduleInterval,
   ScheduleRegistration,
   WorkflowContext,
+  WorkflowHistoryEntry,
   WorkflowOptions,
   WorkflowState,
 } from '../types.js'
@@ -260,7 +261,9 @@ export class WorkflowEntry {
   restore(state: WorkflowState): void {
     const copy = copyValue(state)
     this.replaceContext(copy.context)
-    this.instance.state.history.splice(0, Infinity, ...copy.history)
+    const { history } = this.instance.state
+    history.length = 0
+    for (const entry of copy.history) history.push(entry)
     if (copy.current !== undefined) this.instance.state.current = copy.current
   }
 
@@ -576,6 +579,23 @@ export function assertDefinition(value: unknown): asserts value is SerializableW
   if (problems.length) throw new Error(`Invalid workflow definition: ${problems.join('; ')}`)
 }
 
+const HISTORY_TYPES: readonly unknown[] = [
+  'event',
+  'schedule',
+  'transition',
+  'action',
+  'lifecycle',
+] satisfies WorkflowHistoryEntry['type'][]
+
+function isHistoryEntry(value: unknown): value is WorkflowHistoryEntry {
+  return (
+    isRecord(value) &&
+    HISTORY_TYPES.includes(value['type']) &&
+    typeof value['name'] === 'string' &&
+    Number.isFinite(value['timestamp'])
+  )
+}
+
 export function assertExport(value: unknown): asserts value is ExportedWorkflow {
   if (!isRecord(value)) throw new Error('Invalid workflow export: expected an object')
   if (value['version'] !== WORKFLOW_EXPORT_VERSION) {
@@ -584,6 +604,12 @@ export function assertExport(value: unknown): asserts value is ExportedWorkflow 
   const state = value['state']
   if (!isRecord(state) || !isRecord(state['context']) || !Array.isArray(state['history'])) {
     throw new Error('Invalid workflow export: state must have a context and a history')
+  }
+  const invalid = state['history'].findIndex((entry) => !isHistoryEntry(entry))
+  if (invalid !== -1) {
+    throw new Error(
+      `Invalid workflow export: history[${invalid}] must have a type, a name and a timestamp`
+    )
   }
   assertDefinition(value['definition'])
 }

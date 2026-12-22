@@ -446,14 +446,15 @@ Everyone with access to a scope can read and destroy all of its workflows, for e
 history, errors, metrics, delayed events and schedules. They survive idle time, restarts and
 deployments, until you destroy them.
 
-- A change is stored before the call returns. If it is too large or cannot be stored, it is
-  refused with an error and undone. A refused `restart()` or `import()`, or a delay past the
-  year 2189, can still leave part of its change behind. State and
-  event data must be structured-cloneable, and at most about 2 MB for each event and for the
-  state, definition and errors of a workflow together.
+- A change is stored before the call returns. A call that is refused with an error changes
+  nothing. State and event data must be structured-cloneable, and at most about 2 MB for each
+  event and for the state, definition and errors of a workflow together. A delay must end
+  before the year 2189.
 - History keeps the latest 10,000 entries of each workflow.
 - An alarm sends delayed events and runs schedules. If the object stops halfway, the alarm runs
   again, but each event enters history **exactly once**.
+- Each workflow is stored separately when its events and schedules are due. If that fails, for
+  example because its state leaves no room, it tries again every minute until it succeeds.
 - If a schedule missed several runs, it runs once and continues from there.
 - Listeners are not stored. They are told of an event **at most once**, after it is stored, and
   end with their connection or when the object restarts. Subscribe again after reconnecting, and

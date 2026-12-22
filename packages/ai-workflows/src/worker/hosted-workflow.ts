@@ -24,6 +24,9 @@ import {
 /** Older entries are dropped, so that a schedule cannot fill the memory of the object. */
 export const MAX_HISTORY = 10_000
 
+/** An alarm cannot be set for a later time */
+const MAX_DUE = Date.UTC(2189, 0)
+
 /** When a schedule runs next. Undefined if it never does. */
 interface Timing {
   next: number | undefined
@@ -72,17 +75,26 @@ function nextRun(interval: ScheduleInterval, due: number, now: number, cron?: st
   if (interval.type === 'natural') return nextCron(cron!, undefined, now)
   const ms = intervalToMs(interval)
   const next = due + ms * (Math.floor((now - due) / ms) + 1)
-  return Number.isNaN(new Date(next).getTime()) ? undefined : Math.max(Math.ceil(next), now + 1)
+  return next < MAX_DUE ? Math.max(Math.ceil(next), now + 1) : undefined
 }
 
 export class HostedWorkflow extends WorkflowEntry {
   #timings: Timing[] = []
+  /** Identity of the latest start, so that a conversion begun before it is ignored */
+  #start: object = {}
   /** Calls to listeners, held until the change they report is stored */
   #outbox: (() => unknown)[] = []
 
   constructor(...args: ConstructorParameters<typeof WorkflowEntry>) {
     super(...args)
     if (args[2]?.db) throw new Error('A hosted workflow cannot use a database of its client')
+  }
+
+  override schedule(event: string, data: unknown, delayMs: number): string {
+    if (Date.now() + delayMs >= MAX_DUE) {
+      throw new Error(`Invalid delay: ${delayMs}. It must end before the year 2189`)
+    }
+    return super.schedule(event, data, delayMs)
   }
 
   get delayed(): ReadonlyMap<string, PendingEvent> {
@@ -128,10 +140,10 @@ export class HostedWorkflow extends WorkflowEntry {
     const conversions: Promise<void>[] = []
     this.#eachDue(now, (timing, { type }, index) => {
       if (type !== 'natural' || timing.cron) return
-      const timings = this.#timings
+      const start = this.#start
       const failed = (error: unknown) => {
-        if (this.#timings !== timings) return
-        timing.next = undefined
+        if (this.#start !== start) return
+        this.#timings[index] = { next: undefined }
         this.fail(this.#conversionFailure(index, error))
       }
       conversions.push(this.#convert(index).catch(failed))
@@ -214,14 +226,13 @@ export class HostedWorkflow extends WorkflowEntry {
   }
 
   async #convert(index: number): Promise<void> {
-    const timings = this.#timings
+    const start = this.#start
     const { interval } = this.instance.definition.schedules[index]!
     if (interval.type !== 'natural') return
     try {
       const cron = await toCron(interval.description)
       const next = nextCron(cron, undefined, Date.now())
-      // A stop or restart in the meantime made this conversion obsolete
-      if (this.#timings === timings) timings[index] = { cron, next }
+      if (this.#start === start) this.#timings[index] = { cron, next }
     } catch (cause) {
       const reason = cause instanceof Error ? cause.message : String(cause)
       const message = `Cannot convert the schedule "${interval.description}": ${reason}`
@@ -242,6 +253,7 @@ export class HostedWorkflow extends WorkflowEntry {
       assertConvertible(interval.description)
       return { next: now }
     })
+    this.#start = {}
   }
 
   protected override sent(event: string, data: unknown): void {
@@ -296,9 +308,8 @@ export class WorkflowStore implements WorkflowRegistry {
   readonly #dueKeys = new Map<string, string>()
   readonly #loaded = new Map<string, HostedWorkflow>()
   readonly #saved = new Map<string, Saved>()
-  /** Workflows looked up by the changes in progress, any of which may have changed */
-  readonly #touched = new Set<string>()
-  #changing = 0
+  /** The workflows that the operation of a `change()` has looked up so far */
+  #touched: Set<string> | undefined
   /** When the alarm is set for. Undefined until this instance knows. */
   #alarm: number | null | undefined
 
@@ -335,18 +346,18 @@ export class WorkflowStore implements WorkflowRegistry {
 
   get(id: string): HostedWorkflow | undefined {
     if (!this.#index.has(id)) return undefined
-    this.#touch(id)
+    this.#touched?.add(id)
     return this.#loaded.get(id) ?? this.#load(id)
   }
 
   set(id: string, entry: WorkflowEntry): void {
     this.#index.set(id, ([...this.#index.values()].at(-1) ?? 0) + 1)
     this.#loaded.set(id, entry as HostedWorkflow)
-    this.#touch(id)
+    this.#touched?.add(id)
   }
 
   delete(id: string): boolean {
-    this.#touch(id)
+    this.#touched?.add(id)
     this.#loaded.delete(id)
     return this.#index.delete(id)
   }
@@ -367,48 +378,66 @@ export class WorkflowStore implements WorkflowRegistry {
     if (this.#alarm !== null) await this.#storage.setAlarm(this.#alarm + 1)
   }
 
-  /** Store what an operation changes, also if it fails, before returning its result. */
+  /**
+   * Store everything that an operation changes before returning its result. If it fails, or
+   * the result cannot be stored, nothing has changed. The operation must look up all of its
+   * workflows before it first waits.
+   */
   async change<T>(operation: () => T | Promise<T>): Promise<T> {
-    this.#changing++
-    try {
+    const touched = (this.#touched = new Set<string>())
+    const begin = () => {
       try {
-        return await operation()
+        return operation()
       } finally {
-        await this.#save()
+        this.#touched = undefined
       }
-    } finally {
-      // Another change may still be waiting, and must then store what it looked up
-      if (--this.#changing === 0) this.#touched.clear()
     }
+    let result: T
+    try {
+      result = await begin()
+    } catch (error) {
+      this.#rollback([...touched])
+      throw error
+    }
+    await this.#save([...touched])
+    return result
   }
 
-  /** Run everything that is due. A workflow whose changes cannot be stored tries again later. */
+  /** Run everything that is due, each workflow in a change of its own. */
   async runDue(): Promise<void> {
     const now = Date.now()
     this.#alarm = null
     const due = this.#kv.list<string>({ start: 'due:', end: `due:${pad(now + 1)}` })
-    const ids = Array.from(due, ([, id]) => id)
+    const unconverted: string[] = []
+    for (const id of Array.from(due, ([, id]) => id)) {
+      if (await this.#attempt(id, now, (entry) => entry.runDue(now))) unconverted.push(id)
+    }
     // Side by side, as a conversion can take long
     await Promise.all(
-      ids.map(async (id) => {
-        try {
-          const unconverted = await this.change(() => this.get(id)?.runDue(now))
-          if (unconverted) await this.change(() => this.get(id)?.convertDue(now))
-        } catch (error) {
-          getLogger().error(`[workflow] Due events of ${id} could not be stored:`, error)
-          this.#storage.transactionSync(() => this.#setDue(id, now + RETRY_MS))()
-        }
-      })
+      unconverted.map((id) => this.#attempt(id, now, (entry) => entry.convertDue(now)))
     )
     await this.#setAlarm()
   }
 
-  #touch(id: string): void {
-    if (this.#changing) this.#touched.add(id)
+  /** Change a due workflow. If that cannot be stored, the alarm tries again later. */
+  async #attempt<T>(
+    id: string,
+    now: number,
+    operation: (entry: HostedWorkflow) => T | Promise<T>
+  ): Promise<T | undefined> {
+    try {
+      return await this.change(() => {
+        const entry = this.get(id)
+        return entry && operation(entry)
+      })
+    } catch (error) {
+      getLogger().error(`[workflow] Due events of ${id} could not be stored:`, error)
+      this.#storage.transactionSync(() => this.#setDue(id, now + RETRY_MS))()
+      return undefined
+    }
   }
 
-  async #save(): Promise<void> {
-    const ids = [...this.#touched]
+  async #save(ids: string[]): Promise<void> {
     try {
       const written = this.#storage.transactionSync(() => ids.map((id) => this.#write(id)))
       for (const remember of written) remember()
@@ -423,11 +452,18 @@ export class WorkflowStore implements WorkflowRegistry {
 
   /** Forget changes that could not be stored. */
   #rollback(ids: string[]): void {
-    this.#index = new Map([...this.#stored].sort(([, a], [, b]) => a - b))
     for (const id of ids) {
-      if (!this.#stored.has(id)) this.#loaded.delete(id)
-      else if (this.#loaded.has(id)) this.#load(id)
+      const number = this.#stored.get(id)
+      if (number === undefined) {
+        this.#index.delete(id)
+        this.#loaded.delete(id)
+      } else {
+        this.#index.set(id, number)
+        if (this.#loaded.has(id)) this.#load(id)
+      }
     }
+    // A workflow that was deleted goes back to its place
+    this.#index = new Map([...this.#index].sort(([, a], [, b]) => a - b))
   }
 
   async #setAlarm(): Promise<void> {
