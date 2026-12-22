@@ -28,8 +28,9 @@ import { cloudflareEmbedding, DEFAULT_CF_EMBEDDING_MODEL } from 'ai-providers/cl
 /**
  * Get the default embedding model (Cloudflare @cf/baai/bge-m3)
  */
-export function getDefaultEmbeddingModel(): EmbeddingModel {
-  return cloudflareEmbedding(DEFAULT_CF_EMBEDDING_MODEL)
+export function getDefaultEmbeddingModel(): Exclude<EmbeddingModel, string> {
+  // The type also allows a model id, but `cloudflareEmbedding` always makes a model
+  return cloudflareEmbedding(DEFAULT_CF_EMBEDDING_MODEL) as Exclude<EmbeddingModel, string>
 }
 
 /**
