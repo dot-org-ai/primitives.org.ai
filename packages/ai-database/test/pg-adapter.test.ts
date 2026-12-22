@@ -722,6 +722,23 @@ describe('PostgresProvider — Tier 1 CRUD', () => {
     expect(updated['$id']).toBe('u1')
   })
 
+  it('keeps its own createdAt whatever the data says', async () => {
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const created = await adapter.create('User', 'u1', { name: 'Alice', createdAt })
+    expect(created['createdAt']).not.toBe(createdAt)
+
+    const updated = await adapter.update('User', 'u1', { createdAt })
+    expect(updated['createdAt']).toBe(created['createdAt'])
+    expect((await adapter.get('User', 'u1'))!['createdAt']).toBe(created['createdAt'])
+  })
+
+  it('update() removes a field set to undefined', async () => {
+    await adapter.create('User', 'u1', { name: 'Alice', team: 'eng' })
+    const updated = await adapter.update('User', 'u1', { team: undefined })
+    expect(updated).not.toHaveProperty('team')
+    expect(await adapter.get('User', 'u1')).not.toHaveProperty('team')
+  })
+
   it('update() throws EntityNotFoundError for missing rows', async () => {
     await expect(adapter.update('User', 'missing', { x: 1 })).rejects.toThrow()
   })

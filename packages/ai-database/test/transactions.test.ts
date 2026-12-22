@@ -78,6 +78,19 @@ describe('Transaction Support', () => {
       expect(bobAfter!.name).toBe('Bob')
     })
 
+    it('updates by the same rules as the provider', async () => {
+      const before = await provider.create('User', 'alice', { name: 'Alice', age: 25 })
+      const txn = await provider.beginTransaction()
+      await txn.update('User', 'alice', { age: undefined, createdAt: '2001-01-01T00:00:00.000Z' })
+
+      const buffered = await txn.get('User', 'alice')
+      await txn.commit()
+      for (const row of [buffered, await provider.get('User', 'alice')]) {
+        expect(row).not.toHaveProperty('age')
+        expect(row!.createdAt).toBe(before.createdAt)
+      }
+    })
+
     it('applies buffered updates on commit', async () => {
       // Pre-create entity
       await provider.create('User', 'alice', { name: 'Alice', age: 25 })

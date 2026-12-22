@@ -40,6 +40,7 @@ import {
 } from './validation.js'
 import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
 import { logWarn } from './logger.js'
+import { updateEntity } from './merge-entity.js'
 
 // =============================================================================
 // Semaphore for Concurrency Control
@@ -922,7 +923,9 @@ export class MemoryProvider implements DBProvider {
     validateSearchQuery(query)
     validateSearchOptions(options)
 
-    const all = await this.list(type, options)
+    // Paging applies to the matches, not to the records they are looked for in
+    const { limit, offset, ...matching } = options ?? {}
+    const all = await this.list(type, matching)
     const queryLower = query.toLowerCase()
     let fields = options?.fields || ['$all']
 
@@ -957,7 +960,8 @@ export class MemoryProvider implements DBProvider {
     }
 
     scored.sort((a, b) => b.score - a.score)
-    return scored.map((s) => s.entity)
+    const start = offset ?? 0
+    return scored.slice(start, limit ? start + limit : undefined).map((s) => s.entity)
   }
 
   /**
@@ -1266,11 +1270,7 @@ export class MemoryProvider implements DBProvider {
       throw new EntityNotFoundError(type, id, 'update')
     }
 
-    const updated = {
-      ...existing,
-      ...data,
-      updatedAt: new Date().toISOString(),
-    }
+    const updated = updateEntity(existing, data)
 
     store.set(id, updated)
 
@@ -2158,7 +2158,7 @@ export class MemoryTransaction implements Transaction {
     const existing = await this.get(type, id)
     if (!existing) throw new Error(`update ${type}/${id}: Entity not found`)
     const { $id: _id, $type: _type, ...rest } = existing
-    const updated = { ...rest, ...data, updatedAt: new Date().toISOString() }
+    const updated = updateEntity(rest, data)
     this.getBuffer(type).set(id, updated)
     const result = { ...updated, $id: id, $type: type }
     this.ops.push({ kind: 'update', type, id, data, result })

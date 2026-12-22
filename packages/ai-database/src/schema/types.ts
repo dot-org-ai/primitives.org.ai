@@ -534,7 +534,7 @@ export interface NLQueryPlan {
   filters?: Record<string, unknown>
   /** Search terms */
   search?: string
-  /** Time range */
+  /** Keep records created in this range, both ends included */
   timeRange?: { since?: Date; until?: Date }
   /** Relationships to follow */
   include?: string[]

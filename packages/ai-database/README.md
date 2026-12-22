@@ -969,76 +969,17 @@ try {
 - Simple two-table schema (`_data` and `_rels`)
 - Graph traversal and relationship queries
 
-### Creating an RDB Provider Adapter
+### Using RDB as the Provider
 
 ```typescript
-import { setProvider, DB } from 'ai-database'
-import type { DBProvider, ListOptions, SearchOptions } from 'ai-database'
+import { setProvider, DB, RDBProviderAdapter } from 'ai-database'
 import { RDB } from '@dotdo/rdb'
-
-// Adapter to bridge RDB and ai-database interfaces
-class RDBProviderAdapter implements DBProvider {
-  private rdb: RDB
-
-  constructor(sqlStorage: SqlStorage) {
-    this.rdb = new RDB(sqlStorage)
-  }
-
-  async get(type: string, id: string) {
-    const entity = await this.rdb.get(type, id)
-    if (!entity) return null
-    return { $id: entity.id, $type: entity.type, ...entity }
-  }
-
-  async list(type: string, options?: ListOptions) {
-    const entities = await this.rdb.list(type, options)
-    return entities.map(e => ({ $id: e.id, $type: e.type, ...e }))
-  }
-
-  async search(type: string, query: string, options?: SearchOptions) {
-    // RDB uses filter-based search; perform text matching
-    const all = await this.rdb.list(type, options)
-    return all
-      .filter(e => JSON.stringify(e).toLowerCase().includes(query.toLowerCase()))
-      .map(e => ({ $id: e.id, $type: e.type, ...e }))
-  }
-
-  async create(type: string, id: string | undefined, data: Record<string, unknown>) {
-    const entity = await this.rdb.create(type, data, id)
-    return { $id: entity.id, $type: entity.type, ...entity }
-  }
-
-  async update(type: string, id: string, data: Record<string, unknown>) {
-    const entity = await this.rdb.update(type, id, data)
-    return { $id: entity.id, $type: entity.type, ...entity }
-  }
-
-  async delete(type: string, id: string): Promise<boolean> {
-    const exists = await this.rdb.get(type, id)
-    if (!exists) return false
-    await this.rdb.delete(type, id)
-    return true
-  }
-
-  async related(type: string, id: string, relation: string) {
-    const entities = await this.rdb.related(type, id, relation)
-    return entities.map(e => ({ $id: e.id, $type: e.type, ...e }))
-  }
-
-  async relate(fromType: string, fromId: string, relation: string, toType: string, toId: string, metadata?: object) {
-    await this.rdb.relate(fromType, fromId, relation, toType, toId, metadata)
-  }
-
-  async unrelate(fromType: string, fromId: string, relation: string, toType: string, toId: string) {
-    await this.rdb.unrelate(fromType, fromId, relation, toType, toId)
-  }
-}
 
 // Usage in a Durable Object
 export class MyDO extends DurableObject {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    setProvider(new RDBProviderAdapter(ctx.storage.sql))
+    setProvider(new RDBProviderAdapter(new RDB(ctx.storage.sql)))
   }
 }
 
@@ -1059,6 +1000,7 @@ When using RDB as a provider:
 - **No semantic search**: Fuzzy operators (`~>`, `<~`) require vector embeddings. Use exact operators (`->`, `<-`) instead, or use MemoryProvider for semantic matching.
 - **No events/actions API**: RDB focuses on core CRUD and relationships.
 - **Text search only**: The `search()` method performs text matching, not semantic similarity.
+- **Whole types are read**: `search()`, and `list()` with `where` or `orderBy`, read every record of the type and match in the adapter. Only `list({ limit, offset })` reads a single page.
 
 ---
 

@@ -228,6 +228,8 @@ export interface CreateDataBody {
 
 export interface UpdateDataBody {
   data: Record<string, unknown>
+  /** Names of fields to remove */
+  remove?: string[]
 }
 
 export interface CreateRelBody {
@@ -365,6 +367,7 @@ import {
   type ActionStatusType,
 } from 'digital-objects/action-status'
 import { MemoryProvider } from './memory-provider.js'
+import { mergeEntity } from './merge-entity.js'
 import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
 import type {
@@ -1375,9 +1378,18 @@ export class DatabaseDO extends DurableObjectBase {
     const existing = this.deserializeDataRow(rows[0])
     const body = (await request.json()) as UpdateDataBody
 
+    const { remove = [] } = body
+    if (!Array.isArray(remove) || remove.some((field) => typeof field !== 'string')) {
+      return Response.json({ error: 'remove must be an array of field names' }, { status: 400 })
+    }
+
     // Merge data fields (shallow merge)
-    const mergedData = { ...existing.data, ...(body.data ?? {}) }
-    this.schemas.checkUpdate(existing.type, id, mergedData, Object.keys(body.data ?? {}))
+    const changes = {
+      ...(body.data ?? {}),
+      ...Object.fromEntries(remove.map((field) => [field, undefined])),
+    }
+    const mergedData = mergeEntity(existing.data, changes)
+    this.schemas.checkUpdate(existing.type, id, mergedData, Object.keys(changes))
     const now = new Date().toISOString()
     const dataJson = JSON.stringify(mergedData)
 

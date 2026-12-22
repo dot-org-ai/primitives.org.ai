@@ -110,8 +110,9 @@ class MockDO {
         }
         if (method === 'PATCH') {
           if (!entity) return jsonResponse({ error: 'Not found' }, 404)
-          const body = (await req.json()) as { data?: Record<string, unknown> }
+          const body = (await req.json()) as { data?: Record<string, unknown>; remove?: string[] }
           const merged = { ...entity.data, ...(body.data ?? {}) }
+          for (const field of body.remove ?? []) delete merged[field]
           const now = new Date().toISOString()
           const updated: MockEntity = { ...entity, data: merged, updated_at: now }
           this.entities.set(id, updated)
@@ -550,6 +551,24 @@ describe('DOSqliteAdapter — Tier 1 CRUD', () => {
     const updated = await adapter.update('User', 'u1', { age: 31 })
     expect(updated.name).toBe('Alice')
     expect(updated.age).toBe(31)
+  })
+
+  it('keeps its own createdAt whatever the data says', async () => {
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const created = await adapter.create('User', 'u1', { name: 'Alice', createdAt })
+    expect(created['createdAt']).not.toBe(createdAt)
+
+    const updated = await adapter.update('User', 'u1', { createdAt })
+    expect(updated['createdAt']).toBe(created['createdAt'])
+    expect((await adapter.get('User', 'u1'))!['createdAt']).toBe(created['createdAt'])
+  })
+
+  it('update removes a field set to undefined', async () => {
+    await adapter.create('User', 'u1', { name: 'Alice', age: 30, team: 'eng' })
+    const updated = await adapter.update('User', 'u1', { age: undefined, team: null })
+    expect(updated).not.toHaveProperty('age')
+    expect(updated.team).toBeNull()
+    expect(await adapter.get('User', 'u1')).not.toHaveProperty('age')
   })
 
   it('delete returns true on success and false when missing', async () => {

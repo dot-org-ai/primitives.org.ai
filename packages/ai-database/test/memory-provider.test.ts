@@ -279,6 +279,12 @@ describe('MemoryProvider', () => {
       })
     })
 
+    it('applies limit and offset to the matches', async () => {
+      expect(await provider.search('Post', 'python', { limit: 1 })).toHaveLength(1)
+      expect(await provider.search('Post', 'javascript', { limit: 1, offset: 1 })).toHaveLength(1)
+      expect(await provider.search('Post', 'javascript', { offset: 2 })).toEqual([])
+    })
+
     it('searches across all fields by default', async () => {
       const results = await provider.search('Post', 'TypeScript')
 

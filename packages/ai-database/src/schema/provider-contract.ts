@@ -40,7 +40,7 @@ export interface Transaction {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>>
 
-  /** Update an entity (buffered until commit) */
+  /** Update an entity as DBProvider.update() does (buffered until commit) */
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
 
   /** Delete an entity (buffered until commit) */
@@ -76,14 +76,20 @@ export interface DBProvider {
   /** Search entities */
   search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
 
-  /** Create an entity */
+  /**
+   * Create an entity. A provider that keeps `createdAt` and `updatedAt` sets both itself and
+   * ignores values in `data`, here and in update(). Store a date of your own under another name.
+   */
   create(
     type: string,
     id: string | undefined,
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>>
 
-  /** Update an entity */
+  /**
+   * Update an entity by merging `data` into it. A field set to `undefined` is removed, and one set
+   * to `null` is stored as null. Rejects when the entity does not exist.
+   */
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
 
   /** Delete an entity */
