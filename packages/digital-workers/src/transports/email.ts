@@ -19,7 +19,14 @@ import { registerTransport, type TransportRegistry } from '../transports.js'
 import type { WorkerRef, ApprovalResult, ContactChannel } from '../types.js'
 import { generateRequestId } from '../utils/id.js'
 import { readApprovalDecision, type ApprovalDecision } from '../utils/decision.js'
-import { htmlToText, readSent, splitReply, UNKNOWN, type SentEmail } from './email-reply.js'
+import {
+  hasEntity,
+  htmlToText,
+  readSent,
+  splitReply,
+  UNKNOWN,
+  type SentEmail,
+} from './email-reply.js'
 
 // =============================================================================
 // Email Provider Interface (Provider-Agnostic)
@@ -681,7 +688,7 @@ export function parseApprovalReply(
   const read = (body: string, hidden = ''): ApprovalDecision => {
     const { own, rest, check, harmless } = splitReply(body, sent)
     const { approved } = readApprovalDecision(own, joinLines(check, hidden))
-    if (approved === undefined) return {}
+    if (approved === undefined || hasEntity(joinLines(own, rest, hidden))) return {}
     const notes = joinLines(readApprovalDecision(own).notes, rest, hidden, harmless)
     return { approved, ...(notes && { notes }) }
   }

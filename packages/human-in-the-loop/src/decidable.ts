@@ -55,13 +55,15 @@ export function closedBetween(
   const { completedAt, response, rejectionReason } = after
   if (!completedAt || sameTime(completedAt, before.completedAt)) return undefined
   if (rejectionReason != null) return 'rejected'
+  // The store timed it out. A response that came meanwhile is then a draft.
+  if (!isBeforeDeadline(completedAt, before)) return undefined
   if (before.response == null) {
     // A task may be completed without output, which some stores keep as a key
     const isEmpty = response === undefined && 'response' in after && !('response' in before)
     if (response != null || isEmpty) return 'completed'
   }
   // Without a response that is certainly new, keep it closed, but never as an approval
-  return isBeforeDeadline(completedAt, before) ? 'cancelled' : undefined
+  return 'cancelled'
 }
 
 /** Whether a person closed the request, because a timeout cannot come before the deadline */

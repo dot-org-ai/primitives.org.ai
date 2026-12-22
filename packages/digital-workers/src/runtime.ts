@@ -17,6 +17,7 @@ import type { Transport, DeliveryResult } from './transports.js'
 import type { WorkerRef } from './types.js'
 import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
+import { MAX_CHOICES } from './transports/slack.js'
 import { generateApprovalEmail, parseApprovalReply } from './transports/email.js'
 import { emailAddress, isOneAddress, isVerifiedSender, UNVERIFIED_SENDER } from './utils/address.js'
 
@@ -66,6 +67,8 @@ export interface HumanRequest {
   responders?: string[]
   /** Request content/message */
   content: string
+  /** The answers that a question offered */
+  choices?: string[]
   /** Current status */
   status: RequestStatus
   /** Transport used to send the request */
@@ -96,6 +99,7 @@ export interface CreateRequestData {
   target: string
   responders?: string[]
   content: string
+  choices?: string[]
   transport: Transport
   requestedBy?: WorkerRef
   context?: Record<string, unknown>
@@ -127,6 +131,16 @@ export interface HumanRequestStore {
   get(id: string): Promise<HumanRequest | undefined>
   /** Update a request */
   update(id: string, data: UpdateRequestData): Promise<HumanRequest | undefined>
+  /**
+   * Update a request only if its status is `pending`, checking and writing in one step,
+   * such as `UPDATE ... WHERE id = ? AND status = 'pending'`. Returns undefined, and writes
+   * nothing, if it is not.
+   *
+   * Implement this when several processors share the store, such as one per web request.
+   * Without it, each processor records one decision per request, but two processors can
+   * both record one.
+   */
+  updatePending?(id: string, data: UpdateRequestData): Promise<HumanRequest | undefined>
   /** Find a request by external ID (transport message ID) */
   findByExternalId(externalId: string): Promise<HumanRequest | undefined>
   /** List all pending requests */
@@ -169,6 +183,9 @@ export class InMemoryRequestStore implements HumanRequestStore {
 
     if (data.responders !== undefined) {
       request.responders = data.responders
+    }
+    if (data.choices !== undefined) {
+      request.choices = data.choices
     }
     if (data.requestedBy !== undefined) {
       request.requestedBy = data.requestedBy
@@ -220,6 +237,11 @@ export class InMemoryRequestStore implements HumanRequestStore {
 
     this.requests.set(id, request)
     return request
+  }
+
+  async updatePending(id: string, data: UpdateRequestData): Promise<HumanRequest | undefined> {
+    // Nothing may be awaited between the check and the write
+    return this.requests.get(id)?.status === 'pending' ? this.update(id, data) : undefined
   }
 
   async findByExternalId(externalId: string): Promise<HumanRequest | undefined> {
@@ -289,6 +311,8 @@ export interface SubmitRequestData {
    */
   responders?: string[]
   content: string
+  /** Up to 5 answers to a question sent to Slack, each shown as a button */
+  choices?: string[]
   transport: Transport
   context?: Record<string, unknown>
   requestedBy?: WorkerRef
@@ -415,6 +439,8 @@ export class HumanRequestProcessor {
   private checkIntervalMs: number
   private timeoutChecker: ReturnType<typeof setInterval> | null = null
   private destroyed = false
+  /** The last attempt to close each request, for a store without `updatePending()` */
+  private closing = new Map<string, Promise<unknown>>()
 
   constructor(config: ProcessorConfig) {
     this.store = config.store
@@ -443,7 +469,7 @@ export class HumanRequestProcessor {
       }
     }
 
-    const problem = respondersProblem(data)
+    const problem = respondersProblem(data) ?? choicesProblem(data)
     if (problem) return { success: false, error: problem }
 
     // Calculate expiration time if timeout specified
@@ -462,6 +488,9 @@ export class HumanRequestProcessor {
     const responders = data.transport === 'slack' ? respondersOf(data) : data.responders
     if (responders !== undefined) {
       createData.responders = responders
+    }
+    if (data.choices !== undefined) {
+      createData.choices = data.choices
     }
     if (data.requestedBy !== undefined) {
       createData.requestedBy = data.requestedBy
@@ -482,10 +511,16 @@ export class HumanRequestProcessor {
     let deliveryResult: DeliveryResult
 
     try {
-      deliveryResult = await this.sendViaTransport(data.transport, transport, request)
+      deliveryResult = await this.sendViaTransport(
+        data.transport,
+        transport,
+        request,
+        // Not from the request, because a store may not keep them
+        data.choices
+      )
     } catch (error) {
       // Update request status to failed
-      await this.store.update(request.id, { status: 'failed' })
+      await this.close(request.id, { status: 'failed' })
       return {
         success: false,
         requestId: request.id,
@@ -495,7 +530,7 @@ export class HumanRequestProcessor {
 
     if (!deliveryResult.success) {
       // Update request status to failed
-      await this.store.update(request.id, { status: 'failed' })
+      await this.close(request.id, { status: 'failed' })
       const errorResult: SubmitResult = {
         success: false,
         requestId: request.id,
@@ -655,12 +690,12 @@ export class HumanRequestProcessor {
       }
     }
 
-    // Update the request
-    await this.store.update(requestId, {
+    const isRecorded = await this.close(requestId, {
       status: 'completed',
       result,
       completedAt: new Date(),
     })
+    if (!isRecorded) return { success: false, requestId, error: await this.closedError(requestId) }
 
     // Notify requestor if configured
     if (this.notifyRequestor && request.notifyChannel) {
@@ -753,10 +788,11 @@ export class HumanRequestProcessor {
       }
     }
 
-    await this.store.update(requestId, {
+    const isCancelled = await this.close(requestId, {
       status: 'cancelled',
       completedAt: new Date(),
     })
+    if (!isCancelled) return { success: false, error: await this.closedError(requestId) }
 
     return { success: true }
   }
@@ -776,6 +812,37 @@ export class HumanRequestProcessor {
   // Private Methods
   // ===========================================================================
 
+  /**
+   * Close a request, unless something else closed it first
+   *
+   * @returns Whether this call closed it
+   */
+  private async close(id: string, data: UpdateRequestData): Promise<boolean> {
+    if (this.store.updatePending) {
+      // A store from the host may return null, as databases do
+      return (await this.store.updatePending(id, data)) != null
+    }
+    // One at a time, so that each sees what the previous one wrote
+    const previous = this.closing.get(id)
+    const attempt = (async () => {
+      await previous?.catch(() => {})
+      if ((await this.store.get(id))?.status !== 'pending') return false
+      await this.store.update(id, data)
+      return true
+    })()
+    this.closing.set(id, attempt)
+    try {
+      return await attempt
+    } finally {
+      if (this.closing.get(id) === attempt) this.closing.delete(id)
+    }
+  }
+
+  private async closedError(id: string): Promise<string> {
+    const status = (await this.store.get(id))?.status
+    return `Request '${id}' already completed with status '${status}'`
+  }
+
   private getTransport(transport: Transport): SlackTransport | EmailTransport | undefined {
     switch (transport) {
       case 'slack':
@@ -790,7 +857,8 @@ export class HumanRequestProcessor {
   private async sendViaTransport(
     transportName: Transport,
     transport: SlackTransport | EmailTransport,
-    request: HumanRequest
+    request: HumanRequest,
+    choices?: string[]
   ): Promise<DeliveryResult> {
     if (transportName === 'slack') {
       const slackTransport = transport as SlackTransport
@@ -806,6 +874,7 @@ export class HumanRequestProcessor {
       } else if (request.type === 'question') {
         return slackTransport.sendQuestion(request.target, request.content, {
           requestId: request.id,
+          ...(choices !== undefined && { choices }),
         })
       } else {
         return slackTransport.sendNotification(request.target, request.content)
@@ -855,22 +924,17 @@ export class HumanRequestProcessor {
     // Use Slack if available
     const slackTransport = this.transports.slack
     if (slackTransport) {
-      const status = result.approved ? 'approved' : 'rejected'
-      const message = `Your request "${request.content}" was ${status}${
-        result.notes ? `: ${result.notes}` : ''
-      }`
-
-      await slackTransport.sendNotification(request.notifyChannel, message)
+      await slackTransport.sendNotification(request.notifyChannel, resultMessage(request, result))
     }
   }
 
   private async expire(request: HumanRequest): Promise<void> {
-    await this.store.update(request.id, {
+    const isExpired = await this.close(request.id, {
       status: 'expired',
       completedAt: new Date(),
     })
 
-    if (this.onTimeoutCallback) {
+    if (isExpired && this.onTimeoutCallback) {
       try {
         await this.onTimeoutCallback({
           requestId: request.id,
@@ -899,6 +963,27 @@ export class HumanRequestProcessor {
       }
     }, this.checkIntervalMs)
   }
+}
+
+/** Slack refuses a longer text block than 3000 characters */
+const MAX_ANSWER_LENGTH = 2000
+
+/** What the person who made a request is told about its result */
+function resultMessage(
+  { type, content }: HumanRequest,
+  { approved, answer, notes }: RequestResult
+) {
+  if (type === 'approval') {
+    return `Your request "${content}" was ${approved ? 'approved' : 'rejected'}${
+      notes ? `: ${notes}` : ''
+    }`
+  }
+  const message = `Your ${type === 'question' ? 'question' : 'request'} "${content}" was answered`
+  if (!['string', 'number', 'boolean'].includes(typeof answer) || answer === '') return message
+  const text = String(answer)
+  const short = text.length > MAX_ANSWER_LENGTH ? `${text.slice(0, MAX_ANSWER_LENGTH)}…` : text
+  // Escaped, because an answer such as `<!channel>` would notify everyone
+  return `${message}: ${short.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`
 }
 
 /** Whether the deadline has passed. A deadline that cannot be read counts as passed. */
@@ -939,6 +1024,18 @@ function respondersProblem(request: Addressed): string | undefined {
     }
   }
   return undefined
+}
+
+/** Why a request could not show its choices, if so */
+function choicesProblem({ type, transport, choices }: SubmitRequestData): string | undefined {
+  if (!choices?.length) return undefined
+  if (type !== 'question' || transport !== 'slack') {
+    return 'Only a question sent to Slack can have `choices`. Write them in `content` instead.'
+  }
+  // Slack would show the first ones only
+  return choices.length > MAX_CHOICES
+    ? `A question can have at most ${MAX_CHOICES} choices, not ${choices.length}`
+    : undefined
 }
 
 /** Whether a response that is not an email reply comes from a person who was asked */
