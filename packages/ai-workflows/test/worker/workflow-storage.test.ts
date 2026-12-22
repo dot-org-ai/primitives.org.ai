@@ -94,6 +94,81 @@ describe('a change', () => {
     }))
 })
 
+describe('a refused operation', () => {
+  it('leaves the workflow as it was, also when it fails halfway through a restart', () =>
+    inObject(async (storage) => {
+      const { workflows, service } = open(storage)
+      const { id } = await workflows.change(() =>
+        service.createFromDefinition({
+          name: 'broken',
+          schedules: [{ type: 'cron', expression: 'never' }],
+        })
+      )
+      await workflows.change(() => service.setState(id, 'total', 5))
+      await workflows.change(() => service.emitWithDelay(id, 'Order.placed', 1, 60_000))
+      const state = (from: WorkflowServiceCore) =>
+        structuredClone([from.getState(id), from.getStatus(id), from.getPendingEvents(id)])
+      const before = state(service)
+      await expect(workflows.change(() => service.restart(id))).rejects.toThrow('cron')
+      expect(state(service)).toEqual(before)
+      expect(state(open(storage).service)).toEqual(before)
+    }))
+
+  it('does not leave an imported workflow behind', () =>
+    inObject(async (storage) => {
+      const { workflows, service } = open(storage)
+      const { id } = await workflows.change(() => service.create('source'))
+      const exported = await service.export(id)
+      const load = (state: object) =>
+        workflows.change(() =>
+          service.import({ ...exported, state: { ...exported.state, ...state } })
+        )
+      for (const entry of [null, 1, 'event', [], {}, { type: 'event', timestamp: 1 }]) {
+        await expect(load({ history: [entry] })).rejects.toThrow('history[0]')
+      }
+      await expect(load({ context: { text: LARGE + LARGE } })).rejects.toThrow('TOOBIG')
+      expect(service.list()).toEqual([id])
+      expect(open(storage).service.list()).toEqual([id])
+    }))
+
+  it('imports a history that is longer than the arguments a function can take', () =>
+    inObject(async (storage) => {
+      const { workflows, service } = open(storage)
+      const exported = await service.export(service.create('source').id)
+      const history = Array.from({ length: 200_000 }, (_, n) => ({
+        type: 'event' as const,
+        name: `Order.n${n}`,
+        timestamp: n,
+      }))
+      const { id } = await workflows.change(() =>
+        service.import({ ...exported, state: { ...exported.state, history } })
+      )
+      const stored = names(open(storage).service.getState(id).history)
+      expect([stored.length, stored.at(-1)]).toEqual([MAX_HISTORY, 'Order.n199999'])
+    }))
+
+  it('does not keep a delay that no alarm can wait for', () =>
+    inObject(async (storage, object) => {
+      const call = async (name: string, ...args: unknown[]) =>
+        accepted(await object.call(name as 'create', args)) as any
+      const { id } = await call('create')
+      const { id: other } = await call('create')
+      const event = await call('emitWithDelay', other, 'Order.placed', 1, 60_000)
+      const delay = Date.UTC(2200, 0) - Date.now()
+      await expect(call('emitWithDelay', id, 'Order.placed', 1, delay)).rejects.toThrow('2189')
+      expect(await call('getPendingEvents', id)).toEqual([])
+      expect(await call('cancelScheduledEvent', other, event)).toBe(true)
+      await open(storage).workflows.rearm()
+      // A schedule with such an interval starts, but has no next run
+      const { id: rare } = await call('createFromDefinition', {
+        name: 'rare',
+        schedules: [{ type: 'week', value: 100_000 }],
+      })
+      await call('start', rare)
+      expect(await storage.getAlarm()).toBeNull()
+    }))
+})
+
 describe('history', () => {
   it('keeps the latest entries, and starts again after a restart of the workflow', () =>
     inObject(async (storage) => {
@@ -112,6 +187,102 @@ describe('history', () => {
 
       await workflows.change(() => service.restart(id))
       expect(names(open(storage).service.getState(id).history)).toEqual(['restarted'])
+    }))
+})
+
+describe('memory', () => {
+  /** A store that records the prefixes and keys it reads */
+  const watch = (storage: DurableObjectStorage) => {
+    const reads: string[] = []
+    const { kv } = storage
+    const watched = {
+      kv: {
+        get: (key: string) => (reads.push(key), kv.get(key)),
+        list: (options: SyncKvListOptions) => (reads.push(options.prefix ?? ''), kv.list(options)),
+        put: kv.put.bind(kv),
+        delete: kv.delete.bind(kv),
+      },
+      transactionSync: storage.transactionSync.bind(storage),
+      setAlarm: storage.setAlarm.bind(storage),
+      deleteAlarm: storage.deleteAlarm.bind(storage),
+    }
+    const opened = open(watched as unknown as DurableObjectStorage)
+    reads.length = 0
+    return { ...opened, reads }
+  }
+
+  it('keeps less history when its entries are large', () =>
+    inObject(async (storage) => {
+      const { workflows, service } = open(storage)
+      const { id } = await workflows.change(() => service.create())
+      for (let n = 0; n < 9; n++) {
+        await workflows.change(() => service.emit(id, `Order.n${n}`, { [LARGE]: n }))
+      }
+      const kept = names(service.getState(id).history)
+      expect(kept).toEqual(['Order.n4', 'Order.n5', 'Order.n6', 'Order.n7', 'Order.n8'])
+      expect(names(open(storage).service.getState(id).history)).toEqual(kept)
+      // A store that has loaded the workflow counts the same way
+      const second = open(storage)
+      await second.workflows.change(() => second.service.emit(id, 'Order.last', LARGE))
+      expect(names(second.service.getState(id).history)).toEqual([...kept.slice(1), 'Order.last'])
+      expect(names(open(storage).service.getState(id).history)).toHaveLength(5)
+    }))
+
+  it('is not filled by summaries or by destroying workflows', () =>
+    inObject(async (storage) => {
+      const first = open(storage)
+      const ids: string[] = []
+      for (const name of ['a', 'b', 'c']) {
+        const { id } = await first.workflows.change(() => first.service.create(name))
+        await first.workflows.change(() => first.service.emit(id, 'Order.placed', 1))
+        ids.push(id)
+      }
+      await first.workflows.change(() => first.service.start(ids[1]!))
+
+      const { workflows, service, reads } = watch(storage)
+      expect(service.listByName('a')).toEqual([ids[0]])
+      expect(service.listByStatus('running')).toEqual([ids[1]])
+      expect(service.getAggregateMetrics()).toMatchObject({
+        totalWorkflows: 3,
+        runningWorkflows: 1,
+        totalEventsEmitted: 3,
+      })
+      expect(reads.filter((key) => !key.startsWith('workflow:'))).toEqual([])
+      reads.length = 0
+      await workflows.change(() => service.destroy(ids[0]!))
+      expect(service.list()).toEqual(ids.slice(1))
+      await expect(service.destroy(ids[0]!)).rejects.toThrow('not found')
+      await workflows.change(() => service.clear())
+      expect(reads.filter((key) => key.startsWith('workflow:'))).toEqual([])
+      expect([...storage.kv.list()]).toEqual([])
+    }))
+
+  it('releases workflows that were not used lately, except those with a listener', () =>
+    inObject(async (storage) => {
+      const { workflows, service, reads } = watch(storage)
+      const ids: string[] = []
+      const heard: string[] = []
+      for (let n = 0; n < 6; n++) {
+        const { id } = await workflows.change(() => service.create())
+        ids.push(id)
+        if (n === 0) service.subscribeToEvents(id, (name) => void heard.push(name))
+        for (let i = 0; i < 5; i++)
+          await workflows.change(() => service.emit(id, `Order.n${i}`, LARGE))
+      }
+      reads.length = 0
+      const loads = (id: string) => {
+        service.getState(id)
+        return reads.splice(0).some((key) => key.startsWith('history:'))
+      }
+      expect([ids[0]!, ids[5]!, ids[1]!, ids[1]!].map(loads)).toEqual([false, false, true, false])
+
+      // A released workflow is written as well as any other
+      await workflows.change(() => service.emitToAll('Order.all', 1))
+      expect(heard.at(-1)).toBe('Order.all')
+      const { service: later } = open(storage)
+      for (const id of ids) {
+        expect(names(later.getState(id).history).slice(-2)).toEqual(['Order.n4', 'Order.all'])
+      }
     }))
 })
 
@@ -159,6 +330,32 @@ describe('due events', () => {
       expect(names(open(storage).service.getState(id).history)).toEqual(heard)
     }))
 
+  it('are sent even if those of another workflow cannot be stored', () =>
+    inObject(async (storage) => {
+      const { workflows, service } = open(storage)
+      const ids = [0, 1, 2].map(() => crypto.randomUUID())
+      for (const n of ids.keys()) {
+        ids[n] = (await workflows.change(() => service.create())).id
+        await workflows.change(() => service.emitWithDelay(ids[n]!, 'Order.placed', 1, n))
+      }
+      // The largest state that fits. Sending the event adds a date, for which there is no room.
+      let [fits, fails] = [0, 3_000_000]
+      while (fails - fits > 1) {
+        const size = Math.floor((fits + fails) / 2)
+        const attempt = workflows.change(() => service.setState(ids[0]!, 'text', 'x'.repeat(size)))
+        await attempt.then(
+          () => (fits = size),
+          () => (fails = size)
+        )
+      }
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+      await workflows.runDue()
+      const sent = ids.map((id) => names(open(storage).service.getState(id).history))
+      expect(sent).toEqual([[], ['Order.placed'], ['Order.placed']])
+      expect(log.mock.calls.map(([message]) => message)).toEqual([expect.stringContaining(ids[0]!)])
+      expect(await storage.getAlarm()).toBeGreaterThan(Date.now() + 1000)
+    }))
+
   it('do not wait for a schedule that is still being converted', () =>
     inObject(async (storage) => {
       let answer = (_: string) => {}
@@ -179,6 +376,26 @@ describe('due events', () => {
       )
       answer('0 0 1 */3 *')
       await run
+      expect(await storage.getAlarm()).toBeGreaterThan(Date.now() + 1000)
+    }))
+
+  it('wait for the next attempt also if a schedule still has to be converted', () =>
+    inObject(async (storage) => {
+      setCronConverter(async () => '0 0 1 */3 *')
+      const { workflows, service } = open(storage)
+      const { id } = await workflows.change(() =>
+        service.createFromDefinition({
+          name: 'report',
+          schedules: [{ type: 'natural', description: 'at the end of the quarter' }],
+        })
+      )
+      await workflows.change(() => service.start(id))
+      await workflows.change(() => service.emitWithDelay(id, 'Order.placed', 1, 0))
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.spyOn(storage, 'transactionSync').mockImplementationOnce(() => {
+        throw new Error('stopped')
+      })
+      await workflows.runDue()
       expect(await storage.getAlarm()).toBeGreaterThan(Date.now() + 1000)
     }))
 

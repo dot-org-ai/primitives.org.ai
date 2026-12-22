@@ -225,6 +225,60 @@ describe('claims', () => {
   })
 })
 
+describe('a session', () => {
+  it.each([
+    ['own', env],
+    ['earlier', { ...env, TASK_GLOBAL_SCOPE: base }],
+  ])('works again after its %s object resets, and repeats no call', async (_, host) => {
+    const service = open(base, host)
+    await service.create({ id: 'first', name: 'first', description: 'First' })
+    const name = host === env ? scopeName(base) : 'global'
+    await runInDurableObject(owner(name), (_, state) => state.abort('deployed')).catch(() => {})
+
+    const create = (id: string) => service.create({ id, name: id, description: id })
+    await expect(create('lost')).rejects.toThrow()
+    await create('second')
+    expect((await service.list()).map(({ id }) => id).sort()).toEqual(['first', 'second'])
+  })
+})
+
+describe('storage', () => {
+  it('holds all of a change or none of it', async () => {
+    await restarted(base, async (tasks) => {
+      const add = (id: string, size: number, parent?: string) =>
+        tasks.createTask({
+          id,
+          name: 'task',
+          description: 'x'.repeat(size),
+          ...(parent && {
+            dependencies: [parent],
+            metadata: { failOnDependencyFailure: true },
+          }),
+        })
+      // The largest child that fits. When its parent fails, it gets an error it has no room for.
+      let [fits, fails] = [0, 3_000_000]
+      while (fails - fits > 1) {
+        const size = Math.floor((fits + fails) / 2)
+        await add(`child${size}`.padEnd(12, '-'), size, 'absent').then(
+          () => (fits = size),
+          () => (fails = size)
+        )
+      }
+      await add('parent', 1)
+      expect(await add('child'.padEnd(12, '-'), fits, 'parent')).toMatchObject({
+        status: 'blocked',
+      })
+      await expect(
+        tasks.finishTask('parent', { status: 'failed', error: 'offline' })
+      ).rejects.toThrow('TOOBIG')
+    })
+    await restarted(base, async (tasks) => {
+      expect(await tasks.getTask('parent')).toMatchObject({ status: 'pending' })
+      expect(await tasks.getTask('child'.padEnd(12, '-'))).toMatchObject({ status: 'blocked' })
+    })
+  })
+})
+
 describe('trusted scope', () => {
   const service = (host: Partial<Env>) =>
     new TaskService(createExecutionContext(), { ...env, ...host })

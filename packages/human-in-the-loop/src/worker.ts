@@ -11,7 +11,7 @@
 /// <reference types="@cloudflare/workers-types" />
 
 import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
-import { bindScope, type Scope, type ScopeGrant } from 'digital-objects/scope'
+import { bindOwner, type Scope, type ScopeGrant } from 'digital-objects/scope'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
 
@@ -600,20 +600,12 @@ function accepted<T extends object>(result: T | Denied): T {
  * The scope stays fixed for the connection and access is checked on every call.
  */
 export class HumanReviewServiceCore extends RpcTarget {
-  readonly #env: Env
-  readonly #authorize: () => Promise<string>
-  #stub: ReviewStateStub | undefined
+  readonly #owner: () => Promise<ReviewStateStub>
 
   constructor(env: Env, grant: ScopeGrant) {
     super()
-    this.#env = env
-    this.#authorize = bindScope(grant)
-  }
-
-  async #owner(): Promise<ReviewStateStub> {
-    const name = await this.#authorize()
-    const owners = this.#env.HUMAN_REVIEW_STATE
-    return (this.#stub ??= owners.get(owners.idFromName(name)))
+    const binding = 'HUMAN_REVIEW_STATE to HumanReviewStateDO'
+    this.#owner = bindOwner<ReviewStateStub>(env.HUMAN_REVIEW_STATE, grant, binding)
   }
 
   /** Create a new review request */
