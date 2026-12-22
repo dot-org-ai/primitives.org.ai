@@ -13,7 +13,7 @@ This repository holds no evidence of production use, so nothing below is called 
 | Package                                           | Version | What it does                                                                                           | Used by |
 | ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------ | ------- |
 | [`ai-functions`](./packages/ai-functions)         | 2.5.0   | Calls models through `ai`, `generateObject()` and `generateText()`, with batching, retries and budgets | 12      |
-| [`digital-objects`](./packages/digital-objects)   | 1.1.0   | Stores nouns, verbs, things and actions; includes a Durable Object owner                               | 10      |
+| [`digital-objects`](./packages/digital-objects)   | 1.1.0   | Stores nouns, verbs, things and actions; includes a Durable Object owner                               | 11      |
 | [`@org.ai/types`](./packages/types)               | 2.5.0   | Foundation types                                                                                       | 15      |
 | [`digital-workers`](./packages/digital-workers)   | 2.5.0   | One interface for people and AI agents                                                                 | 7       |
 | [`ai-database`](./packages/ai-database)           | 2.5.0   | Database interface with generation and search                                                          | 6       |
@@ -56,15 +56,8 @@ This repository holds no evidence of production use, so nothing below is called 
 
 Open P0 and P1 bugs on 22 December 2026. `bd show <id>` has the details.
 
+- **aip-v9fb**: nine packages cannot be installed from npm, because the old versions there need types that the published `org.ai` lacks. This is fixed here and reaches npm with the next release.
 - **aip-43bj**: `ai-evaluate` is at 3.0.0 here and 2.4.0 on npm. Its next version is not decided.
-- **aip-u0rx**: `HumanManager` can escalate a request that is already decided, and can accept a late answer from the wrong person.
-- **aip-rfu1**: an email can decide an approval without proof of who sent it.
-- **aip-j6ew**: Postgres and ClickHouse search ignores filters and offsets, and lists stop at 1,000 rows by default.
-- **aip-ikyk**: `createWorkerProvider` in `ai-database` ignores its namespace option, so it gives no isolation.
-- **aip-wqps**: `ai-database` does not check nested input for prototype keys.
-- **aip-acgu**: the Workers of `autonomous-agents`, `digital-workers`, `digital-products` and `ai-workflows` share in-memory state between all callers of one deployment. Use one deployment per tenant.
-- **aip-xye6**: `digital-workers` has one transport registry per process, so several customers in one process can send through each other's accounts.
-- **aip-otz8**: the bundled `autonomous-agents` Worker did not start in local workerd.
 
 ## Done from the earlier roadmap
 
