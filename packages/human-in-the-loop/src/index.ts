@@ -499,6 +499,7 @@ export type {
   ApprovalWorkflow,
 
   // Store interface
+  AnswerOptions,
   HumanStore,
   HumanOptions,
 
