@@ -28,6 +28,29 @@ export interface RecordedWrites {
   undo<E>(error: E): Promise<E>
 }
 
+/**
+ * Put `previous` back. `updatedAt` belongs to the provider and moves forward.
+ *
+ * A provider that ignores the removal of a field would keep what the failed step wrote there. That
+ * is emptied instead, and reported, because the record is not what it was.
+ */
+async function restore(
+  target: DBProvider,
+  type: string,
+  id: string,
+  previous: Record<string, unknown>
+): Promise<void> {
+  await target.update(type, id, previous)
+
+  const absent = Object.keys(previous).filter((key) => previous[key] === undefined)
+  if (absent.length === 0) return
+  const restored = await target.get(type, id)
+  const kept = absent.filter((key) => restored?.[key] !== undefined)
+  if (kept.length === 0) return
+  await target.update(type, id, Object.fromEntries(kept.map((key) => [key, null])))
+  throw new Error(`${type}/${id} still has ${kept.join(', ')}`)
+}
+
 export function recordWrites(target: DBProvider): RecordedWrites {
   const writes: Write[] = []
 
@@ -43,13 +66,11 @@ export function recordWrites(target: DBProvider): RecordedWrites {
     async update(type, id, data) {
       const before = await target.get(type, id)
       const row = await target.update(type, id, data)
-      // An update merges, so a field that did not exist before can only be emptied
-      const previous = Object.fromEntries(
-        Object.keys(data).map((key) => [key, before?.[key] ?? null])
-      )
+      // undefined removes a field, so one that did not exist before is removed again
+      const previous = Object.fromEntries(Object.keys(data).map((key) => [key, before?.[key]]))
       writes.push({
         label: `the previous values of ${type}/${id}`,
-        undo: () => target.update(type, id, previous),
+        undo: () => restore(target, type, id, previous),
       })
       return row
     },

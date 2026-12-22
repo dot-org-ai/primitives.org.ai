@@ -286,6 +286,65 @@ describe('Natural Language Queries with LLM Integration', () => {
       expect(modelCall().prompt).toContain('Query: "leads created this week"')
     })
 
+    describe('with a timeRange in the plan', () => {
+      const lead = { status: 'active', score: 1 }
+
+      beforeEach(async () => {
+        configureAIGeneration({ enabled: true, model: 'sonnet' })
+        setNLQueryGenerator(createDefaultNLQueryGenerator())
+        const { db } = DB(schema)
+        vi.useFakeTimers({ toFake: ['Date'] })
+        for (const year of [2020, 2021, 2022]) {
+          vi.setSystemTime(new Date(`${year}-06-01`))
+          await db.Lead.create({ name: String(year), ...lead })
+        }
+        vi.useRealTimers()
+      })
+
+      it.each([
+        [{ since: '2021-06-01T00:00:00Z' }, ['2021', '2022']],
+        [{ until: '2021-06-01T00:00:00Z' }, ['2020', '2021']],
+        [{ since: '2021-01-01T00:00:00Z', until: '2021-12-31T23:59:59Z' }, ['2021']],
+      ])('selects records created within %j', async (timeRange, expected) => {
+        planned({ types: ['Lead'], timeRange, interpretation: 'In range' })
+        const result = await DB(schema).db.Lead`leads from then`
+
+        expect(names(result)).toEqual(expected)
+        expect(JSON.parse((result as { query: string }).query)).toHaveProperty('timeRange')
+      })
+
+      it('combines it with filters', async () => {
+        planned({
+          types: ['Lead'],
+          filters: { name: { $ne: '2022' } },
+          timeRange: { since: '2021-01-01T00:00:00Z' },
+          interpretation: 'In range',
+        })
+        expect(names(await DB(schema).db.Lead`leads from then`)).toEqual(['2021'])
+      })
+
+      it('rejects a date it cannot read', async () => {
+        planned({ types: ['Lead'], timeRange: { since: 'last week' }, interpretation: 'Recent' })
+        await expect(DB(schema).db.Lead`leads from last week`).rejects.toThrow(
+          'The model returned an invalid date in timeRange: last week'
+        )
+      })
+
+      it('rejects when the records have no creation time', async () => {
+        const provider = createMemoryProvider()
+        provider.list = async () => [{ $id: 'a', $type: 'Lead', name: 'a' }]
+        setProvider(provider)
+        planned({
+          types: ['Lead'],
+          timeRange: { since: '2021-01-01T00:00:00Z' },
+          interpretation: 'In range',
+        })
+        await expect(DB(schema).db.Lead`leads from then`).rejects.toThrow(
+          'Cannot apply a time range to Lead: its records have no createdAt'
+        )
+      })
+    })
+
     it('should handle "this year" temporal queries', async () => {
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 

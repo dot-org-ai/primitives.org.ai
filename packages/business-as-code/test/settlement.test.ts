@@ -356,6 +356,26 @@ describe('a $10 sale and one $2 supplier bill', () => {
     ).toThrow(/Seller mismatch/)
   })
 
+  it('settles one order under one sale only', () => {
+    for (const key of ['quote', 'sellerOrder'] as const) {
+      const copy = { ...sale('s2'), [key]: sale('s1')[key] }
+      expect(() => run(sell('s1'), change(sell('s2'), { sale: copy }))).toThrow(/another sale/)
+    }
+  })
+
+  it('takes a refund only from the collector of the charge', () => {
+    const wider = { ...host, observers: ['processor', 'other-bank'] }
+    const refund = change(reverse('re-1', 'ch-s1', '1000'), { by: 'other-bank' })
+    expect(() => replaySettlement(wider, timed([sell('s1'), charge('s1'), refund]))).toThrow(
+      /Untrusted/
+    )
+  })
+
+  it('refuses evidence that would collide with a bill in the books', () => {
+    const clash = change(charge('s1'), { evidence: 'obligation:db' })
+    expect(() => run(bill(), sell('s1'), clash)).toThrow(/Reserved evidence/)
+  })
+
   it('needs an accepted agreement and current authority within its limits', () => {
     const [proposed, agreed, authorized] = collecting as [
       SettlementEvent,
@@ -673,6 +693,13 @@ describe('sponsor draws', () => {
     const state = run(...drawn, reverse('dr-re', 'mv-d1', '200'))
     expect(state.advances[0]).toMatchObject({ drawn: '0', outstanding: '10000' })
     expect(state.draws[0]).toMatchObject({ status: 'confirmed', returned: '200' })
+    // An earlier cancelled attempt moved nothing, so nothing of it came back.
+    const cancel = on('cancel-d0', 5, 'processor', { kind: 'cancel', attempt: 'd0' })
+    const retried = [...base, draw('d0', 's1', '200'), cancel, ...drawn.slice(base.length)]
+    expect(run(...retried, reverse('dr-re', 'mv-d1', '200')).draws).toMatchObject([
+      { id: 'd0', status: 'cancelled', returned: '0' },
+      { id: 'd1', status: 'confirmed', returned: '200' },
+    ])
   })
 })
 

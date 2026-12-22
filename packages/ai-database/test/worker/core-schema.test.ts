@@ -328,6 +328,31 @@ describe('Core Schema: _data UPDATE', () => {
     expect(data.status).toBe('published')
   })
 
+  it('should remove the fields named in remove on PATCH', async () => {
+    await insertData(stub, {
+      id: 'remove-1',
+      type: 'Post',
+      data: { title: 'Hello', body: 'World' },
+    })
+
+    const res = await doJSON(
+      stub,
+      '/data/remove-1',
+      { data: { title: null }, remove: ['body'] },
+      'PATCH'
+    )
+    expect(((await res.json()) as Record<string, unknown>).data).toEqual({ title: null })
+
+    const stored = await doRequest(stub, '/data/remove-1')
+    expect(((await stored.json()) as Record<string, unknown>).data).toEqual({ title: null })
+  })
+
+  it('should reject a remove that is not a list of names', async () => {
+    await insertData(stub, { id: 'remove-2', type: 'Post', data: { title: 'Hello' } })
+    const res = await doJSON(stub, '/data/remove-2', { remove: 'title' }, 'PATCH')
+    expect(res.status).toBe(400)
+  })
+
   it('should return 404 when updating non-existent record', async () => {
     const res = await doJSON(
       stub,

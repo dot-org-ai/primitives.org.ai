@@ -19,7 +19,7 @@ const QUERY_PLAN_SCHEMA = {
     'object? - Filter conditions to apply. Use MongoDB-style operators like $gt, $lt, $eq, $in. Example: { status: "active", score: { $gt: 70 } }',
   search: 'string? - Optional text search query to apply',
   timeRange:
-    'object? - Time range filter with "since" and/or "until" ISO date strings. Example: { since: "2024-01-01T00:00:00Z" }',
+    'object? - When the records were created, as inclusive "since" and/or "until" ISO timestamps. Example: { since: "2024-01-01T00:00:00Z" }',
   include:
     'string[]? - Related entity fields to include in the results. Example: ["company", "orders"]',
   interpretation: 'string - Human-readable interpretation of what the query means',
@@ -63,6 +63,7 @@ Query: "${query}"
 Guidelines:
 - For filter conditions, use MongoDB-style operators: $gt, $lt, $gte, $lte, $eq, $ne, $in, $nin
 - For temporal queries like "this week", "this year", "last month", calculate the appropriate date range
+- timeRange compares the time a record was created. For any other date field, use filters
 - If the query mentions a specific entity type, include it in the types array
 - If no specific type is mentioned and targetType is provided, use the targetType
 - Set confidence based on how clearly the query maps to the schema (0.9+ for clear queries, 0.7-0.9 for ambiguous)
@@ -183,11 +184,17 @@ export function createDefaultNLQueryGenerator(): NLQueryGenerator {
     // Convert ISO date strings to Date objects if present
     if (rawPlan.timeRange) {
       const timeRange: { since?: Date; until?: Date } = {}
-      if (rawPlan.timeRange.since) {
-        timeRange.since = new Date(rawPlan.timeRange.since)
-      }
-      if (rawPlan.timeRange.until) {
-        timeRange.until = new Date(rawPlan.timeRange.until)
+      for (const bound of ['since', 'until'] as const) {
+        const text = rawPlan.timeRange[bound]
+        if (!text) continue
+        const date = new Date(text)
+        if (Number.isNaN(date.getTime())) {
+          throw generationFailure(
+            new Error(`The model returned an invalid date in timeRange: ${text}`),
+            context.targetType ?? 'query'
+          )
+        }
+        timeRange[bound] = date
       }
       plan.timeRange = timeRange
     }
@@ -365,5 +372,25 @@ export function applyFilters<T extends Record<string, unknown>>(
       }
     }
     return true
+  })
+}
+
+/**
+ * Keep the entities created within a time range, both ends included
+ *
+ * @throws If there are entities and none of them says when it was created. Not every provider
+ * stores that, and an empty result would look like an answer.
+ */
+export function applyTimeRange<T extends Record<string, unknown>>(
+  type: string,
+  entities: T[],
+  { since, until }: NonNullable<NLQueryPlan['timeRange']>
+): T[] {
+  if (!since && !until) return entities
+  if (entities.length > 0 && entities.every((entity) => entity['createdAt'] == null)) {
+    throw new Error(`Cannot apply a time range to ${type}: its records have no createdAt`)
+  }
+  return applyFilters(entities, {
+    createdAt: { ...(since && { $gte: since }), ...(until && { $lte: until }) },
   })
 }
