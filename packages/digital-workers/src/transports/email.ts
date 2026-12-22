@@ -626,8 +626,8 @@ function requestTemplates(): SentEmail[] {
  */
 function findRequestId(subject: string, content: string): string | undefined {
   const read = (text: string) =>
-    [...text.matchAll(/Request ID:[\s*]*([^\s<>"'*]+)/gi)].map((match) =>
-      match[1]!.replace(/[^\w-]+$/, '')
+    [...text.matchAll(/Request ID:[\s*]*([^\s<>"'*]+)/gi)].map(
+      (match) => /^.*[\w-]/s.exec(match[1]!)?.[0] ?? ''
     )
   const ids = new Set([
     // Long subjects are shortened, which can cut an ID in half

@@ -532,6 +532,32 @@ describe('ordinary mail clients', () => {
     expect(reply('bob.under@example.com')).toBeUndefined()
   })
 
+  it.each([
+    ['First National Bank', true],
+    ['Half Moon', true],
+    ['Bob Under', true],
+    ['Acme (no-reply)', true],
+    ['Do Not Reply', true],
+    ['Do not deploy before Friday', undefined],
+    ['Only if legal agrees', undefined],
+    ['only for staging', undefined],
+    ["Don't deploy", undefined],
+    ['up to 500 USD', undefined],
+  ])('takes the name %j for a condition or not', (name, approved) => {
+    const address = `${name} <ann@example.com>`
+    for (const names of [
+      { sender: address, approver: approvers[0]! },
+      { sender: 'no-reply@acme.com', approver: address },
+    ]) {
+      const { text } = layouts(names)['Outlook desktop']!
+      const reply = parseApprovalReply(
+        { from: names.approver, to: '', subject: '', text: `Approved\n\n${text}` },
+        { sent: { ...sent, from: names.sender, to: names.approver } }
+      )
+      expect(reply.approved).toBe(approved)
+    }
+  })
+
   it('ignores names only where a mail client writes them', () => {
     const names = { sender: senders[3]!, approver: approvers[1]!, replyTo: undefined }
     const reply = (text: string) =>

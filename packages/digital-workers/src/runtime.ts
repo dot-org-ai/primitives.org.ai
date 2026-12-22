@@ -939,7 +939,7 @@ function includesAddress(addresses: string[], address: string): boolean {
 /** Whether a target is one address. A name such as `Ann @ Acme` may precede it. */
 function isOneAddress(target: string): boolean {
   const unquoted = target.replace(/"[^"]*"/g, '')
-  return emailAddress(target) !== undefined && !/;|@[^,]*,/.test(unquoted)
+  return emailAddress(target) !== undefined && !/;|@[^@,]*,/.test(unquoted)
 }
 
 /** The bare address in a From header such as `Ann Lee <ann@example.com>`, in lower case */

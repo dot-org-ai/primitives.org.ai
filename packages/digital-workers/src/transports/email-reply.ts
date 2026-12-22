@@ -18,6 +18,8 @@
  * 5. When this is not enough to be sure, the result is no decision.
  */
 
+import { isCondition } from '../utils/decision.js'
+
 /** An email body as text */
 export interface ReplyText {
   /** The visible text, with quoted lines marked by ">" */
@@ -144,17 +146,23 @@ export function readSent(
   }
 }
 
-const EMAIL_ADDRESS = /[\w.+'-]+@[\w-]+(?:\.[\w-]+)+/g
+// The bounds keep this linear. A longer address is checked like any other text.
+const EMAIL_ADDRESS = /(?<![\w.+'-])[\w.+'-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,9}/g
+
+/** Longer headers do not name a person */
+const MAX_HEADER_LENGTH = 1000
 
 /** Matches the display names of addresses, where the address or the end of the entry follows */
 function namePattern(addresses: Array<string | undefined>): RegExp | undefined {
   const names = addresses.flatMap((address) =>
-    [...(address ?? '').matchAll(/(?:"([^"]+)"|([^"<>,;]+))\s*<[^<>]*>/g)].map((match) =>
-      (match[1] ?? match[2]!).trim()
-    )
+    address && address.length <= MAX_HEADER_LENGTH
+      ? [...address.matchAll(/(?:"([^"]+)"[^\S\n]?|([^"<>,;]+))<[^<>]*>/g)].map((match) =>
+          (match[1] ?? match[2]!).trim()
+        )
+      : []
   )
   const patterns = names
-    .filter((name) => /[\p{L}\p{N}]/u.test(name))
+    .filter((name) => /[\p{L}\p{N}]/u.test(name) && !isCondition(name))
     .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'))
   if (patterns.length === 0) return undefined
   return new RegExp(
@@ -414,7 +422,7 @@ const FIELDS = new Set(['textarea', 'select'])
 const HIDING_STYLE =
   /(?:^|;)(?:display:none|visibility:(?:hidden|collapse)|text-decoration[a-z-]*:[^;]*line-through|(?:font-size|opacity|max-height):(?:0+(?:\.0*)?|\.0+)[a-z%]*(?:!important)?(?:;|$)|font-size:(?:0*\.\d+|0*1(?:\.\d+)?)(?:px|pt)|font:0|mso-hide:all|color:transparent)/
 
-const MAX_STYLE_LENGTH = 5000
+const MAX_STYLE_LENGTH = 2000
 
 /** Elements in which mail clients put the quoted message, often without a blockquote */
 const QUOTE_ELEMENT =

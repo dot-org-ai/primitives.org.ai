@@ -131,11 +131,25 @@ function hasQualifier(text: string): boolean {
   return QUALIFIER.test(rest.normalize('NFD').replace(/\p{M}/gu, ''))
 }
 
+/** Whether a name states a condition, unlike "First National Bank" or "Do Not Reply" */
+export function isCondition(name: string): boolean {
+  const text = normalize(name)
+  const words = [...text.matchAll(new RegExp(QUALIFIER, 'g'))].map(([word]) => word)
+  return (
+    words.length > 1 ||
+    words.some((word) => word.includes(' ')) ||
+    /\b(?:only|not|hold|wait|until|if|before|after)\s+(?:for|to|on|in|at|by|with|this|the)\b/.test(
+      text
+    ) ||
+    /\b(?:do\s+not|don't|dont)\s+(?!reply|respond)/.test(text)
+  )
+}
+
 /** The words after the decision, or the whole first line when it is a sentence, then the rest */
 function readNotes(greeting: string, text: string, aside: string): { notes?: string } {
   const [first = '', ...later] = text.trim().split('\n')
   const keyword =
-    /^[*_"]*(?:approved?|reject(?:ed)?|den(?:y|ied)|declined?|no|yes|ok|okay|lgtm)[*_"]*\s*(?:[,.!:;–—-]+\s*(.*))?$/i
+    /^[*_"]*(?:approved?|reject(?:ed)?|den(?:y|ied)|declined?|no|yes|ok|okay|lgtm)[*_"]*\s*(?:[,.!:;–—-]+\s*(.*))?$/is
   const match = keyword.exec(first.trim())
   const after = [match ? match[1] ?? '' : first, ...later].join('\n').trim()
   const notes = [greeting.trim(), after, aside.trim()].filter(Boolean).join('\n')
