@@ -715,6 +715,55 @@ $.margin(100, 60)
 
 With both a workflow and a remote, `$.do` and `$.try` use the workflow and paths use the remote. Use `createDollar<UntypedRemote>({ remote })` when the client has no types.
 
+### Changes and Decisions
+
+A `Change` proposes edits to Things. A `Decision` records why it was merged or refused, and never
+changes.
+
+```typescript
+import { decideChange, openChange } from 'business-as-code/changes'
+
+const change = openChange({
+  id: 'change-1',
+  base: 41,
+  edits: [{ thing: 'offers/pro', base: 7, after: { price: 120 } }],
+})
+
+const result = decideChange(
+  change,
+  {
+    id: 'decision-1',
+    outcome: 'merged',
+    rationale: 'Costs rose',
+    decisionMaker: 'roles/pricing',
+    decidedDate: '2026-12-22',
+  },
+  { 'offers/pro': 7 } // the current Versions
+)
+```
+
+If `offers/pro` has moved past Version 7, `result.status` is `reviewing`, `result.change.conflicts`
+names it, and there is no Decision. Your store applies the edits, in the transaction that read the
+Versions.
+
+### Settings
+
+A `Setting` is a named value that a namespace sets. Its children inherit the value and can override
+it.
+
+```typescript
+import { resolveSetting } from 'business-as-code/settings'
+
+resolveSetting('seats', 'acme.example', {
+  settings: [{ namespace: 'studio', name: 'seats', value: 5 }],
+  defaults: [{ type: 'SaaS', name: 'seats', value: 1 }],
+  parentOf: (namespace) => (namespace === 'acme.example' ? 'studio' : undefined),
+})
+// { value: 5, source: 'inherited', from: 'studio' }
+```
+
+A default with `locked: true` beats every namespace.
+
 ## API Reference
 
 ### Entity Functions

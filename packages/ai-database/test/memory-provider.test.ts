@@ -677,6 +677,30 @@ describe('MemoryProvider', () => {
       expect(completed).toHaveLength(1)
     })
 
+    it('records a refusal with its reason, apart from failures', async () => {
+      const { id } = await provider.createAction({ type: 'publish', data: {} })
+      const refused = await provider.updateAction(id, { status: 'refused', reason: 'over limit' })
+
+      expect(refused).toMatchObject({ status: 'refused', reason: 'over limit' })
+      expect(refused.completedAt).toBeDefined()
+      expect(await provider.listEvents({ event: 'Action.refused' })).toHaveLength(1)
+      expect(provider.stats().actions).toMatchObject({ refused: 1, failed: 0 })
+      await expect(provider.cancelAction(id)).rejects.toThrow('Cannot cancel finished action')
+      await expect(provider.retryAction(id)).rejects.toThrow('Can only retry failed actions')
+    })
+
+    it('drops a pending reason once the action moves on, and keeps the approval', async () => {
+      const { id } = await provider.createAction({ type: 'publish', data: {} })
+      await provider.updateAction(id, {
+        status: 'pending',
+        reason: 'awaiting-time',
+        approval: 'approved',
+      })
+      const started = await provider.updateAction(id, { status: 'active' })
+      expect(started.reason).toBeUndefined()
+      expect(started.approval).toBe('approved')
+    })
+
     it('lists actions by type', async () => {
       await provider.createAction({ type: 'embed', data: {} })
       await provider.createAction({ type: 'embed', data: {} })

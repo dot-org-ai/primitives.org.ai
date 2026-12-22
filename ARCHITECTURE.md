@@ -89,6 +89,7 @@ graph TD
 
     %% Application layer
     autonomous-agents --> ai-functions
+    autonomous-agents --> digital-objects
     autonomous-agents --> digital-workers
     human-in-the-loop --> ai-functions
     human-in-the-loop --> digital-workers
@@ -448,7 +449,7 @@ Depends on Layer 0-4.
 
 | Package | Internal Deps | Purpose |
 |---------|--------------|---------|
-| `autonomous-agents` | ai-functions, digital-workers | Autonomous agent primitives |
+| `autonomous-agents` | ai-functions, digital-objects, digital-workers | Autonomous agent primitives |
 | `human-in-the-loop` | ai-functions, digital-workers | Human oversight primitives |
 | `business-as-code` | ai-functions, ai-database | Business logic as code |
 | `services-as-software` | ai-functions, ai-database, digital-workers | AI-powered services |

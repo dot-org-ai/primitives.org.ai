@@ -1144,6 +1144,36 @@ describe('NS Durable Object', () => {
         expect(actions).toHaveLength(1)
         expect(actions[0].verb).toBe('write')
       })
+
+      it('reads and finds rows stored under an earlier status list', async () => {
+        const rows = mockSql._tables.get('actions')!
+        for (const status of ['pending', 'approved', 'running', 'in_progress', 'Refused']) {
+          await ns.perform('publish', 'u1', status)
+          rows.at(-1)!.status = status
+        }
+
+        const list = async (status: string) => {
+          const response = await ns.fetch(createRequest('GET', '/actions', undefined, { status }))
+          expect(response.status).toBe(200)
+          return (await response.json()) as Record<string, unknown>[]
+        }
+
+        const pending = await list('pending')
+        expect(pending.map((a) => [a.object, a.status, a.approval])).toEqual([
+          ['pending', 'pending', undefined],
+          ['approved', 'pending', 'approved'],
+        ])
+        expect((await list('active')).map((a) => a.object)).toEqual(['running', 'in_progress'])
+        expect(await list('running')).toEqual(await list('active'))
+        expect(await list('refused')).toMatchObject([{ status: 'refused' }])
+      })
+
+      it('GET /actions rejects a status it cannot filter by', async () => {
+        for (const status of ['bogus', 'approved']) {
+          const response = await ns.fetch(createRequest('GET', '/actions', undefined, { status }))
+          expect(response.status).toBe(400)
+        }
+      })
     })
 
     describe('Graph Routes', () => {

@@ -14,6 +14,14 @@
       "types": "./dist/dollar.d.ts",
       "import": "./dist/dollar.js"
     },
+    "./changes": {
+      "types": "./dist/changes.d.ts",
+      "import": "./dist/changes.js"
+    },
+    "./settings": {
+      "types": "./dist/settings.d.ts",
+      "import": "./dist/settings.js"
+    },
     "./franchise": {
       "types": "./dist/franchise/index.d.ts",
       "import": "./dist/franchise/index.js"

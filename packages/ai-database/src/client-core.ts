@@ -1,5 +1,6 @@
 /** Client contracts for ai-database. The caller supplies the transport and endpoint. */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 // ==================== Types ====================
 
 /**
@@ -56,7 +57,7 @@ export interface Action {
   action: string
   actor: string
   object?: string
-  status: 'pending' | 'in_progress' | 'completed' | 'failed'
+  status: ActionStatusType
   progress?: number
   total?: number
   data?: unknown

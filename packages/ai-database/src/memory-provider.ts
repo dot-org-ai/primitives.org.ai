@@ -6,6 +6,7 @@
  * Supports automatic embedding generation on create/update.
  */
 
+import { isTerminalActionStatus, type ActionStatusType } from 'digital-objects/action-status'
 import type {
   DBProvider,
   ListOptions,
@@ -184,7 +185,11 @@ export interface Action {
   /** Object data/parameters */
   objectData?: Record<string, unknown>
   /** Action status */
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatusType
+  /** Why it is pending, or why it ended */
+  reason?: string
+  /** Allowed, whether or not it has started */
+  approval?: 'approved'
   /** Progress count */
   progress?: number
   /** Total items */
@@ -1717,13 +1722,17 @@ export class MemoryProvider implements DBProvider {
 
   async updateAction(
     id: string,
-    updates: Partial<Pick<Action, 'status' | 'progress' | 'result' | 'error'>>
+    updates: Partial<
+      Pick<Action, 'status' | 'reason' | 'approval' | 'progress' | 'result' | 'error'>
+    >
   ): Promise<Action> {
     const action = this.actions.get(id)
     if (!action) {
       throw new EntityNotFoundError('Action', id, 'updateAction')
     }
 
+    // A reason explains one status, so it does not outlive it.
+    if (updates.status && updates.status !== action.status) delete action.reason
     Object.assign(action, updates)
 
     if (updates.status === 'active' && !action.startedAt) {
@@ -1765,6 +1774,16 @@ export class MemoryProvider implements DBProvider {
         event: 'Action.cancelled',
         object: action.id,
         objectData: { action: action.action },
+      })
+    }
+
+    if (updates.status === 'refused') {
+      action.completedAt = new Date()
+      await this.emit({
+        actor: action.actor,
+        event: 'Action.refused',
+        object: action.id,
+        objectData: { action: action.action, reason: action.reason ?? action.error },
       })
     }
 
@@ -1821,6 +1840,7 @@ export class MemoryProvider implements DBProvider {
     }
 
     action.status = 'pending'
+    delete action.reason
     delete action.error
     delete action.startedAt
     delete action.completedAt
@@ -1840,11 +1860,7 @@ export class MemoryProvider implements DBProvider {
     if (!action) {
       throw new EntityNotFoundError('Action', id, 'cancelAction')
     }
-    if (
-      action.status === 'completed' ||
-      action.status === 'failed' ||
-      action.status === 'cancelled'
-    ) {
+    if (isTerminalActionStatus(action.status)) {
       throw new Error(`Cannot cancel finished action: ${id}`)
     }
 
@@ -2003,6 +2019,7 @@ export class MemoryProvider implements DBProvider {
       completed: number
       failed: number
       cancelled: number
+      refused: number
     }
     artifacts: number
     concurrency: { active: number; pending: number }
@@ -2017,7 +2034,7 @@ export class MemoryProvider implements DBProvider {
       relationCount += targets.size
     }
 
-    const actionStats = { pending: 0, active: 0, completed: 0, failed: 0, cancelled: 0 }
+    const actionStats = { pending: 0, active: 0, completed: 0, failed: 0, cancelled: 0, refused: 0 }
     for (const action of this.actions.values()) {
       actionStats[action.status]++
     }

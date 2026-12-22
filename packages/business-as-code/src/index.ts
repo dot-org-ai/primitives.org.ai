@@ -86,6 +86,29 @@ export {
   type OperationStatus,
 } from './operations.js'
 
+// Change, Decision and Setting
+export {
+  CHANGE_STATUSES,
+  decideChange,
+  openChange,
+  type Change,
+  type ChangeEdit,
+  type ChangeStatus,
+  type DecideChangeInput,
+  type DecideChangeResult,
+  type Decision,
+  type OpenChangeInput,
+  type Version,
+  type Versions,
+} from './changes.js'
+export {
+  resolveSetting,
+  type ResolvedSetting,
+  type Setting,
+  type SettingDefault,
+  type SettingSources,
+} from './settings.js'
+
 // Export all types
 export type {
   Currency,
@@ -564,6 +587,8 @@ export {
   WorkflowAction as WorkflowActionEntity,
   WorkflowRun as WorkflowRunEntity,
   Policy as PolicyEntity,
+  Change as ChangeEntity,
+  Setting as SettingEntity,
   OperationsEntities,
   OperationsCategories,
 
@@ -576,6 +601,9 @@ export {
   Forecast as ForecastEntity,
   FinancialEntities,
   FinancialCategories,
+
+  // Communication
+  Decision as DecisionEntity,
 
   // All
   AllBusinessEntities,

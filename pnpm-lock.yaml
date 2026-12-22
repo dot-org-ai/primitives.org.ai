@@ -376,6 +376,9 @@ importers:
       ai-functions:
         specifier: workspace:*
         version: link:../ai-functions
+      digital-objects:
+        specifier: workspace:*
+        version: link:../digital-objects
       digital-workers:
         specifier: workspace:*
         version: link:../digital-workers

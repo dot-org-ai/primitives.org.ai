@@ -553,10 +553,16 @@ interface Action<T = Record<string, unknown>> {
   status: ActionStatus
   createdAt: Date
   completedAt?: Date
+  reason?: string     // Why it is pending, or why it ended
+  approval?: 'approved'
 }
 
-type ActionStatus = 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+type ActionStatus = 'pending' | 'active' | 'completed' | 'failed' | 'cancelled' | 'refused'
 ```
+
+This is the only Action status list. `digital-objects/action-status` exports it, with
+`normalizeActionStatus` to read the words used before it. The mapping is in
+[ADR 0016](../../docs/adr/0016-action-status-and-business-primitives.md).
 
 ### Field Types
 

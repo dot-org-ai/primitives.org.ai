@@ -129,6 +129,29 @@ if (approval.status === 'approved') {
 }
 ```
 
+## Agent Sessions
+
+An `AgentSession` is one run of an agent. It is not a browser session, a login session or a visit.
+
+```typescript
+import { endAgentSession, startAgentSession } from 'autonomous-agents/session'
+
+const session = startAgentSession({
+  id: 'session-1',
+  agent: 'agents/reviewer',
+  startedAt: '2026-12-22T10:00:00Z',
+})
+
+endAgentSession(session, {
+  status: 'completed', // or 'released', 'expired', 'revoked'
+  endedAt: '2026-12-22T10:20:00Z',
+  turns: 12,
+  costUsd: 0.8,
+})
+```
+
+`AgentSession` is also the Noun, ready for `defineNoun` in `digital-objects`.
+
 ## Teams
 
 Create teams of agents and humans:

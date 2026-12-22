@@ -7,7 +7,17 @@
  * @module core/primitives
  */
 
-import type { Input, Output, Action, BaseEvent, EventHandler, CRUDResource, ListParams, PaginatedResult } from '@/core/rpc'
+import type { ActionStatusType } from '../../packages/digital-objects/src/action-status.js'
+import type {
+  Input,
+  Output,
+  Action,
+  BaseEvent,
+  EventHandler,
+  CRUDResource,
+  ListParams,
+  PaginatedResult,
+} from '@/core/rpc'
 
 // =============================================================================
 // Property System
@@ -383,9 +393,9 @@ export interface EventWithRelations<TData = Record<string, unknown>> extends Eve
 // =============================================================================
 
 /**
- * Execution status of an action.
+ * Execution status of an action. The list lives in digital-objects.
  */
-export type ActionStatus = 'pending' | 'running' | 'completed' | 'failed' | 'cancelled'
+export type ActionStatus = ActionStatusType
 
 /**
  * Bound operation on a specific thing.
@@ -412,6 +422,12 @@ export interface ActionRecord {
   /** Current execution status */
   status: ActionStatus
 
+  /** Why it is pending, or why it ended */
+  reason?: string
+
+  /** Allowed, whether or not it has started */
+  approval?: 'approved'
+
   /** Input parameters */
   input?: Record<string, unknown>
 
@@ -432,7 +448,9 @@ export interface ActionRecord {
 }
 
 /** Input type for creating action records */
-export type ActionRecordInput = Input<ActionRecord & { id?: string; createdAt?: Date; updatedAt?: Date }>
+export type ActionRecordInput = Input<
+  ActionRecord & { id?: string; createdAt?: Date; updatedAt?: Date }
+>
 
 /** Output type for action record responses */
 export type ActionRecordOutput = Output<ActionRecord>
@@ -552,10 +570,16 @@ export interface NounActions extends CRUDResource<Noun, NounInput> {
  */
 export interface VerbActions extends CRUDResource<Verb, VerbInput> {
   /** Execute a verb on a thing */
-  execute: Action<{ verbId: string; thingId: string; input?: Record<string, unknown> }, ActionRecord>
+  execute: Action<
+    { verbId: string; thingId: string; input?: Record<string, unknown> },
+    ActionRecord
+  >
 
   /** Get verb conjugations */
-  conjugate: Action<{ verbId: string }, { infinitive: string; gerund: string; past: string; result: string }>
+  conjugate: Action<
+    { verbId: string },
+    { infinitive: string; gerund: string; past: string; result: string }
+  >
 }
 
 /**

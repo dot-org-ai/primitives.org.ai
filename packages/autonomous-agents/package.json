@@ -10,6 +10,10 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./session": {
+      "types": "./dist/session.d.ts",
+      "import": "./dist/session.js"
+    },
     "./worker": {
       "import": "./dist/worker.js",
       "types": "./dist/worker.d.ts"
@@ -37,6 +41,7 @@
   },
   "dependencies": {
     "ai-functions": "workspace:*",
+    "digital-objects": "workspace:*",
     "digital-workers": "workspace:*",
     "org.ai": "workspace:*",
     "rpc.do": "*",

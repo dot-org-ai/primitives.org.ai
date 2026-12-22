@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import type { ActionStatusType } from 'digital-objects/action-status'
 import type { ExecutionPriority, DurablePromiseOptions, BatchScheduler } from './durable-promise.js'
 import { DurablePromise, getCurrentContext, setBatchScheduler } from './durable-promise.js'
 import { Semaphore } from './memory-provider.js'
@@ -29,7 +30,7 @@ interface ActionRow {
   activity: string
   object: string
   objectData: Record<string, unknown>
-  status: 'pending' | 'active' | 'completed' | 'failed' | 'cancelled'
+  status: ActionStatusType
   progress: number
   total: number
   result: Record<string, unknown>

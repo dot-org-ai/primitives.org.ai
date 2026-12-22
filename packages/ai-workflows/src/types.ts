@@ -3,6 +3,7 @@
  */
 
 import type { WorkflowContextType } from '@org.ai/types'
+import type { ActionStatusType } from 'digital-objects/action-status'
 
 /**
  * Handler function with source code for remote execution
@@ -96,7 +97,7 @@ export interface ActionData {
   /** Action being performed */
   action: string
   /** Current status */
-  status?: 'pending' | 'active' | 'completed' | 'failed'
+  status?: ActionStatusType
   /** Optional metadata */
   metadata?: Record<string, unknown>
 }
