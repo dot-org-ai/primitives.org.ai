@@ -5190,3 +5190,27 @@ wrong shape TS2353 compile only, no malformed native execution.
 Scoped Node/Bun2/2 on pinned authored TS/native emitted files.
 No claim for erased JS source admission, module/transport object
 args, async escape or general borrowing.
+
+### Exact private Record borrow audit and erased gate
+
+P `5ce05ee4b3d2247e6b07281e4d16f5f553771c97` / RPC
+`0b6ee71bc89fe04e55f96315fb6fd81faeec3765`, isolated
+`borrow-record-audit.LpOMxm`. Scoped Node/Bun
+`structural-esm-linked-record-borrow.test.mjs
+structural-esm-linked-record-borrow-oracle.test.mjs` 4/4 each;
+local pinned dependencies and DO_NOT_TRACK, peer oracle exact match.
+Actual same-owner activation checks consumed private offer before
+binding and retained exact original caller Record; no object wire
+type. Prepared 20s full pending at check.
+
+Erased inference is deliberate future narrow gate, not current
+support (original emitter explicitly excludes erased at head, call
+and pair closure). Require one uniquely resolved private synchronous
+same-module leaf, one terminal call from one owning public caller,
+definitely initialized confined one-field numeric record at first
+arg and owned scalar formal at second. Independently check *all*
+helper uses/all possible including dormant callsites before lowering:
+known own field read/write and scalar return only, no rebinding,
+storage, capture, suspension, reentry or escape. If admitted,
+require exact planned marker + decode/runtime owner checks unchanged;
+erasure or annotation alone cannot authorize borrowed identity.
