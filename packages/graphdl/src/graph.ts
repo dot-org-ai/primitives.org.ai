@@ -160,21 +160,42 @@ export function parseDefaultValue(value: string): unknown {
 type NounOptions = { profile: 'noun@1' }
 type NounInput = Record<string, string | Record<string, unknown>>
 
+/** Where a noun@1 field is declared, for errors and for names shared with a primitive. */
+interface NounContext {
+  path: string
+  nouns: NounInput
+}
+
+/**
+ * Noun documents may spell primitive names as Text, Bool, Decimal(10,2) or List<Text>.
+ * A bare name that matches a declared Noun is still a link to that Noun.
+ */
+function nounType(type: string, nouns: NounInput): string {
+  if (Object.hasOwn(nouns, type)) return type
+  const [, name = '', rest = ''] = /^(\w+)([(<].*)?$/.exec(type) ?? []
+  const base = name.toLowerCase()
+  if (rest) {
+    const accepts = rest.startsWith('<') ? GENERIC_TYPES : PARAMETRIC_TYPES
+    return accepts.has(base) ? base + rest : type
+  }
+  return isPrimitiveType(base) || Object.hasOwn(TYPE_ALIASES, base) ? base : type
+}
+
 /**
  * Read the explicit reference form as data. An identifier containing a dot is
  * still the complete reference, not a GraphDL back-reference expression.
  */
-function parseNounField(entity: string, name: string, value: unknown): ParsedField {
-  const path = `${entity}.${name}`
+function parseNounField(name: string, value: unknown, context: NounContext): ParsedField {
+  const { path } = context
   if (Array.isArray(value)) {
     if (value.length !== 1 || typeof value[0] !== 'string') {
       throw new TypeError(`${path}: expected one field type in the array`)
     }
-    return { ...parseNounField(entity, name, value[0]), isArray: true }
+    return { ...parseNounField(name, value[0], context), isArray: true }
   }
 
   if (typeof value === 'string' && value.trim()) {
-    return parseField(name, value.trim(), path)
+    return parseField(name, value.trim(), context)
   }
 
   if (!value || typeof value !== 'object' || !Object.hasOwn(value, 'ref')) {
@@ -207,7 +228,7 @@ function parseNounField(entity: string, name: string, value: unknown): ParsedFie
 /**
  * Parse a single field definition into a ParsedField
  */
-function parseField(name: string, definition: string | [string], nounPath?: string): ParsedField {
+function parseField(name: string, definition: string | [string], noun?: NounContext): ParsedField {
   // Handle array literal syntax: ['->Author.posts']
   if (Array.isArray(definition)) {
     const inner = parseField(name, definition[0])
@@ -219,6 +240,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
   // Parse default value: 'type = value' syntax
   // Must be done BEFORE operator parsing since '=' could appear in prompts
   let defaultValue: unknown | undefined
+  let defaultText = ''
   let hasDefault = false
   const defaultMatch = type.match(/^(.+?)\s*=\s*(.+)$/)
   if (defaultMatch) {
@@ -233,6 +255,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
       !typePart.includes('<~')
     ) {
       type = typePart.trim()
+      defaultText = valuePart.trim()
       defaultValue = parseDefaultValue(valuePart)
       hasDefault = true
     }
@@ -257,19 +280,21 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
     if (operatorResult.unionTypes !== undefined) result.unionTypes = operatorResult.unionTypes
     if (operatorResult.prompt !== undefined) result.prompt = operatorResult.prompt
     if (operatorResult.isRequired) result.isRequired = true
-    if (nounPath ? /##(?:[!?#]|\[\])*$/.test(type) : operatorResult.isUnique) result.isUnique = true
+    if (noun ? /##(?:[!?#]|\[\])*$/.test(type) : operatorResult.isUnique) result.isUnique = true
     if (operatorResult.isIndexed) result.isIndexed = true
     return result
   }
 
   // Parse after defaults and operators so quoted pipes and relation unions keep their meaning.
-  if (nounPath && type.includes('|')) {
+  if (noun && type.includes('|')) {
     const enumValues = type.split('|').map((part) => part.trim())
     if (enumValues.includes('') || new Set(enumValues).size !== enumValues.length) {
-      throw new TypeError(`${nounPath}: expected distinct non-empty choices`)
+      throw new TypeError(`${noun.path}: expected distinct non-empty choices`)
     }
-    if (hasDefault && (typeof defaultValue !== 'string' || !enumValues.includes(defaultValue))) {
-      throw new TypeError(`${nounPath}: default must match a declared choice`)
+    // Choices are labels, so an unquoted 1, true or null is text here rather than a value.
+    const choice = typeof defaultValue === 'string' ? defaultValue : defaultText
+    if (hasDefault && !enumValues.includes(choice)) {
+      throw new TypeError(`${noun.path}: default must match a declared choice`)
     }
     return {
       name,
@@ -278,7 +303,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
       isArray: false,
       isOptional: false,
       isRelation: false,
-      ...(hasDefault && { default: defaultValue }),
+      ...(hasDefault && { default: choice }),
     }
   }
 
@@ -300,7 +325,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
   if (!type.includes(' ') || hasGenericBrackets) {
     let parsing = true
     while (parsing) {
-      if (nounPath && type.endsWith('##')) {
+      if (noun && type.endsWith('##')) {
         isUnique = true
         isIndexed = true
         type = type.slice(0, -2)
@@ -309,7 +334,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
         type = type.slice(0, -1)
       } else if (type.endsWith('!')) {
         isRequired = true
-        if (!nounPath) isUnique = true
+        if (!noun) isUnique = true
         type = type.slice(0, -1)
       } else if (type.endsWith('?')) {
         isOptional = true
@@ -322,6 +347,8 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
       }
     }
   }
+
+  if (noun) type = nounType(type, noun.nouns)
 
   // Parse parametric types: decimal(10,2), varchar(255), char(10), fixed(256)
   let precision: number | undefined
@@ -355,7 +382,10 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
     const [, baseType, content] = genericMatch
     if (baseType && GENERIC_TYPES.has(baseType)) {
       type = baseType
-      const params = splitGenericParams(content!)
+      let params = splitGenericParams(content!)
+      if (noun && (baseType === 'map' || baseType === 'list')) {
+        params = params.map((param) => nounType(param, noun.nouns))
+      }
       if (baseType === 'map' && params.length >= 2) {
         keyType = params[0]
         valueType = params[1]
@@ -370,9 +400,6 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
       }
     }
   }
-
-  // Noun documents may spell primitive names as Text, Date or Boolean.
-  if (nounPath && isPrimitiveType(type.toLowerCase())) type = type.toLowerCase()
 
   // Resolve type aliases (e.g., bool -> boolean)
   if (type in TYPE_ALIASES) {
@@ -434,11 +461,7 @@ function parseField(name: string, definition: string | [string], nounPath?: stri
  * @param definition - Entity definition (string URI or object with fields)
  * @returns Parsed entity with fields and directives
  */
-function parseEntity(
-  name: string,
-  definition: NounInput[string],
-  options?: NounOptions
-): ParsedEntity {
+function parseEntity(name: string, definition: NounInput[string], nouns?: NounInput): ParsedEntity {
   // Simple type URI string
   if (typeof definition === 'string') {
     const entity: ParsedEntity = {
@@ -449,7 +472,7 @@ function parseEntity(
     return entity
   }
 
-  if (options && (!definition || typeof definition !== 'object' || Array.isArray(definition))) {
+  if (nouns && (!definition || typeof definition !== 'object' || Array.isArray(definition))) {
     throw new TypeError(`${name}: expected a Noun declaration`)
   }
 
@@ -461,7 +484,7 @@ function parseEntity(
   for (const [fieldName, fieldDef] of Object.entries(definition)) {
     // Handle $type metadata
     if (fieldName === '$type') {
-      if (options && typeof fieldDef !== 'string') {
+      if (nouns && typeof fieldDef !== 'string') {
         throw new TypeError(`${name}.$type: expected a string`)
       }
       $type = fieldDef as string
@@ -475,8 +498,9 @@ function parseEntity(
     }
 
     // Parse field definition
-    if (options) {
-      fields.set(fieldName, parseNounField(name, fieldName, fieldDef))
+    if (nouns) {
+      const context = { path: `${name}.${fieldName}`, nouns }
+      fields.set(fieldName, parseNounField(fieldName, fieldDef, context))
     } else if (typeof fieldDef === 'string' || Array.isArray(fieldDef)) {
       fields.set(fieldName, parseField(fieldName, fieldDef as string | [string]))
     }
@@ -500,6 +524,7 @@ function parseEntity(
  * value. Use ## for an indexed, unique value. Inline choices are literal,
  * as in Digital Objects. In "A | B!" the second label is "B!". Use a
  * named enum such as "enum<Status>!" to apply a field modifier.
+ * Primitive names may be capitalized. A declared Noun takes a capitalized name first.
  * References support { ref, required?, array? } and $ directives stay separate.
  * Validate the resulting graph against the supplied entity set with validateGraph.
  */
@@ -598,7 +623,7 @@ export function Graph(input: NounInput, options: NounOptions | undefined = undef
 
   // First pass: parse all entities
   for (const [entityName, definition] of Object.entries(input)) {
-    const entity = parseEntity(entityName, definition, options)
+    const entity = parseEntity(entityName, definition, options && input)
     entities.set(entityName, entity)
 
     // Collect type URIs

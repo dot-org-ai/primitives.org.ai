@@ -92,7 +92,10 @@ describe('Graph noun@1 profile', () => {
       { Note: { state: 'Open | Closed! = "Closed!"', tag: 'A|B##', kind: 'enum<Label>!' } },
       options
     ).entities.get('Note')!.fields
-    expect(fields.get('state')).toMatchObject({ enumValues: ['Open', 'Closed!'], default: 'Closed!' })
+    expect(fields.get('state')).toMatchObject({
+      enumValues: ['Open', 'Closed!'],
+      default: 'Closed!',
+    })
     expect(fields.get('state')!.isRequired).toBeFalsy()
     expect(fields.get('tag')!.enumValues).toEqual(['A', 'B##'])
     expect(fields.get('tag')!.isUnique).toBeFalsy()
@@ -105,6 +108,54 @@ describe('Graph noun@1 profile', () => {
     expect(() => Graph({ Note: { state: 'Open | Closed = Deleted' } }, options)).toThrow(
       'Note.state: default must match a declared choice'
     )
+  })
+
+  it('reads capitalized primitive aliases, parametric types and generics as fields', () => {
+    const fields = Graph(
+      {
+        Invoice: {
+          paid: 'Bool!',
+          total: 'Decimal(10,2)##',
+          tags: 'List<Text>?',
+          rates: 'Map<Text, Decimal>',
+          state: 'Enum<Status>!',
+          lines: 'List<Line>',
+        },
+        Line: {},
+      },
+      options
+    ).entities.get('Invoice')!.fields
+    expect([...fields.values()].filter((field) => field.isRelation)).toEqual([])
+    expect(fields.get('paid')).toMatchObject({ type: 'boolean', isRequired: true })
+    expect(fields.get('total')).toMatchObject({ type: 'decimal', precision: 10, scale: 2 })
+    expect(fields.get('total')!.isUnique).toBe(true)
+    expect(fields.get('tags')).toMatchObject({ type: 'list', elementType: 'text' })
+    expect(fields.get('rates')).toMatchObject({ keyType: 'text', valueType: 'decimal' })
+    expect(fields.get('state')).toMatchObject({ type: 'enum', enumName: 'Status' })
+    expect(fields.get('lines')).toMatchObject({ type: 'list', elementType: 'Line' })
+  })
+
+  it('links to a declared Noun whose name matches a primitive', () => {
+    const input = {
+      Message: { reply: 'Email!', address: 'email', all: 'List<Email>' },
+      Email: { subject: 'Text' },
+    }
+    const graph = Graph(input, options)
+    const fields = graph.entities.get('Message')!.fields
+    expect(fields.get('reply')).toMatchObject({ isRelation: true, relatedType: 'Email' })
+    expect(fields.get('address')).toMatchObject({ type: 'email', isRelation: false })
+    expect(fields.get('all')!.elementType).toBe('Email')
+    expect(getReferencingEntities(graph, 'Email')).toEqual([{ entity: 'Message', field: 'reply' }])
+  })
+
+  it.each([
+    ['1 | 2 | 3 = 2', '2'],
+    ['true | false = true', 'true'],
+    ['none | null = null', 'null'],
+    ['1 | 2 = "1"', '1'],
+  ])('keeps the default of %s as its declared label', (state, label) => {
+    const field = Graph({ Note: { state } }, options).entities.get('Note')!.fields.get('state')!
+    expect(field.default).toBe(label)
   })
 
   it('keeps legacy Graph calls valid as a map callback', () => {
