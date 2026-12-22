@@ -5122,3 +5122,19 @@ byte-identical to a72e963b. Actual stale/foreign attempts explicitly
 compare retained result snapshots, typed-only suspended semantics
 remain separate from record/array shape projection. No runtime
 or host authority change. Await exact mixed pin.
+
+### Exact mixed existing-operation activation audit
+
+P `d4413f6c8e6c1d8bec418def216d99e6ad40b532` / RPC
+`ba94d7cae5116e09d6e8a84c8b2561116639e5a1`, isolated archive
+`mixed-owned-audit.L8xsjK`, Node/Bun
+`structural-esm-linked-mixed-owned.test.mjs structural-esm-linked-mixed-owned-oracle.test.mjs`
+4/4 each, local experiment dependencies only. Held exact byte match.
+Primitive diff only aggregate-kind admission and shared scalar
+slot access, not execution of new opcodes. Selected ordered
+Record.v and existing Array[0] writes commute publicly but exact
+roles/order held independently; dormant cross-kind denied. Prepared
+mixed 20s scoped full nonterminal at audit.
+Next mixed scalar branch fixture proposal awaits confirmed actual
+gate (branches over individually validated existing operations;
+wrong key in unchosen arm remains statically denied).
