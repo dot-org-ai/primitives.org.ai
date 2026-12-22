@@ -1,4 +1,5 @@
 import { assert, describe, expect, test, vi } from 'vitest'
+import { createUndoSuite } from './undo-suite.js'
 import { DB, createEntityOperations, createMemoryProvider, setProvider } from '../src/index.js'
 import { createRequestLoader, clearRequestLoader, loadEntity } from '../src/dataloader.js'
 import {
@@ -1054,4 +1055,56 @@ describe('durable request isolation', () => {
     patch.details.buyer = 'bob'
     await expect(pending).resolves.toMatchObject({ details: { buyer: 'alice' } })
   })
+})
+
+/** One journal that keeps the last version of each record and the links in force */
+function journal() {
+  const versions = new Map<string, Version>()
+  const links = new Map<string, Set<string>>()
+  let seq = 0
+  let head = ZERO
+  const client: DurableClient = {
+    owner: () => ({
+      async get(type, id) {
+        return versions.get(`${type}/${id}`) ?? null
+      },
+      async mutate({ act, key, step, type, id, event, expected, data, rels = [], deleted = 0 }) {
+        const name = `${type}/${id}`
+        const prev = versions.get(name)
+        if (expected !== (prev?.seq ?? '0')) throw Error('version_conflict')
+        for (const rel of rels) {
+          const link = `${name}.${rel.verb}`
+          if (!links.has(link)) links.set(link, new Set())
+          if (rel.deleted) links.get(link)!.delete(rel.ref)
+          else links.get(link)!.add(rel.ref)
+        }
+        const version = sealVersion({
+          ...route,
+          ...{ actor: 'user', session: 's', source: 'test', act, step, type, id, event, rels },
+          ...{ seq: String(++seq), ts: seq, prev: head, deleted, content: '' },
+          data: data ?? prev?.data ?? '{}',
+        })
+        versions.set(name, version)
+        head = version.digest
+        return {
+          ...route,
+          ...{ seq: version.seq, digest: version.digest, act, key, step },
+          ...{ inputHash: ZERO, result: {} },
+        }
+      },
+    }),
+    query: () => Promise.reject(Error('unused')),
+  }
+  return { client, links }
+}
+
+let current: ReturnType<typeof journal>
+createUndoSuite('DurableProvider', {
+  factory() {
+    current = journal()
+    return createDurableProvider({ client: current.client, scope, route: () => 'one' })
+  },
+  relatesMissingRecords: false,
+  relatedIds: async (_provider, type, id, verb) =>
+    [...(current.links.get(`${type}/${id}.${verb}`) ?? [])].map((ref) => ref.split(':').at(-1)),
 })

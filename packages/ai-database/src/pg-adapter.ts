@@ -132,7 +132,7 @@ import {
   validateListOptions,
   validateSearchOptions,
 } from './validation.js'
-import { EntityNotFoundError } from './errors.js'
+import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
 
 // =============================================================================
@@ -145,6 +145,9 @@ import { updateEntity } from './merge-entity.js'
  * Returns rows as plain objects. Both `@neondatabase/serverless`'s `neon()`
  * function and `postgres.js`'s `sql.unsafe()` (used through
  * {@link createPgClientExecutor}) match this signature.
+ *
+ * Must return the rows of `INSERT ... RETURNING` too. create() reads them to tell whether the id
+ * was free, and reports a conflict when there are none.
  *
  * @param sql - Parameterised SQL with `$1`, `$2`, ... placeholders.
  * @param params - Positional parameter values. May be `undefined` for queries
@@ -533,11 +536,14 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const now = new Date().toISOString()
     const payload = { ...data, createdAt: now, updatedAt: now }
 
-    await this.executor(
+    // An id is unique in its namespace, whatever its type
+    const inserted = await this.executor(
       `INSERT INTO ${this.schema}.things (ns, id, type, data) VALUES ($1, $2, $3, $4::jsonb)
-       ON CONFLICT ON CONSTRAINT things_pk DO NOTHING`,
+       ON CONFLICT ON CONSTRAINT things_pk DO NOTHING
+       RETURNING id`,
       [this.namespace, entityId, type, JSON.stringify(payload)]
     )
+    if (inserted.length === 0) throw new EntityAlreadyExistsError(type, entityId, 'create')
 
     return { ...payload, $id: entityId, $type: type }
   }
@@ -585,6 +591,14 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       [this.namespace, id]
     )
     return true
+  }
+
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    await this.executor(
+      `DELETE FROM ${this.schema}.things
+       WHERE ns = $1 AND type = $2 AND id = $3 AND data->>'createdAt' = $4`,
+      [this.namespace, type, id, created['createdAt']]
+    )
   }
 
   // ===========================================================================

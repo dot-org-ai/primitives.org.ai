@@ -120,7 +120,7 @@ import {
   validateListOptions,
   validateSearchOptions,
 } from './validation.js'
-import { EntityNotFoundError } from './errors.js'
+import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
 
 // =============================================================================
@@ -340,6 +340,22 @@ function asString(value: unknown): string | undefined {
 }
 
 /**
+ * ReplacingMergeTree keeps the highest version. An update uses the time in milliseconds. A create
+ * uses this minus the time, which is lower than any update since 2024 (and positive until 2077), so
+ * the earlier of two creations of one id wins a merge and the later one sees it.
+ */
+const FIRST_CREATE_WINS = 3.4e12
+
+/**
+ * An ISO timestamp with six random digits after the milliseconds. It tells apart two creations of
+ * one id in the same millisecond, which ClickHouse cannot prevent.
+ */
+function uniqueTimestamp(date: Date): string {
+  const [random] = crypto.getRandomValues(new Uint32Array(1))
+  return date.toISOString().replace('Z', `${String(random! % 1e6).padStart(6, '0')}Z`)
+}
+
+/**
  * Format a Date as ClickHouse `DateTime64(3)`-compatible literal:
  * `'2026-05-05 12:34:56.789'`.
  */
@@ -512,6 +528,20 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     })
   }
 
+  /** Ids this instance is creating */
+  private readonly creating = new Set<string>()
+
+  /**
+   * Create an entity, and reject an id that exists.
+   *
+   * ClickHouse has no unique constraint, so this looks, inserts, and looks again for the row of a
+   * concurrent create(). The one that finds another row gives up its own, so of two instances that
+   * create one id at the same moment, one or none succeeds.
+   *
+   * What remains: the later create() can replace the earlier one, which had succeeded, if the two
+   * have the same millisecond or clocks that disagree and ClickHouse merges them before the
+   * later one has removed its row. Replicas that lag can also hide the other row. Use Postgres or a Durable Object where ids must be claimed safely.
+   */
   async create(
     type: string,
     id: string | undefined,
@@ -521,10 +551,42 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     if (id !== undefined) validateEntityId(id)
     validateEntityData(data)
 
-    const entityId = id ?? genId()
+    if (id === undefined) return this.insertNew(type, genId(), data)
+    const key = JSON.stringify([type, id])
+    if (this.creating.has(key)) throw new EntityAlreadyExistsError(type, id, 'create')
+    this.creating.add(key)
+    try {
+      if (await this.get(type, id)) throw new EntityAlreadyExistsError(type, id, 'create')
+      const created = await this.insertNew(type, id, data)
+      if (await this.hasOtherCreation(type, id, created['createdAt'])) {
+        await this.undoCreate(type, id, created)
+        throw new EntityAlreadyExistsError(type, id, 'create')
+      }
+      return created
+    } finally {
+      this.creating.delete(key)
+    }
+  }
+
+  /** Reads every stored row of the id, not only the one that wins, to see a concurrent create() */
+  private async hasOtherCreation(type: string, id: string, createdAt: unknown): Promise<boolean> {
+    const text = await this.fetcher(
+      `SELECT count() AS count FROM ${this.database}.things
+       WHERE ns = ${quote(this.namespace)} AND type = ${quote(type)} AND id = ${quote(id)}
+         AND JSONExtractString(data, 'createdAt') != ${quote(String(createdAt))}
+       FORMAT JSON`
+    )
+    return Number(parseJsonResponse<{ count: string }>(text)[0]?.count ?? 0) > 0
+  }
+
+  private async insertNew(
+    type: string,
+    entityId: string,
+    data: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
     const now = new Date()
     const nowIso = now.toISOString()
-    const payload = { ...data, createdAt: nowIso, updatedAt: nowIso }
+    const payload = { ...data, createdAt: uniqueTimestamp(now), updatedAt: nowIso }
 
     // INSERT via JSONEachRow body
     const row = {
@@ -534,7 +596,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       data: JSON.stringify(payload),
       created_at: chDateTime(now),
       updated_at: chDateTime(now),
-      version: now.getTime(),
+      version: FIRST_CREATE_WINS - now.getTime(),
     }
     await this.fetcher(
       `INSERT INTO ${this.database}.things (ns, id, type, data, created_at, updated_at, version) FORMAT JSONEachRow`,
@@ -598,6 +660,17 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       )} AND (subject = ${quote(id)} OR object = ${quote(id)})`
     )
     return true
+  }
+
+  /** Matches the rows this create() wrote and its updates, not those of a concurrent create() */
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    await this.fetcher(
+      `DELETE FROM ${this.database}.things WHERE ns = ${quote(this.namespace)} AND type = ${quote(
+        type
+      )} AND id = ${quote(id)} AND JSONExtractString(data, 'createdAt') = ${quote(
+        String(created['createdAt'])
+      )}`
+    )
   }
 
   // ===========================================================================

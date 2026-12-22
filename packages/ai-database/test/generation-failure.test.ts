@@ -241,7 +241,7 @@ describe('a cascade', () => {
 
   it('says which records it could not remove', async () => {
     answer('Member')
-    vi.spyOn(provider, 'delete').mockRejectedValue(new Error('read only'))
+    vi.spyOn(provider, 'undoCreate').mockRejectedValue(new Error('read only'))
 
     await expect(open(Company).Company.create('c', { name: 'Acme' }, { cascade: true }))
       .rejects //

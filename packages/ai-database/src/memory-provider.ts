@@ -16,6 +16,7 @@ import type {
   HybridSearchOptions,
 } from './schema.js'
 import type { Transaction } from './schema/provider.js'
+import { recordWrites } from './schema/recorded-writes.js'
 import {
   cosineSimilarity,
   computeRRF,
@@ -1300,13 +1301,21 @@ export class MemoryProvider implements DBProvider {
     validateTypeName(type)
     validateEntityId(id)
 
-    const store = this.getTypeStore(type)
+    if (!(await this.remove(type, id))) return false
 
-    if (!store.has(id)) {
-      return false
+    // Clean up relations
+    for (const [key, targets] of this.relations) {
+      if (key.startsWith(`${type}:${id}:`)) {
+        this.relations.delete(key)
+      }
+      targets.delete(`${type}:${id}`)
     }
+    return true
+  }
 
-    store.delete(id)
+  /** Delete an entity and its artifacts, but not its relations */
+  private async remove(type: string, id: string): Promise<boolean> {
+    if (!this.getTypeStore(type).delete(id)) return false
 
     // Emit type-specific and global events
     const eventData = { $id: id, $type: type }
@@ -1321,18 +1330,15 @@ export class MemoryProvider implements DBProvider {
       objectData: eventData,
     })
 
-    // Clean up relations
-    for (const [key, targets] of this.relations) {
-      if (key.startsWith(`${type}:${id}:`)) {
-        this.relations.delete(key)
-      }
-      targets.delete(`${type}:${id}`)
-    }
-
     // Clean up artifacts
     await this.deleteArtifact(`${type}/${id}`)
 
     return true
+  }
+
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    const stored = this.getTypeStore(type).get(id)
+    if (stored && stored['createdAt'] === created['createdAt']) await this.remove(type, id)
   }
 
   // ===========================================================================
@@ -2142,6 +2148,7 @@ export class MemoryTransaction implements Transaction {
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }
+    if (id && (await this.get(type, id))) throw new EntityAlreadyExistsError(type, id, 'create')
     this.getBuffer(type).set(entityId, entity)
     const result = { ...entity, $id: entityId, $type: type }
     this.ops.push({ kind: 'create', type, id: entityId, data, result })
@@ -2203,20 +2210,29 @@ export class MemoryTransaction implements Transaction {
     this.assertActive()
     this.committed = true
 
-    // Replay all operations against the real provider
+    const { provider, undo } = recordWrites(this.provider)
+    try {
+      await this.replay(provider)
+    } catch (error) {
+      // Creates, updates and relations are taken back. A delete is not.
+      throw await undo(error)
+    }
+  }
+
+  private async replay(provider: DBProvider): Promise<void> {
     for (const op of this.ops) {
       switch (op.kind) {
         case 'create':
-          await this.provider.create(op.type, op.id, op.data)
+          await provider.create(op.type, op.id, op.data)
           break
         case 'update':
-          await this.provider.update(op.type, op.id, op.data)
+          await provider.update(op.type, op.id, op.data)
           break
         case 'delete':
-          await this.provider.delete(op.type, op.id)
+          await provider.delete(op.type, op.id)
           break
         case 'relate':
-          await this.provider.relate(
+          await provider.relate(
             op.fromType,
             op.fromId,
             op.relation,

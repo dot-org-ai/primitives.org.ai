@@ -20,6 +20,7 @@
  * Integration tests against a real ClickHouse instance are out of scope.
  */
 
+import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   ClickHouseProvider,
@@ -240,6 +241,8 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
       if (/FROM\s+\w+\.actions/i.test(trimmed)) {
         return jsonResp(queryActionsFromStore(store, trimmed))
       }
+      // The store keeps one row per id, so there is never a second creation to find
+      if (/^SELECT count\(\)/i.test(trimmed)) return jsonResp([{ count: '0' }])
       // things reads
       if (/FROM\s+\w+\.things/i.test(trimmed)) {
         return jsonResp(queryThingsFromStore(store, trimmed))
@@ -254,7 +257,10 @@ function makeFakeFetcher(store: FakeChStore): ClickHouseHttpFetcher {
         const ns = matchEq(trimmed, 'ns') ?? ''
         const type = matchEq(trimmed, 'type') ?? ''
         const id = matchEq(trimmed, 'id') ?? ''
-        store.things.delete(store.thingKey(ns, type, id))
+        const createdAt = trimmed.match(/'createdAt'\) = '([^']+)'/)?.[1]
+        const key = store.thingKey(ns, type, id)
+        if (createdAt && store.things.get(key)?.data['createdAt'] !== createdAt) return ''
+        store.things.delete(key)
         return ''
       }
       if (/FROM\s+\w+\.actions/i.test(trimmed)) {
@@ -1206,4 +1212,9 @@ describe('ClickHouseProvider — Tier 4 vector search', () => {
     expect(hits[0]?.entity['title']).toBe('Alpha')
     expect(hits[0]?.entity['words']).toBe(3)
   })
+})
+
+createUndoSuite('ClickHouseProvider', {
+  factory: () =>
+    new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' }),
 })
