@@ -183,6 +183,7 @@ export interface Env {
  * NS - Namespace Durable Object
  */
 export class NS implements DigitalObjectsProvider {
+  private storage: DurableObjectStorage
   private sql: SqlStorage
   private initialized = false
 
@@ -191,6 +192,7 @@ export class NS implements DigitalObjectsProvider {
   private verbCache = new Map<string, Verb>()
 
   constructor(ctx: DurableObjectState, _env: Env) {
+    this.storage = ctx.storage
     this.sql = ctx.storage.sql
   }
 
@@ -701,7 +703,11 @@ export class NS implements DigitalObjectsProvider {
 
   async get<T>(id: string): Promise<Thing<T> | null> {
     await this.ensureInitialized()
+    return this.readThing<T>(id)
+  }
 
+  /** Read synchronously, so that a transaction can call it. */
+  private readThing<T>(id: string): Thing<T> | null {
     const rows = [...this.sql.exec('SELECT * FROM things WHERE id = ?', id)]
     if (rows.length === 0) return null
 
@@ -1046,9 +1052,8 @@ export class NS implements DigitalObjectsProvider {
     const now = Date.now()
     const results: Thing<T>[] = []
 
-    // Use a transaction for atomic batch insert
-    this.sql.exec('BEGIN TRANSACTION')
-    try {
+    // All or nothing: a throw inside rolls the batch back
+    this.storage.transactionSync(() => {
       for (const item of items) {
         const thingId = crypto.randomUUID()
         this.sql.exec(
@@ -1068,11 +1073,7 @@ export class NS implements DigitalObjectsProvider {
           updatedAt: new Date(now),
         })
       }
-      this.sql.exec('COMMIT')
-    } catch (error) {
-      this.sql.exec('ROLLBACK')
-      throw error
-    }
+    })
 
     return results
   }
@@ -1090,11 +1091,10 @@ export class NS implements DigitalObjectsProvider {
     const now = Date.now()
     const results: Thing<T>[] = []
 
-    // Use a transaction for atomic batch update
-    this.sql.exec('BEGIN TRANSACTION')
-    try {
+    // All or nothing: a throw inside rolls the batch back
+    this.storage.transactionSync(() => {
       for (const { id, data } of updates) {
-        const existing = await this.get<T>(id)
+        const existing = this.readThing<T>(id)
         if (!existing) throw new NotFoundError('Thing', id)
 
         const updated = { ...existing.data, ...data } as T
@@ -1110,11 +1110,7 @@ export class NS implements DigitalObjectsProvider {
           updatedAt: new Date(now),
         })
       }
-      this.sql.exec('COMMIT')
-    } catch (error) {
-      this.sql.exec('ROLLBACK')
-      throw error
-    }
+    })
 
     return results
   }
@@ -1130,18 +1126,13 @@ export class NS implements DigitalObjectsProvider {
 
     const results: boolean[] = []
 
-    // Use a transaction for atomic batch delete
-    this.sql.exec('BEGIN TRANSACTION')
-    try {
+    // All or nothing: a throw inside rolls the batch back
+    this.storage.transactionSync(() => {
       for (const id of ids) {
         const result = this.sql.exec('DELETE FROM things WHERE id = ?', id)
         results.push(result.rowsWritten > 0)
       }
-      this.sql.exec('COMMIT')
-    } catch (error) {
-      this.sql.exec('ROLLBACK')
-      throw error
-    }
+    })
 
     return results
   }
@@ -1161,9 +1152,8 @@ export class NS implements DigitalObjectsProvider {
     const now = Date.now()
     const results: Action<T>[] = []
 
-    // Use a transaction for atomic batch insert
-    this.sql.exec('BEGIN TRANSACTION')
-    try {
+    // All or nothing: a throw inside rolls the batch back
+    this.storage.transactionSync(() => {
       for (const action of actions) {
         const id = crypto.randomUUID()
         this.sql.exec(
@@ -1189,11 +1179,7 @@ export class NS implements DigitalObjectsProvider {
           completedAt: new Date(now),
         })
       }
-      this.sql.exec('COMMIT')
-    } catch (error) {
-      this.sql.exec('ROLLBACK')
-      throw error
-    }
+    })
 
     return results
   }

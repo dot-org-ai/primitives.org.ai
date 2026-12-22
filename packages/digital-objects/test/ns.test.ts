@@ -37,6 +37,10 @@ const createMockSqlStorage = (): MockSqlStorage => {
     lastQuery = sql
     lastParams = params
 
+    // Workers refuse these statements. Transactions go through storage.transactionSync().
+    if (/^\s*(BEGIN|COMMIT|ROLLBACK|SAVEPOINT)\b/i.test(sql))
+      throw new Error('To execute a transaction, please use state.storage.transactionSync()')
+
     // Handle CREATE TABLE / CREATE INDEX (schema initialization)
     if (sql.includes('CREATE TABLE') || sql.includes('CREATE INDEX')) {
       return { rowsWritten: 0, [Symbol.iterator]: () => [][Symbol.iterator]() }
@@ -299,6 +303,8 @@ const createMockSqlStorage = (): MockSqlStorage => {
 const createMockState = (mockSql: MockSqlStorage) => ({
   storage: {
     sql: mockSql,
+    // batch.integration.ts covers rollback, on real Durable Objects
+    transactionSync: <T>(run: () => T): T => run(),
   },
 })
 
