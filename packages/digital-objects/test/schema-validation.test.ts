@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { createMemoryProvider } from '../src/memory-provider.js'
-import type { DigitalObjectsProvider, FieldDefinition } from '../src/types.js'
+import type { DigitalObjectsProvider } from '../src/types.js'
 import { ValidationError } from '../src/errors.js'
 
 describe('Schema Validation', () => {

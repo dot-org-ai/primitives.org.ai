@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { createDBProviderAdapter, type DBProvider } from '../src/ai-database-adapter.js'
 import { MemoryProvider } from '../src/memory-provider.js'
 
@@ -15,11 +15,7 @@ describe('ai-database Adapter', () => {
     it('should retrieve an entity by type and id', async () => {
       // Setup: create a thing directly in the memory provider
       await memoryProvider.defineNoun({ name: 'User' })
-      const thing = await memoryProvider.create(
-        'User',
-        { name: 'Alice', email: 'alice@example.com' },
-        'user-1'
-      )
+      await memoryProvider.create('User', { name: 'Alice', email: 'alice@example.com' }, 'user-1')
 
       // Test: get via adapter
       const entity = await adapter.get('User', 'user-1')

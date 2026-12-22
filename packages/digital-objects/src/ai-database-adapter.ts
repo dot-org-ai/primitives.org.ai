@@ -83,7 +83,7 @@ function thingToEntity<T>(
  * Extract data from entity (remove $id, $type)
  */
 function entityToData(entity: Record<string, unknown>): Record<string, unknown> {
-  const { $id, $type, ...data } = entity
+  const { $id: _id, $type: _type, ...data } = entity
   return data
 }
 
