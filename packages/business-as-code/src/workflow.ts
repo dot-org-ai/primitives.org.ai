@@ -162,42 +162,51 @@ export function isWebhookTrigger(trigger: WorkflowTrigger): boolean {
   return trigger.type === 'webhook'
 }
 
+const WAIT_UNITS = new Map<string, number>(
+  (
+    [
+      [1, 'ms msec msecs millis millisecond milliseconds'],
+      [1000, 's sec secs second seconds'],
+      [60 * 1000, 'm min mins minute minutes'],
+      [60 * 60 * 1000, 'h hr hrs hour hours'],
+      [24 * 60 * 60 * 1000, 'd day days'],
+      [7 * 24 * 60 * 60 * 1000, 'w wk wks week weeks'],
+    ] as const
+  ).flatMap(([size, names]) => names.split(' ').map((name) => [name, size] as const))
+)
+
 /**
  * Parse wait duration to milliseconds
+ *
+ * Reads one amount (`5 min`, `1.5 hours`), amounts in a row (`1h30m`) or the upper end of a range
+ * (`5-10 minutes`), and ignores the words around them. Text without a number returns 0.
+ *
+ * @throws {RangeError} If an amount has no unit or an unknown one, such as `2 months`. Returning 0
+ * would skip the wait.
  */
 export function parseWaitDuration(duration: string): number {
-  const match = duration.match(
-    /(\d+(?:\.\d+)?)\s*(ms|millisecond|milliseconds|s|second|seconds|m|minute|minutes|h|hour|hours|d|day|days)\b/
-  )
-  if (!match) return 0
+  const text = duration.replace(/\d+(?:\.\d+)?\s*(?:-|–|to)\s*(?=\.?\d)/g, '')
+  const unreadable = () => new RangeError(`Cannot read the wait duration "${duration}"`)
+  let total: number | undefined
+  let end = 0
 
-  const value = parseFloat(match[1] || '0')
-  const unit = match[2]
-
-  switch (unit) {
-    case 'ms':
-    case 'millisecond':
-    case 'milliseconds':
-      return value
-    case 's':
-    case 'second':
-    case 'seconds':
-      return value * 1000
-    case 'm':
-    case 'minute':
-    case 'minutes':
-      return value * 60 * 1000
-    case 'h':
-    case 'hour':
-    case 'hours':
-      return value * 60 * 60 * 1000
-    case 'd':
-    case 'day':
-    case 'days':
-      return value * 24 * 60 * 60 * 1000
-    default:
-      return 0
+  for (const match of text.matchAll(/(\d{1,3}(?:,\d{3})+|\d*\.?\d+)\s*([a-z]*)/gi)) {
+    const [whole, amount = '', unit = ''] = match
+    // Words end the duration, as in "5 minutes after 2 failures".
+    if (total !== undefined && !/^(?:\s|,|and)*$/.test(text.slice(end, match.index))) break
+    // A capital M could mean months, so single letters must be lowercase.
+    const size = WAIT_UNITS.get(unit.length > 1 ? unit.toLowerCase() : unit)
+    if (size === undefined) {
+      // A bare number before the duration is not an amount, as in "Step 2: 5 minutes".
+      if (unit === '' && total === undefined) continue
+      throw unreadable()
+    }
+    total = (total ?? 0) + Number(amount.replaceAll(',', '')) * size
+    end = match.index + whole.length
   }
+
+  if (total === undefined && /[1-9]/.test(text)) throw unreadable()
+  return total ?? 0
 }
 
 /**

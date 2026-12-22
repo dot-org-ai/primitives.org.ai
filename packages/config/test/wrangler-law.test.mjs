@@ -18,13 +18,18 @@ function exportedNames(path) {
   })
 }
 
-const configs = readdirSync(root, { withFileTypes: true })
+const files = readdirSync(root, { withFileTypes: true })
   .filter((entry) => entry.isDirectory())
   .flatMap(({ name }) =>
     readdirSync(root + name)
-      .filter((file) => /^wrangler.*\.jsonc$/.test(file))
+      .filter((file) => /^wrangler.*\.(jsonc|toml)$/.test(file))
       .map((file) => `${name}/${file}`)
   )
+const configs = files.filter((file) => file.endsWith('.jsonc'))
+const tomlConfigs = files.filter((file) => file.endsWith('.toml'))
+
+// This repository has no TOML parser, so a Worker with Durable Objects must use .jsonc
+const mentionsDurableObjects = (toml) => /^[^#\n]*durable_objects/m.test(toml)
 
 function violations(path) {
   const { config, error } = ts.parseConfigFileTextToJson(path, readFileSync(root + path, 'utf8'))
@@ -48,4 +53,15 @@ function violations(path) {
 test('every bound Durable Object class is exported and registered', () => {
   assert.ok(configs.includes('digital-tasks/wrangler.jsonc'), 'package configurations not found')
   assert.deepEqual(configs.flatMap(violations), [])
+})
+
+test('no .toml configuration binds a Durable Object, because only .jsonc is checked', () => {
+  assert.ok(mentionsDurableObjects('[[durable_objects.bindings]]'))
+  assert.ok(mentionsDurableObjects('[env.staging]\ndurable_objects = { bindings = [] }'))
+  assert.ok(!mentionsDurableObjects('# durable_objects'))
+  assert.ok(tomlConfigs.includes('ai-tests/wrangler.toml'), '.toml configurations not found')
+  const binding = tomlConfigs.filter((path) =>
+    mentionsDurableObjects(readFileSync(root + path, 'utf8'))
+  )
+  assert.deepEqual(binding, [])
 })

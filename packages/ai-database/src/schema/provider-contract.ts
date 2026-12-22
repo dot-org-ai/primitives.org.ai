@@ -77,7 +77,8 @@ export interface DBProvider {
   search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
 
   /**
-   * Create an entity. A provider that keeps `createdAt` and `updatedAt` sets both itself and
+   * Create an entity. Rejects with an error that isEntityExistsError() recognizes when the id is
+   * taken, and then changes nothing. A provider that keeps `createdAt` and `updatedAt` sets both itself and
    * ignores values in `data`, here and in update(). Store a date of your own under another name.
    */
   create(
@@ -116,6 +117,22 @@ export interface DBProvider {
     toType: string,
     toId: string
   ): Promise<void>
+
+  /**
+   * Take back a create() (optional). Removes the entity only if it is still the one that create()
+   * returned as `created`, which is that same object, and never touches relations. Does nothing when the entity is gone or
+   * belongs to another caller. Without this method, undo leaves records with a caller's own id.
+   */
+  undoCreate?(type: string, id: string, created: Record<string, unknown>): Promise<void>
+
+  /** Whether a relation exists (optional). For providers whose related() cannot answer that. */
+  hasRelation?(
+    fromType: string,
+    fromId: string,
+    relation: string,
+    toType: string,
+    toId: string
+  ): Promise<boolean>
 
   /** Begin a transaction (optional - not all providers support this) */
   beginTransaction?(): Promise<Transaction>

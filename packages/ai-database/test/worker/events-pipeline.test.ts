@@ -757,6 +757,24 @@ describe('Events - replay for rebuilding state', () => {
     expect(data['count']).toBe(3)
   })
 
+  it('should leave out fields that an update removed', async () => {
+    await doJSON(stub, '/data/post-1', { data: { title: 'v4' }, remove: ['count'] }, 'PATCH')
+    const res = await doJSON(stub, '/events/rebuild', { object: 'Post/post-1' })
+    expect(((await res.json()) as Record<string, unknown>).data).toEqual({ title: 'v4' })
+  })
+
+  it('should rebuild a record that breaks the current schema, and say so', async () => {
+    const schema = await doJSON(stub, '/schema', { Post: { title: 'string', author: 'string' } })
+    expect(schema.ok).toBe(true)
+
+    const res = await doJSON(stub, '/events/rebuild', { object: 'Post/post-1' })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      data: { title: 'v3', count: 3 },
+      schemaErrors: [expect.stringContaining('author')],
+    })
+  })
+
   it('should replay events in chronological order', async () => {
     const res = await doRequest(stub, '/events?object=Post/post-1&order=asc')
     expect(res.status).toBe(200)

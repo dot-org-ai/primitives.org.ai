@@ -354,6 +354,28 @@ describe('Core Schema: _data UPDATE', () => {
     expect(res.status).toBe(400)
   })
 
+  it('should undo an insert only for the record that was inserted', async () => {
+    const insert = (id: string) => insertData(stub, { id, type: 'Post', data: { title: id } })
+    await insert('undo-1')
+    await insert('undo-2')
+    await doJSON(stub, '/rels', { from_id: 'undo-2', relation: 'cites', to_id: 'undo-1' })
+    const { created_at } = (await (await doRequest(stub, '/data/undo-1')).json()) as {
+      created_at: string
+    }
+    const undo = async (body: Record<string, unknown>) =>
+      (await doJSON(stub, '/data/undo-1/undo-create', body)).json()
+
+    expect(await undo({ type: 'Post', created_at: '2001-01-01T00:00:00.000Z' })).toEqual({
+      deleted: false,
+    })
+    expect(await undo({ type: 'Page', created_at })).toEqual({ deleted: false })
+    expect(await undo({ type: 'Post', created_at })).toEqual({ deleted: true })
+    expect((await doRequest(stub, '/data/undo-1')).status).toBe(404)
+    // Relationships are not part of the insert
+    const rels = await doRequest(stub, '/rels?from_id=undo-2')
+    expect(await rels.json()).toHaveLength(1)
+  })
+
   it('should return 404 when updating non-existent record', async () => {
     const res = await doJSON(
       stub,

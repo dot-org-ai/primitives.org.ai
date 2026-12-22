@@ -1,5 +1,5 @@
 ---
-"ai-database": minor
+'ai-database': minor
 ---
 
 **Breaking:** callers can no longer choose the namespace of `DatabaseService`.
@@ -20,6 +20,18 @@ the new `DATABASE_NAMESPACE` variable and refuses any other name.
 - On a direct instance, await `on()`, `clear()`, `setEmbeddingsConfig()`,
   `setUseAiFunctions()` and `setEmbeddingProvider()`. They now return promises, as
   they always did over RPC.
+- In the exported `DatabaseWorkerService` interface, `on()`, `unsubscribe()`, `clear()`
+  and `setEmbeddingsConfig()` may now return promises. Await them if you call the
+  interface directly.
+
+`createWorkerProvider()` takes an `onError(error, method)` option. It reports a refused
+or failed `on()`, unsubscribe or `setEmbeddingsConfig()`, which return no promise. The
+default is `console.error`. `on()` now throws for an invalid pattern, and a failing
+event handler now fails the `emit()` that called it, as with the in-memory provider. A
+subscriber whose `authorize` check takes longer than 5 seconds misses that event.
 
 This service keeps its data in memory, so there is nothing to migrate. `DatabaseDO`
 and the names of its objects are not affected.
+
+A handler passed to `on()` over RPC now receives events. Before, Workers RPC released
+it when `on()` returned, and every matching `emit()` then failed.

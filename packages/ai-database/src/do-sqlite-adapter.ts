@@ -724,6 +724,14 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     return result.deleted === true
   }
 
+  async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    await this.doFetch(
+      { type },
+      `/data/${encodeURIComponent(id)}/undo-create`,
+      DOSqliteAdapter.jsonInit('POST', { type, created_at: created['createdAt'] })
+    )
+  }
+
   // ===========================================================================
   // Tier 2 — relationships / graph traversal
   // ===========================================================================

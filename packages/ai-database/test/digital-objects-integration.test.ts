@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
+import { createUndoSuite } from './undo-suite.js'
 import { createDigitalObjectsProvider, setProvider, DB } from '../src/index.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import { dynamicDB } from './utils/dynamic-db.js'
@@ -544,4 +545,11 @@ describe('digital-objects Integration', () => {
       expect(result?.['field4']).toBe(4)
     })
   })
+})
+
+createUndoSuite('digital-objects', {
+  factory: createDigitalObjectsProvider,
+  // related() filters by the type of the target here
+  relatedIds: async (provider, _type, id, verb) =>
+    (await provider.related('Person', id, verb)).map((row) => row['$id']),
 })

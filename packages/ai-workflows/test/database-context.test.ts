@@ -48,6 +48,7 @@ class MemoryDatabaseProvider implements DatabaseProvider {
   ): Promise<Record<string, unknown>> {
     const store = this.getStore(type)
     const entityId = id ?? `id-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    if (store.has(entityId)) throw new Error(`Entity already exists: ${type}/${entityId}`)
     const record = { ...data, $id: entityId, $type: type }
     store.set(entityId, record)
     return record

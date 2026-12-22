@@ -20,6 +20,7 @@
  * dependency so the adapter remains testable in plain Node.
  */
 
+import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
   DOSqliteAdapter,
@@ -97,6 +98,15 @@ class MockDO {
         }
         this.entities.set(id, entity)
         return jsonResponse(entity)
+      }
+
+      const undoMatch = path.match(/^\/data\/([^/]+)\/undo-create$/)
+      if (undoMatch && method === 'POST') {
+        const id = decodeURIComponent(undoMatch[1]!)
+        const body = (await req.json()) as { type: string; created_at: string }
+        const entity = this.entities.get(id)
+        const ours = entity?.type === body.type && entity.created_at === body.created_at
+        return jsonResponse({ deleted: ours && this.entities.delete(id) })
       }
 
       // /data/:id
@@ -1018,4 +1028,9 @@ describe('DOSqliteAdapter — Tier 4 vector search (Vectorize sidecar)', () => {
       expect(bound.capabilities.vectorSearch).toBeDefined()
     })
   })
+})
+
+createUndoSuite('DOSqliteAdapter', {
+  factory: () => new DOSqliteAdapter({ namespace: new MockNamespace(), defaultCascadeId: 'c-1' }),
+  relatesMissingRecords: false,
 })

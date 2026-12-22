@@ -454,8 +454,9 @@ const BILL = 'obligation:'
  * Replay a seller's ordered, append-only settlement history. The host supplies the
  * clock and scope, authenticates `by` and names the observers whose payment evidence
  * counts. Each observer must be independent of every party whose movement it reports. The
- * replay refuses the seller, and anyone confirming, cancelling or returning a movement of
- * its own, but it cannot see that two names belong to one owner. Nothing here moves money. Confirm the result against independent statements
+ * replay refuses the seller, anyone confirming, cancelling or returning a movement of its
+ * own, and a supplier undoing a payment of its bill. It cannot see that two names belong to
+ * one owner. Nothing here moves money. Confirm the result against independent statements
  * with `settlementBookEvents` and `replayBooks`.
  */
 export function replaySettlement(
@@ -628,6 +629,12 @@ export function replaySettlement(
   }
   const independent = (by: string, party: string | undefined) =>
     check(by !== party, 'A party cannot observe its own movement')
+  /** Undoing a payment reopens the bill, so its supplier could collect twice. */
+  const notSupplier = (by: string, obligation: string | null) =>
+    check(
+      obligation === null || by !== find(obligations, obligation, 'obligation').supplier,
+      'A supplier cannot undo a payment of its own bill'
+    )
   function observed(by: string, evidence: string) {
     check(observers.includes(by), 'Untrusted payment evidence')
     check(!movements.has(evidence), 'Evidence already recorded')
@@ -874,6 +881,7 @@ export function replaySettlement(
         check(observers.includes(by), 'Untrusted payment evidence')
         const attempt = find(attempts, event.attempt, 'attempt')
         independent(by, attempt.by)
+        notSupplier(by, attempt.obligation)
         check(attempt.status === 'pending', 'Attempt already resolved')
         attempt.status = 'cancelled'
         reserve(attempt, -attempt.amount)
@@ -907,6 +915,7 @@ export function replaySettlement(
         observed(by, event.evidence)
         check(!original.reverses, 'Cannot reverse a reversal')
         independent(by, movers.get(original.evidence))
+        notSupplier(by, original.obligation)
         const amount = minorUnits(event.price, original.currency)
         // The collector's record counts for a refund as it does for the charge.
         if (original.kind === 'charge')
