@@ -4632,3 +4632,26 @@ Both abrupt cases end live5/cleaned1 with no publish; separate model
 requires private exact origin, held write, and no premature terminal.
 Dormant nonnumeric helper call TS2345 is never executed. No general
 region composition, portable admission or paired transport inferred here.
+
+### Lazy guard exact evidence consolidation
+
+RPC `4cd03a430e7603f85cc66c8b291cda991bce1f2e` / unchanged
+`0ec379be5d54dda8db5b098006cfa54047c1d9df`, independently archived
+`lazy-evidence-audit.O1Z2tA`. Common checker and companion test
+byte-identical to `02142bc8939e83c5d0b7f821c9f36eea97ecc089`.
+Node and Bun `structural-esm-lazy-guard-{common,evidence}.test.mjs`
+from the isolated experiment cwd with local dependencies and
+DO_NOT_TRACK, both 3/3. Six actual linked episodes, independent static
+and decoder denials, separate nine normalized held positives.
+Prepared official scoped footer **1088/1089** across 380 files, sole
+historical authored-mock provenance; no corpus, repo-root run or rerun.
+
+Recommended new lane: reuse a validated, activation-keyed counted
+cursor transition in typed/erased linked sync callable worktables, not
+additional helper variants. Existing lexical counted control is
+restricted to lexical owner 0, and the scalar worktable lacks a loop.
+First case one literal small bound, ordinary fallthrough/continue and
+numeric abrupt preserving earlier writes. Equal public results must
+not conflate cursor/target or region prefix. Factor the common
+transition first if necessary; no general loop, cross-language parity
+or machine-checked runtime proof claim.
