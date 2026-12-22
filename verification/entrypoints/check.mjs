@@ -34,6 +34,7 @@ for (const { name, module } of services) {
 
 // Every service with a Durable Object per scope: its binding, scope variable, class and module
 const owners = [
+  ['AGENT_STATE', 'AGENT_SCOPE', 'AgentStateDO', 'autonomous-agents'],
   ['HUMAN_REVIEW_STATE', 'HUMAN_REVIEW_SCOPE', 'HumanReviewStateDO', 'human-in-the-loop'],
   ['PRODUCT_CATALOG', 'PRODUCT_SCOPE', 'ProductCatalogDO', 'digital-products'],
   ['TASK_STATE', 'TASK_SCOPE', 'TaskStateDO', 'digital-tasks'],
