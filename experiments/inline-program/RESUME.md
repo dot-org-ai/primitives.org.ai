@@ -4492,3 +4492,25 @@ syntax. No region override, labels, async, runtime/API or wire edits.
 
 ### Exact nested sync finally actual
 - RPC 0cbd034c9de998442082da104060b4d94d2d0572 / P 18ab01360749c107e95c1b33a8f00703f3a95a9b exact archive `~/esm-v5-recovered.xEu01C/nested-finally-audit.yjE7uA`. Scoped DO_NOT_TRACK=1 local YAML/HELD_TSC and archived ORDINARY_PROGRAM_CUT_ROOT, only named structural-esm-nested-finally-evidence.test.mjs structural-esm-nested-finally-oracle.test.mjs structural-esm-completion-fold-oracle.test.mjs via Node/Bun both6/6. Actual typed/erased exact originals split region path and Completion owner, retained store and no silent unsupported admission. Prepared broader footer still pending audit; preceding region prepared1068/1069 baseline. Independent symbolic schema pending, no runtime edits.
+
+### Nested finally footer and independent symbolic hold
+
+The prepared, experiment-scoped nested finally `bun test` at primitive
+`18ab01360749c107e95c1b33a8f00703f3a95a9b` / RPC
+`0cbd034c9de998442082da104060b4d94d2d0572` ended **1074/1075**
+(372 files). Its sole denial is the already observed authored-mock Test262
+local Git provenance test; no corpus or external work was executed by this audit.
+
+Independent symbolic candidate and 17 forged objects:
+`f35ecf176c003cca29ec9c2aae8db48d371eb540`,
+`structural-esm-completion-symbolic-held.mjs`. Scoped, offline Node and Bun
+against an isolated copy of the prepared checker accepted the alternate
+six-obligation, 24-rewrite derivation and rejected all 17 controls each.
+The alternate proof rewrites the pending prefix *inside* select before its
+normal arm is chosen; both nonempty trace derivations also use inverse
+associativity. Rejections include misuse of the prefix IH at a successor or
+on the cleanup, wrong abrupt selection and origin, dropped or reordered
+effects, and a proof terminating one rewrite early. This is abstract finite
+snoc induction conditional on the rules, not Lean/kernel or unrestricted
+verified compiler/runtime. Actual nested runtime remains bounded to the
+separate linked original fixtures.
