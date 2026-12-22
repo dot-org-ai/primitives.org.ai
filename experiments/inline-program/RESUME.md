@@ -4773,3 +4773,28 @@ Require existing exact bytes, active frame/path on both sides,
 same outward wrong-target negative, unchanged dormant unknown/illegal
 targets and no new admitted labeled syntax until compatibility is
 separately shown.
+
+### Worktable corrective audit and label originals
+
+Initial migration P `80d84616` / RPC `6299be78`, isolated
+`worktable-audit.jdE1hQ` Node/Bun2/2 focused, but prepared full
+**1103/1105** across 389 files: legacy escaped let/var iteration
+closure regression plus historical provenance. Correction P
+`72e9219f4c5bbb741a30904a7f693deaf7050eb2` / RPC
+`cfc56f6d12522ff4d28431f2a6d34761a91f1394` restores private structural
+paths in the existing iterationClosures feature path. Archive
+`worktable-corrected-audit.sgtgGB` used only Node/Bun
+`structural-iteration-closure.test.mjs structural-esm-control-worktable.test.mjs
+structural-control-custody-held.test.mjs` inside durable-follow-up,
+offline local env and DO_NOT_TRACK: both 5/5 including exact paired
+let/var and direct private custody bridge. No new wire probe; broad
+not yet terminal during audit.
+
+Independent original local label alpha hold
+`783b360abd27653f4dac3c8d237e0b3e3703b84e` (strict TS5.9.3,
+erased JS, typed YAML). Six controls: outer / renamed / unlabeled
+× normal cleanup / cleanup override, compare exact same target
+role oracle and native values/store. Dormant invalid target has
+TypeScript label diagnostic before emit and neither language is
+executed there. Scoped Node/Bun 2/2 each. Exact artifact equality
+is an explicit candidate obligation, not proven merely by native output.
