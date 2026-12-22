@@ -277,18 +277,19 @@ export interface HybridSearchBody {
   limit?: number
   ftsWeight?: number
   semanticWeight?: number
+  rrfK?: number
 }
 
 export interface TraverseFilterBody {
   from_id: string
   relation: string
-  direction?: 'outgoing' | 'incoming'
-  maxDepth?: number
   filter?: Record<string, unknown>
 }
 
 export interface ReplayEventsBody {
+  source?: string
   object?: string
+  actor?: string
   event?: string
   since?: string
   until?: string
@@ -387,9 +388,12 @@ import {
   metadataFilter,
   orderSql,
   pageSql,
+  readBody,
   readCount,
   readFields,
   readMinScore,
+  readOrder,
+  readParams,
   readTime,
   whereSql,
 } from './worker/filters.js'
@@ -1391,7 +1395,10 @@ export class DatabaseDO extends DurableObjectBase {
       const subMatch = path.match(/^\/events\/subscriptions\/([^/]+)$/)
       if (subMatch) {
         const subId = decodeURIComponent(subMatch[1]!)
-        if (method === 'DELETE') return this.handleUnsubscribe(subId)
+        if (method === 'DELETE') {
+          readParams(url, [])
+          return this.handleUnsubscribe(subId)
+        }
       }
 
       // Route: /events/subscriptions/:id/deliveries (list deliveries)
@@ -1437,7 +1444,7 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /embeddings (list all embeddings)
       if (path === '/embeddings' && method === 'GET') {
-        return this.handleListEmbeddings(url)
+        return await this.handleListEmbeddings(url)
       }
 
       // Route: /embeddings/stats (get cache stats)
@@ -1509,8 +1516,9 @@ export class DatabaseDO extends DurableObjectBase {
 
   private handleListData(url: URL): Response {
     this.refuseWhereParam(url)
-    const type = url.searchParams.get('type')
-    return Response.json(this.selectData(type === null ? {} : { type }, url.searchParams))
+    const params = readParams(url, ['type', 'orderBy', 'order', 'limit', 'offset'])
+    const type = params.get('type')
+    return Response.json(this.selectData(type === null ? {} : { type }, params))
   }
 
   private async handleInsertData(request: Request): Promise<Response> {
@@ -1669,8 +1677,10 @@ export class DatabaseDO extends DurableObjectBase {
    * and leave relationships alone.
    */
   private async handleUndoCreate(id: string, request: Request): Promise<Response> {
-    const body: unknown = await request.json().catch(() => null)
-    const { type, created_at } = Object(body) as { type?: unknown; created_at?: unknown }
+    const { type, created_at } = await readBody<{ type?: unknown; created_at?: unknown }>(request, [
+      'type',
+      'created_at',
+    ])
     if (typeof type !== 'string' || typeof created_at !== 'string') {
       return Response.json({ error: 'type and created_at are required' }, { status: 400 })
     }
@@ -1702,17 +1712,21 @@ export class DatabaseDO extends DurableObjectBase {
     })
   }
 
-  private handleDeleteData(id: string, url?: URL, request?: Request): Response {
+  private handleDeleteData(id: string, url: URL, request: Request): Response {
+    // Before anything is deleted. A name or value that is ignored could delete too much.
+    const options = readParams(url, ['cascade', 'cascadeDepth'])
+    const cascade = options.get('cascade') === 'true'
+    if (!cascade && ![null, 'false'].includes(options.get('cascade'))) {
+      throw new ValidationError('Invalid cascade: must be true or false', 'Input', 'cascade')
+    }
+    const cascadeDepth = readCount(options.get('cascadeDepth'), 'cascadeDepth') ?? 999
+
     const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
     if (rows.length === 0) {
       return Response.json({ deleted: false })
     }
 
     const entity = this.deserializeDataRow(rows[0])
-
-    // Check for cascade option
-    const cascade = url?.searchParams.get('cascade') === 'true'
-    const cascadeDepth = readCount(url?.searchParams.get('cascadeDepth'), 'cascadeDepth') ?? 999
 
     let cascadeDeleted: string[] | undefined
 
@@ -1772,6 +1786,7 @@ export class DatabaseDO extends DurableObjectBase {
   // ===========================================================================
 
   private handleQueryRels(url: URL): Response {
+    readParams(url, ['from_id', 'to_id', 'relation'])
     const from_id = url.searchParams.get('from_id')
     const to_id = url.searchParams.get('to_id')
     const relation = url.searchParams.get('relation')
@@ -1889,8 +1904,14 @@ export class DatabaseDO extends DurableObjectBase {
   }
 
   private async handleDeleteRel(request: Request): Promise<Response> {
-    const body = (await request.json()) as CreateRelBody
-    const { from_id, relation, to_id } = body
+    const { from_id, relation, to_id } = await readBody<CreateRelBody>(request, [
+      'from_id',
+      'relation',
+      'to_id',
+    ])
+    if (![from_id, relation, to_id].every((value) => typeof value === 'string')) {
+      return Response.json({ error: 'from_id, relation and to_id are required' }, { status: 400 })
+    }
 
     const existing = this.sql
       .exec(
@@ -1931,6 +1952,16 @@ export class DatabaseDO extends DurableObjectBase {
   // ===========================================================================
 
   private handleTraverse(url: URL): Response {
+    readParams(url, [
+      'from_id',
+      'to_id',
+      'id',
+      'relation',
+      'type',
+      'direction',
+      'maxDepth',
+      'includeMetadata',
+    ])
     const from_id = url.searchParams.get('from_id')
     const to_id = url.searchParams.get('to_id')
     const id = url.searchParams.get('id') // for bidirectional traversal
@@ -2183,12 +2214,7 @@ export class DatabaseDO extends DurableObjectBase {
    * Handle POST /traverse/filter - filter traversal by metadata
    */
   private async handleTraverseFilter(request: Request): Promise<Response> {
-    let body: TraverseFilterBody
-    try {
-      body = (await request.json()) as TraverseFilterBody
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<TraverseFilterBody>(request, ['from_id', 'relation', 'filter'])
 
     const { from_id, relation, filter } = body
     const matches = metadataFilter(filter)
@@ -2425,25 +2451,28 @@ export class DatabaseDO extends DurableObjectBase {
    */
   private handleQueryList(url: URL): Response {
     this.refuseWhereParam(url)
-    const type = url.searchParams.get('type')
+    const params = readParams(url, ['type', 'orderBy', 'order', 'limit', 'offset'])
+    const type = params.get('type')
 
     if (!type) {
       return Response.json({ error: 'type parameter is required' }, { status: 400 })
     }
 
-    return Response.json(this.selectData({ type }, url.searchParams))
+    return Response.json(this.selectData({ type }, params))
   }
 
   /**
    * Handle POST /query/list - complex query via JSON body
    */
   private async handleQueryListPost(request: Request): Promise<Response> {
-    let body: QueryListBody
-    try {
-      body = (await request.json()) as QueryListBody
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<QueryListBody>(request, [
+      'type',
+      'where',
+      'orderBy',
+      'order',
+      'limit',
+      'offset',
+    ])
 
     if (!body.type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
@@ -2456,12 +2485,7 @@ export class DatabaseDO extends DurableObjectBase {
    * Handle POST /query/find - find first matching record
    */
   private async handleQueryFind(request: Request): Promise<Response> {
-    let body: QueryListBody
-    try {
-      body = (await request.json()) as QueryListBody
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<QueryListBody>(request, ['type', 'where', 'orderBy', 'order'])
 
     const { type, orderBy, order } = body
 
@@ -2501,12 +2525,17 @@ export class DatabaseDO extends DurableObjectBase {
    * Handle POST /query/search - full-text search
    */
   private async handleQuerySearch(request: Request): Promise<Response> {
-    let body: SearchBody
-    try {
-      body = (await request.json()) as SearchBody
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<SearchBody>(request, [
+      'type',
+      'query',
+      'where',
+      'orderBy',
+      'order',
+      'limit',
+      'offset',
+      'fields',
+      'minScore',
+    ])
 
     const { type, query: searchQuery, where, orderBy, order } = body
 
@@ -2633,13 +2662,24 @@ export class DatabaseDO extends DurableObjectBase {
    * Handle GET /events - list events with filtering
    */
   private handleListEvents(url: URL): Response {
+    readParams(url, [
+      'event',
+      'object',
+      'actor',
+      'since',
+      'until',
+      'cursor',
+      'limit',
+      'offset',
+      'order',
+    ])
     const event = url.searchParams.get('event')
     const object = url.searchParams.get('object')
     const actor = url.searchParams.get('actor')
     const since = readTime(url.searchParams.get('since'), 'since')
     const until = readTime(url.searchParams.get('until'), 'until')
     const cursor = url.searchParams.get('cursor')
-    const order = url.searchParams.get('order') ?? 'desc'
+    const order = readOrder(url.searchParams.get('order')) ?? 'desc'
 
     let query = 'SELECT * FROM _events WHERE 1=1'
     const params: unknown[] = []
@@ -2671,7 +2711,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Cursor-based pagination (events after the cursor ID)
-    if (cursor) {
+    if (cursor !== null) {
       // Get the timestamp of the cursor event
       const cursorRows = this.sql
         .exec('SELECT timestamp FROM _events WHERE id = ?', cursor)
@@ -2694,7 +2734,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     const page = pageSql(
       url.searchParams.get('limit'),
-      cursor ? undefined : url.searchParams.get('offset')
+      cursor === null ? url.searchParams.get('offset') : undefined
     )
     query += ` ${page.sql}`
     params.push(...page.params)
@@ -2737,16 +2777,18 @@ export class DatabaseDO extends DurableObjectBase {
    * Handle POST /events/replay - replay events
    */
   private async handleReplayEvents(request: Request): Promise<Response> {
-    let body: Record<string, unknown>
-    try {
-      body = (await request.json()) as Record<string, unknown>
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<ReplayEventsBody>(request, [
+      'source',
+      'object',
+      'actor',
+      'event',
+      'since',
+      'until',
+    ])
 
-    const { source, object, event } = body
-    const since = readTime(body['since'], 'since')
-    const until = readTime(body['until'], 'until')
+    const { source, object, actor, event } = body
+    const since = readTime(body.since, 'since')
+    const until = readTime(body.until, 'until')
 
     let query = 'SELECT * FROM _events WHERE 1=1'
     const params: unknown[] = []
@@ -2754,6 +2796,11 @@ export class DatabaseDO extends DurableObjectBase {
     if (object !== undefined && object !== null) {
       query += ' AND object = ?'
       params.push(object)
+    }
+
+    if (actor !== undefined && actor !== null) {
+      query += ' AND actor = ?'
+      params.push(actor)
     }
 
     if (event !== undefined && event !== null) {
@@ -3145,6 +3192,7 @@ export class DatabaseDO extends DurableObjectBase {
    * Generates embeddings lazily for entities that don't have them yet
    */
   private async handleListEmbeddings(url: URL): Promise<Response> {
+    readParams(url, ['entity_type'])
     const entityType = url.searchParams.get('entity_type')
 
     // If type is specified, generate embeddings for entities without them (lazy generation)
@@ -3482,18 +3530,22 @@ export class DatabaseDO extends DurableObjectBase {
    * Semantic search using vector similarity
    */
   private async handleSemanticSearch(request: Request): Promise<Response> {
-    let body: Record<string, unknown>
-    try {
-      body = (await request.json()) as Record<string, unknown>
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<SemanticSearchBody>(request, [
+      'type',
+      'query',
+      'where',
+      'minScore',
+      'threshold',
+      'limit',
+      'since',
+      'until',
+    ])
 
     const { type: rawType, query: rawQuery, where } = body
-    const minScore = readMinScore(body['minScore'] ?? body['threshold']) ?? 0
-    const limit = readCount(body['limit'], 'limit') ?? 10
-    const since = readTime(body['since'], 'since')
-    const until = readTime(body['until'], 'until')
+    const minScore = readMinScore(body.minScore ?? body.threshold) ?? 0
+    const limit = readCount(body.limit, 'limit') ?? 10
+    const since = readTime(body.since, 'since')
+    const until = readTime(body.until, 'until')
 
     if (!rawType || typeof rawType !== 'string') {
       return Response.json({ error: 'type field is required' }, { status: 400 })
@@ -3587,12 +3639,15 @@ export class DatabaseDO extends DurableObjectBase {
    * Hybrid search combining FTS and semantic
    */
   private async handleHybridSearch(request: Request): Promise<Response> {
-    let body: Record<string, unknown>
-    try {
-      body = (await request.json()) as Record<string, unknown>
-    } catch {
-      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
-    }
+    const body = await readBody<HybridSearchBody>(request, [
+      'type',
+      'query',
+      'where',
+      'limit',
+      'ftsWeight',
+      'semanticWeight',
+      'rrfK',
+    ])
 
     const {
       type: rawType,
@@ -3613,7 +3668,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     const type = rawType as string
     const query = rawQuery as string
-    const limit = readCount(body['limit'], 'limit') ?? 10
+    const limit = readCount(body.limit, 'limit') ?? 10
     const ftsWeight = rawFtsWeight as number
     const semanticWeight = rawSemanticWeight as number
     const rrfK = rawRrfK as number

@@ -26,6 +26,7 @@ type Scalar = string | number | boolean | null
 type Condition = { field: string } & (
   | { op: '$eq' | '$ne'; value: Scalar }
   | { op: '$in'; value: Scalar[] }
+  | { op: '$nin'; value: Scalar[] }
   | { op: Comparison; value: string | number }
 )
 
@@ -36,6 +37,36 @@ interface SqlPart {
 
 function invalid(name: string, reason: string): ValidationError {
   return new ValidationError(`Invalid ${name}: ${reason}`, 'Input', name)
+}
+
+function refuseUnknown(given: Iterable<string>, names: readonly string[]): void {
+  const seen = new Set<string>()
+  for (const name of given) {
+    if (!names.includes(name)) {
+      const known = names.length > 0 ? `. Use ${names.join(', ')}` : ''
+      throw invalid(name, `this request does not take it${known}`)
+    }
+    if (seen.has(name)) throw invalid(name, 'must be given once')
+    seen.add(name)
+  }
+}
+
+/** Read the parameters of a URL that may have only these */
+export function readParams(url: URL, names: readonly string[]): URLSearchParams {
+  refuseUnknown(url.searchParams.keys(), names)
+  return url.searchParams
+}
+
+/** Read a JSON object that may have only these keys, sent to a URL without parameters */
+export async function readBody<T extends object>(
+  request: Request,
+  names: ReadonlyArray<keyof T & string>
+): Promise<T> {
+  readParams(new URL(request.url), [])
+  const body: unknown = await request.json().catch(() => undefined)
+  if (!isObject(body)) throw invalid('JSON body', 'must be an object')
+  refuseUnknown(Object.keys(body), names)
+  return body as T
 }
 
 /**
@@ -74,14 +105,21 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function readOperator(name: string, field: string, op: string, value: unknown): Condition {
-  if (op === '$ne') {
-    if (isScalar(value)) return { field, op, value }
-    throw invalid(name, `$ne of ${field} must be text, a finite number, a boolean or null`)
+/** A date as JSON has it. An adapter reads a `where` before it becomes JSON. */
+function dateAsText(value: unknown): unknown {
+  return value instanceof Date && !Number.isNaN(value.getTime()) ? value.toISOString() : value
+}
+
+function readOperator(name: string, field: string, op: string, operand: unknown): Condition {
+  if (op === '$in' || op === '$nin') {
+    const value = Array.isArray(operand) ? operand.map(dateAsText) : undefined
+    if (value?.every(isScalar)) return { field, op, value }
+    throw invalid(name, `${op} of ${field} must be an array of text, numbers, booleans or null`)
   }
-  if (op === '$in') {
-    if (Array.isArray(value) && value.every(isScalar)) return { field, op, value }
-    throw invalid(name, `$in of ${field} must be an array of text, numbers, booleans or null`)
+  const value = dateAsText(operand)
+  if (op === '$eq' || op === '$ne') {
+    if (isScalar(value)) return { field, op, value }
+    throw invalid(name, `${op} of ${field} must be text, a finite number, a boolean or null`)
   }
   if (Object.hasOwn(COMPARISONS, op)) {
     if (typeof value === 'string' || (typeof value === 'number' && Number.isFinite(value))) {
@@ -89,7 +127,10 @@ function readOperator(name: string, field: string, op: string, value: unknown): 
     }
     throw invalid(name, `${op} of ${field} must be text or a finite number`)
   }
-  throw invalid(name, `${op} of ${field} is not an operator. Use $gt, $gte, $lt, $lte, $ne or $in`)
+  throw invalid(
+    name,
+    `${op} of ${field} is not an operator. Use $eq, $ne, $gt, $gte, $lt, $lte, $in or $nin`
+  )
 }
 
 /**
@@ -101,10 +142,8 @@ export function readWhere(where: unknown, name = 'where'): Condition[] {
   if (where === undefined || where === null) return []
   if (!isObject(where)) throw invalid(name, 'must be an object')
 
-  return Object.entries(where).flatMap(([field, wanted]): Condition[] => {
-    if (wanted instanceof Date && !Number.isNaN(wanted.getTime())) {
-      return [{ field, op: '$eq', value: wanted.toISOString() }]
-    }
+  return Object.entries(where).flatMap(([field, value]): Condition[] => {
+    const wanted = dateAsText(value)
     if (isScalar(wanted)) return [{ field, op: '$eq', value: wanted }]
     if (!isObject(wanted) || Object.keys(wanted).length === 0) {
       throw invalid(
@@ -125,10 +164,17 @@ function sqliteValue(value: Scalar): string | number | null {
 export function whereSql(where: unknown): SqlPart[] {
   return readWhere(where).map((condition) => {
     const { sql, params } = fieldSql(condition.field, 'where')
-    if (condition.op === '$in') {
+    if (condition.op === '$in' || condition.op === '$nin') {
       // One parameter, because a query of a Durable Object can have only 100
       const list = JSON.stringify(condition.value.filter((value) => value !== null))
       const among = `${sql} IN (SELECT value FROM json_each(?))`
+      if (condition.op === '$nin') {
+        // As with $ne, a record without the field does not match
+        return {
+          sql: `(${sql} IS NOT NULL AND NOT ${among})`,
+          params: [...params, ...params, list],
+        }
+      }
       return condition.value.includes(null)
         ? { sql: `(${sql} IS NULL OR ${among})`, params: [...params, ...params, list] }
         : { sql: among, params: [...params, list] }
@@ -142,17 +188,25 @@ export function whereSql(where: unknown): SqlPart[] {
   })
 }
 
-/** Sorts by `orderBy`, and records that are equal in it by age */
-export function orderSql(orderBy: unknown, order: unknown): SqlPart {
-  if (orderBy === undefined || orderBy === null) return { sql: 'ORDER BY rowid', params: [] }
-  const { sql, params } = fieldSql(orderBy, 'orderBy')
-  const descending = typeof order === 'string' && order.toLowerCase() === 'desc'
-  return { sql: `ORDER BY ${sql} ${descending ? 'DESC' : 'ASC'}, rowid`, params }
+/** Read a direction to sort in */
+export function readOrder(order: unknown): 'asc' | 'desc' | undefined {
+  if (order === undefined || order === null) return undefined
+  const direction = typeof order === 'string' ? order.toLowerCase() : order
+  if (direction === 'asc' || direction === 'desc') return direction
+  throw invalid('order', 'must be asc or desc')
 }
 
-/** Read a count from a JSON body or the text of a URL. An absent one is undefined. */
+/** Sorts by `orderBy`, and records that are equal in it by age */
+export function orderSql(orderBy: unknown, order: unknown): SqlPart {
+  const direction = readOrder(order) ?? 'asc'
+  if (orderBy === undefined || orderBy === null) return { sql: 'ORDER BY rowid', params: [] }
+  const { sql, params } = fieldSql(orderBy, 'orderBy')
+  return { sql: `ORDER BY ${sql} ${direction}, rowid`, params }
+}
+
+/** Read a count from a JSON body or the text of a URL. An absent one is undefined, a blank one not. */
 export function readCount(value: unknown, name: string): number | undefined {
-  if (value === undefined || value === null || value === '') return undefined
+  if (value === undefined || value === null) return undefined
   const count = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value
   if (!Number.isSafeInteger(count) || (count as number) < 0) {
     throw invalid(name, 'must be a whole number, zero or more')
@@ -170,7 +224,7 @@ export function pageSql(limit: unknown, offset: unknown): SqlPart {
 
 /** Read a point in time, as the object stores it */
 export function readTime(value: unknown, name: string): string | undefined {
-  if (value === undefined || value === null || value === '') return undefined
+  if (value === undefined || value === null) return undefined
   const time = typeof value === 'string' ? new Date(value) : undefined
   if (!time || Number.isNaN(time.getTime())) throw invalid(name, 'must be an ISO 8601 date')
   return time.toISOString()
@@ -208,7 +262,7 @@ export function eventSql(pattern: string): SqlPart {
   return { sql: 'event = ?', params: [pattern] }
 }
 
-/** A test for the metadata of a relationship. A field that is missing passes `$ne`. */
+/** A test for the metadata of a relationship. A field that is missing passes `$ne` and `$nin`. */
 export function metadataFilter(filter: unknown): (metadata: Record<string, unknown>) => boolean {
   const conditions = readWhere(filter, 'filter').map((condition) => ({
     ...condition,
@@ -223,6 +277,7 @@ export function metadataFilter(filter: unknown): (metadata: Record<string, unkno
       if (op === '$eq') return actual === value
       if (op === '$ne') return actual !== value
       if (op === '$in') return value.includes(actual as Scalar)
+      if (op === '$nin') return !value.includes(actual as Scalar)
       if (typeof actual !== typeof value) return false
       const [left, right] = [actual as number, value as number]
       if (op === '$gt') return left > right

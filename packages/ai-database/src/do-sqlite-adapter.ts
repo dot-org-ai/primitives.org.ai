@@ -75,7 +75,7 @@ import type {
 } from './db-provider-port.js'
 import { VectorSearchUnavailableError } from './errors.js'
 import { rejectPrototypeKeys, validatePaging, vectorSearchLimit } from './validation.js'
-import { readCount, readWhere } from './worker/filters.js'
+import { readCount, readOrder, readWhere } from './worker/filters.js'
 
 // =============================================================================
 // Cloudflare Workers shape (declared structurally so this module compiles in
@@ -691,7 +691,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
           Object.entries(where).map(([field, value]) => [DOSqliteAdapter.queryField(field), value])
         ),
       orderBy: orderBy && DOSqliteAdapter.queryField(orderBy),
-      order,
+      order: readOrder(order),
       limit: limit === Infinity ? undefined : readCount(limit, 'limit'),
       offset: readCount(offset, 'offset'),
     }

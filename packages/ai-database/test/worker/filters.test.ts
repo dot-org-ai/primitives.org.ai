@@ -37,6 +37,8 @@ const unreadable: Array<[unknown, string]> = [
   [{ age: { $ne: {} } }, '$ne'],
   [{ age: { $in: 'Ann' } }, '$in'],
   [{ age: { $in: [{}] } }, '$in'],
+  [{ age: { $nin: 'Ann' } }, '$nin'],
+  [{ age: { $eq: {} } }, '$eq'],
   ['age', 'must be an object'],
   [[{ age: 1 }], 'must be an object'],
 ]
@@ -48,8 +50,13 @@ describe('where', () => {
     cat: { age: null, active: true },
   }
   const routes = ['/query/list', '/query/search', '/search/semantic', '/search/hybrid']
-  const ask = (path: string, where: unknown) =>
-    doJSON(stub, path, { type: 'Person', query: 'person', minScore: -1, where })
+  const needed: Record<string, Row> = {
+    '/query/search': { query: 'person' },
+    '/search/semantic': { query: 'person', minScore: -1 },
+    '/search/hybrid': { query: 'person' },
+  }
+  const ask = (path: string, where: unknown, options: Row = {}) =>
+    doJSON(stub, path, { type: 'Person', ...needed[path], where, ...options })
 
   beforeEach(async () => {
     for (const [id, data] of Object.entries(people)) {
@@ -74,6 +81,10 @@ describe('where', () => {
       [{ active: { $in: [true] } }, ['cat']],
       [{ age: { $in: Array.from({ length: 300 }, (_, n) => n) } }, ['ann', 'bob']],
       [{ age: { $ne: null } }, ['ann', 'bob']],
+      [{ age: { $eq: 30 } }, ['ann']],
+      [{ age: { $eq: null } }, ['cat']],
+      [{ age: { $nin: [30, null] } }, ['bob']],
+      [{ age: { $nin: [] } }, ['ann', 'bob']],
       [{ age: null }, ['cat']],
       [{ age: { $gt: 30, $lte: 40 } }, ['bob']],
       [{}, ['ann', 'bob', 'cat']],
@@ -103,15 +114,13 @@ describe('where', () => {
   it('applies the filters of a semantic search before its limit', async () => {
     for (const path of ['/search/semantic', '/search/hybrid']) {
       for (const id of ['ann', 'bob', 'cat']) {
-        const body = { type: 'Person', query: 'person', minScore: -1, limit: 1, where: { $id: id } }
-        expect(await idsOf(await doJSON(stub, path, body))).toEqual([id])
+        expect(await idsOf(await ask(path, { $id: id }, { limit: 1 }))).toEqual([id])
       }
     }
   })
 
   it('refuses a sort, a page or a search option that it cannot read', async () => {
-    const list = (options: object) =>
-      doJSON(stub, '/query/list', { type: 'Person', query: 'person', ...options })
+    const list = (options: object) => doJSON(stub, '/query/list', { type: 'Person', ...options })
     const search = (options: object) =>
       doJSON(stub, '/query/search', { type: 'Person', query: 'person', ...options })
     for (const ask of [list, search]) {
@@ -126,7 +135,12 @@ describe('where', () => {
       expect(await idsOf(await ask({ offset: 2 }))).toEqual(['cat'])
       await refused(await ask({ orderBy: 'a"b' }), 'orderBy')
       await refused(await ask({ orderBy: 7 }), 'orderBy')
-      for (const count of [-1, 1.5, 1e300, 'x', {}]) {
+      expect(await idsOf(await ask({ orderBy: '$id', order: 'DESC', limit: 1 }))).toEqual(['cat'])
+      for (const order of ['descending', '', 1]) {
+        await refused(await ask({ orderBy: '$id', order }), 'order')
+        await refused(await ask({ order }), 'order')
+      }
+      for (const count of ['', -1, 1.5, 1e300, 'x', {}]) {
         await refused(await ask({ limit: count }), 'limit')
         await refused(await ask({ offset: count }), 'offset')
       }
@@ -156,6 +170,8 @@ it('filters relationships by metadata, and refuses a filter it cannot read', asy
   expect(await idsOf(await ask({ level: { $gt: 2 } }))).toEqual(['b'])
   expect(await idsOf(await ask({ level: { $in: [] } }))).toEqual([])
   expect(await idsOf(await ask({ level: { $ne: 3 } }))).toEqual(['c'])
+  expect(await idsOf(await ask({ level: { $eq: 3 } }))).toEqual(['b'])
+  expect(await idsOf(await ask({ level: { $nin: [3] } }))).toEqual(['c'])
   expect(await idsOf(await ask(undefined))).toEqual(['b', 'c'])
   for (const [filter, reason] of unreadable) await refused(await ask(filter), reason)
   await refused(await ask({ $id: 'b' }), '$id')
@@ -171,7 +187,7 @@ it('filters relationships by metadata, and refuses a filter it cannot read', asy
 it('deletes nothing when it cannot read how far to go', async () => {
   for (const id of ['a', 'b']) await insertData(stub, { id, type: 'Node', data: {} })
   await insertRel(stub, { from_id: 'a', relation: 'owns', to_id: 'b' })
-  for (const depth of ['one', '-1', '1.5']) {
+  for (const depth of ['', 'one', '-1', '1.5']) {
     const path = `/data/a?cascade=true&cascadeDepth=${depth}`
     await refused(await doRequest(stub, path, { method: 'DELETE' }), 'cascadeDepth')
     await refused(
@@ -179,7 +195,67 @@ it('deletes nothing when it cannot read how far to go', async () => {
       'maxDepth'
     )
   }
+  for (const [query, reason] of [
+    ['cascade=true&cascadeDepth', 'cascadeDepth'],
+    ['cascade=true&depth=1', 'depth'],
+    ['cascade=true&cascadeDepth=1&cascadeDepth=2', 'cascadeDepth'],
+    ['cascade=yes', 'cascade'],
+    ['type=Other', 'type'],
+  ] as const) {
+    await refused(await doRequest(stub, `/data/a?${query}`, { method: 'DELETE' }), reason)
+  }
+  await refused(
+    await doRequest(stub, '/events/subscriptions/x?all=true', { method: 'DELETE' }),
+    'all'
+  )
+  await refused(await doJSON(stub, '/data/a/undo-create', { typ: 'Node' }), 'typ')
+
+  const link = { from_id: 'a', relation: 'owns', to_id: 'b' }
+  for (const body of [null, [], 'text', 7, {}, { from_id: 'a' }, { ...link, to_id: null }]) {
+    expect((await doJSON(stub, '/rels/delete', body, 'DELETE')).status).toBe(400)
+  }
+  const text = { method: 'DELETE', body: 'not json' }
+  expect((await doRequest(stub, '/rels/delete', text)).status).toBe(400)
+  await refused(await doJSON(stub, '/rels/delete', { ...link, metadata: {} }, 'DELETE'), 'metadata')
+
   expect(await idsOf(await doRequest(stub, '/data'))).toEqual(['a', 'b'])
+  expect(await (await doRequest(stub, '/rels')).json()).toHaveLength(1)
+  expect(await (await doJSON(stub, '/rels/delete', link, 'DELETE')).json()).toEqual({
+    deleted: true,
+  })
+})
+
+it('refuses an option that it does not know', async () => {
+  const query = { type: 'Post', query: 'x' }
+  const bodies: Array<[string, Row, string]> = [
+    ['/query/list', { type: 'Post', filter: {} }, 'filter'],
+    ['/query/find', { type: 'Post', offset: 1 }, 'offset'],
+    ['/query/search', { ...query, filter: {} }, 'filter'],
+    ['/search/semantic', { ...query, offset: 1 }, 'offset'],
+    ['/search/hybrid', { ...query, minScore: 1 }, 'minScore'],
+    ['/search/hybrid', { ...query, offset: 1 }, 'offset'],
+    ['/search/hybrid', { ...query, since: '2026-01-01' }, 'since'],
+    ['/traverse/filter', { from_id: 'a', relation: 'r', where: {} }, 'where'],
+    ['/traverse/filter', { from_id: 'a', relation: 'r', direction: 'incoming' }, 'direction'],
+    ['/events/replay', { user: 'ann' }, 'user'],
+  ]
+  for (const [path, body, reason] of bodies) {
+    await refused(await doJSON(stub, path, body), reason)
+    await refused(await doJSON(stub, `${path}?limit=1`, body), 'limit')
+    for (const other of [null, [], 'text']) {
+      await refused(await doJSON(stub, path, other), 'JSON body')
+    }
+  }
+  for (const path of [
+    '/data?kind=Post',
+    '/query/list?type=Post&kind=1',
+    '/rels?kind=a',
+    '/traverse?kind=a',
+    '/events?kind=a',
+    '/embeddings?kind=a',
+  ]) {
+    await refused(await doRequest(stub, path), 'kind')
+  }
 })
 
 describe('events', () => {
@@ -209,7 +285,19 @@ describe('events', () => {
     for (const name of ['event', 'object', 'actor']) expect(await list({ [name]: '' })).toEqual([])
     expect(await list({ offset: '2' })).toHaveLength(3)
     expect(await list({ until: '2000-01-01T00:00:00+02:00' })).toEqual([])
-    for (const query of ['until=soon', 'since=soon', 'limit=x', 'offset=x', 'cursor=gone']) {
+    for (const query of [
+      'until=soon',
+      'since=soon',
+      'limit=x',
+      'offset=x',
+      'cursor=gone',
+      'until=',
+      'since=',
+      'limit=',
+      'offset=',
+      'cursor=',
+      'order=newest',
+    ]) {
       await refused(await doRequest(stub, `/events?${query}`), query.split('=')[0]!)
     }
 
@@ -220,6 +308,7 @@ describe('events', () => {
     expect(await replay({})).toHaveLength(5)
     expect(await replay({ until: '2000-01-01' })).toEqual([])
     expect(await replay({ object: '' })).toEqual([])
+    expect(await replay({ actor: 'ann' })).toHaveLength(2)
     expect(await replay({ event: 'Blog_Post.*' })).toHaveLength(1)
     await refused(await doJSON(stub, '/events/replay', { until: 'soon' }), 'until')
   })
@@ -235,7 +324,10 @@ describe('DOSqliteAdapter', () => {
   it('list() and search() take the same where, order and page', async () => {
     const provider = open()
     for (const [id, rank] of Object.entries({ a: 2, b: 3, c: 1, d: 2 })) {
-      await provider.create('Post', id, { title: 'match', rank, 'sub-title': id })
+      // So that no two are created in the same millisecond
+      await new Promise((resolve) => setTimeout(resolve, 3))
+      const day = { a: new Date(0), b: new Date(1e12) }[id]
+      await provider.create('Post', id, { title: 'match', rank, 'sub-title': id, day })
     }
     const reads = [
       (options: object) => provider.list('Post', options),
@@ -257,6 +349,18 @@ describe('DOSqliteAdapter', () => {
       for (const value of [undefined, NaN, Infinity, { $in: [undefined] }, { $ne: undefined }]) {
         await expect(read({ where: { rank: value } })).rejects.toThrow('rank')
       }
+      const past = new Date(0)
+      const invalid = new Date(NaN)
+      expect(await ids({ where: { day: past } })).toEqual(['a'])
+      expect(await ids({ where: { day: { $in: [past, 'x'] } } })).toEqual(['a'])
+      expect(await ids({ where: { day: { $lte: past } } })).toEqual(['a'])
+      expect(await ids({ where: { day: { $gt: past, $lt: new Date(3e12) } } })).toEqual(['b'])
+      expect(await ids({ where: { day: { $ne: past } } })).toEqual(['b'])
+      expect(await ids({ where: { day: { $nin: [past] } } })).toEqual(['b'])
+      for (const day of [invalid, { $gt: invalid }, { $ne: invalid }, { $in: [invalid] }]) {
+        await expect(read({ where: { day } })).rejects.toThrow('day')
+      }
+      await expect(read({ orderBy: 'rank', order: 'descending' })).rejects.toThrow('order')
       for (const limit of [NaN, -1, 1.5]) await expect(read({ limit })).rejects.toThrow('limit')
       for (const offset of [NaN, -1, 1.5, Infinity]) {
         await expect(read({ offset })).rejects.toThrow('offset')
