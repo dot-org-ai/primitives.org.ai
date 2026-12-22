@@ -3857,3 +3857,29 @@ events must be independently derived from candidate evidence; rejecting
 same-public wrong receiver, wrong/late Get, duplicate key, forged abrupt
 Put is scoped finite evidence. Worker has exact pin. No runtime, main,
 registration or authority edits by audit.
+
+### Exact own Reference audit and independent counted-finally oracle
+
+Neutral `f12b85a0661d7fb358169be395968aaa66e66ad5` / RPC
+`3ca86a5a5d0c1a973268b3a4404f5d6484be0ae3`: clean archive **11/11**
+including earlier activation controls, prepared broad **438/438**, 100
+files. Vendored fixtures and relation byte-match bbcb0d75. Exact private
+candidate runs one key, retains Reference across Get4/RHS own-store9/Put6;
+abrupt performs Get4/RHS store9 but no Put. Additional independent probe
+changes to a distinct legitimate RHS receiver: original LHS receiver stays
+Get/Put target while RHS's own write affects the other receiver. Same-public
+mirror cannot serve as exact byte/receiver evidence. No getter/proxy
+substitution, show/hide identity proof, host, or new platform admission.
+Logs `~/esm-v5-recovered.xEu01C/own-reference-audit.bqE2KO/{focus,independent-controls}.log`.
+
+Independent next loop oracle local `codex/counted-cleanup-independent`,
+`0a39111a005fc5f9c41968d2bad38d3b7154ca7f`, at
+`~/esm-v5-recovered.xEu01C/counted-cleanup-oracle.1GzDrY/prim`.
+Test-first red then Node/Bun **3/3 each**, six exact native ordinary
+for/try/finally fixture controls. Same [3,1]/return3 masks early vs late
+continue while both break in iteration 2; exhaustion instead [3,2]/3
+with a last update. Body abrupt17 models one cleanup and no increment or
+publication, private not attested by native output alone. Checker rejects
+same-public foreign cleanup, wrong pending control origin, improper break
+increment or missing update after continuation. Worker has pin and agreed
+syntax. No region override, labels, async, runtime/API or wire edits.
