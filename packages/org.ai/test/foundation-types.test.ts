@@ -9,15 +9,10 @@ import { describe, it, expect } from 'vitest'
 
 // Import from org.ai which re-exports from @org.ai/types
 import {
-  // Thing types
   type Thing,
   type ThingDO,
   Thing as ThingMarker,
-  // Worker types
   type WorkerType,
-  type AgentType,
-  type HumanType,
-  type WorkerStatusType,
   Worker,
   Agent,
   Human,
@@ -25,18 +20,13 @@ import {
   WORKER_TYPE,
   AGENT_TYPE,
   HUMAN_TYPE,
-  // Worker type guards
   isWorker,
   isAgent,
   isHuman,
-  // Worker factory functions
   createAgent,
   createHuman,
-  // Worker schemas
-  WorkerSchema,
   AgentSchema,
   HumanSchema,
-  // Tool types
   type ToolType,
   type ToolParameterType,
   type ToolExecutionResultType,
@@ -48,24 +38,14 @@ import {
   isToolParameter,
   isToolExecutionResult,
   isToolValidationError,
-  // Noun and Verb types
   type Noun,
   type Verb,
   StandardVerbs,
-  type StandardVerb,
-  // Event types
   type Event,
-  type EventWhat,
-  type EventWho,
-  type EventWhen,
   type EventWhere,
-  // Collection types
   type Things,
-  type ThingsDO,
-  type Collection,
   type ListOptions,
   type ListResult,
-  type PaginationInfo,
   THINGS_TYPE,
   COLLECTION_TYPE,
 } from '../src/index.js'
