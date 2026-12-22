@@ -37,6 +37,14 @@ import type {
   AskOptions,
   Contacts,
 } from './types.js'
+import {
+  channelToTransport,
+  resolveAddress,
+  sendViaTransport,
+  transportsOf,
+  type DeliveryOptions,
+  type Transports,
+} from './transports.js'
 
 /**
  * Route a question to a Worker (AI Agent or Human) via communication channels.
@@ -78,9 +86,10 @@ import type {
 export async function ask<T = string>(
   target: AskTarget,
   question: string,
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<AskResult<T>> {
   const { via, schema, timeout, context } = options
+  const transports = transportsOf(options)
 
   // Resolve a Role slot to its current filler before dispatching. Per
   // CONTEXT.md, a Role resolves to its Person/Agent filler at invocation time.
@@ -120,7 +129,7 @@ export async function ask<T = string>(
   }
 
   // Send the question and wait for response
-  const response = await sendQuestion<T>(channel, question, contacts, {
+  const response = await sendQuestion<T>(channel, question, contacts, transports, {
     ...(schema !== undefined && { schema }),
     ...(timeout !== undefined && { timeout }),
     ...(context !== undefined && { context }),
@@ -198,7 +207,7 @@ ask.ai = async <T = string>(
 ask.batch = async <T = string>(
   target: AskTarget,
   questions: string[],
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<Array<AskResult<T>>> => {
   return Promise.all(questions.map((q) => ask<T>(target, q, options)))
 }
@@ -214,7 +223,7 @@ ask.batch = async <T = string>(
 ask.clarify = async (
   target: AskTarget,
   topic: string,
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<AskResult<string>> => {
   return ask<string>(target, `Can you clarify: ${topic}`, options)
 }
@@ -235,7 +244,7 @@ ask.clarify = async (
 ask.yesNo = async (
   target: AskTarget,
   question: string,
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<AskResult<'yes' | 'no'>> => {
   return ask<'yes' | 'no'>(target, question, {
     ...options,
@@ -260,7 +269,7 @@ ask.choose = async <T extends string>(
   target: AskTarget,
   question: string,
   choices: T[],
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<AskResult<T>> => {
   const choiceList = choices.map((c, i) => `${i + 1}. ${c}`).join('\n')
   const fullQuestion = `${question}\n\nOptions:\n${choiceList}`
@@ -387,6 +396,7 @@ async function sendQuestion<T>(
   channel: ContactChannel,
   question: string,
   contacts: Contacts,
+  transports: Transports,
   options: {
     schema?: SimpleSchema
     timeout?: number
@@ -400,16 +410,11 @@ async function sendQuestion<T>(
     throw new Error(`No ${channel} contact configured`)
   }
 
-  // Import transport functions dynamically to avoid circular dependencies
-  const { channelToTransport, sendViaTransport, hasTransport, resolveAddress } = await import(
-    './transports.js'
-  )
-
   const transport = channelToTransport(channel)
   const address = resolveAddress(contacts, channel)
 
   // If transport is registered, use it for real delivery
-  if (hasTransport(transport) && address) {
+  if (transports.has(transport) && address) {
     const { generateRequestId } = await import('./utils/id.js')
     const requestId = generateRequestId('ask')
 
@@ -427,7 +432,7 @@ async function sendQuestion<T>(
       },
     }
 
-    const result = await sendViaTransport(transport, payload)
+    const result = await sendViaTransport(transport, payload, undefined, transports)
 
     if (result.success) {
       // For real transports, we need to wait for a response

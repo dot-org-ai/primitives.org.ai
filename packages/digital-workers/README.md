@@ -199,6 +199,27 @@ await decide.yesNo('Should we proceed?', context)
 await decide.prioritize(['Task 1', 'Task 2', 'Task 3'])
 ```
 
+### Transports for several customers
+
+`transport.register()` adds a transport to a registry that the whole process shares, and the
+last registration wins. That is right for a process that serves a single tenant. A process
+that serves several customers must keep a set of transports for each, and pass it to every call:
+
+```typescript
+import { approve, notify, type TransportRegistry } from 'digital-workers'
+
+const transports: TransportRegistry = new Map()
+createSlackTransport(customer.slack).register(transports)
+createEmailTransport(customer.email).register(transports)
+
+await notify(alice, 'Task completed', { transports })
+await approve('Deploy to production', manager, { transports })
+```
+
+`notify`, `ask`, `approve` and their variants then use nothing else, also when the set lacks a
+transport. They throw when `transports` is `undefined`, which is usually a failed lookup.
+Give load balancers their own `metricsCollector` for the same reason.
+
 ## Who May Decide
 
 `createHumanRequestProcessor()` sends requests to Slack or email and records the answers. A response counts only when it comes from a person who was asked:

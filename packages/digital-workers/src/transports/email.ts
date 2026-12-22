@@ -14,7 +14,7 @@ import type {
   DeliveryResult,
   TransportHandler,
 } from '../transports.js'
-import { registerTransport } from '../transports.js'
+import { registerTransport, type TransportRegistry } from '../transports.js'
 import type { WorkerRef, ApprovalResult, ContactChannel } from '../types.js'
 import { generateRequestId } from '../utils/id.js'
 import { readApprovalDecision, type ApprovalDecision } from '../utils/decision.js'
@@ -1110,10 +1110,11 @@ export class EmailTransport {
   }
 
   /**
-   * Register this transport with the transport registry
+   * Register this transport in a registry. Without one, it is registered for the whole process,
+   * so give a registry in a process that serves several customers.
    */
-  register(): void {
-    registerTransport('email', this.createHandler())
+  register(registry?: TransportRegistry): void {
+    registerTransport('email', this.createHandler(), registry)
   }
 }
 
