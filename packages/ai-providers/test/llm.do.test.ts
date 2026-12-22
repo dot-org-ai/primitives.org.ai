@@ -31,25 +31,36 @@ class MockCloseEvent extends Event {
   }
 }
 
-// Mock WebSocket for testing
-class MockWebSocket {
+// Store original WebSocket
+const OriginalWebSocket = globalThis.WebSocket
+
+// Mock WebSocket for testing. It dispatches real events, as the source listens
+// with addEventListener.
+class MockWebSocket extends EventTarget {
   static instances: MockWebSocket[] = []
   static CONNECTING = 0
   static OPEN = 1
   static CLOSING = 2
   static CLOSED = 3
 
+  // workerd's own names for the same states. The Vitest runner shares this
+  // global: it only sends a message to the pool while its socket's readyState is
+  // WebSocket.READY_STATE_OPEN. Without these a mocked global drops the runner's
+  // messages, a call then times out after 60 seconds, and the storage stack
+  // underflows.
+  static READY_STATE_CONNECTING = 0
+  static READY_STATE_OPEN = 1
+  static READY_STATE_CLOSING = 2
+  static READY_STATE_CLOSED = 3
+
   readyState = MockWebSocket.CONNECTING
-  onopen: ((event: Event) => void) | null = null
-  onclose: ((event: Event) => void) | null = null
-  onmessage: ((event: MessageEvent) => void) | null = null
-  onerror: ((event: Event) => void) | null = null
 
   sentMessages: string[] = []
   url: string
   protocols: string | string[] | undefined
 
   constructor(url: string, protocols?: string | string[]) {
+    super()
     this.url = url
     this.protocols = protocols
     MockWebSocket.instances.push(this)
@@ -61,36 +72,26 @@ class MockWebSocket {
 
   close(): void {
     this.readyState = MockWebSocket.CLOSED
-    if (this.onclose) {
-      this.onclose(new MockCloseEvent('close'))
-    }
+    this.dispatchEvent(new MockCloseEvent('close'))
   }
 
   // Test helpers
   simulateOpen(): void {
     this.readyState = MockWebSocket.OPEN
-    if (this.onopen) {
-      this.onopen(new Event('open'))
-    }
+    this.dispatchEvent(new Event('open'))
   }
 
   simulateMessage(data: unknown): void {
-    if (this.onmessage) {
-      this.onmessage(new MessageEvent('message', { data: JSON.stringify(data) }))
-    }
+    this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(data) }))
   }
 
   simulateError(): void {
-    if (this.onerror) {
-      this.onerror(new Event('error'))
-    }
+    this.dispatchEvent(new Event('error'))
   }
 
   simulateClose(): void {
     this.readyState = MockWebSocket.CLOSED
-    if (this.onclose) {
-      this.onclose(new MockCloseEvent('close'))
-    }
+    this.dispatchEvent(new MockCloseEvent('close'))
   }
 
   static reset(): void {
@@ -102,8 +103,19 @@ class MockWebSocket {
   }
 }
 
-// Store original WebSocket
-const OriginalWebSocket = globalThis.WebSocket
+describe('MockWebSocket', () => {
+  it('has the same ready state constants as the real WebSocket', () => {
+    const states = Object.getOwnPropertyNames(OriginalWebSocket).filter((name) =>
+      /^(READY_STATE_)?(CONNECTING|OPEN|CLOSING|CLOSED)$/.test(name)
+    )
+    expect(states).toContain('OPEN')
+    expect(states).toContain('READY_STATE_OPEN')
+
+    const pick = (source: object) =>
+      Object.fromEntries(states.map((name) => [name, (source as Record<string, unknown>)[name]]))
+    expect(pick(MockWebSocket)).toEqual(pick(OriginalWebSocket))
+  })
+})
 
 describe('LLM', () => {
   beforeEach(() => {
@@ -113,6 +125,7 @@ describe('LLM', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     globalThis.WebSocket = OriginalWebSocket
   })
 
@@ -193,10 +206,13 @@ describe('LLM', () => {
   describe('WebSocket authentication', () => {
     it('passes token via subprotocol header', async () => {
       const llm = new LLM({ token: 'my-secret-token' })
-      llm.connect()
+      const connectPromise = llm.connect()
 
       const ws = MockWebSocket.getLastInstance()!
       expect(ws.protocols).toContain('cf-aig-authorization.my-secret-token')
+
+      ws.simulateOpen()
+      await connectPromise
     })
   })
 
@@ -360,13 +376,20 @@ describe('LLM', () => {
     })
 
     const testProvider = async (url: string, expectedProvider: string) => {
-      llm.fetch(url)
+      const fetchPromise = llm.fetch(url)
       // Wait a tick for the message to be sent
       await new Promise((r) => setTimeout(r, 0))
       const sentMessage = JSON.parse(
         ws.sentMessages[ws.sentMessages.length - 1]!
       ) as UniversalRequest
       expect(sentMessage.request.provider).toBe(expectedProvider)
+
+      ws.simulateMessage({
+        type: 'universal.created',
+        eventId: sentMessage.request.eventId,
+        response: { status: 200, body: {} },
+      } satisfies UniversalCreated)
+      await fetchPromise
     }
 
     it('detects OpenAI', async () => {
@@ -618,6 +641,86 @@ describe('LLM', () => {
       expect(MockWebSocket.instances.length).toBe(1)
 
       vi.useRealTimers()
+    })
+  })
+
+  describe('releasing resources', () => {
+    it('close() cancels a reconnect that is waiting', async () => {
+      vi.useFakeTimers()
+      const llm = new LLM({ token: 'test-token', reconnectDelay: 100 })
+      const connectPromise = llm.connect()
+      MockWebSocket.getLastInstance()!.simulateOpen()
+      await connectPromise
+
+      MockWebSocket.getLastInstance()!.simulateClose()
+      expect(vi.getTimerCount()).toBe(1)
+      llm.close()
+
+      expect(vi.getTimerCount()).toBe(0)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(MockWebSocket.instances.length).toBe(1)
+      expect(llm.connectionState).toBe('closed')
+    })
+
+    it('close() while connecting closes the socket and rejects connect()', async () => {
+      const llm = new LLM({ token: 'test-token' })
+      const connectPromise = llm.connect()
+      const ws = MockWebSocket.getLastInstance()!
+
+      llm.close()
+
+      await expect(connectPromise).rejects.toThrow('Connection closed')
+      expect(ws.readyState).toBe(MockWebSocket.CLOSED)
+
+      // A late open event must not revive the connection
+      ws.simulateOpen()
+      expect(llm.connectionState).toBe('closed')
+    })
+
+    it('rejects connect() when the socket closes before it opens', async () => {
+      const llm = new LLM({ token: 'test-token' })
+      const connectPromise = llm.connect()
+      MockWebSocket.getLastInstance()!.simulateClose()
+
+      await expect(connectPromise).rejects.toThrow('WebSocket disconnected')
+      expect(llm.connectionState).toBe('disconnected')
+    })
+
+    it('ignores a late close event from a socket it has replaced', async () => {
+      const llm = new LLM({ token: 'test-token' })
+      const first = llm.connect()
+      const oldSocket = MockWebSocket.getLastInstance()!
+      oldSocket.simulateOpen()
+      await first
+      llm.close()
+
+      const second = llm.connect()
+      MockWebSocket.getLastInstance()!.simulateOpen()
+      await second
+      oldSocket.simulateClose()
+
+      expect(llm.isConnected).toBe(true)
+    })
+
+    it.each([
+      ['disconnect', 'WebSocket disconnected'],
+      ['close()', 'Connection closed'],
+    ])('errors an open streaming response on %s', async (how, message) => {
+      const llm = new LLM({ token: 'test-token', autoReconnect: false })
+      const connectPromise = llm.connect()
+      const ws = MockWebSocket.getLastInstance()!
+      ws.simulateOpen()
+      await connectPromise
+
+      const response = await llm.fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        body: JSON.stringify({ model: 'gpt-4o', stream: true }),
+      })
+      const read = response.body!.getReader().read()
+      if (how === 'disconnect') ws.simulateClose()
+      else llm.close()
+
+      await expect(read).rejects.toThrow(message)
     })
   })
 
