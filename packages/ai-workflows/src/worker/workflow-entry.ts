@@ -636,7 +636,7 @@ function notify(call: () => unknown): void {
 }
 
 /** RPC disposes callback stubs when a call returns, so keep a duplicate */
-function retain<T extends (...args: never[]) => unknown>(callback: T): T {
+export function retain<T extends (...args: never[]) => unknown>(callback: T): T {
   const stub = callback as T & { dup?: () => T }
   return typeof stub.dup === 'function' ? stub.dup() : callback
 }

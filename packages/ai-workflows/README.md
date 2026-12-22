@@ -405,6 +405,52 @@ const executor = new CascadeExecutor({
 })
 ```
 
+## Workflow Service
+
+`ai-workflows/worker` hosts workflows for other Workers. Each tenant, environment,
+namespace, branch and variant has its own `WorkflowStateDO` Durable Object.
+
+`WorkflowService` serves one scope, read from the `WORKFLOW_SCOPE` variable. It refuses
+connections until both the scope and the binding are configured. Callers cannot choose a
+scope.
+
+```jsonc
+// wrangler.jsonc
+"durable_objects": {
+  "bindings": [{ "name": "WORKFLOW_STATE", "class_name": "WorkflowStateDO" }]
+},
+"migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkflowStateDO"] }],
+"vars": {
+  "WORKFLOW_SCOPE": { "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control" }
+}
+```
+
+A host with several tenants authenticates each caller and constructs the connection with that
+caller's grant. The scope is fixed for the connection. `authorize` runs before every
+operation and before a listener receives an event.
+
+```typescript
+import { WorkflowServiceSession } from 'ai-workflows/worker'
+
+const session = await authenticate(request)
+const service = new WorkflowServiceSession(env, {
+  scope: session.scope, // from the verified session, never from request input
+  authorize: () => sessions.isActive(session.id),
+})
+```
+
+Everyone with access to a scope can read and destroy all of its workflows, for example with
+`clear()`.
+
+**Hosted workflows live in memory.** They end, with their history and delayed events, when the
+object is evicted after a few idle minutes, restarted or redeployed. Keep a copy with
+`export()`, or use [`DurableGraph`](#graph-execution) with Cloudflare Workflows for work that
+must finish.
+
+Handler functions cannot run in another Worker, so a client creates workflows with
+`createFromDefinition()` and listens with `subscribeToEvents()`. To run handlers, use
+`WorkflowServiceCore` in the process that defines them. Each instance has its own workflows.
+
 ## Testing
 
 Create isolated contexts for testing:

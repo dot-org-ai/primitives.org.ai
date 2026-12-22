@@ -39,6 +39,7 @@ const owners = [
   ['PRODUCT_CATALOG', 'PRODUCT_SCOPE', 'ProductCatalogDO', 'digital-products'],
   ['TASK_STATE', 'TASK_SCOPE', 'TaskStateDO', 'digital-tasks'],
   ['WORKER_STATE', 'WORKER_SCOPE', 'WorkerStateDO', 'digital-workers'],
+  ['WORKFLOW_STATE', 'WORKFLOW_SCOPE', 'WorkflowStateDO', 'ai-workflows'],
 ].map(([binding, variable, className, name]) => ({
   binding,
   variable,
