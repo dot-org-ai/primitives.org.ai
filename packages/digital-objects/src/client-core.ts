@@ -37,7 +37,12 @@ export interface DigitalObjectsAPI {
   // Relationships
   relate<T>(subject: string, verb: string, object: string, data?: T): Promise<Action<T>>
   unrelate(subject: string, verb: string, object: string): Promise<boolean>
-  related<T>(id: string, verb?: string, direction?: Direction): Promise<Thing<T>[]>
+  related<T>(
+    id: string,
+    verb?: string,
+    direction?: Direction,
+    options?: ListOptions
+  ): Promise<Thing<T>[]>
 
   // Actions
   perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>>

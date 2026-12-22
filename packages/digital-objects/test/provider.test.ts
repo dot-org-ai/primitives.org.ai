@@ -438,6 +438,17 @@ describe('DigitalObjectsProvider Contract', () => {
       expect(related).toHaveLength(DEFAULT_LIMIT)
     })
 
+    it('should look past edges to deleted things to fill a small limit in related()', async () => {
+      const source = await provider.create('Item', { name: 'source' })
+      const [gone, kept] = [await provider.create('Item', {}), await provider.create('Item', {})]
+      await provider.perform('connect', source.id, gone.id)
+      await provider.perform('connect', source.id, kept.id)
+      await provider.delete(gone.id)
+
+      const related = await provider.related(source.id, 'connect', 'out', { limit: 1 })
+      expect(related.map(({ id }) => id)).toEqual([kept.id])
+    })
+
     it('should export DEFAULT_LIMIT and MAX_LIMIT constants', () => {
       expect(DEFAULT_LIMIT).toBe(100)
       expect(MAX_LIMIT).toBe(1000)

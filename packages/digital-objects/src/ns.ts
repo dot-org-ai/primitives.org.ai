@@ -437,7 +437,9 @@ export class NS implements DigitalObjectsProvider {
         const verb = url.searchParams.get('verb') ?? undefined
         const directionParam = url.searchParams.get('direction') ?? 'out'
         const direction = validateDirection(directionParam)
-        const edges = await this.edges(id, verb, direction)
+        const limit = url.searchParams.get('limit')
+        const options: ListOptions = limit ? { limit: parseInt(limit, 10) } : {}
+        const edges = await this.edges(id, verb, direction, options)
         return Response.json(edges)
       }
 
@@ -446,7 +448,9 @@ export class NS implements DigitalObjectsProvider {
         const verb = url.searchParams.get('verb') ?? undefined
         const directionParam = url.searchParams.get('direction') ?? 'out'
         const direction = validateDirection(directionParam)
-        const things = await this.related(id, verb, direction)
+        const limit = url.searchParams.get('limit')
+        const options: ListOptions = limit ? { limit: parseInt(limit, 10) } : {}
+        const things = await this.related(id, verb, direction, options)
         return Response.json(things)
       }
 
@@ -738,7 +742,7 @@ export class NS implements DigitalObjectsProvider {
   }
 
   /**
-   * Batch fetch multiple things by IDs using WHERE IN clause
+   * Batch fetch multiple things by IDs in one query
    * More efficient than N individual get() calls (fixes N+1 query pattern)
    */
   private async getMany<T>(ids: string[]): Promise<Thing<T>[]> {
@@ -746,9 +750,13 @@ export class NS implements DigitalObjectsProvider {
 
     await this.ensureInitialized()
 
-    // Build WHERE IN clause with placeholders
-    const placeholders = ids.map(() => '?').join(',')
-    const rows = [...this.sql.exec(`SELECT * FROM things WHERE id IN (${placeholders})`, ...ids)]
+    // One JSON parameter, because Durable Objects accept at most 100 parameters in a query
+    const rows = [
+      ...this.sql.exec(
+        'SELECT * FROM things WHERE id IN (SELECT value FROM json_each(?))',
+        JSON.stringify(ids)
+      ),
+    ]
 
     return rows.map((row) => {
       const r = row as Record<string, unknown>
@@ -1025,7 +1033,10 @@ export class NS implements DigitalObjectsProvider {
     options?: ListOptions
   ): Promise<Thing<T>[]> {
     const validDirection = validateDirection(direction)
-    const edgesList = await this.edges(id, verb, validDirection)
+    // Several edges can lead to one thing or to a deleted one, so a small limit still reads the default
+    const edgesList = await this.edges(id, verb, validDirection, {
+      limit: Math.max(options?.limit ?? DEFAULT_LIMIT, DEFAULT_LIMIT),
+    })
     const relatedIds = new Set<string>()
 
     for (const edge of edgesList) {

@@ -297,22 +297,26 @@ export class NSClient implements DigitalObjectsProvider {
   async related<T>(
     id: string,
     verb?: string,
-    direction?: 'out' | 'in' | 'both'
+    direction?: 'out' | 'in' | 'both',
+    options?: ListOptions
   ): Promise<Thing<T>[]> {
     const params = new URLSearchParams()
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
+    if (options?.limit !== undefined) params.set('limit', String(options.limit))
     return this.request(`/related/${encodeURIComponent(id)}`, undefined, params)
   }
 
   async edges<T>(
     id: string,
     verb?: string,
-    direction?: 'out' | 'in' | 'both'
+    direction?: 'out' | 'in' | 'both',
+    options?: ListOptions
   ): Promise<Action<T>[]> {
     const params = new URLSearchParams()
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
+    if (options?.limit !== undefined) params.set('limit', String(options.limit))
     const edges = await this.request<ActionJSON<T>[]>(
       `/edges/${encodeURIComponent(id)}`,
       undefined,

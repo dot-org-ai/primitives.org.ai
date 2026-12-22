@@ -211,6 +211,27 @@ describe('fetchNamespace', () => {
   })
 })
 
+describe('the limit of related() and edges()', () => {
+  it('reaches the object, above and below the default of 100', async () => {
+    const client = stored(names().mine)
+    const things = await client.createMany(
+      'Item',
+      Array.from({ length: 150 }, (_, index) => ({ index }))
+    )
+    await client.performMany(things.map(({ id }) => ({ verb: 'link', subject: 'hub', object: id })))
+    const counts = async (limit?: number) => {
+      const options = limit === undefined ? undefined : { limit }
+      return [
+        (await client.related('hub', 'link', 'out', options)).length,
+        (await client.edges('hub', 'link', 'out', options)).length,
+      ]
+    }
+    expect(await counts()).toEqual([100, 100])
+    expect(await counts(500)).toEqual([150, 150])
+    expect(await counts(20)).toEqual([20, 20])
+  })
+})
+
 describe('NSClient through an authenticating host', () => {
   const connect = (token: string, namespace?: string) =>
     new NSClient({

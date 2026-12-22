@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { MemoryProvider } from '../src/memory-provider.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
-import { DEFAULT_LIMIT, type Thing } from '../src/types.js'
+import type { Thing } from '../src/types.js'
 
 describe('N+1 Query Pattern Prevention', () => {
   let provider: MemoryProvider
@@ -99,9 +99,9 @@ describe('N+1 Query Pattern Prevention', () => {
 
       const get = vi.spyOn(provider, 'get')
       const getMany = vi.spyOn(provider, 'getMany')
-      const related = await provider.related(source.id, 'link', 'out')
+      const related = await provider.related(source.id, 'link', 'out', { limit: count })
 
-      expect(related.map((item) => item.id)).toEqual(ids.slice(0, DEFAULT_LIMIT))
+      expect(related.map((item) => item.id)).toEqual(ids)
       expect(getMany).toHaveBeenCalledTimes(1)
       expect(get).not.toHaveBeenCalled()
     })

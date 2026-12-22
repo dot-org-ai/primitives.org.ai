@@ -156,8 +156,13 @@ export class DigitalObjectsService extends RpcTarget {
   /**
    * Get things related to the given ID via relationships
    */
-  async related<T>(id: string, verb?: string, direction: Direction = 'out'): Promise<Thing<T>[]> {
-    return (await this.#provider()).related(id, verb, direction)
+  async related<T>(
+    id: string,
+    verb?: string,
+    direction: Direction = 'out',
+    options?: ListOptions
+  ): Promise<Thing<T>[]> {
+    return (await this.#provider()).related(id, verb, direction, options)
   }
 
   // ==================== Actions ====================

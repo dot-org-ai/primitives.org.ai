@@ -150,9 +150,9 @@ const createMockSqlStorage = (): MockSqlStorage => {
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
 
-    // Handle SELECT * FROM things WHERE id IN (?, ?, ...) - batch query for getMany()
+    // Handle SELECT * FROM things WHERE id IN (json_each) - batch query for getMany()
     if (sql.includes('SELECT * FROM things WHERE id IN (')) {
-      const ids = params as string[]
+      const ids = JSON.parse(params[0] as string) as string[]
       const results = tables.get('things')!.filter((t) => ids.includes(t.id as string))
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }

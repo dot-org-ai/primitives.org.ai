@@ -472,7 +472,10 @@ export class MemoryProvider implements DigitalObjectsProvider {
     options?: ListOptions
   ): Promise<Thing<T>[]> {
     const validDirection = validateDirection(direction)
-    const edgesList = await this.edges(id, verb, validDirection)
+    // Several edges can lead to one thing or to a deleted one, so a small limit still reads the default
+    const edgesList = await this.edges(id, verb, validDirection, {
+      limit: Math.max(options?.limit ?? DEFAULT_LIMIT, DEFAULT_LIMIT),
+    })
     const relatedIds = new Set<string>()
 
     for (const edge of edgesList) {
