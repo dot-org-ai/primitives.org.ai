@@ -4906,3 +4906,19 @@ The native entry sees only scalar; private alias/Receiver/Reference
 and alternate store are held phase requirements, not claimed as
 direct native instrumentation. Dormant unknown own field TS2339
 is compile-only and never executed. Runtime sources untouched.
+
+### Exact linked record audit
+
+P `5ef34cc33d8666a48e6ef456b7da893b56b2bad5` / RPC
+`dc4af7c8f55ab840ed8a552a8b3740eafc3fe314`, isolated archive
+`owned-record-audit.F990LZ`, only
+`structural-esm-linked-owned-record.test.mjs structural-esm-linked-owned-record-oracle.test.mjs`
+Node/Bun (local fixture env, scoped durable-follow-up cwd), 5/5
+each. Held byte-identical. Common private own-Reference reducer is
+imported and used in both existing lexical own-data and linked scalar
+rather than deduced from outputs; direct descriptor-current/writable
+test independent from paired source/runtime fixture. No new object
+wire value or parameters. Prepared wider footer pending at check.
+Next proposed real compound own Reference separates key/Receiver
+capture and Get from an actual owned RHS call and allows Put only
+upon normal RHS; exact grammar awaiting implementation alignment.
