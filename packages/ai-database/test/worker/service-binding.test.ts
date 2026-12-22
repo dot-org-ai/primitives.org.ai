@@ -1,7 +1,7 @@
 /** Calls DatabaseService through a service binding, so every call crosses real Workers RPC. */
-import { SELF } from 'cloudflare:test'
+import { createExecutionContext, SELF } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
-import type { DatabaseService, DatabaseServiceCore } from '../../src/worker.js'
+import { DatabaseService, type DatabaseServiceCore } from '../../src/worker.js'
 
 // SELF is a service binding to this package's Worker. RPC makes every method async.
 const binding = SELF as unknown as Pick<DatabaseService, 'open'>
@@ -14,8 +14,26 @@ describe('DatabaseService over a service binding', () => {
   })
 
   it('accepts calls on open() before it resolves', async () => {
-    const post = await binding.open('bound').create('Post', { title: 'Named' })
+    const post = await binding.open().create('Post', { title: 'Named' })
     expect(await binding.open('bound').get('Post', post.$id)).toMatchObject({ title: 'Named' })
-    expect(await binding.open('other').get('Post', post.$id)).toBeNull()
+  })
+
+  it('refuses a namespace other than the configured one', async () => {
+    for (const namespace of ['other', 'default', 'Bound'])
+      await expect((async () => binding.open(namespace).list('Post'))()).rejects.toThrow(
+        'Access to this namespace is denied'
+      )
+    for (const namespace of ['', 'a/b', 'bound '])
+      await expect((async () => binding.open(namespace).list('Post'))()).rejects.toThrow(
+        'Invalid namespace ID'
+      )
+  })
+
+  it('refuses to open until a namespace is configured', () => {
+    const worker = new DatabaseService(createExecutionContext() as never, {} as never)
+    for (const namespace of [undefined, 'default', 'bound']) {
+      expect(() => worker.open(namespace)).toThrow('Set DATABASE_NAMESPACE')
+      expect(() => worker.connect(namespace)).toThrow('Set DATABASE_NAMESPACE')
+    }
   })
 })

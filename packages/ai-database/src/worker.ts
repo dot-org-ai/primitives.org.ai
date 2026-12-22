@@ -16,7 +16,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const db = env.AI_DATABASE.open('my-namespace')
+ *     const db = env.AI_DATABASE.open()
  *     const post = await db.create('Post', { title: 'Hello' })
  *     return Response.json(post)
  *   }
@@ -366,6 +366,7 @@ import {
   normalizeActionStatus,
   type ActionStatusType,
 } from 'digital-objects/action-status'
+import { bindNamespace, checkNamespace, type NamespaceGrant } from 'digital-objects/scope'
 import { MemoryProvider } from './memory-provider.js'
 import { mergeEntity } from './merge-entity.js'
 import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
@@ -378,11 +379,14 @@ import type {
   EmbeddingsConfig,
 } from './schema.js'
 
+export type { NamespaceGrant } from 'digital-objects/scope'
+
 /**
  * Environment bindings for the worker
  */
 export interface Env {
-  // Add any required bindings here
+  /** The namespace that DatabaseService serves. It refuses connections when this is absent. */
+  DATABASE_NAMESPACE?: string
 }
 
 /**
@@ -439,14 +443,21 @@ export interface HybridSearchResult extends SemanticSearchResult {
  * DatabaseServiceCore - RpcTarget wrapper around MemoryProvider
  *
  * Exposes all required methods as RPC-callable methods.
- * This is the core service class that can be instantiated directly.
+ * A host instantiates it with a grant, from configuration or an authenticated session.
+ * The namespace stays fixed and access is checked on every call.
  */
 export class DatabaseServiceCore extends RpcTarget {
-  private provider: MemoryProvider
+  readonly #authorize: () => Promise<string>
+  readonly #options: MemoryProviderOptions | undefined
 
-  constructor(namespace: string = 'default', options?: MemoryProviderOptions) {
+  constructor(grant: NamespaceGrant, options?: MemoryProviderOptions) {
     super()
-    this.provider = getOrCreateProvider(namespace, options)
+    this.#authorize = bindNamespace(grant, 'DATABASE_NAMESPACE')
+    this.#options = options
+  }
+
+  async #provider(): Promise<MemoryProvider> {
+    return getOrCreateProvider(await this.#authorize(), this.#options)
   }
 
   // ===========================================================================
@@ -456,22 +467,22 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Set embeddings configuration for auto-generation
    */
-  setEmbeddingsConfig(config: EmbeddingsConfig): void {
-    this.provider.setEmbeddingsConfig(config)
+  async setEmbeddingsConfig(config: EmbeddingsConfig): Promise<void> {
+    ;(await this.#provider()).setEmbeddingsConfig(config)
   }
 
   /**
    * Enable or disable ai-functions for embeddings
    */
-  setUseAiFunctions(enabled: boolean): void {
-    this.provider.setUseAiFunctions(enabled)
+  async setUseAiFunctions(enabled: boolean): Promise<void> {
+    ;(await this.#provider()).setUseAiFunctions(enabled)
   }
 
   /**
    * Set a custom embedding provider
    */
-  setEmbeddingProvider(provider: EmbeddingProvider | undefined): void {
-    this.provider.setEmbeddingProvider(provider)
+  async setEmbeddingProvider(provider: EmbeddingProvider | undefined): Promise<void> {
+    ;(await this.#provider()).setEmbeddingProvider(provider)
   }
 
   // ===========================================================================
@@ -482,7 +493,7 @@ export class DatabaseServiceCore extends RpcTarget {
    * Get an entity by type and ID
    */
   async get(type: string, id: string): Promise<EntityResult | null> {
-    const result = await this.provider.get(type, id)
+    const result = await (await this.#provider()).get(type, id)
     if (!result) return null
     return { $id: id, $type: type, ...result } as EntityResult
   }
@@ -491,7 +502,7 @@ export class DatabaseServiceCore extends RpcTarget {
    * List entities by type
    */
   async list(type: string, options?: ListOptions): Promise<EntityResult[]> {
-    const results = await this.provider.list(type, options)
+    const results = await (await this.#provider()).list(type, options)
     return results.map((r) => ({ $type: type, ...r })) as EntityResult[]
   }
 
@@ -499,7 +510,7 @@ export class DatabaseServiceCore extends RpcTarget {
    * Create an entity
    */
   async create(type: string, data: Record<string, unknown>, id?: string): Promise<EntityResult> {
-    const result = await this.provider.create(type, id, data)
+    const result = await (await this.#provider()).create(type, id, data)
     return { $type: type, ...result } as EntityResult
   }
 
@@ -507,7 +518,7 @@ export class DatabaseServiceCore extends RpcTarget {
    * Update an entity
    */
   async update(type: string, id: string, data: Record<string, unknown>): Promise<EntityResult> {
-    const result = await this.provider.update(type, id, data)
+    const result = await (await this.#provider()).update(type, id, data)
     return { $id: id, $type: type, ...result } as EntityResult
   }
 
@@ -515,7 +526,7 @@ export class DatabaseServiceCore extends RpcTarget {
    * Delete an entity
    */
   async delete(type: string, id: string): Promise<boolean> {
-    return this.provider.delete(type, id)
+    return (await this.#provider()).delete(type, id)
   }
 
   // ===========================================================================
@@ -526,7 +537,7 @@ export class DatabaseServiceCore extends RpcTarget {
    * Full-text search
    */
   async search(type: string, query: string, options?: SearchOptions): Promise<SearchResult[]> {
-    const results = await this.provider.search(type, query, options)
+    const results = await (await this.#provider()).search(type, query, options)
     return results.map((r) => ({ $type: type, ...r })) as SearchResult[]
   }
 
@@ -545,7 +556,7 @@ export class DatabaseServiceCore extends RpcTarget {
         options?: SearchOptions
       ) => Promise<Record<string, unknown>[]>
     }
-    const provider = this.provider as ProviderWithSemantic
+    const provider = (await this.#provider()) as ProviderWithSemantic
     // Check if provider supports semantic search
     if (provider.semanticSearch) {
       const results = await provider.semanticSearch(type, query, options)
@@ -575,7 +586,7 @@ export class DatabaseServiceCore extends RpcTarget {
         options?: SearchOptions
       ) => Promise<Record<string, unknown>[]>
     }
-    const provider = this.provider as ProviderWithHybrid
+    const provider = (await this.#provider()) as ProviderWithHybrid
     // Check if provider supports hybrid search
     if (provider.hybridSearch) {
       const results = await provider.hybridSearch(type, query, options)
@@ -599,7 +610,7 @@ export class DatabaseServiceCore extends RpcTarget {
    * Get related entities
    */
   async related(type: string, id: string, relation: string): Promise<EntityResult[]> {
-    const results = await this.provider.related(type, id, relation)
+    const results = await (await this.#provider()).related(type, id, relation)
     return results.map((r) => r as EntityResult)
   }
 
@@ -614,7 +625,7 @@ export class DatabaseServiceCore extends RpcTarget {
     toId: string,
     metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
   ): Promise<void> {
-    return this.provider.relate(fromType, fromId, relation, toType, toId, metadata)
+    return (await this.#provider()).relate(fromType, fromId, relation, toType, toId, metadata)
   }
 
   /**
@@ -627,7 +638,7 @@ export class DatabaseServiceCore extends RpcTarget {
     toType: string,
     toId: string
   ): Promise<void> {
-    return this.provider.unrelate(fromType, fromId, relation, toType, toId)
+    return (await this.#provider()).unrelate(fromType, fromId, relation, toType, toId)
   }
 
   // ===========================================================================
@@ -638,14 +649,19 @@ export class DatabaseServiceCore extends RpcTarget {
    * Subscribe to events matching a pattern
    * @returns Unsubscribe function ID (use unsubscribe() to remove)
    */
-  on(pattern: string, handler: DatabaseEventHandler): string {
+  async on(pattern: string, handler: DatabaseEventHandler): Promise<string> {
     // Store handler and return ID for later unsubscription
     type ProviderWithOn = MemoryProvider & {
       on(pattern: string, handler: DatabaseEventHandler): () => void
     }
-    if ('on' in this.provider) {
-      const providerWithOn = this.provider as ProviderWithOn
-      const unsubscribe = providerWithOn.on(pattern, handler)
+    const provider = await this.#provider()
+    if ('on' in provider) {
+      const providerWithOn = provider as ProviderWithOn
+      const unsubscribe = providerWithOn.on(pattern, async (event: DeserializedEventRow) => {
+        // A connection whose access was revoked stops hearing events
+        const allowed = await this.#authorize().catch(() => undefined)
+        if (allowed !== undefined) await handler(event)
+      })
       // Store unsubscribe function with unique ID
       const handlerId = crypto.randomUUID()
       this._eventHandlers.set(handlerId, unsubscribe)
@@ -657,7 +673,7 @@ export class DatabaseServiceCore extends RpcTarget {
   private _eventHandlers = new Map<string, () => void>()
 
   /**
-   * Unsubscribe from events
+   * Unsubscribe from events. This only drops a handler of this connection, so it needs no access.
    */
   unsubscribe(handlerId: string): void {
     const unsubscribe = this._eventHandlers.get(handlerId)
@@ -680,8 +696,9 @@ export class DatabaseServiceCore extends RpcTarget {
         data?: unknown
       ): Promise<DeserializedEventRow>
     }
-    if ('emit' in this.provider) {
-      const providerWithEmit = this.provider as ProviderWithEmit
+    const provider = await this.#provider()
+    if ('emit' in provider) {
+      const providerWithEmit = provider as ProviderWithEmit
       if (typeof eventOrOptions === 'string') {
         return providerWithEmit.emit(eventOrOptions, data) as unknown as DeserializedEventRow
       }
@@ -711,8 +728,9 @@ export class DatabaseServiceCore extends RpcTarget {
         limit?: number
       }): Promise<DeserializedEventRow[]>
     }
-    if ('listEvents' in this.provider) {
-      const providerWithListEvents = this.provider as ProviderWithListEvents
+    const provider = await this.#provider()
+    if ('listEvents' in provider) {
+      const providerWithListEvents = provider as ProviderWithListEvents
       return providerWithListEvents.listEvents(options)
     }
     return []
@@ -741,8 +759,9 @@ export class DatabaseServiceCore extends RpcTarget {
         total?: number
       }): Promise<Action>
     }
-    if ('createAction' in this.provider) {
-      const providerWithCreateAction = this.provider as ProviderWithCreateAction
+    const provider = await this.#provider()
+    if ('createAction' in provider) {
+      const providerWithCreateAction = provider as ProviderWithCreateAction
       return providerWithCreateAction.createAction(options)
     }
     return null
@@ -755,8 +774,9 @@ export class DatabaseServiceCore extends RpcTarget {
     type ProviderWithGetAction = MemoryProvider & {
       getAction(id: string): Promise<Action | null>
     }
-    if ('getAction' in this.provider) {
-      const providerWithGetAction = this.provider as ProviderWithGetAction
+    const provider = await this.#provider()
+    if ('getAction' in provider) {
+      const providerWithGetAction = provider as ProviderWithGetAction
       return providerWithGetAction.getAction(id) as unknown as Action | null
     }
     return null
@@ -775,8 +795,9 @@ export class DatabaseServiceCore extends RpcTarget {
         updates: { status?: string; progress?: number; result?: unknown; error?: string }
       ): Promise<Action>
     }
-    if ('updateAction' in this.provider) {
-      const providerWithUpdateAction = this.provider as ProviderWithUpdateAction
+    const provider = await this.#provider()
+    if ('updateAction' in provider) {
+      const providerWithUpdateAction = provider as ProviderWithUpdateAction
       return providerWithUpdateAction.updateAction(id, {
         ...updates,
         ...(updates.status !== undefined && normalizeActionStatus(updates.status)),
@@ -808,8 +829,9 @@ export class DatabaseServiceCore extends RpcTarget {
         limit?: number
       }): Promise<Action[]>
     }
-    if ('listActions' in this.provider) {
-      const providerWithListActions = this.provider as ProviderWithListActions
+    const provider = await this.#provider()
+    if ('listActions' in provider) {
+      const providerWithListActions = provider as ProviderWithListActions
       return providerWithListActions.listActions(
         options?.status ? { ...options, status: actionStatusOf(options.status) } : options
       )
@@ -828,8 +850,9 @@ export class DatabaseServiceCore extends RpcTarget {
     type ProviderWithGetArtifact = MemoryProvider & {
       getArtifact(url: string, type: string): Promise<Artifact | null>
     }
-    if ('getArtifact' in this.provider) {
-      const providerWithGetArtifact = this.provider as ProviderWithGetArtifact
+    const provider = await this.#provider()
+    if ('getArtifact' in provider) {
+      const providerWithGetArtifact = provider as ProviderWithGetArtifact
       return providerWithGetArtifact.getArtifact(url, type) as unknown as Artifact | null
     }
     return null
@@ -850,8 +873,9 @@ export class DatabaseServiceCore extends RpcTarget {
         data: { content: unknown; sourceHash: string; metadata?: Record<string, unknown> }
       ): Promise<void>
     }
-    if ('setArtifact' in this.provider) {
-      const providerWithSetArtifact = this.provider as ProviderWithSetArtifact
+    const provider = await this.#provider()
+    if ('setArtifact' in provider) {
+      const providerWithSetArtifact = provider as ProviderWithSetArtifact
       return providerWithSetArtifact.setArtifact(url, type, data)
     }
   }
@@ -863,8 +887,9 @@ export class DatabaseServiceCore extends RpcTarget {
     type ProviderWithDeleteArtifact = MemoryProvider & {
       deleteArtifact(url: string, type?: string): Promise<void>
     }
-    if ('deleteArtifact' in this.provider) {
-      const providerWithDeleteArtifact = this.provider as ProviderWithDeleteArtifact
+    const provider = await this.#provider()
+    if ('deleteArtifact' in provider) {
+      const providerWithDeleteArtifact = provider as ProviderWithDeleteArtifact
       return providerWithDeleteArtifact.deleteArtifact(url, type)
     }
   }
@@ -876,8 +901,9 @@ export class DatabaseServiceCore extends RpcTarget {
     type ProviderWithListArtifacts = MemoryProvider & {
       listArtifacts(url: string): Promise<Artifact[]>
     }
-    if ('listArtifacts' in this.provider) {
-      const providerWithListArtifacts = this.provider as ProviderWithListArtifacts
+    const provider = await this.#provider()
+    if ('listArtifacts' in provider) {
+      const providerWithListArtifacts = provider as ProviderWithListArtifacts
       return providerWithListArtifacts.listArtifacts(url) as unknown as Artifact[]
     }
     return []
@@ -890,12 +916,13 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Clear all data in the provider (useful for testing)
    */
-  clear(): void {
+  async clear(): Promise<void> {
     type ProviderWithClear = MemoryProvider & {
       clear(): void
     }
-    if ('clear' in this.provider) {
-      const providerWithClear = this.provider as ProviderWithClear
+    const provider = await this.#provider()
+    if ('clear' in provider) {
+      const providerWithClear = provider as ProviderWithClear
       providerWithClear.clear()
     }
   }
@@ -3997,21 +4024,24 @@ export class DatabaseDO extends DurableObjectBase {
 /**
  * DatabaseService - WorkerEntrypoint for RPC access
  *
- * Provides `open(namespace)` method that returns an RpcTarget service
- * with all database operations.
- *
- * When used standalone (in tests), uses an in-memory provider with namespace isolation.
+ * Provides `open()`, which returns an RpcTarget service with all database operations.
+ * It serves the single namespace in the DATABASE_NAMESPACE variable, from memory.
+ * A host with several tenants authenticates each caller and constructs
+ * DatabaseServiceCore with that caller's grant.
  */
 export class DatabaseService extends WorkerEntrypoint<Env> {
   /**
-   * Open a namespace and get an RPC-enabled service
+   * Open the configured namespace and get an RPC-enabled service
    *
-   * @param namespace - The namespace to open (defaults to 'default')
+   * @param namespace - The namespace the caller expects. Any but the configured one is refused.
    * @param options - Optional provider configuration
    * @returns DatabaseServiceCore instance for RPC calls
    */
   open(namespace?: string, options?: MemoryProviderOptions): DatabaseServiceCore {
-    return new DatabaseServiceCore(namespace ?? 'default', options)
+    const granted = this.env?.DATABASE_NAMESPACE as string
+    const service = new DatabaseServiceCore({ namespace: granted }, options)
+    if (namespace != null) checkNamespace(granted, namespace)
+    return service
   }
 
   /**

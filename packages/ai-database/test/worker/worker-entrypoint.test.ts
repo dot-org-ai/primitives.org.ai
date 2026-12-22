@@ -153,9 +153,9 @@ function getStub(name?: string): DurableObjectStub {
 function createService(namespace?: string): DatabaseServiceRpc {
   // Use DatabaseServiceCore directly instead of service binding's connect()
   // This tests the same functionality without requiring working service bindings
-  return new DatabaseServiceCore(
-    namespace ?? `test-${crypto.randomUUID()}`
-  ) as unknown as DatabaseServiceRpc
+  return new DatabaseServiceCore({
+    namespace: namespace ?? `test-${crypto.randomUUID()}`,
+  }) as unknown as DatabaseServiceRpc
 }
 
 // =============================================================================
@@ -791,12 +791,8 @@ describe('Edge cases and error handling', () => {
     service = createService(`edge-${crypto.randomUUID()}`)
   })
 
-  it('should handle empty namespace gracefully', async () => {
-    const emptyNsService = createService('')
-
-    // Should either use default or handle empty string
-    const result = await emptyNsService.create('Test', { value: 1 }, 'test-1')
-    expect(result).toBeDefined()
+  it('should refuse an empty namespace', () => {
+    expect(() => createService('')).toThrow('Set DATABASE_NAMESPACE')
   })
 
   it('should handle special characters in IDs', async () => {

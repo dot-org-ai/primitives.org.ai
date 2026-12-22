@@ -9,6 +9,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { DatabaseService, DatabaseServiceCore } from '../src/worker.js'
+import { createWorkerProvider } from '../src/worker/index.js'
 import type {
   EntityResult,
   SearchResult,
@@ -22,7 +23,7 @@ describe('DatabaseServiceCore (RpcTarget)', () => {
   beforeEach(() => {
     // Create a unique namespace for each test to ensure isolation
     const namespace = 'test-namespace-' + Math.random().toString(36).slice(2)
-    service = new DatabaseServiceCore(namespace)
+    service = new DatabaseServiceCore({ namespace })
   })
 
   describe('constructor', () => {
@@ -247,23 +248,15 @@ describe('DatabaseServiceCore (RpcTarget)', () => {
 
   describe('Configuration', () => {
     describe('setEmbeddingsConfig()', () => {
-      it('sets embeddings configuration', () => {
-        expect(() => {
-          service.setEmbeddingsConfig({
-            Post: {
-              fields: ['title', 'body'],
-            },
-          })
-        }).not.toThrow()
+      it('sets embeddings configuration', async () => {
+        await service.setEmbeddingsConfig({ Post: { fields: ['title', 'body'] } })
       })
     })
 
     describe('setUseAiFunctions()', () => {
-      it('enables/disables ai-functions for embeddings', () => {
-        expect(() => {
-          service.setUseAiFunctions(true)
-          service.setUseAiFunctions(false)
-        }).not.toThrow()
+      it('enables/disables ai-functions for embeddings', async () => {
+        await service.setUseAiFunctions(true)
+        await service.setUseAiFunctions(false)
       })
     })
   })
@@ -285,12 +278,12 @@ describe('DatabaseService (WorkerEntrypoint)', () => {
     it('returns a DatabaseServiceCore instance', () => {
       // Since we cannot instantiate WorkerEntrypoint directly (requires Workers runtime),
       // we verify that DatabaseServiceCore (the return type of connect()) works correctly
-      const core = new DatabaseServiceCore()
+      const core = new DatabaseServiceCore({ namespace: 'test' })
       expect(core).toBeInstanceOf(DatabaseServiceCore)
     })
 
     it('returns RpcTarget for RPC communication', () => {
-      const core = new DatabaseServiceCore()
+      const core = new DatabaseServiceCore({ namespace: 'test' })
 
       // DatabaseServiceCore extends RpcTarget, so it can be returned over RPC
       expect(core).toBeDefined()
@@ -308,8 +301,8 @@ describe('DatabaseService (WorkerEntrypoint)', () => {
     })
 
     it('creates independent service instances with different namespaces', async () => {
-      const core1 = new DatabaseServiceCore('namespace-1')
-      const core2 = new DatabaseServiceCore('namespace-2')
+      const core1 = new DatabaseServiceCore({ namespace: 'namespace-1' })
+      const core2 = new DatabaseServiceCore({ namespace: 'namespace-2' })
 
       // Create entity in core1
       const entity1 = await core1.create('Item', { value: 'from-core-1' })
@@ -330,12 +323,12 @@ describe('Data Persistence', () => {
     const namespace = 'persistence-test-' + Math.random().toString(36).slice(2)
 
     // First connection - create data
-    const service1 = new DatabaseServiceCore(namespace)
+    const service1 = new DatabaseServiceCore({ namespace })
     const created = await service1.create('PersistentThing', { value: 42 })
     const createdId = created.$id
 
     // Second connection - verify data persists
-    const service2 = new DatabaseServiceCore(namespace)
+    const service2 = new DatabaseServiceCore({ namespace })
     const retrieved = await service2.get('PersistentThing', createdId)
 
     expect(retrieved).not.toBeNull()
@@ -345,8 +338,12 @@ describe('Data Persistence', () => {
 
 describe('Namespace Isolation', () => {
   it('isolates data between different namespaces', async () => {
-    const serviceA = new DatabaseServiceCore('namespace-a-' + Math.random().toString(36).slice(2))
-    const serviceB = new DatabaseServiceCore('namespace-b-' + Math.random().toString(36).slice(2))
+    const serviceA = new DatabaseServiceCore({
+      namespace: 'namespace-a-' + Math.random().toString(36).slice(2),
+    })
+    const serviceB = new DatabaseServiceCore({
+      namespace: 'namespace-b-' + Math.random().toString(36).slice(2),
+    })
 
     // Create in namespace A
     const thingA = await serviceA.create('IsolatedThing', { source: 'A' })
@@ -378,7 +375,7 @@ describe('Integration: Real Database Operations', () => {
 
   beforeEach(() => {
     const namespace = 'integration-test-' + Math.random().toString(36).slice(2)
-    service = new DatabaseServiceCore(namespace)
+    service = new DatabaseServiceCore({ namespace })
   })
 
   it('performs complete CRUD workflow', async () => {
@@ -445,5 +442,86 @@ describe('Integration: Real Database Operations', () => {
     const orderedTasks = await service.list('Task', { orderBy: 'priority', order: 'asc' })
     expect(orderedTasks.length).toBe(3)
     expect(orderedTasks[0].priority).toBe(1)
+  })
+})
+
+describe('Namespace grants', () => {
+  it('refuses a missing or malformed namespace', () => {
+    for (const grant of [undefined, {}, { namespace: '' }, { namespace: 'a.b' }, 'shop'])
+      expect(() => new DatabaseServiceCore(grant as never)).toThrow('Set DATABASE_NAMESPACE')
+    expect(() => new DatabaseServiceCore({ namespace: 'shop', authorize: true } as never)).toThrow(
+      'invalid_grant'
+    )
+  })
+
+  it('checks access before every operation, including on an open connection', async () => {
+    let active = true
+    const service = new DatabaseServiceCore({ namespace: 'revoked', authorize: () => active })
+    const { $id } = await service.create('Post', { title: 'Kept' })
+    const heard: unknown[] = []
+    const handler = await service.on('*', (event) => void heard.push(event))
+    await service.emit('Post.seen', {})
+    const before = heard.length
+    expect(before).toBeGreaterThan(0)
+
+    active = false
+    const calls: Record<string, () => Promise<unknown>> = {
+      setEmbeddingsConfig: () => service.setEmbeddingsConfig({}),
+      setUseAiFunctions: () => service.setUseAiFunctions(false),
+      setEmbeddingProvider: () => service.setEmbeddingProvider(undefined),
+      get: () => service.get('Post', $id),
+      list: () => service.list('Post'),
+      create: () => service.create('Post', {}),
+      update: () => service.update('Post', $id, { title: 'Changed' }),
+      delete: () => service.delete('Post', $id),
+      search: () => service.search('Post', 'Kept'),
+      semanticSearch: () => service.semanticSearch('Post', 'Kept'),
+      hybridSearch: () => service.hybridSearch('Post', 'Kept'),
+      related: () => service.related('Post', $id, 'about'),
+      relate: () => service.relate('Post', $id, 'about', 'Post', $id),
+      unrelate: () => service.unrelate('Post', $id, 'about', 'Post', $id),
+      on: () => service.on('*', () => {}),
+      emit: () => service.emit('Post.seen', {}),
+      listEvents: () => service.listEvents(),
+      createAction: () => service.createAction({ action: 'embed', actor: 'system' }),
+      getAction: () => service.getAction('one'),
+      updateAction: () => service.updateAction('one', { status: 'active' }),
+      listActions: () => service.listActions(),
+      getArtifact: () => service.getArtifact('u', 't'),
+      setArtifact: () => service.setArtifact('u', 't', { content: '', sourceHash: '' }),
+      deleteArtifact: () => service.deleteArtifact('u'),
+      listArtifacts: () => service.listArtifacts('u'),
+      clear: () => service.clear(),
+    }
+    // unsubscribe() only drops a handler that this connection added, so it is always allowed
+    const methods = Object.getOwnPropertyNames(DatabaseServiceCore.prototype).filter(
+      (name) => !['constructor', 'unsubscribe'].includes(name)
+    )
+    expect(Object.keys(calls).sort()).toEqual(methods.sort())
+    for (const [method, call] of Object.entries(calls))
+      await expect(call(), method).rejects.toThrow('Access to this namespace is denied')
+
+    // Another connection's events no longer reach the revoked one
+    const other = new DatabaseServiceCore({ namespace: 'revoked' })
+    await other.emit('Post.secret', {})
+    expect(heard).toHaveLength(before)
+    service.unsubscribe(handler)
+
+    active = true
+    expect(await service.list('Post')).toMatchObject([{ title: 'Kept' }])
+  })
+})
+
+describe('createWorkerProvider', () => {
+  it('subscribes and unsubscribes through the service', async () => {
+    const provider = createWorkerProvider(new DatabaseServiceCore({ namespace: 'provider' }))
+    const heard: string[] = []
+    const stop = provider.on('Post.*', ({ event }) => void heard.push(event))
+    await provider.create('Post', 'one', { title: 'Hello' })
+    const count = heard.length
+    expect(count).toBeGreaterThan(0)
+    stop()
+    await provider.create('Post', 'two', { title: 'Hello' })
+    expect(heard).toHaveLength(count)
   })
 })

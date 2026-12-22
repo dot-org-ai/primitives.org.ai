@@ -77,12 +77,18 @@ export function validateNamespaceId(ns: unknown): ns is string {
 const namespaceDenied = () =>
   new DigitalObjectsError('Access to this namespace is denied', 'NAMESPACE_DENIED', 403)
 
-/** Like {@link bindScope}, for a namespace. */
-export function bindNamespace(grant: NamespaceGrant | undefined): () => Promise<string> {
+/**
+ * Like {@link bindScope}, for a namespace. `variable` names the setting that a host
+ * without a namespace is told to supply.
+ */
+export function bindNamespace(
+  grant: NamespaceGrant | undefined,
+  variable = 'NS_NAMESPACE'
+): () => Promise<string> {
   const namespace = grant?.namespace
   if (!validateNamespaceId(namespace))
     throw new DigitalObjectsError(
-      'No valid namespace is configured. Set NS_NAMESPACE or supply a grant',
+      `No valid namespace is configured. Set ${variable} or supply a grant`,
       'NAMESPACE_NOT_CONFIGURED'
     )
   const allowed = bindAccess(grant?.authorize)
