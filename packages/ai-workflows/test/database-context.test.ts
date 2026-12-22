@@ -11,7 +11,7 @@
  * 5. Integration with ai-database
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createInProcessDurableExecution } from '../src/durable-execution.js'
 import { createWorkflowRuntime } from '../src/runtime.js'
 import {
@@ -533,6 +533,20 @@ describe('DatabaseContext', () => {
 
       const stored = await ctx.getArtifact('cache/data')
       expect(stored).toBe('version 2')
+    })
+
+    it('stores a key that others store at the same moment', async () => {
+      const store = (content: string) =>
+        ctx.storeArtifact({ key: 'cache/race', type: 'bundle', sourceHash: content, content })
+      await Promise.all([store('one'), store('two'), store('three')])
+      expect(['one', 'two', 'three']).toContain(await ctx.getArtifact('cache/race'))
+    })
+
+    it('rejects when the artifact cannot be written', async () => {
+      vi.spyOn(db, 'create').mockRejectedValueOnce(new Error('disk full'))
+      await expect(
+        ctx.storeArtifact({ key: 'cache/full', type: 'bundle', sourceHash: 'v1', content: '' })
+      ).rejects.toThrow('disk full')
     })
   })
 
