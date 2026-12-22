@@ -15,7 +15,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 
 // ============================================================================
 // These imports will FAIL because WorkflowBuilder does not exist yet.
@@ -24,12 +24,6 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   workflow,
   WorkflowBuilder,
-  type WorkflowDefinition,
-  type StepDefinition,
-  type StepChain,
-  type ConditionalChain,
-  type LoopChain,
-  type BuiltWorkflow,
   type StepContext,
   type RetryConfig,
 } from '../src/workflow-builder.js'
@@ -44,18 +38,6 @@ const validateOrder = async (input: { orderId: string }) => {
 
 const chargePayment = async (input: { orderId: string; amount: number }) => {
   return { charged: true, transactionId: `txn_${input.orderId}` }
-}
-
-const fulfillOrder = async (input: { orderId: string; transactionId: string }) => {
-  return { fulfilled: true, trackingNumber: `track_${input.orderId}` }
-}
-
-const sendNotification = async (input: { to: string; message: string }) => {
-  return { sent: true }
-}
-
-const processItem = async (input: { item: string; index: number }) => {
-  return { processed: true, item: input.item }
 }
 
 // ============================================================================
@@ -898,7 +880,7 @@ describe('Error Handlers', () => {
           handlersCalled.push('handler1')
           throw error // Re-throw to next handler
         })
-        .onError(async (error) => {
+        .onError(async (_error) => {
           handlersCalled.push('handler2')
           return { recovered: true }
         })
@@ -1453,7 +1435,7 @@ describe('Complete Integration Example', () => {
       })
       .retry({ attempts: 3, backoff: 'exponential', delay: 100 })
       .timeout(10000)
-      .onError(async (error, ctx) => ({
+      .onError(async (error, _ctx) => ({
         paymentFailed: true,
         error: error.message,
         refundRequired: false,

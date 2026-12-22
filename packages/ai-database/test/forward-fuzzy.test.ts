@@ -12,7 +12,8 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { setProvider, createMemoryProvider } from '../src/index.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
@@ -23,7 +24,7 @@ describe('Forward Fuzzy (~>) Resolution', () => {
 
   describe('Find existing via semantic search', () => {
     it('should find existing entity via semantic search', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: { customer: 'Who is the customer? ~>Customer' },
         Customer: { name: 'string', description: 'string' },
       })
@@ -38,12 +39,12 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         customerHint: 'Senior tech leaders at big companies',
       })
 
-      const customer = await startup.customer
+      const customer = (await startup.customer) as DynamicEntity
       expect(customer.$id).toBe(existingCustomer.$id) // Reused existing!
     })
 
     it('should match based on semantic similarity not exact text', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Product: { targetUser: 'Who uses this product? ~>UserPersona' },
         UserPersona: { name: 'string', description: 'string' },
       })
@@ -58,12 +59,12 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         targetUserHint: 'Engineers who build software', // Semantically similar
       })
 
-      const persona = await product.targetUser
+      const persona = (await product.targetUser) as DynamicEntity
       expect(persona.$id).toBe(existingPersona.$id) // Matched via semantic similarity
     })
 
     it('should select the most similar entity when multiple exist', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Campaign: { audience: 'Target audience for campaign ~>Audience' },
         Audience: { name: 'string', description: 'string' },
       })
@@ -88,14 +89,14 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         audienceHint: 'Big companies with thousands of employees',
       })
 
-      const audience = await campaign.audience
+      const audience = (await campaign.audience) as DynamicEntity
       expect(audience.$id).toBe(enterpriseAudience.$id) // Most semantically similar
     })
   })
 
   describe('Generate if no semantic match', () => {
     it('should generate new entity if no semantic match', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: { customer: 'Who is the customer? ~>Customer' },
         Customer: { name: 'string', description: 'string' },
       })
@@ -105,14 +106,14 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         customerHint: 'Small business owners in retail',
       })
 
-      const customer = await startup.customer
+      const customer = (await startup.customer) as DynamicEntity
       expect(customer).toBeDefined()
       expect(customer.$type).toBe('Customer')
-      expect(customer.$generated).toBe(true)
+      expect(customer['$generated']).toBe(true)
     })
 
     it('should generate when no entities of target type exist', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Article: { author: 'Who wrote this article? ~>Author' },
         Author: { name: 'string', bio: 'string' },
       })
@@ -123,15 +124,15 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         authorHint: 'An expert in machine learning',
       })
 
-      const author = await article.author
+      const author = (await article.author) as DynamicEntity
       expect(author).toBeDefined()
       expect(author.$type).toBe('Author')
-      expect(author.$generated).toBe(true)
-      expect(author.name).toBeDefined()
+      expect(author['$generated']).toBe(true)
+      expect(author['name']).toBeDefined()
     })
 
     it('should generate when threshold is very strict', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Project: { lead: 'Project lead ~>Person', $fuzzyThreshold: 0.99 },
         Person: { name: 'string', role: 'string' },
       })
@@ -147,16 +148,16 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         leadHint: 'Machine learning researcher with PhD',
       })
 
-      const lead = await project.lead
+      const lead = (await project.lead) as DynamicEntity
       // With very strict threshold, should generate new person
-      expect(lead.$generated).toBe(true)
-      expect(lead.role).toBeDefined()
+      expect(lead['$generated']).toBe(true)
+      expect(lead['role']).toBeDefined()
     })
   })
 
   describe('Similarity threshold configuration', () => {
     it('should respect similarity threshold', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           customer: 'Who is the customer? ~>Customer',
           $fuzzyThreshold: 0.85,
@@ -171,12 +172,12 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         customerHint: 'Healthcare administrators',
       })
 
-      const customer = await startup.customer
-      expect(customer.$generated).toBe(true)
+      const customer = (await startup.customer) as DynamicEntity
+      expect(customer['$generated']).toBe(true)
     })
 
     it('should use default threshold when not specified', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: { category: 'Post category ~>Category' },
         Category: { name: 'string', description: 'string' },
       })
@@ -191,14 +192,14 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         categoryHint: 'Software and programming topics',
       })
 
-      const category = await post.category
+      const category = (await post.category) as DynamicEntity
       // With default threshold, should match tech category
       expect(category.$id).toBe(techCategory.$id)
     })
 
     it('should support entity-level threshold override', async () => {
       // Test strict threshold causes generation instead of matching
-      const { db } = DB({
+      const { db } = dynamicDB({
         Event: {
           venue: 'Where is the event? ~>Venue',
           $fuzzyThreshold: 0.99,
@@ -213,15 +214,15 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         venueHint: 'A conference center downtown',
       })
 
-      const venue = await event.venue
+      const venue = (await event.venue) as DynamicEntity
       // Very strict threshold should cause generation
-      expect(venue.$generated).toBe(true)
+      expect(venue['$generated']).toBe(true)
     })
   })
 
   describe('Array fields with fuzzy resolution', () => {
     it('should resolve array of fuzzy references', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Team: { members: ['Team members ~>Person'] },
         Person: { name: 'string', skills: 'string' },
       })
@@ -241,14 +242,14 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         membersHint: ['React frontend developer', 'Node.js backend engineer'],
       })
 
-      const members = await team.members
+      const members = (await team.members) as DynamicEntity[]
       expect(members).toHaveLength(2)
       expect(members.map((m) => m.$id)).toContain(alice.$id)
       expect(members.map((m) => m.$id)).toContain(bob.$id)
     })
 
     it('should resolve array hints to entities of correct type', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Project: { contributors: ['Project contributors ~>Developer'] },
         Developer: { name: 'string', expertise: 'string' },
       })
@@ -271,7 +272,7 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         ],
       })
 
-      const contributors = await project.contributors
+      const contributors = (await project.contributors) as DynamicEntity[]
       // Should have resolved both hints to entities
       expect(contributors.length).toBeGreaterThanOrEqual(2)
       for (const c of contributors) {
@@ -283,7 +284,7 @@ describe('Forward Fuzzy (~>) Resolution', () => {
 
   describe('Edge metadata and tracking', () => {
     it('should store fuzzy match metadata on relationship', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Order: { product: 'Ordered product ~>Product' },
         Product: { name: 'string', category: 'string' },
       })
@@ -293,7 +294,7 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         category: 'Computers',
       })
 
-      const order = await db.Order.create({
+      await db.Order.create({
         orderId: 'ORD-123',
         productHint: 'Apple laptop for development',
       })
@@ -301,11 +302,11 @@ describe('Forward Fuzzy (~>) Resolution', () => {
       // Check edge metadata
       const edges = await db.Edge.find({ from: 'Order', name: 'product' })
       expect(edges).toHaveLength(1)
-      expect(edges[0].to).toBe('Product')
+      expect(edges[0]!['to']).toBe('Product')
     })
 
     it('should mark generated entities with $generated flag', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Request: { assignee: 'Who handles this request? ~>Agent', $fuzzyThreshold: 0.99 },
         Agent: { name: 'string', department: 'string' },
       })
@@ -315,17 +316,17 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         assigneeHint: 'Support specialist in technical issues',
       })
 
-      const assignee = await request.assignee
+      const assignee = (await request.assignee) as DynamicEntity
       // With very high threshold and no existing agents, should generate
-      expect(assignee.$generated).toBe(true)
+      expect(assignee['$generated']).toBe(true)
       expect(assignee.$type).toBe('Agent')
-      expect(assignee.name).toBeDefined()
+      expect(assignee['name']).toBeDefined()
     })
   })
 
   describe('Context inheritance for generation', () => {
     it('should generate related entity with correct type', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Company: {
           $instructions: 'This is a B2B enterprise software company',
           industry: 'string',
@@ -339,15 +340,15 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         competitorHint: 'Another enterprise CRM provider',
       })
 
-      const competitor = await company.competitor
+      const competitor = (await company.competitor) as DynamicEntity
       expect(competitor).toBeDefined()
       // Generated competitor should be a Company entity with industry field
       expect(competitor.$type).toBe('Company')
-      expect(competitor.industry).toBeDefined()
+      expect(competitor['industry']).toBeDefined()
     })
 
     it('should generate entity with all expected fields', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Task: {
           owner: 'Technical owner responsible for implementation ~>Engineer',
         },
@@ -359,12 +360,12 @@ describe('Forward Fuzzy (~>) Resolution', () => {
         ownerHint: 'Security-focused engineer',
       })
 
-      const owner = await task.owner
+      const owner = (await task.owner) as DynamicEntity
       expect(owner.$type).toBe('Engineer')
       // Generated engineer should have all expected fields
-      expect(owner.name).toBeDefined()
-      expect(owner.specialty).toBeDefined()
-      expect(owner.level).toBeDefined()
+      expect(owner['name']).toBeDefined()
+      expect(owner['specialty']).toBeDefined()
+      expect(owner['level']).toBeDefined()
     })
   })
 })

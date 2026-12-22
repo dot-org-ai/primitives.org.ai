@@ -13,7 +13,7 @@ import {
   getConfig,
   resetConfig,
 } from '../src/generate.js'
-import { clearCache, getDefaultCache } from '../src/cache.js'
+import { clearCache } from '../src/cache.js'
 
 // Mock the ai-functions generateObject
 vi.mock('ai-functions', () => ({

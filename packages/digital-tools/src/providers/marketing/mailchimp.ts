@@ -40,7 +40,7 @@ export const mailchimpInfo: ProviderInfo = {
 /**
  * Create Mailchimp marketing provider
  */
-export function createMailchimpProvider(config: ProviderConfig): MarketingProvider {
+export function createMailchimpProvider(_config: ProviderConfig): MarketingProvider {
   let apiKey: string
   let serverPrefix: string
   let baseUrl: string
@@ -606,7 +606,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
           method: 'POST',
         })
         return true
-      } catch (error) {
+      } catch {
         return false
       }
     },
@@ -620,7 +620,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
           }),
         })
         return true
-      } catch (error) {
+      } catch {
         return false
       }
     },

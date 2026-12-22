@@ -25,6 +25,7 @@ import {
   streamText,
   write,
 } from '../src/index.js'
+import type * as aiProvidersModule from 'ai-providers'
 
 const usage = {
   inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
@@ -80,7 +81,7 @@ function createFixtureModel() {
 }
 
 vi.mock('ai-providers', async (importActual) => ({
-  ...(await importActual<typeof import('ai-providers')>()),
+  ...(await importActual<typeof aiProvidersModule>()),
   model: async (name: string) => {
     fixture.names.push(name)
     return createFixtureModel()

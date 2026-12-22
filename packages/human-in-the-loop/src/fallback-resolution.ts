@@ -8,7 +8,7 @@
  * - Decision analytics and pattern detection
  */
 
-import type { HumanStore, HumanRequest, Priority } from './types.js'
+import type { HumanStore } from './types.js'
 
 /**
  * Context for a decision

@@ -7,7 +7,6 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { WorkflowService, WorkflowServiceCore } from '../src/worker.js'
-import type { WorkflowInstanceInfo } from '../src/worker.js'
 
 describe('WorkflowServiceCore (RpcTarget)', () => {
   let service: WorkflowServiceCore

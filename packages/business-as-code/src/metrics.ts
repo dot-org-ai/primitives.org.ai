@@ -789,15 +789,17 @@ function getBucketKey(date: Date, period: TimePeriod): string {
   switch (period) {
     case 'daily':
       return date.toISOString().split('T')[0] || date.toISOString()
-    case 'weekly':
+    case 'weekly': {
       const weekStart = new Date(date)
       weekStart.setDate(date.getDate() - date.getDay())
       return weekStart.toISOString().split('T')[0] || weekStart.toISOString()
+    }
     case 'monthly':
       return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-01`
-    case 'quarterly':
+    case 'quarterly': {
       const firstMonth = Math.floor(date.getMonth() / 3) * 3 + 1
       return `${date.getFullYear()}-${String(firstMonth).padStart(2, '0')}-01`
+    }
     case 'yearly':
       return `${date.getFullYear()}-01-01`
     default:
@@ -843,9 +845,10 @@ function formatPeriodLabel(period: TimePeriod, start: Date, end: Date): string {
   switch (period) {
     case 'monthly':
       return `${monthNames[start.getMonth()]} ${start.getFullYear()}`
-    case 'quarterly':
+    case 'quarterly': {
       const quarter = Math.floor(start.getMonth() / 3) + 1
       return `Q${quarter} ${start.getFullYear()}`
+    }
     case 'yearly':
       return `${start.getFullYear()}`
     default:

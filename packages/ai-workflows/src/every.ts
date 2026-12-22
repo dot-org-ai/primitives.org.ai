@@ -159,7 +159,7 @@ export async function toCron(description: string): Promise<string> {
  */
 export function assertConvertible(description: string): void {
   if (cronConverter || parseKnownPattern(description)) return
-  if (/^[\d\*\-\/\,\s]+$/.test(description)) return
+  if (/^[\d*\-/,\s]+$/.test(description)) return
   throw new Error(
     `Unknown schedule pattern: "${description}". ` +
     `Set up AI conversion with setCronConverter() for natural language schedules.`

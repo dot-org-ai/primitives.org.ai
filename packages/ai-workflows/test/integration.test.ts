@@ -4,7 +4,7 @@
  * Tests the workflow, event handling, scheduling, and coordination primitives.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import {
   Workflow,
   createTestContext,
@@ -38,11 +38,9 @@ import {
   WorkflowBuilder,
   WorkflowStateAdapter,
   type WorkflowInstance,
-  type CascadeContext,
 } from '../src/index.js'
 
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
 
 describe('ai-workflows exports', () => {
   it('should export Workflow', () => {
@@ -123,7 +121,7 @@ describe('Workflow creation', () => {
   })
 
   it('should create a basic workflow', () => {
-    workflowInstance = Workflow(($) => {
+    workflowInstance = Workflow((_$) => {
       // Empty workflow
     })
 
@@ -135,11 +133,11 @@ describe('Workflow creation', () => {
 
   it('should register event handlers', () => {
     workflowInstance = Workflow(($) => {
-      $.on.Customer.created(async (data, $) => {
+      $.on.Customer.created(async (_data, _$) => {
         // handler
       })
 
-      $.on.Order.completed(async (data, $) => {
+      $.on.Order.completed(async (_data, _$) => {
         // handler
       })
     })

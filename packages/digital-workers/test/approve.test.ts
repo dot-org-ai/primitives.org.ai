@@ -12,10 +12,9 @@
 
 import { describe, it, expect, vi } from 'vitest'
 import { approve } from '../src/index.js'
-import type { Worker, WorkerRef, WorkerTeam, WorkerDispatcher, RoleTarget } from '../src/types.js'
+import type { Worker, WorkerTeam, WorkerDispatcher, RoleTarget } from '../src/types.js'
 
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
 
 // Test fixtures
 const manager: Worker = {
@@ -27,12 +26,6 @@ const manager: Worker = {
     email: 'manager@example.com',
     slack: '@manager',
   },
-}
-
-const cto: WorkerRef = {
-  id: 'cto',
-  name: 'CTO',
-  type: 'human',
 }
 
 const finance: Worker = {

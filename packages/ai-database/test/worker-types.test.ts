@@ -62,23 +62,6 @@ interface DurableObjectStorage {
   sql: SqlStorage
 }
 
-// RpcTarget base class shape
-interface RpcTargetShape {
-  // RpcTarget is a marker class with no required methods
-}
-
-// WorkerEntrypoint base class shape
-interface WorkerEntrypointShape<Env = unknown> {
-  // Protected members are not visible in interface
-  // but the class should have ctx and env
-}
-
-// DurableObject base class shape
-interface DurableObjectShape<Env = unknown> {
-  fetch(request: Request): Response | Promise<Response>
-  alarm?(): void | Promise<void>
-}
-
 describe('Worker Mock Type Compatibility', () => {
   describe('ExecutionContext mock', () => {
     it('should have waitUntil method', () => {
@@ -140,7 +123,7 @@ describe('Worker Mock Type Compatibility', () => {
 
     it('should have proper SqlStorage.exec return type', () => {
       const mockSql: SqlStorage = {
-        exec: (query: string, ...params: unknown[]) => ({
+        exec: (_query: string, ..._params: unknown[]) => ({
           toArray: () => [
             { id: '1', type: 'Test', data: '{}' },
             { id: '2', type: 'Test', data: '{}' },
@@ -157,18 +140,17 @@ describe('Worker Mock Type Compatibility', () => {
   })
 
   describe('DatabaseServiceCore (RpcTarget)', () => {
-    it('should be instantiable without arguments', () => {
-      const service = new DatabaseServiceCore()
-      expect(service).toBeInstanceOf(DatabaseServiceCore)
+    it('should refuse to start without a namespace', () => {
+      expect(() => new DatabaseServiceCore(undefined as never)).toThrow('Set DATABASE_NAMESPACE')
     })
 
     it('should be instantiable with namespace', () => {
-      const service = new DatabaseServiceCore('test-namespace')
+      const service = new DatabaseServiceCore({ namespace: 'test-namespace' })
       expect(service).toBeInstanceOf(DatabaseServiceCore)
     })
 
     it('accepts the statuses it used to declare and returns the canonical ones', async () => {
-      const service = new DatabaseServiceCore('action-status')
+      const service = new DatabaseServiceCore({ namespace: 'action-status' })
       const { id } = (await service.createAction({ action: 'embed', actor: 'system' }))!
 
       expect(await service.updateAction(id, { status: 'approved' })).toMatchObject({
@@ -188,7 +170,7 @@ describe('Worker Mock Type Compatibility', () => {
     })
 
     it('should have CRUD methods with proper signatures', () => {
-      const service = new DatabaseServiceCore()
+      const service = new DatabaseServiceCore({ namespace: 'test' })
 
       // Type check: methods should exist with proper signatures
       expectTypeOf(service.get).toBeFunction()
@@ -199,7 +181,7 @@ describe('Worker Mock Type Compatibility', () => {
     })
 
     it('should have search methods with proper signatures', () => {
-      const service = new DatabaseServiceCore()
+      const service = new DatabaseServiceCore({ namespace: 'test' })
 
       expectTypeOf(service.search).toBeFunction()
       expectTypeOf(service.semanticSearch).toBeFunction()
@@ -207,7 +189,7 @@ describe('Worker Mock Type Compatibility', () => {
     })
 
     it('should have relationship methods with proper signatures', () => {
-      const service = new DatabaseServiceCore()
+      const service = new DatabaseServiceCore({ namespace: 'test' })
 
       expectTypeOf(service.relate).toBeFunction()
       expectTypeOf(service.unrelate).toBeFunction()

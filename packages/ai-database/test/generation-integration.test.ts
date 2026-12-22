@@ -13,6 +13,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
 import { FIXTURE_MARK, callsFor, expectGenerated, generateObject } from './utils/fixture-model.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
@@ -25,7 +26,7 @@ describe('ai-functions Generation Integration', () => {
 
   describe('Forward Exact (->) with generateObject', () => {
     it('should generate forward exact fields with AI', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           name: 'string',
           idea: 'What problem does this solve? ->Idea',
@@ -34,7 +35,7 @@ describe('ai-functions Generation Integration', () => {
       })
 
       const startup = await db.Startup.create({ name: 'DevFlow' })
-      const idea = await startup.idea
+      const idea = (await startup.idea) as DynamicEntity
 
       // Verify the Idea was generated with proper structure
       expect(idea).toBeDefined()
@@ -42,13 +43,13 @@ describe('ai-functions Generation Integration', () => {
       expect(idea.$id).toBeTruthy()
 
       // AI-generated fields should be non-empty strings
-      expect(idea.problem).toContain(FIXTURE_MARK)
-      expect(idea.solution).toContain(FIXTURE_MARK)
+      expect(idea['problem']).toContain(FIXTURE_MARK)
+      expect(idea['solution']).toContain(FIXTURE_MARK)
       expectGenerated(idea, 'Idea')
     }, 30000)
 
     it('should pass target entity schema to AI generation', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           name: 'string',
           idea: 'Generate a startup idea ->Idea',
@@ -57,19 +58,19 @@ describe('ai-functions Generation Integration', () => {
       })
 
       const startup = await db.Startup.create({ name: 'TechCorp' })
-      const idea = await startup.idea
+      const idea = (await startup.idea) as DynamicEntity
 
       // Verify generated entity has correct structure matching schema
       expect(idea.$type).toBe('Idea')
       expect('problem' in idea).toBe(true)
       expect('solution' in idea).toBe(true)
-      expect(idea.problem).toContain(FIXTURE_MARK)
-      expect(idea.solution).toContain(FIXTURE_MARK)
+      expect(idea['problem']).toContain(FIXTURE_MARK)
+      expect(idea['solution']).toContain(FIXTURE_MARK)
       expectGenerated(idea, 'Idea')
     }, 30000)
 
     it('should use AI-generated values for entity creation', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           name: 'string',
           idea: 'What problem? ->Idea',
@@ -78,19 +79,19 @@ describe('ai-functions Generation Integration', () => {
       })
 
       const startup = await db.Startup.create({ name: 'AIStartup' })
-      const idea = await startup.idea
+      const idea = (await startup.idea) as DynamicEntity
 
       // The generated values should be meaningful strings (not placeholders)
-      expect(idea.problem).toBeTruthy()
-      expect(idea.solution).toBeTruthy()
+      expect(idea['problem']).toBeTruthy()
+      expect(idea['solution']).toBeTruthy()
 
       // AI-generated content should have substance (more than just field names)
-      expect(idea.problem.length).toBeGreaterThan(5)
-      expect(idea.solution.length).toBeGreaterThan(5)
+      expect((idea['problem'] as string).length).toBeGreaterThan(5)
+      expect((idea['solution'] as string).length).toBeGreaterThan(5)
     }, 30000)
 
     it('should generate entities for minimal arrow syntax', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           name: 'string',
           idea: '->Idea',
@@ -99,19 +100,19 @@ describe('ai-functions Generation Integration', () => {
       })
 
       const startup = await db.Startup.create({ name: 'TestCo' })
-      const idea = await startup.idea
+      const idea = (await startup.idea) as DynamicEntity
 
       // Even with minimal prompt, should generate valid entity
       expect(idea).toBeDefined()
       expect(idea.$type).toBe('Idea')
-      expect(idea.description).toContain(FIXTURE_MARK)
+      expect(idea['description']).toContain(FIXTURE_MARK)
       expectGenerated(idea, 'Idea')
     }, 30000)
   })
 
   describe('Context-aware generation', () => {
     it('should include parent entity data in generation context', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Company: {
           name: 'string',
           industry: 'string',
@@ -121,13 +122,13 @@ describe('ai-functions Generation Integration', () => {
       })
 
       const company = await db.Company.create({ name: 'HealthTech', industry: 'Healthcare' })
-      const product = await company.product
+      const product = (await company.product) as DynamicEntity
 
       // Product should be generated with proper structure
       expect(product).toBeDefined()
       expect(product.$type).toBe('Product')
-      expect(product.name).toContain(FIXTURE_MARK)
-      expect(product.description).toContain(FIXTURE_MARK)
+      expect(product['name']).toContain(FIXTURE_MARK)
+      expect(product['description']).toContain(FIXTURE_MARK)
       expectGenerated(product, 'Product')
       expect(callsFor('Product')[0]?.prompt).toContain('What product suits this company?')
       expect(callsFor('Product')[0]?.prompt).toContain('HealthTech')
@@ -138,7 +139,7 @@ describe('ai-functions Generation Integration', () => {
     }, 30000)
 
     it('should include $instructions in generation context', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Startup: {
           $instructions: 'This is a B2B SaaS startup targeting enterprise customers',
           name: 'string',
@@ -148,13 +149,13 @@ describe('ai-functions Generation Integration', () => {
       })
 
       const startup = await db.Startup.create({ name: 'EnterpriseCo' })
-      const pitch = await startup.pitch
+      const pitch = (await startup.pitch) as DynamicEntity
 
       // Pitch should be generated with proper structure
       expect(pitch).toBeDefined()
       expect(pitch.$type).toBe('Pitch')
-      expect(pitch.headline).toContain(FIXTURE_MARK)
-      expect(pitch.value_prop).toContain(FIXTURE_MARK)
+      expect(pitch['headline']).toContain(FIXTURE_MARK)
+      expect(pitch['value_prop']).toContain(FIXTURE_MARK)
       expectGenerated(pitch, 'Pitch')
       expect(callsFor('Pitch')[0]?.prompt).toContain(
         'This is a B2B SaaS startup targeting enterprise customers'
@@ -171,7 +172,7 @@ describe('ai-functions Generation Integration', () => {
     // This test verifies that pattern works through forward exact relations.
 
     it('should use $instructions context for generation', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Product: {
           $instructions: 'This is a premium B2B SaaS product',
           name: 'string',
@@ -181,13 +182,13 @@ describe('ai-functions Generation Integration', () => {
       })
 
       const product = await db.Product.create({ name: 'SuperWidget' })
-      const details = await product.details
+      const details = (await product.details) as DynamicEntity
 
       // ProductDetails should be generated with AI
       expect(details).toBeDefined()
       expect(details.$type).toBe('ProductDetails')
-      expect(details.headline).toContain(FIXTURE_MARK)
-      expect(details.content).toContain(FIXTURE_MARK)
+      expect(details['headline']).toContain(FIXTURE_MARK)
+      expect(details['content']).toContain(FIXTURE_MARK)
       expectGenerated(details, 'ProductDetails')
       expect(callsFor('ProductDetails')[0]?.prompt).toContain('This is a premium B2B SaaS product')
     }, 30000)
@@ -215,18 +216,18 @@ describe('ai-functions Generation Integration', () => {
         idea: existingIdea.$id,
       })
 
-      const idea = await startup.idea
+      const idea = (await startup.idea) as DynamicEntity
 
       // The manually created values should be preserved
-      expect(idea.problem).toBe('Manual problem text')
-      expect(idea.solution).toBe('Manual solution text')
+      expect(idea['problem']).toBe('Manual problem text')
+      expect(idea['solution']).toBe('Manual solution text')
       expect(generateObject).not.toHaveBeenCalled()
     }, 30000)
   })
 
   describe('Complex schema generation', () => {
     it('should generate entities with multiple AI-generated fields', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Company: {
           name: 'string',
           profile: 'Generate a company profile ->Profile',
@@ -240,14 +241,14 @@ describe('ai-functions Generation Integration', () => {
       })
 
       const company = await db.Company.create({ name: 'InnovateTech' })
-      const profile = await company.profile
+      const profile = (await company.profile) as DynamicEntity
 
       // All fields should be generated with proper types
       expect(profile.$type).toBe('Profile')
-      expect(profile.mission).toContain(FIXTURE_MARK)
-      expect(profile.vision).toContain(FIXTURE_MARK)
-      expect(profile.values).toContain(FIXTURE_MARK)
-      expect(profile.tagline).toContain(FIXTURE_MARK)
+      expect(profile['mission']).toContain(FIXTURE_MARK)
+      expect(profile['vision']).toContain(FIXTURE_MARK)
+      expect(profile['values']).toContain(FIXTURE_MARK)
+      expect(profile['tagline']).toContain(FIXTURE_MARK)
       expectGenerated(profile, 'Profile')
 
       // All fields should have content

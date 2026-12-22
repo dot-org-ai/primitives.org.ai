@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { Noun, NounProperty, NounRelationship, Verb } from 'ai-database'
+import type { Noun } from 'ai-database'
 
 // =============================================================================
 // Image

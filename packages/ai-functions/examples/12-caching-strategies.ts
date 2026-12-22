@@ -16,8 +16,6 @@
 
 import {
   write,
-  ai,
-  list,
   configure,
   MemoryCache,
   GenerationCache,
@@ -25,8 +23,6 @@ import {
   withCache,
   hashKey,
   createCacheKey,
-  type CacheEntry,
-  type CacheStats,
 } from '../src/index.js'
 
 // ============================================================================

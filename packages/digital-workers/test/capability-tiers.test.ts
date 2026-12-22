@@ -10,9 +10,7 @@ import type {
   CapabilityTier,
   CapabilityProfile,
   TierConfig,
-  TierToolset,
   TaskComplexity,
-  TierMatchResult,
   TierEscalation,
 } from '../src/capability-tiers.js'
 import {

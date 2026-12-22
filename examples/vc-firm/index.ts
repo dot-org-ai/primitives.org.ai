@@ -16,7 +16,6 @@
 
 // Use any for flexibility - these examples define the ideal API shape
 const Business = (def: any) => def
-const Product = (def: any) => def
 const Service = (def: any) => def
 const Goals = (defs: any[]) => defs
 const Vision = (def: any) => def

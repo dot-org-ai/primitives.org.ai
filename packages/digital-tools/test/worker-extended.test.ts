@@ -7,7 +7,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { ToolServiceCore } from '../src/worker.js'
-import type { MCPTool, AnyTool } from '../src/types.js'
+import type { MCPTool } from '../src/types.js'
 
 describe('ToolServiceCore - fromMCP', () => {
   let service: ToolServiceCore

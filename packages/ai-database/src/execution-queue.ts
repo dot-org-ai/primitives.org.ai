@@ -8,8 +8,8 @@
  */
 
 import { Semaphore } from './memory-provider.js'
+import type { DurablePromise } from './durable-promise.js'
 import {
-  DurablePromise,
   setBatchScheduler,
   type ExecutionPriority,
   type BatchScheduler,

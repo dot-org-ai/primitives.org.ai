@@ -13,13 +13,11 @@
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import type { CapabilityTier } from '../src/capability-tiers.js'
+import type { EscalationEngine } from '../src/error-escalation.js'
 import {
-  // Error Classification
   type ErrorSeverity,
-  type ErrorCategory,
   type ClassifiedError,
   type ErrorContext,
-  type ErrorChain,
   classifyError,
   createClassifiedError,
   getErrorSeverity,
@@ -27,25 +25,17 @@ import {
   isEscalatable,
   buildErrorChain,
   preserveContext,
-
-  // Escalation Routing
   type EscalationPath,
-  type EscalationPolicy,
   type EscalationThreshold,
-  type EscalationResult,
   determineEscalationPath,
   getNextEscalationTier,
   shouldEscalate,
   validateEscalationPath,
   detectCircularEscalation,
   createEscalationPolicy,
-
-  // Recovery Patterns
   type RetryConfig,
   type RetryState,
   type FallbackConfig,
-  type RecoveryState,
-  type DegradationLevel,
   calculateBackoff,
   createRetryState,
   shouldRetry,
@@ -54,9 +44,6 @@ import {
   createRecoveryState,
   updateRecoveryState,
   isRecoverable,
-
-  // Escalation Engine
-  EscalationEngine,
   createEscalationEngine,
 } from '../src/error-escalation.js'
 

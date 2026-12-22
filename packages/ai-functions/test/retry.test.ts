@@ -20,15 +20,11 @@ import {
   withRetry,
   calculateBackoff,
   classifyError,
-  RetryableError,
   NonRetryableError,
   RateLimitError,
   NetworkError,
   CircuitOpenError,
   ErrorCategory,
-  type RetryOptions,
-  type CircuitBreakerOptions,
-  type FallbackOptions,
 } from '../src/retry.js'
 
 // ============================================================================
@@ -687,7 +683,7 @@ describe('Partial Retry for Batch Items', () => {
     const promise = policy.executeBatch(items, batchProcessor)
     await vi.runAllTimersAsync()
 
-    const results = await promise
+    await promise
 
     // 'always-fail' should have been attempted maxRetries + 1 times
     expect(attemptCounts.get('always-fail')).toBe(4)

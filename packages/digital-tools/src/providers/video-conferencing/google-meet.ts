@@ -88,7 +88,7 @@ interface GoogleTokenResponse {
 /**
  * Create Google Meet provider
  */
-export function createGoogleMeetProvider(config: ProviderConfig): VideoConferencingProvider {
+export function createGoogleMeetProvider(_config: ProviderConfig): VideoConferencingProvider {
   let accessToken: string
   let clientId: string | undefined
   let clientSecret: string | undefined

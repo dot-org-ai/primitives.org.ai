@@ -554,12 +554,6 @@ export class DurableCascadeExecutor<TInput = unknown, TOutput = unknown> {
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error))
 
-        // Check if it's a timeout error
-        const isTimeout =
-          lastError.message.includes('timed out') ||
-          lastError.message.includes('timeout') ||
-          lastError.name === 'TimeoutError'
-
         // Call custom error handler if provided
         if (tierConfig?.onError) {
           tierConfig.onError(lastError, tier)

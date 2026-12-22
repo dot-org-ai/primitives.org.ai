@@ -10,7 +10,7 @@ const createMockContext = () => {
     const handlers = {};
     return {
         send: vi.fn().mockResolvedValue(undefined),
-        do: vi.fn().mockImplementation(async (event, data) => {
+        do: vi.fn().mockImplementation(async (event, _data) => {
             // Simulate action execution
             if (event === 'Worker.notify') {
                 return { sent: true, via: ['slack'], messageId: 'msg_123' };
@@ -177,7 +177,7 @@ describe('Action Handlers', () => {
                 request: 'Test',
                 via: 'slack',
             };
-            const result = await handleApprove(data, mockContext);
+            await handleApprove(data, mockContext);
             // Default mock returns approved: false
             expect(mockContext.send).toHaveBeenCalledWith('Worker.rejected', expect.any(Object));
         });

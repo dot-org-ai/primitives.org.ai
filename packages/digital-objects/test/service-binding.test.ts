@@ -14,8 +14,18 @@ describe('DigitalObjectsWorker over a service binding', () => {
   })
 
   it('accepts calls on open() before it resolves', async () => {
-    const post = await binding.open('bound').create('Post', { title: 'Named' })
+    const post = await binding.open().create('Post', { title: 'Named' })
     expect(await binding.open('bound').get(post.id)).toMatchObject({ data: { title: 'Named' } })
-    expect(await binding.open('other').get(post.id)).toBeNull()
+  })
+
+  it('refuses a namespace other than the configured one', async () => {
+    for (const namespace of ['other', 'default', 'Bound'])
+      await expect((async () => binding.open(namespace).list('Post'))()).rejects.toThrow(
+        'Access to this namespace is denied'
+      )
+    for (const namespace of ['', 'a/b', 'bound '])
+      await expect((async () => binding.open(namespace).list('Post'))()).rejects.toThrow(
+        'Invalid namespace ID'
+      )
   })
 })

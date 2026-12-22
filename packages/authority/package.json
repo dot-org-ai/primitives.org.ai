@@ -22,6 +22,7 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
     "test": "node scripts/canary.mjs && node scripts/canary-mutation.mjs",
     "canary": "node scripts/canary.mjs",
     "canary:mutation": "node scripts/canary-mutation.mjs",

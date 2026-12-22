@@ -39,7 +39,7 @@ export const typeformInfo: ProviderInfo = {
 /**
  * Create Typeform forms provider
  */
-export function createTypeformProvider(config: ProviderConfig): FormsProvider {
+export function createTypeformProvider(_config: ProviderConfig): FormsProvider {
   let accessToken: string
   let workspaceId: string | undefined
 

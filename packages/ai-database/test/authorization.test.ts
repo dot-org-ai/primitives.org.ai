@@ -14,20 +14,11 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
-  // Types
   type Subject,
   type Resource,
   type ResourceRef,
-  type Permission,
   type Role,
-  type Assignment,
-  type AssignmentInput,
-  type AuthzCheckRequest,
-  type AuthzCheckResult,
   type BusinessRole,
-  type AuthorizedNoun,
-
-  // Functions
   parseSubject,
   formatSubject,
   parseResource,
@@ -40,11 +31,7 @@ import {
   createStandardRoles,
   authorizeNoun,
   linkBusinessRole,
-
-  // Classes
   InMemoryAuthorizationEngine,
-
-  // Constants
   StandardPermissions,
   CRUDPermissions,
   StandardHierarchies,

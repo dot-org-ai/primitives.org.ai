@@ -705,7 +705,7 @@ export function calculateBackoff(config: RetryConfig, attemptNumber: number): nu
 /**
  * Create initial retry state
  */
-export function createRetryState(config: Partial<RetryConfig> = {}): RetryState {
+export function createRetryState(_config: Partial<RetryConfig> = {}): RetryState {
   return {
     attemptNumber: 0,
     lastAttemptTime: null,
@@ -869,7 +869,7 @@ export function updateRecoveryState(
         lastAction: 'retry',
       }
 
-    case 'escalate':
+    case 'escalate': {
       const newTier = update.toTier ?? state.tier
       return {
         ...state,
@@ -879,8 +879,9 @@ export function updateRecoveryState(
         lastAction: 'escalate',
         ...(update.isTerminal !== undefined && { isTerminal: update.isTerminal }),
       }
+    }
 
-    case 'fallback':
+    case 'fallback': {
       const oldAgentId = state.agentId
       return {
         ...state,
@@ -890,6 +891,7 @@ export function updateRecoveryState(
           : state.fallbackHistory,
         lastAction: 'fallback',
       }
+    }
 
     case 'resolve':
       return {

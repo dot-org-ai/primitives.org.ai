@@ -14,19 +14,7 @@
  * ```
  */
 
-import {
-  write,
-  list,
-  ai,
-  is,
-  configure,
-  createBatch,
-  withBatch,
-  BatchQueue,
-  withRetry,
-  BudgetTracker,
-  type BatchItem,
-} from '../src/index.js'
+import { list, ai, configure, createBatch, withRetry, BudgetTracker } from '../src/index.js'
 
 // For demo, use memory adapter
 import '../src/batch/memory.js'
@@ -264,7 +252,7 @@ Provide:
     })
 
     // Add all items to batch
-    const promises = products.map((product) =>
+    products.forEach((product) =>
       batch.add(
         `Enhance this product description:
 Name: ${product.name}

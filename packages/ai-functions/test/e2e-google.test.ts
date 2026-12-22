@@ -10,7 +10,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { configure, resetContext, getExecutionTier, isFlexAvailable } from '../src/context.js'
-import { getFlexAdapter, type BatchItem } from '../src/batch-queue.js'
+import { type BatchItem } from '../src/batch-queue.js'
 
 // Import the Google adapter to register it
 import { configureGoogleGenAI, googleFlexAdapter } from '../src/batch/google.js'

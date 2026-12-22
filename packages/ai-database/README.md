@@ -684,9 +684,51 @@ export default DatabaseWorker
     "bindings": [
       { "name": "DATABASE_DO", "class_name": "DatabaseDO" }
     ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DatabaseDO"] }],
+  "vars": { "DATABASE_NAMESPACE": "my-namespace" }
+}
+```
+
+`DatabaseWorker` serves the one namespace in `DATABASE_NAMESPACE` and refuses to
+open until it is set. Callers cannot choose another. `open('my-namespace')` states
+which namespace the caller expects, and any other name is refused. The service keeps
+its data in memory. For durable storage, use `DatabaseDO` through
+`createDOSqliteAdapter`.
+
+A host with several tenants authenticates each caller and supplies a grant.
+`authorize` runs before every operation, so a connection held after access is
+revoked stops working:
+
+```typescript
+import { WorkerEntrypoint } from 'cloudflare:workers'
+import { DatabaseServiceCore } from 'ai-database/worker'
+
+export default class Tenants extends WorkerEntrypoint {
+  async open(token: string) {
+    const session = await authenticate(token)
+    return new DatabaseServiceCore({
+      namespace: session.namespace, // from the verified session, never from the caller
+      authorize: () => sessions.isActive(session.id),
+    })
   }
 }
 ```
+
+The namespace is the whole boundary, so tenants that are granted the same name share
+its data. Names are 1-64 letters, digits, hyphens or underscores.
+
+**Upgrading.** `open()` used to serve any name, or `default` when given none.
+
+1. Set `DATABASE_NAMESPACE` to the name your callers pass, or `default` if they pass
+   none. If they pass several, write a host like the one above.
+2. Replace `new DatabaseServiceCore('name')` with
+   `new DatabaseServiceCore({ namespace: 'name' })`.
+3. Await `on()`, `clear()`, `setEmbeddingsConfig()`, `setUseAiFunctions()` and
+   `setEmbeddingProvider()` on a direct instance. They now return promises, as they
+   always did over RPC.
+
+There is no stored data to move, and `DatabaseDO` objects are not affected.
 
 ### /client Export
 
@@ -705,7 +747,7 @@ interface Env {
 export default {
   async fetch(request: Request, env: Env) {
     // Direct RPC via service binding - no HTTP overhead
-    const service = env.AI_DATABASE.open('my-namespace')
+    const service = env.AI_DATABASE.open()
     const post = await service.create('Post', { title: 'Hello' })
     return Response.json(post)
   }

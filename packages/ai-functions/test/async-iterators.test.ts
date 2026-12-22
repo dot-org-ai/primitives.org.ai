@@ -248,7 +248,7 @@ describe('combined async iteration patterns', () => {
 
   it('supports the full market research pattern from README', async () => {
     const list = createMockStreamingList()
-    const extract = createMockStreamingExtract()
+    createMockStreamingExtract()
 
     // Mock different results for each call
     mockStreamItems

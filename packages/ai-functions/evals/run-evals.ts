@@ -12,8 +12,8 @@
  *   --class   Run only classification eval
  */
 
-import { runEval, generateObject, generateText, schema } from '../src/eval/runner.js'
-import type { EvalModel, ModelTier } from '../src/eval/models.js'
+import { runEval, generateObject, schema } from '../src/eval/runner.js'
+import type { ModelTier } from '../src/eval/models.js'
 
 // Parse CLI args
 const args = process.argv.slice(2)

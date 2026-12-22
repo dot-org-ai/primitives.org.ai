@@ -55,7 +55,7 @@ describe('RDBProviderAdapter', () => {
       const results = await adapter.search('Post', 'TypeScript')
 
       expect(results).toHaveLength(1)
-      expect(results[0]?.title).toBe('Introduction to TypeScript')
+      expect(results[0]?.['title']).toBe('Introduction to TypeScript')
     })
   })
 
@@ -75,16 +75,16 @@ describe('RDBProviderAdapter', () => {
           email: 'john@example.com',
         })
 
-        expect(result.$id).toBeDefined()
-        expect(result.$type).toBe('User')
-        expect(result.name).toBe('John Doe')
+        expect(result['$id']).toBeDefined()
+        expect(result['$type']).toBe('User')
+        expect(result['name']).toBe('John Doe')
       })
 
       it('creates entity with provided ID', async () => {
         const result = await adapter.create('User', 'john', { name: 'John' })
 
-        expect(result.$id).toBe('john')
-        expect(result.$type).toBe('User')
+        expect(result['$id']).toBe('john')
+        expect(result['$type']).toBe('User')
       })
     })
 
@@ -95,8 +95,8 @@ describe('RDBProviderAdapter', () => {
         const result = await adapter.get('User', 'john')
 
         expect(result).not.toBeNull()
-        expect(result?.$id).toBe('john')
-        expect(result?.name).toBe('John')
+        expect(result?.['$id']).toBe('john')
+        expect(result?.['name']).toBe('John')
       })
 
       it('returns null for non-existent entity', async () => {
@@ -111,8 +111,8 @@ describe('RDBProviderAdapter', () => {
 
         const result = await adapter.update('User', 'john', { age: 31 })
 
-        expect(result.age).toBe(31)
-        expect(result.name).toBe('John') // Preserved
+        expect(result['age']).toBe(31)
+        expect(result['name']).toBe('John') // Preserved
       })
     })
 
@@ -144,9 +144,9 @@ describe('RDBProviderAdapter', () => {
         const results = await adapter.list('User')
 
         expect(results).toHaveLength(3)
-        expect(results.map((r) => r.$id)).toContain('john')
-        expect(results.map((r) => r.$id)).toContain('jane')
-        expect(results.map((r) => r.$id)).toContain('bob')
+        expect(results.map((r) => r['$id'])).toContain('john')
+        expect(results.map((r) => r['$id'])).toContain('jane')
+        expect(results.map((r) => r['$id'])).toContain('bob')
       })
 
       it('supports limit option', async () => {
@@ -190,14 +190,14 @@ describe('RDBProviderAdapter', () => {
       const results = await adapter.search('Post', 'TypeScript')
 
       expect(results).toHaveLength(1)
-      expect(results[0]?.title).toBe('Introduction to TypeScript')
+      expect(results[0]?.['title']).toBe('Introduction to TypeScript')
     })
 
     it('searches case-insensitively', async () => {
       const results = await adapter.search('Post', 'javascript')
 
       expect(results.length).toBeGreaterThan(0)
-      expect(results.map((r) => r.title)).toContain('Advanced JavaScript Patterns')
+      expect(results.map((r) => r['title'])).toContain('Advanced JavaScript Patterns')
     })
 
     it('searches across multiple text fields', async () => {
@@ -205,7 +205,7 @@ describe('RDBProviderAdapter', () => {
       const results = await adapter.search('Post', 'superset')
 
       expect(results).toHaveLength(1)
-      expect(results[0]?.$id).toBe('post1')
+      expect(results[0]?.['$id']).toBe('post1')
     })
 
     it('respects search options like limit', async () => {
@@ -222,7 +222,7 @@ describe('RDBProviderAdapter', () => {
       // Should only find "Advanced JavaScript Patterns" (title contains JavaScript)
       // Not "Introduction to TypeScript" (only content mentions JavaScript)
       expect(results).toHaveLength(1)
-      expect(results[0]?.title).toBe('Advanced JavaScript Patterns')
+      expect(results[0]?.['title']).toBe('Advanced JavaScript Patterns')
     })
 
     it('reads types that take several pages', async () => {
@@ -268,7 +268,7 @@ describe('RDBProviderAdapter', () => {
 
       const related = await adapter.related('User', 'john', 'posts')
       expect(related).toHaveLength(1)
-      expect(related[0]?.$id).toBe('post1')
+      expect(related[0]?.['$id']).toBe('post1')
     })
 
     it('creates multiple relationships', async () => {
@@ -287,7 +287,7 @@ describe('RDBProviderAdapter', () => {
 
       const related = await adapter.related('User', 'john', 'posts')
       expect(related).toHaveLength(1)
-      expect(related[0]?.$id).toBe('post2')
+      expect(related[0]?.['$id']).toBe('post2')
     })
 
     it('passes metadata to RDB relate()', async () => {
@@ -315,8 +315,8 @@ describe('RDBProviderAdapter', () => {
       const result = await adapter.create('User', 'john', { name: 'John' })
 
       // ai-database expects $id and $type prefixes
-      expect(result.$id).toBe('john')
-      expect(result.$type).toBe('User')
+      expect(result['$id']).toBe('john')
+      expect(result['$type']).toBe('User')
 
       // Should not have unprefixed id/type at top level
       // (they may exist but $id/$type should be canonical)
@@ -327,8 +327,8 @@ describe('RDBProviderAdapter', () => {
 
       const results = await adapter.list('User')
 
-      expect(results[0]?.$id).toBe('john')
-      expect(results[0]?.$type).toBe('User')
+      expect(results[0]?.['$id']).toBe('john')
+      expect(results[0]?.['$type']).toBe('User')
     })
 
     it('normalizes entities from search()', async () => {
@@ -336,8 +336,8 @@ describe('RDBProviderAdapter', () => {
 
       const results = await adapter.search('User', 'John')
 
-      expect(results[0]?.$id).toBe('john')
-      expect(results[0]?.$type).toBe('User')
+      expect(results[0]?.['$id']).toBe('john')
+      expect(results[0]?.['$type']).toBe('User')
     })
 
     it('normalizes entities from related()', async () => {
@@ -347,8 +347,8 @@ describe('RDBProviderAdapter', () => {
 
       const results = await adapter.related('User', 'john', 'posts')
 
-      expect(results[0]?.$id).toBe('post1')
-      expect(results[0]?.$type).toBe('Post')
+      expect(results[0]?.['$id']).toBe('post1')
+      expect(results[0]?.['$type']).toBe('Post')
     })
   })
 })

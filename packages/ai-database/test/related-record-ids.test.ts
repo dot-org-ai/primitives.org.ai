@@ -6,7 +6,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { DB, type DatabaseSchema } from '../src/schema.js'
+import { dynamicDB, type DynamicData } from './utils/dynamic-db.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 
 const generate = vi.hoisted(() => vi.fn())
@@ -17,8 +17,8 @@ beforeEach(() => {
   generate.mockResolvedValue({ object: { tagline: 'generated' } })
 })
 
-function online<T extends DatabaseSchema>(schema: T) {
-  return DB(schema, {
+function online<T extends Record<string, DynamicData>>(schema: T) {
+  return dynamicDB(schema, {
     provider: createMemoryProvider(),
     aiGeneration: { model: 'mock-model', enabled: true },
   }).db

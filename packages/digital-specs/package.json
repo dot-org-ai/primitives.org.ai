@@ -16,7 +16,8 @@
     "./subject": "./src/subject.mjs"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "lint": "eslint ."
   },
   "dependencies": {
     "@cucumber/gherkin": "43.1.1",

@@ -607,7 +607,7 @@ function personDispatcher(
 
     // 3. notify is fire-and-forget: claim and resolve immediately with
     //    verb='acknowledged' (the lifecycle still records who received it).
-    let current = await store.update(created.id, {
+    const current = await store.update(created.id, {
       status: 'claimed',
       claimedBy: assignee,
       claimedAt: new Date(),

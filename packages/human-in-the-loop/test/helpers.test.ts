@@ -5,7 +5,7 @@
  * that provide simple interfaces for common human-in-the-loop patterns.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   defineRole,
   defineTeam,

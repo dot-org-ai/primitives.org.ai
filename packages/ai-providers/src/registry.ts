@@ -16,7 +16,6 @@
 
 import {
   createProviderRegistry,
-  type Provider,
   type ProviderRegistryProvider,
   type LanguageModel,
   type EmbeddingModel,
@@ -403,24 +402,6 @@ export async function getRegistry(): Promise<ProviderRegistryProvider> {
 export async function configureRegistry(config: ProviderConfig): Promise<void> {
   defaultRegistry = await createRegistry(config)
   defaultRegistryPromise = null
-}
-
-/**
- * Parse a model ID into provider and model name
- *
- * @example
- * parseModelId('openai/gpt-4o') // { provider: 'openai', model: 'gpt-4o' }
- * parseModelId('meta-llama/llama-3.3-70b') // { provider: 'meta-llama', model: 'llama-3.3-70b' }
- */
-function parseModelId(id: string): { provider: string; model: string } {
-  const slashIndex = id.indexOf('/')
-  if (slashIndex === -1) {
-    return { provider: 'openrouter', model: id }
-  }
-  return {
-    provider: id.substring(0, slashIndex),
-    model: id.substring(slashIndex + 1),
-  }
 }
 
 /**

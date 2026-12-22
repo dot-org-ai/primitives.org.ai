@@ -2,7 +2,7 @@
  * DurablePromise tests
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import {
   DurablePromise,
   isDurablePromise,
@@ -10,7 +10,6 @@ import {
   DURABLE_PROMISE_SYMBOL,
   getCurrentContext,
   withContext,
-  setDefaultContext,
   getBatchScheduler,
   setBatchScheduler,
 } from '../src/durable-promise.js'
@@ -132,13 +131,9 @@ describe('DurablePromise', () => {
 
   describe('cancel', () => {
     it('rejects with cancelled error when no provider', async () => {
-      let resolve: (v: string) => void
       const p = new DurablePromise({
         method: 'test.cancel',
-        executor: () =>
-          new Promise<string>((r) => {
-            resolve = r
-          }),
+        executor: () => new Promise<string>(() => {}),
       })
       await p.cancel()
       await expect(p.then()).rejects.toThrow('cancelled')

@@ -9,7 +9,7 @@
  * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys)
  */
 
-import { describe, it, expect, beforeAll } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import { generateObject, generateText } from '../src/index.js'
 import { liveSkipReason, liveTitle } from './support/model-environment.js'
 

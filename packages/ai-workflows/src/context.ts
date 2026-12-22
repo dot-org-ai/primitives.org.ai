@@ -52,7 +52,6 @@ export function createWorkflowContext(eventBus: EventBusLike): WorkflowContext {
 
   // Cast to EveryProxy is safe: Proxy handler implements all EveryProxy behaviors dynamically
   const noOpEveryProxy = new Proxy(
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     ((_description: string, _handler: ScheduleHandler) => {}) as EveryProxyTarget,
     {
       get() {

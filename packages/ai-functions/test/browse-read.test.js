@@ -67,7 +67,7 @@ More content here.
             mockFetchUrl.mockResolvedValue('# Content');
             const domain = 'example.com';
             const path = '/docs';
-            const content = await read `https://${domain}${path}`;
+            await read `https://${domain}${path}`;
             expect(mockFetchUrl).toHaveBeenCalledWith('https://example.com/docs');
         });
         it('extracts main content, strips navigation/ads', async () => {

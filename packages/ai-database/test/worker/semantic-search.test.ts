@@ -105,11 +105,11 @@ describe('Semantic Search - AI Gateway embeddings', () => {
     expect(res.status).toBe(200)
     const embedding = (await res.json()) as Record<string, unknown>
 
-    expect(embedding.entity_id).toBe('article-1')
-    expect(embedding.entity_type).toBe('Article')
-    expect(embedding.vector).toBeDefined()
-    expect(Array.isArray(embedding.vector)).toBe(true)
-    expect((embedding.vector as number[]).length).toBeGreaterThan(0)
+    expect(embedding['entity_id']).toBe('article-1')
+    expect(embedding['entity_type']).toBe('Article')
+    expect(embedding['vector']).toBeDefined()
+    expect(Array.isArray(embedding['vector'])).toBe(true)
+    expect((embedding['vector'] as number[]).length).toBeGreaterThan(0)
   })
 
   it('should update embedding on entity update', async () => {
@@ -122,7 +122,7 @@ describe('Semantic Search - AI Gateway embeddings', () => {
     // Get original embedding
     const res1 = await doRequest(stub, '/embeddings/Article/article-1')
     const originalEmbedding = (await res1.json()) as Record<string, unknown>
-    const originalVector = originalEmbedding.vector as number[]
+    const originalVector = originalEmbedding['vector'] as number[]
 
     // Update the entity content
     await doJSON(
@@ -135,11 +135,11 @@ describe('Semantic Search - AI Gateway embeddings', () => {
     // Get updated embedding
     const res2 = await doRequest(stub, '/embeddings/Article/article-1')
     const updatedEmbedding = (await res2.json()) as Record<string, unknown>
-    const updatedVector = updatedEmbedding.vector as number[]
+    const updatedVector = updatedEmbedding['vector'] as number[]
 
     // Embedding should be different after content change
     expect(updatedVector).not.toEqual(originalVector)
-    expect(updatedEmbedding.updated_at).not.toBe(originalEmbedding.updated_at)
+    expect(updatedEmbedding['updated_at']).not.toBe(originalEmbedding['updated_at'])
   })
 
   it('should delete embedding on entity delete', async () => {
@@ -172,10 +172,10 @@ describe('Semantic Search - AI Gateway embeddings', () => {
     const res = await doRequest(stub, '/embeddings/Article/article-1')
     const embedding = (await res.json()) as Record<string, unknown>
 
-    expect(embedding.model).toBeDefined()
+    expect(embedding['model']).toBeDefined()
     // Should use a known embedding model
     expect(['bge-base-en-v1.5', '@cf/baai/bge-base-en-v1.5', 'text-embedding-ada-002']).toContain(
-      embedding.model
+      embedding['model']
     )
   })
 
@@ -194,8 +194,8 @@ describe('Semantic Search - AI Gateway embeddings', () => {
     const embedding2 = (await res2.json()) as Record<string, unknown>
 
     // Same embedding should be returned (cached)
-    expect(embedding1.vector).toEqual(embedding2.vector)
-    expect(embedding1.created_at).toBe(embedding2.created_at)
+    expect(embedding1['vector']).toEqual(embedding2['vector'])
+    expect(embedding1['created_at']).toBe(embedding2['created_at'])
   })
 
   it('should support configurable embedding model', async () => {
@@ -211,7 +211,7 @@ describe('Semantic Search - AI Gateway embeddings', () => {
     const res = await doRequest(stub, '/embeddings/Article/article-1')
     const embedding = (await res.json()) as Record<string, unknown>
 
-    expect(embedding.model).toBe('@cf/baai/bge-base-en-v1.5')
+    expect(embedding['model']).toBe('@cf/baai/bge-base-en-v1.5')
   })
 })
 
@@ -249,7 +249,7 @@ describe('Semantic Search - _embeddings table', () => {
     const embeddings = (await res.json()) as Array<Record<string, unknown>>
 
     expect(embeddings.length).toBeGreaterThanOrEqual(1)
-    const embedding = embeddings.find((e) => e.entity_id === 'doc-1')
+    const embedding = embeddings.find((e) => e['entity_id'] === 'doc-1')
     expect(embedding).toBeDefined()
   })
 
@@ -264,8 +264,8 @@ describe('Semantic Search - _embeddings table', () => {
     expect(res.status).toBe(200)
     const embedding = (await res.json()) as Record<string, unknown>
 
-    expect(embedding.entity_type).toBe('Article')
-    expect(embedding.entity_id).toBe('article-1')
+    expect(embedding['entity_type']).toBe('Article')
+    expect(embedding['entity_id']).toBe('article-1')
   })
 
   it('should store embedding vector as JSON array', async () => {
@@ -278,9 +278,9 @@ describe('Semantic Search - _embeddings table', () => {
     const res = await doRequest(stub, '/embeddings/Vector/vec-1')
     const embedding = (await res.json()) as Record<string, unknown>
 
-    expect(Array.isArray(embedding.vector)).toBe(true)
+    expect(Array.isArray(embedding['vector'])).toBe(true)
     // Embedding vectors are typically float arrays
-    const vector = embedding.vector as number[]
+    const vector = embedding['vector'] as number[]
     expect(vector.every((v) => typeof v === 'number')).toBe(true)
     // bge-base-en-v1.5 produces 768-dimensional embeddings
     expect([384, 768, 1024, 1536]).toContain(vector.length)
@@ -296,8 +296,8 @@ describe('Semantic Search - _embeddings table', () => {
     const res = await doRequest(stub, '/embeddings/Model/model-1')
     const embedding = (await res.json()) as Record<string, unknown>
 
-    expect(embedding.model).toBeDefined()
-    expect(typeof embedding.model).toBe('string')
+    expect(embedding['model']).toBeDefined()
+    expect(typeof embedding['model']).toBe('string')
   })
 
   it('should have correct _embeddings schema: entity_type, entity_id, vector, model, created_at, updated_at', async () => {
@@ -324,7 +324,7 @@ describe('Semantic Search - _embeddings table', () => {
     const res = await doRequest(stub, '/meta/indexes')
     expect(res.status).toBe(200)
     const indexes = (await res.json()) as Array<Record<string, unknown>>
-    const indexNames = indexes.map((i) => i.name as string)
+    const indexNames = indexes.map((i) => i['name'] as string)
 
     expect(indexNames.some((n) => n.includes('embedding') || n.includes('_embeddings'))).toBe(true)
   })
@@ -389,7 +389,7 @@ describe('Semantic Search - vector search', () => {
 
     // AI/ML documents should be in results
     expect(results.length).toBeGreaterThan(0)
-    const ids = results.map((r) => r.id)
+    const ids = results.map((r) => r['id'])
     // ML or AI doc should be in top results (semantically similar)
     expect(ids.slice(0, 2).some((id) => id === 'doc-ml' || id === 'doc-ai')).toBe(true)
   })
@@ -403,13 +403,15 @@ describe('Semantic Search - vector search', () => {
 
     // Results should have score field
     results.forEach((r) => {
-      expect(r.$score).toBeDefined()
-      expect(typeof r.$score).toBe('number')
+      expect(r['$score']).toBeDefined()
+      expect(typeof r['$score']).toBe('number')
     })
 
     // Scores should be in descending order
     for (let i = 1; i < results.length; i++) {
-      expect(results[i - 1]!.$score as number).toBeGreaterThanOrEqual(results[i]!.$score as number)
+      expect(results[i - 1]!['$score'] as number).toBeGreaterThanOrEqual(
+        results[i]!['$score'] as number
+      )
     }
   })
 
@@ -423,7 +425,7 @@ describe('Semantic Search - vector search', () => {
 
     // All results should have score >= 0.7
     results.forEach((r) => {
-      expect(r.$score as number).toBeGreaterThanOrEqual(0.7)
+      expect(r['$score'] as number).toBeGreaterThanOrEqual(0.7)
     })
   })
 
@@ -455,9 +457,9 @@ describe('Semantic Search - vector search', () => {
 
     // Should only include Document entities
     results.forEach((r) => {
-      expect(r.type).toBe('Document')
+      expect(r['type']).toBe('Document')
     })
-    expect(results.some((r) => r.id === 'post-1')).toBe(false)
+    expect(results.some((r) => r['id'] === 'post-1')).toBe(false)
   })
 
   it('should return entity data along with score', async () => {
@@ -470,10 +472,10 @@ describe('Semantic Search - vector search', () => {
 
     expect(results.length).toBe(1)
     const result = results[0]
-    expect(result.id).toBe('doc-cooking')
-    expect(result.data).toBeDefined()
-    expect((result.data as Record<string, unknown>).title).toBe('Italian Cooking Recipes')
-    expect(result.$score).toBeDefined()
+    expect(result!['id']).toBe('doc-cooking')
+    expect(result!['data']).toBeDefined()
+    expect((result!['data'] as Record<string, unknown>)['title']).toBe('Italian Cooking Recipes')
+    expect(result!['$score']).toBeDefined()
   })
 })
 
@@ -523,7 +525,7 @@ describe('Semantic Search - filters', () => {
 
     // Only Article type should be returned
     results.forEach((r) => {
-      expect(r.type).toBe('Article')
+      expect(r['type']).toBe('Article')
     })
   })
 
@@ -537,9 +539,9 @@ describe('Semantic Search - filters', () => {
 
     // Only tech articles should be returned
     results.forEach((r) => {
-      expect((r.data as Record<string, unknown>).category).toBe('tech')
+      expect((r['data'] as Record<string, unknown>)['category']).toBe('tech')
     })
-    expect(results.some((r) => r.id === 'food-1')).toBe(false)
+    expect(results.some((r) => r['id'] === 'food-1')).toBe(false)
   })
 
   it('should filter by time range (since)', async () => {
@@ -562,7 +564,7 @@ describe('Semantic Search - filters', () => {
     // Only the new article should be returned
     expect(results.length).toBeGreaterThanOrEqual(1)
     results.forEach((r) => {
-      expect((r.created_at as string) >= midpoint).toBe(true)
+      expect((r['created_at'] as string) >= midpoint).toBe(true)
     })
   })
 
@@ -585,9 +587,9 @@ describe('Semantic Search - filters', () => {
 
     // Late article should not be in results
     results.forEach((r) => {
-      expect((r.created_at as string) <= midpoint).toBe(true)
+      expect((r['created_at'] as string) <= midpoint).toBe(true)
     })
-    expect(results.some((r) => r.id === 'late-1')).toBe(false)
+    expect(results.some((r) => r['id'] === 'late-1')).toBe(false)
   })
 })
 
@@ -623,8 +625,8 @@ describe('Semantic Search - batch embeddings', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
 
-    expect(result.processed).toBe(10)
-    expect(result.success).toBe(true)
+    expect(result['processed']).toBe(10)
+    expect(result['success']).toBe(true)
   })
 
   it('should generate embeddings for all entities of a type', async () => {
@@ -642,7 +644,7 @@ describe('Semantic Search - batch embeddings', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
 
-    expect(result.generated).toBe(5)
+    expect(result['generated']).toBe(5)
   })
 
   it('should skip entities with existing embeddings in batch', async () => {
@@ -672,8 +674,8 @@ describe('Semantic Search - batch embeddings', () => {
     })
     const result = (await res.json()) as Record<string, unknown>
 
-    expect(result.skipped).toBe(1)
-    expect(result.processed).toBe(1)
+    expect(result['skipped']).toBe(1)
+    expect(result['processed']).toBe(1)
   })
 
   it('should handle batch embedding errors gracefully', async () => {
@@ -692,8 +694,8 @@ describe('Semantic Search - batch embeddings', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
 
-    expect(result.processed).toBe(1)
-    expect(result.errors).toBe(2)
+    expect(result['processed']).toBe(1)
+    expect(result['errors']).toBe(2)
   })
 
   it('should report batch embedding progress', async () => {
@@ -714,16 +716,16 @@ describe('Semantic Search - batch embeddings', () => {
     expect(res.status).toBe(200)
     const job = (await res.json()) as Record<string, unknown>
 
-    expect(job.jobId).toBeDefined()
-    expect(job.total).toBe(20)
+    expect(job['jobId']).toBeDefined()
+    expect(job['total']).toBe(20)
 
     // Check progress
-    const progressRes = await doRequest(stub, `/embeddings/batch/${job.jobId}/status`)
+    const progressRes = await doRequest(stub, `/embeddings/batch/${job['jobId']}/status`)
     expect(progressRes.status).toBe(200)
     const progress = (await progressRes.json()) as Record<string, unknown>
 
-    expect(progress.status).toBeDefined()
-    expect(['pending', 'processing', 'completed']).toContain(progress.status)
+    expect(progress['status']).toBeDefined()
+    expect(['pending', 'processing', 'completed']).toContain(progress['status'])
   })
 })
 
@@ -772,7 +774,7 @@ describe('Semantic Search - hybrid search', () => {
 
     // React post should be top (exact keyword match + semantic)
     expect(results.length).toBeGreaterThan(0)
-    expect(results[0]?.id).toBe('post-react')
+    expect(results[0]?.['id']).toBe('post-react')
   })
 
   it('should use RRF scoring for result fusion', async () => {
@@ -784,9 +786,9 @@ describe('Semantic Search - hybrid search', () => {
 
     // Results should have RRF score
     results.forEach((r) => {
-      expect(r.$rrfScore).toBeDefined()
-      expect(typeof r.$rrfScore).toBe('number')
-      expect(r.$rrfScore as number).toBeGreaterThan(0)
+      expect(r['$rrfScore']).toBeDefined()
+      expect(typeof r['$rrfScore']).toBe('number')
+      expect(r['$rrfScore'] as number).toBeGreaterThan(0)
     })
   })
 
@@ -810,7 +812,7 @@ describe('Semantic Search - hybrid search', () => {
     const semanticResults = (await semanticRes.json()) as Array<Record<string, unknown>>
 
     // Different weights should potentially affect ranking
-    expect(ftsResults[0]?.$rrfScore).not.toBe(semanticResults[0]?.$rrfScore)
+    expect(ftsResults[0]?.['$rrfScore']).not.toBe(semanticResults[0]?.['$rrfScore'])
   })
 
   it('should return combined score', async () => {
@@ -843,7 +845,7 @@ describe('Semantic Search - hybrid search', () => {
     const highKResults = (await highK.json()) as Array<Record<string, unknown>>
 
     // Different k values affect RRF scores
-    expect(defaultResults[0]?.$rrfScore).not.toBe(highKResults[0]?.$rrfScore)
+    expect(defaultResults[0]?.['$rrfScore']).not.toBe(highKResults[0]?.['$rrfScore'])
   })
 })
 
@@ -869,8 +871,8 @@ describe('AI Gateway', () => {
     const embedding = (await res.json()) as Record<string, unknown>
 
     // Should have valid embedding from AI Gateway
-    expect(embedding.vector).toBeDefined()
-    expect((embedding.vector as number[]).length).toBeGreaterThan(0)
+    expect(embedding['vector']).toBeDefined()
+    expect((embedding['vector'] as number[]).length).toBeGreaterThan(0)
   })
 
   it('should use cached responses for deterministic tests', async () => {
@@ -894,7 +896,7 @@ describe('AI Gateway', () => {
     const embedding2 = (await res2.json()) as Record<string, unknown>
 
     // Same content should produce same embedding
-    expect(embedding1.vector).toEqual(embedding2.vector)
+    expect(embedding1['vector']).toEqual(embedding2['vector'])
   })
 
   it('should handle rate limiting gracefully', async () => {
@@ -933,9 +935,9 @@ describe('AI Gateway', () => {
     const res = await doRequest(stub, '/embeddings/Article/bge-1')
     const embedding = (await res.json()) as Record<string, unknown>
 
-    expect(embedding.model).toBe('@cf/baai/bge-base-en-v1.5')
+    expect(embedding['model']).toBe('@cf/baai/bge-base-en-v1.5')
     // BGE base produces 768-dimensional embeddings
-    expect((embedding.vector as number[]).length).toBe(768)
+    expect((embedding['vector'] as number[]).length).toBe(768)
   })
 })
 
@@ -981,7 +983,7 @@ describe('Semantic Search - embedding cache', () => {
 
     const res1 = await doRequest(stub, '/embeddings/Article/invalidate-1')
     const embedding1 = (await res1.json()) as Record<string, unknown>
-    const hash1 = embedding1.content_hash
+    const hash1 = embedding1['content_hash']
 
     // Update entity
     await doJSON(stub, '/data/invalidate-1', { data: { content: 'Updated content.' } }, 'PATCH')
@@ -989,7 +991,7 @@ describe('Semantic Search - embedding cache', () => {
     // Get new embedding
     const res2 = await doRequest(stub, '/embeddings/Article/invalidate-1')
     const embedding2 = (await res2.json()) as Record<string, unknown>
-    const hash2 = embedding2.content_hash
+    const hash2 = embedding2['content_hash']
 
     // Content hash should change after update
     expect(hash2).not.toBe(hash1)
@@ -1012,9 +1014,9 @@ describe('Semantic Search - embedding cache', () => {
     expect(res.status).toBe(200)
     const stats = (await res.json()) as Record<string, unknown>
 
-    expect(stats.cacheHits).toBeDefined()
-    expect(stats.cacheMisses).toBeDefined()
-    expect(stats.cacheHits as number).toBeGreaterThanOrEqual(2)
+    expect(stats['cacheHits']).toBeDefined()
+    expect(stats['cacheMisses']).toBeDefined()
+    expect(stats['cacheHits'] as number).toBeGreaterThanOrEqual(2)
   })
 
   it('should support cache warmup', async () => {
@@ -1032,7 +1034,7 @@ describe('Semantic Search - embedding cache', () => {
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
 
-    expect(result.warmed).toBe(5)
+    expect(result['warmed']).toBe(5)
   })
 })
 
@@ -1088,8 +1090,8 @@ describe('Semantic Search - edge cases', () => {
     const embedding = (await res.json()) as Record<string, unknown>
 
     // Should truncate or chunk long content
-    expect(embedding.vector).toBeDefined()
-    expect((embedding.vector as number[]).length).toBeGreaterThan(0)
+    expect(embedding['vector']).toBeDefined()
+    expect((embedding['vector'] as number[]).length).toBeGreaterThan(0)
   })
 
   it('should handle unicode content', async () => {
@@ -1106,7 +1108,7 @@ describe('Semantic Search - edge cases', () => {
     expect(res.status).toBe(200)
     const embedding = (await res.json()) as Record<string, unknown>
 
-    expect(embedding.vector).toBeDefined()
+    expect(embedding['vector']).toBeDefined()
   })
 
   it('should handle concurrent embedding requests', async () => {

@@ -379,7 +379,7 @@ export class AgentMessageBus {
    */
   async acknowledge(
     messageId: string,
-    agentId: string,
+    _agentId: string,
     status: 'received' | 'processed' | 'failed'
   ): Promise<void> {
     this.messageStatus.set(messageId, status === 'failed' ? 'failed' : 'acknowledged')
@@ -701,13 +701,14 @@ export async function requestFromAgent<TReq, TRes>(
   const timeout = options?.timeout ?? 30000
 
   return new Promise<AgentMessage<TRes>>((resolve, reject) => {
-    let timeoutId: ReturnType<typeof setTimeout>
-    let unsubscribe: (() => void) | undefined
+    // Set after the handler that uses them is registered
+    let timeoutId: ReturnType<typeof setTimeout> | undefined = undefined
+    let unsubscribe: (() => void) | undefined = undefined
 
     // Setup response handler
     unsubscribe = bus.subscribe(senderId, (response) => {
       if (response.correlationId === messageId) {
-        clearTimeout(timeoutId)
+        if (timeoutId !== undefined) clearTimeout(timeoutId)
         unsubscribe?.()
 
         if (response.type === 'error') {

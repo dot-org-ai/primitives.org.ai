@@ -236,7 +236,6 @@ export async function browse(
 ): Promise<BrowseResult> {
   const {
     timeout = 30000,
-    headless = true,
     viewport = { width: 1280, height: 720 },
     context,
     waitFor,

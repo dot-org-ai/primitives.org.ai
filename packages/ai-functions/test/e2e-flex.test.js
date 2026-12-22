@@ -162,7 +162,7 @@ describe.skipIf(!hasApiKey)('E2E Flex Tier Processing', () => {
             const results = await adapter.submitFlex(items, { model: 'gpt-4o-mini' });
             const duration = Date.now() - startTime;
             expect(results).toHaveLength(10);
-            results.forEach((result, i) => {
+            results.forEach((result) => {
                 expect(result.status).toBe('completed');
             });
             // With concurrency of 10, this should complete much faster than sequential

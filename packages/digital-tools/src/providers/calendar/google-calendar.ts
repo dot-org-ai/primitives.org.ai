@@ -40,9 +40,8 @@ export const googleCalendarInfo: ProviderInfo = {
 /**
  * Create Google Calendar provider
  */
-export function createGoogleCalendarProvider(config: ProviderConfig): CalendarProvider {
+export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarProvider {
   let accessToken: string
-  let defaultCalendarId: string | undefined
 
   /**
    * Helper to make authenticated API requests
@@ -86,7 +85,6 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
 
     async initialize(cfg: ProviderConfig): Promise<void> {
       accessToken = cfg['accessToken'] as string
-      defaultCalendarId = cfg['calendarId'] as string | undefined
 
       if (!accessToken) {
         throw new Error('Google Calendar access token is required')

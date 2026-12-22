@@ -14,11 +14,7 @@ import {
   assertDefined,
   assertEqual,
   assertTrue,
-  assertFalse,
   assertLength,
-  assertNotEmpty,
-  assertContains,
-  assertThrows,
   assertGreaterThan,
 } from '../helpers.js'
 

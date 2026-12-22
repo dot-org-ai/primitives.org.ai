@@ -16,8 +16,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { env } from 'cloudflare:test'
 
-import { DatabaseDO } from '../../src/worker.js'
-
 /**
  * Helper to get a stub for the DatabaseDO Durable Object.
  * Each test gets a unique DO instance for isolation.
@@ -97,11 +95,11 @@ describe('Core Schema: Table Initialization', () => {
     })
     expect(res.status).toBe(200)
     const result = (await res.json()) as Record<string, unknown>
-    expect(result.id).toBe('test-schema-check')
-    expect(result.type).toBe('SchemaTest')
-    expect(result.data).toEqual({ foo: 'bar' })
-    expect(result.created_at).toBeDefined()
-    expect(result.updated_at).toBeDefined()
+    expect(result['id']).toBe('test-schema-check')
+    expect(result['type']).toBe('SchemaTest')
+    expect(result['data']).toEqual({ foo: 'bar' })
+    expect(result['created_at']).toBeDefined()
+    expect(result['updated_at']).toBeDefined()
   })
 
   it('should persist _rels table schema correctly (from_id, relation, to_id, metadata)', async () => {
@@ -119,10 +117,10 @@ describe('Core Schema: Table Initialization', () => {
     })
     expect(res.status).toBe(200)
     const rel = (await res.json()) as Record<string, unknown>
-    expect(rel.from_id).toBe('a')
-    expect(rel.relation).toBe('links_to')
-    expect(rel.to_id).toBe('b')
-    expect(rel.metadata).toEqual({ weight: 1 })
+    expect(rel['from_id']).toBe('a')
+    expect(rel['relation']).toBe('links_to')
+    expect(rel['to_id']).toBe('b')
+    expect(rel['metadata']).toEqual({ weight: 1 })
   })
 })
 
@@ -150,9 +148,9 @@ describe('Core Schema: _data CRUD', () => {
       })
       expect(res.status).toBe(200)
       const record = (await res.json()) as Record<string, unknown>
-      expect(record.id).toBe('post-1')
-      expect(record.type).toBe('Post')
-      expect(record.data).toEqual({ title: 'Hello World', body: 'Content here' })
+      expect(record['id']).toBe('post-1')
+      expect(record['type']).toBe('Post')
+      expect(record['data']).toEqual({ title: 'Hello World', body: 'Content here' })
     })
 
     it('should auto-generate id when not provided', async () => {
@@ -162,9 +160,9 @@ describe('Core Schema: _data CRUD', () => {
       })
       expect(res.status).toBe(200)
       const record = (await res.json()) as Record<string, unknown>
-      expect(record.id).toBeDefined()
-      expect(typeof record.id).toBe('string')
-      expect((record.id as string).length).toBeGreaterThan(0)
+      expect(record['id']).toBeDefined()
+      expect(typeof record['id']).toBe('string')
+      expect((record['id'] as string).length).toBeGreaterThan(0)
     })
 
     it('should set created_at and updated_at timestamps', async () => {
@@ -177,13 +175,15 @@ describe('Core Schema: _data CRUD', () => {
       const after = new Date().toISOString()
       const record = (await res.json()) as Record<string, unknown>
 
-      expect(record.created_at).toBeDefined()
-      expect(record.updated_at).toBeDefined()
+      expect(record['created_at']).toBeDefined()
+      expect(record['updated_at']).toBeDefined()
       // Timestamps should be ISO strings
-      expect(typeof record.created_at).toBe('string')
-      expect(typeof record.updated_at).toBe('string')
+      expect(typeof record['created_at']).toBe('string')
+      expect(typeof record['updated_at']).toBe('string')
+      expect((record['created_at'] as string) >= before).toBe(true)
+      expect((record['created_at'] as string) <= after).toBe(true)
       // created_at and updated_at should be equal on insert
-      expect(record.created_at).toBe(record.updated_at)
+      expect(record['created_at']).toBe(record['updated_at'])
     })
 
     it('should store complex JSON data', async () => {
@@ -201,7 +201,7 @@ describe('Core Schema: _data CRUD', () => {
       })
       expect(res.status).toBe(200)
       const record = (await res.json()) as Record<string, unknown>
-      expect(record.data).toEqual(complexData)
+      expect(record['data']).toEqual(complexData)
     })
   })
 
@@ -220,9 +220,9 @@ describe('Core Schema: _data CRUD', () => {
       const res = await doRequest(stub, '/data/get-test')
       expect(res.status).toBe(200)
       const record = (await res.json()) as Record<string, unknown>
-      expect(record.id).toBe('get-test')
-      expect(record.type).toBe('Post')
-      expect((record.data as Record<string, unknown>).title).toBe('Retrievable')
+      expect(record['id']).toBe('get-test')
+      expect(record['type']).toBe('Post')
+      expect((record['data'] as Record<string, unknown>)['title']).toBe('Retrievable')
     })
 
     it('should return 404 for non-existent id', async () => {
@@ -236,7 +236,7 @@ describe('Core Schema: _data CRUD', () => {
 
       const res = await doRequest(stub, '/data/json-intact')
       const record = (await res.json()) as Record<string, unknown>
-      expect(record.data).toEqual(data)
+      expect(record['data']).toEqual(data)
     })
   })
 
@@ -262,8 +262,8 @@ describe('Core Schema: _data CRUD', () => {
       )
       expect(res.status).toBe(200)
       const record = (await res.json()) as Record<string, unknown>
-      expect((record.data as Record<string, unknown>).title).toBe('Updated')
-      expect((record.data as Record<string, unknown>).status).toBe('published')
+      expect((record['data'] as Record<string, unknown>)['title']).toBe('Updated')
+      expect((record['data'] as Record<string, unknown>)['status']).toBe('published')
     })
 
     it('should update updated_at timestamp but not created_at', async () => {
@@ -275,7 +275,7 @@ describe('Core Schema: _data CRUD', () => {
 
       const getRes1 = await doRequest(stub, '/data/ts-update')
       const original = (await getRes1.json()) as Record<string, unknown>
-      const originalCreatedAt = original.created_at
+      const originalCreatedAt = original['created_at']
 
       // Small delay to ensure timestamps differ
       await new Promise((resolve) => setTimeout(resolve, 10))
@@ -292,8 +292,8 @@ describe('Core Schema: _data CRUD', () => {
       const getRes2 = await doRequest(stub, '/data/ts-update')
       const updated = (await getRes2.json()) as Record<string, unknown>
 
-      expect(updated.created_at).toBe(originalCreatedAt)
-      expect(updated.updated_at).not.toBe(originalCreatedAt)
+      expect(updated['created_at']).toBe(originalCreatedAt)
+      expect(updated['updated_at']).not.toBe(originalCreatedAt)
     })
 
     it('should merge data fields on update', async () => {
@@ -314,10 +314,10 @@ describe('Core Schema: _data CRUD', () => {
 
       const res = await doRequest(stub, '/data/merge-test')
       const record = (await res.json()) as Record<string, unknown>
-      const data = record.data as Record<string, unknown>
-      expect(data.title).toBe('Hello')
-      expect(data.body).toBe('World')
-      expect(data.status).toBe('published')
+      const data = record['data'] as Record<string, unknown>
+      expect(data['title']).toBe('Hello')
+      expect(data['body']).toBe('World')
+      expect(data['status']).toBe('published')
     })
 
     it('should return 404 when updating non-existent record', async () => {
@@ -348,7 +348,7 @@ describe('Core Schema: _data CRUD', () => {
       const res = await doRequest(stub, '/data/delete-me', { method: 'DELETE' })
       expect(res.status).toBe(200)
       const result = (await res.json()) as Record<string, unknown>
-      expect(result.deleted).toBe(true)
+      expect(result['deleted']).toBe(true)
 
       // Verify it's gone
       const getRes = await doRequest(stub, '/data/delete-me')
@@ -359,7 +359,7 @@ describe('Core Schema: _data CRUD', () => {
       const res = await doRequest(stub, '/data/nonexistent-delete', { method: 'DELETE' })
       expect(res.status).toBe(200)
       const result = (await res.json()) as Record<string, unknown>
-      expect(result.deleted).toBe(false)
+      expect(result['deleted']).toBe(false)
     })
   })
 })
@@ -386,7 +386,7 @@ describe('Core Schema: JSON Data', () => {
 
     const res = await doRequest(stub, '/data/nested-1')
     const record = (await res.json()) as Record<string, unknown>
-    expect(record.data).toEqual(data)
+    expect(record['data']).toEqual(data)
   })
 
   it('should store and retrieve arrays in JSON', async () => {
@@ -395,7 +395,7 @@ describe('Core Schema: JSON Data', () => {
 
     const res = await doRequest(stub, '/data/array-1')
     const record = (await res.json()) as Record<string, unknown>
-    expect(record.data).toEqual(data)
+    expect(record['data']).toEqual(data)
   })
 
   it('should store and retrieve null values in JSON', async () => {
@@ -404,7 +404,7 @@ describe('Core Schema: JSON Data', () => {
 
     const res = await doRequest(stub, '/data/null-1')
     const record = (await res.json()) as Record<string, unknown>
-    expect(record.data).toEqual(data)
+    expect(record['data']).toEqual(data)
   })
 
   it('should store and retrieve numeric values accurately', async () => {
@@ -413,7 +413,7 @@ describe('Core Schema: JSON Data', () => {
 
     const res = await doRequest(stub, '/data/num-1')
     const record = (await res.json()) as Record<string, unknown>
-    expect(record.data).toEqual(data)
+    expect(record['data']).toEqual(data)
   })
 
   it('should store and retrieve boolean values', async () => {
@@ -422,7 +422,7 @@ describe('Core Schema: JSON Data', () => {
 
     const res = await doRequest(stub, '/data/bool-1')
     const record = (await res.json()) as Record<string, unknown>
-    expect(record.data).toEqual(data)
+    expect(record['data']).toEqual(data)
   })
 
   it('should store and retrieve empty objects', async () => {
@@ -431,7 +431,7 @@ describe('Core Schema: JSON Data', () => {
 
     const res = await doRequest(stub, '/data/empty-1')
     const record = (await res.json()) as Record<string, unknown>
-    expect(record.data).toEqual(data)
+    expect(record['data']).toEqual(data)
   })
 
   it('should store and retrieve strings with special characters', async () => {
@@ -444,7 +444,7 @@ describe('Core Schema: JSON Data', () => {
 
     const res = await doRequest(stub, '/data/special-1')
     const record = (await res.json()) as Record<string, unknown>
-    expect(record.data).toEqual(data)
+    expect(record['data']).toEqual(data)
   })
 })
 
@@ -471,7 +471,7 @@ describe('Core Schema: Type-Based Queries', () => {
     expect(res.status).toBe(200)
     const posts = (await res.json()) as Array<Record<string, unknown>>
     expect(posts).toHaveLength(3)
-    expect(posts.every((p) => p.type === 'Post')).toBe(true)
+    expect(posts.every((p) => p['type'] === 'Post')).toBe(true)
   })
 
   it('should return empty array for non-existent type', async () => {
@@ -500,7 +500,7 @@ describe('Core Schema: Type-Based Queries', () => {
     expect(res.status).toBe(200)
     const posts = (await res.json()) as Array<Record<string, unknown>>
     expect(posts).toHaveLength(1)
-    expect(posts[0].id).toBe('post-2')
+    expect(posts[0]!['id']).toBe('post-2')
   })
 })
 
@@ -534,9 +534,9 @@ describe('Core Schema: _rels Operations', () => {
       })
       expect(res.status).toBe(200)
       const rel = (await res.json()) as Record<string, unknown>
-      expect(rel.from_id).toBe('author-1')
-      expect(rel.relation).toBe('wrote')
-      expect(rel.to_id).toBe('post-1')
+      expect(rel['from_id']).toBe('author-1')
+      expect(rel['relation']).toBe('wrote')
+      expect(rel['to_id']).toBe('post-1')
     })
 
     it('should create a relationship with metadata', async () => {
@@ -548,7 +548,7 @@ describe('Core Schema: _rels Operations', () => {
       })
       expect(res.status).toBe(200)
       const rel = (await res.json()) as Record<string, unknown>
-      expect(rel.metadata).toEqual({ role: 'primary', order: 1 })
+      expect(rel['metadata']).toEqual({ role: 'primary', order: 1 })
     })
 
     it('should create a relationship without metadata (null metadata)', async () => {
@@ -560,7 +560,7 @@ describe('Core Schema: _rels Operations', () => {
       expect(res.status).toBe(200)
       const rel = (await res.json()) as Record<string, unknown>
       // metadata should be null or undefined when not provided
-      expect(rel.metadata == null || rel.metadata === undefined).toBe(true)
+      expect(rel['metadata'] == null || rel['metadata'] === undefined).toBe(true)
     })
 
     it('should allow multiple relations from the same source', async () => {
@@ -597,7 +597,7 @@ describe('Core Schema: _rels Operations', () => {
       expect(res.status).toBe(200)
       const rels = (await res.json()) as Array<Record<string, unknown>>
       expect(rels).toHaveLength(2)
-      const relations = rels.map((r) => r.relation)
+      const relations = rels.map((r) => r['relation'])
       expect(relations).toContain('wrote')
       expect(relations).toContain('liked')
     })
@@ -620,7 +620,7 @@ describe('Core Schema: _rels Operations', () => {
       expect(res.status).toBe(200)
       const rels = (await res.json()) as Array<Record<string, unknown>>
       expect(rels).toHaveLength(2)
-      expect(rels.every((r) => r.from_id === 'author-1')).toBe(true)
+      expect(rels.every((r) => r['from_id'] === 'author-1')).toBe(true)
     })
 
     it('should query incoming relationships to a record', async () => {
@@ -628,7 +628,7 @@ describe('Core Schema: _rels Operations', () => {
       expect(res.status).toBe(200)
       const rels = (await res.json()) as Array<Record<string, unknown>>
       expect(rels).toHaveLength(2)
-      expect(rels.every((r) => r.to_id === 'post-2')).toBe(true)
+      expect(rels.every((r) => r['to_id'] === 'post-2')).toBe(true)
     })
 
     it('should query relationships by relation type', async () => {
@@ -636,7 +636,7 @@ describe('Core Schema: _rels Operations', () => {
       expect(res.status).toBe(200)
       const rels = (await res.json()) as Array<Record<string, unknown>>
       expect(rels).toHaveLength(3)
-      expect(rels.every((r) => r.relation === 'wrote')).toBe(true)
+      expect(rels.every((r) => r['relation'] === 'wrote')).toBe(true)
     })
 
     it('should query relationships by from_id and relation', async () => {
@@ -674,7 +674,7 @@ describe('Core Schema: _rels Operations', () => {
       )
       expect(res.status).toBe(200)
       const result = (await res.json()) as Record<string, unknown>
-      expect(result.deleted).toBe(true)
+      expect(result['deleted']).toBe(true)
 
       // Verify it's gone
       const queryRes = await doRequest(stub, '/rels?from_id=author-1&relation=wrote&to_id=post-1')
@@ -695,7 +695,7 @@ describe('Core Schema: _rels Operations', () => {
       )
       expect(res.status).toBe(200)
       const result = (await res.json()) as Record<string, unknown>
-      expect(result.deleted).toBe(false)
+      expect(result['deleted']).toBe(false)
     })
 
     it('should only delete the specified relationship, not others', async () => {
@@ -717,7 +717,7 @@ describe('Core Schema: _rels Operations', () => {
       const res = await doRequest(stub, '/rels?from_id=author-1&relation=wrote')
       const rels = (await res.json()) as Array<Record<string, unknown>>
       expect(rels).toHaveLength(1)
-      expect(rels[0].to_id).toBe('post-2')
+      expect(rels[0]!['to_id']).toBe('post-2')
     })
   })
 })
@@ -759,7 +759,7 @@ describe('Core Schema: Graph Traversal', () => {
     expect(res.status).toBe(200)
     const posts = (await res.json()) as Array<Record<string, unknown>>
     expect(posts).toHaveLength(2)
-    const ids = posts.map((p) => p.id)
+    const ids = posts.map((p) => p['id'])
     expect(ids).toContain('post-1')
     expect(ids).toContain('post-2')
   })
@@ -770,7 +770,7 @@ describe('Core Schema: Graph Traversal', () => {
     expect(res.status).toBe(200)
     const authors = (await res.json()) as Array<Record<string, unknown>>
     expect(authors).toHaveLength(2)
-    const ids = authors.map((a) => a.id)
+    const ids = authors.map((a) => a['id'])
     expect(ids).toContain('alice')
     expect(ids).toContain('bob')
   })
@@ -781,7 +781,7 @@ describe('Core Schema: Graph Traversal', () => {
     expect(res.status).toBe(200)
     const tags = (await res.json()) as Array<Record<string, unknown>>
     // Alice wrote post-1 (tagged: tech) and post-2 (tagged: tech, design)
-    const tagIds = tags.map((t) => t.id)
+    const tagIds = tags.map((t) => t['id'])
     expect(tagIds).toContain('tech')
     expect(tagIds).toContain('design')
   })
@@ -791,7 +791,7 @@ describe('Core Schema: Graph Traversal', () => {
     const res = await doRequest(stub, '/traverse?from_id=alice&type=User')
     expect(res.status).toBe(200)
     const users = (await res.json()) as Array<Record<string, unknown>>
-    expect(users.every((u) => u.type === 'User')).toBe(true)
+    expect(users.every((u) => u['type'] === 'User')).toBe(true)
   })
 
   it('should handle traversal from record with no relationships', async () => {
@@ -924,7 +924,7 @@ describe('Core Schema: Edge Cases', () => {
       const res = await doRequest(stub, '/rels?from_id=y&relation=links')
       const rels = (await res.json()) as Array<Record<string, unknown>>
       expect(rels).toHaveLength(1)
-      expect(rels[0].to_id).toBe('z')
+      expect(rels[0]!['to_id']).toBe('z')
     })
   })
 
@@ -946,8 +946,8 @@ describe('Core Schema: Edge Cases', () => {
       const record1 = (await res1.json()) as Record<string, unknown>
       const record2 = (await res2.json()) as Record<string, unknown>
 
-      expect((record1.data as Record<string, unknown>).source).toBe('ns1')
-      expect((record2.data as Record<string, unknown>).source).toBe('ns2')
+      expect((record1['data'] as Record<string, unknown>)['source']).toBe('ns1')
+      expect((record2['data'] as Record<string, unknown>)['source']).toBe('ns2')
     })
 
     it('should isolate relationships between different DO instances', async () => {
@@ -989,8 +989,8 @@ describe('Core Schema: Edge Cases', () => {
 
       const getRes = await doRequest(stub, '/data/large-1')
       const record = (await getRes.json()) as Record<string, unknown>
-      const data = record.data as Record<string, unknown>
-      expect(data.items as Array<unknown>).toHaveLength(1000)
+      const data = record['data'] as Record<string, unknown>
+      expect(data['items'] as Array<unknown>).toHaveLength(1000)
     })
   })
 
@@ -1015,7 +1015,7 @@ describe('Core Schema: Edge Cases', () => {
       })
 
       // Try to change type via update -- should either ignore or reject
-      const res = await doJSON(
+      await doJSON(
         stub,
         '/data/type-lock',
         {
@@ -1028,7 +1028,7 @@ describe('Core Schema: Edge Cases', () => {
       // Verify type was not changed
       const getRes = await doRequest(stub, '/data/type-lock')
       const record = (await getRes.json()) as Record<string, unknown>
-      expect(record.type).toBe('Post')
+      expect(record['type']).toBe('Post')
     })
   })
 })
@@ -1052,7 +1052,7 @@ describe('Core Schema: Persistence', () => {
     const res = await doRequest(stub, '/data/persist-1')
     expect(res.status).toBe(200)
     const record = (await res.json()) as Record<string, unknown>
-    expect((record.data as Record<string, unknown>).title).toBe('Persistent')
+    expect((record['data'] as Record<string, unknown>)['title']).toBe('Persistent')
   })
 
   it('should persist relationships across multiple fetch calls', async () => {
@@ -1067,6 +1067,6 @@ describe('Core Schema: Persistence', () => {
     expect(res.status).toBe(200)
     const rels = (await res.json()) as Array<Record<string, unknown>>
     expect(rels).toHaveLength(1)
-    expect(rels[0].to_id).toBe('p2')
+    expect(rels[0]!['to_id']).toBe('p2')
   })
 })

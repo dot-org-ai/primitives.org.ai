@@ -11,7 +11,7 @@
  * 4. Exact relationship operations (-> and <-) work without semantic search
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import {
   CapabilityNotSupportedError,
@@ -21,6 +21,7 @@ import {
 import { setLogger } from '../src/logger.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
@@ -277,7 +278,7 @@ describe('ai-database without semantic search', () => {
     } as const satisfies DatabaseSchema
 
     it('creates forward exact relationships (->)', async () => {
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const author = await db.Author.create({
         name: 'Jane Austen',
@@ -309,9 +310,9 @@ describe('ai-database without semantic search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
-      const category = await db.Category.create({
+      await db.Category.create({
         name: 'Electronics',
       })
 
@@ -337,7 +338,7 @@ describe('ai-database without semantic search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create existing customer
       await db.Customer.create({
@@ -371,7 +372,7 @@ describe('ai-database without semantic search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create occupations
       await db.Occupation.create({
@@ -401,7 +402,7 @@ describe('ai-database without semantic search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create people
       await db.Person.create({
@@ -608,11 +609,11 @@ describe('ai-database without semantic search', () => {
       const { PROVIDER_CAPABILITY_MATRIX } = await import('../src/index.js')
 
       expect(PROVIDER_CAPABILITY_MATRIX).toBeDefined()
-      expect(PROVIDER_CAPABILITY_MATRIX.RDBProvider).toBeDefined()
-      expect(PROVIDER_CAPABILITY_MATRIX.RDBProvider.hasSemanticSearch).toBe(false)
+      expect(PROVIDER_CAPABILITY_MATRIX['RDBProvider']).toBeDefined()
+      expect(PROVIDER_CAPABILITY_MATRIX['RDBProvider']!.hasSemanticSearch).toBe(false)
 
-      expect(PROVIDER_CAPABILITY_MATRIX.MemoryProvider).toBeDefined()
-      expect(PROVIDER_CAPABILITY_MATRIX.MemoryProvider.hasSemanticSearch).toBe(true)
+      expect(PROVIDER_CAPABILITY_MATRIX['MemoryProvider']).toBeDefined()
+      expect(PROVIDER_CAPABILITY_MATRIX['MemoryProvider']!.hasSemanticSearch).toBe(true)
     })
   })
 })
@@ -637,7 +638,7 @@ describe('fuzzy operator text fallback', () => {
       },
     } as const satisfies DatabaseSchema
 
-    const { db } = DB(schema)
+    const { db } = dynamicDB(schema)
 
     // Create categories
     await db.Category.create({
@@ -671,7 +672,7 @@ describe('fuzzy operator text fallback', () => {
       },
     } as const satisfies DatabaseSchema
 
-    const { db } = DB(schema)
+    const { db } = dynamicDB(schema)
 
     // Create topics
     await db.Topic.create({

@@ -127,7 +127,7 @@ export const fsList = defineTool<
     },
     required: ['path'],
   },
-  handler: async (input) => {
+  handler: async (_input) => {
     // Placeholder - actual implementation will use @dotdo/fsx
     return {
       entries: [],
@@ -197,7 +197,7 @@ export const fsGlob = defineTool<
     },
     required: ['pattern'],
   },
-  handler: async (input) => {
+  handler: async (_input) => {
     // Placeholder - actual implementation will use @dotdo/fsx
     return {
       matches: [],
@@ -233,7 +233,7 @@ export const fsGrep = defineTool<
     },
     required: ['pattern'],
   },
-  handler: async (input) => {
+  handler: async (_input) => {
     // Placeholder - actual implementation will use @dotdo/fsx
     return {
       matches: [],
@@ -347,7 +347,7 @@ export const gitStatus = defineTool<
       path: { type: 'string', description: 'Repository path' },
     },
   },
-  handler: async (input) => {
+  handler: async (_input) => {
     // Placeholder - actual implementation will use @dotdo/gitx
     return {
       branch: 'main',
@@ -474,7 +474,7 @@ export const gitLog = defineTool<
       branch: { type: 'string', description: 'Branch to get log from' },
     },
   },
-  handler: async (input) => {
+  handler: async (_input) => {
     // Placeholder - actual implementation will use @dotdo/gitx
     return {
       commits: [],
@@ -508,7 +508,7 @@ export const gitDiff = defineTool<
       file: { type: 'string', description: 'Specific file to diff' },
     },
   },
-  handler: async (input) => {
+  handler: async (_input) => {
     // Placeholder - actual implementation will use @dotdo/gitx
     return {
       diff: '',
@@ -835,7 +835,7 @@ export const bashEnv = defineTool<
       filter: { type: 'string', description: 'Filter variables by prefix' },
     },
   },
-  handler: async (input) => {
+  handler: async (_input) => {
     // Placeholder - actual implementation will use bashx.do
     return {
       variables: {},

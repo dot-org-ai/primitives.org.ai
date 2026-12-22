@@ -29,7 +29,6 @@ import {
   DependencyGraph,
   topologicalSort,
   getExecutionLevels,
-  waitForAll,
   Barrier,
   withConcurrencyLimit,
   type WorkflowContext,
@@ -299,7 +298,7 @@ async function collectDataWithBarrier($: WorkflowContext): Promise<FetchedData[]
   })
 
   // Start all fetches
-  const fetchPromises = dataSources.map(async (source) => {
+  dataSources.forEach(async (source) => {
     const data = await dataService.fetchFromSource(source)
     barrier.arrive(data)
     return data
@@ -324,7 +323,7 @@ async function distributeToBulkRecipients(
   $.log(`Distributing to ${recipients.length} recipients with concurrency limit...`)
 
   // Create distribution tasks
-  const tasks = recipients.map((recipient) => async () => {
+  const tasks = recipients.map((_recipient) => async () => {
     await new Promise((resolve) => setTimeout(resolve, 20)) // Simulate network
     return {
       reportId: report.id,

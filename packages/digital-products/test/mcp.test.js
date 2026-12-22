@@ -110,7 +110,7 @@ describe('MCP', () => {
             expect(tool.inputSchema).toHaveProperty('param1');
         });
         it('creates a tool with handler', () => {
-            const handler = async (input) => ({ result: 'done' });
+            const handler = async (_input) => ({ result: 'done' });
             const tool = Tool('handlerTool', 'Tool with handler', {
                 input: 'Input value',
             }, handler);

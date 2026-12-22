@@ -376,8 +376,8 @@ export class ApprovalRouter {
    * Deliver via Slack
    */
   private async deliverViaSlack(
-    message: FormattedMessage,
-    request: ApprovalRequest
+    _message: FormattedMessage,
+    _request: ApprovalRequest
   ): Promise<DeliveryResult> {
     // This would integrate with SlackTransport from digital-workers
     // For now, simulate the call
@@ -405,8 +405,8 @@ export class ApprovalRouter {
    * Deliver via Email
    */
   private async deliverViaEmail(
-    message: FormattedMessage,
-    request: ApprovalRequest
+    _message: FormattedMessage,
+    _request: ApprovalRequest
   ): Promise<DeliveryResult> {
     // This would integrate with EmailTransport from digital-workers
     // For now, simulate the call
@@ -434,8 +434,8 @@ export class ApprovalRouter {
    * Store for web UI access
    */
   private async deliverViaWeb(
-    message: FormattedMessage,
-    request: ApprovalRequest
+    _message: FormattedMessage,
+    _request: ApprovalRequest
   ): Promise<DeliveryResult> {
     // Store in a queue for web UI to poll
     // In production, this would use a database or message queue

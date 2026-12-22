@@ -3,6 +3,7 @@
  */
 
 import type { TrackingEvent, TrackingBackend, TrackingOptions } from './types.js'
+import type * as fsModule from 'fs'
 
 /**
  * Default tracking configuration
@@ -281,8 +282,8 @@ export function createFileBackend(options: {
 }): TrackingBackend {
   // Note: This requires Node.js fs module
   // Import dynamically to avoid breaking in non-Node environments
-  let fs: typeof import('fs') | null = null
-  let writeStream: ReturnType<typeof import('fs').createWriteStream> | null = null
+  let fs: typeof fsModule | null = null
+  let writeStream: ReturnType<typeof fsModule.createWriteStream> | null = null
 
   const ensureStream = async () => {
     if (!writeStream) {

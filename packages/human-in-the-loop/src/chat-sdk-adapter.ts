@@ -208,7 +208,6 @@ export function chatSdkAdapter(options: ChatSdkAdapterOptions = {}): ChannelAdap
           // Swallow listener errors to keep the receive loop resilient.
           // Surfaced via console for debugging; production callers should
           // wrap their callbacks in their own error handling.
-          // eslint-disable-next-line no-console
           console.error('[human-in-the-loop] chat-sdk receive listener threw:', err)
         }
       }
@@ -260,7 +259,6 @@ export function chatSdkAdapter(options: ChatSdkAdapterOptions = {}): ChannelAdap
           // here so unsubscribe() stays synchronous per the Subscription
           // contract; failures are logged and otherwise non-fatal.
           void thread.post('_(task cancelled)_').catch((err: unknown) => {
-            // eslint-disable-next-line no-console
             console.error('[human-in-the-loop] chat-sdk cancel post failed:', err)
           })
         },
@@ -272,7 +270,6 @@ export function chatSdkAdapter(options: ChatSdkAdapterOptions = {}): ChannelAdap
       // Install the bot listener lazily on first receive() so adapters
       // constructed but never used don't try to wire into the bot.
       void ensureReceiver().catch((err) => {
-        // eslint-disable-next-line no-console
         console.error('[human-in-the-loop] chat-sdk receive setup failed:', err)
       })
       let closed = false

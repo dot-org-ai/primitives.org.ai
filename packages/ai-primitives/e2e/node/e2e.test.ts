@@ -5,10 +5,10 @@
  * RPC client in a Node.js environment.
  */
 
-import { describe, it, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { describe } from 'vitest'
 import { createFetchClient, getEnvConfig } from '../client.js'
 import { registerSuite } from '../runner.js'
-import type { RPCClient, TestSuite } from '../types.js'
+import type { RPCClient } from '../types.js'
 
 import { createSmokeTests } from '../suites/smoke.suite.js'
 import { createDatabaseTests } from '../suites/ai-database.suite.js'

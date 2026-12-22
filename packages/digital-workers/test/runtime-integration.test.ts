@@ -6,23 +6,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import {
-  HumanRequestProcessor,
-  createHumanRequestProcessor,
-  InMemoryRequestStore,
-  type HumanRequest,
-  type HumanRequestStore,
-  type RequestStatus,
-  type ProcessorConfig,
-  type RequestResult,
-} from '../src/runtime.js'
-import { SlackTransport, createSlackTransport } from '../src/transports/slack.js'
-import {
-  EmailTransport,
-  createEmailTransportWithProvider,
-  type EmailProvider,
-} from '../src/transports/email.js'
-import type { DeliveryResult } from '../src/transports.js'
+import type { HumanRequestProcessor } from '../src/runtime.js'
+import { createHumanRequestProcessor, InMemoryRequestStore } from '../src/runtime.js'
+import type { SlackTransport } from '../src/transports/slack.js'
+import { createSlackTransport } from '../src/transports/slack.js'
+import type { EmailTransport } from '../src/transports/email.js'
+import { createEmailTransportWithProvider, type EmailProvider } from '../src/transports/email.js'
 
 // =============================================================================
 // Mock Setup

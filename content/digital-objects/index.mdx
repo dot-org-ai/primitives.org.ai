@@ -119,16 +119,13 @@ const followers = await provider.related(alice.id, 'follow', 'in')
 ### With Cloudflare Workers
 
 ```typescript
-import { NS } from 'digital-objects/ns'
-
-export default {
-  async fetch(request: Request, env: Env) {
-    const ns = env.NS.get(env.NS.idFromName('my-namespace'))
-    return ns.fetch(request)
-  }
-}
+// Serves the one namespace in NS_NAMESPACE. Expose it only to trusted callers.
+export { NS, default } from 'digital-objects/ns'
 
 // wrangler.toml
+// [vars]
+// NS_NAMESPACE = "my-namespace"
+//
 // [[durable_objects.bindings]]
 // name = "NS"
 // class_name = "NS"

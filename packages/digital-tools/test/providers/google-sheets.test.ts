@@ -11,7 +11,7 @@
  * - Error handling
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, type MockInstance } from 'vitest'
 import {
   createGoogleSheetsProvider,
   googleSheetsInfo,
@@ -24,10 +24,8 @@ import {
   mockErrorResponse,
   mockNetworkError,
   getLastFetchCall,
-  getFetchCall,
   parseFetchJsonBody,
   googleSheetsMocks,
-  createTestSpreadsheetData,
 } from './helpers.js'
 
 describe('Google Sheets Provider', () => {

@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import { generateObject, schema as createSchema, type SimpleSchema } from 'ai-functions'
+import { generateObject, type SimpleSchema } from 'ai-functions'
 import type {
   PropSchema,
   GeneratePropsOptions,

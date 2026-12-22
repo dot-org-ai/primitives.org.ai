@@ -15,10 +15,6 @@ import {
   RetryError,
   CircuitOpenError,
   SLAViolationError,
-  type BackoffConfig,
-  type RetryConfig,
-  type CircuitBreakerConfig,
-  type SLAConfig,
 } from '../src/timeout-retry.js'
 
 describe('Timeout/Retry Strategies', () => {
@@ -187,7 +183,6 @@ describe('Timeout/Retry Strategies', () => {
     describe('human-tier specific behavior', () => {
       it('should have longer retry windows than AI tier', () => {
         const humanPolicy = HumanRetryPolicy.forHumans()
-        const aiPolicy = new HumanRetryPolicy({ maxRetries: 3 }) // Default for comparison
 
         // Humans get more time and retries
         expect(humanPolicy.config.maxRetries).toBeGreaterThanOrEqual(5)

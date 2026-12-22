@@ -17,7 +17,6 @@
 // Use any for flexibility - these examples define the ideal API shape
 const Business = (def: any) => def
 const Product = (def: any) => def
-const Service = (def: any) => def
 const Goals = (defs: any[]) => defs
 const Vision = (def: any) => def
 const kpis = (defs: any[]) => defs
@@ -40,11 +39,6 @@ export interface Organization {
 }
 
 // $ helper placeholder
-const $ = {
-  format: (n: number) => `$${n.toLocaleString()}`,
-  growth: (current: number, previous: number) => ((current - previous) / previous * 100).toFixed(1),
-  margin: (revenue: number, cost: number) => ((revenue - cost) / revenue * 100).toFixed(1),
-}
 
 // =============================================================================
 // 1. BUSINESS DEFINITION

@@ -215,7 +215,7 @@ export const slackInfo: ProviderInfo = {
 /**
  * Create Slack messaging provider
  */
-export function createSlackProvider(config: ProviderConfig): MessagingProvider {
+export function createSlackProvider(_config: ProviderConfig): MessagingProvider {
   let token: string
 
   async function slackApi<T extends SlackApiResponse>(

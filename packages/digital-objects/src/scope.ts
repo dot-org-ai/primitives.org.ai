@@ -5,6 +5,7 @@
  * Never build one from request input.
  */
 import { validLabel } from './durable-values.js'
+import { DigitalObjectsError } from './errors.js'
 
 export interface Scope {
   tenant: string
@@ -40,16 +41,70 @@ export function scopeName(value: unknown): string {
   return scopeKey(scope)
 }
 
+/** Read the grant's access check now. The returned function runs it and accepts only true. */
+function bindAccess(authorize: ScopeGrant['authorize']): () => Promise<boolean> {
+  if (authorize !== undefined && typeof authorize !== 'function') throw Error('invalid_grant')
+  return async () => !authorize || (await authorize()) === true
+}
+
 /**
  * Fix the grant's scope now and check its current access before each operation.
  * The returned function resolves to the owner's name or rejects.
  */
 export function bindScope(grant: ScopeGrant | undefined): () => Promise<string> {
   const name = scopeName(grant?.scope)
-  const authorize = grant?.authorize
-  if (authorize !== undefined && typeof authorize !== 'function') throw Error('invalid_grant')
+  const allowed = bindAccess(grant?.authorize)
   return async () => {
-    if (authorize && (await authorize()) !== true) throw Error('scope_denied')
+    if (!(await allowed())) throw Error('scope_denied')
     return name
   }
+}
+
+/**
+ * Authority over one namespace of the NS Durable Object, supplied by the host that
+ * authenticated the caller. The namespace is the object's whole name, so two tenants
+ * that are granted the same namespace share its data.
+ */
+export interface NamespaceGrant extends Pick<ScopeGrant, 'authorize'> {
+  namespace: string
+}
+
+/** A namespace is 1 to 64 letters, digits, hyphens or underscores. */
+export function validateNamespaceId(ns: unknown): ns is string {
+  return typeof ns === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(ns)
+}
+
+const namespaceDenied = () =>
+  new DigitalObjectsError('Access to this namespace is denied', 'NAMESPACE_DENIED', 403)
+
+/**
+ * Like {@link bindScope}, for a namespace. `variable` names the setting that a host
+ * without a namespace is told to supply.
+ */
+export function bindNamespace(
+  grant: NamespaceGrant | undefined,
+  variable = 'NS_NAMESPACE'
+): () => Promise<string> {
+  const namespace = grant?.namespace
+  if (!validateNamespaceId(namespace))
+    throw new DigitalObjectsError(
+      `No valid namespace is configured. Set ${variable} or supply a grant`,
+      'NAMESPACE_NOT_CONFIGURED'
+    )
+  const allowed = bindAccess(grant?.authorize)
+  return async () => {
+    if (!(await allowed())) throw namespaceDenied()
+    return namespace
+  }
+}
+
+/** Refuse a namespace named by the caller unless it is the granted one. */
+export function checkNamespace(granted: string, requested: string): void {
+  if (!validateNamespaceId(requested))
+    throw new DigitalObjectsError(
+      'Invalid namespace ID. Must be 1-64 characters, alphanumeric with hyphens and underscores only.',
+      'INVALID_NAMESPACE',
+      400
+    )
+  if (requested !== granted) throw namespaceDenied()
 }

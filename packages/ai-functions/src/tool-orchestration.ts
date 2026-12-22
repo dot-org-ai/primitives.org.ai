@@ -611,7 +611,7 @@ export class AgenticLoop {
     let steps = 0
     let stopReason: LoopResult['stopReason'] = 'stop'
     let finalText = ''
-    let totalUsage = trackUsage
+    const totalUsage = trackUsage
       ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
       : undefined
 
@@ -746,7 +746,7 @@ export class AgenticLoop {
    */
   async *stream(runOptions: RunOptions): AsyncGenerator<LoopStreamEvent, LoopResult> {
     const { model, prompt, system, abortSignal } = runOptions
-    const { maxSteps, strictMaxSteps, continueOnError, trackUsage } = this.options
+    const { maxSteps, strictMaxSteps, trackUsage } = this.options
 
     const allToolCalls: ToolCallResult[] = []
     const allToolResults: SDKToolResult[] = []
@@ -754,7 +754,7 @@ export class AgenticLoop {
     let steps = 0
     let stopReason: LoopResult['stopReason'] = 'stop'
     let finalText = ''
-    let totalUsage = trackUsage
+    const totalUsage = trackUsage
       ? { promptTokens: 0, completionTokens: 0, totalTokens: 0 }
       : undefined
 

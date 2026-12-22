@@ -7,7 +7,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { stringify as yamlStringify } from 'yaml';
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY;
 // ============================================================================
 // Mock implementations for unit tests
 // ============================================================================

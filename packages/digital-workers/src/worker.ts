@@ -669,7 +669,7 @@ export class DigitalWorkersServiceCore extends RpcTarget {
     workerIds: string[],
     type: string,
     payload: T,
-    options: ConsensusOptions = {}
+    _options: ConsensusOptions = {}
   ): Promise<CoordinationTask<T>> {
     if (workerIds.length === 0) {
       throw new Error('At least one worker is required for consensus')
@@ -734,7 +734,7 @@ export class DigitalWorkersServiceCore extends RpcTarget {
    * @returns Notification result with sent status, message ID, and job ID
    */
   async notify(options: NotifyOptions): Promise<NotifyResult> {
-    const { target, message, via, priority, metadata } = options
+    const { target, via } = options
     const jobId = this.generateJobId()
     const messageId = generateId()
     const sentAt = new Date()

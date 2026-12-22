@@ -15,8 +15,6 @@ import type { WorkflowContext } from 'ai-workflows'
 import type { DollarExtension } from 'org.ai'
 import { generateRequestId } from './utils/id.js'
 import type {
-  Worker,
-  Team,
   WorkerRef,
   ActionTarget,
   ContactChannel,
@@ -541,20 +539,20 @@ function resolveChannel(
 }
 
 async function sendToChannel(
-  channel: ContactChannel,
-  message: string,
-  contacts: Contacts,
-  options: { priority?: string }
+  _channel: ContactChannel,
+  _message: string,
+  _contacts: Contacts,
+  _options: { priority?: string }
 ): Promise<void> {
   // In a real implementation, this would send via Slack API, SendGrid, Twilio, etc.
   await new Promise((resolve) => setTimeout(resolve, 10))
 }
 
 async function sendQuestion<T>(
-  channel: ContactChannel,
-  question: string,
-  contacts: Contacts,
-  options: { schema?: unknown; timeout?: number }
+  _channel: ContactChannel,
+  _question: string,
+  _contacts: Contacts,
+  _options: { schema?: unknown; timeout?: number }
 ): Promise<T> {
   // In a real implementation, this would send the question and wait for response
   await new Promise((resolve) => setTimeout(resolve, 10))
@@ -562,10 +560,10 @@ async function sendQuestion<T>(
 }
 
 async function sendApprovalRequest(
-  channel: ContactChannel,
-  request: string,
-  contacts: Contacts,
-  options: { context?: unknown; timeout?: number; escalate?: boolean }
+  _channel: ContactChannel,
+  _request: string,
+  _contacts: Contacts,
+  _options: { context?: unknown; timeout?: number; escalate?: boolean }
 ): Promise<{ approved: boolean; notes?: string }> {
   // In a real implementation, this would send approval request and wait
   await new Promise((resolve) => setTimeout(resolve, 10))
@@ -574,8 +572,8 @@ async function sendApprovalRequest(
 
 async function makeDecision<T>(
   options: T[],
-  context?: string | Record<string, unknown>,
-  criteria?: string[]
+  _context?: string | Record<string, unknown>,
+  _criteria?: string[]
 ): Promise<DecideResult<T>> {
   if (options.length === 0) {
     throw new Error('At least one option is required for a decision')
@@ -598,7 +596,7 @@ async function makeDecision<T>(
 async function executeTask<T>(
   target: ActionTarget,
   instruction: string,
-  options: { timeout?: number }
+  _options: { timeout?: number }
 ): Promise<T> {
   // In a real implementation, this would execute the task via the target worker
   await new Promise((resolve) => setTimeout(resolve, 10))

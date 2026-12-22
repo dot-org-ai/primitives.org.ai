@@ -99,7 +99,7 @@ export async function signDeliveryPath(path: string, apiSecret: string): Promise
 /**
  * Create Cloudinary media provider
  */
-export function createCloudinaryProvider(config: ProviderConfig): MediaProvider {
+export function createCloudinaryProvider(_config: ProviderConfig): MediaProvider {
   let cloudName: string
   let apiKey: string
   let apiSecret: string

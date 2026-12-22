@@ -154,7 +154,7 @@ export async function doTask<T = unknown>(
     // No dispatcher available — fall through to the legacy LLM path.
   }
 
-  const { maxRetries = 0, timeout, background = false, context } = options
+  const { maxRetries = 0, timeout, context } = options
 
   const startTime = Date.now()
   const steps: TaskResult<T>['steps'] = []

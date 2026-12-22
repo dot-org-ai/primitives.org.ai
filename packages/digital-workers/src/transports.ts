@@ -16,9 +16,6 @@ import type {
   NotifyActionData,
   AskActionData,
   ApproveActionData,
-  NotifyResult,
-  AskResult,
-  ApprovalResult,
 } from './types.js'
 
 // =============================================================================
@@ -194,51 +191,60 @@ export function resolveAddress(contacts: Contacts, channel: ContactChannel): Add
 
   // Handle structured contact types
   switch (channel) {
-    case 'email':
+    case 'email': {
       const emailContact = contact as { address: string; name?: string }
       return {
         transport,
         value: emailContact.address,
         ...(emailContact.name !== undefined && { name: emailContact.name }),
       }
+    }
     case 'phone':
     case 'sms':
-    case 'whatsapp':
+    case 'whatsapp': {
       const phoneContact = contact as { number: string }
       return { transport, value: phoneContact.number }
-    case 'slack':
+    }
+    case 'slack': {
       const slackContact = contact as { user?: string; channel?: string; workspace?: string }
       return {
         transport,
         value: slackContact.user || slackContact.channel || '',
         metadata: { workspace: slackContact.workspace },
       }
-    case 'teams':
+    }
+    case 'teams': {
       const teamsContact = contact as { user?: string; channel?: string; team?: string }
       return {
         transport,
         value: teamsContact.user || teamsContact.channel || '',
         metadata: { team: teamsContact.team },
       }
-    case 'discord':
+    }
+    case 'discord': {
       const discordContact = contact as { user?: string; channel?: string; server?: string }
       return {
         transport,
         value: discordContact.user || discordContact.channel || '',
         metadata: { server: discordContact.server },
       }
-    case 'telegram':
+    }
+    case 'telegram': {
       const telegramContact = contact as { user?: string; chat?: string }
       return { transport, value: telegramContact.user || telegramContact.chat || '' }
-    case 'web':
+    }
+    case 'web': {
       const webContact = contact as { userId?: string; url?: string }
       return { transport, value: webContact.userId || '', metadata: { url: webContact.url } }
-    case 'webhook':
+    }
+    case 'webhook': {
       const webhookContact = contact as { url: string; secret?: string }
       return { transport, value: webhookContact.url, metadata: { secret: webhookContact.secret } }
-    case 'api':
+    }
+    case 'api': {
       const apiContact = contact as { endpoint: string; auth?: string }
       return { transport, value: apiContact.endpoint, metadata: { auth: apiContact.auth } }
+    }
     default:
       return null
   }

@@ -21,7 +21,6 @@ import {
   recordStep,
   type CascadeContext,
   type FiveWHEvent,
-  type StepStatus,
 } from './cascade-context.js'
 
 // ============================================================================

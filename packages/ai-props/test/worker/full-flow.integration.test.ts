@@ -18,12 +18,10 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, beforeAll, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { env, SELF } from 'cloudflare:test'
 
 // Import worker modules
-import { PropsService, PropsServiceCore } from '../../src/worker.js'
-import { generateProps, prefetchProps, mergeWithGenerated, clearCache } from '../../src/generate.js'
 import { getDefaultCache } from '../../src/cache.js'
 import { clearFixtureCalls, fixtureCalls } from './support/fixture-calls.js'
 
@@ -34,30 +32,22 @@ import {
   createMDXPropsGenerator,
   renderMDXWithProps,
   streamMDXWithProps,
-  compileMDX,
   clearMDXCache,
 } from '../../src/mdx.js'
 
 // Import hono/jsx modules
 import {
-  collectHydrationData,
   createHydrationContext,
   serializeHydrationData,
-  HydrationProvider,
-  useHydration,
   renderToReadableStream,
   streamJSXResponse,
   createStreamingRenderer,
   createAIComponent,
-  withAIProps,
-  AIPropsProvider,
 } from '../../src/hono-jsx.js'
 
 // Import streaming utilities
 import {
-  renderToReadableStream as optimizedRenderToReadableStream,
   streamJSXResponse as optimizedStreamJSXResponse,
-  createStreamingRenderer as optimizedCreateStreamingRenderer,
   streamMDXWithProps as optimizedStreamMDXWithProps,
 } from '../../src/streaming.js'
 
@@ -242,7 +232,7 @@ describe('E2E props generation', () => {
     it('invalidates cache when schema changes', async () => {
       const context = { testId: `schema-change-${Date.now()}` }
 
-      const result1 = await service.generate({
+      await service.generate({
         schema: { title: 'First schema' },
         context,
       })
@@ -259,7 +249,7 @@ describe('E2E props generation', () => {
     it('invalidates cache when context changes', async () => {
       const schema = { title: 'Context test title' }
 
-      const result1 = await service.generate({
+      await service.generate({
         schema,
         context: { topic: 'Technology' },
       })
@@ -280,7 +270,7 @@ describe('E2E props generation', () => {
       const schema = { title: 'TTL test' }
       const context = { id: `ttl-${Date.now()}` }
 
-      const result1 = await service.generate({ schema, context })
+      await service.generate({ schema, context })
 
       // Wait for TTL to expire
       await new Promise((resolve) => setTimeout(resolve, 10))

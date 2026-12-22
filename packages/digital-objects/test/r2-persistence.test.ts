@@ -132,7 +132,7 @@ describe('R2 Persistence', () => {
 
   describe('Snapshot', () => {
     it('should create a complete snapshot', async () => {
-      const snapshot = await createSnapshot(provider, r2, 'test-ns')
+      await createSnapshot(provider, r2, 'test-ns')
 
       expect(r2.storage.has('snapshots/test-ns/latest.json')).toBe(true)
       const stored = JSON.parse(r2.storage.get('snapshots/test-ns/latest.json')!)

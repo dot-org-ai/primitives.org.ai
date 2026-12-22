@@ -19,8 +19,6 @@ import {
   type StreamingOptions,
   type StreamingRendererOptions,
   type HydrationContext,
-  type HydrationData,
-  type HydrationNode,
 } from './hono-jsx.js'
 
 import { streamMDXWithProps as baseStreamMDXWithProps, type StreamMDXOptions } from './mdx.js'
@@ -216,7 +214,6 @@ export async function renderToReadableStream<P>(
   options?: OptimizedStreamingOptions
 ): Promise<ReadableStream<Uint8Array>> {
   const encoder = new TextEncoder()
-  const chunkSize = options?.chunkSize ?? DEFAULT_CHUNK_SIZE
   const highWaterMark = options?.highWaterMark ?? DEFAULT_HIGH_WATER_MARK
 
   // Create hydration context if needed
@@ -397,7 +394,7 @@ export function createStreamingRenderer(options: OptimizedStreamingRendererOptio
       let timeToFirstByte = 0
       let totalBytes = 0
       let totalChunks = 0
-      let encounteredBackpressure = false
+      const encounteredBackpressure = false
 
       // Create hydration context
       const ctx = options.includeHydration ? createHydrationContext() : null
@@ -536,7 +533,6 @@ export async function streamMDXWithProps(
 
   // Apply optimizations by re-chunking the stream
   const reader = baseStream.getReader()
-  const encoder = new TextEncoder()
   const chunkSize = options?.chunkSize ?? DEFAULT_CHUNK_SIZE
   const highWaterMark = options?.highWaterMark ?? DEFAULT_HIGH_WATER_MARK
 

@@ -14,7 +14,8 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { createMemoryProvider, MemoryProvider } from '../src/memory-provider.js'
+import type { MemoryProvider } from '../src/memory-provider.js'
+import { createMemoryProvider } from '../src/memory-provider.js'
 
 describe('Security: Provider Input Validation', () => {
   let provider: MemoryProvider
@@ -192,36 +193,36 @@ describe('Security: Provider Input Validation', () => {
   describe('Type Validation', () => {
     it('should reject non-string type names', async () => {
       // RED: Should fail - TypeScript types don't enforce runtime validation
-      // @ts-expect-error Testing runtime validation
       await expect(
+        // @ts-expect-error Testing runtime validation
         provider.get(123, 'test-id')
       ).rejects.toThrow(/invalid.*type|must be.*string/i)
 
-      // @ts-expect-error Testing runtime validation
       await expect(
+        // @ts-expect-error Testing runtime validation
         provider.get({ malicious: true }, 'test-id')
       ).rejects.toThrow(/invalid.*type|must be.*string/i)
 
-      // @ts-expect-error Testing runtime validation
       await expect(
+        // @ts-expect-error Testing runtime validation
         provider.get(null, 'test-id')
       ).rejects.toThrow(/invalid.*type|must be.*string/i)
 
-      // @ts-expect-error Testing runtime validation
       await expect(
+        // @ts-expect-error Testing runtime validation
         provider.get(undefined, 'test-id')
       ).rejects.toThrow(/invalid.*type|must be.*string/i)
     })
 
     it('should reject non-string entity IDs', async () => {
       // RED: Should fail - TypeScript types don't enforce runtime validation
-      // @ts-expect-error Testing runtime validation
       await expect(
+        // @ts-expect-error Testing runtime validation
         provider.get('User', 123)
       ).rejects.toThrow(/invalid.*id|must be.*string/i)
 
-      // @ts-expect-error Testing runtime validation
       await expect(
+        // @ts-expect-error Testing runtime validation
         provider.get('User', { malicious: true })
       ).rejects.toThrow(/invalid.*id|must be.*string/i)
     })
@@ -280,7 +281,7 @@ describe('Security: Provider Input Validation', () => {
 
       // Should not return results based on injected operator
       // The where clause should only support exact matching
-      expect(results.every((r) => r.admin === false)).toBe(true)
+      expect(results.every((r) => r['admin'] === false)).toBe(true)
     })
 
     it('should reject prototype pollution attempts', async () => {
@@ -465,13 +466,13 @@ describe('Security: Provider Input Validation', () => {
 
     it('should reject non-numeric limit/offset', async () => {
       // RED: Should fail - no type validation at runtime
-      // @ts-expect-error Testing runtime validation
       await expect(
+        // @ts-expect-error Testing runtime validation
         provider.list('User', { limit: 'all' })
       ).rejects.toThrow(/invalid.*limit|must be.*number/i)
 
-      // @ts-expect-error Testing runtime validation
       await expect(
+        // @ts-expect-error Testing runtime validation
         provider.list('User', { offset: 'start' })
       ).rejects.toThrow(/invalid.*offset|must be.*number/i)
     })

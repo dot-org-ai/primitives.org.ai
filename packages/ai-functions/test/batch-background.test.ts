@@ -35,34 +35,6 @@ function createMockFunctionWithBatch<T>(
   return fn
 }
 
-/**
- * Create a tagged template function with batch support
- */
-function createMockTemplateFunctionWithBatch<T>(
-  defaultHandler: (prompt: string) => Promise<T>
-) {
-  function fn(promptOrStrings: string | TemplateStringsArray, ...args: unknown[]) {
-    let prompt: string
-
-    if (Array.isArray(promptOrStrings) && 'raw' in promptOrStrings) {
-      prompt = (promptOrStrings as TemplateStringsArray).reduce((acc, str, i) => {
-        return acc + str + (args[i] ?? '')
-      }, '')
-    } else {
-      prompt = promptOrStrings as string
-    }
-
-    return defaultHandler(prompt)
-  }
-
-  // Add batch method
-  fn.batch = async (inputs: Array<string | Record<string, unknown>>) => {
-    return mockBatchProcess(inputs)
-  }
-
-  return fn
-}
-
 // ============================================================================
 // Batch mode tests
 // ============================================================================
@@ -181,7 +153,7 @@ describe('batch mode', () => {
 
   describe('batch with options', () => {
     it('accepts batch-level options', async () => {
-      const write = createMockFunctionWithBatch(async () => 'content')
+      createMockFunctionWithBatch(async () => 'content')
 
       // Simulating batch with options
       const mockBatchWithOptions = vi.fn().mockResolvedValue(['r1', 'r2'])
@@ -275,7 +247,7 @@ describe('background mode', () => {
     // Simulating a poll function
     const mockPollForResult = vi.fn()
 
-    mockPollForResult.mockImplementation(async (jobId: string) => {
+    mockPollForResult.mockImplementation(async (_jobId: string) => {
       // Simulate polling - would normally check periodically
       return { status: 'completed', result: 'Final result' }
     })

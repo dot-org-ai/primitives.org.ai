@@ -33,9 +33,9 @@ function decodeAction<T>({ createdAt, completedAt, ...action }: ActionJSON<T>): 
 export interface NSClientOptions {
   /** Base URL of the NS worker */
   baseUrl: string
-  /** Namespace ID */
+  /** Namespace ID. The server refuses any but the one it grants, and uses that when this is absent. */
   namespace?: string
-  /** Custom fetch function (useful for Workers Service Bindings) */
+  /** Custom fetch function, for Workers Service Bindings or to send the caller's credentials */
   fetch?: typeof fetch
 }
 
@@ -68,22 +68,23 @@ export interface NSClientOptions {
  */
 export class NSClient implements DigitalObjectsProvider {
   private readonly baseUrl: string
-  private readonly namespace: string
+  private readonly namespace: string | undefined
   private readonly fetchFn: typeof fetch
 
   constructor(options: NSClientOptions) {
     this.baseUrl = options.baseUrl.replace(/\/$/, '')
-    this.namespace = options.namespace ?? 'default'
+    this.namespace = options.namespace
     this.fetchFn = options.fetch ?? fetch
   }
 
   private url(path: string, extraParams?: URLSearchParams): string {
     const params = new URLSearchParams()
-    params.set('ns', this.namespace)
+    if (this.namespace !== undefined) params.set('ns', this.namespace)
     if (extraParams) {
       extraParams.forEach((value, key) => params.set(key, value))
     }
-    return `${this.baseUrl}${path}?${params}`
+    const query = params.toString()
+    return `${this.baseUrl}${path}${query && `?${query}`}`
   }
 
   private async request<T>(

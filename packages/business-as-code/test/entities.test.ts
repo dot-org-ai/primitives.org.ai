@@ -4,14 +4,11 @@
 
 import { describe, it, expect } from 'vitest'
 import {
-  // Business entities
   Business,
   Vision,
   Value,
   BusinessEntities,
   BusinessCategories,
-
-  // Organization entities
   Organization,
   Department,
   Team,
@@ -19,9 +16,6 @@ import {
   Role,
   Worker,
   OrganizationEntities,
-  OrganizationCategories,
-
-  // Goal entities
   Goal,
   OKR,
   KeyResult,
@@ -29,18 +23,12 @@ import {
   Metric,
   Initiative,
   GoalEntities,
-  GoalCategories,
-
-  // Offering entities
   Product,
   Service,
   Feature,
   PricingPlan,
   RoadmapItem,
   OfferingEntities,
-  OfferingCategories,
-
-  // Operations entities
   Process,
   ProcessStep,
   Workflow,
@@ -48,9 +36,6 @@ import {
   WorkflowRun,
   Policy,
   OperationsEntities,
-  OperationsCategories,
-
-  // Financial entities
   Budget,
   Revenue,
   Expense,
@@ -58,9 +43,6 @@ import {
   FinancialPeriod,
   Forecast,
   FinancialEntities,
-  FinancialCategories,
-
-  // All entities
   AllBusinessEntities,
   BusinessEntityCategories,
   Entities,
@@ -621,7 +603,7 @@ describe('Entities', () => {
   })
 
   it('should have valid Noun structure for all entities', () => {
-    for (const [name, entity] of Object.entries(Entities)) {
+    for (const [, entity] of Object.entries(Entities)) {
       expect(isValidNoun(entity)).toBe(true)
     }
   })

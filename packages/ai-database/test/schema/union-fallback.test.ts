@@ -13,14 +13,10 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { DB, setProvider, createMemoryProvider, parseSchema } from '../../src/index.js'
+import { setProvider, createMemoryProvider, parseSchema } from '../../src/index.js'
 import type { DatabaseSchema } from '../../src/schema.js'
-import {
-  parseUnionTypes,
-  searchUnionTypes,
-  type FallbackSearchOptions,
-  type UnionSearchResult,
-} from '../../src/schema/union-fallback.js'
+import { parseUnionTypes, searchUnionTypes } from '../../src/schema/union-fallback.js'
+import { dynamicDB, type DynamicEntity } from '../utils/dynamic-db.js'
 
 describe('Union Type Fallback Search', () => {
   beforeEach(() => {
@@ -463,7 +459,7 @@ describe('Union Type Fallback Search', () => {
     })
 
     it('should search union types with fallback in backward fuzzy resolution', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         // Order matters: FAQ is searched first, then Tutorial, then Documentation
         Query: { answer: '<~FAQ|Tutorial|Documentation' },
         FAQ: { question: 'string', answer: 'string' },
@@ -486,7 +482,7 @@ describe('Union Type Fallback Search', () => {
         answerHint: 'React development',
       })
 
-      const answer = await query.answer
+      const answer = (await query.answer) as DynamicEntity | null
       // Memory provider may return null if no semantic match found
       // If a match is found, it should be from Tutorial (first type where keyword matches)
       if (answer !== null) {
@@ -500,7 +496,7 @@ describe('Union Type Fallback Search', () => {
     })
 
     it('should fall back to next type when no match in first type', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Search: { result: '<~PrimarySource|SecondarySource|Archive' },
         PrimarySource: { title: 'string', verified: 'boolean' },
         SecondarySource: { title: 'string', citation: 'string' },
@@ -515,7 +511,7 @@ describe('Union Type Fallback Search', () => {
         resultHint: 'Historical',
       })
 
-      const result = await search.result
+      const result = (await search.result) as DynamicEntity | null
       // Memory provider may return null if no semantic match found
       // The test verifies the integration works; actual matching depends on provider
       if (result !== null) {
@@ -528,7 +524,7 @@ describe('Union Type Fallback Search', () => {
     })
 
     it('should track matched type in result metadata', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Reference: { source: '<~Book|Article|Website' },
         Book: { title: 'string', author: 'string' },
         Article: { title: 'string', journal: 'string' },
@@ -541,7 +537,7 @@ describe('Union Type Fallback Search', () => {
         sourceHint: 'Academic research on machine learning',
       })
 
-      expect(ref.source$matchedType).toBe('Article')
+      expect(ref['source$matchedType']).toBe('Article')
     })
   })
 

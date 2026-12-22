@@ -48,10 +48,15 @@
  */
 
 import type { DBProvider } from './schema/provider.js'
-import type { DBProviderPort, SVOAction, VerbDefinitionInput } from './db-provider-port.js'
+import type {
+  DBProviderPort,
+  SVOAction,
+  VerbDefinitionInput,
+  FrameRole,
+} from './db-provider-port.js'
 import { hasActionRecording, hasVerbRegistry } from './db-provider-port.js'
+import type { CascadeWriteStrategy } from './cascade-write-strategy.js'
 import {
-  CascadeWriteStrategy,
   createCascadeWriteStrategy,
   type AnalyticalEmitter,
   type CascadeAction,
@@ -151,9 +156,7 @@ export interface ChildSpec {
    * Frame-role assignments beyond subject/object. Special tokens:
    * `'$parent'` resolves to the parent Thing id, `'$root'` to the root.
    */
-  roles?: Partial<
-    Record<Exclude<import('./db-provider-port.js').FrameRole, 'subject' | 'object'>, string>
-  >
+  roles?: Partial<Record<Exclude<FrameRole, 'subject' | 'object'>, string>>
   /** Per-sibling generation hints (e.g., `'a B2B SaaS customer'`). */
   hints?: Record<string, unknown>
   /** Optional validation rubric for each generated sibling. */

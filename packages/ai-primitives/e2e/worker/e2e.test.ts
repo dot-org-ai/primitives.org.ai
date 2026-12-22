@@ -6,7 +6,7 @@
  * same RPC code paths used in production worker-to-worker communication.
  */
 
-import { describe, it, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { describe } from 'vitest'
 import { env } from 'cloudflare:test'
 import { createServiceBindingClient } from '../client.js'
 import { registerSuite } from '../runner.js'

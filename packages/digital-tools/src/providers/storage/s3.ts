@@ -151,7 +151,7 @@ class AwsSignatureV4 {
 /**
  * Create AWS S3 storage provider
  */
-export function createS3Provider(config: ProviderConfig): StorageProvider {
+export function createS3Provider(_config: ProviderConfig): StorageProvider {
   let accessKeyId: string
   let secretAccessKey: string
   let bucket: string
@@ -517,9 +517,6 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
 
     async getSignedUrl(path: string, expiresIn: number = 3600): Promise<string> {
       try {
-        const now = Math.floor(Date.now() / 1000)
-        const expires = now + expiresIn
-
         const queryParams: Record<string, string> = {
           'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
           'X-Amz-Credential': `${accessKeyId}/${new Date()

@@ -274,8 +274,6 @@ describe('generate() - Content Generation Primitive', () => {
     })
 
     it('should support all length options', async () => {
-      const lengths = ['brief', 'short', 'medium', 'long', 'detailed'] as const
-
       // Just test brief to save time
       const result = await generate.withLength('Write about trees', 'brief')
       expect(result.content).toBeDefined()

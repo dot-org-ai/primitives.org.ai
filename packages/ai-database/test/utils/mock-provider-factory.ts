@@ -17,7 +17,7 @@ export type SemanticScoreFn = (entity: MockEntity, query: string) => number
  * Default semantic scoring: exact name match = 0.95, partial = 0.80, no match = 0.3
  */
 export function defaultNameScorer(entity: MockEntity, query: string): number {
-  const name = (entity.name as string).toLowerCase()
+  const name = (entity['name'] as string).toLowerCase()
   const queryLower = query.toLowerCase()
   if (name === queryLower) return 0.95
   if (name.includes(queryLower) || queryLower.includes(name)) return 0.8
@@ -28,7 +28,7 @@ export function defaultNameScorer(entity: MockEntity, query: string): number {
  * Exact-only scorer: exact match = 0.95, everything else = 0.3
  */
 export function exactOnlyScorer(entity: MockEntity, query: string): number {
-  const name = (entity.name as string).toLowerCase()
+  const name = (entity['name'] as string).toLowerCase()
   return name === query.toLowerCase() ? 0.95 : 0.2
 }
 
@@ -37,7 +37,7 @@ export function exactOnlyScorer(entity: MockEntity, query: string): number {
  * Returns 0.9 on match, 0.3 otherwise.
  */
 export function firstWordNameScorer(entity: MockEntity, query: string): number {
-  const name = (entity.name as string).toLowerCase()
+  const name = (entity['name'] as string).toLowerCase()
   const queryLower = query.toLowerCase()
   if (name.includes(queryLower) || queryLower.includes(name.split(' ')[0] || '')) return 0.9
   return 0.3
@@ -48,7 +48,7 @@ export function firstWordNameScorer(entity: MockEntity, query: string): number {
  * Returns 0.88 on match, 0.3 otherwise.
  */
 export function titleFirstWordScorer(entity: MockEntity, query: string): number {
-  const title = (entity.title as string).toLowerCase()
+  const title = (entity['title'] as string).toLowerCase()
   const queryLower = query.toLowerCase()
   if (title.includes(queryLower) || queryLower.includes(title.split(' ')[0] || '')) return 0.88
   return 0.3
@@ -59,7 +59,7 @@ export function titleFirstWordScorer(entity: MockEntity, query: string): number 
  * "javascript" exact = 0.95, other exact = 0.82, partial = 0.7, none = 0.3
  */
 export function thresholdTestScorer(entity: MockEntity, query: string): number {
-  const name = (entity.name as string).toLowerCase()
+  const name = (entity['name'] as string).toLowerCase()
   const queryLower = query.toLowerCase()
   if (name === queryLower && queryLower === 'javascript') return 0.95
   if (name === queryLower) return 0.82

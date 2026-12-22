@@ -159,27 +159,22 @@ class_name = "NS"
 
 [[migrations]]
 tag = "v1"
-new_classes = ["NS"]
+new_sqlite_classes = ["NS"]
+
+[vars]
+NS_NAMESPACE = "default"
 ```
 
 ### Export the Class
 
 ```typescript
 // src/index.ts
-export { NS } from 'digital-objects/ns'
-
-export default {
-  async fetch(request: Request, env: Env) {
-    // Route to NS
-    const ns = env.NS.get(env.NS.idFromName('default'))
-    return ns.fetch(request)
-  }
-}
-
-interface Env {
-  NS: DurableObjectNamespace
-}
+export { NS, default } from 'digital-objects/ns'
 ```
+
+The default handler serves the one namespace in `NS_NAMESPACE` and refuses every
+request until it is set. It does not authenticate callers, so expose it only to
+trusted ones.
 
 ### Characteristics
 
@@ -193,22 +188,27 @@ interface Env {
 
 ### Multi-Tenancy
 
-Each namespace ID creates an isolated instance:
+Each namespace ID creates an isolated instance. Authenticate the caller and take
+the namespace from the verified session, never from the URL or a header:
 
 ```typescript
+import { fetchNamespace, type Env } from 'digital-objects/ns'
+
 export default {
   async fetch(request: Request, env: Env) {
-    const url = new URL(request.url)
+    const session = await authenticate(request)
+    if (!session) return new Response('Unauthorized', { status: 401 })
 
-    // Extract tenant from URL, header, or auth
-    const tenant = url.searchParams.get('tenant') ?? 'default'
-
-    // Get tenant-specific NS
-    const ns = env.NS.get(env.NS.idFromName(tenant))
-    return ns.fetch(request)
+    return fetchNamespace(request, env, {
+      namespace: session.namespace,
+      // Runs on every request, so revoked access stops at once
+      authorize: () => sessions.isActive(session.id),
+    })
   }
 }
 ```
+
+A request whose `ns` parameter names any other namespace is refused with a 403.
 
 ### SQLite Schema
 
@@ -292,10 +292,10 @@ interface NSClientOptions {
   /** Base URL of the NS worker */
   baseUrl: string
 
-  /** Namespace ID (default: 'default') */
+  /** Namespace ID (default: the one the server grants). Any other is refused */
   namespace?: string
 
-  /** Custom fetch function */
+  /** Custom fetch function, for service bindings or to send credentials */
   fetch?: typeof fetch
 }
 ```
@@ -369,17 +369,8 @@ const provider = new MemoryProvider()
 ### Production (Workers)
 
 ```typescript
-// Use NS directly in Cloudflare Workers
-import { NS } from 'digital-objects/ns'
-
-export { NS }
-
-export default {
-  async fetch(request: Request, env: Env) {
-    const ns = env.NS.get(env.NS.idFromName('default'))
-    return ns.fetch(request)
-  }
-}
+// Use NS directly in Cloudflare Workers. Set NS_NAMESPACE to the namespace it serves.
+export { NS, default } from 'digital-objects/ns'
 ```
 
 ### Production (External)

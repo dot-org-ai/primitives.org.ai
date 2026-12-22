@@ -14,7 +14,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, beforeAll } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { env, SELF } from 'cloudflare:test'
 
 // Import types for type checking
@@ -28,7 +28,6 @@ import type {
 } from '../../src/types.js'
 
 // Import for direct instantiation tests
-import { PropsService, PropsServiceCore } from '../../src/worker.js'
 import { clearFixtureCalls, fixtureCalls } from './support/fixture-calls.js'
 
 // ============================================================================
@@ -281,7 +280,7 @@ describe('RPC communication', () => {
     it('handles errors gracefully over RPC', async () => {
       // Attempt to get sync props that don't exist (should throw)
       try {
-        const result = service.getSync({ nonExistent: 'value' })
+        service.getSync({ nonExistent: 'value' })
         // If we get here, the error wasn't thrown
         expect.fail('Expected error to be thrown')
       } catch (error) {
@@ -734,7 +733,7 @@ describe('streaming props generation via RPC', () => {
       const results = await service.generateMany(requests)
 
       expect(results).toHaveLength(10)
-      results.forEach((result, i) => {
+      results.forEach((result) => {
         expect(result.props).toBeDefined()
       })
     })

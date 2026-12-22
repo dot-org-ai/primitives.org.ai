@@ -8,8 +8,8 @@
  *
  * Goal: Eliminate `as any` casts while maintaining type safety
  */
-import { describe, it, expect, beforeEach, expectTypeOf } from 'vitest'
-import type { ScheduleInterval, ScheduleHandler, EveryProxy } from '../src/types.js'
+import { describe, it, expect, beforeEach } from 'vitest'
+import type { ScheduleInterval, ScheduleHandler } from '../src/types.js'
 import {
   every,
   getScheduleHandlers,

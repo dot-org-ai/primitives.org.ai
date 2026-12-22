@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import type { DigitalObjectsProvider, Noun, Verb, Thing, Action } from '../src/types'
+import type { DigitalObjectsProvider } from '../src/types'
 import { DEFAULT_LIMIT, MAX_LIMIT, validateDirection } from '../src/types'
 import { createMemoryProvider } from '../src/memory-provider'
 

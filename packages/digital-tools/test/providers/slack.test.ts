@@ -10,7 +10,7 @@
  * - Error handling
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, type MockInstance } from 'vitest'
 import { createSlackProvider, slackInfo } from '../../src/providers/messaging/slack.js'
 import type { MessagingProvider } from '../../src/providers/types.js'
 import {

@@ -15,7 +15,6 @@
 
 import { describe, it, expect } from 'vitest'
 import { parseCascade, parseFilters, DO } from '../src/do'
-import type { CascadeDefinition } from '../src/do'
 
 describe('parseCascade', () => {
   it('parses outgoing cascade ->', () => {

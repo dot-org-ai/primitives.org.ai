@@ -26,7 +26,7 @@ import { configureMemoryAdapter, clearBatches } from '../src/batch/memory.js';
 // Mock Setup
 // ============================================================================
 vi.mock('../src/generate.js', () => ({
-    generateObject: vi.fn().mockImplementation(async ({ prompt, schema }) => {
+    generateObject: vi.fn().mockImplementation(async ({ schema }) => {
         // Simulate list generation
         if (schema?.items) {
             return {

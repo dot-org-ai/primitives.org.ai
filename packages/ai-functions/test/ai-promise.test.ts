@@ -15,11 +15,10 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect } from 'vitest'
 import {
   AIPromise,
   AI_PROMISE_SYMBOL,
-  RAW_PROMISE_SYMBOL,
   isAIPromise,
   getRawPromise,
   createTextPromise,
@@ -30,15 +29,12 @@ import {
   createExtractPromise,
   parseTemplateWithDependencies,
   createAITemplateFunction,
-  type AIPromiseOptions,
-  type StreamingAIPromise,
 } from '../src/ai-promise.js'
 import {
   createBatchMap,
   BatchMapPromise,
   isInRecordingMode,
   getCurrentItemPlaceholder,
-  captureOperation,
   isBatchMapPromise,
   BATCH_MAP_SYMBOL,
 } from '../src/batch-map.js'
@@ -162,7 +158,7 @@ describe('Property Access Tracking', () => {
       const promise = new AIPromise<{ name: string; age: number }>('test')
 
       // Access properties through destructuring
-      const { name, age } = promise as any
+      const { name: _name, age: _age } = promise as any
 
       expect(promise.accessedProps.has('name')).toBe(true)
       expect(promise.accessedProps.has('age')).toBe(true)
@@ -172,7 +168,7 @@ describe('Property Access Tracking', () => {
       const promise = new AIPromise<{ user: { name: string } }>('test')
 
       // Access nested property
-      const user = (promise as any).user
+      const _user = (promise as any).user
       expect(promise.accessedProps.has('user')).toBe(true)
     })
 
@@ -264,7 +260,7 @@ describe('Promise Interface', () => {
   describe('catch()', () => {
     it('returns a promise from catch()', async () => {
       const promise = new AIPromise<string>('test')
-      const result = promise.catch((err) => 'fallback')
+      const result = promise.catch((_err) => 'fallback')
       await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
@@ -291,6 +287,7 @@ describe('Promise Interface', () => {
       await settle(result)
 
       expect(result).toBeInstanceOf(Promise)
+      expect(finallyCalled).toBe(true)
     })
   })
 })
@@ -745,7 +742,7 @@ describe('Schema Building', () => {
       const promise = new AIPromise<{ items: string[] }>('test')
 
       // Access the property to track it
-      const { items } = promise as any
+      const { items: _items } = promise as any
 
       const schema = (promise as any)._buildSchema()
       expect(Array.isArray(schema.items)).toBe(true)
@@ -755,7 +752,7 @@ describe('Schema Building', () => {
       const promise = new AIPromise<{ isValid: boolean; hasError: boolean }>('test')
 
       // Access the properties
-      const { isValid, hasError } = promise as any
+      const { isValid: _isValid, hasError: _hasError } = promise as any
 
       const schema = (promise as any)._buildSchema()
       expect(schema.isValid).toContain('true/false')
@@ -766,7 +763,7 @@ describe('Schema Building', () => {
       const promise = new AIPromise<{ count: number; totalAmount: number }>('test')
 
       // Access the properties
-      const { count, totalAmount } = promise as any
+      const { count: _count, totalAmount: _totalAmount } = promise as any
 
       const schema = (promise as any)._buildSchema()
       expect(schema.count).toContain('number')
@@ -844,7 +841,7 @@ describe('Error Handling', () => {
         .then(() => {
           throw new Error('Test error')
         })
-        .catch((err) => 'caught')
+        .catch((_err) => 'caught')
       await settle(result)
 
       // This tests the catch method behavior - it should handle the thrown error
@@ -878,7 +875,7 @@ describe('Parent-Child Promise Relationships', () => {
 
     // Get the raw promise to access _parent
     const rawChild = getRawPromise(child)
-    const rawParent = getRawPromise(parent)
+    getRawPromise(parent)
 
     // Check that the child's parent has the same prompt as the parent
     expect((rawChild as any)._parent?.prompt).toBe('test parent prompt')
@@ -954,7 +951,7 @@ describe('Type-Specific Behavior', () => {
 
     it('tracks accessed properties for schema', () => {
       const promise = createObjectPromise<{ name: string; age: number }>('person')
-      const { name, age } = promise as any
+      const { name: _name, age: _age } = promise as any
 
       expect(promise.accessedProps.has('name')).toBe(true)
       expect(promise.accessedProps.has('age')).toBe(true)
@@ -1040,7 +1037,7 @@ describe.skipIf(skipReason)(liveTitle('AIPromise Integration Tests', skipReason)
       )
 
       // Access properties to define schema
-      const { greeting, language } = promise as any
+      const { greeting: _greeting, language: _language } = promise as any
 
       const result = await promise
 
@@ -1072,7 +1069,7 @@ describe.skipIf(skipReason)(liveTitle('AIPromise Integration Tests', skipReason)
       )
 
       // Access properties
-      const { name } = promise as any
+      const { name: _name } = promise as any
 
       // Resolve the parent first
       const parent = await promise

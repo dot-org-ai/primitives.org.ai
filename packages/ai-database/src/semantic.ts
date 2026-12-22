@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { DEFAULT_EMBEDDING_DIMENSIONS, EMBEDDING_DIMENSIONS } from './constants.js'
+import { DEFAULT_EMBEDDING_DIMENSIONS } from './constants.js'
 
 // =============================================================================
 // SemanticProvider Interface
@@ -557,7 +557,7 @@ export function getEmbeddableFields(
   // Auto-detect text fields from schema
   const textFields: string[] = []
   for (const [fieldName, fieldType] of Object.entries(schema)) {
-    const baseType = fieldType.replace(/[\?\[\]]/g, '').split('.')[0]
+    const baseType = fieldType.replace(/[?[\]]/g, '').split('.')[0]
     if (baseType === 'string' || baseType === 'markdown') {
       textFields.push(fieldName)
     }

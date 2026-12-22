@@ -370,7 +370,7 @@ describe('end-to-end workflows', () => {
 
 describe('consistency checks', () => {
   it('all aliases resolve to valid format', () => {
-    for (const [alias, modelId] of Object.entries(ALIASES)) {
+    for (const [, modelId] of Object.entries(ALIASES)) {
       expect(modelId).toContain('/')
       const [provider, model] = modelId.split('/')
       expect(provider.length).toBeGreaterThan(0)

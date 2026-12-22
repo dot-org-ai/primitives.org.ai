@@ -13,7 +13,7 @@
 
 import { configure, resetContext, getExecutionTier, isFlexAvailable, getProvider } from '../src/context.js'
 import { type BatchItem } from '../src/batch-queue.js'
-import { configureGoogleGenAI, googleFlexAdapter } from '../src/batch/google.js'
+import { googleFlexAdapter } from '../src/batch/google.js'
 
 // Gemini models
 const GEMINI_FLASH = 'gemini-2.0-flash'

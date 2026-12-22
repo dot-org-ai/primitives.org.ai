@@ -15,7 +15,6 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   GenerationContext,
   createGenerationContext,
-  type GenerationContextOptions,
   type Entity,
 } from '../src/schema/generation-context.js'
 

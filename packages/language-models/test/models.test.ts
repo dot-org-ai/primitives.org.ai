@@ -12,7 +12,6 @@ import {
   resolve,
   resolveWithProvider,
   DIRECT_PROVIDERS,
-  type ModelInfo,
   type ResolvedModel,
 } from '../src/models.js'
 import { ALIASES } from '../src/aliases.js'

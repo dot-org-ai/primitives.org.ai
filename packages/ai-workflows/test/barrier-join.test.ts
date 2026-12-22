@@ -11,14 +11,11 @@
 
 import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest'
 import {
-  Barrier,
   BarrierTimeoutError,
   createBarrier,
   waitForAll,
   waitForAny,
   withConcurrencyLimit,
-  type BarrierOptions,
-  type BarrierResult,
 } from '../src/barrier.js'
 
 describe('Barrier/Join Semantics', () => {

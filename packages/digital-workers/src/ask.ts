@@ -28,7 +28,6 @@ import { generateObject } from 'ai-functions'
 import type { SimpleSchema } from 'ai-functions'
 import type {
   Worker,
-  Team,
   WorkerRef,
   ActionTarget,
   AskTarget,

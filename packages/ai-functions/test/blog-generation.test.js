@@ -267,7 +267,7 @@ describeLive('Blog Generation (Live)', () => {
         });
         it('creates and submits batch jobs', async () => {
             const titles = ['Batch Post 1', 'Batch Post 2'];
-            const { posts, action } = await generatePosts(titles, 'batch');
+            const { posts } = await generatePosts(titles, 'batch');
             expect(posts).toHaveLength(2);
             // Verify batch was stored
             const batches = getBatches();

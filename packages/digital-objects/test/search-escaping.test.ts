@@ -80,9 +80,9 @@ const createMockSqlStorage = (): MockSqlStorage => {
           .replace(/\\_/g, '\x02') // Temporarily replace \_ (escaped underscore)
           .replace(/%/g, '.*') // LIKE % -> regex .*
           .replace(/_/g, '.') // LIKE _ -> regex .
-          .replace(/\x00/g, '\\\\') // Restore literal backslash (escaped for regex)
-          .replace(/\x01/g, '%') // Restore literal %
-          .replace(/\x02/g, '_') // Restore literal _
+          .replaceAll('\x00', '\\\\') // Restore literal backslash (escaped for regex)
+          .replaceAll('\x01', '%') // Restore literal %
+          .replaceAll('\x02', '_') // Restore literal _
       } else {
         // No escape handling - current vulnerable behavior
         regexPattern = regexPattern

@@ -30,6 +30,7 @@ export default defineWorkersConfig({
               miniflare: {
                 compatibilityDate: '2025-01-20',
                 compatibilityFlags: ['nodejs_compat_v2'],
+                bindings: { DATABASE_NAMESPACE: 'bound' },
                 durableObjects: { DATABASE: { className: 'DatabaseDO', useSQLite: true } },
                 outboundService: async () => {
                   throw new Error('Outbound Worker fetch is disabled in the offline suite')

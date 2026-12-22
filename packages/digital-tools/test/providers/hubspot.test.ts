@@ -8,7 +8,7 @@
  * - Error handling and edge cases
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi, type MockInstance } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, type MockInstance } from 'vitest'
 import { createHubSpotProvider, hubspotInfo } from '../../src/providers/crm/hubspot.js'
 import type { CRMProvider } from '../../src/providers/types.js'
 import {
@@ -21,7 +21,6 @@ import {
   getFetchCall,
   parseFetchJsonBody,
   hubspotMocks,
-  createTestContact,
 } from './helpers.js'
 
 describe('HubSpot CRM Provider', () => {

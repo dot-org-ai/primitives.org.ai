@@ -9,7 +9,6 @@
  */
 
 import type {
-  Transport,
   TransportConfig,
   MessagePayload,
   DeliveryResult,

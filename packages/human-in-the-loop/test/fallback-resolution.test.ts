@@ -4,17 +4,13 @@
  * TDD: RED phase - These tests should fail initially until implementation
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import {
   DecisionLogger,
   FeedbackLoop,
   FallbackChain,
   DecisionAnalytics,
-  type DecisionLog,
   type DecisionContext,
-  type FeedbackSignal,
-  type FallbackHandler,
-  type DecisionPattern,
 } from '../src/fallback-resolution.js'
 import { InMemoryHumanStore } from '../src/store.js'
 
@@ -504,7 +500,7 @@ describe('Fallback Resolution Patterns', () => {
           priority: 3,
         })
 
-        const result = await chain.executeWithFallback({
+        await chain.executeWithFallback({
           requestId: 'req_multi_escalation',
           context: {},
           simulateTimeout: true,

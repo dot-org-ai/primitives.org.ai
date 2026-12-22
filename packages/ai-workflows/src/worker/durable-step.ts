@@ -449,12 +449,9 @@ export interface CascadeTierResult<T = unknown> {
 
 /**
  * Cascade execution context with tracing
- * Note: This interface extends BaseCascadeContext with no changes.
- * The 'steps' property is inherited from BaseCascadeContext.
+ * The same shape as BaseCascadeContext, including correlationId and steps.
  */
-export interface CascadeContext extends BaseCascadeContext {
-  // Inherits all properties from BaseCascadeContext including correlationId and steps
-}
+export type CascadeContext = BaseCascadeContext
 
 /**
  * Result from cascade execution
@@ -624,8 +621,6 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
     const skippedTiers: CascadeTier[] = []
     const tierDurations: Record<string, number> = {}
     const previousErrors: Array<{ tier: CascadeTier; error: string; attempt: number }> = []
-    let checkpointsCreated = 0
-    const checkpointIds: string[] = []
 
     // Emit cascade start event
     this.emitEvent({
@@ -682,10 +677,6 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
         tierContext,
         cascadeContext
       )
-
-      // Record checkpoint
-      checkpointsCreated++
-      checkpointIds.push(`${this.name}-${tier}-${Date.now()}`)
 
       history.push(tierResult)
       tierDurations[tier] = tierResult.duration
@@ -854,12 +845,6 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
         }
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error))
-
-        // Check if it's a timeout error
-        const isTimeout =
-          lastError.message.includes('timed out') ||
-          lastError.message.includes('timeout') ||
-          lastError.name === 'TimeoutError'
 
         // Call custom error handler if provided
         if (tierConfig?.onError) {

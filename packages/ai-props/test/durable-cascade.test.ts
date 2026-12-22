@@ -8,10 +8,9 @@ import {
   createDurableCascadeStep,
   createAIGatewayConfig,
   type WorkflowStep,
-  type DurableCascadeTierContext,
   type FiveWHEvent,
 } from '../src/durable-cascade.js'
-import { AllTiersFailedError, CascadeTimeoutError } from '../src/cascade.js'
+import { AllTiersFailedError } from '../src/cascade.js'
 
 /**
  * Create a mock workflow step for testing

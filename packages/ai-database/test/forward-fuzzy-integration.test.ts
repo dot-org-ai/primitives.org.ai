@@ -18,9 +18,10 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
-import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
 import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 // Live runs keep the real module
 vi.mock('ai-functions', (importOriginal) =>
@@ -48,7 +49,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create existing audiences
       await db.Audience.create('aud-1', {
@@ -67,7 +68,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // Verify an audience was matched (mock embeddings may not match semantically)
-      const audience = await campaign.audience
+      const audience = (await campaign.audience) as DynamicEntity
       expect(audience).toBeDefined()
       // The audience should be one of the existing ones
       expect(['aud-1', 'aud-2']).toContain(audience.$id)
@@ -84,7 +85,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         Category: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // No categories exist initially
       const product = await db.Product.create('prod-1', {
@@ -93,9 +94,9 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // Should have a category (it's generated since no match was found)
-      const category = await product.category
+      const category = (await product.category) as DynamicEntity
       expect(category).toBeDefined()
-      expect(category.$generated).toBe(true)
+      expect(category['$generated']).toBe(true)
     })
   })
 
@@ -112,7 +113,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const existingAudience = await db.Audience.create('aud-1', {
         name: 'Enterprise',
@@ -125,7 +126,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // The audience should be the matched one
-      const audience = await campaign.audience
+      const audience = (await campaign.audience) as DynamicEntity
       expect(audience.$id).toBe(existingAudience.$id)
     })
 
@@ -141,7 +142,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // No existing audiences
       const campaign = await db.Campaign.create('camp-1', {
@@ -150,9 +151,9 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // The generated audience should exist and have $generated flag
-      const audience = await campaign.audience
+      const audience = (await campaign.audience) as DynamicEntity
       expect(audience).toBeDefined()
-      expect(audience.$generated).toBe(true)
+      expect(audience['$generated']).toBe(true)
     })
   })
 
@@ -166,7 +167,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         Author: { name: 'string', bio: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const existingAuthor = await db.Author.create('auth-1', {
         name: 'Jane Doe',
@@ -179,7 +180,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
       })
 
       // Should have matched the existing author
-      const author = await article.author
+      const author = (await article.author) as DynamicEntity
       expect(author.$id).toBe(existingAuthor.$id)
     })
   })
@@ -193,9 +194,9 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
           target: '~>Target',
         },
         Target: { name: 'string' },
-      } as const satisfies DatabaseSchema
+      } as const
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Target.create('tgt-1', { name: 'Test Target' })
 
@@ -221,7 +222,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         Person: { name: 'string', role: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Person.create('person1', { name: 'Alice', role: 'Developer' })
       await db.Person.create('person2', { name: 'Bob', role: 'Designer' })
@@ -233,7 +234,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
 
       // Should have matched existing members
       expect(Array.isArray(team.members)).toBe(true)
-      const members = await team.members
+      const members = (await team.members) as DynamicEntity[]
       expect(members.length).toBeGreaterThan(0)
     })
   })
@@ -249,7 +250,7 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
         VirtualSpace: { name: 'string', platform: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       await db.Venue.create('ven-1', { name: 'Convention Center', address: '123 Main St' })
       await db.VirtualSpace.create('vs-1', { name: 'Zoom Room', platform: 'Zoom' })
@@ -291,7 +292,7 @@ describe.skipIf(skipReason)(
         },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create semantically distinct audiences
       await db.Audience.create('aud-enterprise', {
@@ -327,7 +328,7 @@ describe.skipIf(skipReason)(
         Category: { name: 'string' },
       } as const satisfies DatabaseSchema
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create categories that won't match
       await db.Category.create('cat-1', { name: 'Electronics' })

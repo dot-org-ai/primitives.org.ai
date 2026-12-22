@@ -16,7 +16,7 @@
  * - Worker coordination patterns
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import { env } from 'cloudflare:test'
 
 // These imports will fail until worker.ts is implemented
@@ -25,61 +25,6 @@ import { DigitalWorkersService, DigitalWorkersServiceCore } from '../src/worker.
 // =============================================================================
 // Type Definitions for Expected Service Interface
 // =============================================================================
-
-/**
- * Worker instance state
- */
-interface WorkerInstance {
-  id: string
-  name: string
-  status: WorkerInstanceStatus
-  type: 'agent' | 'human'
-  tier?: string
-  createdAt: Date
-  updatedAt: Date
-  metadata?: Record<string, unknown>
-}
-
-/**
- * Worker instance status
- */
-type WorkerInstanceStatus = 'spawning' | 'running' | 'paused' | 'terminated' | 'error'
-
-/**
- * Message sent between workers
- */
-interface WorkerMessage<T = unknown> {
-  id: string
-  from: string
-  to: string
-  type: string
-  payload: T
-  timestamp: Date
-  acknowledged?: boolean
-}
-
-/**
- * Worker spawn options
- */
-interface SpawnOptions {
-  name?: string
-  type?: 'agent' | 'human'
-  tier?: string
-  metadata?: Record<string, unknown>
-  timeout?: number
-}
-
-/**
- * Worker coordination task
- */
-interface CoordinationTask<T = unknown> {
-  id: string
-  type: 'fanout' | 'pipeline' | 'race' | 'consensus'
-  workers: string[]
-  status: 'pending' | 'running' | 'completed' | 'failed'
-  result?: T
-  errors?: Error[]
-}
 
 // =============================================================================
 // DigitalWorkersServiceCore (RpcTarget) Tests

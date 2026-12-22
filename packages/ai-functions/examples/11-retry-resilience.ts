@@ -16,7 +16,6 @@
 
 import {
   write,
-  ai,
   configure,
   withRetry,
   RetryPolicy,
@@ -26,7 +25,6 @@ import {
   RateLimitError,
   classifyError,
   calculateBackoff,
-  type RetryOptions,
   type JitterStrategy,
 } from '../src/index.js'
 

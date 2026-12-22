@@ -14,7 +14,7 @@
  *
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const provider = createWorkerProvider(env.AI_DATABASE.open('my-ns'))
+ *     const provider = createWorkerProvider(env.AI_DATABASE.open())
  *     const posts = await provider.list('Post')
  *     return Response.json(posts)
  *   }
@@ -27,7 +27,7 @@
  * import { DB } from 'ai-database'
  * import { createWorkerProvider } from 'ai-database/worker'
  *
- * const provider = createWorkerProvider(env.AI_DATABASE.open('my-ns'))
+ * const provider = createWorkerProvider(env.AI_DATABASE.open())
  * const { Post } = DB(schema, { provider })
  *
  * const posts = await Post.list()
@@ -64,7 +64,7 @@ import type {
  */
 export interface DatabaseWorkerService {
   // Configuration
-  setEmbeddingsConfig(config: EmbeddingsConfig): void
+  setEmbeddingsConfig(config: EmbeddingsConfig): void | Promise<void>
 
   // CRUD Operations
   get(type: string, id: string): Promise<Record<string, unknown> | null>
@@ -105,8 +105,8 @@ export interface DatabaseWorkerService {
   ): Promise<void>
 
   // Events API
-  on(pattern: string, handler: (event: unknown) => void): string
-  unsubscribe(handlerId: string): void
+  on(pattern: string, handler: (event: unknown) => void): string | Promise<string>
+  unsubscribe(handlerId: string): void | Promise<void>
   emit(
     eventOrOptions: string | { event: string; actor: string; object?: string; data?: unknown },
     data?: unknown
@@ -154,7 +154,7 @@ export interface DatabaseWorkerService {
   listArtifacts(url: string): Promise<unknown[]>
 
   // Utility
-  clear(): void
+  clear(): void | Promise<void>
 }
 
 /**
@@ -184,7 +184,7 @@ export interface WorkerProviderOptions {
  * export default {
  *   async fetch(request: Request, env: Env) {
  *     // Connect to the ai-database worker service
- *     const service = env.AI_DATABASE.open('my-namespace')
+ *     const service = env.AI_DATABASE.open()
  *
  *     // Create a provider from the service
  *     const provider = createWorkerProvider(service)
@@ -203,12 +203,10 @@ export interface WorkerProviderOptions {
  */
 export function createWorkerProvider(
   worker: DatabaseWorkerService,
-  options: WorkerProviderOptions = {}
+  _options: WorkerProviderOptions = {}
 ): DBProviderExtended {
-  const { namespace } = options
-
   // Track event subscriptions for cleanup
-  const subscriptionHandlers = new Map<() => void, string>()
+  const subscriptionHandlers = new Map<() => void, string | Promise<string>>()
 
   return {
     // ===========================================================================
@@ -227,7 +225,7 @@ export function createWorkerProvider(
       const result = await worker.get(type, id)
       if (!result) return null
       // Worker returns EntityResult with $id/$type, extract data
-      const { $id, $type, ...data } = result as { $id?: string; $type?: string }
+      const { $id, $type: _type, ...data } = result as { $id?: string; $type?: string }
       return { $id: $id ?? id, ...data }
     },
 
@@ -323,7 +321,7 @@ export function createWorkerProvider(
 
       // Create unsubscribe function
       const unsubscribe = () => {
-        worker.unsubscribe(handlerId)
+        void Promise.resolve(handlerId).then((id) => worker.unsubscribe(id))
         subscriptionHandlers.delete(unsubscribe)
       }
 

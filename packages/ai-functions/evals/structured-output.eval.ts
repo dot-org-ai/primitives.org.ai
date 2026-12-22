@@ -134,7 +134,7 @@ evalite.each(modelVariants)('Structured Output', {
     },
   ],
 
-  columns: ({ output, scores }) => [
+  columns: ({ output }) => [
     { label: 'Model', value: output.modelName },
     { label: 'Test', value: output.testName },
     { label: 'Latency', value: `${output.latencyMs}ms` },
