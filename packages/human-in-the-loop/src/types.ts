@@ -7,21 +7,21 @@ import type { Action } from 'digital-objects'
 import type { Worker } from 'digital-workers'
 import type { Task } from 'digital-tasks'
 
-// Re-export consolidated types from org.ai
-export type { Role, Team, Goal, Goals, KPI, OKR, KeyResult } from 'org.ai'
+// Re-export consolidated types from @org.ai/types
+export type { Role, Team, Goal, Goals, KPI, OKR, KeyResult } from '@org.ai/types'
 
 // Import for internal use
-import type { KPI, OKR } from 'org.ai'
+import type { KPI, OKR } from '@org.ai/types'
 
 /**
  * KPIs - legacy alias for KPI (kept for backward compatibility)
- * @deprecated Use KPI from 'org.ai' instead
+ * @deprecated Use KPI from '@org.ai/types' instead
  */
 export type KPIs = KPI
 
 /**
  * OKRs - legacy alias for OKR (kept for backward compatibility)
- * @deprecated Use OKR from 'org.ai' instead
+ * @deprecated Use OKR from '@org.ai/types' instead
  */
 export type OKRs = OKR
 

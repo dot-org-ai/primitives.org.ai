@@ -12,7 +12,7 @@
  */
 
 import type { WorkflowContext } from 'ai-workflows'
-import type { DollarExtension } from 'org.ai'
+import type { DollarExtension } from '@org.ai/types'
 import { generateRequestId } from './utils/id.js'
 import type {
   WorkerRef,

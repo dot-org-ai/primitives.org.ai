@@ -9,7 +9,7 @@
  * @packageDocumentation
  */
 
-import type { Role as OrgRole, RoleType as OrgRoleType, RoleWorkerType } from 'org.ai'
+import type { Role as OrgRole, RoleType as OrgRoleType, RoleWorkerType } from '@org.ai/types'
 import type { WorkerRef } from 'digital-workers'
 
 // Re-export for convenience
@@ -50,9 +50,9 @@ export type BusinessRoleType =
   | string
 
 /**
- * Business Role - extends org.ai Role with authorization and task capabilities
+ * Business Role - extends @org.ai/types Role with authorization and task capabilities
  *
- * Composes with org.ai Role to provide additional business-specific properties
+ * Composes with @org.ai/types Role to provide additional business-specific properties
  * like authorization permissions, task capabilities, and compensation.
  *
  * @example
@@ -64,7 +64,7 @@ export type BusinessRoleType =
  *   department: 'Engineering',
  *   description: 'Leads engineering team and makes technical decisions',
  *
- *   // From org.ai Role
+ *   // From @org.ai/types Role
  *   skills: ['TypeScript', 'Architecture', 'Team Leadership'],
  *
  *   // Business responsibilities

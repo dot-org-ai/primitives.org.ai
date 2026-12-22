@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, expectTypeOf } from 'vitest'
-import { WorkerKinds } from 'org.ai'
+import { WorkerKinds } from '@org.ai/types'
 import type {
   Worker,
   WorkerType,

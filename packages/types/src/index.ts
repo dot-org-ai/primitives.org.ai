@@ -3870,3 +3870,10 @@ export function rollupGoalProgress(
   }
   return children.reduce((sum, c) => sum + c.progress, 0) / children.length
 }
+
+// ============================================================================
+// Organizational types and progress helpers
+// ============================================================================
+
+export * from './organization/index.js'
+export * from './progress.js'

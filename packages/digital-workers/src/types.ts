@@ -21,10 +21,20 @@ import type { Thing, ThingRef } from 'digital-objects'
 import type { ThingRef as SchemaThingRef } from 'schema.org.ai'
 import type { CapabilityTier, CapabilityProfile } from './capability-tiers.js'
 
-// Import consolidated types from org.ai
-import type { Role, Team, Goal, Goals, KPI, OKR, TeamMember, KeyResult, WorkerKind } from 'org.ai'
+// Import consolidated types from @org.ai/types
+import type {
+  Role,
+  Team,
+  Goal,
+  Goals,
+  KPI,
+  OKR,
+  TeamMember,
+  KeyResult,
+  WorkerKind,
+} from '@org.ai/types'
 
-// Re-export org.ai types for convenience
+// Re-export @org.ai/types types for convenience
 export type { Role, Team, Goal, Goals, KPI, OKR, TeamMember, KeyResult }
 
 // Re-export digital-objects core types used by Worker/Role surfaces
@@ -561,7 +571,7 @@ export interface WorkerRef {
  *
  * This is the digital-workers team interface that includes
  * worker-specific contact channels. For the base Team type,
- * use Team from org.ai.
+ * use Team from @org.ai/types.
  *
  * @example
  * ```ts
@@ -997,7 +1007,7 @@ export interface DecideOptions<T = string> {
  * `OrgRole` resolves to the current filler at invocation time.
  *
  * NAMING NOTE: the design doc calls this type `Role`, but `Role` is
- * already imported from `org.ai` and re-exported above as a different
+ * already imported from `@org.ai/types` and re-exported above as a different
  * concept (a job-description-shaped HR Role with skills, permissions,
  * responsibilities). Renamed here to `OrgRole` to avoid the collision;
  * see the aip-ttfk bead comment for the surfaced conflict.
@@ -1029,7 +1039,7 @@ export type OrgRole = Thing<{
 }>
 
 /**
- * WorkerRole - extends Role from org.ai with worker-specific requirements
+ * WorkerRole - extends Role from @org.ai/types with worker-specific requirements
  *
  * Inherits all fields from the base Role type (id, name, description, skills,
  * permissions, tools, outputs, type, department, etc.) and makes responsibilities
@@ -1057,7 +1067,7 @@ export interface WorkerRole extends Role {
  * Organizes goals by timeframe (short-term, long-term, strategic)
  * and includes associated KPI metrics for tracking.
  *
- * Note: org.ai's Goals is a simpler type (Goal[]). WorkerGoals
+ * Note: Goals in @org.ai/types is a simpler type (Goal[]). WorkerGoals
  * provides additional structure for worker/team goal planning
  * with string-based goals for simplicity.
  */
@@ -1077,7 +1087,7 @@ export interface WorkerGoals {
  *
  * A simpler KPI interface used in WorkerGoals.metrics.
  * For the full KPI type with id, category, history, etc.,
- * use KPI from org.ai.
+ * use KPI from @org.ai/types.
  */
 export interface WorkerKPI {
   /** KPI name */
@@ -1101,8 +1111,8 @@ export interface WorkerKPI {
  *
  * Uses WorkerRef for owner and simplified key results with
  * required `current` and `target` fields for progress tracking.
- * For the full org.ai OKR with `id`, `status`, `period`, etc.,
- * import OKR from 'org.ai' directly.
+ * For the full @org.ai/types OKR with `id`, `status`, `period`, etc.,
+ * import OKR from '@org.ai/types' directly.
  */
 export interface WorkerOKR {
   /** The objective - what you want to achieve */
@@ -1280,5 +1290,5 @@ export interface TypeCheckResult<T = unknown> {
 // Team Alias - Backwards Compatibility
 // ============================================================================
 
-// WorkerTeam is now the primary type that extends Team from org.ai
-// The base Team type is re-exported from org.ai
+// WorkerTeam is now the primary type that extends Team from @org.ai/types
+// The base Team type is re-exported from @org.ai/types

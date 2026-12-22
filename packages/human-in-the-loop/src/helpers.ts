@@ -8,7 +8,7 @@ import type {
   Goal as GoalType,
   KPI as KPIType,
   OKR as OKRType,
-} from 'org.ai'
+} from '@org.ai/types'
 import { warnDeprecatedOnce, resetDeprecationTelemetry } from 'digital-workers/deprecation'
 import type { Human as HumanType, ApprovalResponse } from './types.js'
 import { Human } from './human.js'

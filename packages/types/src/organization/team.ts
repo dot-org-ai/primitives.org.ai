@@ -1,5 +1,5 @@
 /**
- * Consolidated Team type for org.ai
+ * Consolidated Team type
  *
  * Combines the best features from:
  * - digital-workers Team (id, name, description, members as WorkerRef[], contacts, lead, goals, metadata)

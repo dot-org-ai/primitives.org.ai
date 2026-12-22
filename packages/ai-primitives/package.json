@@ -27,6 +27,7 @@
     "test:e2e:all": "pnpm test:e2e:node && pnpm test:e2e:browser && pnpm test:e2e:worker"
   },
   "dependencies": {
+    "@org.ai/types": "workspace:*",
     "ai-functions": "workspace:*",
     "ai-providers": "workspace:*",
     "language-models": "workspace:*",
@@ -42,7 +43,6 @@
     "services-as-software": "workspace:*",
     "business-as-code": "workspace:*",
     "ai-props": "workspace:*",
-    "ai-evaluate": "workspace:*",
-    "org.ai": "workspace:*"
+    "ai-evaluate": "workspace:*"
   }
 }

@@ -2,10 +2,10 @@
  * Goals definition for digital workers
  */
 
-import { calculateProgress, isOnTrack } from 'org.ai'
+import { calculateProgress, isOnTrack } from '@org.ai/types'
 import type { WorkerGoals, WorkerKPI } from './types.js'
 
-// Note: Goal, Goals types are re-exported from types.ts which imports from org.ai
+// Note: Goal, Goals types are re-exported from types.ts which imports from @org.ai/types
 
 /**
  * Define worker goals
