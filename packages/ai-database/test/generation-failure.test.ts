@@ -171,19 +171,44 @@ describe('a cascade', () => {
     expect(await stored('Company', 'Team', 'Member')).toEqual({ Company: 0, Team: 0, Member: 0 })
   })
 
-  it('restores a record that existed before', async () => {
-    const db = open(Company)
-    await provider.create('Team', 't', { name: 'Existing' })
-    answer('Member')
+  describe('that updated an existing record before it failed', () => {
+    const Existing = {
+      ...Company,
+      Team: { name: 'string', motto: 'string', members: ['->Member'], offices: ['->Office'] },
+      Office: { city: 'string' },
+    } as const
+    const cascade = () =>
+      open(Existing).Company.create({ name: 'Acme', teams: ['t'] } as never, { cascade: true })
+    let before: Record<string, unknown>
 
-    await expect(
-      db.Company.create({ name: 'Acme', teams: ['t'] } as never, { cascade: true })
-    ).rejects.toThrow(AIGenerationError)
+    beforeEach(async () => {
+      before = await provider.create('Team', 't', { name: 'Existing', motto: null })
+      answer('Office')
+    })
 
-    const team = await provider.get('Team', 't')
-    expect(team).toMatchObject({ name: 'Existing' })
-    expect(team!['members'] ?? null).toBeNull()
-    expect(await provider.related('Team', 't', 'members')).toEqual([])
+    it('restores the record', async () => {
+      const update = vi.spyOn(provider, 'update')
+      await expect(cascade()).rejects.toThrow(AIGenerationError)
+
+      // The step that has to be taken back
+      expect(update).toHaveBeenCalledWith('Team', 't', { members: [expect.any(String)] })
+      expect(await provider.get('Team', 't')).toStrictEqual({
+        ...before,
+        updatedAt: expect.any(String),
+      })
+      expect(await provider.related('Team', 't', 'members')).toEqual([])
+      expect(await stored('Member', 'Office')).toEqual({ Member: 0, Office: 0 })
+    })
+
+    it('empties and reports a field that the provider cannot remove', async () => {
+      const update = provider.update.bind(provider)
+      vi.spyOn(provider, 'update').mockImplementation((type, id, data) =>
+        update(type, id, JSON.parse(JSON.stringify(data)))
+      )
+
+      await expect(cascade()).rejects.toThrow('Could not undo: the previous values of Team/t')
+      expect(await provider.get('Team', 't')).toMatchObject({ name: 'Existing', members: null })
+    })
   })
 
   it('keeps what succeeded and lists what failed with stopOnError: false', async () => {

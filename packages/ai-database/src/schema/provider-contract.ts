@@ -40,7 +40,7 @@ export interface Transaction {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>>
 
-  /** Update an entity (buffered until commit) */
+  /** Update an entity as DBProvider.update() does (buffered until commit) */
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
 
   /** Delete an entity (buffered until commit) */
@@ -83,7 +83,10 @@ export interface DBProvider {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>>
 
-  /** Update an entity */
+  /**
+   * Update an entity by merging `data` into it. A field set to `undefined` is removed, and one set
+   * to `null` is stored as null. Rejects when the entity does not exist.
+   */
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
 
   /** Delete an entity */

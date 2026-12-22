@@ -705,10 +705,12 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     id: string,
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
+    // JSON has no undefined, so fields to remove are named
+    const remove = Object.keys(data).filter((field) => data[field] === undefined)
     const row = await this.doFetch<DOEntityRow>(
       { type },
       `/data/${encodeURIComponent(id)}`,
-      DOSqliteAdapter.jsonInit('PATCH', { data })
+      DOSqliteAdapter.jsonInit('PATCH', { data, ...(remove.length > 0 && { remove }) })
     )
     return DOSqliteAdapter.normalizeEntity(row)
   }

@@ -198,6 +198,17 @@ export function createProviderComplianceSuite(
           await expect(provider.update('User', 'nonexistent', { name: 'Jane' })).rejects.toThrow()
         })
 
+        it('removes a field set to undefined and keeps one set to null', async () => {
+          await provider.create('User', 'john', { name: 'John', email: 'j@example.com', age: 30 })
+
+          const result = await provider.update('User', 'john', { email: undefined, age: null })
+
+          for (const row of [result, await provider.get('User', 'john')]) {
+            expect(row).toMatchObject({ name: 'John', age: null })
+            expect(row).not.toHaveProperty('email')
+          }
+        })
+
         it('merges with existing data', async () => {
           await provider.create('User', 'john', {
             name: 'John',

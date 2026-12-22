@@ -41,6 +41,7 @@
 
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
+import { mergeEntity } from './merge-entity.js'
 
 /**
  * RDB Entity interface (from @dotdo/rdb)
@@ -241,7 +242,8 @@ export class RDBProviderAdapter implements DBProvider {
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
     const entity = await this.rdb.update(type, id, data)
-    return normalizeEntity(entity)
+    // RDB stores JSON, which has no undefined, but returns the fields it was given
+    return mergeEntity(normalizeEntity(entity), {})
   }
 
   /**
