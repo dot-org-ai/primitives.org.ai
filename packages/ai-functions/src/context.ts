@@ -140,15 +140,24 @@ let asyncLocalStorage: {
   run: <T>(store: ExecutionContext, callback: () => T) => T
 } | null = null
 
-// Initialize synchronously if possible (for Node.js environments)
+// Lazy initialization of AsyncLocalStorage
+let asyncLocalStorageInitialized = false
+
+// Synchronous, because calls that run before the storage is ready would share one context
 if (typeof process !== 'undefined' && process.versions?.node) {
-  import('async_hooks')
-    .then(({ AsyncLocalStorage }) => {
-      asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>()
-    })
-    .catch(() => {
-      // No AsyncLocalStorage here: keep the global fallback
-    })
+  const hooks = process.getBuiltinModule?.('node:async_hooks')
+  if (hooks) {
+    asyncLocalStorage = new hooks.AsyncLocalStorage<ExecutionContext>()
+  } else {
+    // Runtimes without getBuiltinModule() can only load it in the background
+    import('async_hooks')
+      .then(({ AsyncLocalStorage }) => {
+        asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>()
+      })
+      .catch(() => {
+        // No AsyncLocalStorage here: keep the global fallback
+      })
+  }
 }
 
 // ============================================================================
