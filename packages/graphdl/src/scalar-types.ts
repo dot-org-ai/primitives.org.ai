@@ -28,7 +28,7 @@ export function bindScalarTypes<T extends { readonly base: string }>(
       path.add(base)
       base = types[base]!.base
     }
-    base = resolved.get(base) ?? base
+    base = resolved.get(base) ?? (Object.hasOwn(TYPE_ALIASES, base) ? TYPE_ALIASES[base]! : base)
     if (
       !PRIMITIVE_TYPES.has(base) ||
       GENERIC_TYPES.has(base) ||

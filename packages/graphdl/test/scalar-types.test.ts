@@ -95,6 +95,16 @@ describe('opt-in scalar type binding', () => {
     }
   })
 
+  it('resolves a base spelled with a type alias like the field grammar does', () => {
+    const graph = bindScalarTypes(Graph({ User: { optIn: 'Consent' } }), {
+      Consent: { base: 'bool' },
+    })
+    expect(graph.entities.get('User')?.fields.get('optIn')).toMatchObject({
+      type: 'boolean',
+      scalarType: 'Consent',
+    })
+  })
+
   it('can rebind a graph to a revised catalog without freezing the old primitive', () => {
     const raw = Graph({ Payment: { amount: 'Amount' } })
     const bound = bindScalarTypes(raw, { Amount: { base: 'string' } })
