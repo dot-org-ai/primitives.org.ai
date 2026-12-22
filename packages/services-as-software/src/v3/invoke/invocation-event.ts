@@ -97,7 +97,9 @@ export interface ClarificationResponse {
  * - `delivered`            — terminal-success event carrying the final
  *                            `TOut`; the handle's `result` resolves with it.
  * - `failed`               — terminal-failure event; the handle's `result`
- *                            rejects with the reason + detail.
+ *                            rejects with the reason + detail. Nothing emits
+ *                            the reason `'budget-exceeded'` yet, because no
+ *                            budget is enforced.
  */
 export type InvocationEvent<TOut> =
   | { kind: 'state-changed'; state: InvocationState; at: Date }
