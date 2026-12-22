@@ -728,6 +728,21 @@ await service.emit({ event: 'Post.published', actor: userId, object: post.$id })
 const events = await service.listEvents({ event: 'Post.published' })
 ```
 
+**With your own transport:**
+
+`ai-database/client/core` takes a transport and never loads `rpc.do`:
+
+```typescript
+import { createDatabaseClient, type DatabaseTransport } from 'ai-database/client/core'
+
+declare const transport: DatabaseTransport // your implementation of connect(url, options)
+
+const client = createDatabaseClient(transport, 'https://database.example.com')
+const service = await client.connect('my-namespace')
+```
+
+The HTTP adapter behind `ai-database/client` is available as `rpcTransport` from `ai-database/transports/rpc`.
+
 ### TypeScript Setup for Service Bindings
 
 For proper type inference with service bindings, import the worker types:

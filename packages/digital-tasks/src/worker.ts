@@ -34,7 +34,7 @@ import type {
   TaskServiceAPI,
   TaskStats,
   WorkerRef,
-} from './client.js'
+} from './client-core.js'
 
 export type {
   CreateTaskOptions,
@@ -50,7 +50,7 @@ export type {
   TaskStats,
   TaskStatus,
   WorkerRef,
-} from './client.js'
+} from './client-core.js'
 
 // Cloudflare's generated RPC type narrows TaskData's unknown payloads to never.
 // Expose the owner's public methods with their declared task return types.
