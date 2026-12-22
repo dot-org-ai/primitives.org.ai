@@ -558,6 +558,17 @@ A receipt can also pin how its price was set. `selectCatalog` applies a versione
 
 An exact retry returns the original receipt, even after a lost reply or a change of operator. `offersUsing` finds the offers that promise or depend on a definition. Depending on a supplier's work gives no right to resell it.
 
+### Settlement
+
+`replaySettlement` follows each sale, supplier bill and sponsor credit from the accepted agreement to confirmed money. It records decisions and evidence but never moves funds.
+
+- **One bill, one collection** — An allocation reserves part of a bill from a sale, a sponsor credit or an invoice. Nothing else can claim that part while it is pending or confirmed.
+- **Assigned is not funded** — A credit shows what is assigned, pending, funded and still available. A discount lowers the amount due. Funding pays part of it.
+- **Authorized draws** — A draw starts from gross revenue at the agreed rate, before costs. The unpaid balance, available proceeds and authorization can then lower it. Only an accepted advance with recovery terms and the seller's authorization permits one. A grant or SAFE never does.
+- **Reversals** — Each return names the movement it reverses. Refunding a customer leaves supplier payments and draws in place until their own evidence arrives.
+
+`saleOf` takes the seller, orders and price from a purchase receipt. `settlementBookEvents` turns confirmed movements into postings, so `replayBooks` can close the month against an independent bank statement.
+
 ### $ Helper
 
 Convenient helper for common business calculations:
