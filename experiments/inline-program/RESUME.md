@@ -5026,3 +5026,27 @@ Aliased twins return same [6]/6 but different allocation/Receiver.
 No length use/write, index growth, holes, resize, delete, iteration,
 or object inputs/escape. Dormant TS7015 bad nonnumeric index is
 compile-only; scoped Node/Bun 2/2 each, no runtime change.
+
+### Exact retained Reference resume proof audit
+
+RPC `03687683a92185daf44b3a25f8741b32d55aad53`, unchanged
+P `23df3efb120249808b557734ed2bd408773a7f6b`, isolated
+`ref-resume-proof-audit.KMNR6m`. Only
+`structural-reference-resume-proof.test.mjs` scoped Node/Bun,
+2/2 each; independent held proof file exactly equals cbe695de.
+All eight cases/64 rows accepted (including case reordering), all 18
+forgeries separately denied. Prepared full **1134/1135** across 404
+files, sole known authored-mock provenance.
+
+Scope: fixed one-provider/site/occurrence with fresh registration;
+symbolic old/current/RHS names and receiver retention, not general
+FIFO/fairness, host authority, source refinement or heap theory.
+Current nonwritable cases model abstract Put refusal, not mutation of
+the actual private linked descriptor during suspension. Candidate
+Array pin not yet received. Recommended next proof after its
+verification: one bounded Reference-and-scalar projection relation
+across Record.v and Array[0] fixture adapters with exact source/byte
+compatibility for erased synchronous counterparts, plus typed-only
+held suspension as a separate case. Demonstrate owner-correspondence,
+current-state Put and rejection under same scalar outputs; do not
+claim typed/erased async parity or general heap equivalence.
