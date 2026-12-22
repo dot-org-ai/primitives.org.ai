@@ -4,7 +4,7 @@
  * Comprehensive tests for defineTool, defineAndRegister, createToolExecutor, and toolBuilder.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   defineTool,
   defineAndRegister,
@@ -488,10 +488,17 @@ describe('createToolExecutor - Extended', () => {
         executor: { type: 'agent', id: 'agent-1' },
       })
 
-      const result = await executor.execute('exec.slow.tool', {})
+      vi.useFakeTimers()
+      try {
+        const execution = executor.execute('exec.slow.tool', {})
+        await vi.advanceTimersByTimeAsync(50)
+        const result = await execution
 
-      expect(result.success).toBe(true)
-      expect(result.metadata?.duration).toBeGreaterThanOrEqual(40)
+        expect(result.success).toBe(true)
+        expect(result.metadata?.duration).toBe(50)
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('handles handler errors', async () => {

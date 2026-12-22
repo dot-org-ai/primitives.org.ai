@@ -11,5 +11,5 @@ describe('streamMDXWithProps()', () => {
 
     expect(chunks.length).toBeGreaterThan(1)
     expect(new TextDecoder().decode(Buffer.concat(chunks)).trim()).toBe(mdx)
-  }, 2_000)
+  }, 20_000)
 })

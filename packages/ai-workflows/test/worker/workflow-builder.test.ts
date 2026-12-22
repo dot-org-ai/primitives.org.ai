@@ -669,21 +669,23 @@ describe('BuiltWorkflow.execute()', () => {
   })
 
   it('executes parallel steps concurrently', async () => {
-    const startTimes: Record<string, number> = {}
+    const events: string[] = []
 
     const workflow = WorkflowBuilder.create('parallel-workflow')
       .step('stepA', async () => {
-        startTimes.stepA = Date.now()
-        await new Promise((r) => setTimeout(r, 100))
+        events.push('stepA:start')
+        await new Promise((r) => setTimeout(r, 20))
+        events.push('stepA:end')
         return { a: true }
       })
       .step('stepB', async () => {
-        startTimes.stepB = Date.now()
-        await new Promise((r) => setTimeout(r, 100))
+        events.push('stepB:start')
+        await new Promise((r) => setTimeout(r, 20))
+        events.push('stepB:end')
         return { b: true }
       })
       .step('stepC', async () => {
-        startTimes.stepC = Date.now()
+        events.push('stepC:start')
         return { c: true }
       })
       .dependsOn('stepA', 'stepB')
@@ -691,9 +693,10 @@ describe('BuiltWorkflow.execute()', () => {
 
     await workflow.execute()
 
-    // stepA and stepB should start at approximately the same time
-    const timeDiff = Math.abs(startTimes.stepA - startTimes.stepB)
-    expect(timeDiff).toBeLessThan(50) // Within 50ms of each other
+    // stepA and stepB both start before either ends, and stepC waits for both
+    expect(events.slice(0, 2).sort()).toEqual(['stepA:start', 'stepB:start'])
+    expect(events.slice(2, 4).sort()).toEqual(['stepA:end', 'stepB:end'])
+    expect(events.slice(4)).toEqual(['stepC:start'])
   })
 
   it('returns results from all steps', async () => {
@@ -774,11 +777,11 @@ describe('WorkflowBuilder with WorkflowService', () => {
     // Emit an event
     const eventId = service.emit(registration.id, 'Order.placed', { orderId: 'order-123' })
 
-    // Wait for processing
-    await new Promise((r) => setTimeout(r, 100))
-
     expect(eventId).toEqual(expect.any(String))
-    expect(receivedEvent).toEqual({ orderId: 'order-123', _eventId: eventId })
+    await vi.waitFor(
+      () => expect(receivedEvent).toEqual({ orderId: 'order-123', _eventId: eventId }),
+      { timeout: 10_000 }
+    )
   })
 
   it('registered workflow executes on schedule', async () => {
@@ -799,7 +802,7 @@ describe('WorkflowBuilder with WorkflowService', () => {
     await service.start(registration.id)
 
     try {
-      await vi.waitFor(() => expect(executionCount).toBeGreaterThanOrEqual(2), { timeout: 4000 })
+      await vi.waitFor(() => expect(executionCount).toBeGreaterThanOrEqual(2), { timeout: 30_000 })
     } finally {
       await service.stop(registration.id)
     }

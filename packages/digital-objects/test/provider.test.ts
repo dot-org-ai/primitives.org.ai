@@ -655,20 +655,17 @@ describe('DigitalObjectsProvider Contract', () => {
       })
     })
 
-    describe('batch performance benefit', () => {
-      it('should handle large batches efficiently', async () => {
+    describe('large batches', () => {
+      it('should create every item, in order', async () => {
         const items = Array.from({ length: 100 }, (_, i) => ({
           name: `Product ${i}`,
           price: i * 10,
         }))
 
-        const start = Date.now()
         const created = await provider.createMany('Product', items)
-        const duration = Date.now() - start
 
-        expect(created).toHaveLength(100)
-        // Just verify it completes - performance varies by implementation
-        expect(duration).toBeLessThan(5000) // Should be much faster, but give buffer
+        expect(created.map((product) => product.data)).toEqual(items)
+        expect(new Set(created.map((product) => product.id)).size).toBe(100)
       })
     })
   })

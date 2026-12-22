@@ -14,6 +14,7 @@ import {
   resetConfig,
 } from '../src/generate.js'
 import { clearCache } from '../src/cache.js'
+import { generateObject } from 'ai-functions'
 
 // Mock the ai-functions generateObject
 vi.mock('ai-functions', () => ({
@@ -300,16 +301,28 @@ describe('prefetchProps', () => {
   })
 
   it('prefetches in parallel', async () => {
-    const startTime = Date.now()
+    const generate = vi.mocked(generateObject)
+    const original = generate.getMockImplementation()!
+    const events: string[] = []
+    generate.mockImplementation(async (options) => {
+      events.push('start')
+      await new Promise((resolve) => setTimeout(resolve, 10))
+      events.push('end')
+      return original(options)
+    })
 
-    await prefetchProps([
-      { schema: { a: 'Value A' } },
-      { schema: { b: 'Value B' } },
-      { schema: { c: 'Value C' } },
-    ])
+    try {
+      await prefetchProps([
+        { schema: { a: 'Value A' } },
+        { schema: { b: 'Value B' } },
+        { schema: { c: 'Value C' } },
+      ])
+    } finally {
+      generate.mockImplementation(original)
+    }
 
-    // Should complete quickly since they run in parallel
-    expect(Date.now() - startTime).toBeLessThan(1000)
+    // Every generation starts before the first one ends
+    expect(events).toEqual(['start', 'start', 'start', 'end', 'end', 'end'])
   })
 })
 

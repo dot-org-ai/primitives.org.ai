@@ -2,7 +2,7 @@
  * Tests for ai-props cache
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   MemoryPropsCache,
   LRUPropsCache,
@@ -52,6 +52,9 @@ describe('createCacheKey', () => {
 })
 
 describe('MemoryPropsCache', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
   let cache: MemoryPropsCache
 
   beforeEach(() => {
@@ -100,24 +103,24 @@ describe('MemoryPropsCache', () => {
     expect(cache.size).toBe(1)
   })
 
-  it('respects TTL', async () => {
+  it('respects TTL', () => {
     const shortCache = new MemoryPropsCache(50) // 50ms TTL
     shortCache.set('key1', { value: 1 })
 
+    vi.advanceTimersByTime(50)
     expect(shortCache.get('key1')).toBeDefined()
 
-    // Wait for expiration
-    await new Promise(resolve => setTimeout(resolve, 60))
+    vi.advanceTimersByTime(1)
 
     expect(shortCache.get('key1')).toBeUndefined()
   })
 
-  it('cleans up expired entries', async () => {
+  it('cleans up expired entries', () => {
     const shortCache = new MemoryPropsCache(50)
     shortCache.set('key1', { value: 1 })
     shortCache.set('key2', { value: 2 })
 
-    await new Promise(resolve => setTimeout(resolve, 60))
+    vi.advanceTimersByTime(51)
 
     const removed = shortCache.cleanup()
     expect(removed).toBe(2)
@@ -136,6 +139,9 @@ describe('MemoryPropsCache', () => {
 })
 
 describe('LRUPropsCache', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+
   let cache: LRUPropsCache
 
   beforeEach(() => {
@@ -178,11 +184,11 @@ describe('LRUPropsCache', () => {
     expect(cache.get('key4')).toBeDefined()
   })
 
-  it('respects TTL in addition to capacity', async () => {
+  it('respects TTL in addition to capacity', () => {
     const shortCache = new LRUPropsCache(10, 50) // 50ms TTL
     shortCache.set('key1', { value: 1 })
 
-    await new Promise(resolve => setTimeout(resolve, 60))
+    vi.advanceTimersByTime(51)
 
     expect(shortCache.get('key1')).toBeUndefined()
   })
