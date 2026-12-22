@@ -190,6 +190,102 @@ describe('history', () => {
     }))
 })
 
+describe('memory', () => {
+  /** A store that records the prefixes and keys it reads */
+  const watch = (storage: DurableObjectStorage) => {
+    const reads: string[] = []
+    const { kv } = storage
+    const watched = {
+      kv: {
+        get: (key: string) => (reads.push(key), kv.get(key)),
+        list: (options: SyncKvListOptions) => (reads.push(options.prefix ?? ''), kv.list(options)),
+        put: kv.put.bind(kv),
+        delete: kv.delete.bind(kv),
+      },
+      transactionSync: storage.transactionSync.bind(storage),
+      setAlarm: storage.setAlarm.bind(storage),
+      deleteAlarm: storage.deleteAlarm.bind(storage),
+    }
+    const opened = open(watched as unknown as DurableObjectStorage)
+    reads.length = 0
+    return { ...opened, reads }
+  }
+
+  it('keeps less history when its entries are large', () =>
+    inObject(async (storage) => {
+      const { workflows, service } = open(storage)
+      const { id } = await workflows.change(() => service.create())
+      for (let n = 0; n < 9; n++) {
+        await workflows.change(() => service.emit(id, `Order.n${n}`, { [LARGE]: n }))
+      }
+      const kept = names(service.getState(id).history)
+      expect(kept).toEqual(['Order.n4', 'Order.n5', 'Order.n6', 'Order.n7', 'Order.n8'])
+      expect(names(open(storage).service.getState(id).history)).toEqual(kept)
+      // A store that has loaded the workflow counts the same way
+      const second = open(storage)
+      await second.workflows.change(() => second.service.emit(id, 'Order.last', LARGE))
+      expect(names(second.service.getState(id).history)).toEqual([...kept.slice(1), 'Order.last'])
+      expect(names(open(storage).service.getState(id).history)).toHaveLength(5)
+    }))
+
+  it('is not filled by summaries or by destroying workflows', () =>
+    inObject(async (storage) => {
+      const first = open(storage)
+      const ids: string[] = []
+      for (const name of ['a', 'b', 'c']) {
+        const { id } = await first.workflows.change(() => first.service.create(name))
+        await first.workflows.change(() => first.service.emit(id, 'Order.placed', 1))
+        ids.push(id)
+      }
+      await first.workflows.change(() => first.service.start(ids[1]!))
+
+      const { workflows, service, reads } = watch(storage)
+      expect(service.listByName('a')).toEqual([ids[0]])
+      expect(service.listByStatus('running')).toEqual([ids[1]])
+      expect(service.getAggregateMetrics()).toMatchObject({
+        totalWorkflows: 3,
+        runningWorkflows: 1,
+        totalEventsEmitted: 3,
+      })
+      expect(reads.filter((key) => !key.startsWith('workflow:'))).toEqual([])
+      reads.length = 0
+      await workflows.change(() => service.destroy(ids[0]!))
+      expect(service.list()).toEqual(ids.slice(1))
+      await expect(service.destroy(ids[0]!)).rejects.toThrow('not found')
+      await workflows.change(() => service.clear())
+      expect(reads.filter((key) => key.startsWith('workflow:'))).toEqual([])
+      expect([...storage.kv.list()]).toEqual([])
+    }))
+
+  it('releases workflows that were not used lately, except those with a listener', () =>
+    inObject(async (storage) => {
+      const { workflows, service, reads } = watch(storage)
+      const ids: string[] = []
+      const heard: string[] = []
+      for (let n = 0; n < 6; n++) {
+        const { id } = await workflows.change(() => service.create())
+        ids.push(id)
+        if (n === 0) service.subscribeToEvents(id, (name) => void heard.push(name))
+        for (let i = 0; i < 5; i++)
+          await workflows.change(() => service.emit(id, `Order.n${i}`, LARGE))
+      }
+      reads.length = 0
+      const loads = (id: string) => {
+        service.getState(id)
+        return reads.splice(0).some((key) => key.startsWith('history:'))
+      }
+      expect([ids[0]!, ids[5]!, ids[1]!, ids[1]!].map(loads)).toEqual([false, false, true, false])
+
+      // A released workflow is written as well as any other
+      await workflows.change(() => service.emitToAll('Order.all', 1))
+      expect(heard.at(-1)).toBe('Order.all')
+      const { service: later } = open(storage)
+      for (const id of ids) {
+        expect(names(later.getState(id).history).slice(-2)).toEqual(['Order.n4', 'Order.all'])
+      }
+    }))
+})
+
 describe('due events', () => {
   const setup = async (storage: DurableObjectStorage) => {
     const { workflows, service } = open(storage)

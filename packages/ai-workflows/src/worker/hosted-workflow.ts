@@ -19,10 +19,37 @@ import {
   type SerializableWorkflowDefinition,
   type WorkflowErrorRecord,
   type WorkflowRegistry,
+  type WorkflowSummary,
 } from './workflow-entry.js'
 
-/** Older entries are dropped, so that a schedule cannot fill the memory of the object. */
+// Older entries are dropped, so that a workflow cannot fill the memory of the object. A
+// Durable Object has 128 MB, and one RPC message can carry 32 MB.
 export const MAX_HISTORY = 10_000
+export const MAX_HISTORY_BYTES = 10_000_000
+
+/** When the loaded workflows exceed this, those that were not used lately are released. */
+const MAX_LOADED_BYTES = 32_000_000
+
+/** What a workflow without any data takes, roughly */
+const EMPTY_BYTES = 4000
+
+/** Roughly the memory that a structured-cloneable value takes */
+function sizeOf(value: unknown, seen = new Set<object>()): number {
+  if (typeof value === 'string') return 16 + value.length * (/[\u0100-\uffff]/.test(value) ? 2 : 1)
+  if (typeof value !== 'object' || value === null) return 8
+  if (seen.has(value)) return 8
+  seen.add(value)
+  if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) return 64 + value.byteLength
+  let size = 32
+  if (value instanceof Map || value instanceof Set) {
+    for (const [key, item] of value.entries()) size += sizeOf(key, seen) + sizeOf(item, seen)
+  } else if (Array.isArray(value)) {
+    for (const item of value) size += 8 + sizeOf(item, seen)
+  } else {
+    for (const [key, item] of Object.entries(value)) size += sizeOf(key) + sizeOf(item, seen)
+  }
+  return size
+}
 
 /** An alarm cannot be set for a later time */
 const MAX_DUE = Date.UTC(2189, 0)
@@ -279,14 +306,23 @@ const pad = (n: number) => String(n).padStart(16, '0')
 /** How long a workflow waits after an attempt to run its due work could not be stored */
 const RETRY_MS = 60_000
 
-/** What storage holds of a loaded workflow */
-interface Saved {
-  /** The array whose entries are stored under the numbers `from` up to `to` */
-  history: WorkflowHistoryEntry[] | undefined
+/** The array whose first entries are stored, under the numbers that start at `from` */
+interface SavedHistory {
+  history: WorkflowHistoryEntry[]
   from: number
-  to: number
-  /** Event ID to key */
-  delayed: Map<string, string>
+  /** One for each stored entry */
+  sizes: number[]
+  historyBytes: number
+}
+
+type SavedDelayed = Map<string, { key: string; size: number }>
+
+/** What storage holds of a loaded workflow */
+interface Saved extends SavedHistory {
+  /** By event ID */
+  delayed: SavedDelayed
+  /** Everything together */
+  bytes: number
 }
 
 /**
@@ -306,10 +342,15 @@ export class WorkflowStore implements WorkflowRegistry {
   #index: Map<string, number>
   readonly #stored = new Map<string, number>()
   readonly #dueKeys = new Map<string, string>()
+  /** The one used last is at the end */
   readonly #loaded = new Map<string, HostedWorkflow>()
   readonly #saved = new Map<string, Saved>()
+  /** Total of `#saved` */
+  #bytes = 0
   /** The workflows that the operation of a `change()` has looked up so far */
   #touched: Set<string> | undefined
+  /** What each `change()` in progress has looked up */
+  readonly #active = new Set<ReadonlySet<string>>()
   /** When the alarm is set for. Undefined until this instance knows. */
   #alarm: number | null | undefined
 
@@ -347,7 +388,11 @@ export class WorkflowStore implements WorkflowRegistry {
   get(id: string): HostedWorkflow | undefined {
     if (!this.#index.has(id)) return undefined
     this.#touched?.add(id)
-    return this.#loaded.get(id) ?? this.#load(id)
+    const loaded = this.#loaded.get(id)
+    if (!loaded) return this.#load(id)
+    this.#loaded.delete(id)
+    this.#loaded.set(id, loaded)
+    return loaded
   }
 
   set(id: string, entry: WorkflowEntry): void {
@@ -356,14 +401,27 @@ export class WorkflowStore implements WorkflowRegistry {
     this.#touched?.add(id)
   }
 
-  delete(id: string): boolean {
+  async destroy(id: string): Promise<boolean> {
+    if (!this.#index.delete(id)) return false
     this.#touched?.add(id)
-    this.#loaded.delete(id)
-    return this.#index.delete(id)
+    const loaded = this.#loaded.get(id)
+    this.#release(id)
+    await loaded?.destroy()
+    return true
   }
 
-  clear(): void {
-    for (const id of this.keys()) this.delete(id)
+  /** Reads one value for each workflow that is not loaded, and keeps none of them. */
+  *summaries(): Iterable<WorkflowSummary> {
+    for (const id of this.keys()) {
+      const loaded = this.#loaded.get(id)
+      const stored = loaded ? undefined : this.#kv.get<StoredWorkflow>(`workflow:${id}`)
+      if (loaded) yield loaded
+      else if (stored) {
+        const entry = HostedWorkflow.fromStored(id, stored)
+        entry.load(stored, [], [])
+        yield entry
+      }
+    }
   }
 
   // ==================== Changes ====================
@@ -385,6 +443,7 @@ export class WorkflowStore implements WorkflowRegistry {
    */
   async change<T>(operation: () => T | Promise<T>): Promise<T> {
     const touched = (this.#touched = new Set<string>())
+    this.#active.add(touched)
     const begin = () => {
       try {
         return operation()
@@ -392,15 +451,20 @@ export class WorkflowStore implements WorkflowRegistry {
         this.#touched = undefined
       }
     }
-    let result: T
     try {
-      result = await begin()
-    } catch (error) {
-      this.#rollback([...touched])
-      throw error
+      let result: T
+      try {
+        result = await begin()
+      } catch (error) {
+        this.#rollback([...touched])
+        throw error
+      }
+      await this.#save([...touched])
+      return result
+    } finally {
+      this.#active.delete(touched)
+      this.#makeRoom()
     }
-    await this.#save([...touched])
-    return result
   }
 
   /** Run everything that is due, each workflow in a change of its own. */
@@ -456,7 +520,7 @@ export class WorkflowStore implements WorkflowRegistry {
       const number = this.#stored.get(id)
       if (number === undefined) {
         this.#index.delete(id)
-        this.#loaded.delete(id)
+        this.#release(id)
       } else {
         this.#index.set(id, number)
         if (this.#loaded.has(id)) this.#load(id)
@@ -479,6 +543,28 @@ export class WorkflowStore implements WorkflowRegistry {
     return first ? Number(first[0].split(':')[1]) : null
   }
 
+  // ==================== Memory ====================
+
+  #remember(id: string, saved: Saved): void {
+    this.#bytes += saved.bytes - (this.#saved.get(id)?.bytes ?? 0)
+    this.#saved.set(id, saved)
+  }
+
+  #release(id: string): void {
+    this.#bytes -= this.#saved.get(id)?.bytes ?? 0
+    this.#saved.delete(id)
+    this.#loaded.delete(id)
+  }
+
+  /** Release what was not used lately. Listeners and changes in progress need their workflow. */
+  #makeRoom(needed?: string): void {
+    for (const [id, entry] of this.#loaded) {
+      if (this.#bytes <= MAX_LOADED_BYTES) return
+      const used = id === needed || [...this.#active].some((touched) => touched.has(id))
+      if (!used && !entry.observed) this.#release(id)
+    }
+  }
+
   // ==================== Reading and writing one workflow ====================
 
   #load(id: string): HostedWorkflow | undefined {
@@ -492,14 +578,19 @@ export class WorkflowStore implements WorkflowRegistry {
       delayed.map(([, event]) => event),
       history.map(([, item]) => item)
     )
-    const from = history[0] ? numberOf(history[0][0]) : 0
-    this.#saved.set(id, {
-      history: entry.history,
-      from,
-      to: from + history.length,
-      delayed: new Map(delayed.map(([key, event]) => [event.id, key])),
-    })
+    const sizes = history.map(([, item]) => sizeOf(item))
+    this.#remember(
+      id,
+      totalled(stored, {
+        history: entry.history,
+        from: history[0] ? numberOf(history[0][0]) : 0,
+        sizes,
+        historyBytes: sum(sizes),
+        delayed: new Map(delayed.map(([key, event]) => [event.id, { key, size: sizeOf(event) }])),
+      })
+    )
     this.#loaded.set(id, entry)
+    this.#makeRoom(id)
     return entry
   }
 
@@ -507,16 +598,18 @@ export class WorkflowStore implements WorkflowRegistry {
   #write(id: string): () => void {
     const entry = this.#loaded.get(id)
     const number = this.#index.get(id)
-    if (!entry || number === undefined) return this.#erase(id)
+    if (number === undefined) return this.#erase(id)
+    if (!entry) return () => {}
 
     if (!this.#stored.has(id)) this.#kv.put(`index:${pad(number)}`, id)
-    this.#kv.put(`workflow:${id}`, entry.toStored())
+    const stored = entry.toStored()
+    this.#kv.put(`workflow:${id}`, stored)
     const history = this.#writeHistory(id, entry.history)
     const delayed = this.#writeDelayed(id, entry.delayed)
     const due = this.#setDue(id, entry.due)
     return () => {
       this.#stored.set(id, number)
-      this.#saved.set(id, { ...history(), delayed })
+      this.#remember(id, totalled(stored, { ...history(), delayed }))
       due()
     }
   }
@@ -531,42 +624,51 @@ export class WorkflowStore implements WorkflowRegistry {
     const due = this.#setDue(id, undefined)
     return () => {
       this.#stored.delete(id)
-      this.#saved.delete(id)
       due()
     }
   }
 
   /** Append what is new, or replace everything after a restart, and drop the oldest entries. */
-  #writeHistory(id: string, history: WorkflowHistoryEntry[]): () => Omit<Saved, 'delayed'> {
-    const key = (n: number) => `history:${id}:${pad(n)}`
+  #writeHistory(id: string, history: WorkflowHistoryEntry[]): () => SavedHistory {
+    const key = (index: number) => `history:${id}:${pad(from + index)}`
     const saved = this.#saved.get(id)
     const same = saved?.history === history
     if (saved && !same) this.#clear(`history:${id}:`)
-    const { from, to } = same ? saved : { from: 0, to: 0 }
-    const excess = Math.max(0, history.length - MAX_HISTORY)
-    for (let n = from; n < Math.min(to, from + excess); n++) this.#kv.delete(key(n))
-    for (let n = Math.max(to, from + excess); n < from + history.length; n++) {
-      this.#kv.put(key(n), history[n - from])
+    const { from, sizes, historyBytes } = same ? saved : { from: 0, sizes: [], historyBytes: 0 }
+    const old = sizes.length
+    const added = history.slice(old).map((entry) => sizeOf(entry))
+
+    let bytes = historyBytes + sum(added)
+    let excess = 0
+    while (
+      history.length - excess > MAX_HISTORY ||
+      (bytes > MAX_HISTORY_BYTES && history.length - excess > 1)
+    ) {
+      bytes -= excess < old ? sizes[excess]! : added[excess - old]!
+      excess++
     }
+    for (let i = 0; i < Math.min(old, excess); i++) this.#kv.delete(key(i))
+    for (let i = Math.max(old, excess); i < history.length; i++) this.#kv.put(key(i), history[i])
     return () => {
-      const end = from + history.length
       history.splice(0, excess)
-      return { history, from: from + excess, to: end }
+      const kept = [...sizes, ...added].slice(excess)
+      return { history, from: from + excess, sizes: kept, historyBytes: bytes }
     }
   }
 
-  #writeDelayed(id: string, delayed: ReadonlyMap<string, PendingEvent>): Map<string, string> {
-    const saved = this.#saved.get(id)?.delayed ?? new Map<string, string>()
-    const keys = new Map<string, string>()
+  #writeDelayed(id: string, delayed: ReadonlyMap<string, PendingEvent>): SavedDelayed {
+    const saved = this.#saved.get(id)?.delayed ?? (new Map() as SavedDelayed)
+    const written: SavedDelayed = new Map()
     const last = [...saved.values()].at(-1)
-    let next = last ? numberOf(last) + 1 : 0
+    let next = last ? numberOf(last.key) + 1 : 0
     for (const event of delayed.values()) {
-      const key = saved.get(event.id) ?? `delayed:${id}:${pad(next++)}`
-      if (!saved.has(event.id)) this.#kv.put(key, event)
-      keys.set(event.id, key)
+      const known = saved.get(event.id)
+      const key = known?.key ?? `delayed:${id}:${pad(next++)}`
+      if (!known) this.#kv.put(key, event)
+      written.set(event.id, known ?? { key, size: sizeOf(event) })
     }
-    for (const [event, key] of saved) if (!keys.has(event)) this.#kv.delete(key)
-    return keys
+    for (const [event, { key }] of saved) if (!written.has(event)) this.#kv.delete(key)
+    return written
   }
 
   #setDue(id: string, time: number | undefined): () => void {
@@ -584,6 +686,17 @@ export class WorkflowStore implements WorkflowRegistry {
   #clear(prefix: string): void {
     for (const key of Array.from(this.#kv.list({ prefix }), ([key]) => key)) this.#kv.delete(key)
   }
+}
+
+const sum = (sizes: Iterable<number>) => {
+  let total = 0
+  for (const size of sizes) total += size
+  return total
+}
+
+function totalled(stored: StoredWorkflow, saved: Omit<Saved, 'bytes'>): Saved {
+  const delayed = sum([...saved.delayed.values()].map(({ size }) => size))
+  return { ...saved, bytes: EMPTY_BYTES + sizeOf(stored) + saved.historyBytes + delayed }
 }
 
 /** The number at the end of a history or delayed key */

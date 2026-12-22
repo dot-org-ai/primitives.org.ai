@@ -450,7 +450,10 @@ deployments, until you destroy them.
   nothing. State and event data must be structured-cloneable, and at most about 2 MB for each
   event and for the state, definition and errors of a workflow together. A delay must end
   before the year 2189.
-- History keeps the latest 10,000 entries of each workflow.
+- History keeps the latest 10,000 entries of each workflow, or about 10 MB if that is less.
+- `getAll()`, `find()` and `emitToAll()` read every workflow with its history, which must fit in
+  the 128 MB of the object. `list()`, `listByName()`, `listByStatus()` and
+  `getAggregateMetrics()` do not read history.
 - An alarm sends delayed events and runs schedules. If the object stops halfway, the alarm runs
   again, but each event enters history **exactly once**.
 - Each workflow is stored separately when its events and schedules are due. If that fails, for
@@ -459,6 +462,9 @@ deployments, until you destroy them.
 - Listeners are not stored. They are told of an event **at most once**, after it is stored, and
   end with their connection or when the object restarts. Subscribe again after reconnecting, and
   read `getEventHistory()` for what you missed.
+
+To run the object on your computer you need Wrangler 4.35 or later. Older versions can lack the
+storage interface that it uses, `ctx.storage.kv`.
 
 Hosted workflows record and announce events; they run no code. Use
 [`DurableGraph`](#graph-execution) with Cloudflare Workflows for steps that must finish.

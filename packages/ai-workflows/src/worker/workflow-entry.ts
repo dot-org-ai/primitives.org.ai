@@ -295,6 +295,11 @@ export class WorkflowEntry {
 
   // ==================== Observation ====================
 
+  /** Someone listens to this workflow */
+  get observed(): boolean {
+    return this.listeners.size > 0 || this.errorListener !== undefined
+  }
+
   subscribe(listener: WorkflowEventListener): WorkflowEventSubscription {
     const retained = retain(listener)
     // Wrapped so that subscribing one function twice gives two subscriptions.
@@ -486,16 +491,34 @@ export class WorkflowEntry {
   }
 }
 
-/** Where WorkflowServiceCore keeps its workflows. A Map is one. */
+/** What is known about a workflow without its history and delayed events */
+export type WorkflowSummary = Pick<WorkflowEntry, 'id' | 'name' | 'status' | 'started' | 'metrics'>
+
+/** Where WorkflowServiceCore keeps its workflows */
 export interface WorkflowRegistry {
   readonly size: number
   has(id: string): boolean
   get(id: string): WorkflowEntry | undefined
   set(id: string, entry: WorkflowEntry): unknown
-  delete(id: string): boolean
-  clear(): void
+  /** Remove a workflow, before the first wait, and end it. Resolves to false if there is none. */
+  destroy(id: string): Promise<boolean>
   keys(): Iterable<string>
   values(): Iterable<WorkflowEntry>
+  summaries(): Iterable<WorkflowSummary>
+}
+
+/** Workflows that last as long as this object */
+export class MemoryWorkflows extends Map<string, WorkflowEntry> implements WorkflowRegistry {
+  async destroy(id: string): Promise<boolean> {
+    const entry = this.get(id)
+    this.delete(id)
+    await entry?.destroy()
+    return entry !== undefined
+  }
+
+  summaries(): Iterable<WorkflowSummary> {
+    return this.values()
+  }
 }
 
 /** @internal What replaces the memory and timers of WorkflowServiceCore */
