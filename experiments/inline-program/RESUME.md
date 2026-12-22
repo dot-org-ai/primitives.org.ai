@@ -4831,3 +4831,18 @@ invalid role, substitution after cleanup, repeat consumption, same
 role fresh epoch, and consume before correct close. No host,
 runtime/compiler, generic proof, or theorem kernel assertion; this is
 a bounded abstract proof checker on explicit case histories.
+
+### Abstract control-prefix exact audit
+
+RPC `46b29c4f8fb87d78269bdd116fab628fb7e99620`, unchanged P
+`72e9219f4c5bbb741a30904a7f693deaf7050eb2`. In independent archived
+`control-prefix-audit.uq1nmw` experiment cwd, DO_NOT_TRACK and local
+portable root, only `structural-control-prefix-proof.test.mjs
+structural-esm-control-worktable.test.mjs` under Node/Bun, 4/4 each.
+Held proof objects byte-identical to `65145313`; allowed/refused
+trace coverage 21/3, 250 rows, 17 forged proofs denied. The direct
+runtime worktable checks are a separate scope from the bounded
+abstract case checker. Prepared broad still nonterminal at audit.
+Next nested-loop original awaits exact shared control syntax; candidate
+focus is distinguishing an outer-labeled pending continue through
+an inner cleanup from a same-public local-continue foil.
