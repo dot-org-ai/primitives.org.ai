@@ -60,6 +60,7 @@ import {
   tsvector,
   vector,
 } from './custom-types.js'
+import { validateQuotableIdentifier } from '../validation.js'
 
 /**
  * Document `status` vocabulary. The icps + svc enums differ by one element
@@ -146,6 +147,8 @@ export function createDocsRelsSchema(opts: DocsRelsSchemaOptions = {}) {
   const embeddingModel = opts.embeddingModel ?? DEFAULT_EMBEDDING_MODEL
   const embedding = opts.useLegacyFp32Vector ? vector(embeddingDim) : halfvec(embeddingDim)
 
+  // drizzle-orm puts the name in quotes without escaping it
+  validateQuotableIdentifier(schemaName, 'schemaName')
   const ns = pgSchema(schemaName)
 
   const docs = ns.table(

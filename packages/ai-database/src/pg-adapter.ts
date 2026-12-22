@@ -134,6 +134,8 @@ import {
   isDangerousField,
   rejectPrototypeKeys,
   validateBatch,
+  validateSqlIdentifier,
+  validateVectorDimensions,
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
@@ -463,6 +465,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     this.executor = options.executor
     this.namespace = options.namespace ?? DEFAULT_NAMESPACE
     this.schema = options.schema ?? DEFAULT_SCHEMA
+    validateSqlIdentifier(this.schema, 'schema')
     this.vectorDimensions = options.vectorDimensions ?? DEFAULT_VECTOR_DIMS
     this._shardingModel = options.shardingModel ?? 'partitioned-by-tenant'
     this.driver = options.driver ?? 'pg'
@@ -802,7 +805,8 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
         if (role === 'subject' || role === 'object') {
           conditions.push(`${role} = $${n++}`)
         } else {
-          conditions.push(`roles->>'${role}' = $${n++}`)
+          conditions.push(`roles->>$${n++}::text = $${n++}`)
+          params.push(role)
         }
         params.push(value)
       }
@@ -1241,6 +1245,8 @@ export async function bootstrapSchema(
   const schema = options.schema ?? DEFAULT_SCHEMA
   const withVector = options.withVector ?? true
   const dims = options.vectorDimensions ?? DEFAULT_VECTOR_DIMS
+  validateSqlIdentifier(schema, 'schema')
+  validateVectorDimensions(dims)
 
   if (withVector) {
     try {

@@ -911,6 +911,60 @@ export function validateSearchOptions(options: unknown): void {
   }
 }
 
+/** One plain identifier, or one in double quotes. Postgres and ClickHouse read both alike. */
+const SQL_IDENTIFIER = /^(?:[\p{L}_][\p{L}\p{N}_$]*|"[^"\\\0]+")$/u
+
+/** ClickHouse also quotes with backticks */
+const BACKTICK_IDENTIFIER = /^`[^`\\\0]+`$/
+
+/**
+ * Validate the name of a schema or database that becomes part of the SQL, because no parameter can
+ * stand for it.
+ *
+ * @throws ValidationError if it is not exactly one identifier
+ */
+export function validateSqlIdentifier(
+  name: unknown,
+  label: string,
+  { backticks = false }: { backticks?: boolean } = {}
+): asserts name is string {
+  const valid =
+    typeof name === 'string' &&
+    (SQL_IDENTIFIER.test(name) || (backticks && BACKTICK_IDENTIFIER.test(name)))
+  if (!valid) {
+    throw new ValidationError(
+      `Invalid ${label}: must be one SQL identifier. Put it in double quotes if it has characters other than letters, digits, _ and $`,
+      'Input',
+      label,
+      name
+    )
+  }
+}
+
+/** Validate a name that the caller of this function puts in double quotes */
+export function validateQuotableIdentifier(name: unknown, label: string): asserts name is string {
+  if (typeof name !== 'string' || !/^[^"\0]+$/.test(name)) {
+    throw new ValidationError(
+      `Invalid ${label}: must be text without double quotes`,
+      'Input',
+      label,
+      name
+    )
+  }
+}
+
+/** Validate the size of a vector column, which is part of its type in SQL */
+export function validateVectorDimensions(size: unknown): asserts size is number {
+  if (!Number.isSafeInteger(size) || (size as number) < 1) {
+    throw new ValidationError(
+      'Invalid vector dimensions: must be a positive whole number',
+      'Input',
+      'dimensions',
+      size
+    )
+  }
+}
+
 /**
  * Sanitize a search query by escaping special regex characters
  *

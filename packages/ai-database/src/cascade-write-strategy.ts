@@ -55,7 +55,7 @@ import { isTerminalActionStatus } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { DBProviderPort, ShardingModel, SVOAction } from './db-provider-port.js'
 import { getProviderCapabilities } from './db-provider-port.js'
-import { validateBatch } from './validation.js'
+import { validateBatch, validateSqlIdentifier } from './validation.js'
 
 // =============================================================================
 // Shard reference + context
@@ -728,6 +728,7 @@ export function buildPgCommitBatchSql(input: {
 }): { sql: string; params: unknown[] } | null {
   const { schema, namespace, things, actions, now } = input
   if (things.length === 0 && actions.length === 0) return null
+  validateSqlIdentifier(schema, 'schema')
   validateBatch({ things, actions })
 
   const thingCols = 4

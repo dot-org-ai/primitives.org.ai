@@ -371,10 +371,9 @@ function queryActionsFromStore(
       acts = acts.filter((a) => a.object === obj)
     }
   }
-  // roles->>'role' = $N — we evaluate by extracting role names from SQL
-  const roleMatches = [...sql.matchAll(/roles->>'([^']+)'\s*=\s*\$\d+/g)]
-  for (const rm of roleMatches) {
-    const roleName = rm[1]!
+  // roles->>$N::text = $M
+  for (const _ of sql.matchAll(/roles->>\$\d+::text\s*=\s*\$\d+/g)) {
+    const roleName = String(params[n++])
     const want = String(params[n++])
     acts = acts.filter((a) => a.roles[roleName] === want)
   }

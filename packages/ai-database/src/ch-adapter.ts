@@ -122,6 +122,7 @@ import {
   isDangerousField,
   rejectPrototypeKeys,
   validateBatch,
+  validateSqlIdentifier,
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
@@ -314,7 +315,7 @@ function genId(): string {
  * SQL string-literal escape — ClickHouse accepts single-quoted strings
  * with backslash escapes.
  */
-function quote(value: string | null | undefined): string {
+export function quote(value: string | null | undefined): string {
   if (value === null || value === undefined) return 'NULL'
   return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`
 }
@@ -492,6 +493,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     this.fetcher = options.fetcher
     this.namespace = options.namespace ?? DEFAULT_NAMESPACE
     this.database = options.database ?? DEFAULT_DATABASE
+    validateSqlIdentifier(this.database, 'database', { backticks: true })
     this._shardingModel = options.shardingModel ?? 'unsharded'
     this.vectorDimensions = Math.min(
       options.vectorDimensions ?? DEFAULT_VECTOR_DIMS,
@@ -905,7 +907,8 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     }
     if (query.role) {
       for (const [role, value] of Object.entries(query.role)) {
-        if (typeof value !== 'string') continue
+        // Skipping the filter would return every action
+        if (typeof value !== 'string') return []
         if (role === 'subject' || role === 'object') {
           conditions.push(`${role} = ${quote(value)}`)
         } else {
@@ -1325,6 +1328,7 @@ export async function bootstrapClickHouseSchema(
   options: { database?: string; vectorDimensions?: number } = {}
 ): Promise<void> {
   const database = options.database ?? DEFAULT_DATABASE
+  validateSqlIdentifier(database, 'database', { backticks: true })
   // vectorDimensions is informational — Array(Float32) is dynamically
   // sized in CH; we capture it for future-proofing (e.g. switching to
   // fixed Tuple types) but no DDL pin needed today.

@@ -7,13 +7,14 @@
  * @packageDocumentation
  */
 
-import type { ActionStatusType } from 'digital-objects/action-status'
+import { ACTION_STATUSES, type ActionStatusType } from 'digital-objects/action-status'
+import { quote } from './ch-adapter.js'
 import type { ExecutionPriority, DurablePromiseOptions, BatchScheduler } from './durable-promise.js'
 import { DurablePromise, getCurrentContext, setBatchScheduler } from './durable-promise.js'
 import { Semaphore } from './memory-provider.js'
 import { EntityNotFoundError } from './errors.js'
 import { logError, logInfo } from './logger.js'
-import { rejectPrototypeKeys } from './validation.js'
+import { rejectPrototypeKeys, ValidationError } from './validation.js'
 
 // =============================================================================
 // Types
@@ -112,6 +113,16 @@ const PRIORITY_REVERSE: Record<number, ExecutionPriority> = {
   9: 'batch',
 }
 
+function invalid(name: string, value: unknown): ValidationError {
+  return new ValidationError(`Invalid ${name}`, 'Input', name, value)
+}
+
+/** The executor takes no parameters, so text goes into the SQL as a string literal */
+function stringLiteral(name: string, value: unknown): string {
+  if (typeof value !== 'string') throw invalid(name, value)
+  return quote(value)
+}
+
 // =============================================================================
 // ClickHouse Durable Provider
 // =============================================================================
@@ -142,6 +153,8 @@ const PRIORITY_REVERSE: Record<number, ExecutionPriority> = {
 export class ClickHouseDurableProvider implements BatchScheduler {
   private readonly executor: ClickHouseExecutor
   private readonly namespace: string
+  /** The condition that every query needs */
+  private readonly scope: string
   private readonly semaphores: Record<ExecutionPriority, Semaphore>
   private readonly config: Required<Omit<ClickHouseDurableConfig, 'executor'>>
 
@@ -158,6 +171,7 @@ export class ClickHouseDurableProvider implements BatchScheduler {
   constructor(config: ClickHouseDurableConfig) {
     this.executor = config.executor
     this.namespace = config.namespace ?? 'default'
+    this.scope = `ns = ${stringLiteral('namespace', this.namespace)}`
 
     this.config = {
       namespace: this.namespace,
@@ -262,9 +276,8 @@ export class ClickHouseDurableProvider implements BatchScheduler {
 
     // Get existing action
     const rows = await this.executor.query<ActionRow>(
-      `SELECT * FROM Actions FINAL WHERE id = '${this.escapeString(id)}' AND ns = '${
-        this.namespace
-      }' ORDER BY updatedAt DESC LIMIT 1`
+      `SELECT * FROM Actions FINAL WHERE ${this.scope} AND id = ${stringLiteral('id', id)}
+       ORDER BY updatedAt DESC LIMIT 1`
     )
 
     if (rows.length === 0) {
@@ -298,9 +311,8 @@ export class ClickHouseDurableProvider implements BatchScheduler {
    */
   async getAction(id: string): Promise<ActionRow | null> {
     const rows = await this.executor.query<ActionRow>(
-      `SELECT * FROM Actions FINAL WHERE id = '${this.escapeString(id)}' AND ns = '${
-        this.namespace
-      }' ORDER BY updatedAt DESC LIMIT 1`
+      `SELECT * FROM Actions FINAL WHERE ${this.scope} AND id = ${stringLiteral('id', id)}
+       ORDER BY updatedAt DESC LIMIT 1`
     )
     return rows[0] ?? null
   }
@@ -315,22 +327,29 @@ export class ClickHouseDurableProvider implements BatchScheduler {
       limit?: number
     } = {}
   ): Promise<ActionRow[]> {
-    const conditions: string[] = [`ns = '${this.namespace}'`]
+    const conditions: string[] = [this.scope]
 
     if (options.status) {
-      if (Array.isArray(options.status)) {
-        const statuses = options.status.map((s) => `'${s}'`).join(', ')
-        conditions.push(`status IN (${statuses})`)
-      } else {
-        conditions.push(`status = '${options.status}'`)
+      const statuses = [options.status].flat()
+      if (statuses.length === 0) return []
+      for (const status of statuses) {
+        if (!ACTION_STATUSES.includes(status)) throw invalid('status', status)
       }
+      conditions.push(`status IN (${statuses.map((status) => quote(status)).join(', ')})`)
     }
 
     if (options.priority) {
+      if (!Object.hasOwn(PRIORITY_MAP, options.priority)) {
+        throw invalid('priority', options.priority)
+      }
       conditions.push(`priority = ${PRIORITY_MAP[options.priority]}`)
     }
 
-    const limit = options.limit ? `LIMIT ${options.limit}` : ''
+    const count = options.limit ?? 0
+    if (count !== Infinity && (!Number.isSafeInteger(count) || count < 0)) {
+      throw invalid('limit', count)
+    }
+    const limit = count && count !== Infinity ? `LIMIT ${count}` : ''
 
     return this.executor.query<ActionRow>(
       `SELECT * FROM Actions FINAL WHERE ${conditions.join(
@@ -466,14 +485,15 @@ export class ClickHouseDurableProvider implements BatchScheduler {
    * Retry failed actions
    */
   async retryFailed(filter?: { method?: string; since?: Date }): Promise<number> {
-    const conditions: string[] = [`ns = '${this.namespace}'`, `status = 'failed'`]
+    const conditions: string[] = [this.scope, `status = 'failed'`]
 
     if (filter?.method) {
-      conditions.push(`object = '${this.escapeString(filter.method)}'`)
+      conditions.push(`object = ${stringLiteral('method', filter.method)}`)
     }
 
     if (filter?.since) {
-      conditions.push(`completedAt > '${filter.since.toISOString()}'`)
+      if (!(filter.since instanceof Date)) throw invalid('since', filter.since)
+      conditions.push(`completedAt > ${quote(filter.since.toISOString())}`)
     }
 
     const failed = await this.executor.query<ActionRow>(
@@ -527,7 +547,7 @@ export class ClickHouseDurableProvider implements BatchScheduler {
       priority: number
       count: string
     }>(
-      `SELECT status, priority, count() as count FROM Actions FINAL WHERE ns = '${this.namespace}' GROUP BY status, priority`
+      `SELECT status, priority, count() as count FROM Actions FINAL WHERE ${this.scope} GROUP BY status, priority`
     )
 
     const byPriority: Record<
@@ -580,10 +600,6 @@ export class ClickHouseDurableProvider implements BatchScheduler {
   private parseVerb(method: string): string {
     const parts = method.split('.')
     return parts[parts.length - 1] ?? 'process'
-  }
-
-  private escapeString(str: string): string {
-    return str.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
   }
 
   // ===========================================================================
