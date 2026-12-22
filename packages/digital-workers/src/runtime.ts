@@ -15,8 +15,9 @@
 
 import type { Transport, DeliveryResult } from './transports.js'
 import type { WorkerRef } from './types.js'
-import type { SlackTransport } from './transports/slack.js'
+import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
+import { generateApprovalEmail, parseApprovalReply } from './transports/email.js'
 
 // =============================================================================
 // Request Types
@@ -60,6 +61,8 @@ export interface HumanRequest {
   type: RequestType
   /** Target for the request (channel, email, etc.) */
   target: string
+  /** Slack user IDs or email addresses of the people who may respond */
+  responders?: string[]
   /** Request content/message */
   content: string
   /** Current status */
@@ -90,6 +93,7 @@ export interface HumanRequest {
 export interface CreateRequestData {
   type: RequestType
   target: string
+  responders?: string[]
   content: string
   transport: Transport
   requestedBy?: WorkerRef
@@ -162,6 +166,9 @@ export class InMemoryRequestStore implements HumanRequestStore {
       createdAt: new Date(),
     }
 
+    if (data.responders !== undefined) {
+      request.responders = data.responders
+    }
     if (data.requestedBy !== undefined) {
       request.requestedBy = data.requestedBy
     }
@@ -272,6 +279,14 @@ export interface SubmitResult {
 export interface SubmitRequestData {
   type: RequestType
   target: string
+  /**
+   * Who may respond: Slack user IDs such as `U012AB3CD`, or email addresses.
+   *
+   * Defaults to the target when that is one Slack user or email address. An approval
+   * sent to a Slack channel needs this, because seeing a request in a channel does
+   * not make a person an approver.
+   */
+  responders?: string[]
   content: string
   transport: Transport
   context?: Record<string, unknown>
@@ -373,16 +388,13 @@ export interface ProcessorConfig {
  * const result = await processor.submitRequest({
  *   type: 'approval',
  *   target: '#approvals',
+ *   responders: ['U012AB3CD', 'U045EF6GH'],
  *   content: 'Approve deployment?',
  *   transport: 'slack',
  * })
  *
- * // Handle webhook when user responds
- * await processor.handleWebhook('slack', {
- *   type: 'approval_response',
- *   requestId: result.requestId,
- *   approved: true,
- * })
+ * // Handle the button click. Only the responders can decide.
+ * await processor.handleSlackWebhook({ headers, body })
  * ```
  */
 export class HumanRequestProcessor {
@@ -422,6 +434,9 @@ export class HumanRequestProcessor {
       }
     }
 
+    const problem = respondersProblem(data)
+    if (problem) return { success: false, error: problem }
+
     // Calculate expiration time if timeout specified
     let expiresAt: Date | undefined
     if (data.timeout !== undefined) {
@@ -434,6 +449,10 @@ export class HumanRequestProcessor {
       target: data.target,
       content: data.content,
       transport: data.transport,
+    }
+    const responders = data.transport === 'slack' ? respondersOf(data) : data.responders
+    if (responders !== undefined) {
+      createData.responders = responders
     }
     if (data.requestedBy !== undefined) {
       createData.requestedBy = data.requestedBy
@@ -497,6 +516,23 @@ export class HumanRequestProcessor {
 
   /**
    * Handle a webhook callback from a transport
+   *
+   * An approval completes only on a clear decision. Otherwise the request stays
+   * pending and the result says why, so that the approver can be asked again.
+   *
+   * The response must come from a person who was asked: one of the `responders`, or
+   * else the one Slack user or email address in `target`. Other responses leave the
+   * request pending. A question sent to a Slack channel without `responders` may be
+   * answered by anyone.
+   *
+   * A response at or after `expiresAt` decides nothing. It expires the request, if
+   * the timeout checker has not done so yet.
+   *
+   * This method trusts `respondedBy` and `from`. For Slack, call
+   * `handleSlackWebhook()`, which verifies the click. An email From header can be
+   * forged, so the inbound mail handler must verify the sender (SPF, DKIM or DMARC)
+   * first. An `approval_response` to an email request without `responders` is not
+   * checked, so check who may decide before you pass one.
    */
   async handleWebhook(transport: Transport, payload: WebhookPayload): Promise<WebhookResult> {
     const { requestId } = payload
@@ -520,19 +556,65 @@ export class HumanRequestProcessor {
       }
     }
 
+    if (hasExpired(request)) {
+      await this.expire(request)
+      return {
+        success: false,
+        requestId,
+        error: `Request '${requestId}' expired at ${
+          new Date(request.expiresAt!).toJSON() ?? 'an unknown time'
+        }`,
+      }
+    }
+
     // Build result based on payload type
     let result: RequestResult
 
     if (payload.type === 'email_reply') {
-      // Parse email content for approval/rejection
-      const approved = this.parseEmailApproval(payload.content ?? '')
-      result = {
-        approved,
-        via: transport,
-        respondedAt: new Date(),
+      const refuse = (error: string): WebhookResult => ({ success: false, requestId, error })
+      const from = emailAddress(payload.from)
+      const asked = respondersOf(request) ?? []
+      if (request.transport !== 'email' || !from || !includesAddress(asked, from)) {
+        return refuse(`Reply to request '${requestId}' is not from the person who was asked`)
       }
-      if (payload.from) {
-        result.respondedBy = { id: payload.from }
+      result = { via: transport, respondedAt: new Date(), respondedBy: { id: payload.from! } }
+
+      if (request.type === 'approval') {
+        const data = {
+          requestId,
+          request: request.content,
+          ...(request.context !== undefined && { context: request.context }),
+        }
+        const sent =
+          this.transports.email?.renderApprovalRequest(data) ??
+          generateApprovalEmail(request.content, data)
+        const reply = parseApprovalReply(
+          { from: payload.from!, to: '', subject: '', text: payload.content ?? '' },
+          // The sender is configured, and the target is who the application chose to ask
+          { sent: { ...sent, to: request.target } }
+        )
+        if (reply.requestId !== undefined && reply.requestId !== requestId) {
+          return refuse(`Reply names request '${reply.requestId}', not '${requestId}'`)
+        }
+        if (reply.approved === undefined) {
+          return refuse(`Reply to request '${requestId}' has no clear decision. Ask again.`)
+        }
+        result.approved = reply.approved
+        if (reply.notes !== undefined) result.notes = reply.notes
+      } else {
+        result.answer = payload.content ?? ''
+      }
+    } else if (!mayRespond(request, payload.respondedBy?.id)) {
+      return {
+        success: false,
+        requestId,
+        error: `Response to request '${requestId}' is not from a person who was asked`,
+      }
+    } else if (request.type === 'approval' && typeof payload.approved !== 'boolean') {
+      return {
+        success: false,
+        requestId,
+        error: `Response to request '${requestId}' has no clear decision. Ask again.`,
       }
     } else {
       result = {
@@ -585,6 +667,44 @@ export class HumanRequestProcessor {
       success: true,
       requestId,
     }
+  }
+
+  /**
+   * Handle a click on a button that this processor sent to Slack
+   *
+   * Verifies Slack's signature, then records the decision or answer if the person who
+   * clicked was asked. Pass the body exactly as received.
+   */
+  async handleSlackWebhook(request: SlackWebhookRequest): Promise<WebhookResult> {
+    const slack = this.transports.slack
+    if (!slack) return { success: false, error: "Transport 'slack' not configured" }
+
+    const click = await slack.handleWebhook(request)
+    if (!click.success || !click.userId) {
+      return { success: false, error: click.error ?? 'The Slack payload names no user' }
+    }
+    const value = (click.value ?? {}) as { requestId?: unknown; action?: unknown; choice?: unknown }
+    const { requestId, action, choice } = value
+    const respondedBy: WorkerRef = { id: click.userId }
+
+    if (typeof requestId === 'string' && (action === 'approve' || action === 'reject')) {
+      const approved = action === 'approve'
+      return this.handleWebhook('slack', {
+        type: 'approval_response',
+        requestId,
+        approved,
+        respondedBy,
+      })
+    }
+    if (typeof requestId === 'string' && choice !== undefined) {
+      return this.handleWebhook('slack', {
+        type: 'question_response',
+        requestId,
+        answer: choice,
+        respondedBy,
+      })
+    }
+    return { success: false, error: 'The Slack button does not belong to a request' }
   }
 
   /**
@@ -704,19 +824,6 @@ export class HumanRequestProcessor {
     }
   }
 
-  private parseEmailApproval(content: string): boolean {
-    const lower = content.toLowerCase().trim()
-    const approvePatterns = [/^approved/i, /^yes/i, /^lgtm/i, /^ok\b/i]
-
-    for (const pattern of approvePatterns) {
-      if (pattern.test(lower)) {
-        return true
-      }
-    }
-
-    return false
-  }
-
   private async notifyRequestorOfResult(
     request: HumanRequest,
     result: RequestResult
@@ -737,6 +844,24 @@ export class HumanRequestProcessor {
     }
   }
 
+  private async expire(request: HumanRequest): Promise<void> {
+    await this.store.update(request.id, {
+      status: 'expired',
+      completedAt: new Date(),
+    })
+
+    if (this.onTimeoutCallback) {
+      try {
+        await this.onTimeoutCallback({
+          requestId: request.id,
+          request,
+        })
+      } catch {
+        // Swallow callback errors
+      }
+    }
+  }
+
   private startTimeoutChecker(): void {
     this.timeoutChecker = setInterval(async () => {
       if (this.destroyed) {
@@ -747,29 +872,81 @@ export class HumanRequestProcessor {
         const expiredRequests = await this.store.listExpired()
 
         for (const request of expiredRequests) {
-          // Update status to expired
-          await this.store.update(request.id, {
-            status: 'expired',
-            completedAt: new Date(),
-          })
-
-          // Call onTimeout callback
-          if (this.onTimeoutCallback) {
-            try {
-              await this.onTimeoutCallback({
-                requestId: request.id,
-                request,
-              })
-            } catch {
-              // Swallow callback errors
-            }
-          }
+          await this.expire(request)
         }
       } catch {
         // Swallow errors in timeout checker
       }
     }, this.checkIntervalMs)
   }
+}
+
+/** Whether the deadline has passed. A deadline that cannot be read counts as passed. */
+function hasExpired({ expiresAt }: HumanRequest): boolean {
+  // A store may return the date as it was serialized
+  return expiresAt != null && !(Date.now() < new Date(expiresAt).getTime())
+}
+
+type Addressed = Pick<HumanRequest, 'type' | 'target' | 'transport' | 'responders'>
+
+// Names such as @ann can be changed by their owner, so only IDs identify a person.
+const SLACK_USER_ID = /^[UW][A-Z0-9_]+$/
+
+/** The people who were asked, or undefined when the request does not say */
+function respondersOf(request: Addressed): string[] | undefined {
+  if (request.responders) return request.responders
+  const { transport, target } = request
+  const one = transport === 'email' || (transport === 'slack' && SLACK_USER_ID.test(target))
+  return one ? [target] : undefined
+}
+
+/** Why nobody could respond to a request, if so */
+function respondersProblem(request: Addressed): string | undefined {
+  const { type, transport, target, responders } = request
+  if (transport === 'email' && type !== 'notification' && !responders && !isOneAddress(target)) {
+    return `Nobody could answer the request to '${target}', which is not one email address. Set \`responders\` to the people who may.`
+  }
+  const needed = responders !== undefined || (transport === 'slack' && type === 'approval')
+  if (needed && !respondersOf(request)?.length) {
+    return `Nobody could answer the request to '${target}'. Set \`responders\` to the people who may.`
+  }
+  for (const responder of responders ?? []) {
+    const valid =
+      transport === 'slack' ? SLACK_USER_ID.test(responder) : emailAddress(responder) !== undefined
+    if (!valid) {
+      const kind = transport === 'slack' ? 'a Slack user ID such as U012AB3CD' : 'an email address'
+      return `Responder "${responder}" is not ${kind}`
+    }
+  }
+  return undefined
+}
+
+/** Whether a response that is not an email reply comes from a person who was asked */
+function mayRespond(request: Addressed, id: string | undefined): boolean {
+  if (request.transport === 'email') {
+    const from = emailAddress(id)
+    return !request.responders || (!!from && includesAddress(request.responders, from))
+  }
+  const asked = respondersOf(request)
+  if (!asked) return request.type !== 'approval'
+  return id !== undefined && asked.includes(id)
+}
+
+function includesAddress(addresses: string[], address: string): boolean {
+  return addresses.some((candidate) => emailAddress(candidate) === address)
+}
+
+/** Whether a target is one address. A name such as `Ann @ Acme` may precede it. */
+function isOneAddress(target: string): boolean {
+  const unquoted = target.replace(/"[^"]*"/g, '')
+  return emailAddress(target) !== undefined && !/;|@[^@,]*,/.test(unquoted)
+}
+
+/** The bare address in a From header such as `Ann Lee <ann@example.com>`, in lower case */
+function emailAddress(value: string | undefined): string | undefined {
+  const text = value?.trim() ?? ''
+  const address = /<([^<>]*)>$/.exec(text)?.[1] ?? text
+  return /^[^\s@,;<>]+@[^\s@,;<>]+$/.test(address.trim()) ? address.trim().toLowerCase() : undefined
 }
 
 // =============================================================================

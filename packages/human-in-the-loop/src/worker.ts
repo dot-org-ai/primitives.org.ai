@@ -58,6 +58,8 @@ interface ReviewRequest {
   team?: string
   createdAt: Date
   updatedAt: Date
+  /** The review can no longer be decided from this time on */
+  expiresAt?: Date
   completedAt?: Date
   respondedBy?: string
   response?: unknown
@@ -121,6 +123,7 @@ interface RequestReviewParams {
   role?: string
   team?: string
   priority?: ReviewPriority
+  /** Milliseconds in which the review can be decided. 0 or absent means no limit. */
   timeout?: number
   metadata?: Record<string, unknown>
 }
@@ -161,6 +164,16 @@ interface QueueStats {
 const VALID_TYPES: ReviewRequestType[] = ['approval', 'question', 'task', 'decision', 'review']
 const VALID_PRIORITIES: ReviewPriority[] = ['low', 'normal', 'high', 'critical']
 
+/** Statuses that updateStatus() may set. Only approve() and reject() record a decision. */
+const SETTABLE_STATUSES: ReviewRequestStatus[] = [
+  'pending',
+  'in_progress',
+  'escalated',
+  'timeout',
+  'cancelled',
+]
+const CLOSED_STATUSES: ReviewRequestStatus[] = ['completed', 'rejected', 'timeout', 'cancelled']
+
 // Priority order for sorting (higher number = higher priority)
 const PRIORITY_ORDER: Record<ReviewPriority, number> = {
   low: 1,
@@ -176,20 +189,44 @@ interface Denied {
 /** Everything known about one review, stored as one value so that each change is atomic. */
 interface ReviewRecord {
   request: ReviewRequest
-  /** Who may decide now. Assignment and escalation replace it. */
+  /** Who may decide now: anyone if absent. Assignment and escalation replace it. */
   holder?: string | string[]
   decision?: ReviewDecision
   feedback: ReviewFeedback[]
 }
 
 function notHolder({ request, holder }: ReviewRecord, actor: string): Denied | undefined {
-  if (!holder?.length || [holder].flat().includes(actor)) return undefined
+  if (holder === undefined || [holder].flat().includes(actor)) return undefined
   return { denied: `Request ${request.id} is assigned to another reviewer` }
 }
 
-function closed({ request }: ReviewRecord): Denied | undefined {
-  if (request.status !== 'completed' && request.status !== 'rejected') return undefined
-  return { denied: `Request already ${request.status}: ${request.id}` }
+/** The request as it is now. Nothing runs at the deadline, so readers apply it. */
+function current({ request }: ReviewRecord): ReviewRequest {
+  const { status, expiresAt } = request
+  if (!expiresAt || CLOSED_STATUSES.includes(status) || Date.now() < expiresAt.getTime()) {
+    return request
+  }
+  return { ...request, status: 'timeout' }
+}
+
+function closed(record: ReviewRecord): Denied | undefined {
+  const { id, status } = current(record)
+  return CLOSED_STATUSES.includes(status)
+    ? { denied: `Request already ${status}: ${id}` }
+    : undefined
+}
+
+const isName = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+
+function invalidReviewers(assignee: unknown): Denied | undefined {
+  const names: unknown[] = Array.isArray(assignee) ? assignee : [assignee]
+  if (names.length > 0 && names.every(isName)) return undefined
+  return { denied: 'Name at least one reviewer, and no empty names' }
+}
+
+function undecidable(record: ReviewRecord, decidedBy: string): Denied | undefined {
+  if (!isName(decidedBy)) return { denied: 'decidedBy is required' }
+  return closed(record) ?? notHolder(record, decidedBy)
 }
 
 /**
@@ -250,7 +287,14 @@ export class HumanReviewStateDO extends DurableObject<Env> {
       }
     }
     const { type, title, description, content, assignee, role, team, metadata } = params
+    const refused = assignee === undefined ? undefined : invalidReviewers(assignee)
+    if (refused) return refused
     const now = new Date()
+    const timeout = params.timeout ?? 0
+    const expiresAt = new Date(now.getTime() + timeout)
+    if (typeof timeout !== 'number' || !(timeout >= 0) || Number.isNaN(expiresAt.getTime())) {
+      return { denied: `Invalid timeout: ${timeout}. Must be a number of milliseconds` }
+    }
     const request: ReviewRequest = {
       id: `req_${crypto.randomUUID()}`,
       type,
@@ -265,6 +309,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
       ...(role !== undefined && { role }),
       ...(team !== undefined && { team }),
       ...(metadata !== undefined && { metadata }),
+      ...(timeout > 0 && { expiresAt }),
     }
     await this.#save({
       request,
@@ -276,13 +321,14 @@ export class HumanReviewStateDO extends DurableObject<Env> {
 
   async getRequest(id: string): Promise<ReviewRequest | null> {
     await this.#ready
-    return this.#reviews.get(id)?.request ?? null
+    const record = this.#reviews.get(id)
+    return record ? current(record) : null
   }
 
   async approve(id: string, params: ApproveParams): Promise<ReviewDecision | Denied> {
     const record = await this.#find(id)
     if ('denied' in record) return record
-    const refused = closed(record) ?? notHolder(record, params.decidedBy)
+    const refused = undecidable(record, params.decidedBy)
     if (refused) return refused
     const { decidedBy, comments, conditions } = params
     const decidedAt = new Date()
@@ -310,7 +356,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
   async reject(id: string, params: RejectParams): Promise<ReviewDecision | Denied> {
     const record = await this.#find(id)
     if ('denied' in record) return record
-    const refused = closed(record) ?? notHolder(record, params.decidedBy)
+    const refused = undecidable(record, params.decidedBy)
     if (refused) return refused
     const { decidedBy, reason, feedback } = params
     if (!reason || reason.trim() === '') return { denied: 'Rejection reason is required' }
@@ -347,6 +393,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
     if ('denied' in record) return record
     const { to, priority } = options
     return (
+      invalidReviewers(to) ??
       closed(record) ??
       this.#update(
         record,
@@ -364,7 +411,11 @@ export class HumanReviewStateDO extends DurableObject<Env> {
   async assign(id: string, assignee: string | string[]): Promise<ReviewRequest | Denied> {
     const record = await this.#find(id)
     if ('denied' in record) return record
-    return closed(record) ?? this.#update(record, { assignee }, { holder: assignee })
+    return (
+      invalidReviewers(assignee) ??
+      closed(record) ??
+      this.#update(record, { assignee }, { holder: assignee })
+    )
   }
 
   async updateStatus(
@@ -374,15 +425,19 @@ export class HumanReviewStateDO extends DurableObject<Env> {
   ): Promise<ReviewRequest | Denied> {
     const record = await this.#find(id)
     if ('denied' in record) return record
-    // A status set without a decision may still be corrected.
     const refused =
-      (record.decision && closed(record)) ??
-      (respondedBy === undefined ? undefined : notHolder(record, respondedBy))
+      closed(record) ?? (respondedBy === undefined ? undefined : notHolder(record, respondedBy))
     if (refused) return refused
+    if (!SETTABLE_STATUSES.includes(status)) {
+      return {
+        denied: `Invalid status: ${status}. Must be one of: ${SETTABLE_STATUSES.join(
+          ', '
+        )}. Use approve() or reject() to record a decision`,
+      }
+    }
     return this.#update(record, {
       status,
       ...(respondedBy !== undefined && { respondedBy }),
-      ...(status === 'completed' && { completedAt: new Date() }),
     })
   }
 
@@ -414,7 +469,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
 
   async getQueue(options?: QueueOptions): Promise<ReviewRequest[]> {
     await this.#ready
-    let results = Array.from(this.#reviews.values(), ({ request }) => request)
+    let results = Array.from(this.#reviews.values(), current)
 
     // Apply filters
     if (options?.filters) {
@@ -473,7 +528,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
 
   async getQueueStats(): Promise<QueueStats> {
     await this.#ready
-    const requests = Array.from(this.#reviews.values(), ({ request }) => request)
+    const requests = Array.from(this.#reviews.values(), current)
     const byPriority: Record<string, number> = {
       low: 0,
       normal: 0,
@@ -606,7 +661,12 @@ export class HumanReviewServiceCore extends RpcTarget {
     return (await this.#owner()).listFeedback(requestId)
   }
 
-  /** Update the status of a request that has no decision */
+  /**
+   * Update the status of an open request
+   *
+   * It cannot complete or reject a request: only `approve()` and `reject()` do, and
+   * they record the decision. A cancelled or timed out request stays closed.
+   */
   async updateStatus(
     requestId: string,
     status: ReviewRequestStatus,
@@ -615,7 +675,7 @@ export class HumanReviewServiceCore extends RpcTarget {
     return accepted(await (await this.#owner()).updateStatus(requestId, status, respondedBy))
   }
 
-  /** Assign a request to one or more users, replacing its current reviewers */
+  /** Assign an open request to one or more users, replacing its current reviewers */
   async assign(requestId: string, assignee: string | string[]): Promise<ReviewRequest> {
     return accepted(await (await this.#owner()).assign(requestId, assignee))
   }

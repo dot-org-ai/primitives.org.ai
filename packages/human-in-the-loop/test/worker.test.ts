@@ -969,7 +969,8 @@ describe('HumanReviewServiceCore via connect()', () => {
       const inProgress = await service.updateStatus(request.id, 'in_progress')
       expect(inProgress.status).toBe('in_progress')
 
-      const completed = await service.updateStatus(request.id, 'completed')
+      await service.approve(request.id, { decidedBy: 'worker@example.com' })
+      const completed = (await service.getRequest(request.id))!
       expect(completed.status).toBe('completed')
       expect(completed.completedAt).toBeInstanceOf(Date)
     })

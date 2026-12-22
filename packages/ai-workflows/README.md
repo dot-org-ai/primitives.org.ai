@@ -356,6 +356,15 @@ $.every('first Monday of the month at 9am', handler)
 $.every('every 15 minutes during business hours', handler)
 ```
 
+Without a converter, `start()` and `registerWorkflow()` throw for such a schedule. `start()` does not wait for the converter, so check the result:
+
+```typescript
+await workflow.start()
+await workflow.schedulesReady() // rejects if a schedule could not be converted
+```
+
+A workflow in `WorkflowServiceCore` reports a failed conversion through `getErrors()` and `setErrorHandler()`. `retry()` converts it again.
+
 ### Cascade Timeouts
 
 Configure per-tier and total timeouts:

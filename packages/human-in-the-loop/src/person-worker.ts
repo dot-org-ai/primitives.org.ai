@@ -265,6 +265,13 @@ export function personAsWorker(person: Human, options: PersonWorkerAdapterOption
   return worker
 }
 
+/** Time out an item whose answer came at or after the timeout of the call, and throw */
+async function refuseExpired(store: LifecycleStore, item: LifecycleItem): Promise<void> {
+  if (!item.expiresAt || Date.now() < item.expiresAt.getTime()) return
+  await store.update(item.id, { status: 'timeout' })
+  throw new Error(`Request ${item.id} expired at ${item.expiresAt.toISOString()}`)
+}
+
 /**
  * Build the lifecycle-backed `WorkerDispatcher` for a Person filler.
  *
@@ -305,6 +312,7 @@ function personDispatcher(
     question: string
     kind: RequestKind
     artifactKind: string
+    /** Milliseconds until the answer comes too late. 0 means no limit. */
     timeout?: number
     payload?: Pick<LifecycleItem, 'askPayload' | 'decidePayload' | 'doPayload'>
     context?: Record<string, unknown>
@@ -328,7 +336,8 @@ function personDispatcher(
       artifact,
       assignee,
       createdAt: now,
-      slaDeadline: new Date(now.getTime() + (params.timeout ?? slaMs)),
+      slaDeadline: new Date(now.getTime() + (params.timeout || slaMs)),
+      ...(params.timeout && { expiresAt: new Date(now.getTime() + params.timeout) }),
       updatedAt: now,
     }
 
@@ -362,7 +371,8 @@ function personDispatcher(
       throw err
     }
 
-    // 5. Resolve the Function (in_progress → completed).
+    // 5. Resolve the Function (in_progress → completed), unless the answer is late.
+    await refuseExpired(store, current)
     await store.complete(current.id, {
       verb: params.resolveVerb,
       resolvedBy: assignee,
@@ -411,7 +421,9 @@ function personDispatcher(
 
     async decide<T = string>(input: WorkerDecideInput<T>): Promise<WorkerDecideOutput<T>> {
       // `decide` is a multi-option request — surface options on decidePayload.
-      const opts = input.options.map((o: unknown) => (typeof o === 'string' ? o : JSON.stringify(o)))
+      const opts = input.options.map((o: unknown) =>
+        typeof o === 'string' ? o : JSON.stringify(o)
+      )
       const title = `Decide between: ${opts.join(', ')}`
       const ctxRecord: Record<string, unknown> | undefined =
         typeof input.context === 'string' ? { context: input.context } : input.context
@@ -490,7 +502,8 @@ function personDispatcher(
         artifact,
         assignee,
         createdAt: now,
-        slaDeadline: new Date(now.getTime() + (input.timeout ?? slaMs)),
+        slaDeadline: new Date(now.getTime() + (input.timeout || slaMs)),
+        ...(input.timeout && { expiresAt: new Date(now.getTime() + input.timeout) }),
         updatedAt: now,
       }
 
@@ -527,6 +540,8 @@ function personDispatcher(
         await store.escalate(current.id, assignee)
         throw err
       }
+
+      await refuseExpired(store, current)
 
       // 5. Apply the decision. A rejection optionally escalates (when the
       //    adapter was constructed with escalateOnReject OR the caller passed

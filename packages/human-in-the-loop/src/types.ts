@@ -100,10 +100,12 @@ export interface HumanRequest<TInput = unknown, TOutput = unknown> {
   team?: string
   /** Escalation path */
   escalatesTo?: string | string[]
-  /** Timeout in milliseconds */
+  /** Timeout in milliseconds. A later response is refused. 0 means no deadline. */
   timeout?: number
   /** When the request was created */
   createdAt: Date
+  /** When it was last escalated. The timeout starts again from here. */
+  escalatedAt?: Date
   /** When it was last updated */
   updatedAt: Date
   /** When it was completed */

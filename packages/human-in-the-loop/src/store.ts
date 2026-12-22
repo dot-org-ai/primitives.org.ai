@@ -8,6 +8,7 @@ import type {
   HumanRequestStatus,
   ReviewQueue,
 } from './types.js'
+import { assertDecidable } from './decidable.js'
 
 /**
  * Simple in-memory implementation of HumanStore
@@ -130,6 +131,7 @@ export class InMemoryHumanStore implements HumanStore {
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
+    assertDecidable(request)
 
     return this.update<T>(id, {
       status: 'completed' as HumanRequestStatus,
@@ -146,6 +148,7 @@ export class InMemoryHumanStore implements HumanStore {
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
+    assertDecidable(request)
 
     return this.update(id, {
       status: 'rejected' as HumanRequestStatus,
@@ -166,6 +169,7 @@ export class InMemoryHumanStore implements HumanStore {
     return this.update(id, {
       status: 'escalated' as HumanRequestStatus,
       assignee: to,
+      escalatedAt: new Date(),
     })
   }
 
