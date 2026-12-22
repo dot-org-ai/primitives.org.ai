@@ -1,8 +1,8 @@
 /**
  * XLSX Spreadsheet Provider
  *
- * Concrete implementation of SpreadsheetProvider using SheetJS (xlsx) library.
- * Works with local .xlsx, .xls, .csv files.
+ * Concrete implementation of SpreadsheetProvider that keeps workbooks in memory.
+ * It does not read or write .xlsx, .xls or .csv files.
  *
  * @packageDocumentation
  */
@@ -30,16 +30,13 @@ import { defineProvider } from '../registry.js'
  */
 export const xlsxInfo: ProviderInfo = {
   id: 'spreadsheet.xlsx',
-  name: 'XLSX (SheetJS)',
-  description: 'Local spreadsheet files using SheetJS library (.xlsx, .xls, .csv)',
+  name: 'XLSX (in-memory)',
+  description: 'In-memory workbooks with sheets and cell ranges, without file import or export',
   category: 'spreadsheet',
-  website: 'https://sheetjs.com',
-  docsUrl: 'https://docs.sheetjs.com',
   requiredConfig: [],
-  optionalConfig: ['basePath'],
 }
 
-// In-memory storage for spreadsheets (in real impl, would use filesystem)
+// In-memory storage for spreadsheets
 const spreadsheets = new Map<string, WorkbookData>()
 
 interface WorkbookData {
@@ -62,8 +59,6 @@ interface SheetContent {
  * Create XLSX spreadsheet provider
  */
 export function createXlsxProvider(config: ProviderConfig): SpreadsheetProvider {
-  let basePath: string
-
   function generateId(): string {
     return `xlsx_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
   }
@@ -132,7 +127,7 @@ export function createXlsxProvider(config: ProviderConfig): SpreadsheetProvider 
     info: xlsxInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
-      basePath = (cfg['basePath'] as string) || './spreadsheets'
+      // No configuration needed
     },
 
     async healthCheck(): Promise<ProviderHealth> {

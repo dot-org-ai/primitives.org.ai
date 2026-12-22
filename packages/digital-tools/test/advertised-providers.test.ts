@@ -50,11 +50,17 @@ describe('unsupported operations are absent', () => {
   it.each([
     ['meeting.google-meet', ['endMeeting', 'getParticipants', 'getRecordings']],
     ['meeting.teams', ['endMeeting', 'getParticipants', 'getRecordings']],
-    ['meeting.jitsi', ['getParticipants', 'getRecordings']],
+    ['meeting.jitsi', ['endMeeting', 'getParticipants', 'getRecordings']],
     ['spreadsheet.xlsx', ['export', 'import']],
   ])('%s does not offer %j', async (id, operations) => {
     const provider = await create(id)
     expect(operations.filter((name) => name in provider)).toEqual([])
+  })
+
+  it('describes the XLSX adapter as in-memory', () => {
+    const info = getProvider('spreadsheet.xlsx')!.info
+    expect(info.description).toMatch(/in-memory/i)
+    expect(JSON.stringify(info)).not.toMatch(/sheetjs/i)
   })
 
   it('keeps the operations that adapters do support', async () => {

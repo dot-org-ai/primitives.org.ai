@@ -335,7 +335,7 @@ describe('Provider Info Exports', () => {
   describe('Spreadsheet Providers', () => {
     it('xlsx info is valid', () => {
       expect(xlsxInfo.id).toBe('spreadsheet.xlsx')
-      expect(xlsxInfo.name).toBe('XLSX (SheetJS)')
+      expect(xlsxInfo.name).toBe('XLSX (in-memory)')
       expect(xlsxInfo.category).toBe('spreadsheet')
       expect(xlsxInfo.requiredConfig).toHaveLength(0) // No required config for local xlsx
     })

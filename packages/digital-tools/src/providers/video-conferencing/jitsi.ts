@@ -132,7 +132,8 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
     }
   }
 
-  // Jitsi has no built-in API for participants, and recordings need a separate Jibri
+  // Meetings are local records of the rooms this adapter named. Jitsi has no built-in
+  // API to end a room or read its participants, and recordings need a separate Jibri
   // setup, so those optional operations are absent.
   return {
     info: jitsiInfo,
@@ -278,18 +279,6 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
         hasMore: offset + limit < items.length,
         ...(offset + limit < items.length && { nextCursor: (offset + limit).toString() }),
       }
-    },
-
-    async endMeeting(meetingId: string): Promise<boolean> {
-      const meeting = meetings.get(meetingId)
-      if (!meeting) {
-        return false
-      }
-
-      meeting.status = 'finished'
-      meetings.set(meetingId, meeting)
-
-      return true
     },
   }
 }
