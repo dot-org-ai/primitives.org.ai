@@ -385,6 +385,7 @@ import { MemoryProvider } from './memory-provider.js'
 import { rejectPrototypeKeys, validateEventPattern, ValidationError } from './validation.js'
 import {
   amongSql,
+  checkParameters,
   eventSql,
   metadataFilter,
   orderSql,
@@ -399,6 +400,7 @@ import {
   readTime,
   readWeight,
   whereSql,
+  type Bind,
 } from './worker/filters.js'
 import { mergeEntity } from './merge-entity.js'
 import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
@@ -2414,23 +2416,19 @@ export class DatabaseDO extends DurableObjectBase {
   ): DeserializedDataRow[] {
     const option = (name: 'orderBy' | 'order' | 'limit' | 'offset') =>
       options instanceof URLSearchParams ? options.get(name) : options[name]
+    const params: unknown[] = []
+    const bind: Bind = (value) => `?${params.push(value)}`
     const conditions = [
-      ...(type === undefined ? [] : [{ sql: 'type = ?', params: [type] }]),
-      ...whereSql(where),
+      ...(type === undefined ? [] : [`type = ${bind(type)}`]),
+      ...whereSql(where, bind),
     ]
-    const parts = [
-      ...conditions.map(({ sql, params }, n) => ({
-        sql: `${n === 0 ? 'WHERE' : 'AND'} ${sql}`,
-        params,
-      })),
-      orderSql(option('orderBy'), option('order')),
-      pageSql(option('limit'), option('offset')),
-    ]
+    const filter = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+    const sort = orderSql(option('orderBy'), option('order'), bind)
+    const page = pageSql(option('limit'), option('offset'))
+    params.push(...page.params)
+    checkParameters(params)
     return this.sql
-      .exec(
-        `SELECT * FROM _data ${parts.map(({ sql }) => sql).join(' ')}`,
-        ...parts.flatMap(({ params }) => params)
-      )
+      .exec(`SELECT * FROM _data ${filter} ${sort} ${page.sql}`, ...params)
       .toArray()
       .map((row) => this.deserializeDataRow(row))
   }
