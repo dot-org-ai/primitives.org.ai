@@ -38,6 +38,15 @@ After `pnpm build`, `pnpm verify:entrypoints` loads every built
 `WorkerEntrypoint` in local workerd and calls it over a service binding. It
 finds the classes itself, and fails for a new one until it has a probe.
 
+Also after `pnpm build`, `pnpm verify:installable` packs every public package with the manifest that
+`scripts/publish.ts` would send, installs each one with npm in an empty folder outside the workspace
+and imports its entry points. A registry on loopback serves the packed files; all other packages come
+from npm, so it needs a network. It publishes nothing. It fails on a `workspace:`, `link:` or `file:`
+range, on a dependency on a package that is not published from here, on a missing file and on an entry
+point that does not load. `notForNode` in [its source](./installable/check.mjs) lists the entry points
+that Node cannot load, most of them because they need Workers: for those it only checks the files. It
+does not run install scripts or check type declarations.
+
 To record and replay package comparisons without rerunning observers, use
 
 ```sh
