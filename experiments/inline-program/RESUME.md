@@ -4514,3 +4514,18 @@ effects, and a proof terminating one rewrite early. This is abstract finite
 snoc induction conditional on the rules, not Lean/kernel or unrestricted
 verified compiler/runtime. Actual nested runtime remains bounded to the
 separate linked original fixtures.
+
+### Exact symbolic Completion fold audit
+
+RPC `0c9afdea497b48cdfa6f0f5aacd401113a793eb1` / unchanged primitive
+`18ab01360749c107e95c1b33a8f00703f3a95a9b`, independent archived
+`completion-symbolic-audit.d0HNNl`. In the archived RPC
+`experiments/durable-follow-up` with local fixture paths and
+`DO_NOT_TRACK=1`, only `node --test structural-esm-completion-fold-{proof,bridge,oracle}.test.mjs`
+and `bun test structural-esm-completion-fold-{proof,bridge,oracle}.test.mjs`
+ran; both **5/5**. Independent held objects were byte-identical to the
+prior pin. Abstract results check six fixed obligations (canonical 20
+rewrites, alternate 24, 17 denials); actual bridge separately covers 11
+frozen paired cases / 15 model edges. No production proof or general
+source/path preservation claim. Prepared broad scoped log still running
+at this check; no second broad run.
