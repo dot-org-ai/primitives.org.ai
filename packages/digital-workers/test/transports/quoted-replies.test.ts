@@ -10,6 +10,7 @@ import {
   parseApprovalReply,
   type EmailMessage,
 } from '../../src/transports/email.js'
+import { htmlToText } from '../../src/transports/email-reply.js'
 
 const parse = (text: string, sent?: ReturnType<typeof generateApprovalEmail>) =>
   parseApprovalReply({ from: 'ann@example.com', to: '', subject: '', text }, sent && { sent })
@@ -166,32 +167,39 @@ describe('a reply without a decision never approves', () => {
   })
 })
 
-it.each(Object.entries(styles))('approves above a request quoted as %s', (_name, style) => {
-  const sent = request('Pay invoice 7, but only if the finance team says\nit is approved.')
-  for (let width = 20; width <= 100; width++) {
-    const quote = style(sent.text, width)
-    expect(parse(`APPROVED\n\n${quote}`, sent).approved, quote).toBe(true)
-    expect(parse(`I do not approve\n\n${quote}`, sent).approved, quote).toBe(false)
+const unmarked = 'no marker'
+it.each(Object.entries(styles).filter(([name]) => name !== unmarked))(
+  'approves above a request quoted as %s',
+  (_name, style) => {
+    const sent = request('Pay invoice 7, but only if the finance team says\nit is approved.')
+    for (let width = 20; width <= 100; width++) {
+      const quote = style(sent.text, width)
+      expect(parse(`APPROVED\n\n${quote}`, sent).approved, quote).toBe(true)
+      expect(parse(`I do not approve\n\n${quote}`, sent).approved, quote).toBe(false)
+    }
   }
-})
+)
 
-it.each(Object.entries(htmlStyles))('approves above a request in HTML as %s', (_name, style) => {
-  const content = 'Pay invoice 7, but only if the finance team says it is approved.'
-  const sent = generateApprovalEmail(
-    content,
-    { requestId: 'apr_1', request: content, context: { note: 'not urgent' } },
-    { approveUrl: 'https://example.com/a', rejectUrl: 'https://example.com/r' }
-  )
-  const quote = style(/<body>([\s\S]*)<\/body>/.exec(sent.html)![1]!)
-  const reply = (own: string) =>
-    parseApprovalReply(
-      { from: '', to: '', subject: '', html: `<div>${own}</div>${quote}` },
-      { sent }
+it.each(Object.entries(htmlStyles).filter(([name]) => name !== unmarked))(
+  'approves above a request in HTML as %s',
+  (_name, style) => {
+    const content = 'Pay invoice 7, but only if the finance team says it is approved.'
+    const sent = generateApprovalEmail(
+      content,
+      { requestId: 'apr_1', request: content, context: { note: 'not urgent' } },
+      { approveUrl: 'https://example.com/a', rejectUrl: 'https://example.com/r' }
     )
-  expect(reply('Approved')).toMatchObject({ approved: true, requestId: 'apr_1' })
-  expect(reply('I do not approve').approved).toBe(false)
-  expect(reply('').isApprovalResponse).toBe(false)
-})
+    const quote = style(/<body>([\s\S]*)<\/body>/.exec(sent.html)![1]!)
+    const reply = (own: string) =>
+      parseApprovalReply(
+        { from: '', to: '', subject: '', html: `<div>${own}</div>${quote}` },
+        { sent }
+      )
+    expect(reply('Approved')).toMatchObject({ approved: true, requestId: 'apr_1' })
+    expect(reply('I do not approve').approved).toBe(false)
+    expect(reply('').isApprovalResponse).toBe(false)
+  }
+)
 
 describe('text below a quote', () => {
   const quotes = [
@@ -225,7 +233,10 @@ describe('text below a quote', () => {
 
 describe('text that was removed from the reply', () => {
   it.each([
-    ['Approved\n--\nBob\nonly for staging', 'only for staging'],
+    ['Approved\n--\nBob\nthe blue one', 'the blue one'],
+    ['Hi Legal,\nApproved', 'Hi Legal,'],
+    [`Approved\n\n${header}\n> Pay`, header],
+    [`Approved\n\n${outlook}\n\nPay invoice 7`, 'Ann Lee <ann@example.com>'],
     ['Approved, thanks\n-- \nBob', 'Bob'],
     ['Approved\nSent from my iPhone', 'Sent from my iPhone'],
     [`Approved\n\n${outlook}\n\nPay invoice 7`, 'Pay invoice 7'],
@@ -233,9 +244,226 @@ describe('text that was removed from the reply', () => {
     expect(parse(text)).toMatchObject({ approved: true, notes: expect.stringContaining(note) })
   })
 
+  it('checks a signature for conditions', () => {
+    expect(parse('Approved\n--\nBob\nonly for staging').isApprovalResponse).toBe(false)
+  })
+
+  it('shows image text and hidden text, also when the plain text version lacks them', () => {
+    const html = 'Approved<div><img alt="blue one"><p style="display:none">the big one</p></div>'
+    for (const reply of [parseHtml(html), parseHtml(html, 'Approved')]) {
+      expect(reply.approved).toBe(true)
+      expect(reply.notes).toContain('blue one')
+      expect(reply.notes).toContain('the big one')
+    }
+    expect(parseHtml('Approved<img alt="only for staging">').isApprovalResponse).toBe(false)
+  })
+
   it('reads what follows a device signature', () => {
     expect(parse('Approved\nSent from my iPhone\nbut not today').isApprovalResponse).toBe(false)
     expect(parse('Approved\nSent from my desk, only for staging').isApprovalResponse).toBe(false)
+  })
+})
+
+describe('words of the approver that look like something else', () => {
+  const content =
+    'Either deploy to staging only this week, or deploy to production today. If you do not approve this until legal has checked, pay no more than 500 USD this month.'
+  const sent = generateApprovalEmail(content, {
+    requestId: 'apr_1',
+    request: content,
+    context: { review: 'only after the security review is done' },
+  })
+  const rows = [
+    'Deploy to staging only this week',
+    'do not approve this until legal has checked',
+    'no more than 500 USD this month',
+    'only after the security review is done',
+    'From: Ann\nSubject: to legal, do not send yet',
+    'From: Ann\nTo: Bob\nSubject: to legal',
+    'On 5 Jan I said no, as Bob wrote:',
+  ]
+  const quotes = ['', ...Object.values(styles).map((style) => style(sent.text, 72))]
+  it.each(rows)('stop the approval: %j', (line) => {
+    for (const quote of quotes) {
+      for (const known of [undefined, sent]) {
+        const text = `Approved\n${line}\n\n${quote}`
+        expect(parse(text, known).isApprovalResponse, text).toBe(false)
+        if (quote) expect(parse(`Approved\n\n${quote}\n\n${line}`, known).approved).toBeUndefined()
+      }
+    }
+  })
+
+  it.each(['From: 1 Jan 2027\nTo: 31 Mar 2027', 'On the 5th floor budget as Bob wrote:'])(
+    'stay in the notes: %j',
+    (line) => {
+      for (const below of ['', '\n> Pay', `\n\n${outlook}\n\n${sent.text}`]) {
+        expect(parse(`Approved\n${line}${below}`, sent)).toMatchObject({
+          approved: true,
+          notes: expect.stringContaining(line),
+        })
+      }
+    }
+  )
+})
+
+const CONDITIONS = [
+  'only for staging',
+  'not before Friday',
+  'if legal agrees',
+  'do not send it yet',
+  'unless the price goes up',
+  'no more than 500 USD',
+]
+const LINES = [
+  (words: string) => words,
+  (words: string) => `Subject: ${words}`,
+  (words: string) => `From: ${words}\nTo: Bob`,
+  (words: string) => `On 5 Jan ${words}, Bob wrote:`,
+  (words: string) => `-- \n${words}`,
+  (words: string) => `Sent from my desk ${words}`,
+  (words: string) => `Request ID: ${words}`,
+]
+const flat = (text = '') => text.replace(/\s+/g, ' ').trim()
+
+describe('a line under the approval, taken from the request, is checked and kept', () => {
+  const setup = (seed: number) => {
+    const numbers = random(seed)
+    const { next, pick } = numbers
+    const make = () => {
+      const phrases = Array.from({ length: 12 }, () => pick([...FILLER, ...CONDITIONS, 'the plan']))
+      const content = phrases.join(pick([' ', '. ', '\n']))
+      const context = { note: `${pick(CONDITIONS)} ${pick(FILLER)}` }
+      const sent = generateApprovalEmail(content, { requestId: 'apr_1', request: content, context })
+      const source = pick([content, content, context.note, sent.text]).split(/\s+/)
+      const start = Math.floor(next() * source.length)
+      const words = source.slice(start, start + 1 + Math.floor(next() * 12)).join(' ')
+      return { sent, line: pick(LINES)(words) }
+    }
+    return { numbers, make }
+  }
+  const check = (reply: ReturnType<typeof parse>, line: string, shown: string) => {
+    if (reply.approved === false) expect.fail(`refused from:\n${shown}`)
+    if (!reply.approved) return
+    if (!flat(reply.notes).includes(flat(line))) expect.fail(`lost "${line}" from:\n${shown}`)
+    if (/\b(?:only|not|if|unless|no|before|reject\w*)\b/i.test(line)) {
+      expect.fail(`approved with a condition:\n${shown}`)
+    }
+  }
+
+  it.each([['no quote', () => ''] as [string, Style], ...Object.entries(styles)])(
+    'in text with %s',
+    (_name, style) => {
+      const { numbers, make } = setup(17)
+      let approved = 0
+      for (let round = 0; round < 400; round++) {
+        const { sent, line } = make()
+        const known = numbers.pick([undefined, sent])
+        const text = `Approved\n${line}\n\n${style(sent.text, 20 + (round % 81))}`
+        const reply = parse(text, known)
+        check(reply, line, text)
+        if (reply.approved) approved++
+      }
+      if (_name !== unmarked) expect(approved).toBeGreaterThan(0)
+    }
+  )
+
+  it.each([['no quote', () => ''] as [string, () => string], ...Object.entries(htmlStyles)])(
+    'in HTML with %s',
+    (_name, style) => {
+      const { numbers, make } = setup(19)
+      for (let round = 0; round < 200; round++) {
+        const { sent, line } = make()
+        const quote = style(/<body>([\s\S]*)<\/body>/.exec(sent.html)![1]!)
+        const html = `<div>Approved<br>${escape(line)}</div>${quote}`
+        const text = numbers.pick([undefined, `Approved\n${line}\n\n${mark(sent.text)}`])
+        const email = { from: '', to: '', subject: '', html, ...(text !== undefined && { text }) }
+        check(parseApprovalReply(email, { sent }), line, html)
+      }
+    }
+  )
+
+  it('also when it is typed below the quote', () => {
+    const { numbers, make } = setup(23)
+    const quotes = Object.values(styles)
+    for (let round = 0; round < 1000; round++) {
+      const { sent, line } = make()
+      const text = `Approved\n\n${numbers.pick(quotes)(sent.text, 72)}\n\n${line}`
+      check(parse(text, sent), line, text)
+    }
+  })
+})
+
+it('keeps what is added to a line of the quoted request', () => {
+  const sent = request('Pay invoice 7')
+  const reply = (line: string) =>
+    parse(`Approved\n\n${outlook}\n\n${sent.text.replace('Pay invoice 7', line)}`, sent)
+  expect(reply('Pay invoice 7').approved).toBe(true)
+  expect(reply('Pay invoice 7 👎').isApprovalResponse).toBe(false)
+  expect(reply('Pay invoice 7, but not today').isApprovalResponse).toBe(false)
+  expect(reply('Pay invoice 7 https://example.com/new').notes).toContain('https://example.com/new')
+})
+
+describe('ordinary mail clients', () => {
+  const content = 'Can we deploy to production? Not before Friday, and only if legal agrees.'
+  const sent = generateApprovalEmail(
+    content,
+    { requestId: 'apr_1', request: content, context: { risk: 'not low' } },
+    { approveUrl: 'https://example.com/a/approve', rejectUrl: 'https://example.com/a/reject' }
+  )
+  const body = /<body>([\s\S]*)<\/body>/.exec(sent.html)![1]!
+  const subject = `Subject: Re: ${sent.subject}`
+  const headers = `From: Approvals Bot <bot@example.com>\nSent: Monday, January 5, 2026 9:00 AM\nTo: Ann Lee <ann@example.com>\n${subject}`
+  // Outlook writes the address of each link into its plain text version
+  const outlookText = htmlToText(
+    body.replace(/href="([^"]*)"([^>]*)>([^<]*)/g, 'href="$1"$2>$3&lt;$1&gt;')
+  ).text
+  const clients: Record<string, { text: string; html: string }> = {
+    Gmail: {
+      text: `${header}\n\n${mark(sent.text)}`,
+      html: `<br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">${escape(
+        header
+      )}<br></div><blockquote class="gmail_quote">${body}</blockquote></div>`,
+    },
+    'Outlook desktop': {
+      text: `${headers}\n\n${outlookText}`,
+      html: `<div style="border:none;border-top:solid #E1E1E1 1.0pt"><p><b>From:</b> Bot<br><b>Sent:</b> Monday<br><b>To:</b> Ann<br><b>${escape(
+        subject
+      ).replace(':', ':</b>')}</p></div>${body}`,
+    },
+    'Outlook web': {
+      text: `________________________________\n${headers}\n\n${outlookText}`,
+      html: `<div id="appendonsend"></div><hr><div id="divRplyFwdMsg">${escape(
+        headers
+      )}</div>${body}`,
+    },
+    'Apple Mail': {
+      text: `> On 5 Jan 2026, at 9:00, Bot <bot@example.com> wrote:\n> \n${mark(sent.text)}`,
+      html: `<div><br><blockquote type="cite"><div>${escape(
+        header
+      )}</div>${body}</blockquote></div>`,
+    },
+    iPhone: {
+      text: `Sent from my iPhone\n\n${header}\n\n${mark(wrap(sent.text, 72))}`,
+      html: `<div dir="ltr">Sent from my iPhone</div><div dir="ltr"><br><blockquote type="cite">${escape(
+        header
+      )}<br>${body}</blockquote></div>`,
+    },
+  }
+  it.each(Object.entries(clients))('%s: approves and refuses at the top', (_name, quote) => {
+    for (const [own, approved] of [
+      ['Approved', true],
+      ['Yes', true],
+      ['Approved, thanks\n\nAnn', true],
+      ['No', false],
+      ['Approved, but not today', undefined],
+      ['', undefined],
+    ] as const) {
+      const text = `${own}\n\n${quote.text}`
+      const html = `<div>${escape(own)}</div>${quote.html}`
+      for (const parts of [{ text }, { html }, { text, html }]) {
+        const reply = parseApprovalReply({ from: '', to: '', subject: '', ...parts }, { sent })
+        expect(reply.approved, JSON.stringify([own, Object.keys(parts), reply])).toBe(approved)
+      }
+    }
   })
 })
 
@@ -450,7 +678,8 @@ describe('HumanRequestProcessor', () => {
     expect(outbox).toEqual([])
     const named = await processor.submitRequest({ ...data, responders: ['bob@example.com'] })
     expect(named.success).toBe(true)
-    const one = await processor.submitRequest({ ...data, target: '"Lee, Ann" <ann@example.com>' })
-    expect(one.success).toBe(true)
+    for (const one of ['"Lee, Ann" <ann@example.com>', 'Ann @ Acme <ann@example.com>']) {
+      expect((await processor.submitRequest({ ...data, target: one })).success).toBe(true)
+    }
   })
 })

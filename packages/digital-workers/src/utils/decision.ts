@@ -52,7 +52,7 @@ const GREETING =
 
 /** Words that can limit, delay, reverse or doubt an approval */
 const QUALIFIER = new RegExp(
-  String.raw`\b(?:no|not|nope|never|cannot|cant|dont|wont|\w+n't|nor|without|but|however|except|excluding|unless|until|till|if|once|when|whether|after|before|only|provided|providing|assuming|pending|subject|condition\w*|contingent|as\s+long\s+as|although|though|instead|rather|wait\w*|hold|stop|pause|cancel\w*|revoke\w*|retract\w*|undo|ignore|disregard|mistake\w*|reject\w*|refus\w+|declin\w+|den(?:y|ied)|disapprov\w+|unapprov\w+|never\s*mind|nvm|scratch|thumbs\s+down|maybe|perhaps|possibly|probably|might|unsure|think|guess|later|yet|up\s+to|at\s+most|max\.?\s+\W?\d+|maximum|less\s+than|under|half|part|partial\w*|partly|some|smaller|lower|in\s+principle|(?:sort|kind)\s+of|kidding|joking|just|first|reduce\w*|false|wrong|tomorrow|starting|effective|next\s+(?:week|month|year)|with\s+(?:changes|conditions|modifications|edits)|aber|nicht|nein|erst|mais|pas|sauf|pero|salvo|mas)\b|👎|:-1:|❌|🚫|⛔|🛑`
+  String.raw`\b(?:no|not|nope|never|cannot|cant|dont|wont|\w+n't|nor|without|but|however|except|excluding|unless|until|till|if|once|when|whether|after|before|only|provided|providing|assuming|pending|subject(?!\s*:)|subject\W+to|condition\w*|contingent|as\s+long\s+as|although|though|instead|rather|wait\w*|hold|stop|pause|cancel\w*|revoke\w*|retract\w*|undo|ignore|disregard|mistake\w*|reject\w*|refus\w+|declin\w+|den(?:y|ied)|disapprov\w+|unapprov\w+|never\s*mind|nvm|scratch|thumbs\s+down|maybe|perhaps|possibly|probably|might|unsure|think|guess|later|yet|up\s+to|at\s+most|max\.?\s+\W?\d+|maximum|less\s+than|under|half|part|partial\w*|partly|some|smaller|lower|in\s+principle|(?:sort|kind)\s+of|kidding|joking|just|first|reduce\w*|false|wrong|tomorrow|starting|effective|next\s+(?:week|month|year)|with\s+(?:changes|conditions|modifications|edits)|aber|nicht|nein|erst|mais|pas|sauf|pero|salvo|mas)\b|👎|:-1:|❌|🚫|⛔|🛑`
 )
 
 /** Words that contradict or suspend a refusal */
@@ -86,11 +86,12 @@ function normalize(text: string): string {
  * ```
  */
 export function readApprovalDecision(text: string, aside = ''): ApprovalDecision {
-  const words = skipGreeting(text)
+  const [greeting, words] = splitGreeting(text)
   const message = normalize(words)
   if (isQuestion(message)) return {}
-  const extra = normalize(aside)
-  const notes = readNotes(words, aside)
+  // A link is not a condition, and our own reject button is one
+  const extra = normalize(aside.replace(/https?:\/\/\S+/g, ' '))
+  const notes = readNotes(greeting, words, aside)
 
   const refusal = REFUSAL.exec(message)
   if (refusal) {
@@ -112,11 +113,11 @@ function isQuestion(message: string): boolean {
   return /[?\u061f]/.test(message.replace(/https?:\/\/\S+/g, ''))
 }
 
-/** Remove one greeting line, unless its words could change the decision */
-function skipGreeting(text: string): string {
+/** Separate one greeting line from the rest, unless its words could change the decision */
+function splitGreeting(text: string): [greeting: string, rest: string] {
   const [first = '', ...later] = text.trim().split('\n')
-  const greeting = normalize(first)
-  return GREETING.test(greeting) && !mayQualify(greeting) ? later.join('\n').trim() : text
+  const line = normalize(first)
+  return GREETING.test(line) && !mayQualify(line) ? [first, later.join('\n').trim()] : ['', text]
 }
 
 /** Whether text contains a word that can limit or reverse an approval, or cannot be read */
@@ -125,17 +126,18 @@ function mayQualify(text: string): boolean {
 }
 
 /** Whether text contains a word that usually limits or reverses an approval */
-export function hasQualifier(text: string): boolean {
+function hasQualifier(text: string): boolean {
   const rest = normalize(text).replace(HARMLESS, '')
   return QUALIFIER.test(rest.normalize('NFD').replace(/\p{M}/gu, ''))
 }
 
 /** The words after the decision, or the whole first line when it is a sentence, then the rest */
-function readNotes(text: string, aside: string): { notes?: string } {
+function readNotes(greeting: string, text: string, aside: string): { notes?: string } {
   const [first = '', ...later] = text.trim().split('\n')
   const keyword =
     /^[*_"]*(?:approved?|reject(?:ed)?|den(?:y|ied)|declined?|no|yes|ok|okay|lgtm)[*_"]*\s*(?:[,.!:;–—-]+\s*(.*))?$/i
   const match = keyword.exec(first.trim())
-  const notes = [match ? match[1] ?? '' : first, ...later, aside].join('\n').trim()
+  const after = [match ? match[1] ?? '' : first, ...later].join('\n').trim()
+  const notes = [greeting.trim(), after, aside.trim()].filter(Boolean).join('\n')
   return notes ? { notes } : {}
 }

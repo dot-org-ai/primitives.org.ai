@@ -1,80 +1,168 @@
 /**
  * Separates what a person wrote in an email reply from the messages that it quotes.
  *
- * The requester wrote the quoted text and may gain from an approval, so only the
- * text above the first sign of a quote may approve. Mail clients mark quotes in many
- * ways and break the marks when they wrap lines. Below that sign, nobody can tell
- * for certain who wrote a line, so those lines can only stop an approval.
+ * The requester wrote the quoted text and may gain from an approval. Mail clients mark
+ * quotes in many ways and break the marks when they wrap lines, so it is not always
+ * possible to tell who wrote a line. These rules hold in every case:
+ *
+ * 1. No text is dropped. Every line that is not marked with ">" and is not the decision
+ *    itself is returned, so that it reaches the notes.
+ * 2. Every returned line is checked for conditions, also one that looks like a mail
+ *    header, an attribution or a signature. The only exceptions are a legal footer made
+ *    of a fixed list of words, and the exact subject of the email that was sent.
+ * 3. A line that resembles a quote, or repeats words that were sent, cannot approve.
+ *    That never exempts it from rules 1 and 2.
+ * 4. One complete copy of the email that was sent is skipped, below a sign of a quote.
+ *    A partial or second copy is not.
+ * 5. When this is not enough to be sure, the result is no decision.
  */
-import { hasQualifier } from '../utils/decision.js'
 
 /** An email body as text */
 export interface ReplyText {
   /** The visible text, with quoted lines marked by ">" */
   text: string
-  /** Text that was struck out or hidden from the reader */
+  /** Text that was struck out or hidden, and descriptions of images */
   hidden: string
 }
 
-/** The parts of a reply */
+/** The parts of a reply. Together they hold every line without a quote mark. */
 export interface ReplyParts {
-  /** What the person wrote above the first sign of a quote */
+  /** The lines that may hold the decision, above anything that resembles a quote */
   own: string
-  /** Unmarked text from there on. Its author is unknown. */
-  below: string
-  /** Signatures and legal footers */
-  signature: string
+  /** All later lines. They can stop an approval. */
+  rest: string
+  /** Legal footers and the subject of the request, which do not limit an approval */
+  harmless: string
 }
 
 // =============================================================================
 // Text sent in the request
 // =============================================================================
 
+/** The email that a reply answers, as `generateApprovalEmail()` returned it */
+export interface SentEmail {
+  subject?: string
+  text?: string
+  html?: string
+}
+
 const LONG_RUN = 5
 const SHORT_RUN = 3
 
-/** Runs of words from the request, which are never the words of the approver */
-export interface SentPhrases {
-  /** Runs long enough to recognize any part of the email that was sent */
+export interface SentWords {
+  /**
+   * Versions of the email, each as the texts that it consists of. A text is a list of
+   * words between spaces. The template has several, with the unknown request between them.
+   */
+  copies: string[][]
+  subject: string
+  /** Links in the email, which some mail clients write into the text */
+  links: Set<string>
+  /** Runs of words from the email or the template */
   long: Set<string>
-  /** Shorter runs from this request. The template says "approve this request", as a person may. */
+  /** Shorter runs from this email only. The template says "approve this request", as a person may. */
   short: Set<string>
 }
 
+const URL_PATTERN = /https?:\/\/[^\s<>"]+/gi
+
 const wordsOf = (text: string): string[] =>
   text
+    .replace(URL_PATTERN, ' ')
     .normalize('NFKC')
     .toLowerCase()
     .match(/[\p{L}\p{N}]+/gu) ?? []
 
-function* runs(words: string[], length: number): Generator<[start: number, run: string]> {
-  for (let i = 0; i + length <= words.length; i++) {
-    yield [i, words.slice(i, i + length).join(' ')]
-  }
+const joined = (words: string[]) => ` ${words.join(' ')} `
+
+function runsOf(words: string[], length: number): string[] {
+  return words.slice(length - 1).map((_, i) => words.slice(i, i + length).join(' '))
 }
 
-/** Index the texts of the template and of the email that was sent */
-export function sentPhrases(template: string[], sent: string[]): SentPhrases {
-  const collect = (texts: string[], length: number) =>
-    new Set(texts.flatMap((text) => [...runs(wordsOf(text), length)].map(([, run]) => run)))
-  const common = collect(template, SHORT_RUN)
+/** Stands for the parts of the template that differ for each request */
+export const UNKNOWN = 'xunknownx'
+
+/** Index the email that was sent, or else the template that all of them share */
+export function readSent(template: SentEmail[], sent: SentEmail | undefined): SentWords {
+  const bodies = ({ text = '', html = '' }: SentEmail) =>
+    [text, htmlToText(html).text].map(wordsOf).filter((words) => words.length > 0)
+  const known = template.flatMap(bodies)
+  const own = sent ? bodies(sent) : []
+  const subject = wordsOf(sent?.subject ?? '')
+  const common = new Set(known.flatMap((words) => runsOf(words, SHORT_RUN)))
+  const source = `${sent?.text ?? ''} ${sent?.html ?? ''}`.replace(/&amp;/g, '&')
   return {
-    long: collect([...template, ...sent], LONG_RUN),
-    short: new Set([...collect(sent, SHORT_RUN)].filter((run) => !common.has(run))),
+    copies: sent
+      ? own.map((words) => [joined(words)])
+      : known.map((words) =>
+          joined(words)
+            .split(` ${UNKNOWN} `)
+            .filter((part) => part.trim())
+            .map((part) => ` ${part.trim()} `)
+        ),
+    subject: joined(subject),
+    links: new Set(source.match(URL_PATTERN) ?? []),
+    long: new Set([...known, ...own, subject].flatMap((words) => runsOf(words, LONG_RUN))),
+    short: new Set(
+      [...own, subject]
+        .flatMap((words) => runsOf(words, SHORT_RUN))
+        .filter((run) => !common.has(run))
+    ),
   }
 }
 
-/** For each line, how many of its words belong to a run of `length` words in `phrases` */
-function countSentWords(words: string[][], phrases: Set<string>, length: number): number[] {
-  const lineOf = words.flatMap((line, index) => line.map(() => index))
-  const counts = words.map(() => 0)
-  let counted = 0
-  for (const [start, run] of runs(words.flat(), length)) {
-    if (!phrases.has(run)) continue
-    for (let i = Math.max(start, counted); i < start + length; i++) counts[lineOf[i]!]!++
-    counted = start + length
+/** The words of a reply, with the line of each */
+class ReplyWords {
+  private readonly words: string[]
+  private readonly lineOf: number[]
+  private readonly text: string
+  /** Where each word starts in the text, and the reverse */
+  private readonly offsets: number[] = []
+  private readonly wordAt = new Map<number, number>()
+
+  constructor(private readonly lines: string[][]) {
+    this.words = lines.flat()
+    this.lineOf = lines.flatMap((line, index) => line.map(() => index))
+    this.text = joined(this.words)
+    let offset = 0
+    this.words.forEach((word, index) => {
+      this.offsets.push(offset)
+      this.wordAt.set(offset, index)
+      offset += word.length + 1
+    })
   }
-  return counts
+
+  /** The lines that contain a run of words from a set */
+  linesWith(phrases: Set<string>, length: number): Set<number> {
+    const found = new Set<number>()
+    runsOf(this.words, length).forEach((run, start) => {
+      if (!phrases.has(run)) return
+      for (let i = start; i < start + length; i++) found.add(this.lineOf[i]!)
+    })
+    return found
+  }
+
+  /** The lines of which every word belongs to one copy of the texts, in order, after a line */
+  copyOf(texts: string[], after: number): Set<number> {
+    const counts = new Map<number, number>()
+    let word = this.lineOf.findIndex((line) => line >= after)
+    for (const text of texts) {
+      if (word < 0 || !text.trim()) return new Set()
+      const offset = this.offsets[word]
+      const found = offset === undefined ? -1 : this.text.indexOf(text, offset)
+      if (found < 0) return new Set()
+      const start = this.wordAt.get(found)!
+      word = start + text.trim().split(' ').length
+      for (let i = start; i < word; i++) {
+        counts.set(this.lineOf[i]!, (counts.get(this.lineOf[i]!) ?? 0) + 1)
+      }
+    }
+    return new Set(
+      [...counts]
+        .filter(([line, count]) => count === this.lines[line]!.length)
+        .map(([line]) => line)
+    )
+  }
 }
 
 // =============================================================================
@@ -88,25 +176,22 @@ const MAX_ATTRIBUTION_LINES = 8
 
 const startsAttribution = (line: string) => ATTRIBUTION_START.test(line) && /[\d@]/.test(line)
 
-/** The index after the attribution that starts at a line, such as "On Monday, Ann wrote:" */
-function attributionEnd(lines: string[], start: number): number | undefined {
-  if (!startsAttribution(lines[start]!)) return undefined
+/** Whether an attribution starts at a line, such as "On Monday, Ann wrote:" */
+function isAttribution(lines: string[], start: number): boolean {
+  if (!startsAttribution(lines[start]!)) return false
   let verb = false
   for (let i = start; i < Math.min(lines.length, start + MAX_ATTRIBUTION_LINES); i++) {
     const line = lines[i]!
-    if (!line.trim() || (i > start && startsAttribution(line))) return undefined
+    if (!line.trim() || (i > start && startsAttribution(line))) return false
     verb ||= ATTRIBUTION_VERB.test(line)
-    if (verb && line.trimEnd().endsWith(':')) return i + 1
+    if (verb && line.trimEnd().endsWith(':')) return true
   }
-  return undefined
+  return false
 }
 
 const HEADER_START = /^\s*[*_]*(?:From|Von|De|Da|Van|Från|Fra)\s*:/i
 const HEADER =
   /^\s*[*_]*(?:From|Von|De|Da|Van|Från|Fra|Sent|Date|To|Cc|Subject|Gesendet|Datum|An|Betreff|Envoyé|À|Objet|Enviado|Fecha|Para|Asunto|Assunto|Inviato|Data|A|Oggetto|Verzonden|Aan|Onderwerp|Skickat|Till|Ämne|Sendt|Til|Emne)\s*:/i
-
-/** Headers end at an empty line, but HTML may lose it */
-const MAX_HEADER_LINES = 12
 
 function startsHeaders(lines: string[], start: number): boolean {
   return (
@@ -121,10 +206,6 @@ const QUOTE_SIGNS = [
   /^\s*(?:-{4,}|_{4,}|={4,})/,
   /^\s*-{2,}\s*(?:Original Message|Original Appointment|Forwarded message|Ursprüngliche Nachricht|Message d'origine|Mensaje original)\b/i,
   /^\s*Begin forwarded message:/i,
-  // The request that this transport sent, quoted without any marker
-  /(?:^|- )\s*Approval Required\s*$/i,
-  /\b(?:APPROVED|REJECTED) - to (?:approve|reject) this request/i,
-  /^\s*Request ID:/i,
 ]
 
 /** Longer lines hold a paragraph, and some patterns would be slow on them */
@@ -134,8 +215,7 @@ const MAX_SIGN_LENGTH = 1000
 // Signatures and legal footers
 // =============================================================================
 
-const SIGNATURE_START = /^--\s*$/
-const DEVICE_SIGNATURE = /^\s*(?:Sent from (?:my|Mail|Outlook|Yahoo)\b|Get Outlook for\b)/i
+const SIGNATURE = /^(?:--\s*|\s*(?:Sent from (?:my|Mail|Outlook|Yahoo)\b|Get Outlook for\b).*)$/i
 
 const FOOTER_START =
   /^\W*(?:(?:confidentiality|legal|privacy)\s+notice|disclaimer|this\s+(?:e-?mail|message|communication|transmission)|the\s+(?:information|contents?))\b/i
@@ -178,62 +258,61 @@ function footerEnd(lines: string[], words: string[][], start: number): number | 
 // Splitting
 // =============================================================================
 
-/** Separate a reply into the person's own words, their signature, and what is quoted */
-export function splitReply(content: string, sent: SentPhrases): ReplyParts {
+const SUBJECT_LABELS = 'subject betreff objet asunto assunto oggetto onderwerp ämne emne'.split(' ')
+const SUBJECT_PREFIXES = ['', 're ', 'aw ', 'sv ', 'fw ', 'fwd ', 'wg ', 'tr ']
+
+/** Separate a reply into the lines that may decide and those that can only object */
+export function splitReply(content: string, sent: SentWords): ReplyParts {
   const lines = content.split('\n')
   const words = lines.map(wordsOf)
-  const sentWords = countSentWords(words, sent.long, LONG_RUN)
-  const requestWords = countSentWords(words, sent.short, SHORT_RUN)
+  const reply = new ReplyWords(words)
+
+  const repeated = reply.linesWith(sent.long, LONG_RUN)
+  for (const line of reply.linesWith(sent.short, SHORT_RUN)) repeated.add(line)
+
+  const sign = lines.findIndex(
+    (line, i) =>
+      isAttribution(lines, i) ||
+      startsHeaders(lines, i) ||
+      QUOTE_SIGNS.some((pattern) => pattern.test(line.slice(0, MAX_SIGN_LENGTH)))
+  )
+  let copy = new Set<number>()
+  let subject = new Set<number>()
+  if (sign >= 0) {
+    for (const texts of sent.copies) if (!copy.size) copy = reply.copyOf(texts, sign)
+    for (const label of SUBJECT_LABELS) {
+      for (const prefix of SUBJECT_PREFIXES) {
+        if (!subject.size)
+          subject = reply.copyOf([` ${label} ${prefix}${sent.subject.trim()} `], sign)
+      }
+    }
+  }
 
   const own: string[] = []
-  const below: string[] = []
-  const signature: string[] = []
-  let quoted = false
-  let signed = false
-  let headersEnd = 0
-
-  for (let i = 0; i < lines.length; ) {
+  const rest: string[] = []
+  const harmless: string[] = []
+  let deciding = true
+  for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    const short = line.slice(0, MAX_SIGN_LENGTH)
-    const attribution = attributionEnd(lines, i)
-    if (!line.trim()) headersEnd = 0
-    else if (startsHeaders(lines, i)) headersEnd = i + MAX_HEADER_LINES
-    const header = i < headersEnd && HEADER.test(line)
-    const footer = footerEnd(lines, words, i)
+    const end = footerEnd(lines, words, i)
+    if (i === sign || repeated.has(i) || end !== undefined || SIGNATURE.test(line)) deciding = false
 
-    quoted ||=
-      attribution !== undefined ||
-      header ||
-      sentWords[i]! > 0 ||
-      requestWords[i]! > 0 ||
-      QUOTE_SIGNS.some((sign) => sign.test(short))
-
-    if (footer !== undefined) {
-      signature.push(...lines.slice(i, footer))
-      i = footer
-    } else if (attribution !== undefined) {
-      const text = lines.slice(i, attribution)
-      // The person's own words could look like an attribution
-      if (hasQualifier(text.join('\n'))) below.push(...text)
-      i = attribution
-    } else if (header) {
-      i++
-    } else {
-      if (!quoted) {
-        signed ||= SIGNATURE_START.test(line)
-        const device = DEVICE_SIGNATURE.test(line) && !hasQualifier(line)
-        ;(signed || device ? signature : own).push(line)
-      } else if (!/^\s*>/.test(line)) {
-        const count = words[i]!.length
-        const known = count > 0 && sentWords[i] === count
-        const divider = count === 0 && /^[\s\-_=*]*$/.test(line)
-        if (!known && !divider) below.push(line)
-      }
-      i++
+    if (end !== undefined) {
+      harmless.push(...lines.slice(i, end))
+      i = end - 1
+    } else if (deciding) {
+      own.push(line)
+    } else if (copy.has(i) && !/\p{Extended_Pictographic}/u.test(line)) {
+      // The words were sent, but a link in the line may not have been
+      harmless.push(...(line.match(URL_PATTERN) ?? []).filter((link) => !sent.links.has(link)))
+    } else if (subject.has(i)) {
+      harmless.push(line)
+    } else if (!/^\s*>/.test(line) && line.trim()) {
+      rest.push(line)
     }
   }
   const join = (part: string[]) => part.join('\n').trim()
-  return { own: join(own), below: join(below), signature: join(signature) }
+  return { own: join(own), rest: join(rest), harmless: join(harmless) }
 }
 
 // =============================================================================
@@ -370,11 +449,12 @@ export function htmlToText(html: string): ReplyText {
           if (name === 'blockquote') quotes = Math.max(0, quotes + (closes ? -1 : 1))
           if (['id', 'class'].some((key) => QUOTE_ELEMENT.test(attributes.get(key) ?? ''))) {
             flush()
-            if (!hiding) visible.push('__________')
+            if (!hiding) visible.push('>')
           }
-          // Mail clients send some emoji as images
-          const alt = name === 'img' ? attributes.get('alt') ?? '' : ''
+          // Mail clients send some emoji as images. Other descriptions are not typed text.
+          const alt = (name === 'img' && attributes.get('alt')?.replace(/\s+/g, ' ').trim()) || ''
           if (!/[\p{L}\p{N}]/u.test(alt)) add(alt)
+          else if (!quotes) hidden.push(alt)
           if (hiding) {
             if (name === hiding.name) hiding.depth += closes ? -1 : 1
             if (hiding.depth === 0) {

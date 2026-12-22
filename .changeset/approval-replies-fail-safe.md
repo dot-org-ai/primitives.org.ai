@@ -24,13 +24,17 @@ Only text above the first sign of a quoted or forwarded message can approve. The
 requester wrote the quoted text, and a mail client that wraps long lines leaves parts
 of it without a quote mark. Text below that sign, and struck-out or hidden HTML, can
 stop an approval but never give one. **A decision written below the quote no longer
-counts**, so ask that person to write it at the top. Signatures, legal footers and
-unmarked quotes are kept in `notes`.
+counts**, so ask that person to write it at the top.
+
+Every line without a quote mark is checked for conditions and kept in `notes`, also one
+that looks like a mail header or a signature, or repeats the request. The one exception
+is a full copy of the request below a quote sign, as Outlook makes. Legal footers are
+kept in `notes` but do not stop an approval.
 
 `parseApprovalReply(email, { sent })` and `parseReply(email, { sent })` accept the email
-that was sent, and never read its words as the approver's. `HumanRequestProcessor` does
-this itself. Without `sent`, a condition in an unmarked quote, as Outlook makes, stops
-the approval. A body longer than 200,000 characters gives no decision.
+that was sent, so that its words never approve and its full copy is recognized.
+`HumanRequestProcessor` does this itself. Without `sent`, a condition or question in a
+request that Outlook quotes stops the approval. A body longer than 200,000 characters gives no decision.
 
 Request and notification emails now escape the keys and values of `context` and
 `metadata`, which were inserted into the HTML unchanged.

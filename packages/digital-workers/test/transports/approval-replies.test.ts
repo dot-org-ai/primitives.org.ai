@@ -53,7 +53,8 @@ describe('approval replies', () => {
     'APPROVED\n\nLooks good, proceed with deployment.',
     'APPROVED\nNo concerns.',
     'APPROVED\n\nThanks,\nMax',
-    'APPROVED\n\n-- \nAnn Lee\nNot a lawyer. Questions? Call me.',
+    'APPROVED\n\n-- \nAnn Lee\nHead of Finance, +1 555 0100',
+    'OK\n-- \nAnn Lee',
     'APPROVED\n\nSent from my iPhone',
     'APPROVED\nDetails: https://example.com/a?b=1',
   ])('approves %j', (text) => {
@@ -164,15 +165,16 @@ describe('approval replies', () => {
     // An unusual condition on a later line still approves, so callers must show the notes
     expect(parse('Hi Bob,\n\nAPPROVED\n\nThe blue one.')).toMatchObject({
       approved: true,
-      notes: 'The blue one.',
+      notes: 'Hi Bob,\nThe blue one.',
     })
     expect(parse('REJECTED: too expensive\nAsk again in May.').notes).toBe(
       'too expensive\nAsk again in May.'
     )
     expect(parse("I don't approve this, it is too expensive").notes).toContain('too expensive')
-    expect(
-      parse(`APPROVED\n\nOn Mon, 5 Jan 2026 Bot <a@b.co> wrote:\n${quoted}`)
-    ).not.toHaveProperty('notes')
+    expect(parse(`APPROVED\n\nOn Mon, 5 Jan 2026 Bot <a@b.co> wrote:\n${quoted}`).notes).toBe(
+      'On Mon, 5 Jan 2026 Bot <a@b.co> wrote:'
+    )
+    expect(parse(`APPROVED\n\n${quoted}`)).not.toHaveProperty('notes')
   })
 })
 
@@ -194,7 +196,6 @@ describe('quoted text', () => {
       `From: Bot <bot@example.com>\nSent: Monday, January 5, 2026\nTo: Ann\nSubject: x\n\n${sent.text}`,
     ],
     ['Outlook in German', `Von: Bot\nGesendet: Montag\nAn: Ann\n\n${sent.text}`],
-    ['no marker', sent.text],
   ]
 
   it.each(quotes)('ignores the request quoted by %s', (_name, quote) => {
@@ -203,6 +204,11 @@ describe('quoted text', () => {
     // An empty reply must not pick up the instructions that it quotes
     expect(parse(quote).isApprovalResponse).toBe(false)
     expect(parse(`\n\n${quote}`).isApprovalResponse).toBe(false)
+  })
+
+  it('takes no decision above a copy of the request without any marker', () => {
+    expect(parse(sent.text).isApprovalResponse).toBe(false)
+    expect(parse(`APPROVED\n\n${sent.text}`).isApprovalResponse).toBe(false)
   })
 
   it('reads a second thought below the quote, but no decision', () => {

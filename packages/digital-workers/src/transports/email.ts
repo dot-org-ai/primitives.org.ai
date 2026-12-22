@@ -18,7 +18,7 @@ import { registerTransport } from '../transports.js'
 import type { WorkerRef, ApprovalResult, ContactChannel } from '../types.js'
 import { generateRequestId } from '../utils/id.js'
 import { readApprovalDecision } from '../utils/decision.js'
-import { htmlToText, sentPhrases, splitReply, type SentPhrases } from './email-reply.js'
+import { htmlToText, readSent, splitReply, UNKNOWN, type SentEmail } from './email-reply.js'
 
 // =============================================================================
 // Email Provider Interface (Provider-Agnostic)
@@ -172,8 +172,9 @@ export interface ParsedEmailReply {
   /** The approval request ID, absent when the email has none or names several */
   requestId?: string
   /**
-   * All other text of the reply, except marked quotes. It includes signatures and
-   * unmarked quotes, and may hold a condition, so show it to a person.
+   * Every other line of the reply that has no quote mark, such as a greeting, mail headers
+   * or a signature. One full copy of the request is left out. The notes may hold a
+   * condition that was not recognized, so show them to a person.
    */
   notes?: string
   /** The unverified From header. Check it against whoever was asked. */
@@ -592,37 +593,27 @@ Request ID: ${requestData.requestId}`
  */
 const MAX_BODY_LENGTH = 200_000
 
-/** The email that a reply answers, as `generateApprovalEmail()` returned it */
-export interface SentEmail {
-  subject?: string
-  text?: string
-  html?: string
-}
+export type { SentEmail }
 
 export interface ParseReplyOptions {
   /**
-   * The request that was sent. Its words then never count as the approver's, even when
-   * a mail client quotes them without any mark. Without it, a condition in an unmarked
-   * quote can stop an approval.
+   * The request that was sent. Its words then never approve, and an unmarked quote of the
+   * whole email does not stop an approval. Without it, conditions and questions in the
+   * request do, when the mail client does not mark the quote.
    */
   sent?: SentEmail
 }
 
-const textsOf = ({ subject, text, html }: SentEmail): string[] =>
-  [subject, text, html && htmlToText(html).text].filter((part) => !!part) as string[]
+let templates: SentEmail[] | undefined
 
-let template: string[] | undefined
-
-/** The phrases that identify text from our own request email */
-function phrasesOf(sent: SentEmail | undefined): SentPhrases {
-  if (!template) {
-    const data = { requestId: '', request: '' }
-    const links = { approveUrl: '#', rejectUrl: '#' }
-    template = [generateApprovalEmail('', data), generateApprovalEmail('', data, links)].flatMap(
-      textsOf
-    )
-  }
-  return sentPhrases(template, sent ? textsOf(sent) : [])
+/** Our request email with unknown content, with and without buttons */
+function requestTemplates(): SentEmail[] {
+  const data = { requestId: UNKNOWN, request: UNKNOWN }
+  const links = { approveUrl: '#', rejectUrl: '#' }
+  return (templates ??= [
+    generateApprovalEmail(UNKNOWN, data),
+    generateApprovalEmail(UNKNOWN, data, links),
+  ])
 }
 
 /**
@@ -652,7 +643,7 @@ function findRequestId(subject: string, content: string): string | undefined {
  * quoted or forwarded message. Text below that sign can stop an approval but never
  * give one. When `isApprovalResponse` is false, record nothing and ask the person
  * again to write the decision at the top. Show `notes` to a person before acting:
- * they hold all other text, including the signature.
+ * they hold every other line that has no quote mark, except a full copy of the request.
  *
  * This does not know who was asked. Before acting on the result, check that
  * the email passed sender authentication (SPF, DKIM or DMARC), that `from` is
@@ -669,22 +660,26 @@ export function parseApprovalReply(
     return { isApprovalResponse: false, from, repliedAt: new Date(), rawContent }
   }
 
-  const phrases = phrasesOf(options.sent)
+  const sent = readSent(requestTemplates(), options.sent)
   const read = (body: string, hidden = '') => {
-    const { own, below, signature } = splitReply(body, phrases)
-    const decision = readApprovalDecision(own, [hidden, below].join('\n').trim())
-    if (decision.approved !== undefined && signature) {
-      decision.notes = [decision.notes, signature].filter(Boolean).join('\n')
-    }
-    return decision
+    const { own, rest, harmless } = splitReply(body, sent)
+    const decision = readApprovalDecision(own, joinLines(rest, hidden))
+    const all = joinLines(decision.notes, harmless)
+    return decision.approved !== undefined && all ? { ...decision, notes: all } : decision
   }
 
   const shown = htmlToText(html)
   const content = text.trim() ? text.replace(/\r\n?/g, '\n') : shown.text
   let decision = text.trim() ? read(content) : read(shown.text, shown.hidden)
-  // The plain text version does not show what was struck out or hidden
   if (decision.approved && text.trim() && html.trim()) {
-    if (!read(shown.text, shown.hidden).approved) decision = {}
+    // The plain text version does not show what was struck out or hidden, or images
+    const other = read(shown.text, shown.hidden)
+    const plain = content.replace(/\s+/g, ' ')
+    const missing = (other.notes ?? '')
+      .split('\n')
+      .filter((line) => !plain.includes(line.replace(/\s+/g, ' ').trim()))
+    const notes = joinLines(decision.notes, ...missing)
+    decision = other.approved ? { approved: true, ...(notes && { notes }) } : {}
   }
   const { approved, notes } = decision
   const requestId = findRequestId(email.subject || '', content)
@@ -1158,6 +1153,8 @@ function escapeHtml(text: string): string {
   }
   return text.replace(/[&<>"']/g, (char) => map[char] || char)
 }
+
+const joinLines = (...parts: Array<string | undefined>): string => parts.filter(Boolean).join('\n')
 
 /**
  * Truncate text to a maximum length
