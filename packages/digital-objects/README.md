@@ -36,6 +36,14 @@ to any record owned by the same writer. A retry returns its original receipt
 before either comparison. `get` returns the latest record version. Use `links`
 for live edges and `history` for replay. The version journal retains tombstones.
 
+Owners that enable `maxBatchSize` also support `getMany(route, keys)`. Verify
+read permission and routing for every `{ type, id }` at the gateway. One read
+grant covers up to `maxBatchSize` keys, at most 64, and returns `{ committed, rows }` at one owner head.
+Rows preserve order, duplicates, tombstones and `null` for missing records.
+Responses above 1 MiB of UTF-8 JSON fail with `batch_too_large`. Guard a
+dependent write with `expectedHead: committed` and retry the whole decision
+after a head conflict.
+
 History and delivery stop at the largest requested prefix fitting 2 MiB of
 serialized UTF-8 rows, including array punctuation. Continue from the last
 returned sequence up to the pinned head, even after a short page. Empty
