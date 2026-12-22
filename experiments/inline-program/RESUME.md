@@ -5344,3 +5344,25 @@ scalar terminal. Four malformed sources unexecuted (let/rebind,
 second alias, wrong shape, unused alias/direct borrow). Scoped
 Node/Bun 2/2 each. No asserted source admission/authority until
 paired actual candidate, and no runtime semantics edits by auditor.
+
+### Exact readonly alias borrow audit
+
+P `6c6577511ccf167b37101bb3151eba51ad08eaa5` / RPC
+`fbaa3d70788adeb94fc9b629beed06029a2162bd` independently archived
+`alias-borrow-audit.n4xRzD`. Experiment-only Node/Bun
+`structural-esm-linked-alias-record-borrow.test.mjs
+structural-esm-linked-alias-record-borrow-oracle.test.mjs` 4/4
+each, local dependent files, DO_NOT_TRACK. Independent oracle
+byte-identical. Primitive diff validation-only, exact one readonly
+alias ownership/source checked; no new execution operation, borrow
+permission or mutation authority added by static summary. Prepared
+20s broad still nonterminal at audit.
+
+Prospective one synchronous protected region close: ideally sole
+borrow remains terminal in caller's try, cleanup receives only
+scalar Completion after helper returns, owned Record borrow must
+already cease, unrelated scalar cleanup may preserve/override.
+If protected region inside callee instead, validate exact scoped
+leaf no lifetime widening and no alias/reference escape. Current
+contract rejects such shapes; no native authoring until shared
+reducer and exact grammar confirmed.
