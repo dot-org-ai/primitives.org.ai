@@ -124,7 +124,7 @@ export function calculateCAC(marketingSpend: number, newCustomers: number): numb
 /**
  * Calculate customer lifetime value (LTV)
  *
- * @deprecated Use `calculateLTVMetric`. It takes a monthly churn fraction, not a lifetime.
+ * @deprecated Use `calculateLTVMetric`. It takes a monthly churn rate, not a lifetime.
  */
 export function calculateLTV(
   averageRevenuePerCustomer: number,

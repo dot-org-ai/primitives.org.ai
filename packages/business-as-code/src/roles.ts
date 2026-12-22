@@ -615,32 +615,38 @@ export function canDelegateTask(role: BusinessRole, taskType: string): boolean {
 }
 
 /**
- * Find the best role for a task based on routing rules
+ * Find the first routing rule for a task that the candidate in `context` satisfies.
+ *
+ * `level`, `skills` and `permissions` describe the candidate. Each one is checked against the
+ * rule only when given, and permissions must match exactly. An amount above a rule's
+ * `escalateAbove` moves the task to the `escalateTo` rule. If the candidate does not satisfy that
+ * rule, the result is `undefined`.
  */
 export function findRoleForTask(
   taskType: string,
   rules: TaskRoutingRule[],
-  context?: { amount?: number; skills?: string[] }
+  context?: { amount?: number; level?: number; skills?: string[]; permissions?: string[] }
 ): TaskRoutingRule | undefined {
   const matchingRules = rules.filter((rule) => rule.taskType === taskType)
 
-  if (matchingRules.length === 0) return undefined
+  const includesAll = (held: string[] | undefined, required: string[] | undefined) =>
+    !held || !required || required.every((item) => held.includes(item))
+  const satisfies = (rule: TaskRoutingRule) =>
+    (context?.level === undefined || context.level >= (rule.requiredLevel ?? -Infinity)) &&
+    includesAll(context?.skills, rule.requiredSkills) &&
+    includesAll(context?.permissions, rule.requiredPermissions)
 
   // If there's an amount and escalation rules, check those
   if (context?.amount) {
     for (const rule of matchingRules) {
       if (rule.escalateAbove && context.amount > rule.escalateAbove) {
-        // Find the escalated rule
-        const escalatedRule = rules.find(
-          (r) => r.taskType === taskType && r.requiredRole === rule.escalateTo
-        )
-        if (escalatedRule) return escalatedRule
+        const escalatedRules = matchingRules.filter((r) => r.requiredRole === rule.escalateTo)
+        if (escalatedRules.length > 0) return escalatedRules.find(satisfies)
       }
     }
   }
 
-  // Return the first matching rule
-  return matchingRules[0]
+  return matchingRules.find(satisfies)
 }
 
 /**

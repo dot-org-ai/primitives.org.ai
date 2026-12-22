@@ -882,20 +882,17 @@ export function getApprovalChainForRequest(
  * Find manager for a position (follows reportsTo chain)
  */
 export function findManager(org: Organization, positionId: string): Position | null {
-  // Find the position
-  for (const dept of org.departments || []) {
-    for (const team of dept.teams || []) {
-      const position = team.positions?.find((p) => p.id === positionId)
-      if (position?.reportsTo) {
-        // Find the manager position
-        for (const d of org.departments || []) {
-          for (const t of d.teams || []) {
-            const manager = t.positions?.find((p) => p.id === position.reportsTo)
-            if (manager) return manager
-          }
-        }
-      }
-    }
+  const teams = [
+    ...(org.departments ?? []).flatMap((dept) => dept.teams ?? []),
+    ...(org.teams ?? []),
+  ]
+  const positions = teams.flatMap((team) => team.positions ?? [])
+
+  // A position can be listed twice; the first listing with a manager on record wins.
+  for (const position of positions) {
+    if (position.id !== positionId || !position.reportsTo) continue
+    const manager = positions.find((p) => p.id === position.reportsTo)
+    if (manager) return manager
   }
   return null
 }

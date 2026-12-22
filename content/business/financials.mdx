@@ -72,7 +72,7 @@ const ebitdaMargin = calculateEBITDAMargin(1000000, 250000)
 ## SaaS Metrics
 
 ```typescript
-import { calculateMRR, calculateARR, calculateLTV, calculateCAC, calculateLTVtoCAC } from 'business-as-code'
+import { calculateMRR, calculateARR, calculateLTVMetric, calculateCAC, calculateLTVtoCAC } from 'business-as-code'
 
 // Monthly Recurring Revenue
 const mrr = calculateMRR(subscriptions)
@@ -83,8 +83,9 @@ const arr = calculateARR(mrr)
 // MRR × 12
 
 // Customer Lifetime Value
-const ltv = calculateLTV(avgRevenue, churnRate)
-// Average revenue / churn rate
+// churnRate is a monthly fraction (0.05 is 5%). To pass a percentage, use customerChurnRate.
+const ltv = calculateLTVMetric({ arpu: 99, grossMargin: 80, churnRate: 0.05 }).value
+// (Average revenue × gross margin) / churn rate
 
 // Customer Acquisition Cost
 const cac = calculateCAC(marketingSpend, newCustomers)

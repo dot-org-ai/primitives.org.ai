@@ -309,6 +309,11 @@ describe('KPIs', () => {
       expect(formatValue(testKpi)).toMatch(/\$1,234\.56/)
     })
 
+    it('uses the symbol of the currency', () => {
+      expect(formatValue({ name: 'Revenue', unit: 'EUR', current: 5 })).toBe('€5')
+      expect(formatValue({ name: 'Revenue', unit: 'gbp', current: 5 })).toBe('£5')
+    })
+
     it('should format with percent unit', () => {
       const testKpi: KPIDefinition = { name: 'Growth', unit: 'percent', current: 25.5 }
       expect(formatValue(testKpi)).toBe('25.5%')

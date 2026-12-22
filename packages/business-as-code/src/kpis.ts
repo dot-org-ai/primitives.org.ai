@@ -275,9 +275,11 @@ export function formatValue(kpi: KPIDefinition, value?: number): string {
 
   switch (kpi.unit.toLowerCase()) {
     case 'usd':
-    case 'eur':
-    case 'gbp':
       return `$${formatted}`
+    case 'eur':
+      return `€${formatted}`
+    case 'gbp':
+      return `£${formatted}`
     case 'percent':
     case '%':
       return `${formatted}%`

@@ -125,6 +125,9 @@ describe('CalculatedMetrics', () => {
   it('should have efficiency calculated metrics', () => {
     expect(CalculatedMetrics.cac).toBeDefined()
     expect(CalculatedMetrics.ltv).toBeDefined()
+    // Both rates are percentages, so the division by 100 cancels out.
+    expect(CalculatedMetrics.ltv?.expression).toBe('arpu * grossMargin / customerChurnRate')
+    expect(CalculatedMetrics.ltv?.measures).toEqual(['arpu', 'grossMargin', 'customerChurnRate'])
     expect(CalculatedMetrics.ltvCacRatio).toBeDefined()
   })
 

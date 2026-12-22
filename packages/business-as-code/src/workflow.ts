@@ -2,6 +2,7 @@
  * Workflow definition (automation sequences)
  */
 
+import { readField, runCondition } from './condition.js'
 import type { WorkflowDefinition, WorkflowAction, WorkflowTrigger } from './types.js'
 
 /**
@@ -166,11 +167,11 @@ export function isWebhookTrigger(trigger: WorkflowTrigger): boolean {
  */
 export function parseWaitDuration(duration: string): number {
   const match = duration.match(
-    /(\d+)\s*(ms|millisecond|milliseconds|s|second|seconds|m|minute|minutes|h|hour|hours|d|day|days)/
+    /(\d+(?:\.\d+)?)\s*(ms|millisecond|milliseconds|s|second|seconds|m|minute|minutes|h|hour|hours|d|day|days)\b/
   )
   if (!match) return 0
 
-  const value = parseInt(match[1] || '0', 10)
+  const value = parseFloat(match[1] || '0')
   const unit = match[2]
 
   switch (unit) {
@@ -200,27 +201,20 @@ export function parseWaitDuration(duration: string): number {
 }
 
 /**
- * Evaluate condition (simple implementation)
+ * Evaluate a workflow condition against context values.
  *
- * @deprecated Use `WorkflowBuilder.when` from `ai-workflows`. This one passes the
- * condition to `eval`, so never give it untrusted input.
+ * A condition may use field paths (`customer.plan` or `{{customer.plan}}`), numbers, quoted
+ * strings, `true`, `false`, `null`, `undefined`, the comparisons `===`, `!==`, `==`, `!=`, `>`,
+ * `>=`, `<` and `<=`, the operators `&&`, `||` and `!`, and parentheses. Paths read own properties
+ * only. The condition is false when the first name or a parent in a path does not exist. A missing
+ * last name reads as `undefined`.
+ *
+ * @throws {SyntaxError} If the condition uses anything else, such as a call or an assignment.
+ *
+ * @deprecated Use `WorkflowBuilder.when` from `ai-workflows`.
  */
 export function evaluateCondition(condition: string, context: Record<string, unknown>): boolean {
-  // This is a simplified implementation
-  // In production, use a proper expression evaluator
-  try {
-    // Replace variable references with actual values
-    let expression = condition
-    for (const [key, value] of Object.entries(context)) {
-      const regex = new RegExp(`\\b${key}\\b`, 'g')
-      expression = expression.replace(regex, JSON.stringify(value))
-    }
-
-    // Evaluate the expression (unsafe in production - use a proper evaluator)
-    return Boolean(eval(expression))
-  } catch {
-    return false
-  }
+  return runCondition(condition, context)
 }
 
 /**
@@ -228,16 +222,9 @@ export function evaluateCondition(condition: string, context: Record<string, unk
  */
 export function fillTemplate(template: string, context: Record<string, unknown>): string {
   return template.replace(/\{\{([^}]+)\}\}/g, (_, path) => {
-    const value = getNestedValue(context, path.trim())
+    const value = readField(context, path.trim()).value
     return String(value ?? '')
   })
-}
-
-/**
- * Get nested value from object by path
- */
-function getNestedValue(obj: Record<string, unknown>, path: string): unknown {
-  return path.split('.').reduce((acc: any, part) => acc?.[part], obj)
 }
 
 /**

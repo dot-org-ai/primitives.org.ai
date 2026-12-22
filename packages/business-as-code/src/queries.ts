@@ -485,8 +485,8 @@ export const CalculatedMetrics: Record<string, CalculatedMeasure> = {
   },
   ltv: {
     name: 'ltv',
-    expression: 'arpu * grossMargin / 100 / churnRate',
-    measures: ['arpu', 'grossMargin'],
+    expression: 'arpu * grossMargin / customerChurnRate',
+    measures: ['arpu', 'grossMargin', 'customerChurnRate'],
     type: 'currency',
     description: 'Customer lifetime value',
   },
