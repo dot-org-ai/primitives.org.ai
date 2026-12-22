@@ -33,5 +33,9 @@ subscriber whose `authorize` check takes longer than 5 seconds misses that event
 This service keeps its data in memory, so there is nothing to migrate. `DatabaseDO`
 and the names of its objects are not affected.
 
-A handler passed to `on()` over RPC now receives events. Before, Workers RPC released
-it when `on()` returned, and every matching `emit()` then failed.
+A handler passed to `on()` over RPC now receives the events of its own session. Before,
+Workers RPC released it when `on()` returned, and every matching `emit()` then failed.
+Delivery to other sessions is not supported, unless a Durable Object hosts
+`DatabaseServiceCore`. Other clients can write while a handler is subscribed, and after
+its client has disconnected. The subscription ends with its session, when the connection
+is lost, or when the handler takes longer than 10 seconds.

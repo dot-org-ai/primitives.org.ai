@@ -718,6 +718,20 @@ export default class Tenants extends WorkerEntrypoint {
 The namespace is the whole boundary, so tenants that are granted the same name share
 its data. Names are 1-64 letters, digits, hyphens or underscores.
 
+#### Events over RPC
+
+A handler passed to `on()` over RPC hears the events of its own session, meaning those
+caused by calls on a service the same request opened. It hears nothing from other clients
+of `DatabaseWorker`, and does not affect their writes. Workers cannot call a handler on
+behalf of another request, so delivery across sessions needs a Durable Object: return
+`new DatabaseServiceCore({ namespace })` from a method of one, a new instance for each
+caller.
+
+A handler that throws rejects the `emit()` or write that called it, although the event
+and the record are stored. In a Durable Object that can be the write of another client. A
+lost connection does not reject the write, nor does a handler over RPC that takes longer
+than 10 seconds. Either one ends the subscription, and so does the end of the session.
+
 **Upgrading.** `open()` used to serve any name, or `default` when given none.
 
 1. Set `DATABASE_NAMESPACE` to the name your callers pass, or `default` if they pass
