@@ -117,6 +117,25 @@ describe('Team', () => {
     })
   })
 
+  it('sorts every worker type into exactly one member group', () => {
+    const team = Team({
+      id: 'mixed',
+      name: 'Mixed Team',
+      members: [
+        alice,
+        codeBot,
+        { id: 'linter', type: 'code' },
+        { id: 'drafter', type: 'generative' },
+      ],
+      contacts: {},
+    })
+    const ids = (members: WorkerRef[]) => members.map(({ id }) => id)
+
+    expect(ids(Team.aiMembers(team))).toEqual(['code_bot', 'drafter'])
+    expect(ids(Team.codeMembers(team))).toEqual(['linter'])
+    expect(ids(Team.humanMembers(team))).toEqual(['alice'])
+  })
+
   describe('Team.humanMembers', () => {
     it('should filter human members', () => {
       const team = Team({

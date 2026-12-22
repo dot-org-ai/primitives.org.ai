@@ -1,5 +1,7 @@
 /** Client contracts for digital-workers. The caller supplies the transport and endpoint. */
 
+import type { WorkerType } from './types.js'
+
 // ==================== Types ====================
 
 /** Worker instance status */
@@ -10,7 +12,7 @@ interface WorkerInstance {
   id: string
   name: string
   status: WorkerInstanceStatus
-  type: 'agent' | 'human'
+  type: WorkerType
   tier?: string | undefined
   createdAt: Date
   updatedAt: Date
@@ -31,7 +33,7 @@ interface WorkerMessage<T = unknown> {
 /** Worker spawn options */
 interface SpawnOptions {
   name?: string
-  type?: 'agent' | 'human'
+  type?: WorkerType
   tier?: string
   metadata?: Record<string, unknown>
   timeout?: number
@@ -47,7 +49,7 @@ interface ReceiveOptions {
 /** List options */
 interface ListOptions {
   status?: WorkerInstanceStatus
-  type?: 'agent' | 'human'
+  type?: WorkerType
   tier?: string
   limit?: number
   includeTerminated?: boolean

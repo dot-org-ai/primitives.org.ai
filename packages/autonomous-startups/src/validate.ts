@@ -8,6 +8,7 @@
 // route them without string-matching prose.
 // =====================================================================================
 
+import { WorkerKinds, isWorkerKind } from '@org.ai/types'
 import type { AutonomousStartup } from './startup.js'
 import type { Worker } from './composition.js'
 import type { LifecycleState } from './lifecycle.js'
@@ -46,8 +47,6 @@ const ORDINAL: Record<LifecycleState, number> = {
   dissolved: -1,
 }
 
-const WORKER_TYPES: ReadonlySet<string> = new Set(['agent', 'human'])
-
 /**
  * Validate a startup construct against the invariants of its lifecycle state. Never
  * throws — every problem is returned as a typed issue.
@@ -85,15 +84,15 @@ export function validateStartup(startup: AutonomousStartup<LifecycleState>): Val
     })
   }
 
-  // Every worker declares whether an agent or a human performs it.
+  // Every worker declares what performs its work.
   composition.workforce.forEach((worker: Worker, i: number) => {
     const type = (worker as { type?: unknown }).type
-    if (typeof type !== 'string' || !WORKER_TYPES.has(type)) {
+    if (!isWorkerKind(type)) {
       issues.push({
         code: 'worker.type.invalid',
         severity: 'error',
         path: `composition.workforce[${i}].type`,
-        message: "Each worker must declare type 'agent' or 'human' (digital-workers).",
+        message: `Each worker must declare a type (digital-workers): ${WorkerKinds.join(', ')}.`,
       })
     }
   })
@@ -102,12 +101,17 @@ export function validateStartup(startup: AutonomousStartup<LifecycleState>): Val
   // and is not held to sellable/running invariants.
   if (isLive(startup.state)) {
     // Sellable and beyond: there must be something to sell.
-    if (at >= ORDINAL.sellable && composition.offers.length === 0 && composition.products.length === 0) {
+    if (
+      at >= ORDINAL.sellable &&
+      composition.offers.length === 0 &&
+      composition.products.length === 0
+    ) {
       issues.push({
         code: 'sellable.nothing-to-sell',
         severity: 'error',
         path: 'composition',
-        message: 'A sellable startup needs at least one offer (services-as-software) or product (digital-products).',
+        message:
+          'A sellable startup needs at least one offer (services-as-software) or product (digital-products).',
       })
     }
 
@@ -117,7 +121,8 @@ export function validateStartup(startup: AutonomousStartup<LifecycleState>): Val
         code: 'running.no-workforce',
         severity: 'error',
         path: 'composition.workforce',
-        message: 'A running startup needs at least one worker to perform its work (digital-workers).',
+        message:
+          'A running startup needs at least one worker to perform its work (digital-workers).',
       })
     }
 

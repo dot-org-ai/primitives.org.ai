@@ -16,6 +16,7 @@ import type {
   ToolContext,
   ToolResult,
   Schema,
+  ToolRegistry,
 } from './types.js'
 import { registry } from './registry.js'
 
@@ -133,7 +134,8 @@ export function defineAndRegister<TInput, TOutput>(
 }
 
 /**
- * Create a tool executor with context
+ * Create a tool executor with context. It uses the global registry unless given
+ * other tools, such as `$.tools`.
  *
  * @example
  * ```ts
@@ -149,13 +151,16 @@ export function defineAndRegister<TInput, TOutput>(
  * })
  * ```
  */
-export function createToolExecutor(context: ToolContext) {
+export function createToolExecutor(
+  context: ToolContext,
+  tools: Pick<ToolRegistry, 'get' | 'query'> = registry
+) {
   return {
     /**
      * Execute a tool by ID with context tracking
      */
     async execute<TInput, TOutput>(toolId: string, input: TInput): Promise<ToolResult<TOutput>> {
-      const tool = registry.get(toolId)
+      const tool = tools.get(toolId)
 
       if (!tool) {
         return {
@@ -214,7 +219,7 @@ export function createToolExecutor(context: ToolContext) {
      * List available tools for this executor
      */
     listAvailable(): AnyTool[] {
-      return registry.query({
+      return tools.query({
         audience: context.executor.type,
       })
     },

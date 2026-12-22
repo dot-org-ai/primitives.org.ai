@@ -325,6 +325,33 @@ export const FunctionKinds = ['code', 'generative', 'agentic', 'human'] as const
  */
 export type FunctionKind = (typeof FunctionKinds)[number]
 
+/**
+ * Who or what performs work: one kind of worker per {@link FunctionKind}. The
+ * worker for an `agentic` function is an `agent`.
+ *
+ * This is the vocabulary behind `WorkerType` in `digital-workers` and
+ * `digital-tasks`. The {@link WorkerType} interface here is an entity.
+ */
+export type WorkerKind = Exclude<FunctionKind, 'agentic'> | 'agent'
+
+/** The kind of worker that performs each kind of function. */
+export const WorkerKindByFunction = {
+  code: 'code',
+  generative: 'generative',
+  agentic: 'agent',
+  human: 'human',
+} as const satisfies Record<FunctionKind, WorkerKind>
+
+/** Every {@link WorkerKind}, for validation at runtime. */
+export const WorkerKinds: readonly WorkerKind[] = FunctionKinds.map(
+  (kind) => WorkerKindByFunction[kind]
+)
+
+/** Whether a value names a {@link WorkerKind}. */
+export function isWorkerKind(value: unknown): value is WorkerKind {
+  return WorkerKinds.some((kind) => kind === value)
+}
+
 // ============================================================================
 // Things Collection Types (do-p9q)
 // ============================================================================

@@ -24,6 +24,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@org.ai/types": "workspace:*",
     "@standard-schema/spec": "^1.0.0",
     "ai-database": "workspace:*",
     "ai-functions": "workspace:*",
@@ -35,6 +36,7 @@
     "zod": "^3.23.0"
   },
   "devDependencies": {
+    "digital-products": "workspace:*",
     "human-in-the-loop": "workspace:*"
   },
   "keywords": [

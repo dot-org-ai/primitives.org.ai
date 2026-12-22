@@ -351,6 +351,24 @@ registry.remove('my-app')
 registry.clear()
 ```
 
+### On one `$`
+
+The registry above is shared by the whole process. To give products to one `$` only, extend it:
+
+```typescript
+import { $ } from 'business-as-code'
+import { products } from 'digital-products'
+
+const shop = $.extend(
+  products([
+    { type: 'app', id: 'editor', name: 'Editor', description: 'Edits text', version: '1.0.0' },
+  ])
+)
+shop.products.listByType('app')
+```
+
+`App()`, `API()` and the other typed builders also add what they build to the shared registry. Pass plain definitions, as here, to keep them out of it.
+
 ## Product Types
 
 ### App

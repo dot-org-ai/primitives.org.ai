@@ -45,7 +45,11 @@ export function createProviderRegistry(): ProviderRegistry {
     async create<T extends BaseProvider>(providerId: string, config: ProviderConfig): Promise<T> {
       const registered = providers.get(providerId)
       if (!registered) {
-        throw new Error(`Provider '${providerId}' not found. Available: ${Array.from(providers.keys()).join(', ')}`)
+        throw new Error(
+          `Provider '${providerId}' not found. Available: ${Array.from(providers.keys()).join(
+            ', '
+          )}`
+        )
       }
 
       // Validate required config
@@ -83,7 +87,9 @@ export function registerProvider<T extends BaseProvider>(
 /**
  * Get a provider from the global registry
  */
-export function getProvider<T extends BaseProvider>(providerId: string): RegisteredProvider<T> | undefined {
+export function getProvider<T extends BaseProvider>(
+  providerId: string
+): RegisteredProvider<T> | undefined {
   return providerRegistry.get<T>(providerId)
 }
 
@@ -104,13 +110,19 @@ export function listProviders(category?: ProviderCategory): RegisteredProvider[]
   return providerRegistry.list(category)
 }
 
+/** What {@link defineProvider} returns, less its registration helper. */
+export interface ProviderDefinition<T extends BaseProvider = BaseProvider> {
+  info: ProviderInfo
+  factory: ProviderFactory<T>
+}
+
 /**
  * Helper to define a provider with type safety
  */
 export function defineProvider<T extends BaseProvider>(
   info: ProviderInfo,
   factory: ProviderFactory<T>
-): { info: ProviderInfo; factory: ProviderFactory<T>; register: () => void } {
+): ProviderDefinition<T> & { register: () => void } {
   return {
     info,
     factory,

@@ -1,6 +1,6 @@
 # 0017. business-as-code owns one extensible `$`
 
-**Status** Proposed, implemented for `digital-workers`. Tracks [issue 47](https://github.com/dot-org-ai/primitives.org.ai/issues/47).
+**Status** Proposed, implemented. Tracks [issue 47](https://github.com/dot-org-ai/primitives.org.ai/issues/47).
 
 ## Context
 
@@ -52,18 +52,29 @@ describes one replayable run with an input and steps. It is now
 
 ## Inventory of existing extension functions
 
+Each registry package publishes an extension that puts its own read-only set on
+one `$`. Extending never reads or writes the process-wide registry.
+
 | Function | Verdict |
 |---|---|
-| `withWorkers`, `registerWorkerActions` | **Carried** as the `workers` extension. `withWorkers` is deprecated. |
-| `registerTool`, `registerProvider`, 18 `registerXProviders` | **Unharvested.** They fill process-wide lookup tables that tools read by ID without a `$`. |
-| `registerNoun` | **Unharvested.** `Noun()` calls it on definition. ADR 0002 keeps that registry separate. |
-| `registerProduct` | **Unharvested.** A process-wide catalog. |
-| `registerVerifier` | **Unharvested.** The predicate evaluator finds verifiers by name and has no `$`. |
-| `registerEventHandler`, `registerScheduleHandler` | **Unharvested.** They back the module-level `on` and `every`. |
+| `withWorkers`, `registerWorkerActions` | **Killed.** The `workers` extension carries both: its members are the verbs, and its `install` registers the handlers. A second way to extend a `$` is the defect this ADR removes. |
+| `registerNoun` | **Carried** as `nouns([...])`, giving `$.nouns`. `defineNoun` builds a schema without registering it. |
+| `registerProduct` | **Carried** as `products([...])`, giving `$.products`. |
+| `registerTool`, `defineAndRegister`, `registerBuiltinTools` | **Carried** as `tools([...])`, giving `$.tools`. |
+| `registerProvider`, 18 `registerXProviders`, `registerAllProviders` | **Carried** as `providers([...])`, giving `$.providers`. Each category's array, or `builtinProviders`, is the list to pass. |
+| `registerVerifier` | **Carried** as `verifiers([...])`, giving `$.verifiers`. |
+| `registerEventHandler`, `registerScheduleHandler` | **Not extensions.** They back the module-level `on` and `every`. `$.on` and `$.every` are the scoped form. |
 | `registerTimer`, `registerProcessCleanup` | **Not extensions.** Timer lifecycle, no members added to `$`. |
 
-Nothing is killed yet. Moving an unharvested registry means giving its reader a
-`$`, which changes that package's API.
+The carried registrars keep their standalone form. Each is a plain registry API that never touched a `$`, and code with no `$`
+still reads those registries: `Noun()`, the product builders, `getTool`,
+`createProvider` and the predicate evaluator.
+
+A reader that is given a `$`'s set uses only that set:
+`createToolExecutor(context, $.tools)`, `listMCPTools($.tools)` and
+`service.verify({ verifiers: $.verifiers })`. None falls back to the shared
+registry. A fallback would let one tenant's `$` run a tool, or pass a
+verification gate, that it was never given.
 
 ## Alternatives
 
@@ -79,11 +90,14 @@ Nothing is killed yet. Moving an unharvested registry means giving its reader a
 
 ## Consequences
 
+- A `$` holds one set of each kind. A second `tools([...])` throws instead of
+  replacing or merging, so combine the lists first.
+- The typed product builders, such as `App()`, still register globally as they
+  build. Pass plain definitions to `products` to avoid that.
 - Extending copies the business context shallowly. `updateContext()` reaches the
   default `$` only, and nested objects are still shared.
 - With a workflow bound, an untyped misspelling such as `$.fromat(1)` becomes a
   rejected action instead of a `TypeError`. TypeScript still reports it.
 - `$.do` over a remote alone is only as durable as that remote.
-- Issue 47 asks for the old functions to be deleted in the same change. Deleting
-  `withWorkers` and `registerWorkerActions` is a breaking release of
-  `digital-workers`, so they remain until the owner schedules it.
+- Deleting `withWorkers` and `registerWorkerActions` breaks callers of
+  `digital-workers`. A workflow that used them now needs `business-as-code`.

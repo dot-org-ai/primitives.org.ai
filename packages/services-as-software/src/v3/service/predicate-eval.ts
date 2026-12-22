@@ -27,7 +27,7 @@ import type { ProofPredicate } from 'business-as-code/finance'
 import type { StandardSchemaV1 } from '@standard-schema/spec'
 
 import type { PanelVerdict } from '../evaluator-panel.js'
-import { getVerifier } from './external-verifiers.js'
+import { getVerifier, type VerifierSet } from './external-verifiers.js'
 
 // ============================================================================
 // Public surface
@@ -92,6 +92,11 @@ export interface EvaluationContext {
    * `passed` field can establish success.
    */
   externalResults?: Record<string, unknown>
+  /**
+   * Where `external` predicates find verifiers, such as `$.verifiers`. When set,
+   * the process-wide registry is not consulted, so a missing verifier fails.
+   */
+  verifiers?: Pick<VerifierSet, 'get'>
   /** Per-item rubric breakdown read by `load-bearing-pass` + `overall-floor`. */
   rubricBreakdown?: RubricItemBreakdown[]
   /** UnmetRequirement list read by `unmet-requirements-pass`. */
@@ -277,7 +282,7 @@ async function evalExternal(
   if (cached && typeof cached === 'object' && 'passed' in cached)
     return verdict(cached, 'cached result reported failure')
 
-  const verifier = getVerifier(name)
+  const verifier = ctx.verifiers ? ctx.verifiers.get(name) : getVerifier(name)
   if (!verifier) return fail(`no verifier registered for "${name}"`)
   try {
     return verdict(await verifier.verify(predicate.spec, ctx), 'verifier reported failure')

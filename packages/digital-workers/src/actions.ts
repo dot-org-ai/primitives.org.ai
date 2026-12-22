@@ -269,29 +269,8 @@ export async function handleDo<T = unknown>(
 // Workflow Extension
 // ============================================================================
 
-/**
- * Register Worker action handlers with a workflow
- *
- * @example
- * ```ts
- * import { Workflow } from 'ai-workflows'
- * import { registerWorkerActions } from 'digital-workers'
- *
- * const workflow = Workflow($ => {
- *   registerWorkerActions($)
- *
- *   $.on.Expense.submitted(async (expense, $) => {
- *     const approval = await $.do('Worker.approve', {
- *       actor: 'system',
- *       object: manager,
- *       request: `Expense: $${expense.amount}`,
- *       via: 'slack',
- *     })
- *   })
- * })
- * ```
- */
-export function registerWorkerActions($: WorkflowContext): void {
+/** Register the handlers that the worker verbs dispatch to. */
+function registerHandlers($: WorkflowContext): void {
   // Register action handlers using the proxy pattern
   // The $ context provides event registration via $.on[Namespace][event]
   const on = $.on as Record<string, Record<string, (handler: unknown) => void>>
@@ -397,19 +376,7 @@ function workerMembers($: Pick<WorkflowContext, 'do'>): WorkerContext {
 export const workers: DollarExtension<WorkerContext, WorkflowContext> = {
   name: 'digital-workers',
   members: workerMembers,
-  install: registerWorkerActions,
-}
-
-/**
- * Copy a workflow context and add the worker verbs to the copy.
- *
- * Handlers registered through it still receive the original context, and
- * {@link registerWorkerActions} must be called separately.
- *
- * @deprecated Use `createDollar({ workflow }).extend(workers)`.
- */
-export function withWorkers($: WorkflowContext): WorkflowContext & WorkerContext {
-  return { ...$, ...workerMembers($) }
+  install: registerHandlers,
 }
 
 // ============================================================================

@@ -135,6 +135,10 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
     })
 
     it('creates a human worker type when specified', async () => {
+      const code = await core.spawn({ type: 'code' })
+      expect((await core.list({ type: 'code' })).map(({ id }) => id)).toContain(code.id)
+      expect((await core.list({ type: 'human' })).map(({ id }) => id)).not.toContain(code.id)
+
       const worker = await core.spawn({ type: 'human' })
 
       expect(worker.type).toBe('human')

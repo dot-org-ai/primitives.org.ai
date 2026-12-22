@@ -36,6 +36,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@org.ai/types": "workspace:*",
     "ai-database": "workspace:*",
     "ai-functions": "workspace:*",
     "rpc.do": "*",

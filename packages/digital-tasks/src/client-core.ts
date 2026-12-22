@@ -1,5 +1,7 @@
 /** Client contracts for digital-tasks. The caller supplies the transport and endpoint. */
 
+import type { WorkerType } from './types.js'
+
 // ============================================================================
 // Shared RPC types. The worker imports these as types only.
 // ============================================================================
@@ -17,7 +19,7 @@ export type TaskStatus =
 export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent' | 'critical'
 
 export interface WorkerRef {
-  type: 'agent' | 'human' | 'team' | 'any'
+  type: WorkerType
   id: string
   name?: string
 }

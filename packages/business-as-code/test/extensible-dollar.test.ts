@@ -138,6 +138,27 @@ describe('$ bound to a workflow', () => {
     vi.restoreAllMocks()
   })
 
+  it('preserves the workflow members when extended with workers', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    const { $: workflow } = createWorkflowRuntime()
+    const spies = {
+      send: vi.spyOn(workflow, 'send'),
+      do: vi.spyOn(workflow, 'do'),
+      log: vi.spyOn(workflow, 'log'),
+    }
+    const $ = createDollar({ workflow }).extend(workers)
+    $.on.Order.placed(() => 'placed')
+
+    $.send('Order.seen', { id: '1' })
+    expect(await $.do('Order.placed', { id: '1' })).toBe('placed')
+    $.log('checked')
+    expect(spies.send).toHaveBeenCalledWith('Order.seen', { id: '1' })
+    expect(spies.do).toHaveBeenCalledWith('Order.placed', { id: '1' })
+    expect(spies.log).toHaveBeenCalledWith('checked')
+    expect($.state).toBe(workflow.state)
+    vi.restoreAllMocks()
+  })
+
   it('gives event handlers the extended $ they were registered on', async () => {
     const runtime = createWorkflowRuntime()
     const $ = createDollar({ workflow: runtime.$ }).extend(greeter)

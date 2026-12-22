@@ -164,7 +164,7 @@ export type {
 } from './do.js'
 
 // Noun() Factory - High-level entity definition API
-export { Noun } from './noun.js'
+export { Noun, defineNoun } from './noun.js'
 export type {
   PropertyValue,
   NounDefinitionInput,
@@ -194,6 +194,7 @@ export {
   subscribeToEvents,
   clearEventBus,
 } from './noun-proxy.js'
+export { nouns, type NounSet } from './noun-extension.js'
 export { registerNoun, getNounSchema, getAllNouns, clearRegistry } from './noun-registry.js'
 export { parseProperty, parseNounDefinition, isVerbDeclaration } from './noun-parse.js'
 

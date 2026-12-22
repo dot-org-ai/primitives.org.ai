@@ -22,7 +22,9 @@ class InMemoryProductRegistry implements ProductRegistry {
     return Array.from(this.products.values())
   }
 
-  listByType<T extends ProductDefinition['type']>(type: T): Extract<ProductDefinition, { type: T }>[] {
+  listByType<T extends ProductDefinition['type']>(
+    type: T
+  ): Extract<ProductDefinition, { type: T }>[] {
     return this.list().filter((p) => p.type === type) as Extract<ProductDefinition, { type: T }>[]
   }
 
@@ -36,6 +38,13 @@ class InMemoryProductRegistry implements ProductRegistry {
 }
 
 /**
+ * Create a new, empty product registry
+ */
+export function createRegistry(): ProductRegistry {
+  return new InMemoryProductRegistry()
+}
+
+/**
  * Global product registry instance
  */
-export const registry: ProductRegistry = new InMemoryProductRegistry()
+export const registry: ProductRegistry = createRegistry()

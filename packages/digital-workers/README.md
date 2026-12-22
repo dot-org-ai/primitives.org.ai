@@ -99,7 +99,7 @@ const workflow = Workflow(workflow => {
 })
 ```
 
-`$.extend(workers)` registers the `Worker.*` handlers and adds the verbs below to `$`. Handlers receive the same extended `$`. `registerWorkerActions` and `withWorkers` still work without `business-as-code`, but `withWorkers` is deprecated.
+`$.extend(workers)` registers the `Worker.*` handlers and adds the verbs below to `$`. Handlers receive the same extended `$`.
 
 ## What You Can Do
 

@@ -241,6 +241,16 @@ const post = await provider.create('Post', {
 })
 ```
 
+`Noun()` also records each noun in a registry shared by the whole process. To give nouns to one `$` only, build them with `defineNoun` and extend it:
+
+```typescript
+import { $ } from 'business-as-code'
+import { defineNoun, nouns } from 'digital-objects'
+
+const crm = $.extend(nouns([defineNoun('Contact', { name: 'string!', qualify: 'Qualified' })]))
+crm.nouns.get('Contact')?.plural // 'contacts'
+```
+
 ### Verbs and Actions
 
 **Verbs** define action types. **Actions** represent events, graph edges, and audit records - unified.

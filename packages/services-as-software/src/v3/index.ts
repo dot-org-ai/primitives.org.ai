@@ -151,11 +151,12 @@ export type {
 
 // External-verifier registry for `kind: 'external'` predicates
 export {
+  verifiers,
   registerVerifier,
   getVerifier,
   __resetVerifiersForTests,
 } from './service/external-verifiers.js'
-export type { ExternalVerifier, ExternalVerifierResult } from './service/external-verifiers.js'
+export type { ExternalVerifier, ExternalVerifierResult, VerifierSet } from './service/external-verifiers.js'
 
 export {
   // Async repo factory accessors + configure functions (round 5+)

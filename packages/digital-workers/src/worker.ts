@@ -26,6 +26,7 @@
  */
 
 import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+import type { WorkerType } from './types.js'
 
 // =============================================================================
 // Types
@@ -43,7 +44,7 @@ interface WorkerInstance {
   id: string
   name: string
   status: WorkerInstanceStatus
-  type: 'agent' | 'human'
+  type: WorkerType
   tier?: string | undefined
   createdAt: Date
   updatedAt: Date
@@ -68,7 +69,7 @@ interface WorkerMessage<T = unknown> {
  */
 interface SpawnOptions {
   name?: string
-  type?: 'agent' | 'human'
+  type?: WorkerType
   tier?: string
   metadata?: Record<string, unknown>
   timeout?: number
@@ -88,7 +89,7 @@ interface ReceiveOptions {
  */
 interface ListOptions {
   status?: WorkerInstanceStatus
-  type?: 'agent' | 'human'
+  type?: WorkerType
   tier?: string
   limit?: number
   includeTerminated?: boolean
