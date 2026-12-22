@@ -4725,3 +4725,25 @@ target before running any branch; share transition and publication
 rules over existing loop/region/return examples rather than merely
 admitting another syntax. Compatibility or profile migration is a
 separate evidenced result, never assumed from a shared helper name.
+
+### Linked loop consolidation audit
+
+Protected linked-loop prepared scoped full **1101/1102** across 386
+files, sole historical authored-mock provenance baseline. Exact joined
+RPC `59b0ad3cdcb02a1f31609030b8fb21be47fd23af` / unchanged
+`3d9c713c6bfa0113e1623ee6f35fce673872576e`; independent isolated
+`loop-link-join-audit.91Mkic`, only
+`structural-esm-linked-loop-{common,evidence}.test.mjs` Node/Bun
+2/2 each. The peer checker/test byte-match ec623c9c. Scoped
+prepared join full nonterminal at check; no duplicate broad. The
+independent relation has 7 execution +2 static shapes and is separate
+from the actual authored source/byte/phase integration and finite
+transition model.
+
+Next candidate common private control targets: stable declaration
+roles use owner/body path, numeric legacy wire ID and kind. Exact
+active stack/frame identity, not source spelling or equal-number
+labels alone, authorizes jump creation and matching consumption;
+cleanup that returns normally preserves the entire pending record.
+No source/wire expansion, exact frozen predecessor bytes reserved.
+Independent forged worktable corpus awaits exact checker schema.
