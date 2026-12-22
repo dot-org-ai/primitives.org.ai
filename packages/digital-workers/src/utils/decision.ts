@@ -52,7 +52,7 @@ const GREETING =
 
 /** Words that can limit, delay, reverse or doubt an approval */
 const QUALIFIER = new RegExp(
-  String.raw`\b(?:no|not|nope|never|cannot|cant|dont|wont|\w+n't|nor|without|but|however|except|excluding|unless|until|till|if|once|when|whether|after|before|only|provided|providing|assuming|pending|subject|condition\w*|contingent|as\s+long\s+as|although|though|instead|rather|wait\w*|hold|stop|pause|cancel\w*|revoke\w*|retract\w*|undo|ignore|disregard|mistake\w*|reject\w*|refus\w+|declin\w+|den(?:y|ied)|disapprov\w+|unapprov\w+|maybe|perhaps|possibly|probably|might|unsure|think|guess|later|yet|up\s+to|at\s+most|max\.?\s+\W?\d+|maximum|less\s+than|under|half|part|partial\w*|partly|some|smaller|lower|in\s+principle|(?:sort|kind)\s+of|kidding|joking|just|first|reduce\w*|false|wrong|tomorrow|starting|effective|next\s+(?:week|month|year)|with\s+(?:changes|conditions|modifications|edits)|aber|nicht|nein|erst|mais|pas|sauf|pero|salvo|mas)\b`
+  String.raw`\b(?:no|not|nope|never|cannot|cant|dont|wont|\w+n't|nor|without|but|however|except|excluding|unless|until|till|if|once|when|whether|after|before|only|provided|providing|assuming|pending|subject|condition\w*|contingent|as\s+long\s+as|although|though|instead|rather|wait\w*|hold|stop|pause|cancel\w*|revoke\w*|retract\w*|undo|ignore|disregard|mistake\w*|reject\w*|refus\w+|declin\w+|den(?:y|ied)|disapprov\w+|unapprov\w+|never\s*mind|nvm|scratch|thumbs\s+down|maybe|perhaps|possibly|probably|might|unsure|think|guess|later|yet|up\s+to|at\s+most|max\.?\s+\W?\d+|maximum|less\s+than|under|half|part|partial\w*|partly|some|smaller|lower|in\s+principle|(?:sort|kind)\s+of|kidding|joking|just|first|reduce\w*|false|wrong|tomorrow|starting|effective|next\s+(?:week|month|year)|with\s+(?:changes|conditions|modifications|edits)|aber|nicht|nein|erst|mais|pas|sauf|pero|salvo|mas)\b|👎|:-1:|❌|🚫|⛔|🛑`
 )
 
 /** Words that contradict or suspend a refusal */
@@ -74,7 +74,9 @@ function normalize(text: string): string {
 /**
  * Read an approval decision from a person's own words.
  *
- * Pass only what the person wrote: quoted messages must be removed first.
+ * Pass only what the person wrote: quoted messages must be removed first. Text whose
+ * author is not certain goes in `aside`. It can stop an approval but never makes a
+ * decision, and it is added to the notes.
  *
  * @example
  * ```ts
@@ -83,26 +85,31 @@ function normalize(text: string): string {
  * readApprovalDecision('approved, the blue one')    // {}
  * ```
  */
-export function readApprovalDecision(text: string): ApprovalDecision {
+export function readApprovalDecision(text: string, aside = ''): ApprovalDecision {
   const words = skipGreeting(text)
   const message = normalize(words)
-  const questionable = message.replace(/https?:\/\/\S+/g, '')
-  if (/[?\u061f]/.test(questionable)) return {}
+  if (isQuestion(message)) return {}
+  const extra = normalize(aside)
+  const notes = readNotes(words, aside)
 
   const refusal = REFUSAL.exec(message)
   if (refusal) {
     const rest = message
       .slice(refusal[0].length)
       .replace(new RegExp(`\\b${NEGATED_APPROVAL}`, 'g'), '')
-    return REVERSAL.test(rest) ? {} : { approved: false, ...readNotes(words) }
+    return REVERSAL.test(rest) ? {} : { approved: false, ...notes }
   }
 
   const [line = '', ...later] = message.split('\n')
   const rest = later.join('\n').trim()
-  if (APPROVAL.test(line.trim())) {
-    return mayQualify(rest) ? {} : { approved: true, ...readNotes(words) }
-  }
-  return !rest && WEAK_APPROVAL.test(line.trim()) ? { approved: true } : {}
+  const approves =
+    (APPROVAL.test(line.trim()) && !mayQualify(rest)) || (!rest && WEAK_APPROVAL.test(line.trim()))
+  if (!approves || isQuestion(extra) || mayQualify(extra)) return {}
+  return { approved: true, ...notes }
+}
+
+function isQuestion(message: string): boolean {
+  return /[?\u061f]/.test(message.replace(/https?:\/\/\S+/g, ''))
 }
 
 /** Remove one greeting line, unless its words could change the decision */
@@ -114,17 +121,21 @@ function skipGreeting(text: string): string {
 
 /** Whether text contains a word that can limit or reverse an approval, or cannot be read */
 function mayQualify(text: string): boolean {
-  const rest = text.replace(HARMLESS, '')
-  const unreadable = /[^\P{L}\p{Script=Latin}]/u.test(rest)
-  return unreadable || QUALIFIER.test(rest.normalize('NFD').replace(/\p{M}/gu, ''))
+  return /[^\P{L}\p{Script=Latin}]/u.test(text) || hasQualifier(text)
 }
 
-/** The words after the decision, or the whole first line when it is a sentence, then later lines */
-function readNotes(text: string): { notes?: string } {
+/** Whether text contains a word that usually limits or reverses an approval */
+export function hasQualifier(text: string): boolean {
+  const rest = normalize(text).replace(HARMLESS, '')
+  return QUALIFIER.test(rest.normalize('NFD').replace(/\p{M}/gu, ''))
+}
+
+/** The words after the decision, or the whole first line when it is a sentence, then the rest */
+function readNotes(text: string, aside: string): { notes?: string } {
   const [first = '', ...later] = text.trim().split('\n')
   const keyword =
-    /^[*_"]*(?:approved?|reject(?:ed)?|den(?:y|ied)|declined?|no|lgtm)[*_"]*\s*(?:[,.!:;–—-]+\s*(.*))?$/i
+    /^[*_"]*(?:approved?|reject(?:ed)?|den(?:y|ied)|declined?|no|yes|ok|okay|lgtm)[*_"]*\s*(?:[,.!:;–—-]+\s*(.*))?$/i
   const match = keyword.exec(first.trim())
-  const notes = [match ? match[1] ?? '' : first, ...later].join('\n').trim()
+  const notes = [match ? match[1] ?? '' : first, ...later, aside].join('\n').trim()
   return notes ? { notes } : {}
 }

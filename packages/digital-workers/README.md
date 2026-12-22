@@ -224,7 +224,11 @@ await processor.handleSlackWebhook({ headers, body })
 
 Any other response returns `success: false` with a reason, and the request stays pending. `handleSlackWebhook()` verifies Slack's signature. An email From header can be forged, so verify the sender (SPF, DKIM or DMARC) before you pass a reply to `handleWebhook()`.
 
-An email reply approves only when its first line holds a clear decision, such as "APPROVED". Show `result.notes` to a person before you act: a condition on a later line is not always recognized.
+An email reply approves only when its first line holds a clear decision, such as "APPROVED", above the first sign of a quoted or forwarded message. The requester wrote the quoted text, so text below that sign can stop an approval but never give one. Ask people who reply below the quote to write their decision at the top.
+
+Show `result.notes` to a person before you act. They hold everything else in the reply except marked quotes, including the signature, and a condition there is not always recognized.
+
+`handleWebhook()` recognizes the words of the request even when a mail client quotes them without a mark. If you call `parseApprovalReply()` yourself, pass the email that you sent as `{ sent }` to get the same protection.
 
 ## How It Fits Together
 

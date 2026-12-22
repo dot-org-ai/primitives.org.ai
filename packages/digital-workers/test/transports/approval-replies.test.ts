@@ -205,9 +205,9 @@ describe('quoted text', () => {
     expect(parse(`\n\n${quote}`).isApprovalResponse).toBe(false)
   })
 
-  it('reads a decision, or a second thought, written below the quote', () => {
+  it('reads a second thought below the quote, but no decision', () => {
     const quote = `On Mon, Jan 5, 2026 Bot <bot@example.com> wrote:\n${quoted}`
-    expect(parse(`${quote}\n\nAPPROVED`).approved).toBe(true)
+    expect(parse(`${quote}\n\nAPPROVED`).isApprovalResponse).toBe(false)
     expect(parse(`APPROVED\n\n${quote}\n\nActually, wait`).isApprovalResponse).toBe(false)
   })
 

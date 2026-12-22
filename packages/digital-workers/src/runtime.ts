@@ -17,7 +17,7 @@ import type { Transport, DeliveryResult } from './transports.js'
 import type { WorkerRef } from './types.js'
 import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
-import { parseApprovalReply } from './transports/email.js'
+import { generateApprovalEmail, parseApprovalReply } from './transports/email.js'
 
 // =============================================================================
 // Request Types
@@ -580,12 +580,19 @@ export class HumanRequestProcessor {
       result = { via: transport, respondedAt: new Date(), respondedBy: { id: payload.from! } }
 
       if (request.type === 'approval') {
-        const reply = parseApprovalReply({
-          from,
-          to: '',
-          subject: '',
-          text: payload.content ?? '',
-        })
+        const sent = {
+          requestId,
+          request: request.content,
+          ...(request.context !== undefined && { context: request.context }),
+        }
+        const reply = parseApprovalReply(
+          { from, to: '', subject: '', text: payload.content ?? '' },
+          {
+            sent:
+              this.transports.email?.renderApprovalRequest(sent) ??
+              generateApprovalEmail(request.content, sent),
+          }
+        )
         if (reply.requestId !== undefined && reply.requestId !== requestId) {
           return refuse(`Reply names request '${reply.requestId}', not '${requestId}'`)
         }
@@ -896,6 +903,9 @@ function respondersOf(request: Addressed): string[] | undefined {
 /** Why nobody could respond to a request, if so */
 function respondersProblem(request: Addressed): string | undefined {
   const { type, transport, target, responders } = request
+  if (transport === 'email' && type !== 'notification' && !responders && !isOneAddress(target)) {
+    return `Nobody could answer the request to '${target}', which is not one email address. Set \`responders\` to the people who may.`
+  }
   const needed = responders !== undefined || (transport === 'slack' && type === 'approval')
   if (needed && !respondersOf(request)?.length) {
     return `Nobody could answer the request to '${target}'. Set \`responders\` to the people who may.`
@@ -924,6 +934,11 @@ function mayRespond(request: Addressed, id: string | undefined): boolean {
 
 function includesAddress(addresses: string[], address: string): boolean {
   return addresses.some((candidate) => emailAddress(candidate) === address)
+}
+
+function isOneAddress(target: string): boolean {
+  const unquoted = target.replace(/"[^"]*"/g, '')
+  return emailAddress(target) !== undefined && unquoted.split('@').length === 2
 }
 
 /** The bare address in a From header such as `Ann Lee <ann@example.com>`, in lower case */

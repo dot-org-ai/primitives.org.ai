@@ -18,6 +18,7 @@ import { registerTransport } from '../transports.js'
 import type { WorkerRef, ApprovalResult, ContactChannel } from '../types.js'
 import { generateRequestId } from '../utils/id.js'
 import { readApprovalDecision } from '../utils/decision.js'
+import { htmlToText, sentPhrases, splitReply, type SentPhrases } from './email-reply.js'
 
 // =============================================================================
 // Email Provider Interface (Provider-Agnostic)
@@ -170,7 +171,10 @@ export interface ParsedEmailReply {
   approved?: boolean
   /** The approval request ID, absent when the email has none or names several */
   requestId?: string
-  /** Any notes/comments from the approver */
+  /**
+   * All other text of the reply, except marked quotes. It includes signatures and
+   * unmarked quotes, and may hold a condition, so show it to a person.
+   */
   notes?: string
   /** The unverified From header. Check it against whoever was asked. */
   from?: string
@@ -410,9 +414,9 @@ export function generateNotificationEmail(
       ${Object.entries(metadata)
         .map(
           ([key, value]) =>
-            `<div class="context-item"><span class="context-label">${key}:</span><span>${String(
-              value
-            )}</span></div>`
+            `<div class="context-item"><span class="context-label">${escapeHtml(
+              key
+            )}:</span><span>${escapeHtml(String(value))}</span></div>`
         )
         .join('')}
     </div>
@@ -482,9 +486,9 @@ export function generateApprovalEmail(
       ${Object.entries(requestData.context)
         .map(
           ([key, value]) =>
-            `<div class="context-item"><span class="context-label">${key}:</span><span>${String(
-              value
-            )}</span></div>`
+            `<div class="context-item"><span class="context-label">${escapeHtml(
+              key
+            )}:</span><span>${escapeHtml(String(value))}</span></div>`
         )
         .join('')}
     </div>
@@ -495,8 +499,8 @@ export function generateApprovalEmail(
     approveUrl && rejectUrl
       ? `
     <div class="actions">
-      <a href="${approveUrl}" class="btn btn-primary">Approve</a>
-      <a href="${rejectUrl}" class="btn btn-danger">Reject</a>
+      <a href="${escapeHtml(approveUrl)}" class="btn btn-primary">Approve</a>
+      <a href="${escapeHtml(rejectUrl)}" class="btn btn-danger">Reject</a>
     </div>
   `
       : ''
@@ -541,7 +545,7 @@ export function generateApprovalEmail(
     </div>
     <div class="footer">
       <p>${footerText}</p>
-      <p style="font-size: 10px; color: #999;">Request ID: ${requestData.requestId}</p>
+      <p style="font-size: 10px; color: #999;">Request ID: ${escapeHtml(requestData.requestId)}</p>
     </div>
   </div>
 </body>
@@ -582,42 +586,43 @@ Request ID: ${requestData.requestId}`
 // Email Reply Parser
 // =============================================================================
 
-/** The line that mail clients put above a quoted message. It can wrap over several lines. */
-const ATTRIBUTION =
-  /^[ \t]*(?:On|Am|Le|El|Il|Op|Em|Den)\b(?=[^\n]*[\d@])[^\n]*(?:\n(?![ \t]*(?:On|Am|Le|El|Il|Op|Em|Den)\b)[^\n]+){0,3}?(?:wrote|schrieb|a écrit|escribió|ha scritto|schreef|escreveu|skrev)[^\n]*:[ \t]*$/im
+/**
+ * The longest body that is read. A decision in a longer one is not used, because a
+ * condition could follow the part that was read.
+ */
+const MAX_BODY_LENGTH = 200_000
 
-/** Lines after which nothing was written by the person replying */
-const QUOTE_START = [
-  /^[ \t]*-{2,}\s*(?:Original Message|Original Appointment|Forwarded message|Ursprüngliche Nachricht|Message d'origine|Mensaje original)\s*-{2,}/im,
-  /^[ \t]*Begin forwarded message:/im,
-  /^[ \t]*_{10,}[ \t]*$/m,
-  /^[ \t]*[*_]*(?:From|Von|De|Da|Van|Från|Fra)\s*:[^\n]*\n(?:[^\n]*\n)?[ \t]*[*_]*(?:Sent|Date|To|Gesendet|Datum|An|Envoyé|À|Enviado|Fecha|Para|Inviato|Data|Verzonden|Aan|Skickat|Sendt)\s*:/im,
-  // The request that this transport sent, quoted without any marker
-  /^[^\n]*- Approval Required[ \t]*$/im,
-  /^[ \t]*Approval Required[ \t]*$/im,
-  /^[^\n]*\b(?:APPROVED|REJECTED) - to (?:approve|reject) this request/im,
-  /^[ \t]*Request ID:/im,
-]
+/** The email that a reply answers, as `generateApprovalEmail()` returned it */
+export interface SentEmail {
+  subject?: string
+  text?: string
+  html?: string
+}
 
-const SIGNATURE_START =
-  /^(?:--[ \t]*|[ \t]*Sent from (?:my|Mail|Outlook|Yahoo)\b[^\n]*|[ \t]*Get Outlook for\b[^\n]*)$/im
+export interface ParseReplyOptions {
+  /**
+   * The request that was sent. Its words then never count as the approver's, even when
+   * a mail client quotes them without any mark. Without it, a condition in an unmarked
+   * quote can stop an approval.
+   */
+  sent?: SentEmail
+}
 
-/** Remove quoted messages and the signature, leaving what the person wrote in this reply */
-function readOwnWords(content: string): string {
-  let own = content
-  const attribution = ATTRIBUTION.exec(own)
-  if (attribution) {
-    const before = own.slice(0, attribution.index)
-    const after = own.slice(attribution.index + attribution[0].length)
-    // Text may follow a quote that is marked with ">". Without marks, all of it may be quoted.
-    own = /^\s*>/.test(after) ? before + after : before
+const textsOf = ({ subject, text, html }: SentEmail): string[] =>
+  [subject, text, html && htmlToText(html).text].filter((part) => !!part) as string[]
+
+let template: string[] | undefined
+
+/** The phrases that identify text from our own request email */
+function phrasesOf(sent: SentEmail | undefined): SentPhrases {
+  if (!template) {
+    const data = { requestId: '', request: '' }
+    const links = { approveUrl: '#', rejectUrl: '#' }
+    template = [generateApprovalEmail('', data), generateApprovalEmail('', data, links)].flatMap(
+      textsOf
+    )
   }
-  own = own.replace(/^[ \t]*>.*$/gm, '')
-  for (const start of [...QUOTE_START, SIGNATURE_START]) {
-    const index = own.search(start)
-    if (index >= 0) own = own.slice(0, index)
-  }
-  return own.trim()
+  return sentPhrases(template, sent ? textsOf(sent) : [])
 }
 
 /**
@@ -628,7 +633,7 @@ function readOwnWords(content: string): string {
  */
 function findRequestId(subject: string, content: string): string | undefined {
   const read = (text: string) =>
-    [...text.matchAll(/Request ID:\s*([^\s<>"']+)/gi)].map((match) =>
+    [...text.matchAll(/Request ID:[\s*]*([^\s<>"'*]+)/gi)].map((match) =>
       match[1]!.replace(/[^\w-]+$/, '')
     )
   const ids = new Set([
@@ -643,23 +648,51 @@ function findRequestId(subject: string, content: string): string | undefined {
 /**
  * Parse an email reply for approval response
  *
- * Only a clear decision at the start of the person's own words counts. When
- * `isApprovalResponse` is false, record nothing and ask the person again.
+ * Only a clear decision at the start of the reply counts, above the first sign of a
+ * quoted or forwarded message. Text below that sign can stop an approval but never
+ * give one. When `isApprovalResponse` is false, record nothing and ask the person
+ * again to write the decision at the top. Show `notes` to a person before acting:
+ * they hold all other text, including the signature.
  *
  * This does not know who was asked. Before acting on the result, check that
  * the email passed sender authentication (SPF, DKIM or DMARC), that `from` is
  * the person who was asked, and that `requestId` is the request in question.
  */
-export function parseApprovalReply(email: InboundEmail): ParsedEmailReply {
-  const text = email.text?.trim() ? email.text : stripHtml(email.html || '')
-  const content = text.replace(/\r\n?/g, '\n')
-  const { approved, notes } = readApprovalDecision(readOwnWords(content))
+export function parseApprovalReply(
+  email: InboundEmail,
+  options: ParseReplyOptions = {}
+): ParsedEmailReply {
+  const { text = '', html = '' } = email
+  const from = email.from
+  if (text.length > MAX_BODY_LENGTH || html.length > MAX_BODY_LENGTH) {
+    const rawContent = (text.trim() ? text : html).slice(0, MAX_BODY_LENGTH)
+    return { isApprovalResponse: false, from, repliedAt: new Date(), rawContent }
+  }
+
+  const phrases = phrasesOf(options.sent)
+  const read = (body: string, hidden = '') => {
+    const { own, below, signature } = splitReply(body, phrases)
+    const decision = readApprovalDecision(own, [hidden, below].join('\n').trim())
+    if (decision.approved !== undefined && signature) {
+      decision.notes = [decision.notes, signature].filter(Boolean).join('\n')
+    }
+    return decision
+  }
+
+  const shown = htmlToText(html)
+  const content = text.trim() ? text.replace(/\r\n?/g, '\n') : shown.text
+  let decision = text.trim() ? read(content) : read(shown.text, shown.hidden)
+  // The plain text version does not show what was struck out or hidden
+  if (decision.approved && text.trim() && html.trim()) {
+    if (!read(shown.text, shown.hidden).approved) decision = {}
+  }
+  const { approved, notes } = decision
   const requestId = findRequestId(email.subject || '', content)
 
   // Build result with only defined properties
   return {
     isApprovalResponse: approved !== undefined,
-    from: email.from,
+    from,
     repliedAt: new Date(),
     rawContent: content,
     ...(approved !== undefined && { approved }),
@@ -808,6 +841,49 @@ export class EmailTransport {
   }
 
   /**
+   * Create the approval request email, as `sendApprovalRequest()` sends it
+   */
+  renderApprovalRequest(requestData: ApprovalRequestData): {
+    subject: string
+    html: string
+    text: string
+    approveUrl?: string
+    rejectUrl?: string
+  } {
+    // Generate approval/reject URLs if base URL is configured
+    let approveUrl: string | undefined
+    let rejectUrl: string | undefined
+
+    if (this.config.approvalBaseUrl) {
+      const baseUrl = this.config.approvalBaseUrl.replace(/\/$/, '')
+      approveUrl = `${baseUrl}/${requestData.requestId}/approve`
+      rejectUrl = `${baseUrl}/${requestData.requestId}/reject`
+    }
+
+    const templateOptions: {
+      approveUrl?: string
+      rejectUrl?: string
+      templates?: EmailTemplateOptions
+    } = {}
+
+    if (approveUrl) {
+      templateOptions.approveUrl = approveUrl
+    }
+    if (rejectUrl) {
+      templateOptions.rejectUrl = rejectUrl
+    }
+    if (this.config.templates) {
+      templateOptions.templates = this.config.templates
+    }
+
+    return {
+      ...generateApprovalEmail(requestData.request, requestData, templateOptions),
+      ...(approveUrl && { approveUrl }),
+      ...(rejectUrl && { rejectUrl }),
+    }
+  }
+
+  /**
    * Send an approval request email
    */
   async sendApprovalRequest(options: {
@@ -840,37 +916,7 @@ export class EmailTransport {
       requestData.callbackUrl = options.callbackUrl
     }
 
-    // Generate approval/reject URLs if base URL is configured
-    let approveUrl: string | undefined
-    let rejectUrl: string | undefined
-
-    if (this.config.approvalBaseUrl) {
-      const baseUrl = this.config.approvalBaseUrl.replace(/\/$/, '')
-      approveUrl = `${baseUrl}/${options.requestId}/approve`
-      rejectUrl = `${baseUrl}/${options.requestId}/reject`
-    }
-
-    const templateOptions: {
-      approveUrl?: string
-      rejectUrl?: string
-      templates?: EmailTemplateOptions
-    } = {}
-
-    if (approveUrl) {
-      templateOptions.approveUrl = approveUrl
-    }
-    if (rejectUrl) {
-      templateOptions.rejectUrl = rejectUrl
-    }
-    if (this.config.templates) {
-      templateOptions.templates = this.config.templates
-    }
-
-    const { subject, html, text } = generateApprovalEmail(
-      options.request,
-      requestData,
-      templateOptions
-    )
+    const { subject, html, text, approveUrl, rejectUrl } = this.renderApprovalRequest(requestData)
 
     const emailMessage: EmailMessage = {
       to: options.to,
@@ -925,8 +971,8 @@ export class EmailTransport {
   /**
    * Parse an email reply for approval response
    */
-  parseReply(email: InboundEmail): ParsedEmailReply {
-    return parseApprovalReply(email)
+  parseReply(email: InboundEmail, options?: ParseReplyOptions): ParsedEmailReply {
+    return parseApprovalReply(email, options)
   }
 
   /**
@@ -1111,48 +1157,6 @@ function escapeHtml(text: string): string {
     "'": '&#039;',
   }
   return text.replace(/[&<>"']/g, (char) => map[char] || char)
-}
-
-/**
- * Convert HTML to the text a reader sees, with quoted messages marked by ">"
- */
-function stripHtml(html: string): string {
-  const text = html
-    .replace(/<!--[\s\S]*?-->/g, '')
-    // Not shown to the reader, or struck out by the writer
-    .replace(/<(head|style|script|title|s|strike|del)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/\s+/g, ' ')
-    // Outlook puts the quoted message after this element, without a blockquote
-    .replace(
-      /<[^>]*\bid\s*=\s*["']?(?:x_)*(?:divRplyFwdMsg|appendonsend)\b[^>]*>/gi,
-      '\n__________\n'
-    )
-    .replace(/<blockquote\b[^>]*>/gi, '\n\u0001\n')
-    .replace(/<\/blockquote\s*>/gi, '\n\u0002\n')
-    // Add newlines around block elements
-    .replace(/<\/?(p|div|br|li|ul|ol|h[1-6]|tr|td|table|hr)\b[^>]*>/gi, '\n')
-    // Remove all HTML tags
-    .replace(/<[^>]*>/g, '')
-    // Decode HTML entities
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&[lr]squo;|&apos;/gi, "'")
-    .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (entity, hex: string, decimal: string) => {
-      const code = hex ? parseInt(hex, 16) : parseInt(decimal, 10)
-      return code > 2 && code <= 0x10ffff ? String.fromCodePoint(code) : entity
-    })
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
-
-  let depth = 0
-  const lines: string[] = []
-  for (const line of text.split('\n').map((line) => line.trim())) {
-    if (line === '\u0001') depth++
-    else if (line === '\u0002') depth = Math.max(0, depth - 1)
-    else if (line) lines.push(depth > 0 ? `> ${line}` : line)
-  }
-  return lines.join('\n')
 }
 
 /**

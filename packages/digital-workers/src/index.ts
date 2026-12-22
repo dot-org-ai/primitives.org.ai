@@ -429,6 +429,8 @@ export type {
   EmailTransportConfig,
   EmailTemplateOptions,
   // Approval types
+  ParseReplyOptions,
+  SentEmail,
   ApprovalRequestData,
   ParsedEmailReply,
   InboundEmail,

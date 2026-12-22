@@ -12,14 +12,28 @@ so "I do not approve", "not ok" and "approved?" all authorized the action.
 A reply now approves or refuses only when it says so clearly. A conditional,
 mixed, questioning, empty or unrecognized reply is no decision:
 `isApprovalResponse` is false and `approved` is absent, so ask the person again.
-Quoted messages, signatures and struck-out text are not read, and one greeting line
-is skipped.
+One greeting line is skipped.
 
 The line with the decision approves only when it holds a decision and plain
 courtesies, such as "Approved, thanks". "Approved, the blue one" is no decision.
 The lines after it stay as `notes`. They cancel an approval when they contain a word
 that usually limits or reverses one, but no parser recognizes every condition, so
 show `notes` to a person before acting on the approval.
+
+Only text above the first sign of a quoted or forwarded message can approve. The
+requester wrote the quoted text, and a mail client that wraps long lines leaves parts
+of it without a quote mark. Text below that sign, and struck-out or hidden HTML, can
+stop an approval but never give one. **A decision written below the quote no longer
+counts**, so ask that person to write it at the top. Signatures, legal footers and
+unmarked quotes are kept in `notes`.
+
+`parseApprovalReply(email, { sent })` and `parseReply(email, { sent })` accept the email
+that was sent, and never read its words as the approver's. `HumanRequestProcessor` does
+this itself. Without `sent`, a condition in an unmarked quote, as Outlook makes, stops
+the approval. A body longer than 200,000 characters gives no decision.
+
+Request and notification emails now escape the keys and values of `context` and
+`metadata`, which were inserted into the HTML unchanged.
 
 `HumanRequestProcessor.handleWebhook` applies the same rule and leaves the request
 pending when there is no decision, where it used to record a rejection. It also
