@@ -64,6 +64,27 @@ describe('digital-objects Integration', () => {
       })
     })
 
+    it('says when a record was created and changed', async () => {
+      const supplied = '2001-01-01T00:00:00.000Z'
+      const before = Date.now()
+      const created = await provider.create('User', 'ann', { n: 1, createdAt: supplied })
+      expect(Date.parse(created['createdAt'] as string)).toBeGreaterThanOrEqual(before)
+      expect(created['updatedAt']).toBe(created['createdAt'])
+      expect(await provider.get('User', 'ann')).toEqual(created)
+
+      await new Promise((resolve) => setTimeout(resolve, 3))
+      const updated = await provider.update('User', 'ann', { n: 2, createdAt: supplied })
+      expect(updated).toMatchObject({ n: 2, createdAt: created['createdAt'] })
+      expect(Date.parse(updated['updatedAt'] as string)).toBeGreaterThan(
+        Date.parse(created['updatedAt'] as string)
+      )
+      await provider.create('User', 'bob', {})
+      const ids = async (options: object) =>
+        (await provider.list('User', options)).map((user) => user['$id'])
+      expect(await ids({ orderBy: 'createdAt', order: 'desc' })).toEqual(['bob', 'ann'])
+      expect(await ids({ where: { createdAt: created['createdAt'] } })).toEqual(['ann'])
+    })
+
     describe('get', () => {
       it('retrieves an existing entity', async () => {
         await provider.create('User', 'john', {

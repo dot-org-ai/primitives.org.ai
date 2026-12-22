@@ -108,12 +108,10 @@ const post = await db.Post.create({
 
 ```typescript
 // Posts by verified authors
-const posts = await db.Post.find({
-  $rel: {
-    type: 'authored',
-    from: { type: 'Author', where: { verified: true } },
-  },
-})
+const authors = await db.Author.find({ verified: true })
+const posts = (
+  await Promise.all(authors.map((author) => db.Post.find({ author: author.$id })))
+).flat()
 ```
 
 ## Edge Records
