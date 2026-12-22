@@ -62,23 +62,6 @@ interface DurableObjectStorage {
   sql: SqlStorage
 }
 
-// RpcTarget base class shape
-interface RpcTargetShape {
-  // RpcTarget is a marker class with no required methods
-}
-
-// WorkerEntrypoint base class shape
-interface WorkerEntrypointShape<Env = unknown> {
-  // Protected members are not visible in interface
-  // but the class should have ctx and env
-}
-
-// DurableObject base class shape
-interface DurableObjectShape<Env = unknown> {
-  fetch(request: Request): Response | Promise<Response>
-  alarm?(): void | Promise<void>
-}
-
 describe('Worker Mock Type Compatibility', () => {
   describe('ExecutionContext mock', () => {
     it('should have waitUntil method', () => {
@@ -140,7 +123,7 @@ describe('Worker Mock Type Compatibility', () => {
 
     it('should have proper SqlStorage.exec return type', () => {
       const mockSql: SqlStorage = {
-        exec: (query: string, ...params: unknown[]) => ({
+        exec: (_query: string, ..._params: unknown[]) => ({
           toArray: () => [
             { id: '1', type: 'Test', data: '{}' },
             { id: '2', type: 'Test', data: '{}' },

@@ -19,7 +19,6 @@ import {
   inferNoun,
   Type,
   getTypeMeta,
-  createTypeMeta,
   SystemSchema,
   ThingSchema,
   NounSchema,
@@ -41,17 +40,9 @@ import {
   titleFirstWordScorer,
   thresholdTestScorer,
 } from './utils/mock-provider-factory.js'
-import type {
-  DatabaseSchema,
-  ParsedField,
-  Noun,
-  Verb,
-  TypeMeta,
-  NLQueryPlan,
-  ThingFlat,
-  ThingExpanded,
-} from '../src/schema.js'
+import type { DatabaseSchema, NLQueryPlan, ThingFlat, ThingExpanded } from '../src/schema.js'
 import { FIXTURE_MARK, expectGenerated, generateObject } from './utils/fixture-model.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
@@ -69,7 +60,7 @@ describe('Thing types (mdxld)', () => {
       expect(post.$id).toBe('post-123')
       expect(post.$type).toBe('Post')
       expect(post.$context).toBe('https://schema.org')
-      expect(post.title).toBe('Hello World')
+      expect(post['title']).toBe('Hello World')
     })
 
     it('allows optional $context', () => {
@@ -96,7 +87,7 @@ describe('Thing types (mdxld)', () => {
       expect(post.id).toBe('post-123')
       expect(post.type).toBe('Post')
       expect(post.context).toBe('https://schema.org')
-      expect(post.data.title).toBe('Hello World')
+      expect(post.data['title']).toBe('Hello World')
       expect(post.content).toContain('Hello World')
     })
   })
@@ -116,8 +107,8 @@ describe('Thing types (mdxld)', () => {
       expect(expanded.id).toBe('post-123')
       expect(expanded.type).toBe('Post')
       expect(expanded.context).toBe('https://schema.org')
-      expect(expanded.data.title).toBe('Hello World')
-      expect(expanded.data.author).toBe('john')
+      expect(expanded.data['title']).toBe('Hello World')
+      expect(expanded.data['author']).toBe('john')
     })
 
     it('handles content field specially', () => {
@@ -131,7 +122,7 @@ describe('Thing types (mdxld)', () => {
       const expanded = toExpanded(flat)
 
       expect(expanded.content).toBe('# Markdown content')
-      expect(expanded.data.content).toBe('# Markdown content')
+      expect(expanded.data['content']).toBe('# Markdown content')
     })
 
     it('handles missing context', () => {
@@ -162,8 +153,8 @@ describe('Thing types (mdxld)', () => {
       expect(flat.$id).toBe('post-123')
       expect(flat.$type).toBe('Post')
       expect(flat.$context).toBe('https://schema.org')
-      expect(flat.title).toBe('Hello World')
-      expect(flat.author).toBe('john')
+      expect(flat['title']).toBe('Hello World')
+      expect(flat['author']).toBe('john')
     })
 
     it('includes content in flat output when present', () => {
@@ -176,7 +167,7 @@ describe('Thing types (mdxld)', () => {
 
       const flat = toFlat(expanded)
 
-      expect(flat.content).toBe('# Markdown content')
+      expect(flat['content']).toBe('# Markdown content')
     })
 
     it('omits content when empty', () => {
@@ -189,7 +180,7 @@ describe('Thing types (mdxld)', () => {
 
       const flat = toFlat(expanded)
 
-      expect(flat.content).toBeUndefined()
+      expect(flat['content']).toBeUndefined()
     })
   })
 
@@ -210,9 +201,9 @@ describe('Thing types (mdxld)', () => {
       expect(roundTripped.$id).toBe(original.$id)
       expect(roundTripped.$type).toBe(original.$type)
       expect(roundTripped.$context).toBe(original.$context)
-      expect(roundTripped.title).toBe(original.title)
-      expect(roundTripped.author).toBe(original.author)
-      expect(roundTripped.tags).toEqual(original.tags)
+      expect(roundTripped['title']).toBe(original['title'])
+      expect(roundTripped['author']).toBe(original['author'])
+      expect(roundTripped['tags']).toEqual(original['tags'])
     })
   })
 })
@@ -575,7 +566,7 @@ describe('parseSchema', () => {
 
 describe('DB factory', () => {
   it('creates a typed database from schema', () => {
-    const schema: DatabaseSchema = {
+    const schema = {
       User: {
         name: 'string',
         email: 'string',
@@ -595,7 +586,7 @@ describe('DB factory', () => {
   })
 
   it('creates operations for all entity types', () => {
-    const schema: DatabaseSchema = {
+    const schema = {
       Post: { title: 'string' },
       Author: { name: 'string' },
       Tag: { name: 'string' },
@@ -609,7 +600,7 @@ describe('DB factory', () => {
   })
 
   it('includes global search and get methods', () => {
-    const schema: DatabaseSchema = {
+    const schema = {
       User: { name: 'string' },
     }
 
@@ -620,7 +611,7 @@ describe('DB factory', () => {
   })
 
   it('preserves parsed schema in $schema', () => {
-    const schema: DatabaseSchema = {
+    const schema = {
       User: {
         name: 'string',
         posts: ['Post.author'],
@@ -630,7 +621,7 @@ describe('DB factory', () => {
       },
     }
 
-    const { db } = DB(schema)
+    const { db } = dynamicDB(schema)
 
     // Expect 5 entities: User, Post, and system entities (Noun, Verb, Edge)
     expect(db.$schema.entities.size).toBe(5)
@@ -763,11 +754,11 @@ describe('Noun & Verb', () => {
 
       const schema = nounToSchema(Post)
 
-      expect(schema.title).toBe('string')
-      expect(schema.content).toBe('markdown')
-      expect(schema.draft).toBe('boolean?')
-      expect(schema.tags).toBe('string[]')
-      expect(schema.author).toBe('Author.posts')
+      expect(schema['title']).toBe('string')
+      expect(schema['content']).toBe('markdown')
+      expect(schema['draft']).toBe('boolean?')
+      expect(schema['tags']).toBe('string[]')
+      expect(schema['author']).toBe('Author.posts')
     })
 
     it('handles many-to-many relationships', () => {
@@ -781,7 +772,7 @@ describe('Noun & Verb', () => {
 
       const schema = nounToSchema(Post)
 
-      expect(schema.tags).toEqual(['Tag.posts'])
+      expect(schema['tags']).toEqual(['Tag.posts'])
     })
 
     it('handles relationships without backref', () => {
@@ -795,25 +786,25 @@ describe('Noun & Verb', () => {
 
       const schema = nounToSchema(Post)
 
-      expect(schema.category).toBe('Category')
+      expect(schema['category']).toBe('Category')
     })
   })
 
   describe('getVerbFields', () => {
     it('returns reverse fields for standard verbs', () => {
       const createFields = getVerbFields('create')
-      expect(createFields.at).toBe('createdAt')
-      expect(createFields.by).toBe('createdBy')
-      expect(createFields.in).toBe('createdIn')
-      expect(createFields.for).toBe('createdFor')
+      expect(createFields['at']).toBe('createdAt')
+      expect(createFields['by']).toBe('createdBy')
+      expect(createFields['in']).toBe('createdIn')
+      expect(createFields['for']).toBe('createdFor')
 
       const updateFields = getVerbFields('update')
-      expect(updateFields.at).toBe('updatedAt')
-      expect(updateFields.by).toBe('updatedBy')
+      expect(updateFields['at']).toBe('updatedAt')
+      expect(updateFields['by']).toBe('updatedBy')
 
       const publishFields = getVerbFields('publish')
-      expect(publishFields.at).toBe('publishedAt')
-      expect(publishFields.by).toBe('publishedBy')
+      expect(publishFields['at']).toBe('publishedAt')
+      expect(publishFields['by']).toBe('publishedBy')
     })
   })
 
@@ -1081,48 +1072,48 @@ describe('AI Auto-Generation', () => {
   describe('System Schema', () => {
     it('defines ThingSchema with type relationship', () => {
       expect(ThingSchema).toBeDefined()
-      expect(ThingSchema.type).toBe('Noun.things')
+      expect(ThingSchema['type']).toBe('Noun.things')
     })
 
     it('defines NounSchema with all required fields', () => {
       expect(NounSchema).toBeDefined()
-      expect(NounSchema.name).toBe('string')
-      expect(NounSchema.singular).toBe('string')
-      expect(NounSchema.plural).toBe('string')
-      expect(NounSchema.slug).toBe('string')
-      expect(NounSchema.description).toBe('string?')
-      expect(NounSchema.properties).toBe('json?')
-      expect(NounSchema.relationships).toBe('json?')
-      expect(NounSchema.actions).toBe('json?')
-      expect(NounSchema.events).toBe('json?')
+      expect(NounSchema['name']).toBe('string')
+      expect(NounSchema['singular']).toBe('string')
+      expect(NounSchema['plural']).toBe('string')
+      expect(NounSchema['slug']).toBe('string')
+      expect(NounSchema['description']).toBe('string?')
+      expect(NounSchema['properties']).toBe('json?')
+      expect(NounSchema['relationships']).toBe('json?')
+      expect(NounSchema['actions']).toBe('json?')
+      expect(NounSchema['events']).toBe('json?')
     })
 
     it('defines VerbSchema with conjugation fields', () => {
       expect(VerbSchema).toBeDefined()
-      expect(VerbSchema.action).toBe('string')
-      expect(VerbSchema.actor).toBe('string?')
-      expect(VerbSchema.act).toBe('string?')
-      expect(VerbSchema.activity).toBe('string?')
-      expect(VerbSchema.result).toBe('string?')
-      expect(VerbSchema.reverse).toBe('json?')
-      expect(VerbSchema.inverse).toBe('string?')
+      expect(VerbSchema['action']).toBe('string')
+      expect(VerbSchema['actor']).toBe('string?')
+      expect(VerbSchema['act']).toBe('string?')
+      expect(VerbSchema['activity']).toBe('string?')
+      expect(VerbSchema['result']).toBe('string?')
+      expect(VerbSchema['reverse']).toBe('json?')
+      expect(VerbSchema['inverse']).toBe('string?')
     })
 
     it('defines EdgeSchema for relationship graph', () => {
       expect(EdgeSchema).toBeDefined()
-      expect(EdgeSchema.from).toBe('string')
-      expect(EdgeSchema.name).toBe('string')
-      expect(EdgeSchema.to).toBe('string')
-      expect(EdgeSchema.backref).toBe('string?')
-      expect(EdgeSchema.cardinality).toBe('string')
+      expect(EdgeSchema['from']).toBe('string')
+      expect(EdgeSchema['name']).toBe('string')
+      expect(EdgeSchema['to']).toBe('string')
+      expect(EdgeSchema['backref']).toBe('string?')
+      expect(EdgeSchema['cardinality']).toBe('string')
     })
 
     it('combines all system types in SystemSchema', () => {
       expect(SystemSchema).toBeDefined()
-      expect(SystemSchema.Thing).toBe(ThingSchema)
-      expect(SystemSchema.Noun).toBe(NounSchema)
-      expect(SystemSchema.Verb).toBe(VerbSchema)
-      expect(SystemSchema.Edge).toBe(EdgeSchema)
+      expect(SystemSchema['Thing']).toBe(ThingSchema)
+      expect(SystemSchema['Noun']).toBe(NounSchema)
+      expect(SystemSchema['Verb']).toBe(VerbSchema)
+      expect(SystemSchema['Edge']).toBe(EdgeSchema)
     })
   })
 
@@ -1130,22 +1121,22 @@ describe('AI Auto-Generation', () => {
     it('creates noun record from type name', () => {
       const record = createNounRecord('Post')
 
-      expect(record.name).toBe('Post')
-      expect(record.singular).toBe('post')
-      expect(record.plural).toBe('posts')
-      expect(record.slug).toBe('post')
-      expect(record.slugPlural).toBe('posts')
-      expect(record.actions).toContain('create')
-      expect(record.events).toContain('created')
+      expect(record['name']).toBe('Post')
+      expect(record['singular']).toBe('post')
+      expect(record['plural']).toBe('posts')
+      expect(record['slug']).toBe('post')
+      expect(record['slugPlural']).toBe('posts')
+      expect(record['actions']).toContain('create')
+      expect(record['events']).toContain('created')
     })
 
     it('creates noun record from multi-word type name', () => {
       const record = createNounRecord('BlogPost')
 
-      expect(record.name).toBe('BlogPost')
-      expect(record.singular).toBe('blog post')
-      expect(record.plural).toBe('blog posts')
-      expect(record.slug).toBe('blog-post')
+      expect(record['name']).toBe('BlogPost')
+      expect(record['singular']).toBe('blog post')
+      expect(record['plural']).toBe('blog posts')
+      expect(record['slug']).toBe('blog-post')
     })
 
     it('includes properties from schema', () => {
@@ -1156,13 +1147,13 @@ describe('AI Auto-Generation', () => {
       }
       const record = createNounRecord('Post', schema)
 
-      expect(record.properties).toBeDefined()
-      expect((record.properties as Record<string, unknown>).title).toEqual({
+      expect(record['properties']).toBeDefined()
+      expect((record['properties'] as Record<string, unknown>)['title']).toEqual({
         type: 'string',
         optional: false,
         array: false,
       })
-      expect((record.properties as Record<string, unknown>).published).toEqual({
+      expect((record['properties'] as Record<string, unknown>)['published']).toEqual({
         type: 'boolean',
         optional: true,
         array: false,
@@ -1177,9 +1168,9 @@ describe('AI Auto-Generation', () => {
       }
       const record = createNounRecord('Post', undefined, nounDef)
 
-      expect(record.singular).toBe('article')
-      expect(record.plural).toBe('articles')
-      expect(record.description).toBe('A news article')
+      expect(record['singular']).toBe('article')
+      expect(record['plural']).toBe('articles')
+      expect(record['description']).toBe('A news article')
     })
   })
 
@@ -1197,7 +1188,7 @@ describe('AI Auto-Generation', () => {
 
       const parsed = parseSchema(schema)
       const postEntity = parsed.entities.get('Post')!
-      const edges = createEdgeRecords('Post', schema.Post, postEntity)
+      const edges = createEdgeRecords('Post', schema['Post']!, postEntity)
 
       expect(edges).toHaveLength(1)
       expect(edges[0]).toEqual({
@@ -1223,10 +1214,10 @@ describe('AI Auto-Generation', () => {
 
       const parsed = parseSchema(schema)
       const postEntity = parsed.entities.get('Post')!
-      const edges = createEdgeRecords('Post', schema.Post, postEntity)
+      const edges = createEdgeRecords('Post', schema['Post']!, postEntity)
 
       expect(edges).toHaveLength(1)
-      expect(edges[0]?.cardinality).toBe('many-to-many')
+      expect(edges[0]?.['cardinality']).toBe('many-to-many')
     })
 
     it('creates edges without backref', () => {
@@ -1241,12 +1232,12 @@ describe('AI Auto-Generation', () => {
 
       const parsed = parseSchema(schema)
       const postEntity = parsed.entities.get('Post')!
-      const edges = createEdgeRecords('Post', schema.Post, postEntity)
+      const edges = createEdgeRecords('Post', schema['Post']!, postEntity)
 
       expect(edges).toHaveLength(1)
-      expect(edges[0]?.backref).toBeUndefined()
+      expect(edges[0]?.['backref']).toBeUndefined()
       // Single forward relation = many-to-one (many posts can point to same category)
-      expect(edges[0]?.cardinality).toBe('many-to-one')
+      expect(edges[0]?.['cardinality']).toBe('many-to-one')
     })
 
     it('returns empty array for schemas without relationships', () => {
@@ -1259,7 +1250,7 @@ describe('AI Auto-Generation', () => {
 
       const parsed = parseSchema(schema)
       const userEntity = parsed.entities.get('User')!
-      const edges = createEdgeRecords('User', schema.User, userEntity)
+      const edges = createEdgeRecords('User', schema['User']!, userEntity)
 
       expect(edges).toHaveLength(0)
     })
@@ -1267,7 +1258,7 @@ describe('AI Auto-Generation', () => {
 
   describe('NL Query Infrastructure', () => {
     it('allows setting custom NL query generator', () => {
-      const mockGenerator = async (prompt: string, context: unknown): Promise<NLQueryPlan> => ({
+      const mockGenerator = async (prompt: string, _context: unknown): Promise<NLQueryPlan> => ({
         types: ['Post'],
         interpretation: `Search for: ${prompt}`,
         confidence: 0.9,
@@ -1303,7 +1294,7 @@ describe('Forward Fuzzy Resolution (~>)', () => {
 
     it('mixes found and generated entities for ~>Category[] field', async () => {
       // Schema with fuzzy forward array reference
-      const schema: DatabaseSchema = {
+      const schema = {
         Product: {
           name: 'string',
           categories: ['~>Category'], // Forward fuzzy array - mix found + generated
@@ -1314,7 +1305,7 @@ describe('Forward Fuzzy Resolution (~>)', () => {
         },
       }
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Create a mock provider that:
       // 1. Has some existing categories for semantic search to find
@@ -1345,30 +1336,32 @@ describe('Forward Fuzzy Resolution (~>)', () => {
       expect(product.categories).toHaveLength(3)
 
       // Await the thenable array to resolve all entities
-      const categories = await product.categories
+      const categories = (await product.categories) as DynamicEntity[]
 
       // Should have found 2 existing categories
-      const foundCategories = categories.filter((c) => !c?.$generated || c.$generated === false)
+      const foundCategories = categories.filter(
+        (c) => !c?.['$generated'] || c['$generated'] === false
+      )
       expect(foundCategories.length).toBe(2)
 
       // Should have generated 1 new category
-      const generatedCategories = categories.filter((c) => c?.$generated === true)
+      const generatedCategories = categories.filter((c) => c?.['$generated'] === true)
       expect(generatedCategories.length).toBe(1)
 
       // The generated category should have been created with $generated: true
       const outdoorCategory = generatedCategories[0]
-      expect(outdoorCategory?.$generated).toBe(true)
+      expect(outdoorCategory?.['$generated']).toBe(true)
 
       // Verify generated category has proper structure with values from the model
       expect(outdoorCategory).toHaveProperty('name')
-      expect(outdoorCategory?.name).toContain(FIXTURE_MARK)
+      expect(outdoorCategory?.['name']).toContain(FIXTURE_MARK)
       expect(outdoorCategory).toHaveProperty('slug')
-      expect(outdoorCategory?.slug).toContain(FIXTURE_MARK)
+      expect(outdoorCategory?.['slug']).toContain(FIXTURE_MARK)
       expectGenerated(outdoorCategory, 'Category')
     })
 
     it('applies threshold per-entity in array', async () => {
-      const schema: DatabaseSchema = {
+      const schema = {
         Post: {
           title: 'string',
           tags: ['~>Tag'],
@@ -1379,7 +1372,7 @@ describe('Forward Fuzzy Resolution (~>)', () => {
         },
       }
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Mock provider with tags at different similarity levels
       const mockProvider = createMockProvider({
@@ -1409,28 +1402,28 @@ describe('Forward Fuzzy Resolution (~>)', () => {
       expect(post.tags).toHaveLength(3)
 
       // Await the thenable array to resolve all entities
-      const tags = await post.tags
+      const tags = (await post.tags) as DynamicEntity[]
 
       // Only javascript should be found (exact match above 0.85)
-      const foundTags = tags.filter((t) => !t?.$generated || t.$generated === false)
+      const foundTags = tags.filter((t) => !t?.['$generated'] || t['$generated'] === false)
       expect(foundTags.length).toBe(1)
-      expect(foundTags[0]?.name).toBe('JavaScript')
+      expect(foundTags[0]?.['name']).toBe('JavaScript')
 
       // TypeScript and Vue should be generated (below 0.85 threshold)
-      const generatedTags = tags.filter((t) => t?.$generated === true)
+      const generatedTags = tags.filter((t) => t?.['$generated'] === true)
       expect(generatedTags.length).toBe(2)
 
       // Verify generated tags have proper structure with non-empty name values
       for (const tag of generatedTags) {
         expect(tag).toBeDefined()
         expect(tag).toHaveProperty('name')
-        expect(tag?.name).toContain(FIXTURE_MARK)
+        expect(tag?.['name']).toContain(FIXTURE_MARK)
         expectGenerated(tag, 'Tag')
       }
     })
 
     it('found entities have $generated: false or undefined', async () => {
-      const schema: DatabaseSchema = {
+      const schema = {
         Article: {
           title: 'string',
           authors: ['~>Author'],
@@ -1440,7 +1433,7 @@ describe('Forward Fuzzy Resolution (~>)', () => {
         },
       }
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const mockProvider = createMockProvider({
         entities: {
@@ -1464,18 +1457,18 @@ describe('Forward Fuzzy Resolution (~>)', () => {
       expect(article.authors).toHaveLength(2)
 
       // Await the thenable array to resolve all entities
-      const authors = await article.authors
+      const authors = (await article.authors) as DynamicEntity[]
 
       // All found entities should NOT have $generated: true
       for (const author of authors) {
-        expect(author?.$generated).not.toBe(true)
+        expect(author?.['$generated']).not.toBe(true)
         // $generated should be undefined or false for found entities
-        expect(author?.$generated === undefined || author?.$generated === false).toBe(true)
+        expect(author?.['$generated'] === undefined || author?.['$generated'] === false).toBe(true)
       }
     })
 
     it('generated entities have $generated: true', async () => {
-      const schema: DatabaseSchema = {
+      const schema = {
         Project: {
           name: 'string',
           technologies: ['~>Technology'],
@@ -1486,7 +1479,7 @@ describe('Forward Fuzzy Resolution (~>)', () => {
         },
       }
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Empty database - no existing technologies, all should be generated
       const mockProvider = createMockProvider({
@@ -1508,20 +1501,20 @@ describe('Forward Fuzzy Resolution (~>)', () => {
       expect(project.technologies).toHaveLength(3)
 
       // Await the thenable array to resolve all entities
-      const technologies = await project.technologies
+      const technologies = (await project.technologies) as DynamicEntity[]
 
       // ALL should be generated (database was empty)
       for (const tech of technologies) {
-        expect(tech?.$generated).toBe(true)
+        expect(tech?.['$generated']).toBe(true)
         // Verify generated entity has proper structure
         expect(tech).toHaveProperty('name')
-        expect(tech?.name).toContain(FIXTURE_MARK)
+        expect(tech?.['name']).toContain(FIXTURE_MARK)
         expectGenerated(tech, 'Technology')
       }
     })
 
     it('maintains correct count: 3 requested, 1 found, 2 generated', async () => {
-      const schema: DatabaseSchema = {
+      const schema = {
         Store: {
           name: 'string',
           departments: ['~>Department'],
@@ -1532,7 +1525,7 @@ describe('Forward Fuzzy Resolution (~>)', () => {
         },
       }
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       // Only one existing department
       const mockProvider = createMockProvider({
@@ -1557,15 +1550,15 @@ describe('Forward Fuzzy Resolution (~>)', () => {
       expect(store.departments).toHaveLength(3)
 
       // Await the thenable array to resolve all entities
-      const departments = await store.departments
+      const departments = (await store.departments) as DynamicEntity[]
 
       // Count found vs generated
-      const found = departments.filter((d) => !d?.$generated || d.$generated === false)
-      const generated = departments.filter((d) => d?.$generated === true)
+      const found = departments.filter((d) => !d?.['$generated'] || d['$generated'] === false)
+      const generated = departments.filter((d) => d?.['$generated'] === true)
 
       // Exactly 1 found (electronics)
       expect(found.length).toBe(1)
-      expect(found[0]?.name).toBe('Electronics')
+      expect(found[0]?.['name']).toBe('Electronics')
 
       // Exactly 2 generated (clothing and groceries)
       expect(generated.length).toBe(2)
@@ -1574,20 +1567,20 @@ describe('Forward Fuzzy Resolution (~>)', () => {
       for (const dept of generated) {
         expect(dept).toBeDefined()
         expect(dept).toHaveProperty('name')
-        expect(dept?.name).toContain(FIXTURE_MARK)
+        expect(dept?.['name']).toContain(FIXTURE_MARK)
         expectGenerated(dept, 'Department')
       }
     })
 
     it('includes similarity scores on found entities', async () => {
-      const schema: DatabaseSchema = {
+      const schema = {
         Document: {
           title: 'string',
           relatedDocs: ['~>Document'],
         },
       }
 
-      const { db } = DB(schema)
+      const { db } = dynamicDB(schema)
 
       const mockProvider = createMockProvider({
         entities: {

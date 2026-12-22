@@ -4,10 +4,11 @@
  * Tests the public events API for subscribing to database events.
  */
 
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import { StandardEventTypes, entityEvent, typePattern, actionPattern } from '../src/events.js'
-import type { DBEvent, EventsAPI } from '../src/events.js'
+import type { DBEvent } from '../src/events.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 // TODO: Advanced feature tests - needs investigation
 describe('Events API', () => {
@@ -84,8 +85,8 @@ describe('Events API', () => {
 
       expect(receivedEvents.length).toBeGreaterThanOrEqual(1)
       const event = receivedEvents[0]
-      expect(event.event).toBe('Post.created')
-      expect(event.objectData).toMatchObject({
+      expect(event!.event).toBe('Post.created')
+      expect(event!.objectData).toMatchObject({
         title: 'Hello World',
         content: 'This is my first post',
       })
@@ -103,7 +104,7 @@ describe('Events API', () => {
 
       await new Promise((resolve) => setTimeout(resolve, 10))
 
-      const post = await db.Post.create('post-1', {
+      await db.Post.create('post-1', {
         title: 'Original Title',
         content: 'Original content',
       })
@@ -116,8 +117,8 @@ describe('Events API', () => {
 
       expect(receivedEvents.length).toBeGreaterThanOrEqual(1)
       const event = receivedEvents[0]
-      expect(event.event).toBe('Post.updated')
-      expect(event.objectData?.title).toBe('Updated Title')
+      expect(event!.event).toBe('Post.updated')
+      expect(event!.objectData?.['title']).toBe('Updated Title')
     })
 
     it('receives Post.deleted event when a Post is deleted', async () => {
@@ -143,14 +144,14 @@ describe('Events API', () => {
 
       expect(receivedEvents.length).toBeGreaterThanOrEqual(1)
       const event = receivedEvents[0]
-      expect(event.event).toBe('Post.deleted')
-      expect(event.objectData?.$id).toBe('post-to-delete')
+      expect(event!.event).toBe('Post.deleted')
+      expect(event!.objectData?.['$id']).toBe('post-to-delete')
     })
   })
 
   describe('events.on() - Global entity events', () => {
     it('receives entity:created event for any entity type', async () => {
-      const { db, events } = DB(schema)
+      const { db, events } = dynamicDB(schema)
       const receivedEvents: DBEvent[] = []
 
       await new Promise((resolve) => setTimeout(resolve, 10))
@@ -173,13 +174,13 @@ describe('Events API', () => {
       await new Promise((resolve) => setTimeout(resolve, 10))
 
       // Should have received events for both Post and Comment
-      const types = receivedEvents.map((e) => e.objectData?.$type)
+      const types = receivedEvents.map((e) => e.objectData?.['$type'])
       expect(types).toContain('Post')
       expect(types).toContain('Comment')
     })
 
     it('receives entity:updated event for any entity type', async () => {
-      const { db, events } = DB(schema)
+      const { db, events } = dynamicDB(schema)
       const receivedEvents: DBEvent[] = []
 
       await new Promise((resolve) => setTimeout(resolve, 10))
@@ -198,13 +199,13 @@ describe('Events API', () => {
 
       await new Promise((resolve) => setTimeout(resolve, 10))
 
-      const types = receivedEvents.map((e) => e.objectData?.$type)
+      const types = receivedEvents.map((e) => e.objectData?.['$type'])
       expect(types).toContain('Post')
       expect(types).toContain('Comment')
     })
 
     it('receives entity:deleted event for any entity type', async () => {
-      const { db, events } = DB(schema)
+      const { db, events } = dynamicDB(schema)
       const receivedEvents: DBEvent[] = []
 
       await new Promise((resolve) => setTimeout(resolve, 10))
@@ -223,7 +224,7 @@ describe('Events API', () => {
 
       await new Promise((resolve) => setTimeout(resolve, 10))
 
-      const types = receivedEvents.map((e) => e.objectData?.$type)
+      const types = receivedEvents.map((e) => e.objectData?.['$type'])
       expect(types).toContain('Post')
       expect(types).toContain('Comment')
     })
@@ -255,7 +256,7 @@ describe('Events API', () => {
     })
 
     it('receives all created events with action wildcard pattern', async () => {
-      const { db, events } = DB(schema)
+      const { db, events } = dynamicDB(schema)
       const receivedEvents: DBEvent[] = []
 
       await new Promise((resolve) => setTimeout(resolve, 10))
@@ -333,7 +334,7 @@ describe('Events API', () => {
 
   describe('events.list() - Event history', () => {
     it('lists events with filters', async () => {
-      const { db, events } = DB(schema)
+      const { db, events } = dynamicDB(schema)
 
       await db.Post.create('post-1', { title: 'Post 1', content: 'Content 1' })
       await db.Post.create('post-2', { title: 'Post 2', content: 'Content 2' })
@@ -373,7 +374,7 @@ describe('Events API', () => {
       const recentEvents = await events.list({ since: afterFirstCreate })
       // Should only include the newer post
       const hasNewPost = recentEvents.some(
-        (e) => e.objectData?.$id === 'post-new' || e.object === 'Post/post-new'
+        (e) => e.objectData?.['$id'] === 'post-new' || e.object === 'Post/post-new'
       )
       expect(hasNewPost).toBe(true)
     })
@@ -391,7 +392,7 @@ describe('Events API', () => {
       const earlyEvents = await events.list({ until: cutoff })
       // Should not include the late post
       const hasLatePost = earlyEvents.some(
-        (e) => e.objectData?.$id === 'post-late' || e.object === 'Post/post-late'
+        (e) => e.objectData?.['$id'] === 'post-late' || e.object === 'Post/post-late'
       )
       expect(hasLatePost).toBe(false)
     })
@@ -451,19 +452,19 @@ describe('Events API', () => {
 
       // Should include events for the new post
       const hasNewPost = replayedEvents.some(
-        (e) => e.objectData?.$id === 'post-new' || e.object === 'Post/post-new'
+        (e) => e.objectData?.['$id'] === 'post-new' || e.object === 'Post/post-new'
       )
       expect(hasNewPost).toBe(true)
 
       // Should not include events for the old post (created before the cutoff)
       const hasOldPost = replayedEvents.some(
-        (e) => e.objectData?.$id === 'post-old' || e.object === 'Post/post-old'
+        (e) => e.objectData?.['$id'] === 'post-old' || e.object === 'Post/post-old'
       )
       expect(hasOldPost).toBe(false)
     })
 
     it('replays all events when no filters provided', async () => {
-      const { db, events } = DB(schema)
+      const { db, events } = dynamicDB(schema)
       const replayedEvents: DBEvent[] = []
 
       await db.Post.create('post-1', { title: 'Post', content: 'Content' })
@@ -476,7 +477,7 @@ describe('Events API', () => {
       })
 
       // Should include both Post and Comment events
-      const types = replayedEvents.map((e) => e.objectData?.$type)
+      const types = replayedEvents.map((e) => e.objectData?.['$type'])
       expect(types).toContain('Post')
       expect(types).toContain('Comment')
     })
@@ -492,7 +493,7 @@ describe('Events API', () => {
         event: 'Post.created',
         handler: async (event) => {
           await new Promise((resolve) => setTimeout(resolve, 5))
-          processed.push(event.objectData?.$id as string)
+          processed.push(event.objectData?.['$id'] as string)
         },
       })
 
@@ -502,7 +503,7 @@ describe('Events API', () => {
 
   describe('events.on() - Wildcard all events', () => {
     it('receives all events with * pattern', async () => {
-      const { db, events } = DB(schema)
+      const { db, events } = dynamicDB(schema)
       const receivedEvents: DBEvent[] = []
 
       await new Promise((resolve) => setTimeout(resolve, 10))
@@ -606,8 +607,8 @@ describe('Events API - Additional list filters', () => {
     })
 
     expect(filteredEvents.length).toBe(1)
-    expect(filteredEvents[0].event).toBe('Post.created')
-    expect(filteredEvents[0].object).toBe('Post/post-1')
+    expect(filteredEvents[0]!.event).toBe('Post.created')
+    expect(filteredEvents[0]!.object).toBe('Post/post-1')
   })
 })
 
@@ -643,11 +644,11 @@ describe('Events API - Event data structure', () => {
     const event = receivedEvents[0]
 
     // Required fields
-    expect(event.id).toBeDefined()
-    expect(typeof event.id).toBe('string')
-    expect(event.event).toBe('Post.created')
-    expect(event.timestamp).toBeDefined()
-    expect(event.timestamp instanceof Date).toBe(true)
+    expect(event!.id).toBeDefined()
+    expect(typeof event!.id).toBe('string')
+    expect(event!.event).toBe('Post.created')
+    expect(event!.timestamp).toBeDefined()
+    expect(event!.timestamp instanceof Date).toBe(true)
   })
 
   it('includes objectData with entity fields', async () => {
@@ -670,11 +671,11 @@ describe('Events API - Event data structure', () => {
     await new Promise((resolve) => setTimeout(resolve, 10))
 
     const event = receivedEvents[0]
-    expect(event.objectData).toBeDefined()
-    expect(event.objectData?.$type).toBe('Post')
-    expect(event.objectData?.$id).toBe('post-1')
-    expect(event.objectData?.title).toBe('My Title')
-    expect(event.objectData?.content).toBe('My Content')
+    expect(event!.objectData).toBeDefined()
+    expect(event!.objectData?.['$type']).toBe('Post')
+    expect(event!.objectData?.['$id']).toBe('post-1')
+    expect(event!.objectData?.['title']).toBe('My Title')
+    expect(event!.objectData?.['content']).toBe('My Content')
   })
 
   it('emitted custom events include all provided fields', async () => {
@@ -795,7 +796,7 @@ describe('Events API - Multiple subscriptions', () => {
 
     // Specific pattern gets 1 event (created only)
     expect(specificEvents.length).toBe(1)
-    expect(specificEvents[0].event).toBe('Post.created')
+    expect(specificEvents[0]!.event).toBe('Post.created')
 
     // Wildcard pattern gets 2 events (created + updated)
     expect(wildcardEvents.length).toBe(2)
@@ -824,7 +825,7 @@ describe('Events API - Usage examples', () => {
     events.on(StandardEventTypes.ENTITY_CREATED, (event) => {
       auditLog.push({
         action: 'created',
-        entity: `${event.objectData?.$type}/${event.objectData?.$id}`,
+        entity: `${event.objectData?.['$type']}/${event.objectData?.['$id']}`,
         timestamp: event.timestamp,
       })
     })
@@ -832,7 +833,7 @@ describe('Events API - Usage examples', () => {
     events.on(StandardEventTypes.ENTITY_UPDATED, (event) => {
       auditLog.push({
         action: 'updated',
-        entity: `${event.objectData?.$type}/${event.objectData?.$id}`,
+        entity: `${event.objectData?.['$type']}/${event.objectData?.['$id']}`,
         timestamp: event.timestamp,
       })
     })
@@ -848,12 +849,12 @@ describe('Events API - Usage examples', () => {
 
     // Verify audit log
     expect(auditLog.length).toBe(3)
-    expect(auditLog[0].action).toBe('created')
-    expect(auditLog[0].entity).toBe('User/user-1')
-    expect(auditLog[1].action).toBe('created')
-    expect(auditLog[1].entity).toBe('Order/order-1')
-    expect(auditLog[2].action).toBe('updated')
-    expect(auditLog[2].entity).toBe('Order/order-1')
+    expect(auditLog[0]!.action).toBe('created')
+    expect(auditLog[0]!.entity).toBe('User/user-1')
+    expect(auditLog[1]!.action).toBe('created')
+    expect(auditLog[1]!.entity).toBe('Order/order-1')
+    expect(auditLog[2]!.action).toBe('updated')
+    expect(auditLog[2]!.entity).toBe('Order/order-1')
   })
 
   /**
@@ -875,13 +876,13 @@ describe('Events API - Usage examples', () => {
     // Only listen for Order events
     events.on('Order.created', (event) => {
       const data = event.objectData as Record<string, unknown>
-      notifications.push(`New order #${data.$id} for customer ${data.customerId}`)
+      notifications.push(`New order #${data['$id']} for customer ${data['customerId']}`)
     })
 
     events.on('Order.updated', (event) => {
       const data = event.objectData as Record<string, unknown>
-      if (data.status === 'shipped') {
-        notifications.push(`Order #${data.$id} has shipped!`)
+      if (data['status'] === 'shipped') {
+        notifications.push(`Order #${data['$id']} has shipped!`)
       }
     })
 

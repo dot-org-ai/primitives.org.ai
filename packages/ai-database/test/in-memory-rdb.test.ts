@@ -6,7 +6,7 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest'
-import { InMemoryRDB } from './utils/in-memory-rdb.js'
+import type { InMemoryRDB } from './utils/in-memory-rdb.js'
 import { rdbBackends } from './utils/rdb-backends.js'
 
 describe.each(rdbBackends)('RDB ($name)', ({ create }) => {

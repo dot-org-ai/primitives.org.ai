@@ -7,9 +7,10 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+import { setProvider, createMemoryProvider } from '../src/index.js'
 import { configureAIGeneration } from '../src/schema/cascade.js'
 import { AIGenerationError } from '../src/errors.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 // Hoist the mock to module level - this is required for vi.mock to work
 vi.mock('ai-functions', () => {
@@ -44,7 +45,7 @@ describe('Cascade Error Handling Consistency', () => {
       // Configure mock to throw an error
       mockGenerateObject.mockRejectedValue(new Error('API rate limit exceeded'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Product: {
           name: 'string',
           description: 'Describe this product in detail',
@@ -69,7 +70,7 @@ describe('Cascade Error Handling Consistency', () => {
     it('should propagate network errors from AI service', async () => {
       mockGenerateObject.mockRejectedValue(new Error('ECONNREFUSED: Connection refused'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Article: {
           title: 'string',
           content: 'Write an article about this topic',
@@ -82,7 +83,7 @@ describe('Cascade Error Handling Consistency', () => {
     it('should throw on AI model errors', async () => {
       mockGenerateObject.mockRejectedValue(new Error('Model quota exceeded'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Comment: {
           text: 'Generate a thoughtful comment',
         },
@@ -96,7 +97,7 @@ describe('Cascade Error Handling Consistency', () => {
     it('should throw AIGenerationError when field generation fails', async () => {
       mockGenerateObject.mockRejectedValue(new Error('Invalid schema for generation'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Review: {
           $instructions: 'Generate product reviews',
           rating: 'number',
@@ -116,7 +117,7 @@ describe('Cascade Error Handling Consistency', () => {
     it('should throw when generateObject call fails', async () => {
       mockGenerateObject.mockRejectedValue(new Error('Generation batch failed'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         MultiField: {
           field1: 'Generate field 1',
           field2: 'Generate field 2',
@@ -135,7 +136,7 @@ describe('Cascade Error Handling Consistency', () => {
     it('should propagate AI errors through entity creation chain', async () => {
       mockGenerateObject.mockRejectedValue(new Error('Cascade level error'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Report: {
           title: 'string',
           // These are prompt fields that trigger AI generation
@@ -154,7 +155,7 @@ describe('Cascade Error Handling Consistency', () => {
     it('should include entity context in propagated error', async () => {
       mockGenerateObject.mockRejectedValue(new Error('Generation service unavailable'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Analysis: {
           name: 'string',
           insights: 'What insights can you derive from the data?',
@@ -181,7 +182,7 @@ describe('Cascade Error Handling Consistency', () => {
     it('should throw AIGenerationError with entity type context', async () => {
       mockGenerateObject.mockRejectedValue(new Error('Generation failed'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Widget: {
           name: 'string',
           specs: 'Generate technical specifications',
@@ -206,7 +207,7 @@ describe('Cascade Error Handling Consistency', () => {
     it('should include field name in AIGenerationError when available', async () => {
       mockGenerateObject.mockRejectedValue(new Error('Field generation failed'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Post: {
           title: 'string',
           content: 'Write engaging content for this post',
@@ -234,7 +235,7 @@ describe('Cascade Error Handling Consistency', () => {
     it('should use placeholder without error when AI is disabled', async () => {
       configureAIGeneration({ enabled: false })
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Item: {
           name: 'string',
           description: 'Generate a description',
@@ -255,7 +256,7 @@ describe('Cascade Error Handling Consistency', () => {
       configureAIGeneration({ enabled: true })
       mockGenerateObject.mockRejectedValue(new Error('AI service unavailable'))
 
-      const { db } = DB({
+      const { db } = dynamicDB({
         Item: {
           name: 'string',
           description: 'Generate a description',

@@ -14,6 +14,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, parseSchema } from '../src/index.js'
 import type { DatabaseSchema } from '../src/schema.js'
+import { dynamicDB, type DynamicEntity } from './utils/dynamic-db.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
@@ -86,7 +87,7 @@ describe('Union Type Resolution', () => {
 
   describe('Search all union types and return best match', () => {
     it('should search all union types and return best match', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         ICP: { using: ['What tools do they use? ~>Technology|Tool'], $fuzzyThreshold: 0.1 },
         Technology: { name: 'string', category: 'string' },
         Tool: { name: 'string', purpose: 'string' },
@@ -100,14 +101,14 @@ describe('Union Type Resolution', () => {
       await db.Tool.create({ name: 'cooking recipe food', purpose: 'Design' })
 
       const icp = await db.ICP.create({ usingHint: 'react frontend development' })
-      const tools = await icp.using
+      const tools = (await icp.using) as DynamicEntity[]
       // Should find the Technology (react/frontend) not the Tool (cooking/food)
       expect(tools.length).toBeGreaterThan(0)
       expect(tools.some((t: any) => t.name === 'react frontend javascript')).toBe(true)
     })
 
     it('should match across different union types based on semantic similarity', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Task: {
           resource: 'What resource is needed? ~>Document|Video|Expert',
           $fuzzyThreshold: 0.1,
@@ -136,19 +137,19 @@ describe('Union Type Resolution', () => {
 
       // Should match Document based on hint (documentation/api words)
       const task1 = await db.Task.create({ resourceHint: 'api reference documentation manual' })
-      const resource1 = await task1.resource
+      const resource1 = (await task1.resource) as DynamicEntity
       expect(resource1.$type).toBe('Document')
 
       // Should match Expert based on hint (AI/ML words)
       const task2 = await db.Task.create({
         resourceHint: 'machine learning artificial intelligence neural network',
       })
-      const resource2 = await task2.resource
+      const resource2 = (await task2.resource) as DynamicEntity
       expect(resource2.$type).toBe('Expert')
     })
 
     it('should generate new entity if no match found in any union type', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Project: { tech: '~>Language|Framework|Library', $fuzzyThreshold: 0.99 },
         Language: { name: 'string' },
         Framework: { name: 'string' },
@@ -157,10 +158,10 @@ describe('Union Type Resolution', () => {
 
       // No existing entities - with very high threshold, no match will be found
       const project = await db.Project.create({ techHint: 'programming language typescript' })
-      const tech = await project.tech
+      const tech = (await project.tech) as DynamicEntity
 
       expect(tech).toBeDefined()
-      expect(tech.$generated).toBe(true)
+      expect(tech['$generated']).toBe(true)
       // Should be one of the union types (first type by default)
       expect(['Language', 'Framework', 'Library']).toContain(tech.$type)
     })
@@ -168,7 +169,7 @@ describe('Union Type Resolution', () => {
 
   describe('Track matched type', () => {
     it('should track which union type matched', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Project: { tech: '~>Language|Framework|Library', $fuzzyThreshold: 0.1 },
         Language: { name: 'string' },
         Framework: { name: 'string' },
@@ -179,13 +180,13 @@ describe('Union Type Resolution', () => {
       await db.Framework.create({ name: 'react frontend javascript web development' })
 
       const project = await db.Project.create({ techHint: 'react frontend javascript' })
-      const tech = await project.tech
-      expect(tech.name).toBe('react frontend javascript web development')
-      expect(tech.$matchedType).toBe('Framework')
+      const tech = (await project.tech) as DynamicEntity
+      expect(tech['name']).toBe('react frontend javascript web development')
+      expect(tech['$matchedType']).toBe('Framework')
     })
 
     it('should track matched type for array results', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Team: { resources: ['~>Person|Tool|Service'], $fuzzyThreshold: 0.1 },
         Person: { name: 'string', role: 'string' },
         Tool: { name: 'string', category: 'string' },
@@ -201,7 +202,7 @@ describe('Union Type Resolution', () => {
       const team = await db.Team.create({
         resourcesHint: ['machine learning artificial intelligence', 'cooking recipe food'],
       })
-      const resources = await team.resources
+      const resources = (await team.resources) as DynamicEntity[]
 
       expect(resources.length).toBeGreaterThanOrEqual(2)
       const person = resources.find((r: any) => r.$matchedType === 'Person')
@@ -211,7 +212,7 @@ describe('Union Type Resolution', () => {
     })
 
     it('should include $matchedType in edge metadata', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Project: { tech: '~>Language|Framework|Library', $fuzzyThreshold: 0.1 },
         Language: { name: 'string' },
         Framework: { name: 'string' },
@@ -230,13 +231,13 @@ describe('Union Type Resolution', () => {
       const edges = await db.Edge.find({ from: 'Project', name: 'tech' })
       expect(edges.length).toBeGreaterThan(0)
       // Edge should record which type was matched
-      expect(edges[0].matchedType).toBe('Framework')
+      expect(edges[0]!['matchedType']).toBe('Framework')
     })
   })
 
   describe('Forward exact union type generation', () => {
     it('should generate from first type in union for -> operator', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Resource: { content: '->Document|Video|Image' },
         Document: { title: 'string' },
         Video: { url: 'string' },
@@ -244,12 +245,12 @@ describe('Union Type Resolution', () => {
       })
 
       const resource = await db.Resource.create({})
-      const content = await resource.content
+      const content = (await resource.content) as DynamicEntity
       expect(content.$type).toBe('Document') // First type in union
     })
 
     it('should use prompt context when generating first union type', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Lesson: { material: 'Create learning material about programming ->Document|Video|Quiz' },
         Document: { title: 'string', content: 'string' },
         Video: { title: 'string', url: 'string' },
@@ -257,11 +258,11 @@ describe('Union Type Resolution', () => {
       })
 
       const lesson = await db.Lesson.create({ topic: 'Introduction to JavaScript' })
-      const material = await lesson.material
+      const material = (await lesson.material) as DynamicEntity
 
       expect(material.$type).toBe('Document') // First type in union
-      expect(material.title).toBeDefined()
-      expect(material.content).toBeDefined()
+      expect(material['title']).toBeDefined()
+      expect(material['content']).toBeDefined()
     })
 
     it('should respect explicit value over generation for union types', async () => {
@@ -277,7 +278,7 @@ describe('Union Type Resolution', () => {
 
       // Provide the video ID explicitly
       const resource = await db.Resource.create({ content: video.$id })
-      const content = await resource.content
+      const content = (await resource.content) as DynamicEntity
 
       // Should use the provided Video, not generate a Document
       expect(content.$type).toBe('Video')
@@ -285,7 +286,7 @@ describe('Union Type Resolution', () => {
     })
 
     it('should generate array of first union type', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Course: { materials: ['->Document|Video|Quiz'] },
         Document: { title: 'string' },
         Video: { url: 'string' },
@@ -293,7 +294,7 @@ describe('Union Type Resolution', () => {
       })
 
       const course = await db.Course.create({ name: 'Programming 101' }, { cascade: true })
-      const materials = await course.materials
+      const materials = (await course.materials) as DynamicEntity[]
 
       expect(materials.length).toBeGreaterThan(0)
       // All generated materials should be Documents (first union type)
@@ -306,7 +307,7 @@ describe('Union Type Resolution', () => {
   describe('Union type validation', () => {
     it('should validate all union types exist in schema', () => {
       expect(() => {
-        const { db } = DB({
+        DB({
           Resource: { content: '->Document|NonExistent|Image' },
           Document: { title: 'string' },
           Image: { src: 'string' },
@@ -330,7 +331,7 @@ describe('Union Type Resolution', () => {
 
   describe('Backward union types', () => {
     it('should support backward fuzzy with union types', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Comment: { content: 'string' },
         Post: { title: 'string' },
         Video: { url: 'string' },
@@ -338,11 +339,11 @@ describe('Union Type Resolution', () => {
         Reply: { content: 'string' },
       })
 
-      const comment = await db.Comment.create({ content: 'Great post!' })
-      const reply = await db.Reply.create({ content: 'I agree!' })
+      await db.Comment.create({ content: 'Great post!' })
+      await db.Reply.create({ content: 'I agree!' })
 
       const thread = await db.Thread.create({})
-      const comments = await thread.comments
+      const comments = (await thread.comments) as DynamicEntity[]
 
       // Should find both Comment and Reply types (array result)
       expect(Array.isArray(comments)).toBe(true)

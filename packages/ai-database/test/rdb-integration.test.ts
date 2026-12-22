@@ -18,8 +18,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { DB, setProvider } from '../src/schema.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 import { RDBProviderAdapter } from '../src/rdb-provider-adapter.js'
-import type { DatabaseSchema } from '../src/schema.js'
 import { rdbBackends } from './utils/rdb-backends.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create }) => {
   let rdbProvider: RDBProviderAdapter
@@ -43,14 +43,14 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
       })
 
       // ai-database format uses $id and $type
-      expect(created.$id).toBeDefined()
-      expect(created.$type).toBe('TestType')
-      expect(created.name).toBe('Test Entity')
-      expect(created.value).toBe(42)
+      expect(created['$id']).toBeDefined()
+      expect(created['$type']).toBe('TestType')
+      expect(created['name']).toBe('Test Entity')
+      expect(created['value']).toBe(42)
 
       // Should NOT have raw id/type fields
-      expect(created.id).toBeUndefined()
-      expect(created.type).toBeUndefined()
+      expect(created['id']).toBeUndefined()
+      expect(created['type']).toBeUndefined()
     })
 
     it('handles create with explicit ID', async () => {
@@ -58,8 +58,8 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
         name: 'Custom User',
       })
 
-      expect(created.$id).toBe('custom-user-id')
-      expect(created.$type).toBe('User')
+      expect(created['$id']).toBe('custom-user-id')
+      expect(created['$type']).toBe('User')
     })
 
     it('handles update correctly', async () => {
@@ -68,14 +68,14 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
         count: 1,
       })
 
-      const updated = await rdbProvider.update('Item', created.$id as string, {
+      const updated = await rdbProvider.update('Item', created['$id'] as string, {
         name: 'Updated',
         count: 2,
       })
 
-      expect(updated.$id).toBe(created.$id)
-      expect(updated.name).toBe('Updated')
-      expect(updated.count).toBe(2)
+      expect(updated['$id']).toBe(created['$id'])
+      expect(updated['name']).toBe('Updated')
+      expect(updated['count']).toBe(2)
     })
 
     it('delete returns false for non-existent entity', async () => {
@@ -85,11 +85,11 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
 
     it('delete returns true for existing entity', async () => {
       const created = await rdbProvider.create('ToDelete', undefined, { name: 'delete me' })
-      const result = await rdbProvider.delete('ToDelete', created.$id as string)
+      const result = await rdbProvider.delete('ToDelete', created['$id'] as string)
       expect(result).toBe(true)
 
       // Verify it's gone
-      const retrieved = await rdbProvider.get('ToDelete', created.$id as string)
+      const retrieved = await rdbProvider.get('ToDelete', created['$id'] as string)
       expect(retrieved).toBeNull()
     })
   })
@@ -97,7 +97,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
   describe('Phase 1: Basic Integration (RED -> GREEN)', () => {
     describe('Schema creation with RDB backend', () => {
       it('creates ai-database schema that uses RDB for storage', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             content: 'markdown',
@@ -125,7 +125,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
 
     describe('CRUD operations through ai-database using RDB storage', () => {
       it('creates an entity through ai-database stored in RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             content: 'markdown',
@@ -146,7 +146,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
       })
 
       it('reads an entity through ai-database from RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           User: {
             name: 'string',
             email: 'string',
@@ -169,7 +169,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
       })
 
       it('updates an entity through ai-database in RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             published: 'boolean',
@@ -198,7 +198,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
       })
 
       it('deletes an entity through ai-database from RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
           },
@@ -218,7 +218,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
       })
 
       it('lists entities through ai-database from RDB', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Tag: {
             name: 'string',
           },
@@ -239,7 +239,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
       })
 
       it('searches entities through ai-database using RDB text search', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Article: {
             title: 'string',
             content: 'string',
@@ -271,7 +271,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
 
     describe('Relationships with exact operators (-> and <-)', () => {
       it('creates relationships using exact forward operator (->)', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             author: '->Author.posts', // Exact forward reference
@@ -306,11 +306,11 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
         // Verify relationship
         const relatedAuthors = await rdbProvider.related('Post', post.$id as string, 'author')
         expect(relatedAuthors.length).toBe(1)
-        expect(relatedAuthors[0]?.name).toBe('John Doe')
+        expect(relatedAuthors[0]?.['name']).toBe('John Doe')
       })
 
       it('creates bi-directional relationships with backref', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             author: '->Author.posts',
@@ -363,7 +363,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
         // Query forward
         const authorOfPost1 = await rdbProvider.related('Post', post1.$id as string, 'author')
         expect(authorOfPost1.length).toBe(1)
-        expect(authorOfPost1[0]?.name).toBe('Jane Smith')
+        expect(authorOfPost1[0]?.['name']).toBe('Jane Smith')
 
         // Query reverse (backref)
         const postsOfAuthor = await rdbProvider.related('Author', author.$id as string, 'posts')
@@ -371,7 +371,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
       })
 
       it('creates many-to-many relationships', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             tags: ['->Tag.posts'], // Many-to-many with exact operator
@@ -381,7 +381,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
           },
         }
 
-        const { db } = DB(schema)
+        const { db } = dynamicDB(schema)
 
         const tag1 = await db.Tag.create({ name: 'typescript' })
         const tag2 = await db.Tag.create({ name: 'javascript' })
@@ -398,8 +398,8 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
         // Query relationships
         const tagsOfPost = await rdbProvider.related('Post', post.$id as string, 'tags')
         expect(tagsOfPost.length).toBe(2)
-        expect(tagsOfPost.map((t) => t.name)).toContain('typescript')
-        expect(tagsOfPost.map((t) => t.name)).toContain('javascript')
+        expect(tagsOfPost.map((t) => t['name'])).toContain('typescript')
+        expect(tagsOfPost.map((t) => t['name'])).toContain('javascript')
       })
     })
 
@@ -411,7 +411,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
         // - Users should use exact operators (->) instead
         // - Or use MemoryProvider which has semantic search support
 
-        const schema: DatabaseSchema = {
+        const schema = {
           SimpleProduct: {
             name: 'string',
             // Use exact operator which works with RDB
@@ -422,7 +422,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
           },
         }
 
-        const { db } = DB(schema)
+        const { db } = dynamicDB(schema)
 
         await db.SimpleCategory.create({ name: 'Electronics' })
         await db.SimpleCategory.create({ name: 'Clothing' })
@@ -440,7 +440,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
       })
 
       it('documents that semantic search is not available with RDB backend', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Document: {
             title: 'string',
             content: 'markdown',
@@ -473,7 +473,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
   describe('Phase 2: Advanced Integration', () => {
     describe('Entity lifecycle with relationships', () => {
       it('deleting an entity removes its relationships', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             author: '->Author.posts',
@@ -498,7 +498,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
         )
 
         // Verify relationship exists
-        let related = await rdbProvider.related('Post', post.$id as string, 'author')
+        const related = await rdbProvider.related('Post', post.$id as string, 'author')
         expect(related.length).toBe(1)
 
         // Delete post - RDB automatically removes relationships
@@ -512,7 +512,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
 
     describe('Complex schema with multiple entity types', () => {
       it('handles a blog-like schema with posts, authors, tags, and comments', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Post: {
             title: 'string',
             content: 'markdown',
@@ -536,7 +536,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
           },
         }
 
-        const { db } = DB(schema)
+        const { db } = dynamicDB(schema)
 
         // Create author
         const author = await db.Author.create({
@@ -624,24 +624,24 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
         // Verify relationships
         const postAuthor = await rdbProvider.related('Post', post.$id as string, 'author')
         expect(postAuthor.length).toBe(1)
-        expect(postAuthor[0]?.name).toBe('Alice Developer')
+        expect(postAuthor[0]?.['name']).toBe('Alice Developer')
 
         const postTags = await rdbProvider.related('Post', post.$id as string, 'tags')
         expect(postTags.length).toBe(2)
 
         const authorPosts = await rdbProvider.related('Author', author.$id as string, 'posts')
         expect(authorPosts.length).toBe(1)
-        expect(authorPosts[0]?.title).toBe('Understanding TypeScript')
+        expect(authorPosts[0]?.['title']).toBe('Understanding TypeScript')
 
         const postComments = await rdbProvider.related('Post', post.$id as string, 'comments')
         expect(postComments.length).toBe(1)
-        expect(postComments[0]?.content).toBe('Great article!')
+        expect(postComments[0]?.['content']).toBe('Great article!')
       })
     })
 
     describe('List options (pagination, ordering)', () => {
       it('supports pagination with limit and offset', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Item: {
             name: 'string',
           },
@@ -673,7 +673,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
   describe('Phase 3: Edge Cases and Limitations', () => {
     describe('Error handling', () => {
       it('returns null for non-existent entity', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Entity: { name: 'string' },
         }
 
@@ -684,7 +684,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
       })
 
       it('returns empty array for list on empty type', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Empty: { name: 'string' },
         }
 
@@ -697,7 +697,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
 
     describe('Data type preservation', () => {
       it('preserves different data types through RDB storage', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           DataTypes: {
             str: 'string',
             num: 'number',
@@ -746,7 +746,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
   describe('Real-world usage patterns', () => {
     describe('CRM-like schema', () => {
       it('handles contacts, companies, and deals', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Contact: {
             firstName: 'string',
             lastName: 'string',
@@ -822,13 +822,13 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create })
         // Query relationships
         const dealContact = await rdbProvider.related('Deal', deal.$id as string, 'contact')
         expect(dealContact.length).toBe(1)
-        expect(dealContact[0]?.firstName).toBe('John')
+        expect(dealContact[0]?.['firstName']).toBe('John')
       })
     })
 
     describe('E-commerce schema', () => {
       it('handles products, categories, and orders', async () => {
-        const schema: DatabaseSchema = {
+        const schema = {
           Product: {
             name: 'string',
             price: 'number',

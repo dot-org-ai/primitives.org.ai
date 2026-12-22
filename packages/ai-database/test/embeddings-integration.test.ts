@@ -174,7 +174,7 @@ describe('ai-functions Embeddings Integration', () => {
       const embedding = await artifacts.get('Document/doc-1', 'embedding')
       expect(embedding).not.toBeNull()
       // The embedding metadata should indicate which fields were embedded
-      expect(embedding?.metadata?.fields).toEqual(['title'])
+      expect(embedding?.metadata?.['fields']).toEqual(['title'])
     })
 
     it('should skip embedding for disabled types', async () => {

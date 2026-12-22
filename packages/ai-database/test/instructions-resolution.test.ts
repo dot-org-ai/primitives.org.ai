@@ -19,6 +19,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
 import { resolveProvider } from '../src/schema/provider.js'
 import { resolveInstructions, resolveContextPath } from '../src/schema/resolve.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 // Return the prompt as the value of every generated field, so the assertions
 // below check what the model is told, without credentials or a real model.
@@ -38,7 +39,7 @@ describe('$instructions Template Variable Resolution', () => {
 
   describe('Simple {field} variable resolution', () => {
     it('should resolve simple template variables from entity data', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Character: {
           $instructions: 'This character is named {name} and works as a {role}',
           name: 'string',
@@ -52,11 +53,11 @@ describe('$instructions Template Variable Resolution', () => {
       // The backstory should be generated with context that includes Alice and Engineer
       // The resolved $instructions should read:
       // "This character is named Alice and works as a Engineer"
-      expect(char.backstory.toLowerCase()).toMatch(/alice|engineer/i)
+      expect((char.backstory as string).toLowerCase()).toMatch(/alice|engineer/i)
     })
 
     it('should resolve multiple variables in single instruction', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Product: {
           $instructions: 'Product {name} by {manufacturer} in {category}',
           name: 'string',
@@ -75,11 +76,11 @@ describe('$instructions Template Variable Resolution', () => {
       // Description should be generated (string value returned)
       expect(product.description).toBeDefined()
       expect(typeof product.description).toBe('string')
-      expect(product.description.length).toBeGreaterThan(0)
+      expect((product.description as string).length).toBeGreaterThan(0)
     })
 
     it('should preserve literal text around resolved variables', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Document: {
           $instructions: 'BEGIN: Document for {title}. END.',
           title: 'string',
@@ -96,7 +97,7 @@ describe('$instructions Template Variable Resolution', () => {
 
   describe('Nested {relationship.field.path} resolution', () => {
     it('should resolve single-level relationship paths', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         BlogPost: {
           $instructions: 'Blog post by author {author.name}',
           title: 'string',
@@ -110,11 +111,11 @@ describe('$instructions Template Variable Resolution', () => {
       const post = await db.BlogPost.create({ title: 'AI Tips', author: author.$id })
 
       // Summary should reference Jane Doe from the resolved path
-      expect(post.summary.toLowerCase()).toMatch(/jane|doe/i)
+      expect((post.summary as string).toLowerCase()).toMatch(/jane|doe/i)
     })
 
     it('should resolve multi-level relationship paths', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Problem: {
           $instructions: `
             Identify problems for occupation: {task.occupation.title}
@@ -142,11 +143,11 @@ describe('$instructions Template Variable Resolution', () => {
       // Description should be generated with resolved nested paths
       expect(problem.description).toBeDefined()
       expect(typeof problem.description).toBe('string')
-      expect(problem.description.length).toBeGreaterThan(0)
+      expect((problem.description as string).length).toBeGreaterThan(0)
     })
 
     it('should resolve deeply nested paths (3+ levels)', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Report: {
           $instructions: 'Report for {project.department.company.name}',
           project: '->Project',
@@ -163,11 +164,11 @@ describe('$instructions Template Variable Resolution', () => {
       const report = await db.Report.create({ project: project.$id })
 
       // Summary should reference MegaCorp from the deeply nested path
-      expect(report.summary.toLowerCase()).toMatch(/megacorp/i)
+      expect((report.summary as string).toLowerCase()).toMatch(/megacorp/i)
     })
 
     it('should resolve paths through backward relationships', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Ad: {
           $instructions: 'Generate ad for {startup.name} targeting {startup.icp.as}',
           startup: '<-Startup',
@@ -188,7 +189,7 @@ describe('$instructions Template Variable Resolution', () => {
 
   describe('Related entity pre-fetching', () => {
     it('should pre-fetch related entities for template resolution', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Invoice: {
           $instructions: 'Invoice for {customer.name} at {customer.company}',
           customer: '->Customer',
@@ -204,11 +205,11 @@ describe('$instructions Template Variable Resolution', () => {
       const invoice = await db.Invoice.create({ customer: customer.$id })
 
       // lineItems should be generated with customer context pre-fetched
-      expect(invoice.lineItems.toLowerCase()).toMatch(/john|smith|acme/i)
+      expect((invoice.lineItems as string).toLowerCase()).toMatch(/john|smith|acme/i)
     })
 
     it('should pre-fetch multiple related entities', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Email: {
           $instructions: 'Write email about {product.name} for {recipient.name}',
           product: '->Product',
@@ -227,12 +228,12 @@ describe('$instructions Template Variable Resolution', () => {
       })
 
       // Body should reference both SuperWidget and Bob Jones
-      expect(email.body.toLowerCase()).toMatch(/superwidget|bob|jones/i)
+      expect((email.body as string).toLowerCase()).toMatch(/superwidget|bob|jones/i)
     })
 
     it('should batch fetch related entities efficiently', async () => {
       // This test verifies efficient fetching - we should not do N+1 queries
-      const { db } = DB({
+      const { db } = dynamicDB({
         Report: {
           $instructions: `
             Report for {project.name}
@@ -254,13 +255,13 @@ describe('$instructions Template Variable Resolution', () => {
       // Should resolve all related entities for template without errors
       const report = await db.Report.create({ project: project.$id })
 
-      expect(report.content.toLowerCase()).toMatch(/techcorp|r&d|innovation/i)
+      expect((report.content as string).toLowerCase()).toMatch(/techcorp|r&d|innovation/i)
     })
   })
 
   describe('Missing variable handling', () => {
     it('should handle missing simple field gracefully', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Note: {
           $instructions: 'Note about {topic}',
           topic: 'string?', // Optional field
@@ -275,7 +276,7 @@ describe('$instructions Template Variable Resolution', () => {
     })
 
     it('should handle missing relationship gracefully', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Comment: {
           $instructions: 'Comment by {author.name}',
           author: '->User?', // Optional relationship
@@ -291,7 +292,7 @@ describe('$instructions Template Variable Resolution', () => {
     })
 
     it('should handle missing nested path gracefully', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Widget: {
           $instructions: 'Widget for {category.parent.name}',
           category: '->Category',
@@ -309,7 +310,7 @@ describe('$instructions Template Variable Resolution', () => {
     })
 
     it('should replace missing variables with empty string', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Greeting: {
           $instructions: 'Hello {name}, welcome to {place}!',
           name: 'string?',
@@ -327,7 +328,7 @@ describe('$instructions Template Variable Resolution', () => {
     })
 
     it('should handle partial path resolution', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Task: {
           $instructions: 'Task for {project.owner.name}',
           project: '->Project',
@@ -348,7 +349,7 @@ describe('$instructions Template Variable Resolution', () => {
 
   describe('Resolved instructions passed to LLM', () => {
     it('should pass resolved instructions to generateObject', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Profile: {
           $instructions: 'Create profile for {name} who is a {occupation}',
           name: 'string',
@@ -362,14 +363,14 @@ describe('$instructions Template Variable Resolution', () => {
       // Bio should be generated with resolved context
       expect(profile.bio).toBeDefined()
       expect(typeof profile.bio).toBe('string')
-      expect(profile.bio.length).toBeGreaterThan(0)
+      expect((profile.bio as string).length).toBeGreaterThan(0)
       // Verify entity structure
       expect(profile.$type).toBe('Profile')
       expect(profile.$id).toBeDefined()
     })
 
     it('should include resolved relationship data in prompt', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Review: {
           $instructions: 'Write review for {product.name} by {product.brand}',
           product: '->Product',
@@ -384,14 +385,14 @@ describe('$instructions Template Variable Resolution', () => {
       // Content should be generated with resolved relationship data
       expect(review.content).toBeDefined()
       expect(typeof review.content).toBe('string')
-      expect(review.content.length).toBeGreaterThan(0)
+      expect((review.content as string).length).toBeGreaterThan(0)
       // Verify entity structure
       expect(review.$type).toBe('Review')
       expect(review.$id).toBeDefined()
     })
 
     it('should maintain template structure in resolved output', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Announcement: {
           $instructions: `
             COMPANY: {company.name}
@@ -419,13 +420,15 @@ describe('$instructions Template Variable Resolution', () => {
       })
 
       // Content should reflect all three resolved entities
-      expect(announcement.content.toLowerCase()).toMatch(/innovatecorp|nextgen|enterprise/i)
+      expect((announcement.content as string).toLowerCase()).toMatch(
+        /innovatecorp|nextgen|enterprise/i
+      )
     })
   })
 
   describe('Edge cases', () => {
     it('should handle empty template variables syntax', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Item: {
           $instructions: 'Item with {} and {  } placeholders',
           value: 'string',
@@ -438,7 +441,7 @@ describe('$instructions Template Variable Resolution', () => {
     })
 
     it('should handle special characters in field values', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Message: {
           $instructions: 'Message about {topic}',
           topic: 'string',
@@ -454,7 +457,7 @@ describe('$instructions Template Variable Resolution', () => {
     })
 
     it('should handle circular relationship paths', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Node: {
           $instructions: 'Node {name} links to {next.name}',
           name: 'string',
@@ -469,14 +472,14 @@ describe('$instructions Template Variable Resolution', () => {
       // Should resolve without infinite loop
       expect(nodeB.description).toBeDefined()
       expect(typeof nodeB.description).toBe('string')
-      expect(nodeB.description.length).toBeGreaterThan(0)
+      expect((nodeB.description as string).length).toBeGreaterThan(0)
       // Verify entity structure
       expect(nodeB.$type).toBe('Node')
       expect(nodeB.$id).toBeDefined()
     })
 
     it('should handle numeric field values in templates', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Invoice: {
           $instructions: 'Invoice #{number} for ${amount}',
           number: 'number',
@@ -490,7 +493,7 @@ describe('$instructions Template Variable Resolution', () => {
     })
 
     it('should handle boolean field values in templates', async () => {
-      const { db } = DB({
+      const { db } = dynamicDB({
         Feature: {
           $instructions: 'Feature {name} enabled: {enabled}',
           name: 'string',

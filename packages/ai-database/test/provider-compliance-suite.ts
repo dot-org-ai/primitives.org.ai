@@ -105,10 +105,10 @@ export function createProviderComplianceSuite(
             email: 'john@example.com',
           })
 
-          expect(result.$id).toBeDefined()
-          expect(result.$type).toBe('User')
-          expect(result.name).toBe('John Doe')
-          expect(result.email).toBe('john@example.com')
+          expect(result['$id']).toBeDefined()
+          expect(result['$type']).toBe('User')
+          expect(result['name']).toBe('John Doe')
+          expect(result['email']).toBe('john@example.com')
         })
 
         it('creates an entity with provided ID', async () => {
@@ -116,9 +116,9 @@ export function createProviderComplianceSuite(
             name: 'John Doe',
           })
 
-          expect(result.$id).toBe('john')
-          expect(result.$type).toBe('User')
-          expect(result.name).toBe('John Doe')
+          expect(result['$id']).toBe('john')
+          expect(result['$type']).toBe('User')
+          expect(result['name']).toBe('John Doe')
         })
 
         it('throws error if entity already exists', async () => {
@@ -135,16 +135,16 @@ export function createProviderComplianceSuite(
           })
 
           for (const row of [result, await provider.get('User', 'john')]) {
-            expect(Date.now() - Date.parse(row!.createdAt as string)).toBeLessThan(60_000)
-            expect(row!.updatedAt).not.toBe(supplied)
+            expect(Date.now() - Date.parse(row!['createdAt'] as string)).toBeLessThan(60_000)
+            expect(row!['updatedAt']).not.toBe(supplied)
           }
         })
 
         it('stores createdAt and updatedAt timestamps', async () => {
           const result = await provider.create('User', 'john', { name: 'John' })
 
-          expect(result.createdAt).toBeDefined()
-          expect(result.updatedAt).toBeDefined()
+          expect(result['createdAt']).toBeDefined()
+          expect(result['updatedAt']).toBeDefined()
         })
       })
 
@@ -158,9 +158,9 @@ export function createProviderComplianceSuite(
           const result = await provider.get('User', 'john')
 
           expect(result).toBeDefined()
-          expect(result?.$id).toBe('john')
-          expect(result?.$type).toBe('User')
-          expect(result?.name).toBe('John Doe')
+          expect(result?.['$id']).toBe('john')
+          expect(result?.['$type']).toBe('User')
+          expect(result?.['name']).toBe('John Doe')
         })
 
         it('returns null for non-existent entity', async () => {
@@ -187,9 +187,9 @@ export function createProviderComplianceSuite(
             role: 'admin',
           })
 
-          expect(result.name).toBe('John Doe')
-          expect(result.email).toBe('john@example.com')
-          expect(result.role).toBe('admin')
+          expect(result['name']).toBe('John Doe')
+          expect(result['email']).toBe('john@example.com')
+          expect(result['role']).toBe('admin')
         })
 
         it('updates updatedAt timestamp', async () => {
@@ -200,10 +200,10 @@ export function createProviderComplianceSuite(
 
           const result = await provider.update('User', 'john', { name: 'Jane' })
 
-          expect(result.updatedAt).toBeDefined()
-          expect(result.createdAt).toBeDefined()
-          expect(new Date(result.updatedAt as string).getTime()).toBeGreaterThanOrEqual(
-            new Date(result.createdAt as string).getTime()
+          expect(result['updatedAt']).toBeDefined()
+          expect(result['createdAt']).toBeDefined()
+          expect(new Date(result['updatedAt'] as string).getTime()).toBeGreaterThanOrEqual(
+            new Date(result['createdAt'] as string).getTime()
           )
         })
 
@@ -218,8 +218,8 @@ export function createProviderComplianceSuite(
           const result = await provider.update('User', 'john', { createdAt, updatedAt: createdAt })
 
           for (const row of [result, await provider.get('User', 'john')]) {
-            expect(row!.createdAt).toBe(created.createdAt)
-            expect(row!.updatedAt).not.toBe(createdAt)
+            expect(row!['createdAt']).toBe(created['createdAt'])
+            expect(row!['updatedAt']).not.toBe(createdAt)
           }
         })
 
@@ -245,9 +245,9 @@ export function createProviderComplianceSuite(
             age: 31,
           })
 
-          expect(result.name).toBe('John')
-          expect(result.email).toBe('john@example.com')
-          expect(result.age).toBe(31)
+          expect(result['name']).toBe('John')
+          expect(result['email']).toBe('john@example.com')
+          expect(result['age']).toBe(31)
         })
       })
 
@@ -295,9 +295,9 @@ export function createProviderComplianceSuite(
         const results = await provider.list('User')
 
         expect(results).toHaveLength(3)
-        expect(results.map((r) => r.$id)).toContain('john')
-        expect(results.map((r) => r.$id)).toContain('jane')
-        expect(results.map((r) => r.$id)).toContain('bob')
+        expect(results.map((r) => r['$id'])).toContain('john')
+        expect(results.map((r) => r['$id'])).toContain('jane')
+        expect(results.map((r) => r['$id'])).toContain('bob')
       })
 
       it('filters by where clause', async () => {
@@ -306,7 +306,7 @@ export function createProviderComplianceSuite(
         })
 
         expect(results).toHaveLength(1)
-        expect(results[0]?.name).toBe('John')
+        expect(results[0]?.['name']).toBe('John')
       })
 
       it('filters by multiple where conditions', async () => {
@@ -318,7 +318,7 @@ export function createProviderComplianceSuite(
         })
 
         expect(results).toHaveLength(1)
-        expect(results[0]?.name).toBe('Alice')
+        expect(results[0]?.['name']).toBe('Alice')
       })
 
       it('sorts by field ascending', async () => {
@@ -327,7 +327,7 @@ export function createProviderComplianceSuite(
           order: 'asc',
         })
 
-        expect(results.map((r) => r.age)).toEqual([25, 30, 35])
+        expect(results.map((r) => r['age'])).toEqual([25, 30, 35])
       })
 
       it('sorts by field descending', async () => {
@@ -336,13 +336,13 @@ export function createProviderComplianceSuite(
           order: 'desc',
         })
 
-        expect(results.map((r) => r.age)).toEqual([35, 30, 25])
+        expect(results.map((r) => r['age'])).toEqual([35, 30, 25])
       })
 
       it('sorts and filters by createdAt', async () => {
         const [first] = await provider.list('User', { orderBy: 'createdAt', order: 'asc' })
-        const same = await provider.list('User', { where: { createdAt: first?.createdAt } })
-        expect(same.map((r) => r.$id)).toContain('john')
+        const same = await provider.list('User', { where: { createdAt: first?.['createdAt'] } })
+        expect(same.map((r) => r['$id'])).toContain('john')
       })
 
       it('limits results', async () => {
@@ -361,7 +361,7 @@ export function createProviderComplianceSuite(
         })
 
         expect(results).toHaveLength(2)
-        expect(results[0]?.name).not.toBe('Bob')
+        expect(results[0]?.['name']).not.toBe('Bob')
       })
 
       it('combines limit and offset', async () => {
@@ -381,14 +381,14 @@ export function createProviderComplianceSuite(
         expect(await provider.list('Item')).toHaveLength(150)
         expect(await provider.list('Item', { where: { even: true } })).toHaveLength(75)
         const last = await provider.list('Item', { orderBy: 'n', order: 'desc', limit: 2 })
-        expect(last.map((r) => r.n)).toEqual([149, 148])
+        expect(last.map((r) => r['n'])).toEqual([149, 148])
       })
 
       it('pages without gaps or repeats', async () => {
         await createMany(50)
         const ids = new Set<unknown>()
         for (let offset = 0; offset < 50; offset += 7) {
-          for (const row of await provider.list('Item', { limit: 7, offset })) ids.add(row.$id)
+          for (const row of await provider.list('Item', { limit: 7, offset })) ids.add(row['$id'])
         }
         expect(ids.size).toBe(50)
       })
@@ -423,14 +423,14 @@ export function createProviderComplianceSuite(
         const results = await provider.search('Post', 'TypeScript')
 
         expect(results).toHaveLength(1)
-        expect(results[0]?.title).toBe('Introduction to TypeScript')
+        expect(results[0]?.['title']).toBe('Introduction to TypeScript')
       })
 
       it('searches case-insensitively', async () => {
         const results = await provider.search('Post', 'javascript')
 
         expect(results.length).toBeGreaterThan(0)
-        expect(results.map((r) => r.title)).toContain('Advanced JavaScript')
+        expect(results.map((r) => r['title'])).toContain('Advanced JavaScript')
       })
 
       it('searches specific fields', async () => {
@@ -439,7 +439,7 @@ export function createProviderComplianceSuite(
         })
 
         expect(results).toHaveLength(1)
-        expect(results[0]?.title).toBe('Advanced JavaScript')
+        expect(results[0]?.['title']).toBe('Advanced JavaScript')
       })
 
       it('combines search with where clause', async () => {
@@ -457,14 +457,14 @@ export function createProviderComplianceSuite(
         })
 
         expect(results).toHaveLength(1)
-        expect(results[0]?.title).toBe('TypeScript Tips')
+        expect(results[0]?.['title']).toBe('TypeScript Tips')
       })
 
       it('treats wildcards and pattern characters as text', async () => {
         await provider.create('Post', 'sale', { title: '100% off (today_only)' })
 
         for (const query of ['100% off', '(today_', '%']) {
-          expect((await provider.search('Post', query)).map((r) => r.$id)).toEqual(['sale'])
+          expect((await provider.search('Post', query)).map((r) => r['$id'])).toEqual(['sale'])
         }
         expect(await provider.search('Post', '1.0%')).toEqual([])
         expect(await provider.search('Post', 'todayXonly')).toEqual([])
@@ -498,7 +498,7 @@ export function createProviderComplianceSuite(
 
         const related = await provider.related('User', 'john', 'posts')
         expect(related).toHaveLength(1)
-        expect(related[0]?.$id).toBe('post1')
+        expect(related[0]?.['$id']).toBe('post1')
       })
 
       it('creates multiple relationships', async () => {
@@ -507,8 +507,8 @@ export function createProviderComplianceSuite(
 
         const related = await provider.related('User', 'john', 'posts')
         expect(related).toHaveLength(2)
-        expect(related.map((r) => r.$id)).toContain('post1')
-        expect(related.map((r) => r.$id)).toContain('post2')
+        expect(related.map((r) => r['$id'])).toContain('post1')
+        expect(related.map((r) => r['$id'])).toContain('post2')
       })
 
       it('removes a relationship', async () => {
@@ -519,7 +519,7 @@ export function createProviderComplianceSuite(
 
         const related = await provider.related('User', 'john', 'posts')
         expect(related).toHaveLength(1)
-        expect(related[0]?.$id).toBe('post2')
+        expect(related[0]?.['$id']).toBe('post2')
       })
 
       it('reads beyond the first hundred related entities', async () => {
@@ -571,7 +571,7 @@ export function createProviderComplianceSuite(
         // After commit, entities should be visible
         const afterCommit = await provider.get('User', 'john')
         expect(afterCommit).not.toBeNull()
-        expect(afterCommit?.name).toBe('John')
+        expect(afterCommit?.['name']).toBe('John')
       })
 
       it('rolls back transaction on rollback', async () => {
@@ -591,7 +591,7 @@ export function createProviderComplianceSuite(
         expect(john).toBeNull()
 
         const existing = await provider.get('User', 'existing')
-        expect(existing?.name).toBe('Existing')
+        expect(existing?.['name']).toBe('Existing')
       })
 
       it('sees buffered writes within transaction', async () => {
@@ -604,7 +604,7 @@ export function createProviderComplianceSuite(
         // Within transaction, should see the entity
         const inTxn = await txn.get('User', 'john')
         expect(inTxn).not.toBeNull()
-        expect(inTxn?.name).toBe('John')
+        expect(inTxn?.['name']).toBe('John')
       })
 
       it('creates relationships within transaction', async () => {
@@ -703,7 +703,9 @@ export function createProviderComplianceSuite(
         await provider.create('User', 'john', { name: 'John' })
 
         expect(handler).toHaveBeenCalledTimes(1)
-        expect(handler.mock.calls[0][0].event || handler.mock.calls[0][0].type).toBe('User.created')
+        expect(handler.mock.calls[0]![0].event || handler.mock.calls[0]![0].type).toBe(
+          'User.created'
+        )
       })
 
       it('emits events on update', async () => {

@@ -20,14 +20,12 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach, expectTypeOf } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
 import {
   createMemoryProvider,
   type MemoryProvider,
   type ActorData,
-  type Event,
   type Action,
-  type Artifact,
 } from '../src/memory-provider.js'
 import {
   type Subject,
@@ -38,17 +36,13 @@ import {
   type Assignment,
   type AssignmentInput,
   type BusinessRole,
-  type AuthorizedNoun,
   InMemoryAuthorizationEngine,
   StandardPermissions,
-  createStandardRoles,
   authorizeNoun,
-  linkBusinessRole,
 } from '../src/authorization.js'
 import {
   type DurablePromiseOptions,
   type ExecutionPriority,
-  DurablePromise,
   durable,
   withContext,
   setDefaultContext,
@@ -58,27 +52,21 @@ import type {
   ReferenceSpec,
   Draft,
   Resolved,
-  DraftOptions,
-  ResolveOptions,
   CascadeProgress,
-  CascadeState,
   CreateEntityOptions,
   OperatorParseResult,
   ListOptions,
   SearchOptions,
-  SemanticSearchOptions,
-  HybridSearchOptions,
-  EmbeddingTypeConfig,
   DBEvent,
   CreateEventOptions,
   DBAction,
   CreateActionOptions,
-  DBArtifact,
   NLQueryResult,
   NLQueryContext,
   NLQueryPlan,
   GenerateOptions,
   DBOptions,
+  EmbeddingsConfig,
 } from '../src/schema/types.js'
 import type { Noun } from '../src/types.js'
 
@@ -169,7 +157,7 @@ describe('exactOptionalPropertyTypes: Schema Types', () => {
       }
 
       expect(draft.$phase).toBe('draft')
-      expect(draft.$refs.author).toBeDefined()
+      expect(draft.$refs['author']).toBeDefined()
     })
 
     it('creates Resolved with optional $errors using conditional spread', () => {
@@ -285,7 +273,7 @@ describe('exactOptionalPropertyTypes: Schema Types', () => {
     })
 
     it('handles undefined source object', () => {
-      const maybeOptions: SourceOptions | undefined = undefined
+      const maybeOptions = undefined as SourceOptions | undefined
 
       const suppressErrors = maybeOptions?.suppressErrors
       const result = processWithOptions(
@@ -328,9 +316,17 @@ describe('exactOptionalPropertyTypes: Schema Types', () => {
   })
 
   describe('CascadeState internal type', () => {
+    // No module exports this type
+    interface CascadeState extends CreateEntityOptions {
+      totalEntitiesCreated: number
+      initialMaxDepth: number
+      rootOnProgress?: (progress: CascadeProgress) => void
+      rootOnError?: (error: Error) => void
+    }
+
     it('creates CascadeState with optional callbacks using conditional spread', () => {
-      const rootOnProgress = (progress: CascadeProgress) => {}
-      const rootOnError = (error: Error) => {}
+      const rootOnProgress = (_progress: CascadeProgress) => {}
+      const rootOnError = (_error: Error) => {}
 
       const state: CascadeState = {
         totalEntitiesCreated: 0,
@@ -1352,7 +1348,7 @@ describe('exactOptionalPropertyTypes: DBOptions', () => {
   })
 
   it('creates options with optional embeddings config', () => {
-    const embeddings = {
+    const embeddings: EmbeddingsConfig = {
       Post: { fields: ['title', 'content'] },
       User: false,
     }
