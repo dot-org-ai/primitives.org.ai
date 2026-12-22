@@ -58,14 +58,14 @@ Every package under `packages/` has an [executable contract](./verification/READ
 
 ### Foundation
 
-| Package                                         | Description                                                     |
-| ----------------------------------------------- | --------------------------------------------------------------- |
-| [`language-models`](./packages/language-models) | Model listing and alias resolution                              |
-| [`ai-providers`](./packages/ai-providers)       | Provider registry with Cloudflare AI Gateway support            |
-| [`org.ai`](./packages/org.ai)                   | Shared types for applications, including roles, teams and goals |
-| [`@org.ai/types`](./packages/types)             | Foundation types that `org.ai` re-exports                       |
-| [`@graphdl/core`](./packages/graphdl)           | TypeScript DSL for entity graphs                                |
-| [`@org.ai/config`](./packages/config)           | ESLint and TypeScript presets for this repository               |
+| Package                                         | Description                                          |
+| ----------------------------------------------- | ---------------------------------------------------- |
+| [`language-models`](./packages/language-models) | Model listing and alias resolution                   |
+| [`ai-providers`](./packages/ai-providers)       | Provider registry with Cloudflare AI Gateway support |
+| [`org.ai`](./packages/org.ai)                   | Re-exports `@org.ai/types`; not published from here  |
+| [`@org.ai/types`](./packages/types)             | Shared types, including roles, teams and goals       |
+| [`@graphdl/core`](./packages/graphdl)           | TypeScript DSL for entity graphs                     |
+| [`@org.ai/config`](./packages/config)           | ESLint and TypeScript presets for this repository    |
 
 ### Testing and Evaluation
 
