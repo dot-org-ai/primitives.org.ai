@@ -41,14 +41,26 @@ export function offersUsing(graph: OfferGraph, definition: string): readonly Off
   const { definitions, offers } = parse(graph, graph$, 'graph')
   check(Object.hasOwn(definitions, definition), 'Unknown definition')
   const found: OfferPath[] = []
+  /** Whether each definition leads to the wanted one. Null while still being followed. */
+  const leads = new Map<string, boolean | null>()
+  const reaches = (current: string): boolean => {
+    const known = leads.get(current)
+    check(known !== null, 'Dependency cycle')
+    if (known !== undefined) return known
+    check(Object.hasOwn(definitions, current), 'Unknown definition')
+    leads.set(current, null)
+    const below = definitions[current]!.uses.map((next) => reaches(next.definition))
+    const result = current === definition || below.includes(true)
+    leads.set(current, result)
+    return result
+  }
   for (const [offer, { seller, delivers, resells }] of Object.entries(offers)) {
     if (resells !== null) {
       check(Object.hasOwn(offers, resells), 'Unknown resold offer')
       check(resells !== offer && offers[resells]!.delivers === delivers, 'Resold promise differs')
     }
     const visit = (current: string, steps: readonly string[], when: readonly string[]) => {
-      check(Object.hasOwn(definitions, current), 'Unknown definition')
-      check(new Set([delivers, ...steps]).size === steps.length + 1, 'Dependency cycle')
+      if (!reaches(current)) return
       if (current === definition) found.push({ offer, seller, steps, when, resells })
       for (const next of definitions[current]!.uses)
         visit(

@@ -173,6 +173,40 @@ describe('delegated authority', () => {
     expect(() => replay(granted, quoted, quoteTwo, accepted, another)).toThrow(/amount/)
   })
 
+  it('shares one cumulative sell or resell limit across quotes', () => {
+    const second = { ...quote, id: 'quote-2' }
+    const sell: Delegation = {
+      ...mandate,
+      id: 'sell-1',
+      principal: 'desk-co',
+      delegate: 'clerk',
+      operation: 'sell',
+    }
+    const selling = on('grant-s', 10, 'desk-co', { kind: 'delegate', delegation: sell })
+    const byClerk = change(quoted, { by: 'clerk' })
+    const again = change(byClerk, { cause: 'quote-2', quote: second })
+    expect(replay(selling, byClerk, { ...byClerk, at: 20 }).events).toHaveLength(2)
+    expect(() => replay(selling, byClerk, again)).toThrow(/Missing authority: sell/)
+    // Another grant for the same act covers the second quote.
+    const extra = change(selling, { cause: 'grant-s2', delegation: { ...sell, id: 'sell-2' } })
+    expect(replay(selling, extra, byClerk, again).events).toHaveLength(4)
+
+    const resale = { seller: supplier, offer: 'sup-review@1' }
+    const resell: Delegation = {
+      ...sell,
+      id: 'resale-1',
+      principal: 'sup-co',
+      delegate: 'desk-co',
+      seller: supplier,
+      operation: 'resell',
+      input: 'sup-review@1',
+    }
+    const allow = on('resale', 10, 'sup-co', { kind: 'delegate', delegation: resell })
+    const resold = change(quoted, { quote: { ...quote, resale } })
+    const twice = change(quoted, { cause: 'quote-2', quote: { ...second, resale } })
+    expect(() => replay(allow, resold, twice)).toThrow(/Missing authority: resell/)
+  })
+
   it('lets only the owner of an authority grant it', () => {
     const forged = { ...mandate, principal: 'buyer-agent' }
     expect(() => replay(change(granted, { by: 'buyer-agent', delegation: forged }))).toThrow(
@@ -351,6 +385,33 @@ describe('delivery evidence', () => {
     )
   })
 
+  it('never lets one result satisfy two different requirements', () => {
+    const cite = (spec: string) => External({ verifier: 'citation', spec })
+    const origins = { citation: 'auditor' }
+    const twice = { ...quote, delivery: { predicate: AND(cite('cited'), cite('dated')), origins } }
+    expect(() => replay(change(quoted, { quote: twice }))).toThrow(/two requirements/)
+    const copied = { ...quote, delivery: { predicate: AND(cite('cited'), cite('cited')), origins } }
+    const events = [granted, verifying, change(quoted, { quote: copied })]
+    const receipt = replay(...events, change(accepted, { quote: copied }), cited).receipts[0]!
+    expect(receipt.delivery).toBe('met')
+    expect(compareReceipt({ mandate, quote: twice }, { ...receipt, quote: twice })).toEqual([
+      'quote: One result name has two requirements',
+    ])
+  })
+
+  it('reports evidence that a presented receipt uses twice', () => {
+    const receipt = replay(...open, paid, cited, whole).receipts[0]!
+    const [first, second] = receipt.results
+    const compare = (altered: object) =>
+      compareReceipt({ mandate, quote }, { ...receipt, ...altered })
+    expect(compare({ results: [first!, { ...second!, id: first!.id }] })).toEqual([
+      'results.evidence-1: Evidence already recorded',
+    ])
+    expect(compare({ results: [first!, { ...second!, id: 'charge-1' }] })).toEqual([
+      'results.charge-1: Evidence already recorded',
+    ])
+  })
+
   it('verifies with a grant that permits nothing else', () => {
     expect(() => replay(granted, quoted, accepted, cited)).toThrow(/Missing authority: verify/)
     for (const operation of ['sell', 'inspect', 'deploy', 'purchase'] as const)
@@ -428,6 +489,25 @@ describe('shared definitions', () => {
     expect(() => offersUsing(graph, 'review@2')).toThrow(/Unknown definition/)
   })
 
+  it('skips shared dependencies that never lead to the definition', () => {
+    // Two routes at each of 30 levels make a billion paths, none of them relevant.
+    const levels = Array.from({ length: 30 }, (_, i) => {
+      const next = { definition: `part-${i + 1}`, when: null }
+      return [`part-${i}`, { uses: [next, { ...next, when: 'retry' }] }] as const
+    })
+    const definitions = {
+      'review@1': { uses: [] },
+      ...Object.fromEntries(levels),
+      'part-30': { uses: [] },
+    }
+    const offers = { deep: { seller: 'desk-co', delivers: 'part-0', resells: null } }
+    expect(offersUsing({ definitions, offers }, 'review@1')).toEqual([])
+    const looped = { ...definitions, 'part-30': { uses: [{ definition: 'part-3', when: null }] } }
+    expect(() => offersUsing({ definitions: looped, offers }, 'review@1')).toThrow(/cycle/)
+    const broken = { ...definitions, 'part-30': { uses: [{ definition: 'gone', when: null }] } }
+    expect(() => offersUsing({ definitions: broken, offers }, 'review@1')).toThrow(/Unknown/)
+  })
+
   it('requires a supplier grant to resell but none to depend', () => {
     const resold = { ...quote, resale: { seller: supplier, offer: 'sup-review@1' } }
     const offer = change(quoted, { quote: resold })
@@ -452,6 +532,34 @@ describe('shared definitions', () => {
 })
 
 describe('purchase journal', () => {
+  it('refuses a list with a hole', () => {
+    const predicates = [External({ verifier: 'citation', spec: null }), , undefined]
+    predicates.length = 2
+    Object.assign(predicates, { note: 'hides the hole from a key count' })
+    const delivery = { predicate: { kind: 'and', predicates }, origins: { citation: 'auditor' } }
+    expect(() => replay(change(quoted, { quote: { ...quote, delivery } }))).toThrow(
+      /Invalid field event.quote.delivery.predicate.predicates.1/
+    )
+  })
+
+  it('treats names of built-in properties as ordinary references', () => {
+    const name = 'constructor'
+    const delivery = {
+      predicate: External({ verifier: name, spec: null }),
+      origins: { [name]: 'auditor' },
+    }
+    const terms = { ...quote, id: 'toString', delivery }
+    const events = [granted, verifying, change(quoted, { quote: terms })]
+    const bought = change(accepted, { order: '__proto__', quote: terms })
+    const seen = change(cited, { result: { ...result, order: '__proto__', name } })
+    expect(replay(...events, bought).receipts[0]!.delivery).toBe('open')
+    expect(replay(...events, bought, seen).receipts[0]!.delivery).toBe('met')
+    const absent = { predicate: External({ verifier: name, spec: null }), origins: {} }
+    expect(() => replay(change(quoted, { quote: { ...quote, delivery: absent } }))).toThrow(
+      /one origin/
+    )
+  })
+
   it('refuses foreign scopes, disorder and values JSON cannot carry', () => {
     const foreign = { ...desk, environment: 'test' } as const
     expect(() => replayPurchases(foreign, [granted])).toThrow(/Scope mismatch/)
