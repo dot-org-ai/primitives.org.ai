@@ -338,6 +338,18 @@ let writer: string | undefined
 let appended = 0
 
 /**
+ * The last appends of this process, in the order of the calls. R2 can answer a later one first, and
+ * neither then finds the other in the WAL. Limited, since a request that is cancelled never ends.
+ */
+const recent: {
+  r2: SnapshotBucket
+  namespace: string
+  time: number
+  position?: Position
+}[] = []
+const MAX_RECENT = 1_000
+
+/**
  * Append an operation to the WAL
  *
  * Call it after the write itself is stored. An entry sorts after every entry whose append had
@@ -361,6 +373,9 @@ export async function appendWAL(
   writer ??= crypto.randomUUID()
   const own = `_${writer}_`
   const call = String(++appended).padStart(12, '0')
+  const current: (typeof recent)[number] = { r2, namespace, time }
+  recent.push(current)
+  if (recent.length > MAX_RECENT) recent.shift()
 
   let position: Position = { time, count: 0 }
   for (const last of await listWAL(r2, namespace, time)) {
@@ -373,6 +388,24 @@ export async function appendWAL(
         ? { time: last.time, count: last.count + 1 }
         : { time: Math.floor(last.time) + 1, count: 0 }
   }
+
+  // Not before an earlier call of the same millisecond, and not after a later one. At the same
+  // position, the number of the call decides.
+  let later = !recent.includes(current)
+  for (const other of recent) {
+    if (other === current) later = true
+    else if (
+      other.position &&
+      other.time === time &&
+      other.namespace === namespace &&
+      other.r2 === r2 &&
+      (later
+        ? comparePositions(other.position, position) < 0
+        : comparePositions(other.position, position) > 0)
+    )
+      position = other.position
+  }
+  current.position = position
   await r2.put(
     `wal/${namespace}/${formatPosition(position)}${own}${call}.json`,
     JSON.stringify(entry)

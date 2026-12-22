@@ -9,6 +9,8 @@ one that is not updated can still lose entries in these ways. Then make a new sn
 
 - Each entry has its own key, and entries sort in the order in which they were written, also across
   writers, restarts and clock changes. Entries of earlier versions are read with them.
+- Appends that one process starts in the same millisecond are replayed in the order of the calls,
+  whichever reply of R2 comes first.
 - `appendWAL()` lists the WAL before it writes, so it usually costs two R2 Class A operations instead
   of one. A writer whose clock is behind needs one more list for each 1,000 later entries.
 - `createSnapshot()` records which entries it covers. **`compactWAL()` deletes only those.** Without a

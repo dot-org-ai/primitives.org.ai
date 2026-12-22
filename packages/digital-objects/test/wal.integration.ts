@@ -61,6 +61,41 @@ describe('the order of the WAL', () => {
     expect(await replayed()).toEqual(Array.from({ length: 23 }, (_, n) => n + 1))
   })
 
+  it('is the order of the calls of one process, whichever reply comes first', async () => {
+    vi.resetModules()
+    const other = (await import('../src/r2-persistence.js')).appendWAL
+    let seed = 1
+    const wait = () => {
+      seed = (seed * 48_271) % 2_147_483_647
+      return new Promise((resolve) => setTimeout(resolve, seed % 8))
+    }
+    const bucket = {
+      list: async (options: R2ListOptions) => {
+        await wait()
+        const page = await r2().list(options)
+        await wait()
+        return page
+      },
+      put: async (key: string, value: string) => {
+        await wait()
+        await r2().put(key, value)
+      },
+    } as unknown as R2Bucket
+    const numbers = Array.from({ length: 12 }, (_, n) => n)
+    for (let round = 0; round < 10; round++) {
+      ns = crypto.randomUUID()
+      const theirs = numbers.map(async (n) => {
+        await wait()
+        await other(bucket, ns, set(`other ${n}`))
+      })
+      const ours = numbers.map((n) => appendWAL(bucket, ns, set(n)))
+      await Promise.all([...theirs, ...ours])
+      const order = await replayed()
+      expect(order).toHaveLength(24)
+      expect(order.filter((n) => typeof n === 'number')).toEqual(numbers)
+    }
+  })
+
   it('is the order of writing when the clock steps back', async () => {
     for (const [n, step] of [0, -5_000, -4_999, 1, -9_000, 2].entries()) await append(n, T + step)
     expect(await replayed()).toEqual([0, 1, 2, 3, 4, 5])
