@@ -458,7 +458,8 @@ Human-in-the-loop implements the `Worker` interface from `digital-workers`, enab
 
 ```typescript
 import { Workflow } from 'ai-workflows'
-import { registerWorkerActions, withWorkers } from 'digital-workers'
+import { createDollar } from 'business-as-code'
+import { workers } from 'digital-workers'
 import type { Worker } from 'digital-workers'
 
 // Define a human worker with contacts
@@ -474,20 +475,19 @@ const alice: Worker = {
   },
 }
 
-const workflow = Workflow($ => {
-  registerWorkerActions($)
-  const worker$ = withWorkers($)
+const workflow = Workflow(workflow => {
+  const $ = createDollar({ workflow }).extend(workers)
 
-  $.on.Expense.submitted(async (expense) => {
+  $.on.Expense.submitted<Expense>(async (expense, $) => {
     // Request approval from manager using Worker Actions
-    const approval = await worker$.approve(
+    const approval = await $.approve(
       `Expense: $${expense.amount} for ${expense.description}`,
       alice,
       { via: 'slack', timeout: 86400000 }
     )
 
     if (approval.approved) {
-      await worker$.notify(
+      await $.notify(
         expense.submitter,
         'Your expense has been approved!',
         { via: 'email' }
@@ -495,9 +495,9 @@ const workflow = Workflow($ => {
     }
   })
 
-  $.on.Deployment.requested(async (deploy) => {
+  $.on.Deployment.requested<Deployment>(async (deploy, $) => {
     // Ask human for confirmation
-    const confirmed = await worker$.ask(
+    const confirmed = await $.ask(
       alice,
       `Proceed with deployment of ${deploy.version} to ${deploy.env}?`,
       { schema: { proceed: 'boolean', notes: 'string' } }

@@ -6,12 +6,13 @@
  *
  * 1. `$.do('Worker.notify', data)` - Durable action
  * 2. `$.send('Worker.notify', data)` - Fire and forget
- * 3. `$.notify(target, message)` - Convenience method (when using withWorkers)
+ * 3. `$.notify(target, message)` - Convenience method (after `$.extend(workers)`)
  *
  * @packageDocumentation
  */
 
 import type { WorkflowContext } from 'ai-workflows'
+import type { DollarExtension } from 'org.ai'
 import { generateRequestId } from './utils/id.js'
 import type {
   Worker,
@@ -304,28 +305,9 @@ export function registerWorkerActions($: WorkflowContext): void {
   }
 }
 
-/**
- * Extend WorkflowContext with convenience methods for worker actions
- *
- * @example
- * ```ts
- * const workflow = Workflow($ => {
- *   const worker$ = withWorkers($)
- *
- *   $.on.Expense.submitted(async (expense) => {
- *     await worker$.notify(finance, `New expense: ${expense.amount}`)
- *
- *     const approval = await worker$.approve(
- *       `Expense: $${expense.amount}`,
- *       manager,
- *       { via: 'slack' }
- *     )
- *   })
- * })
- * ```
- */
-export function withWorkers($: WorkflowContext): WorkflowContext & WorkerContext {
-  const workerContext: WorkerContext = {
+/** The worker verbs, each dispatched through `$.do` so the call is durable. */
+function workerMembers($: Pick<WorkflowContext, 'do'>): WorkerContext {
+  return {
     async notify(
       target: ActionTarget,
       message: string,
@@ -390,8 +372,44 @@ export function withWorkers($: WorkflowContext): WorkflowContext & WorkerContext
       } as DecideActionData)
     },
   }
+}
 
-  return { ...$, ...workerContext }
+/**
+ * Extends `$` with worker actions: `$.notify`, `$.ask`, `$.approve` and `$.decide`.
+ * Adding it also registers the `Worker.*` handlers those verbs dispatch to.
+ *
+ * @example
+ * ```ts
+ * import { Workflow } from 'ai-workflows'
+ * import { createDollar } from 'business-as-code'
+ * import { workers } from 'digital-workers'
+ *
+ * Workflow((workflow) => {
+ *   const $ = createDollar({ workflow }).extend(workers)
+ *
+ *   $.on.Expense.submitted<Expense>(async (expense, $) => {
+ *     const approval = await $.approve(expense.description, manager, { via: 'slack' })
+ *     if (approval.approved) await $.notify(expense.submitter, 'Approved')
+ *   })
+ * })
+ * ```
+ */
+export const workers: DollarExtension<WorkerContext, WorkflowContext> = {
+  name: 'digital-workers',
+  members: workerMembers,
+  install: registerWorkerActions,
+}
+
+/**
+ * Copy a workflow context and add the worker verbs to the copy.
+ *
+ * Handlers registered through it still receive the original context, and
+ * {@link registerWorkerActions} must be called separately.
+ *
+ * @deprecated Use `createDollar({ workflow }).extend(workers)`.
+ */
+export function withWorkers($: WorkflowContext): WorkflowContext & WorkerContext {
+  return { ...$, ...workerMembers($) }
 }
 
 // ============================================================================

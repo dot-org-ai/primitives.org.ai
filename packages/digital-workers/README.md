@@ -28,7 +28,7 @@ Your workflow logic becomes tangled with *who* does the work instead of *what* n
 
 ```typescript
 // With digital-workers: Define what, not who
-await worker$.approve('Deploy v2.0 to production', alice, { via: 'slack' })
+await $.approve('Deploy v2.0 to production', alice, { via: 'slack' })
 ```
 
 The same code works whether `alice` is:
@@ -41,7 +41,7 @@ The same code works whether `alice` is:
 ### 1. Install
 
 ```bash
-pnpm add digital-workers
+pnpm add digital-workers ai-workflows business-as-code
 ```
 
 ### 2. Define Your Workers
@@ -75,36 +75,38 @@ const codeReviewer: Worker = {
 
 ```typescript
 import { Workflow } from 'ai-workflows'
-import { registerWorkerActions, withWorkers } from 'digital-workers'
+import { createDollar } from 'business-as-code'
+import { workers } from 'digital-workers'
 
-const workflow = Workflow($ => {
-  registerWorkerActions($)
-  const worker$ = withWorkers($)
+const workflow = Workflow(workflow => {
+  const $ = createDollar({ workflow }).extend(workers)
 
-  $.on.Expense.submitted(async (expense) => {
+  $.on.Expense.submitted<Expense>(async (expense, $) => {
     // Notify the finance team
-    await worker$.notify(finance, `New expense: ${expense.amount}`)
+    await $.notify(finance, `New expense: ${expense.amount}`)
 
     // Request approval from manager
-    const approval = await worker$.approve(
+    const approval = await $.approve(
       `Expense: $${expense.amount} for ${expense.description}`,
       manager,
       { via: 'slack' }
     )
 
     if (approval.approved) {
-      await worker$.notify(expense.submitter, 'Your expense was approved!')
+      await $.notify(expense.submitter, 'Your expense was approved!')
     }
   })
 })
 ```
+
+`$.extend(workers)` registers the `Worker.*` handlers and adds the verbs below to `$`. Handlers receive the same extended `$`. `registerWorkerActions` and `withWorkers` still work without `business-as-code`, but `withWorkers` is deprecated.
 
 ## What You Can Do
 
 ### Notify - Send Messages
 
 ```typescript
-await worker$.notify(target, 'Deployment complete', {
+await $.notify(target, 'Deployment complete', {
   via: 'slack',
   priority: 'urgent',
 })
@@ -113,7 +115,7 @@ await worker$.notify(target, 'Deployment complete', {
 ### Ask - Request Information
 
 ```typescript
-const result = await worker$.ask<{ priority: string }>(
+const result = await $.ask<{ priority: string }>(
   target,
   'What priority should this be?',
   { schema: { priority: 'low | normal | high' } }
@@ -124,7 +126,7 @@ console.log(result.answer.priority) // 'high'
 ### Approve - Get Sign-off
 
 ```typescript
-const result = await worker$.approve(
+const result = await $.approve(
   'Deploy v2.0 to production',
   manager,
   { via: 'slack', timeout: 3600000 }
@@ -138,7 +140,7 @@ if (result.approved) {
 ### Decide - Make Choices
 
 ```typescript
-const result = await worker$.decide({
+const result = await $.decide({
   options: ['React', 'Vue', 'Svelte'],
   context: 'Choosing a frontend framework',
   criteria: ['DX', 'Performance', 'Ecosystem'],
@@ -168,7 +170,7 @@ const engineering = Team({
 })
 
 // Notify the whole team
-await worker$.notify(engineering, 'Sprint planning in 10 minutes')
+await $.notify(engineering, 'Sprint planning in 10 minutes')
 ```
 
 ## Standalone Usage
