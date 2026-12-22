@@ -408,6 +408,9 @@ await evaluate({ ...options, sandboxId: 'user-43' }, env) // value: 1 - isolated
 | `facet.binding` | The env key of the facet in the script (default `State` -> `STATE`). May not collide with `env`, `bindings` or `TEST`.                                                                                                                         |
 | `sandboxId`     | Which `SandboxHost` owns the facet: evaluations with the same id share storage. Required with `facet`.                                                                                                                                         |
 
+Whoever chooses `sandboxId` can read and change that sandbox's state. Set it from
+an identity that you verified, never from the request itself.
+
 How it is wired (see `src/facets.ts`): `evaluate()` builds a second,
 content-addressed **facet worker** from `module` and its imports (no script,
 no capnweb; the module plus the sandbox identity) and attaches it to `ctx.exports.SandboxHost.getByName(sandboxId)`;

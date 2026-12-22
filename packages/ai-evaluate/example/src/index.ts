@@ -6,15 +6,21 @@
  *
  * Endpoints:
  * - POST / - Execute code: an EvaluateOptions JSON body (script / module /
- *   tests, dependencies, limits, compatibilityFlags, isolation, jsx, facet +
- *   sandboxId, ...) - see `POST_OPTIONS` for what is forwarded
+ *   tests, dependencies, limits, compatibilityFlags, isolation, jsx, ...) -
+ *   see `POST_OPTIONS` for what is forwarded
  * - GET /?script=... - Execute code via query params
  * - GET /health - Health check
  *
  * ai-evaluate 3.0: the host env carries exactly `loader` (worker_loaders);
- * fetch allowlists go through the exported OutboundGateway, facets through
- * the exported SandboxHost Durable Object, and every evaluation's trace
- * events reach the TailLogger tail worker bound as `env.TAIL`.
+ * fetch allowlists go through the exported OutboundGateway, and every
+ * evaluation's trace events reach the TailLogger tail worker bound as
+ * `env.TAIL`.
+ *
+ * Anyone can call this API, so it keeps no state between calls: `sandboxId`
+ * selects the stored state of a sandbox, and whoever may choose it can read
+ * and change the state of others. To offer `facet`, first authenticate the
+ * caller, then set `sandboxId` yourself from the identity you verified, never
+ * from the request.
  */
 
 import { WorkerEntrypoint } from 'cloudflare:workers'
@@ -30,7 +36,8 @@ import {
 // The host worker's own entrypoints, which evaluate() reaches through
 // ctx.exports: OutboundGateway serves fetch allowlists / outboundRpc as the
 // sandbox's globalOutbound; SandboxHost is the Durable Object (declared in
-// wrangler.jsonc) that owns the per-sandbox facets of { facet, sandboxId }.
+// wrangler.jsonc) that owns the facets of { facet, sandboxId }. This API does
+// not use it yet: see the top of this file for what to add first.
 export { OutboundGateway, SandboxHost } from 'ai-evaluate/worker'
 
 /**
@@ -85,14 +92,22 @@ const POST_OPTIONS = [
   'imports',
   'modules',
   'isolation',
-  'facet',
-  'sandboxId',
 ] as const satisfies readonly (keyof EvaluateOptions)[]
+
+/** Options for stored state, which need a caller whose identity is known */
+const NEEDS_IDENTITY = ['facet', 'sandboxId'] as const
 
 type PostOption = (typeof POST_OPTIONS)[number]
 
 /** Pick the forwardable options out of a POST body (`code` is an alias of `script`) */
 function optionsFromBody(body: Partial<EvaluateOptions> & { code?: string }): EvaluateOptions {
+  for (const key of NEEDS_IDENTITY) {
+    if (body[key] !== undefined) {
+      throw new Error(
+        `${key} is not available here, because this API does not identify its callers`
+      )
+    }
+  }
   const options: EvaluateOptions = {}
   for (const key of POST_OPTIONS) {
     if (body[key] !== undefined) {
@@ -242,7 +257,6 @@ export default {
             limits: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"script":"return Buffer.from(\\"hi\\").toString(\\"base64\\")","compatibilityFlags":["nodejs_compat"],"limits":{"cpuMs":50,"subRequests":2}}'`,
             allowlist: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"script":"return (await fetch(\\"https://example.com\\")).status","fetch":["example.com"]}'`,
             jsx: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"script":"const h = (t, p, ...c) => ({ t, p, c }); return <div id=\\"x\\">hi</div>"}'`,
-            facet: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"module":"export class State { constructor(ctx) { this.sql = ctx.storage.sql; this.sql.exec(\\"CREATE TABLE IF NOT EXISTS c (n INTEGER)\\") } incr() { const n = (this.sql.exec(\\"SELECT n FROM c\\").toArray()[0]?.n ?? 0) + 1; this.sql.exec(\\"DELETE FROM c\\"); this.sql.exec(\\"INSERT INTO c (n) VALUES (?)\\", n); return n } }","script":"return await env.STATE.incr()","facet":{"class":"State"},"sandboxId":"demo"}'`,
             cached: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"module":"let n = 0; export const inc = () => ++n","script":"return inc()","isolation":"cached"}'`,
           },
         },
