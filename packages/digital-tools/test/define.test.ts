@@ -436,7 +436,7 @@ describe('toolBuilder', () => {
   })
 
   it('registers tool with register()', () => {
-    const tool = toolBuilder('register.test')
+    toolBuilder('register.test')
       .name('Register Test')
       .description('Auto register')
       .category('data')

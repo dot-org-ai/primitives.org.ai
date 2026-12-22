@@ -94,7 +94,7 @@ interface TodoistComment {
 /**
  * Create Todoist task provider
  */
-export function createTodoistProvider(config: ProviderConfig): TaskProvider {
+export function createTodoistProvider(_config: ProviderConfig): TaskProvider {
   let apiKey: string
 
   /**
@@ -316,7 +316,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
           method: 'DELETE',
         })
         return true
-      } catch (error) {
+      } catch {
         return false
       }
     },
@@ -327,7 +327,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
           method: 'POST',
         })
         return true
-      } catch (error) {
+      } catch {
         return false
       }
     },
@@ -338,7 +338,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
           method: 'POST',
         })
         return true
-      } catch (error) {
+      } catch {
         return false
       }
     },

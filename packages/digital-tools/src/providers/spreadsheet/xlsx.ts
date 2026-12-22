@@ -13,7 +13,6 @@ import type {
   ProviderHealth,
   ProviderInfo,
   SpreadsheetData,
-  SheetInfo,
   SheetData,
   CellValue,
   CreateSpreadsheetOptions,
@@ -58,7 +57,7 @@ interface SheetContent {
 /**
  * Create XLSX spreadsheet provider
  */
-export function createXlsxProvider(config: ProviderConfig): SpreadsheetProvider {
+export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider {
   function generateId(): string {
     return `xlsx_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
   }
@@ -126,7 +125,7 @@ export function createXlsxProvider(config: ProviderConfig): SpreadsheetProvider 
   return {
     info: xlsxInfo,
 
-    async initialize(cfg: ProviderConfig): Promise<void> {
+    async initialize(_cfg: ProviderConfig): Promise<void> {
       // No configuration needed
     },
 

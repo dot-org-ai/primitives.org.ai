@@ -39,7 +39,7 @@ export const twilioSmsInfo: ProviderInfo = {
 /**
  * Create Twilio SMS provider
  */
-export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
+export function createTwilioSmsProvider(_config: ProviderConfig): SmsProvider {
   let accountSid: string
   let authToken: string
   let defaultFrom: string | undefined

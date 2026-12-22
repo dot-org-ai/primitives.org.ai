@@ -85,7 +85,7 @@ interface CalComAvailability {
 /**
  * Create Cal.com provider
  */
-export function createCalComProvider(config: ProviderConfig): CalendarProvider {
+export function createCalComProvider(_config: ProviderConfig): CalendarProvider {
   let apiKey: string
   let baseUrl: string
 

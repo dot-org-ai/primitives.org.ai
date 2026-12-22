@@ -39,7 +39,7 @@ export const mixpanelInfo: ProviderInfo = {
 /**
  * Create Mixpanel analytics provider
  */
-export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvider {
+export function createMixpanelProvider(_config: ProviderConfig): AnalyticsProvider {
   let projectToken: string
   let apiSecret: string | undefined
 

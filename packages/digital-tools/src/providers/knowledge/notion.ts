@@ -86,21 +86,6 @@ interface NotionParent {
   block_id?: string
 }
 
-/**
- * Notion property value types
- */
-interface NotionTitleProperty {
-  type: 'title'
-  title: NotionRichText[]
-  id: string
-}
-
-interface NotionRichTextProperty {
-  type: 'rich_text'
-  rich_text: NotionRichText[]
-  id: string
-}
-
 interface NotionProperty {
   type: string
   id: string
@@ -258,7 +243,7 @@ export const notionInfo: ProviderInfo = {
 /**
  * Create Notion knowledge provider
  */
-export function createNotionProvider(config: ProviderConfig): KnowledgeProvider {
+export function createNotionProvider(_config: ProviderConfig): KnowledgeProvider {
   let integrationToken: string
   let defaultParentId: string | undefined
   let defaultDatabaseId: string | undefined

@@ -13,9 +13,6 @@ import type {
   ProviderInfo,
   SendEmailOptions,
   SendEmailResult,
-  EmailData,
-  EmailListOptions,
-  PaginatedResult,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
 
@@ -38,7 +35,7 @@ export const sendgridInfo: ProviderInfo = {
 /**
  * Create SendGrid email provider
  */
-export function createSendGridProvider(config: ProviderConfig): EmailProvider {
+export function createSendGridProvider(_config: ProviderConfig): EmailProvider {
   let apiKey: string
   let defaultFrom: string | undefined
 

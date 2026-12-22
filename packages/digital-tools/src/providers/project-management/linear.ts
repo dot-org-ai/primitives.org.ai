@@ -153,7 +153,7 @@ async function graphqlRequest<T>(
 /**
  * Create Linear project management provider
  */
-export function createLinearProvider(config: ProviderConfig): ProjectManagementProvider {
+export function createLinearProvider(_config: ProviderConfig): ProjectManagementProvider {
   let apiKey: string
 
   return {

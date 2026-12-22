@@ -3,7 +3,7 @@
  */
 import { App, Route, State, Auth, API, Endpoint, Content, Workflow, Data, Index, Validate, Dataset, Site, Nav, SEO, MCP, Tool, SDK, Export, Example, registry, } from './src/index.js';
 // Example 1: Define an App
-const myApp = App({
+App({
     id: 'my-app',
     name: 'My App',
     description: 'A web application',
@@ -33,7 +33,7 @@ const myApp = App({
     }),
 });
 // Example 2: Define an API
-const myAPI = API({
+API({
     id: 'my-api',
     name: 'My API',
     description: 'A RESTful API',
@@ -65,7 +65,7 @@ const myAPI = API({
     },
 });
 // Example 3: Define Content
-const blogContent = Content({
+Content({
     id: 'blog',
     name: 'Blog Posts',
     description: 'Blog content for the website',
@@ -89,7 +89,7 @@ const blogContent = Content({
     }),
 });
 // Example 4: Define Data
-const userData = Data({
+Data({
     id: 'users',
     name: 'Users',
     description: 'User data store',
@@ -112,7 +112,7 @@ const userData = Data({
     ],
 });
 // Example 5: Define a Dataset
-const movieDataset = Dataset({
+Dataset({
     id: 'movies',
     name: 'Movie Database',
     description: 'Comprehensive movie information dataset',
@@ -130,7 +130,7 @@ const movieDataset = Dataset({
     updateFrequency: 'daily',
 });
 // Example 6: Define a Site
-const docsSite = Site({
+Site({
     id: 'docs',
     name: 'Documentation Site',
     description: 'Product documentation',
@@ -152,7 +152,7 @@ const docsSite = Site({
     }),
 });
 // Example 7: Define an MCP Server
-const mcpServer = MCP({
+MCP({
     id: 'my-mcp',
     name: 'My MCP Server',
     description: 'Custom MCP server for AI tools',
@@ -169,7 +169,7 @@ const mcpServer = MCP({
     ],
 });
 // Example 8: Define an SDK
-const mySDK = SDK({
+SDK({
     id: 'my-sdk',
     name: 'My SDK',
     description: 'JavaScript SDK for My API',

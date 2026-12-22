@@ -14,8 +14,6 @@ import type {
   SendEmailOptions,
   SendEmailResult,
   EmailData,
-  EmailListOptions,
-  PaginatedResult,
   DomainVerification,
   DomainInfo,
 } from '../types.js'
@@ -106,7 +104,7 @@ export const resendInfo: ProviderInfo = {
 /**
  * Create Resend email provider
  */
-export function createResendProvider(config: ProviderConfig): EmailProvider {
+export function createResendProvider(_config: ProviderConfig): EmailProvider {
   let apiKey: string
   let defaultFrom: string | undefined
 

@@ -100,7 +100,7 @@ interface GraphUser {
 /**
  * Create Microsoft Teams provider
  */
-export function createTeamsProvider(config: ProviderConfig): VideoConferencingProvider {
+export function createTeamsProvider(_config: ProviderConfig): VideoConferencingProvider {
   let accessToken: string
   let clientId: string | undefined
   let clientSecret: string | undefined

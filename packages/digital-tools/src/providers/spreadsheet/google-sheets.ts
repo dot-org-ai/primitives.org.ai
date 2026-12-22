@@ -12,7 +12,6 @@ import type {
   ProviderHealth,
   ProviderInfo,
   SpreadsheetData,
-  SheetInfo,
   SheetData,
   CellValue,
   CreateSpreadsheetOptions,
@@ -20,7 +19,6 @@ import type {
   AddSheetOptions,
   UpdateResult,
   AppendResult,
-  ImportOptions,
   PaginatedResult,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
@@ -168,7 +166,7 @@ export const googleSheetsInfo: ProviderInfo = {
 /**
  * Create Google Sheets provider
  */
-export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetProvider {
+export function createGoogleSheetsProvider(_config: ProviderConfig): SpreadsheetProvider {
   let accessToken: string
 
   async function sheetsApi<T>(
