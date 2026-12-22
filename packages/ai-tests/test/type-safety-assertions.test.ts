@@ -6,7 +6,8 @@
  * previously used `as any` casts.
  */
 import { describe, it, expectTypeOf, expect as vitestExpect } from 'vitest'
-import { expect, Assertion } from '../src/assertions.js'
+import type { Assertion } from '../src/assertions.js'
+import { expect } from '../src/assertions.js'
 
 describe('Type Safety: Assertion', () => {
   describe('instanceof type handling', () => {

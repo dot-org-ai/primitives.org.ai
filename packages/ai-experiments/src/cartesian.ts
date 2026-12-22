@@ -143,15 +143,13 @@ export function cartesianFilter<T extends CartesianParams>(
 export function cartesianSample<T extends CartesianParams>(
   params: T,
   sampleSize: number,
-  options: {
+  _options: {
     /** Random seed for reproducibility */
     seed?: number
     /** Whether to sample without replacement (default: true) */
     unique?: boolean
   } = {}
 ): CartesianResult<T> {
-  const { unique = true } = options
-
   // Generate all combinations first
   const allCombinations = cartesian(params)
 

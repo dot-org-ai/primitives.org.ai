@@ -14,9 +14,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   LLM,
-  getLLM,
   createLLMFetch,
-  type LLMConfig,
   type UniversalRequest,
   type UniversalCreated,
   type UniversalStream,
