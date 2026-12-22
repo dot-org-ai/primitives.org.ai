@@ -39,7 +39,7 @@
   "scripts": {
     "build": "echo 'Skipping examples build (private package)'",
     "dev": "tsc --watch",
-    "test": "vitest",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist"
