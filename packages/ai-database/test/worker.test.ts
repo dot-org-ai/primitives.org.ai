@@ -470,6 +470,7 @@ describe('Namespace grants', () => {
       create: () => service.create('Post', {}),
       update: () => service.update('Post', $id, { title: 'Changed' }),
       delete: () => service.delete('Post', $id),
+      undoCreate: () => service.undoCreate('Post', $id, {}),
       search: () => service.search('Post', 'Kept'),
       semanticSearch: () => service.semanticSearch('Post', 'Kept'),
       hybridSearch: () => service.hybridSearch('Post', 'Kept'),
