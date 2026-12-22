@@ -5245,3 +5245,20 @@ other callsite. These malformed JS sources never execute. Erased
 admission not yet independently observed; exact candidate must
 derive formal role from the owning prefix+resolved sole call, not
 annotation or method-name/same-output guess.
+
+### Exact erased private borrow gate
+
+Proof prepared scoped 20s full **1154/1155** across 414 files, sole
+historical authored-mock provenance. Exact erased RPC
+`af66d13fbbd9294298d235ba2e2b6bdc02efe1ac`, P unchanged
+`5ce05ee4b3d2247e6b07281e4d16f5f553771c97`, independent archive
+`erased-borrow-audit.kHzvKx`. Only
+`structural-esm-linked-erased-record-borrow.test.mjs
+structural-esm-linked-erased-record-borrow-oracle.test.mjs`
+Node/Bun 4/4 each under scoped experiment cwd/local dependencies.
+Held artifact peer file byte-identical. Exact typed/erased/YAML canonical
+bytes reuse existing artifact and decoder/runtime; sole prefix role
+inference gates actual private borrow with dormant structural negatives.
+Prepared erased broad nonterminal at audit. Next finite independently
+authored generator waits fixed exact numerical domain (not grammar
+widening or arbitrary generated source).
