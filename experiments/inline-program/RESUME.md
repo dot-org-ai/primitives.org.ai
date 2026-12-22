@@ -4815,3 +4815,19 @@ target fails prior to execution. Candidate scoped broad still pending
 at audit. Next abstract proof bounded to two nested targets, one
 protected region, and a second instance of a role; no generic
 runtime guarantees, wire change or new compiler grammar.
+
+Label prepared scoped full `72e9219f/81ceae2c` **1110/1111**
+across 392 files; sole unchanged authored-mock provenance failure.
+
+Independent bounded closed-control prefix proof object
+`651453137568e5b815c144f0dcc54927605a67e5`, file
+`structural-control-prefix-held.mjs`. A separately authored product
+enumerator varies inner role loop/switch, break/continue, receipt
+target outer/inner, and cleanup disposition normal/return/throw:
+24 cases, 21 legal +3 role refusals, 250 prefix steps. Isolated
+Node/Bun each accepted the valid product in the proposed checker and
+rejected all 17 malformed objects, covering foreign owner/frame/wire,
+invalid role, substitution after cleanup, repeat consumption, same
+role fresh epoch, and consume before correct close. No host,
+runtime/compiler, generic proof, or theorem kernel assertion; this is
+a bounded abstract proof checker on explicit case histories.
