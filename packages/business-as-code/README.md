@@ -247,7 +247,7 @@ import {
 } from 'business-as-code'
 
 const hourlyRate = calculateHourlyPrice(service, 40)  // hours
-const days = parseDeliveryTimeToDays(service)         // 14
+const days = parseDeliveryTimeToDays(service.deliveryTime) // 14
 const completion = estimateCompletionDate(service)    // Date
 ```
 

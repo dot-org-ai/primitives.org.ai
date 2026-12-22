@@ -85,7 +85,7 @@ const valuePrice = calculateValueBasedPrice({
 import { parseDeliveryTimeToDays, estimateCompletionDate } from 'business-as-code'
 
 // Parse delivery time to days
-const days = parseDeliveryTimeToDays(service)
+const days = parseDeliveryTimeToDays(service.deliveryTime)
 // 14 (2 weeks)
 
 // Estimate completion date

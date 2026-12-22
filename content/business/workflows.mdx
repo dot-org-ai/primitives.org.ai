@@ -216,9 +216,11 @@ if (isScheduleTrigger(workflow.trigger)) {
 import { parseWaitDuration } from 'business-as-code'
 
 const waitAction = { type: 'wait', params: { duration: '24h' } }
-const milliseconds = parseWaitDuration(waitAction)
+const milliseconds = parseWaitDuration(waitAction.params.duration)
 // 86400000 (24 hours in ms)
 ```
+
+You can also write `90 min`, `1.5 hours` or `1h30m`. An amount with an unknown unit, such as `2 months`, throws a `RangeError`.
 
 ### Template Filling
 
