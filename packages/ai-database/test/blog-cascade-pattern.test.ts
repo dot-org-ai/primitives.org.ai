@@ -2,8 +2,10 @@
  * Quick test to verify db4.ai Blog cascade pattern works in ai-database
  * Uses REAL AI calls through Cloudflare AI Gateway (cached for efficiency)
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 // TODO: Advanced feature tests - needs investigation
 describe('Blog Cascade Pattern (db4.ai style)', () => {

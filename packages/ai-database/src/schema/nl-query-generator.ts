@@ -8,7 +8,7 @@
  */
 
 import type { NLQueryContext, NLQueryPlan, NLQueryGenerator } from './types.js'
-import { getAIGenerationConfig } from './cascade.js'
+import { generationFailure, getAIGenerationConfig } from './cascade.js'
 
 /**
  * Schema definition for the query plan that LLM generates
@@ -117,22 +117,7 @@ export function createDefaultNLQueryGenerator(): NLQueryGenerator {
         prompt,
       })
     } catch (error: unknown) {
-      // If API key is missing or AI service unavailable, fall back to basic plan
-      const errorMessage = error instanceof Error ? error.message : String(error)
-      const isApiKeyError =
-        errorMessage.includes('API key') ||
-        errorMessage.includes('apiKey') ||
-        errorMessage.includes('OPENAI_API_KEY') ||
-        errorMessage.includes('ANTHROPIC_API_KEY')
-      if (isApiKeyError) {
-        return {
-          types: context.targetType ? [context.targetType] : context.types.map((t) => t.name),
-          search: query,
-          interpretation: `Search for "${query}"`,
-          confidence: 0.5,
-        }
-      }
-      throw error
+      throw generationFailure(error, context.targetType ?? 'query')
     }
 
     // Raw object has string dates from LLM output

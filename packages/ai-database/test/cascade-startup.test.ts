@@ -5,8 +5,10 @@
  * This validates the cascade flow: Task -> Problem -> Solution -> HeadlessSaaS -> ICP
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 describe('Startup Cascade', () => {
   beforeEach(() => {

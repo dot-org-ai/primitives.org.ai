@@ -17,10 +17,15 @@
  * 2. Integration tests using real AI Gateway (skipIf no gateway)
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
 import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
+
+// Live runs keep the real module
+vi.mock('ai-functions', (importOriginal) =>
+  process.env['AI_LIVE_TESTS'] === 'true' ? importOriginal() : import('./utils/fixture-model.js')
+)
 
 // Check for AI Gateway availability
 const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')

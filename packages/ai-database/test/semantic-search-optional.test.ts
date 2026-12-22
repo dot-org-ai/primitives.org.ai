@@ -22,6 +22,8 @@ import { setLogger } from '../src/logger.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import type { DatabaseSchema } from '../src/index.js'
 
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
+
 /**
  * Create a minimal provider without semantic search capability
  * Simulates providers like RDB that don't support vector search

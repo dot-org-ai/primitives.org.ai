@@ -11,8 +11,10 @@
  * relationships and can trigger AI generation when the target doesn't exist.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 // TODO: Advanced feature tests - needs investigation
 describe('Forward Exact (->) Generation', () => {

@@ -391,29 +391,23 @@ export async function resolveReferenceSpec(
   const parentType = contextData['$type'] as string | undefined
   const parentId = contextData['$id'] as string | undefined
 
-  // Try AI generation first if available
+  // A failure rejects. With generation off, this returns marked placeholder values.
   if (generateEntityWithAI && parentType) {
-    try {
-      const aiData = await generateEntityWithAI(
-        spec.type,
-        hint,
-        {
-          parent: parentType,
-          parentData: contextData,
-          ...(parentId !== undefined ? { parentId } : {}),
-        },
-        schema
-      )
-      if (aiData && Object.keys(aiData).length > 0) {
-        // Resolve any nested pending relations (from generateEntity)
-        generatedData = await resolveNestedPending(aiData, targetEntity, schema, provider)
-      }
-    } catch {
-      // AI generation failed - fall through to placeholder generation
-    }
+    const generated = await generateEntityWithAI(
+      spec.type,
+      hint,
+      {
+        parent: parentType,
+        parentData: contextData,
+        ...(parentId !== undefined ? { parentId } : {}),
+      },
+      schema
+    )
+    // Resolve any nested pending relations (from generateEntity)
+    generatedData = await resolveNestedPending(generated, targetEntity, schema, provider)
   }
 
-  // If AI generation didn't produce data, fall back to placeholder generation
+  // Without a generator or a parent type to generate for, use placeholder values
   if (Object.keys(generatedData).length === 0) {
     // Build context for generation
     const parentContextFields: string[] = []
@@ -442,6 +436,7 @@ export async function resolveReferenceSpec(
     const fullContext = contextParts.filter(Boolean).join(' | ')
 
     // Generate default values for the target entity's fields
+    const placeholders: string[] = []
     for (const [fieldName, field] of targetEntity.fields) {
       if (!field.isRelation && !field.isOptional) {
         const isPrompt = isPromptField(field)
@@ -456,10 +451,13 @@ export async function resolveReferenceSpec(
             fieldHint,
             contextData
           )
+          placeholders.push(fieldName)
         } else if (field.type === 'number') {
           generatedData[fieldName] = 0
+          placeholders.push(fieldName)
         } else if (field.type === 'boolean') {
           generatedData[fieldName] = false
+          placeholders.push(fieldName)
         }
       } else if (
         field.isRelation &&
@@ -489,6 +487,7 @@ export async function resolveReferenceSpec(
         }
       }
     }
+    if (placeholders.length > 0) generatedData['$placeholderFields'] = placeholders
   }
 
   // Use parent ID if available, otherwise use a descriptive string

@@ -13,8 +13,10 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { DB } from '../src/schema.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 describe('Two-Phase Draft/Resolve Generation Pipeline', () => {
   describe('Draft Phase', () => {

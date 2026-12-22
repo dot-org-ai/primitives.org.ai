@@ -4,7 +4,7 @@
  * These tests use REAL AI calls through Cloudflare AI Gateway - NO MOCKS.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   parseSchema,
   DB,
@@ -51,6 +51,8 @@ import type {
   ThingFlat,
   ThingExpanded,
 } from '../src/schema.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 describe('Thing types (mdxld)', () => {
   describe('ThingFlat', () => {
