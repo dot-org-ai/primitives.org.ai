@@ -62,6 +62,7 @@ export type {
   PurchaseQuote,
   PurchaseReceipt,
   Purchases,
+  ResultRecord,
 } from './purchase.js'
 export {
   authorizeAct,

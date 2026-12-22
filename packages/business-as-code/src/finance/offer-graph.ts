@@ -54,11 +54,18 @@ export function offersUsing(graph: OfferGraph, definition: string): readonly Off
     leads.set(current, result)
     return result
   }
+  /** Offers whose resale chain ends with a seller that delivers. */
+  const sourced = new Set<string>()
   for (const [offer, { seller, delivers, resells }] of Object.entries(offers)) {
-    if (resells !== null) {
-      check(Object.hasOwn(offers, resells), 'Unknown resold offer')
-      check(resells !== offer && offers[resells]!.delivers === delivers, 'Resold promise differs')
+    const chain = new Set([offer])
+    for (let next = resells; next !== null && !sourced.has(next); next = offers[next]!.resells) {
+      check(Object.hasOwn(offers, next), 'Unknown resold offer')
+      // Someone in the chain must stand behind the delivery.
+      check(!chain.has(next), 'Circular resale claim')
+      check(offers[next]!.delivers === delivers, 'Resold promise differs')
+      chain.add(next)
     }
+    for (const id of chain) sourced.add(id)
     const visit = (current: string, steps: readonly string[], when: readonly string[]) => {
       if (!reaches(current)) return
       if (current === definition) found.push({ offer, seller, steps, when, resells })

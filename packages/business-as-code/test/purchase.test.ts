@@ -187,6 +187,12 @@ describe('delegated authority', () => {
     const again = change(byClerk, { cause: 'quote-2', quote: second })
     expect(replay(selling, byClerk, { ...byClerk, at: 20 }).events).toHaveLength(2)
     expect(() => replay(selling, byClerk, again)).toThrow(/Missing authority: sell/)
+    // Deliberately, an expired quote still counts and revoking withdraws no issued quote.
+    const late = { ...second, until: 90 }
+    const expired = change(byClerk, { cause: 'quote-2', at: 70, quote: late })
+    expect(() => replay(selling, byClerk, expired)).toThrow(/Missing authority: sell/)
+    const revoke = on('stop', 12, 'desk-co', { kind: 'revoke', delegation: 'sell-1' })
+    expect(replay(granted, selling, byClerk, revoke, accepted).receipts).toHaveLength(1)
     // Another grant for the same act covers the second quote.
     const extra = change(selling, { cause: 'grant-s2', delegation: { ...sell, id: 'sell-2' } })
     expect(replay(selling, extra, byClerk, again).events).toHaveLength(4)
@@ -234,9 +240,10 @@ describe('one receipt', () => {
         payment: { reference: 'charge-1', price: usd('500'), origin: 'processor' },
         delivery: 'met',
         results: [
-          { ...result, origin: 'auditor' },
-          { ...result, id: 'evidence-2', name: 'whole', origin: 'auditor' },
+          { ...result, origin: 'auditor', position: 1 },
+          { ...result, id: 'evidence-2', name: 'whole', origin: 'auditor', position: 2 },
         ],
+        resultCount: 2,
       },
     ])
     expect(Object.isFrozen(receipts[0]!.quote.price)).toBe(true)
@@ -281,7 +288,7 @@ describe('one receipt', () => {
     expect(compare({ payment: { ...receipt.payment!, origin: 'desk-co' } })).toEqual([
       'payment.origin',
     ])
-    expect(compare({ results: [] })).toEqual(['delivery'])
+    expect(compare({ results: [] })).toEqual(['resultCount', 'delivery'])
     const [first, second] = receipt.results
     expect(compare({ results: [{ ...first!, input: 'D2@1' }, second!] })).toEqual([
       'results.evidence-1: Evidence for another input',
@@ -399,6 +406,45 @@ describe('delivery evidence', () => {
     ])
   })
 
+  it('reports a hidden or reordered result, within what the reader can know', () => {
+    const failed = change(whole, { result: { ...result, passed: false, id: 'evidence-3' } })
+    const receipt = replay(...open, cited, whole, { ...failed, cause: 'retest', at: 22 })
+      .receipts[0]!
+    expect(receipt).toMatchObject({ delivery: 'failed', resultCount: 3 })
+    const approved = { mandate, quote }
+    const [first, second, third] = receipt.results
+    // Someone who drops or moves a result without renumbering is always caught.
+    const cut = { ...receipt, results: [first!, second!], delivery: 'met' } as const
+    expect(compareReceipt(approved, cut)).toEqual(['resultCount'])
+    const moved = { ...receipt, results: [third!, second!, first!], delivery: 'met' } as const
+    expect(compareReceipt(approved, moved)).toEqual(['results.position'])
+
+    // The seller can renumber, so this needs a record from somewhere else.
+    const hidden = { ...cut, resultCount: 2 }
+    expect(compareReceipt(approved, hidden)).toEqual([])
+    const swapped = [third!, second!, first!].map((row, i) => ({ ...row, position: i + 1 }))
+    const reordered = { ...receipt, results: swapped, delivery: 'met' } as const
+    expect(compareReceipt(approved, reordered)).toEqual([])
+    const journal = { origin: null, results: receipt.results }
+    const statements = receipt.results.map(({ position: _, ...stated }) => stated)
+    const auditor = { origin: 'auditor', results: statements }
+    expect(compareReceipt({ ...approved, records: [journal, auditor] }, receipt)).toEqual([])
+    for (const [record, name] of [
+      [journal, 'journal'],
+      [auditor, 'auditor'],
+    ] as const) {
+      const check = (presented: typeof receipt) =>
+        compareReceipt({ ...approved, records: [record] }, presented)
+      expect(check(hidden)).toEqual([`records.${name}: Results differ at entry 3`])
+      expect(check(reordered)).toEqual([`records.${name}: Results differ at entry 1`])
+    }
+    // A record from someone whose statements never counted proves nothing.
+    const stranger = { origin: 'friend', results: [] }
+    expect(compareReceipt({ ...approved, records: [stranger] }, receipt)).toEqual([
+      'records.friend: Unknown origin',
+    ])
+  })
+
   it('reports evidence that a presented receipt uses twice', () => {
     const receipt = replay(...open, paid, cited, whole).receipts[0]!
     const [first, second] = receipt.results
@@ -506,6 +552,20 @@ describe('shared definitions', () => {
     expect(() => offersUsing({ definitions: looped, offers }, 'review@1')).toThrow(/cycle/)
     const broken = { ...definitions, 'part-30': { uses: [{ definition: 'gone', when: null }] } }
     expect(() => offersUsing({ definitions: broken, offers }, 'review@1')).toThrow(/Unknown/)
+  })
+
+  it('refuses offers that resell each other', () => {
+    const offer = (resells: string | null) => ({
+      seller: 'desk-co',
+      delivers: 'review@1',
+      resells,
+    })
+    const paths = (offers: OfferGraph['offers']) => () =>
+      offersUsing({ ...graph, offers }, 'review@1')
+    expect(paths({ a: offer('b'), b: offer('c'), c: offer(null) })).not.toThrow()
+    expect(paths({ a: offer('a') })).toThrow(/Circular resale/)
+    expect(paths({ a: offer('b'), b: offer('a') })).toThrow(/Circular resale/)
+    expect(paths({ a: offer('b'), b: offer('c'), c: offer('b') })).toThrow(/Circular resale/)
   })
 
   it('requires a supplier grant to resell but none to depend', () => {

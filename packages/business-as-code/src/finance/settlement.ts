@@ -430,6 +430,8 @@ export function drawOf(terms: {
 
 type Attempt = {
   readonly id: string
+  /** Who asked for it. Someone else must confirm or cancel it. */
+  readonly by: string
   readonly kind: 'collection' | 'funding' | 'invoice' | 'draw'
   readonly currency: Currency
   readonly amount: bigint
@@ -451,7 +453,9 @@ const BILL = 'obligation:'
 /**
  * Replay a seller's ordered, append-only settlement history. The host supplies the
  * clock and scope, authenticates `by` and names the observers whose payment evidence
- * counts. Nothing here moves money. Confirm the result against independent statements
+ * counts. Each observer must be independent of every party whose movement it reports. The
+ * replay refuses the seller, and anyone confirming, cancelling or returning a movement of
+ * its own, but it cannot see that two names belong to one owner. Nothing here moves money. Confirm the result against independent statements
  * with `settlementBookEvents` and `replayBooks`.
  */
 export function replaySettlement(
@@ -459,6 +463,7 @@ export function replaySettlement(
   events: readonly SettlementEvent[]
 ): Settlement {
   const { scope, observers } = parse(host, fields({ scope: scope$, observers: list(ref) }), 'host')
+  check(!observers.includes(scope.company), 'The seller cannot observe its own payments')
   const journal = journalOf<SettlementEvent>(scope, shapes)
   const agreements = new Map<string, { terms: SettlementAgreement; accepted: Set<string> }>()
   const authorizations = new Map<string, SettlementAuthorization>()
@@ -475,6 +480,8 @@ export function replaySettlement(
   const draws = new Map<string, Omit<DrawSettlement, 'status' | 'returned'>>()
   const movements = new Map<string, SettlementMovement>()
   const charges = new Map<string, SettlementMovement>()
+  /** The party behind each movement, which cannot be the one to report its return. */
+  const movers = new Map<string, string>()
   /** Running sums, so no event rescans the history. References contain no spaces. */
   const sums = new Map<string, bigint>()
   const sum = (...key: readonly string[]) => sums.get(key.join(' ')) ?? 0n
@@ -619,6 +626,8 @@ export function replaySettlement(
     const { proceeds, pending } = saleView(sale)
     return proceeds - pending - BigInt(grant.reservePerSale.amount)
   }
+  const independent = (by: string, party: string | undefined) =>
+    check(by !== party, 'A party cannot observe its own movement')
   function observed(by: string, evidence: string) {
     check(observers.includes(by), 'Untrusted payment evidence')
     check(!movements.has(evidence), 'Evidence already recorded')
@@ -745,7 +754,7 @@ export function replaySettlement(
         const amount = minorUnits(price, obligation.listed.currency)
         const { outstanding, pending } = obligationView(target)
         check(amount <= outstanding - pending, 'Exceeds the unpaid bill')
-        const base = { id, currency: price.currency, amount, obligation: target }
+        const base = { id, by, currency: price.currency, amount, obligation: target }
         let attempt: Attempt
         if (source.kind === 'invoice') {
           owner()
@@ -774,6 +783,7 @@ export function replaySettlement(
           minorUnits(price, terms.currency)
           const gross = minorUnits(sale.price, terms.currency)
           check(charges.get(sale.id), 'Sale not charged')
+          check(terms.collector === sale.collector, 'Proceeds are held by another collector')
           // The limit covers every bill collected from this sale under the agreement.
           const taken = sum('taken', sale.id, terms.id) + amount
           check(
@@ -818,7 +828,7 @@ export function replaySettlement(
           'Differs from the authorized draw'
         )
         const link = { sale: from, obligation: null, credit: null, agreement: terms.id }
-        const attempt = { id, kind: 'draw', currency: terms.currency, amount, ...link } as const
+        const attempt = { id, by, kind: 'draw', currency: terms.currency, amount, ...link } as const
         open({ ...attempt, authorization, status: 'pending' })
         draws.set(id, {
           id,
@@ -837,11 +847,13 @@ export function replaySettlement(
       case 'confirm': {
         const attempt = find(attempts, event.attempt, 'attempt')
         observed(by, event.evidence)
+        independent(by, attempt.by)
         check(attempt.status === 'pending', 'Attempt already resolved')
         const amount = minorUnits(event.price, attempt.currency)
         check(amount === attempt.amount, 'Confirmed amount differs from the attempt')
         attempt.status = 'confirmed'
         attempt.evidence = event.evidence
+        movers.set(event.evidence, attempt.by)
         reserve(attempt, -attempt.amount)
         const { kind, sale, obligation, credit, agreement } = attempt
         move({
@@ -861,6 +873,7 @@ export function replaySettlement(
       case 'cancel': {
         check(observers.includes(by), 'Untrusted payment evidence')
         const attempt = find(attempts, event.attempt, 'attempt')
+        independent(by, attempt.by)
         check(attempt.status === 'pending', 'Attempt already resolved')
         attempt.status = 'cancelled'
         reserve(attempt, -attempt.amount)
@@ -873,6 +886,8 @@ export function replaySettlement(
         const amount = minorUnits(event.price, obligation.listed.currency)
         const { held, due, remitted } = obligationView(obligation.id)
         check(amount <= held && amount <= due - remitted, 'Exceeds the funds held for this bill')
+        // The supplier may acknowledge receipt, but not report that it paid money back.
+        movers.set(event.evidence, obligation.supplier)
         move({
           evidence: event.evidence,
           kind: 'remittance',
@@ -891,6 +906,7 @@ export function replaySettlement(
         const original = find(movements, event.movement, 'movement')
         observed(by, event.evidence)
         check(!original.reverses, 'Cannot reverse a reversal')
+        independent(by, movers.get(original.evidence))
         const amount = minorUnits(event.price, original.currency)
         // The collector's record counts for a refund as it does for the charge.
         if (original.kind === 'charge')

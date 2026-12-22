@@ -34,6 +34,9 @@ export function minorUnits(price: Price, currency: Currency): bigint {
 /** Validates one value. A failure names the path and never the rejected value. */
 export type Check = (value: unknown, path: string) => void
 
+/** Assigning this key would change an object's prototype instead of storing a field. */
+const RESERVED = '__proto__'
+
 /**
  * Deeply copy plain JSON with sorted keys and freeze the copy. An accessor, hole or
  * undefined field could make a changed retry look identical, so refuse them all.
@@ -69,7 +72,7 @@ export function snapshot<T>(value: T, path = 'value', seen: readonly object[] = 
   const copy = Object.create(null)
   for (const key of keys.map(String).sort()) copy[key] = read(key)
   check(!keys.some((key) => typeof key === 'symbol'), `Invalid field at ${path}`)
-  check(!Object.hasOwn(copy, '__proto__'), `Invalid field at ${path}`)
+  check(!Object.hasOwn(copy, RESERVED), `Reserved name ${RESERVED} at ${path}`)
   return Object.freeze({ ...copy })
 }
 
@@ -80,6 +83,12 @@ export function same(a: unknown, b: unknown): boolean {
 
 export const ref: Check = (value, path) =>
   check(typeof value === 'string' && /^\S+$/.test(value), `Invalid reference at ${path}`)
+
+/** A reference that also names a field in a result. */
+export const name: Check = (value, path) => {
+  ref(value, path)
+  check(value !== RESERVED, `Reserved name ${RESERVED} at ${path}`)
+}
 
 export const tick: Check = (value, path) =>
   check(Number.isSafeInteger(value) && (value as number) >= 0, `Invalid time at ${path}`)

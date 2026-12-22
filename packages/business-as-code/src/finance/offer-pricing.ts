@@ -10,7 +10,7 @@ import type {
 import { basis$, decidePrice, meetsFloor, policy$ } from './price-decision.js'
 import type { CostBasis, PriceDecision, PricePolicy } from './price-decision.js'
 import type { PurchaseQuote } from './purchase.js'
-import { charge$, check, fields, list, nullable, oneOf, positive, ref, same } from './wire.js'
+import { charge$, check, fields, list, name, nullable, oneOf, positive, ref, same } from './wire.js'
 import type { Price } from './wire.js'
 
 /** What a quote discloses about its price. References only, never a cost or a margin. */
@@ -98,8 +98,8 @@ export const pricingShapes = {
   select: { rule: rule$, snapshot: snapshot$ },
   price: {
     decision: ref,
-    offer: ref,
-    capability: ref,
+    offer: name,
+    capability: name,
     policy: policy$,
     basis: nullable(basis$),
     candidate: nullable(positive),
@@ -137,9 +137,9 @@ export function pricingBook(scope: BookScope) {
   const shown = new Map<string, Exposure>()
 
   /** One reference always means the same content. */
-  function pin<T extends { readonly id: string }>(known: Map<string, T>, value: T, name: string) {
+  function pin<T extends { readonly id: string }>(known: Map<string, T>, value: T, kind: string) {
     const prior = known.get(value.id)
-    check(!prior || same(prior, value), `Changed ${name} revision`)
+    check(!prior || same(prior, value), `Changed ${kind} revision`)
     known.set(value.id, value)
   }
   function quotable(id: string, offer: string): RecordedDecision {
