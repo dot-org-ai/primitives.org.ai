@@ -25,7 +25,7 @@ import type {
   CircuitBreakerOptions,
   SLAOptions,
 } from './types.js'
-import { assertDecidable, assertEscalatable } from './decidable.js'
+import { assertDecidable, assertEscalatable, closedBetween, sameTime } from './decidable.js'
 import { InMemoryHumanStore } from './store.js'
 import { HumanRetryPolicy, HumanCircuitBreaker, SLATracker } from './timeout-retry.js'
 
@@ -575,20 +575,20 @@ export class HumanManager {
    * @throws If the request is completed, rejected or cancelled
    */
   async escalateRequest(id: string, to: string): Promise<HumanRequest> {
-    const found = await this.find(id)
-    assertEscalatable(found)
-    // Copied, because a store may change the object that it returned
-    const before = { ...found }
+    return this.escalate(await this.find(id), to)
+  }
+
+  private async escalate(before: HumanRequest, to: string): Promise<HumanRequest> {
+    assertEscalatable(before)
+    const { id } = before
     const escalated = await this.store.escalate(id, to)
 
     // A store from the host may not check the status, and overwrite a decision made since
-    if (escalated.completedAt && !sameTime(escalated.completedAt, before.completedAt)) {
-      const status = decisionIn(escalated)
-      if (status) {
-        const { assignee, escalatedAt } = before
-        await this.store.update(id, { status, assignee, escalatedAt } as Partial<HumanRequest>)
-        throw new Error(`Request ${id} is already ${status}`)
-      }
+    const status = closedBetween(before, escalated)
+    if (status) {
+      const { assignee, escalatedAt } = before
+      await this.store.update(id, { status, assignee, escalatedAt } as Partial<HumanRequest>)
+      throw new Error(`Request ${id} is already ${status}`)
     }
     // It may also not record the time, or keep that of the first escalation
     return this.store.update(id, { escalatedAt: new Date() })
@@ -643,7 +643,8 @@ export class HumanManager {
   private async find(id: string): Promise<HumanRequest> {
     const request = await this.store.get(id)
     if (!request) throw new Error(`Request not found: ${id}`)
-    return request
+    // Copied, because a store may change the object that it returned
+    return { ...request }
   }
 
   /**
@@ -656,62 +657,87 @@ export class HumanManager {
     id,
     timeout,
   }: TRequest): Promise<TResponse> {
-    const pollInterval = 1000 // 1 second
     const deadline = timeout && timeout > 0 ? Date.now() + timeout : Infinity
+    const timedOut = new Error(`Request ${id} timed out after ${timeout}ms`)
 
     while (true) {
       const isLast = Date.now() >= deadline
-      const request = await this.store.get<TRequest>(id)
-
-      if (!request) {
-        throw new Error(`Request ${id} not found`)
-      }
-
-      if (request.status === 'completed') {
-        return request.response as TResponse
-      }
-
-      if (request.status === 'rejected') {
-        throw new Error(`Request ${id} was rejected: ${request.rejectionReason}`)
-      }
-
-      if (request.status === 'cancelled') {
-        throw new Error(`Request ${id} was cancelled`)
-      }
-
-      if (isLast) {
-        await this.expire(request)
-        throw new Error(`Request ${id} timed out after ${timeout}ms`)
-      }
+      const request = await noLaterThan(deadline + LAST_LOOK_MS, this.store.get(id), timedOut)
+      if (!request) throw new Error(`Request ${id} not found`)
+      if (isDecided(request)) return request.response as TResponse
+      if (isLast) return this.expire<TResponse>({ ...request }, timedOut)
 
       // Wait before polling again
-      const wait = Math.max(0, Math.min(pollInterval, deadline - Date.now()))
+      const wait = Math.max(0, Math.min(POLL_INTERVAL_MS, deadline - Date.now()))
       await new Promise((resolve) => setTimeout(resolve, wait))
     }
   }
 
-  /** Escalate a request that nobody answered in time, or mark it as timed out */
-  private async expire({ id, status, escalatesTo }: HumanRequest): Promise<void> {
-    // Escalated while we waited. The new assignee still has time to answer.
-    if (status === 'escalated') return
-
+  /**
+   * Escalate a request that nobody answered in time, or mark it as timed out
+   *
+   * @returns The answer, if one arrived meanwhile
+   * @throws If none did
+   */
+  private async expire<TResponse>(request: HumanRequest, timedOut: Error): Promise<TResponse> {
+    const { id, status, escalatesTo } = request
     const to = Array.isArray(escalatesTo) ? escalatesTo[0] : escalatesTo
-    if (this.options.autoEscalate && to) {
-      await this.escalateRequest(id, to)
-    } else {
-      await this.store.update(id, { status: 'timeout' })
+    let error = timedOut
+
+    // If it was escalated while we waited, the new assignee still has time to answer
+    if (status !== 'escalated') {
+      try {
+        if (this.options.autoEscalate && to) await this.escalate(request, to)
+        else await this.markTimedOut(request)
+      } catch (cause) {
+        error = cause as Error
+      }
     }
+
+    const latest = await noLaterThan(Date.now() + LAST_LOOK_MS, this.store.get(id), error)
+    if (latest && isDecided(latest)) return latest.response as TResponse
+    throw error
+  }
+
+  private async markTimedOut(request: HumanRequest): Promise<void> {
+    const { id, escalatedAt } = request
+    const marked = await this.store.update(id, { status: 'timeout' })
+    // The store may have accepted a decision or an escalation since we looked
+    const status =
+      closedBetween(request, marked) ??
+      (sameTime(marked.escalatedAt, escalatedAt) ? undefined : 'escalated')
+    if (status) await this.store.update(id, { status })
   }
 }
 
-function sameTime(a: Date, b: Date | undefined): boolean {
-  return b !== undefined && new Date(a).getTime() === new Date(b).getTime()
+const POLL_INTERVAL_MS = 1000
+
+/** How long a look at the store may take after the timeout, before the caller hears of it */
+const LAST_LOOK_MS = 1000
+
+/** The longest delay that setTimeout accepts */
+const MAX_DELAY_MS = 2 ** 31 - 1
+
+/** Wait for a promise until a time, and throw the error if it takes longer */
+async function noLaterThan<T>(time: number, promise: Promise<T>, error: Error): Promise<T> {
+  const delay = time - Date.now()
+  if (delay > MAX_DELAY_MS) return promise
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(error), Math.max(0, delay))
+  })
+  try {
+    return await Promise.race([promise, limit])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
-/** The decision that a request still holds after its status was overwritten */
-function decisionIn(request: HumanRequest): 'completed' | 'rejected' | undefined {
-  if (request.rejectionReason != null) return 'rejected'
-  return request.response != null ? 'completed' : undefined
+/** Whether there is an answer to return. Throws if the request was refused or cancelled. */
+function isDecided({ id, status, rejectionReason }: HumanRequest): boolean {
+  if (status === 'rejected') throw new Error(`Request ${id} was rejected: ${rejectionReason}`)
+  if (status === 'cancelled') throw new Error(`Request ${id} was cancelled`)
+  return status === 'completed'
 }
 
 /**
