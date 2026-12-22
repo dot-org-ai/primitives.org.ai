@@ -21,7 +21,6 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { env } from 'cloudflare:test'
 
 // ============================================================================
 // Import hono/jsx modules
@@ -30,72 +29,24 @@ import { env } from 'cloudflare:test'
 
 // Import the hydration and streaming functions that need to be implemented
 import {
-  // Hydration data collection
   collectHydrationData,
   createHydrationContext,
   serializeHydrationData,
   HydrationProvider,
   useHydration,
-
-  // Streaming render
   renderToReadableStream,
   streamJSXResponse,
   createStreamingRenderer,
-
-  // Component utilities
   createAIComponent,
   withAIProps,
   AIPropsProvider,
-
-  // Types
   type HydrationData,
-  type HydrationContext,
-  type StreamingOptions,
-  type AIComponentProps,
 } from '../../src/hono-jsx.js'
 
 // Import existing ai-props modules
 import { PropsServiceCore } from '../../src/worker.js'
 import { generateProps } from '../../src/generate.js'
 import { clearCache } from '../../src/cache.js'
-
-// ============================================================================
-// Type definitions for expected hono/jsx integration interfaces
-// ============================================================================
-
-/**
- * Hydration data structure collected during render
- */
-interface ExpectedHydrationData {
-  /** Map of component ID to props used during render */
-  components: Map<string, Record<string, unknown>>
-  /** Component hierarchy tree */
-  tree: HydrationNode[]
-  /** Serializable JSON representation */
-  toJSON(): string
-}
-
-/**
- * Node in the component hydration tree
- */
-interface HydrationNode {
-  id: string
-  component: string
-  props: Record<string, unknown>
-  children: HydrationNode[]
-}
-
-/**
- * Context for hydration tracking
- */
-interface ExpectedHydrationContext {
-  /** Register a component render with props */
-  register(componentName: string, props: Record<string, unknown>): string
-  /** Get collected hydration data */
-  getData(): ExpectedHydrationData
-  /** Clear collected data */
-  clear(): void
-}
 
 // ============================================================================
 // 1. Hydration Data Collection Tests
@@ -331,13 +282,7 @@ describe('hydration data collection', () => {
 
     it('allows components to register themselves', () => {
       // Components can use useHydration to register their props
-      const ctx = createHydrationContext()
-
-      // Simulate a component using the hook
-      const register = () => {
-        const hydration = useHydration()
-        hydration.register('TestComponent', { prop: 'value' })
-      }
+      createHydrationContext()
 
       // This would need proper JSX context to work
       expect(typeof useHydration).toBe('function')

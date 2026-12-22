@@ -20,8 +20,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { env } from 'cloudflare:test'
+import { describe, it, expect } from 'vitest'
 
 import { getDefaultCache } from '../../src/cache.js'
 import { clearFixtureCalls, fixtureCalls } from './support/fixture-calls.js'
@@ -36,53 +35,6 @@ import {
 
 // Import existing ai-props modules to verify integration
 import { PropsServiceCore } from '../../src/worker.js'
-
-// ============================================================================
-// Type definitions for expected MDX integration interfaces
-// ============================================================================
-
-/**
- * Result of parsing an MDX string
- */
-interface ParsedMDX {
-  /** Raw MDX body content (without frontmatter) */
-  body: string
-  /** Full content including frontmatter */
-  content: string
-  /** Parsed frontmatter key-value pairs */
-  frontmatter: Record<string, unknown>
-  /** List of JSX component names found in the MDX */
-  components: string[]
-  /** Map of component names to their detected props */
-  componentProps: Record<string, Record<string, unknown>>
-}
-
-/**
- * Component schema map extracted from MDX
- */
-type ComponentSchemaMap = Record<string, Record<string, unknown>>
-
-/**
- * Options for rendering MDX with props
- */
-interface RenderMDXOptions {
-  /** Custom component renderers */
-  components?: Record<string, (props: Record<string, unknown>) => string>
-  /** Whether to return a ReadableStream instead of a string */
-  stream?: boolean
-}
-
-/**
- * Options for creating an MDX props generator
- */
-interface MDXPropsGeneratorOptions {
-  /** Map of component names to their prop schemas */
-  schemas: ComponentSchemaMap
-  /** Whether to cache generated props */
-  cache?: boolean
-  /** AI model to use for generation */
-  model?: string
-}
 
 // ============================================================================
 // 1. MDX Parsing Tests
@@ -1009,7 +961,7 @@ describe('MDX integration with PropsServiceCore', () => {
     const schemas = extractComponentSchemas(mdx)
 
     // Use PropsServiceCore to generate props for each component
-    for (const [componentName, schema] of Object.entries(schemas)) {
+    for (const [, schema] of Object.entries(schemas)) {
       if (Object.keys(schema).length > 0) {
         const result = await service.generate({
           schema: schema as Record<string, string>,

@@ -10,7 +10,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 // Mock cloudflare:workers module (not available outside Cloudflare Workers runtime)
 vi.mock('cloudflare:workers', () => {
   class RpcTarget {}
-  class WorkerEntrypoint<T = unknown> {}
+  class WorkerEntrypoint<_T = unknown> {}
   return { RpcTarget, WorkerEntrypoint }
 })
 
