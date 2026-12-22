@@ -384,12 +384,14 @@ import { bindNamespace, checkNamespace, type NamespaceGrant } from 'digital-obje
 import { MemoryProvider } from './memory-provider.js'
 import { rejectPrototypeKeys, validateEventPattern, ValidationError } from './validation.js'
 import {
+  amongSql,
   eventSql,
   metadataFilter,
   orderSql,
   pageSql,
   readBody,
   readCount,
+  readDirection,
   readFields,
   readMinScore,
   readOrder,
@@ -1967,7 +1969,7 @@ export class DatabaseDO extends DurableObjectBase {
     const id = url.searchParams.get('id') // for bidirectional traversal
     const relationParam = url.searchParams.get('relation')
     const typeFilter = url.searchParams.get('type')
-    const direction = url.searchParams.get('direction') // 'in', 'out', 'both'
+    const direction = readDirection(url.searchParams.get('direction'))
     const maxDepthParam = url.searchParams.get('maxDepth')
     const includeMetadata = url.searchParams.get('includeMetadata') === 'true'
 
@@ -2093,11 +2095,11 @@ export class DatabaseDO extends DurableObjectBase {
     for (let i = 0; i < effectiveRelations.length; i++) {
       const rel = effectiveRelations[i]!
       if (currentIds.length === 0) break
-      const placeholders = currentIds.map(() => '?').join(',')
+      const from = amongSql('from_id', currentIds)
       const rows = this.sql
         .exec(
-          `SELECT to_id, metadata FROM _rels WHERE from_id IN (${placeholders}) AND relation = ?`,
-          ...currentIds,
+          `SELECT to_id, metadata FROM _rels WHERE ${from.sql} AND relation = ?`,
+          ...from.params,
           rel
         )
         .toArray()
@@ -2184,9 +2186,9 @@ export class DatabaseDO extends DurableObjectBase {
     _sourceId?: string,
     metadataMap?: Map<string, Record<string, unknown>>
   ): Response {
-    const placeholders = ids.map(() => '?').join(',')
-    let query = `SELECT * FROM _data WHERE id IN (${placeholders})`
-    const params: unknown[] = [...ids]
+    const among = amongSql('id', ids)
+    let query = `SELECT * FROM _data WHERE ${among.sql}`
+    const params = [...among.params]
 
     if (typeFilter !== null) {
       query += ' AND type = ?'
@@ -2257,12 +2259,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Fetch the entities
-    const placeholders = matchingIds.map(() => '?').join(',')
-    const entities = this.sql
-      .exec(`SELECT * FROM _data WHERE id IN (${placeholders})`, ...matchingIds)
-      .toArray()
-
-    return Response.json(entities.map((r) => this.deserializeDataRow(r)))
+    return this.fetchEntitiesByIds(matchingIds, null)
   }
 
   /**

@@ -160,14 +160,26 @@ function sqliteValue(value: Scalar): string | number | null {
   return typeof value === 'boolean' ? Number(value) : value
 }
 
+/** Whether an expression is in a list. One parameter, as a query of a Durable Object can have 100. */
+export function amongSql(expression: string, list: readonly Scalar[]): SqlPart {
+  return {
+    sql: `${expression} IN (SELECT value FROM json_each(?))`,
+    params: [JSON.stringify(list)],
+  }
+}
+
 /** The conditions of a `where`, for a query on `_data` */
 export function whereSql(where: unknown): SqlPart[] {
   return readWhere(where).map((condition) => {
     const { sql, params } = fieldSql(condition.field, 'where')
     if (condition.op === '$in' || condition.op === '$nin') {
-      // One parameter, because a query of a Durable Object can have only 100
-      const list = JSON.stringify(condition.value.filter((value) => value !== null))
-      const among = `${sql} IN (SELECT value FROM json_each(?))`
+      const {
+        sql: among,
+        params: [list],
+      } = amongSql(
+        sql,
+        condition.value.filter((value) => value !== null)
+      )
       if (condition.op === '$nin') {
         // As with $ne, a record without the field does not match
         return {
@@ -194,6 +206,14 @@ export function readOrder(order: unknown): 'asc' | 'desc' | undefined {
   const direction = typeof order === 'string' ? order.toLowerCase() : order
   if (direction === 'asc' || direction === 'desc') return direction
   throw invalid('order', 'must be asc or desc')
+}
+
+/** Read which way to follow relationships. Absent, it depends on the id that the caller gave. */
+export function readDirection(direction: string | null): 'in' | 'out' | 'both' | null {
+  if (direction === null || direction === 'in' || direction === 'out' || direction === 'both') {
+    return direction
+  }
+  throw invalid('direction', 'must be in, out or both')
 }
 
 /** Sorts by `orderBy`, and records that are equal in it by age */
