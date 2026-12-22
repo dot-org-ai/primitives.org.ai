@@ -5616,3 +5616,17 @@ writes no slot; caller result starts private length0. Middle throw17
 retains seen10/11, no further visit or public result. Static-only
 thisArg is unsupported, never executed. Scoped Node/Bun2/2 each
 on independent tests, no runtime change/no admission verification.
+
+Corrected sparse join 20s scoped prepared **1189/1190** (435
+files), old diagnostic incompatibility absent, sole historical
+authored-mock provenance. No duplicate wide audit.
+
+Extended independent Filter hold `7da23acf966795519ad8a313eb928862b9d06a4c`
+includes exact early-stop [6,4,5] (seen6, zero successful compact
+writes), late-stop [4,5,6] (seen15, two compact prefix writes).
+Both emit same error17 with no result publication; separate private
+trace asserts no further callback/mutation. Prior four originals
+unchanged; new strict TS5.9.3/true erased native and typed GraphDL
+fixtures, Node/Bun scoped2/2 each. Static-only thisArg still never
+executed. No runtime grammar/semantics change by auditor; exact
+candidate pair audit pending.
