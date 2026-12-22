@@ -211,6 +211,33 @@ describe('fetchNamespace', () => {
   })
 })
 
+describe('where in search()', () => {
+  it('is applied before the limit, with the types of its values', async () => {
+    const client = stored(names().mine)
+    const base = { text: 'needle 100%', draft: false, size: 5, note: null }
+    await client.createMany('Item', [
+      { ...base, draft: true, size: '5', note: 'a' },
+      { ...base },
+      { ...base, text: 'other' },
+      { text: 'needle', size: 6 },
+    ])
+    const search = async (where: Record<string, unknown>) =>
+      (await client.search('needle', { where, limit: 1 })).map(({ data }) => data)
+    for (const where of [{ draft: false }, { size: 5 }, { note: null }, { draft: false, size: 5 }])
+      expect(await search(where), JSON.stringify(where)).toEqual([base])
+    expect(await search({ note: undefined })).toEqual([{ text: 'needle', size: 6 }])
+    expect(await search({ size: { over: 4 } })).toEqual([])
+    expect(await client.search('needle', { where: {} })).toHaveLength(3)
+    await expect(search({ "a') OR 1=1 --": 1 })).rejects.toThrow('where')
+  })
+
+  it('filters what an NS from before it returns', async () => {
+    const things = [{ data: { draft: true } }, { data: { draft: false } }]
+    const client = new NSClient({ baseUrl: base, fetch: async () => Response.json(things) })
+    expect(await client.search('needle', { where: { draft: false } })).toEqual([things[1]])
+  })
+})
+
 describe('the limit of related() and edges()', () => {
   it('reaches the object, above and below the default of 100', async () => {
     const client = stored(names().mine)

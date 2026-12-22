@@ -41,6 +41,18 @@ function effectiveLimit(requestedLimit?: number): number {
   return Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT)
 }
 
+/** The things whose fields equal those in `where` */
+function matchingWhere<T>(things: Thing<T>[], where?: Record<string, unknown>): Thing<T>[] {
+  if (!where) return things
+  // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.keys
+  const keys = Object.getOwnPropertyNames(where)
+  // Validate all field names before filtering
+  for (const key of keys) validateWhereField(key)
+  return things.filter(({ data }) =>
+    keys.every((key) => (data as Record<string, unknown>)[key] === where[key])
+  )
+}
+
 function generateId(): string {
   return crypto.randomUUID()
 }
@@ -259,23 +271,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
     let results = Array.from(this.things.values()).filter((t) => t.noun === noun) as Thing<T>[]
 
-    if (options?.where) {
-      // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.keys
-      const whereKeys = Object.getOwnPropertyNames(options.where)
-      // Validate all field names before filtering
-      for (const key of whereKeys) {
-        validateWhereField(key)
-      }
-      results = results.filter((t) => {
-        for (const key of whereKeys) {
-          const value = (options.where as Record<string, unknown>)[key]
-          if ((t.data as Record<string, unknown>)[key] !== value) {
-            return false
-          }
-        }
-        return true
-      })
-    }
+    results = matchingWhere(results, options?.where)
 
     if (options?.orderBy) {
       const key = options.orderBy
@@ -408,6 +404,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     let results = Array.from(this.things.values()).filter((t) =>
       JSON.stringify(t.data).toLowerCase().includes(q)
     ) as Thing<T>[]
+    results = matchingWhere(results, options?.where)
 
     // Apply limit with safety bounds
     const limit = effectiveLimit(options?.limit)

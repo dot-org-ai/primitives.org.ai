@@ -95,6 +95,62 @@ function effectiveLimit(requestedLimit?: number): number {
   return Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT)
 }
 
+/** SQL for `where`, to add to a query on things. Undefined if no stored value can match. */
+function whereConditions(
+  where: Record<string, unknown> | undefined
+): { sql: string; params: unknown[] } | undefined {
+  let sql = ''
+  const params: unknown[] = []
+  // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.entries
+  for (const key of Object.getOwnPropertyNames(where ?? {})) {
+    // Validate field name to prevent JSON path traversal and prototype pollution
+    validateWhereField(key)
+    const value = where![key]
+    const type = `json_type(data, '$.${key}')`
+    // SQLite extracts true/false as 1/0 and both null and missing fields as NULL.
+    if (value === undefined) {
+      sql += ` AND ${type} IS NULL`
+    } else if (value === null || typeof value === 'boolean') {
+      sql += ` AND ${type} = ?`
+      params.push(String(value))
+    } else if (typeof value === 'string' || Number.isFinite(value)) {
+      sql +=
+        typeof value === 'string' ? ` AND ${type} = 'text'` : ` AND ${type} IN ('integer', 'real')`
+      sql += ` AND json_extract(data, '$.${key}') = ?`
+      params.push(value)
+    } else {
+      return undefined
+    }
+  }
+  return { sql, params }
+}
+
+/** The `where` of a request for things */
+function whereFromUrl(url: URL): Record<string, unknown> {
+  const where: Record<string, unknown> = {}
+  // Preserve legacy where=field=value requests.
+  for (const pair of url.searchParams.get('where')?.split('&') ?? []) {
+    const eqIdx = pair.indexOf('=')
+    if (eqIdx > 0) {
+      const key = pair.substring(0, eqIdx)
+      validateWhereField(key)
+      where[key] = pair.substring(eqIdx + 1)
+    }
+  }
+  // One URL parameter per field preserves delimiters and JSON scalar types.
+  url.searchParams.forEach((raw, name) => {
+    if (!name.startsWith('where.')) return
+    const field = name.slice('where.'.length)
+    validateWhereField(field)
+    try {
+      where[field] = raw === '' ? undefined : JSON.parse(raw)
+    } catch {
+      throw new ValidationError('Invalid where value', [{ field, message: 'Expected JSON' }])
+    }
+  })
+  return where
+}
+
 // Whitelist of allowed orderBy fields for SQL injection prevention
 const ALLOWED_ORDER_FIELDS = [
   'createdAt',
@@ -352,43 +408,18 @@ export class NS implements DigitalObjectsProvider {
         const offset = url.searchParams.get('offset')
         const orderBy = url.searchParams.get('orderBy')
         const order = url.searchParams.get('order')
-        const whereParam = url.searchParams.get('where')
         if (limit) options.limit = parseInt(limit, 10)
         if (offset) options.offset = parseInt(offset, 10)
         if (orderBy) options.orderBy = orderBy
         if (order === 'asc' || order === 'desc') options.order = order
-        // Preserve legacy where=field=value requests.
-        const where: Record<string, unknown> = {}
-        if (whereParam) {
-          for (const pair of whereParam.split('&')) {
-            const eqIdx = pair.indexOf('=')
-            if (eqIdx > 0) {
-              const key = pair.substring(0, eqIdx)
-              const value = pair.substring(eqIdx + 1)
-              validateWhereField(key)
-              where[key] = value
-            }
-          }
-        }
-        // One URL parameter per field preserves delimiters and JSON scalar types.
-        url.searchParams.forEach((raw, name) => {
-          if (!name.startsWith('where.')) return
-          const field = name.slice('where.'.length)
-          validateWhereField(field)
-          try {
-            where[field] = raw === '' ? undefined : JSON.parse(raw)
-          } catch {
-            throw new ValidationError('Invalid where value', [{ field, message: 'Expected JSON' }])
-          }
-        })
-        options.where = where
+        options.where = whereFromUrl(url)
         const things = await this.list(noun, options)
         return Response.json(things)
       }
 
       if (path === '/search' && method === 'GET') {
         const query = url.searchParams.get('q') ?? ''
-        const options: ListOptions = {}
+        const options: ListOptions = { where: whereFromUrl(url) }
         const limit = url.searchParams.get('limit')
         if (limit) options.limit = parseInt(limit, 10)
         const things = await this.search(query, options)
@@ -777,33 +808,10 @@ export class NS implements DigitalObjectsProvider {
     let sql = 'SELECT * FROM things WHERE noun = ?'
     const params: unknown[] = [noun]
 
-    // Apply where filter in SQL using json_extract for better performance
-    if (options?.where) {
-      // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.entries
-      const whereKeys = Object.getOwnPropertyNames(options.where)
-      for (const key of whereKeys) {
-        // Validate field name to prevent JSON path traversal and prototype pollution
-        validateWhereField(key)
-        const value = options.where[key]
-        const type = `json_type(data, '$.${key}')`
-        // SQLite extracts true/false as 1/0 and both null and missing fields as NULL.
-        if (value === undefined) {
-          sql += ` AND ${type} IS NULL`
-        } else if (value === null || typeof value === 'boolean') {
-          sql += ` AND ${type} = ?`
-          params.push(String(value))
-        } else if (typeof value === 'string' || Number.isFinite(value)) {
-          sql +=
-            typeof value === 'string'
-              ? ` AND ${type} = 'text'`
-              : ` AND ${type} IN ('integer', 'real')`
-          sql += ` AND json_extract(data, '$.${key}') = ?`
-          params.push(value)
-        } else {
-          return []
-        }
-      }
-    }
+    const where = whereConditions(options?.where)
+    if (!where) return []
+    sql += where.sql
+    params.push(...where.params)
 
     if (options?.orderBy) {
       // Validate orderBy field to prevent SQL injection
@@ -925,6 +933,11 @@ export class NS implements DigitalObjectsProvider {
     const q = `%${escapeLikePattern(query.toLowerCase())}%`
     let sql = `SELECT * FROM things WHERE LOWER(data) LIKE ? ESCAPE '\\'`
     const params: unknown[] = [q]
+
+    const where = whereConditions(options?.where)
+    if (!where) return []
+    sql += where.sql
+    params.push(...where.params)
 
     // Apply limit with safety bounds
     const limit = effectiveLimit(options?.limit)

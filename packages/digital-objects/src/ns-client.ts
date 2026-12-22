@@ -205,12 +205,21 @@ export class NSClient implements DigitalObjectsProvider {
     if (options?.offset) params.set('offset', String(options.offset))
     if (options?.orderBy) params.set('orderBy', options.orderBy)
     if (options?.order) params.set('order', options.order)
-    const filters = Object.entries(options?.where ?? {})
+    return this.requestMatching('/things', params, options?.where)
+  }
+
+  /** Request the things that match `where`. */
+  private async requestMatching<T>(
+    path: string,
+    params: URLSearchParams,
+    where: Record<string, unknown> | undefined
+  ): Promise<Thing<T>[]> {
+    const filters = Object.entries(where ?? {})
     for (const [key, value] of filters) {
       params.set(`where.${key}`, JSON.stringify(value) ?? '')
     }
 
-    const results = await this.request<Thing<T>[]>('/things', undefined, params)
+    const results = await this.request<Thing<T>[]>(path, undefined, params)
     // Older namespaces ignore typed filters. Keep unrelated rows out of their responses.
     if (!filters.length) return results
     return results.filter(({ data }) =>
@@ -246,7 +255,7 @@ export class NSClient implements DigitalObjectsProvider {
   async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
     const params = new URLSearchParams({ q: query })
     if (options?.limit) params.set('limit', String(options.limit))
-    return this.request('/search', undefined, params)
+    return this.requestMatching('/search', params, options?.where)
   }
 
   // ==================== Actions ====================

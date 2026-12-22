@@ -449,6 +449,18 @@ describe('DigitalObjectsProvider Contract', () => {
       expect(related.map(({ id }) => id)).toEqual([kept.id])
     })
 
+    it('should apply where before the limit in search()', async () => {
+      await provider.create('Item', { name: 'match', draft: true })
+      const kept = await provider.create('Item', { name: 'match', draft: false })
+      await provider.create('Item', { name: 'match' })
+
+      const found = await provider.search('match', { where: { draft: false }, limit: 1 })
+      expect(found.map(({ id }) => id)).toEqual([kept.id])
+      expect(await provider.search('match', { where: { draft: 'false' } })).toEqual([])
+      expect(await provider.search('match', { where: {} })).toHaveLength(3)
+      await expect(provider.search('match', { where: { 'a.b': 1 } })).rejects.toThrow('a.b')
+    })
+
     it('should export DEFAULT_LIMIT and MAX_LIMIT constants', () => {
       expect(DEFAULT_LIMIT).toBe(100)
       expect(MAX_LIMIT).toBe(1000)

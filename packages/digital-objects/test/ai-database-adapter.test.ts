@@ -157,6 +157,13 @@ describe('ai-database Adapter', () => {
       expect(entities).toHaveLength(1)
     })
 
+    it('should apply where to the matches', async () => {
+      const where = { title: 'TypeScript Guide' }
+      const search = (query: string) => adapter.search('Article', query, { where, limit: 1 })
+      expect(await search('t')).toMatchObject([{ $id: 'art-1' }])
+      expect(await search('JavaScript')).toEqual([])
+    })
+
     it('should return empty array for no matches', async () => {
       const entities = await adapter.search('Article', 'Python')
       expect(entities).toEqual([])

@@ -54,6 +54,14 @@ describe('DigitalObjectsWorker over a service binding', () => {
     expect(await database.related('Book', 'ann', 'wrote')).toEqual([])
   })
 
+  it('applies where to a search', async () => {
+    const service = (await binding.open()) as DigitalObjectsService
+    await service.create('Searched', { text: 'needle', draft: true })
+    await service.create('Searched', { text: 'needle', draft: false })
+    const found = await service.search('needle', { where: { draft: false }, limit: 1 })
+    expect(found).toMatchObject([{ data: { draft: false } }])
+  })
+
   it('exports and stores what it holds', async () => {
     const service = (await binding.open()) as unknown as DigitalObjectsProvider
     await service.defineNoun({ name: 'Export' })
