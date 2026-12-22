@@ -4747,3 +4747,29 @@ labels alone, authorizes jump creation and matching consumption;
 cleanup that returns normally preserves the entire pending record.
 No source/wire expansion, exact frozen predecessor bytes reserved.
 Independent forged worktable corpus awaits exact checker schema.
+
+### Custody hold and endpoint checkpoint
+
+Joined loop prepared scoped full **1103/1104** (388 files), sole known
+authored-mock provenance baseline. Peer structural control custody
+`ebdf700dfd5d49ffe81ecab182160e2ce7cead3d`: three abstract positives
+and 12 forged owner/active-frame/path/target/selection histories, test
+1/1 Node and Bun in isolated experiment cwd. Role is owner + structural
+site + kind + private numeric wire; no label spelling or scalar wire
+format change. Projected probe must be linked back to actual exact
+artifacts separately. This does not prove arbitrary nesting,
+unrestricted completion or production authority.
+
+Recommend a local run-once successor checkpoint manifest (no changes
+to predecessor program artifacts): exact commits, scoped cwd and named
+commands, authored-only source provenance, source-vs-artifact digests,
+assumption/authority boundaries, Node/Bun verdict and baseline failure,
+explicit next parent criterion and stopping condition. On resume run
+manifest verification once, not an automatic broad rerun; recompute
+only missing scoped evidence. Highest-value next comparison: lexical
+labeled continue across try/finally vs linked scalar's current
+unlabeled continue using the same internal owner/target reducer.
+Require existing exact bytes, active frame/path on both sides,
+same outward wrong-target negative, unchanged dormant unknown/illegal
+targets and no new admitted labeled syntax until compatibility is
+separately shown.
