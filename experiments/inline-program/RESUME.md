@@ -4620,3 +4620,15 @@ evidence join implementation not yet pinned here. Next approved
 guard+finally source is individually scoped and still awaiting exact
 grammar alignment; no binding, permission, or runtime assumptions
 are broadened by the audit.
+
+Guard+finally matched original independent hold
+`b0777f67ef70fcca8ae1b8f609a3f8fa02203eab`. Typed strict TS5.9.3,
+erased JS, typed GraphDL envelopes; only known originals in scoped
+Node and Bun `structural-esm-guard-finally-oracle.test.mjs`, 2/2 each.
+Cold n0 and warm n1 return6 with different kept provider writes.
+n2 gate raises 17, normal finally retains that helper completion;
+n3 gate returns normally and cleanup overrides pending return with 17.
+Both abrupt cases end live5/cleaned1 with no publish; separate model
+requires private exact origin, held write, and no premature terminal.
+Dormant nonnumeric helper call TS2345 is never executed. No general
+region composition, portable admission or paired transport inferred here.
