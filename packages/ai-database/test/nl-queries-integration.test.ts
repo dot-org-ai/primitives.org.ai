@@ -1,13 +1,13 @@
 /**
  * TDD Tests for Natural Language Queries with LLM Integration
  *
- * Integration tests that use REAL AI calls through Cloudflare AI Gateway.
- * NO MOCKS - these tests verify actual AI behavior.
+ * A scripted model answers in place of ai-functions, so each test fixes the plan and checks which
+ * records it selects and what the model was told. How well a live model plans is not tested here.
  *
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   DB,
   setProvider,
@@ -15,12 +15,33 @@ import {
   setNLQueryGenerator,
   configureAIGeneration,
 } from '../src/index.js'
+import { createDefaultNLQueryGenerator } from '../src/schema/nl-query-generator.js'
 import type { NLQueryGenerator, NLQueryContext, NLQueryPlan } from '../src/index.js'
+
+const generateObject = vi.hoisted(() => vi.fn())
+vi.mock('ai-functions', () => ({ generateObject }))
+
+/** Make the model answer with this plan */
+function planned(plan: Record<string, unknown>) {
+  generateObject.mockResolvedValueOnce({ object: { confidence: 0.92, ...plan } })
+}
+
+/** The one call the query made */
+function modelCall(): { model: string; prompt: string } {
+  expect(generateObject).toHaveBeenCalledTimes(1)
+  return generateObject.mock.calls[0]![0]
+}
+
+const WEEK_AGO = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString()
+
+const names = (result: { results: unknown[] }) =>
+  result.results.map((record) => (record as { name: string }).name).sort()
 
 // NL queries with LLM integration tests - template literal syntax implemented
 describe('Natural Language Queries with LLM Integration', () => {
   beforeEach(() => {
     setProvider(createMemoryProvider())
+    generateObject.mockReset()
     // Reset NL query generator before each test
     setNLQueryGenerator(null as unknown as NLQueryGenerator)
   })
@@ -42,12 +63,9 @@ describe('Natural Language Queries with LLM Integration', () => {
 
   describe('NL queries convert to filter operations via LLM', () => {
     it('should convert "high scoring leads" to filter operations', async () => {
-      // Enable AI generation with real AI
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
 
@@ -56,56 +74,41 @@ describe('Natural Language Queries with LLM Integration', () => {
       await db.Lead.create({ name: 'Bob', score: 45, status: 'active' })
       await db.Lead.create({ name: 'Charlie', score: 80, status: 'closed' })
 
+      planned({
+        types: ['Lead'],
+        filters: { score: { $gt: 70 } },
+        interpretation: 'Leads above 70',
+      })
       const result = await db.Lead`who are the high scoring leads?`
 
-      // Check structural properties of the result
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Confidence should be a number between 0-1
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      expect(names(result)).toEqual(['Alice', 'Charlie'])
+      expect(result.interpretation).toBe('Leads above 70')
+      expect(result.confidence).toBe(0.92)
+      expect(modelCall().prompt).toContain('Query: "who are the high scoring leads?"')
     })
 
     it('should convert status filter queries to filter operations', async () => {
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
 
       await db.Lead.create({ name: 'Active Lead', score: 50, status: 'active' })
       await db.Lead.create({ name: 'Closed Lead', score: 60, status: 'closed' })
 
+      planned({ types: ['lead'], filters: { status: 'active' }, interpretation: 'Active leads' })
       const result = await db.Lead`which leads are still active?`
 
-      // Check structural properties
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Confidence should be valid
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      expect(names(result)).toEqual(['Active Lead'])
+      expect(result.confidence).toBe(0.92)
+      expect(modelCall().prompt).toContain('Query: "which leads are still active?"')
     })
 
     it('should convert numeric comparison queries', async () => {
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
 
@@ -113,20 +116,18 @@ describe('Natural Language Queries with LLM Integration', () => {
       await db.Order.create({ total: 5000, status: 'completed', customer: 'B' })
       await db.Order.create({ total: 3000, status: 'pending', customer: 'C' })
 
+      planned({
+        types: ['Order'],
+        filters: { total: { $gt: 2000 } },
+        interpretation: 'Large orders',
+      })
       const result = await db.Order`orders over $2000`
 
-      // Check structural properties
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Confidence should be valid
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      expect(result.results.map((order) => (order as { total: number }).total).sort()).toEqual([
+        3000, 5000,
+      ])
+      expect(result.confidence).toBe(0.92)
+      expect(modelCall().prompt).toContain('Query: "orders over $2000"')
     })
   })
 
@@ -263,48 +264,32 @@ describe('Natural Language Queries with LLM Integration', () => {
     it('should handle "this week" temporal queries', async () => {
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
 
-      // Create leads with different dates
-      await db.Lead.create({
-        name: 'Recent Lead',
-        score: 50,
-        status: 'active',
-        createdAt: new Date(),
-      })
-      await db.Lead.create({
-        name: 'Old Lead',
-        score: 60,
-        status: 'active',
-        createdAt: new Date('2020-01-01'),
-      })
+      // The provider stamps createdAt itself, so the older lead is stored on an older date
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date('2020-01-01') })
+      await db.Lead.create({ name: 'Old Lead', score: 60, status: 'active' })
+      vi.useRealTimers()
+      await db.Lead.create({ name: 'Recent Lead', score: 50, status: 'active' })
 
+      planned({
+        types: ['Lead'],
+        filters: { createdAt: { $gte: WEEK_AGO } },
+        interpretation: 'Recent',
+      })
       const result = await db.Lead`leads created this week`
 
-      // Check structural properties
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Confidence should be valid
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      expect(names(result)).toEqual(['Recent Lead'])
+      expect(result.confidence).toBe(0.92)
+      expect(modelCall().prompt).toContain('Query: "leads created this week"')
     })
 
     it('should handle "this year" temporal queries', async () => {
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
 
@@ -315,50 +300,40 @@ describe('Natural Language Queries with LLM Integration', () => {
         createdAt: new Date(),
       })
 
+      planned({
+        types: ['Order'],
+        filters: { createdAt: { $gte: WEEK_AGO } },
+        interpretation: 'Recent',
+      })
       const result = await db.Order`orders from this year`
 
-      // Check structural properties
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Confidence should be valid
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      expect(result.results).toHaveLength(1)
+      expect(result.confidence).toBe(0.92)
+      expect(modelCall().prompt).toContain('Query: "orders from this year"')
     })
 
     it('should handle "last month" temporal queries', async () => {
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
       await db.Lead.create({ name: 'Test', score: 50, status: 'active' })
 
+      planned({
+        types: ['Lead'],
+        filters: { createdAt: { $lt: '2020-02-01' } },
+        interpretation: 'Older',
+      })
       const result = await db.Lead`leads from last month`
 
-      // Check structural properties
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Confidence should be valid
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      expect(result.results).toEqual([])
+      expect(result.confidence).toBe(0.92)
+      expect(modelCall().prompt).toContain('Query: "leads from last month"')
     })
   })
 
-  describe('Fallback to text search when no LLM configured', () => {
+  describe('Fallback to text search when no NL generator is set', () => {
     it('should use keyword search when no NL generator is set', async () => {
       // Ensure no generator is set
       setNLQueryGenerator(null as unknown as NLQueryGenerator)
@@ -404,7 +379,7 @@ describe('Natural Language Queries with LLM Integration', () => {
       expect(Array.isArray(result.results)).toBe(true)
     })
 
-    it('should gracefully handle AI generator errors by falling back', async () => {
+    it('should reject when the generator fails', async () => {
       const failingGenerator: NLQueryGenerator = async (
         _prompt: string,
         _context: NLQueryContext
@@ -417,123 +392,82 @@ describe('Natural Language Queries with LLM Integration', () => {
       const { db } = DB(schema)
       await db.Lead.create({ name: 'Test', score: 50, status: 'active' })
 
-      // Should throw the error - tests verify error handling
       await expect(db.Lead`find leads`).rejects.toThrow('AI service unavailable')
     })
   })
 
   describe('Default NL query generator auto-configuration', () => {
     it('should auto-configure NL generator when AI generation is enabled', async () => {
-      // Enable AI generation with real AI
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 
-      // Import and use the default NL generator factory
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
       await db.Lead.create({ name: 'Active', score: 50, status: 'active' })
 
+      planned({ types: ['Lead'], filters: { status: 'active' }, interpretation: 'Active leads' })
       const result = await db.Lead`active leads`
 
-      // Check structural properties
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Confidence should be valid
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      expect(names(result)).toEqual(['Active'])
+      expect(result.confidence).toBe(0.92)
+      expect(modelCall().prompt).toContain('Query: "active leads"')
     })
 
     it('should use configured model for NL queries', async () => {
       configureAIGeneration({ enabled: true, model: 'opus' })
 
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
       await db.Lead.create({ name: 'Test', score: 50, status: 'active' })
 
+      planned({ types: [], interpretation: 'Everything' })
       const result = await db.Lead`any query`
 
-      // Check structural properties
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Confidence should be valid
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      expect(modelCall().model).toBe('opus')
+      // Without a usable type in the plan, the queried type is used
+      expect(names(result)).toEqual(['Test'])
+      expect(result.confidence).toBe(0.92)
     })
   })
 
-  describe('Real AI integration', () => {
-    it('should call real AI with schema and prompt', async () => {
+  describe('Model call', () => {
+    it('should call the model with schema and prompt', async () => {
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
       await db.Lead.create({ name: 'High Value', score: 95, status: 'active' })
       await db.Lead.create({ name: 'Low Value', score: 25, status: 'active' })
 
+      planned({ types: ['Lead'], filters: { score: { $gte: 90 } }, interpretation: 'Top leads' })
       const result = await db.Lead`find high value leads`
 
-      // Check structural properties
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Interpretation should be a non-empty string
-      expect(typeof result.interpretation).toBe('string')
-      expect(result.interpretation.length).toBeGreaterThan(0)
-
-      // Confidence should be valid
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      expect(names(result)).toEqual(['High Value'])
+      expect(modelCall().prompt).toContain('Query: "find high value leads"')
+      expect(result.confidence).toBe(0.92)
     })
 
     it('should include schema context in prompt to LLM', async () => {
       configureAIGeneration({ enabled: true, model: 'sonnet' })
 
-      const { createDefaultNLQueryGenerator } = await import('../src/schema/nl-query-generator.js')
-      const defaultGenerator = createDefaultNLQueryGenerator()
-      setNLQueryGenerator(defaultGenerator)
+      setNLQueryGenerator(createDefaultNLQueryGenerator())
 
       const { db } = DB(schema)
       await db.Lead.create({ name: 'Active Lead', score: 75, status: 'active' })
 
+      planned({ types: ['Lead'], filters: { status: 'active' }, interpretation: 'Active leads' })
       const result = await db.Lead`active leads`
 
-      // Check structural properties
-      expect(result).toHaveProperty('interpretation')
-      expect(result).toHaveProperty('confidence')
-      expect(result).toHaveProperty('results')
-
-      // Confidence should be valid
-      expect(typeof result.confidence).toBe('number')
-      expect(result.confidence).toBeGreaterThanOrEqual(0)
-      expect(result.confidence).toBeLessThanOrEqual(1)
-
-      // Results should be an array
-      expect(Array.isArray(result.results)).toBe(true)
+      const { prompt } = modelCall()
+      expect(prompt).toContain('- Lead (lead/leads): Fields: [name, score, status, createdAt]')
+      expect(prompt).toContain(
+        '- Order (order/orders): Fields: [total, status, customer, createdAt]'
+      )
+      expect(prompt).toContain('targeting the "Lead" type')
+      expect(names(result)).toEqual(['Active Lead'])
+      expect(result.confidence).toBe(0.92)
     })
   })
 })

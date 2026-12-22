@@ -387,8 +387,28 @@ const company = await db.Company.create(
 | `maxDepth` | `number` | `0` | Maximum recursion depth |
 | `cascadeTypes` | `string[]` | - | Only cascade to these types |
 | `onProgress` | `function` | - | Progress callback |
-| `onError` | `function` | - | Error handler |
-| `stopOnError` | `boolean` | `false` | Stop on first error |
+| `onError` | `function` | - | Called with each error. It does not change what happens next |
+| `stopOnError` | `boolean` | `true` | Reject on the first error and remove everything stored |
+
+### When a Model Call Fails
+
+`create()` rejects with an `AIGenerationError` and removes every record it stored, the root
+included. The message says whether no model is configured or the call failed, and `cause` holds the
+original error. If a record cannot be removed, the message names it.
+
+This is an undo, not a transaction: other readers can see a record before it is removed, and a
+process that dies during the cascade leaves what it had stored.
+
+To keep the part that worked, pass `stopOnError: false`. The cascade skips what failed and lists it:
+
+```typescript
+const company = await db.Company.create(
+  { name: 'TechCorp' },
+  { cascade: true, stopOnError: false }
+)
+
+company.$errors // [{ type: 'Company', id: '...', field: 'departments', error: '...' }]
+```
 
 ---
 
@@ -1354,10 +1374,13 @@ const { db } = DB(schema, {
 ```
 
 When AI is disabled:
-- Prompt fields generate deterministic placeholder text
+- Generated fields hold deterministic placeholder text, and `$placeholderFields` on the record lists them
 - Fuzzy operators (`~>`, `<~`) fall back to text search
 - No API calls are made to AI providers
 - Tests run faster and don't require API keys
+
+This is the only way to get placeholder values. With generation on, a missing model or a failed call
+rejects.
 
 ---
 

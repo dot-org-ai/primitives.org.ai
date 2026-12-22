@@ -63,6 +63,7 @@ export type {
   ReferenceSpec,
   CreateEntityOptions,
   CascadeProgress,
+  CascadeError,
   // DB Result type
   DBResult,
   // Noun & Verb semantic types

@@ -11,8 +11,10 @@
  * - Respect configurable similarity threshold
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 describe('Forward Fuzzy (~>) Resolution', () => {
   beforeEach(() => {

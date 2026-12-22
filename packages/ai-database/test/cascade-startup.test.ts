@@ -5,15 +5,19 @@
  * This validates the cascade flow: Task -> Problem -> Solution -> HeadlessSaaS -> ICP
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
+import { FIXTURE_MARK, callsFor, expectGenerated, generateObject } from './utils/fixture-model.js'
+
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 describe('Startup Cascade', () => {
   beforeEach(() => {
     // Use in-memory provider for tests
     setProvider(createMemoryProvider())
-    // Configure AI generation (will use mock in tests)
+    // The fixture model answers in place of ai-functions
     configureAIGeneration({ enabled: true, model: 'sonnet' })
+    generateObject.mockClear()
   })
 
   describe('Schema Definition', () => {
@@ -132,6 +136,17 @@ describe('Startup Cascade', () => {
       // Check that problems were generated
       const problems = await db.Problem.list()
       expect(problems.length).toBeGreaterThan(0)
+      for (const problem of problems) {
+        expect(problem.description).toContain(FIXTURE_MARK)
+        expect(problem.description).toContain('What is the problem?')
+        expect(problem.painLevel).toBe('Low')
+        expectGenerated(problem, 'Problem')
+      }
+
+      const [call] = callsFor('Problem')
+      expect(call?.prompt).toContain('Identify 2 problems with this task')
+      expect(call?.prompt).toContain('This is a task in a business context')
+      expect(call?.prompt).toContain('Invoice Processing')
     }, 120000)
 
     it('should cascade through multiple levels', async () => {
@@ -168,6 +183,11 @@ describe('Startup Cascade', () => {
 
       expect(problems.length).toBeGreaterThan(0)
       expect(solutions.length).toBeGreaterThan(0)
+      expect(problems[0].description).toContain(FIXTURE_MARK)
+      expectGenerated(problems[0], 'Problem')
+      expect(solutions[0].name).toContain(FIXTURE_MARK)
+      expect(solutions[0].approach).toBe('Automation')
+      expectGenerated(solutions[0], 'Solution')
     }, 60000)
   })
 
@@ -238,6 +258,21 @@ describe('Startup Cascade', () => {
       expect(solutions.length).toBeGreaterThan(0)
       expect(products.length).toBeGreaterThan(0)
       expect(icps.length).toBeGreaterThan(0)
+
+      // Every record below the root holds what the model answered
+      const generated = {
+        Problem: problems,
+        Solution: solutions,
+        HeadlessSaaS: products,
+        ICP: icps,
+      }
+      for (const [type, records] of Object.entries(generated)) {
+        for (const record of records) expectGenerated(record, type)
+      }
+      expect(problems[0].description).toContain(FIXTURE_MARK)
+      expect(solutions[0].description).toContain(FIXTURE_MARK)
+      expect(products[0].existingSaaS).toContain(FIXTURE_MARK)
+      expect(icps[0].as).toContain(FIXTURE_MARK)
     }, 120000)
   })
 })
