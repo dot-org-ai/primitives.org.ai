@@ -1,8 +1,8 @@
 /**
- * Tests for Forward Exact (->) with Real AI Generation
+ * Tests for Forward Exact (->) with Model Generation
  *
- * TDD tests for verifying that the forward exact operator works with
- * real LLM generation through ai-functions generateObject.
+ * The deterministic model in ./utils/fixture-model.ts answers in place of ai-functions, and each
+ * answer repeats the prompt, so the tests check both what was stored and what the model was told.
  *
  * These tests verify:
  * - AI-generated child entity content
@@ -16,15 +16,16 @@
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
+import { FIXTURE_MARK, callsFor, expectGenerated, generateObject } from './utils/fixture-model.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 // TODO: Advanced feature tests - needs investigation
-describe('Forward Exact with Real AI Generation', () => {
+describe('Forward Exact with Model Generation', () => {
   beforeEach(() => {
     setProvider(createMemoryProvider())
-    // Enable AI generation - this uses ai-functions generateObject
     configureAIGeneration({ enabled: true, model: 'sonnet' })
+    generateObject.mockClear()
   })
 
   describe('Generate child entity with AI content', () => {
@@ -46,10 +47,9 @@ describe('Forward Exact with Real AI Generation', () => {
       expect(idea.$id).toBeTruthy()
 
       // AI-generated fields should have real content
-      expect(idea.problem).toBeTruthy()
-      expect(idea.problem.length).toBeGreaterThan(20) // Real content, not placeholder
-      expect(idea.solution).toBeTruthy()
-      expect(idea.solution.length).toBeGreaterThan(20) // Real content, not placeholder
+      expect(idea.problem).toContain(FIXTURE_MARK)
+      expect(idea.solution).toContain(FIXTURE_MARK)
+      expectGenerated(idea, 'Idea')
     }, 30000)
 
     it('should generate content influenced by parent entity data', async () => {
@@ -71,12 +71,13 @@ describe('Forward Exact with Real AI Generation', () => {
 
       expect(product).toBeDefined()
       expect(product.$type).toBe('Product')
-      expect(product.name).toBeTruthy()
-      expect(product.description).toBeTruthy()
+      expect(product.name).toContain(FIXTURE_MARK)
+      expect(product.description).toContain(FIXTURE_MARK)
+      expectGenerated(product, 'Product')
+      expect(callsFor('Product')[0]?.prompt).toContain('HealthTech Solutions')
+      expect(callsFor('Product')[0]?.prompt).toContain('Healthcare')
 
       // Product name and description should have meaningful content
-      expect(product.name.length).toBeGreaterThan(2)
-      expect(product.description.length).toBeGreaterThan(20)
     }, 30000)
   })
 
@@ -97,10 +98,10 @@ describe('Forward Exact with Real AI Generation', () => {
       expect(topic.$type).toBe('Topic')
 
       // Topic should be generated with meaningful content
-      expect(topic.name).toBeTruthy()
-      expect(topic.name.length).toBeGreaterThan(2)
-      expect(topic.description).toBeTruthy()
-      expect(topic.description.length).toBeGreaterThan(10)
+      expect(topic.name).toContain(FIXTURE_MARK)
+      expect(topic.description).toContain(FIXTURE_MARK)
+      expectGenerated(topic, 'Topic')
+      expect(callsFor('Topic')[0]?.prompt).toContain('Generate a technology topic for this blog')
     }, 30000)
 
     it('should incorporate $instructions in generation', async () => {
@@ -118,12 +119,14 @@ describe('Forward Exact with Real AI Generation', () => {
 
       expect(pitch).toBeDefined()
       expect(pitch.$type).toBe('Pitch')
-      expect(pitch.headline).toBeTruthy()
-      expect(pitch.value_prop).toBeTruthy()
+      expect(pitch.headline).toContain(FIXTURE_MARK)
+      expect(pitch.value_prop).toContain(FIXTURE_MARK)
+      expectGenerated(pitch, 'Pitch')
+      expect(callsFor('Pitch')[0]?.prompt).toContain(
+        'This is a B2B SaaS startup targeting enterprise customers'
+      )
 
       // AI should generate meaningful content influenced by $instructions
-      expect(pitch.headline.length).toBeGreaterThan(5)
-      expect(pitch.value_prop.length).toBeGreaterThan(10)
     }, 30000)
   })
 
@@ -148,8 +151,9 @@ describe('Forward Exact with Real AI Generation', () => {
       // Each member should have AI-generated content
       for (const member of members) {
         expect(member.$type).toBe('Member')
-        expect(member.name).toBeTruthy()
-        expect(member.role).toBeTruthy()
+        expect(member.name).toContain(FIXTURE_MARK)
+        expect(member.role).toContain(FIXTURE_MARK)
+        expectGenerated(member, 'Member')
       }
     }, 30000)
 
@@ -186,9 +190,10 @@ describe('Forward Exact with Real AI Generation', () => {
       expect(founders.length).toBeGreaterThan(0)
       for (const founder of founders) {
         expect(founder.$type).toBe('Founder')
-        expect(founder.name).toBeTruthy()
-        expect(founder.title).toBeTruthy()
-        expect(founder.background).toBeTruthy()
+        expect(founder.name).toContain(FIXTURE_MARK)
+        expect(founder.title).toContain(FIXTURE_MARK)
+        expect(founder.background).toContain(FIXTURE_MARK)
+        expectGenerated(founder, 'Founder')
       }
     }, 30000)
   })
@@ -220,6 +225,7 @@ describe('Forward Exact with Real AI Generation', () => {
       // The manually created values should be preserved, not AI-generated
       expect(idea.problem).toBe('Manual problem text')
       expect(idea.solution).toBe('Manual solution text')
+      expect(generateObject).not.toHaveBeenCalled()
     }, 30000)
 
     it('should not generate array when array values provided', async () => {
@@ -246,6 +252,7 @@ describe('Forward Exact with Real AI Generation', () => {
       // Should use existing members, not generate new ones
       expect(members).toHaveLength(2)
       expect(members.map((m: { name: string }) => m.name).sort()).toEqual(['Alice', 'Bob'])
+      expect(generateObject).not.toHaveBeenCalled()
     }, 30000)
   })
 
@@ -265,6 +272,7 @@ describe('Forward Exact with Real AI Generation', () => {
 
       // Optional field should be null/undefined when not provided
       expect(category == null).toBe(true)
+      expect(generateObject).not.toHaveBeenCalled()
     }, 30000)
 
     it('should generate for optional fields when cascade is enabled', async () => {
@@ -309,14 +317,15 @@ describe('Forward Exact with Real AI Generation', () => {
 
       expect(ceo).toBeDefined()
       expect(ceo.$type).toBe('Person')
-      expect(ceo.name).toBeTruthy()
+      expect(ceo.name).toContain(FIXTURE_MARK)
+      expectGenerated(ceo, 'Person')
 
       // The nested forward exact should also be generated
       const bio = await ceo.bio
       expect(bio).toBeDefined()
       expect(bio.$type).toBe('Bio')
-      expect(bio.content).toBeTruthy()
-      expect(bio.content.length).toBeGreaterThan(20) // Real AI content
+      expect(bio.content).toContain(FIXTURE_MARK)
+      expectGenerated(bio, 'Bio')
     }, 30000)
   })
 
@@ -340,16 +349,13 @@ describe('Forward Exact with Real AI Generation', () => {
 
       // All fields should be generated with proper types
       expect(profile.$type).toBe('Profile')
-      expect(typeof profile.mission).toBe('string')
-      expect(typeof profile.vision).toBe('string')
-      expect(typeof profile.values).toBe('string')
-      expect(typeof profile.tagline).toBe('string')
+      expect(profile.mission).toContain(FIXTURE_MARK)
+      expect(profile.vision).toContain(FIXTURE_MARK)
+      expect(profile.values).toContain(FIXTURE_MARK)
+      expect(profile.tagline).toContain(FIXTURE_MARK)
+      expectGenerated(profile, 'Profile')
 
       // All fields should have meaningful content
-      expect(profile.mission.length).toBeGreaterThan(10)
-      expect(profile.vision.length).toBeGreaterThan(10)
-      expect(profile.values.length).toBeGreaterThan(5)
-      expect(profile.tagline.length).toBeGreaterThan(5)
     }, 30000)
   })
 })

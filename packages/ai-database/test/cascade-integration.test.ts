@@ -2,7 +2,7 @@
  * Cascade Generation with AI Integration Tests
  *
  * Verifies that cascade generation:
- * 1. Uses real AI generation (generateObject from ai-functions) at each cascade level
+ * 1. Calls generateObject from ai-functions at each cascade level (answered by the fixture model)
  * 2. Passes parent context to child generation
  * 3. Respects maxDepth limits
  * 4. Tracks progress correctly
@@ -14,6 +14,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { FIXTURE_MARK, callsFor, expectGenerated, generateObject } from './utils/fixture-model.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
@@ -21,8 +22,8 @@ vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 describe('Cascade Generation with AI Integration', () => {
   beforeEach(() => {
     setProvider(createMemoryProvider())
-    // Enable AI generation (will use real AI calls)
     configureAIGeneration({ enabled: true, model: 'sonnet' })
+    generateObject.mockClear()
   })
 
   describe('basic cascade', () => {
@@ -47,10 +48,9 @@ describe('Cascade Generation with AI Integration', () => {
       expect(department).toBeDefined()
       expect(department.$type).toBe('Department')
       expect(department.$id).toBeTruthy()
-      expect(typeof department.name).toBe('string')
-      expect(department.name.length).toBeGreaterThan(0)
-      expect(typeof department.description).toBe('string')
-      expect(department.description.length).toBeGreaterThan(0)
+      expect(department.name).toContain(FIXTURE_MARK)
+      expect(department.description).toContain(FIXTURE_MARK)
+      expectGenerated(department, 'Department')
     })
 
     it('should respect maxDepth limit with cascade option', async () => {
@@ -79,8 +79,8 @@ describe('Cascade Generation with AI Integration', () => {
       expect(level2Children.length).toBeGreaterThan(0)
       expect(level2Children[0].$type).toBe('Level2')
       expect(level2Children[0].$id).toBeTruthy()
-      expect(typeof level2Children[0].name).toBe('string')
-      expect(level2Children[0].name.length).toBeGreaterThan(0)
+      expect(level2Children[0].name).toContain(FIXTURE_MARK)
+      expectGenerated(level2Children[0], 'Level2')
 
       // Level3 children - verify proper structure if generated
       const level3Children = await level2Children[0].children
@@ -89,7 +89,8 @@ describe('Cascade Generation with AI Integration', () => {
       for (const child of level3Children) {
         expect(child.$type).toBe('Level3')
         expect(child.$id).toBeTruthy()
-        expect(typeof child.name).toBe('string')
+        expect(child.name).toContain(FIXTURE_MARK)
+        expectGenerated(child, 'Level3')
       }
     })
 
@@ -117,7 +118,8 @@ describe('Cascade Generation with AI Integration', () => {
       for (const item of items) {
         expect(item.$type).toBe('Item')
         expect(item.$id).toBeTruthy()
-        expect(typeof item.name).toBe('string')
+        expect(item.name).toContain(FIXTURE_MARK)
+        expectGenerated(item, 'Item')
       }
     })
   })
@@ -154,8 +156,8 @@ describe('Cascade Generation with AI Integration', () => {
       const author = await article.author
       expect(author).toBeDefined()
       expect(author.$type).toBe('Author')
-      expect(typeof author.name).toBe('string')
-      expect(author.name.length).toBeGreaterThan(0)
+      expect(author.name).toContain(FIXTURE_MARK)
+      expectGenerated(author, 'Author')
 
       expect(progress.length).toBeGreaterThan(0)
       // Should have at least one 'generating' phase and one 'complete' phase
@@ -195,8 +197,8 @@ describe('Cascade Generation with AI Integration', () => {
       // Product was in cascadeTypes - should be generated
       expect(products.length).toBeGreaterThan(0)
       expect(products[0].$type).toBe('Product')
-      expect(typeof products[0].name).toBe('string')
-      expect(products[0].name.length).toBeGreaterThan(0)
+      expect(products[0].name).toContain(FIXTURE_MARK)
+      expectGenerated(products[0], 'Product')
 
       // Employee was NOT in cascadeTypes - should not be generated
       expect(employees.length).toBe(0)
@@ -231,10 +233,12 @@ describe('Cascade Generation with AI Integration', () => {
       expect(pitch).toBeDefined()
       expect(pitch.$type).toBe('Pitch')
       expect(pitch.$id).toBeTruthy()
-      expect(typeof pitch.headline).toBe('string')
-      expect(pitch.headline.length).toBeGreaterThan(0)
-      expect(typeof pitch.description).toBe('string')
-      expect(pitch.description.length).toBeGreaterThan(0)
+      expect(pitch.headline).toContain(FIXTURE_MARK)
+      expect(pitch.description).toContain(FIXTURE_MARK)
+      expectGenerated(pitch, 'Pitch')
+      expect(callsFor('Pitch')[0]?.prompt).toContain('Create a pitch for this startup')
+      expect(callsFor('Pitch')[0]?.prompt).toContain('DevFlow')
+      expect(callsFor('Pitch')[0]?.prompt).toContain('Developer Tools')
     })
   })
 
@@ -262,10 +266,9 @@ describe('Cascade Generation with AI Integration', () => {
       expect(profile).toBeDefined()
       expect(profile.$type).toBe('Profile')
       expect(profile.$id).toBeTruthy()
-      expect(typeof profile.summary).toBe('string')
-      expect(profile.summary.length).toBeGreaterThan(0)
-      expect(typeof profile.vision).toBe('string')
-      expect(profile.vision.length).toBeGreaterThan(0)
+      expect(profile.summary).toContain(FIXTURE_MARK)
+      expect(profile.vision).toContain(FIXTURE_MARK)
+      expectGenerated(profile, 'Profile')
     })
   })
 
@@ -299,11 +302,12 @@ describe('Cascade Generation with AI Integration', () => {
       expect(linkedIdea.$id).toBe('existing-idea')
       expect(linkedIdea.problem).toBe('Manual problem')
       expect(linkedIdea.solution).toBe('Manual solution')
+      expect(generateObject).not.toHaveBeenCalled()
     })
   })
 
   describe('error handling', () => {
-    it('should handle cascade errors gracefully', async () => {
+    it('should not call onError when nothing fails', async () => {
       const schema = {
         Wrapper: { name: 'string', items: ['->Item'] },
         Item: { name: 'string' },
@@ -323,17 +327,17 @@ describe('Cascade Generation with AI Integration', () => {
         }
       )
 
-      // Even if there are errors, should return the entity
       expect(wrapper).toBeDefined()
       expect(wrapper.$type).toBe('Wrapper')
       expect(wrapper.$id).toBe('wrapper-1')
 
       // Verify cascaded items have proper structure
       const items = await wrapper.items
-      if (items.length > 0) {
-        expect(items[0].$type).toBe('Item')
-        expect(typeof items[0].name).toBe('string')
-      }
+      expect(errors).toEqual([])
+      expect(items.length).toBeGreaterThan(0)
+      expect(items[0].$type).toBe('Item')
+      expect(items[0].name).toContain(FIXTURE_MARK)
+      expectGenerated(items[0], 'Item')
     })
   })
 
@@ -366,15 +370,15 @@ describe('Cascade Generation with AI Integration', () => {
       expect(lead).toBeDefined()
       expect(lead.$type).toBe('Person')
       expect(lead.$id).toBeTruthy()
-      expect(typeof lead.name).toBe('string')
-      expect(lead.name.length).toBeGreaterThan(0)
+      expect(lead.name).toContain(FIXTURE_MARK)
+      expectGenerated(lead, 'Person')
 
       // Nested cascade should work
       const milestones = await project.milestones
       expect(milestones.length).toBeGreaterThan(0)
       expect(milestones[0].$type).toBe('Milestone')
-      expect(typeof milestones[0].title).toBe('string')
-      expect(milestones[0].title.length).toBeGreaterThan(0)
+      expect(milestones[0].title).toContain(FIXTURE_MARK)
+      expectGenerated(milestones[0], 'Milestone')
     })
 
     it('should handle deep nested relationships', async () => {
@@ -408,10 +412,9 @@ describe('Cascade Generation with AI Integration', () => {
       expect(leader).toBeDefined()
       expect(leader.$type).toBe('Person')
       expect(leader.$id).toBeTruthy()
-      expect(typeof leader.name).toBe('string')
-      expect(leader.name.length).toBeGreaterThan(0)
-      expect(typeof leader.title).toBe('string')
-      expect(leader.title.length).toBeGreaterThan(0)
+      expect(leader.name).toContain(FIXTURE_MARK)
+      expect(leader.title).toContain(FIXTURE_MARK)
+      expectGenerated(leader, 'Person')
     })
   })
 })

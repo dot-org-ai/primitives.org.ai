@@ -4,22 +4,23 @@
  * Verifies that ai-database uses generateObject from ai-functions
  * for AI-powered entity field generation instead of placeholder values.
  *
- * IMPORTANT: These tests use REAL AI calls through Cloudflare AI Gateway.
- * No mocks are used - all AI generation happens with actual LLM calls.
+ * The deterministic model in ./utils/fixture-model.ts answers in place of ai-functions, and each
+ * answer repeats the prompt, so the tests check both what was stored and what the model was told.
  *
  * @packageDocumentation
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { DB, setProvider, createMemoryProvider, configureAIGeneration } from '../src/index.js'
+import { FIXTURE_MARK, callsFor, expectGenerated, generateObject } from './utils/fixture-model.js'
 
 vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
 
 describe('ai-functions Generation Integration', () => {
   beforeEach(() => {
     setProvider(createMemoryProvider())
-    // Enable AI generation with real AI calls
     configureAIGeneration({ enabled: true, model: 'sonnet' })
+    generateObject.mockClear()
   })
 
   describe('Forward Exact (->) with generateObject', () => {
@@ -41,10 +42,9 @@ describe('ai-functions Generation Integration', () => {
       expect(idea.$id).toBeTruthy()
 
       // AI-generated fields should be non-empty strings
-      expect(typeof idea.problem).toBe('string')
-      expect(idea.problem.length).toBeGreaterThan(0)
-      expect(typeof idea.solution).toBe('string')
-      expect(idea.solution.length).toBeGreaterThan(0)
+      expect(idea.problem).toContain(FIXTURE_MARK)
+      expect(idea.solution).toContain(FIXTURE_MARK)
+      expectGenerated(idea, 'Idea')
     }, 30000)
 
     it('should pass target entity schema to AI generation', async () => {
@@ -63,8 +63,9 @@ describe('ai-functions Generation Integration', () => {
       expect(idea.$type).toBe('Idea')
       expect('problem' in idea).toBe(true)
       expect('solution' in idea).toBe(true)
-      expect(typeof idea.problem).toBe('string')
-      expect(typeof idea.solution).toBe('string')
+      expect(idea.problem).toContain(FIXTURE_MARK)
+      expect(idea.solution).toContain(FIXTURE_MARK)
+      expectGenerated(idea, 'Idea')
     }, 30000)
 
     it('should use AI-generated values for entity creation', async () => {
@@ -103,8 +104,8 @@ describe('ai-functions Generation Integration', () => {
       // Even with minimal prompt, should generate valid entity
       expect(idea).toBeDefined()
       expect(idea.$type).toBe('Idea')
-      expect(typeof idea.description).toBe('string')
-      expect(idea.description.length).toBeGreaterThan(0)
+      expect(idea.description).toContain(FIXTURE_MARK)
+      expectGenerated(idea, 'Idea')
     }, 30000)
   })
 
@@ -125,13 +126,15 @@ describe('ai-functions Generation Integration', () => {
       // Product should be generated with proper structure
       expect(product).toBeDefined()
       expect(product.$type).toBe('Product')
-      expect(typeof product.name).toBe('string')
-      expect(typeof product.description).toBe('string')
+      expect(product.name).toContain(FIXTURE_MARK)
+      expect(product.description).toContain(FIXTURE_MARK)
+      expectGenerated(product, 'Product')
+      expect(callsFor('Product')[0]?.prompt).toContain('What product suits this company?')
+      expect(callsFor('Product')[0]?.prompt).toContain('HealthTech')
+      expect(callsFor('Product')[0]?.prompt).toContain('Healthcare')
 
       // The AI should incorporate parent context (healthcare/healthtech theme)
       // We can't assert exact content, but we can verify non-empty meaningful output
-      expect(product.name.length).toBeGreaterThan(0)
-      expect(product.description.length).toBeGreaterThan(0)
     }, 30000)
 
     it('should include $instructions in generation context', async () => {
@@ -150,12 +153,14 @@ describe('ai-functions Generation Integration', () => {
       // Pitch should be generated with proper structure
       expect(pitch).toBeDefined()
       expect(pitch.$type).toBe('Pitch')
-      expect(typeof pitch.headline).toBe('string')
-      expect(typeof pitch.value_prop).toBe('string')
+      expect(pitch.headline).toContain(FIXTURE_MARK)
+      expect(pitch.value_prop).toContain(FIXTURE_MARK)
+      expectGenerated(pitch, 'Pitch')
+      expect(callsFor('Pitch')[0]?.prompt).toContain(
+        'This is a B2B SaaS startup targeting enterprise customers'
+      )
 
       // AI should generate meaningful content influenced by $instructions
-      expect(pitch.headline.length).toBeGreaterThan(0)
-      expect(pitch.value_prop.length).toBeGreaterThan(0)
     }, 30000)
   })
 
@@ -181,10 +186,10 @@ describe('ai-functions Generation Integration', () => {
       // ProductDetails should be generated with AI
       expect(details).toBeDefined()
       expect(details.$type).toBe('ProductDetails')
-      expect(typeof details.headline).toBe('string')
-      expect(typeof details.content).toBe('string')
-      expect(details.headline.length).toBeGreaterThan(0)
-      expect(details.content.length).toBeGreaterThan(0)
+      expect(details.headline).toContain(FIXTURE_MARK)
+      expect(details.content).toContain(FIXTURE_MARK)
+      expectGenerated(details, 'ProductDetails')
+      expect(callsFor('ProductDetails')[0]?.prompt).toContain('This is a premium B2B SaaS product')
     }, 30000)
   })
 
@@ -215,6 +220,7 @@ describe('ai-functions Generation Integration', () => {
       // The manually created values should be preserved
       expect(idea.problem).toBe('Manual problem text')
       expect(idea.solution).toBe('Manual solution text')
+      expect(generateObject).not.toHaveBeenCalled()
     }, 30000)
   })
 
@@ -238,16 +244,13 @@ describe('ai-functions Generation Integration', () => {
 
       // All fields should be generated with proper types
       expect(profile.$type).toBe('Profile')
-      expect(typeof profile.mission).toBe('string')
-      expect(typeof profile.vision).toBe('string')
-      expect(typeof profile.values).toBe('string')
-      expect(typeof profile.tagline).toBe('string')
+      expect(profile.mission).toContain(FIXTURE_MARK)
+      expect(profile.vision).toContain(FIXTURE_MARK)
+      expect(profile.values).toContain(FIXTURE_MARK)
+      expect(profile.tagline).toContain(FIXTURE_MARK)
+      expectGenerated(profile, 'Profile')
 
       // All fields should have content
-      expect(profile.mission.length).toBeGreaterThan(0)
-      expect(profile.vision.length).toBeGreaterThan(0)
-      expect(profile.values.length).toBeGreaterThan(0)
-      expect(profile.tagline.length).toBeGreaterThan(0)
     }, 30000)
   })
 })
