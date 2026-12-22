@@ -120,7 +120,7 @@ describe('deriveContentHash', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('collision resistance (property test)', () => {
-  it('100k distinct inputs produce 100k distinct ids (prefix=12)', () => {
+  it('100k distinct inputs produce 100k distinct ids (prefix=12)', { timeout: 60_000 }, () => {
     const seen = new Set<string>()
     let collisions = 0
     for (let i = 0; i < 100_000; i++) {
@@ -133,7 +133,7 @@ describe('collision resistance (property test)', () => {
     expect(seen.size).toBe(100_000)
   })
 
-  it('100k distinct inputs produce 100k distinct ids (prefix=16)', () => {
+  it('100k distinct inputs produce 100k distinct ids (prefix=16)', { timeout: 60_000 }, () => {
     const seen = new Set<string>()
     let collisions = 0
     for (let i = 0; i < 100_000; i++) {

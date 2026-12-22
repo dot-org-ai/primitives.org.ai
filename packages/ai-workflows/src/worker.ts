@@ -35,23 +35,13 @@ import type {
   WorkflowContext,
   WorkflowState,
   WorkflowOptions,
-  EventRegistration,
   ScheduleRegistration,
   ScheduleInterval,
   ParsedEvent,
 } from './types.js'
 import { DurableStep, DEFAULT_CASCADE_TIMEOUTS } from './worker/durable-step.js'
 import { parseEvent, createTestContext } from './workflow.js'
-import { registerEventHandler, getEventHandlers, clearEventHandlers } from './on.js'
-import {
-  registerScheduleHandler,
-  getScheduleHandlers,
-  clearScheduleHandlers,
-  toCron,
-  intervalToMs,
-  formatInterval,
-} from './every.js'
-import { send } from './send.js'
+import { toCron, intervalToMs, formatInterval } from './every.js'
 import { resolveScheduleTrigger } from './worker/schedule-trigger.js'
 import {
   WorkflowStateAdapter,
@@ -75,16 +65,29 @@ import {
   type WorkflowErrorRecord,
   type WorkflowEventListener,
   type WorkflowEventSubscription,
+  type WorkflowHost,
   type WorkflowMetrics,
+  type WorkflowRegistry,
   type WorkflowRetryResult,
   type WorkflowRunStatus,
   type WorkflowStatusInfo,
 } from './worker/workflow-entry.js'
+import {
+  WorkflowServiceSession,
+  WorkflowStateDO,
+  type WorkflowStateEnv,
+} from './worker/workflow-state.js'
+import type { Scope } from 'digital-objects/scope'
+
+export { WorkflowServiceSession, WorkflowStateDO }
+export type { Scope, ScopeGrant } from 'digital-objects/scope'
 
 /**
  * Environment bindings for the worker
  */
-export interface Env {
+export interface Env extends WorkflowStateEnv {
+  /** The scope that WorkflowService serves. It refuses connections when this is absent. */
+  WORKFLOW_SCOPE?: Scope
   // Database binding for workflow state persistence
   DB?: DatabaseConnection
 }
@@ -126,37 +129,10 @@ export interface WorkflowAggregateMetrics {
 const RPC_VERSION = '1.0.0'
 
 /**
- * Global workflow registry for in-memory workflow instances
- * This enables workflow isolation and persistence across open() calls in tests
- */
-const workflowRegistry = new Map<string, WorkflowEntry>()
-
-/**
- * Counter for generating unique workflow IDs
- */
-let workflowIdCounter = 0
-
-/**
  * Generate a unique workflow ID
  */
 function generateWorkflowId(): string {
-  return `wf-${++workflowIdCounter}-${Date.now()}`
-}
-
-// These helpers are functions because every method of an RpcTarget, including a
-// TypeScript `private` one, can be called over RPC.
-
-function getEntry(workflowId: string): WorkflowEntry {
-  const entry = workflowRegistry.get(workflowId)
-  if (!entry) {
-    throw new Error(`Workflow "${workflowId}" not found`)
-  }
-  return entry
-}
-
-function addEntry(entry: WorkflowEntry): WorkflowInstanceInfo {
-  workflowRegistry.set(entry.id, entry)
-  return describeEntry(entry)
+  return `wf-${crypto.randomUUID()}`
 }
 
 function describeEntry({ id, name, instance, started }: WorkflowEntry): WorkflowInstanceInfo {
@@ -199,11 +175,15 @@ type RegisteredStepFunction = (data: unknown, ctx: WorkflowContext) => void | Pr
  * Exposes all required methods as RPC-callable methods.
  * This is the core service class that can be instantiated directly.
  *
+ * Its workflows exist in this instance only. A host that serves several clients gives each
+ * a {@link WorkflowServiceSession}, or its own instance.
+ *
  * ## State Persistence
  *
  * The service supports optional state persistence via WorkflowStateAdapter.
  * When a database connection is provided, workflow state is automatically
- * persisted across restarts and can be queried.
+ * persisted across restarts and can be queried. These methods reach everything in that
+ * database, so give each tenant its own.
  *
  * @example
  * ```typescript
@@ -225,13 +205,33 @@ type RegisteredStepFunction = (data: unknown, ctx: WorkflowContext) => void | Pr
 export class WorkflowServiceCore extends RpcTarget {
   private stateAdapter: WorkflowStateAdapter | null = null
 
+  // These are #private because every other method of an RpcTarget, including a
+  // TypeScript `private` one, can be called over RPC.
+
+  readonly #workflows: WorkflowRegistry
+  readonly #Entry: typeof WorkflowEntry
+
+  #entry(workflowId: string): WorkflowEntry {
+    const entry = this.#workflows.get(workflowId)
+    if (!entry) throw new Error(`Workflow "${workflowId}" not found`)
+    return entry
+  }
+
+  #add(entry: WorkflowEntry): WorkflowInstanceInfo {
+    this.#workflows.set(entry.id, entry)
+    return describeEntry(entry)
+  }
+
   /**
    * Create a WorkflowServiceCore instance
    *
    * @param database - Optional database connection for state persistence
+   * @param host - Internal. Set by WorkflowStateDO, which stores its workflows.
    */
-  constructor(database?: DatabaseConnection) {
+  constructor(database?: DatabaseConnection, host?: WorkflowHost) {
     super()
+    this.#workflows = host?.workflows ?? new Map<string, WorkflowEntry>()
+    this.#Entry = host?.Entry ?? WorkflowEntry
     if (database) {
       this.stateAdapter = new WorkflowStateAdapter(database)
     }
@@ -554,7 +554,7 @@ export class WorkflowServiceCore extends RpcTarget {
   create(name?: string, options: WorkflowOptions = {}): WorkflowInstanceInfo {
     const id = generateWorkflowId()
     // Empty setup: this workflow has no handlers of its own
-    return addEntry(new WorkflowEntry(id, () => {}, options, name ?? id))
+    return this.#add(new this.#Entry(id, () => {}, options, name ?? id))
   }
 
   /**
@@ -569,7 +569,7 @@ export class WorkflowServiceCore extends RpcTarget {
     setup: ($: WorkflowContext) => void,
     options: WorkflowOptions = {}
   ): WorkflowInstanceInfo {
-    return addEntry(new WorkflowEntry(generateWorkflowId(), setup, options))
+    return this.#add(new this.#Entry(generateWorkflowId(), setup, options))
   }
 
   /**
@@ -583,8 +583,8 @@ export class WorkflowServiceCore extends RpcTarget {
     assertDefinition(definition)
     const { name, initialContext } = definition
     const options = initialContext ? { context: initialContext } : {}
-    return addEntry(
-      new WorkflowEntry(generateWorkflowId(), () => {}, options, name, structuredClone(definition))
+    return this.#add(
+      new this.#Entry(generateWorkflowId(), () => {}, options, name, structuredClone(definition))
     )
   }
 
@@ -593,7 +593,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * The setup function runs again. History, errors and delayed events are not copied.
    */
   clone(workflowId: string, name: string): WorkflowInstanceInfo {
-    return addEntry(getEntry(workflowId).clone(generateWorkflowId(), name))
+    return this.#add(this.#entry(workflowId).clone(generateWorkflowId(), name))
   }
 
   /**
@@ -601,7 +601,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * included; use `clone()` to keep handlers.
    */
   async export(workflowId: string): Promise<ExportedWorkflow> {
-    const entry = getEntry(workflowId)
+    const entry = this.#entry(workflowId)
     return {
       version: WORKFLOW_EXPORT_VERSION,
       name: entry.name,
@@ -619,7 +619,7 @@ export class WorkflowServiceCore extends RpcTarget {
   async import(exported: ExportedWorkflow): Promise<WorkflowInstanceInfo> {
     assertExport(exported)
     const { id } = this.createFromDefinition({ ...exported.definition, name: exported.name })
-    const entry = getEntry(id)
+    const entry = this.#entry(id)
     entry.restore(exported.state)
     return describeEntry(entry)
   }
@@ -632,7 +632,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @param workflowId - The workflow ID to start
    */
   async start(workflowId: string): Promise<void> {
-    await getEntry(workflowId).start()
+    await this.#entry(workflowId).start()
   }
 
   /**
@@ -641,7 +641,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @param workflowId - The workflow ID to stop
    */
   async stop(workflowId: string): Promise<void> {
-    await getEntry(workflowId).stop()
+    await this.#entry(workflowId).stop()
   }
 
   /**
@@ -651,7 +651,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @throws If the workflow is not running
    */
   async pause(workflowId: string): Promise<void> {
-    await getEntry(workflowId).pause()
+    await this.#entry(workflowId).pause()
   }
 
   /**
@@ -660,7 +660,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @throws If the workflow is stopped and was not paused
    */
   async resume(workflowId: string): Promise<void> {
-    await getEntry(workflowId).resume()
+    await this.#entry(workflowId).resume()
   }
 
   /**
@@ -668,12 +668,12 @@ export class WorkflowServiceCore extends RpcTarget {
    * initial context, and history, errors and delayed events are discarded.
    */
   async restart(workflowId: string): Promise<void> {
-    await getEntry(workflowId).restart()
+    await this.#entry(workflowId).restart()
   }
 
   /** Get run status, pending event count and last activity */
   getStatus(workflowId: string): WorkflowStatusInfo {
-    return getEntry(workflowId).statusInfo()
+    return this.#entry(workflowId).statusInfo()
   }
 
   /**
@@ -682,8 +682,8 @@ export class WorkflowServiceCore extends RpcTarget {
    * @param workflowId - The workflow ID to destroy
    */
   async destroy(workflowId: string): Promise<void> {
-    const entry = getEntry(workflowId)
-    workflowRegistry.delete(workflowId)
+    const entry = this.#entry(workflowId)
+    this.#workflows.delete(workflowId)
     await entry.destroy()
   }
 
@@ -698,7 +698,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Event ID
    */
   emit<T = unknown>(workflowId: string, event: string, data: T): string {
-    const entry = getEntry(workflowId)
+    const entry = this.#entry(workflowId)
     return entry.instance.$.send(event, data)
   }
 
@@ -709,14 +709,15 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Event IDs in the same order
    */
   emitBatch(workflowId: string, events: Array<{ event: string; data: unknown }>): string[] {
-    const { $ } = getEntry(workflowId).instance
+    const { $ } = this.#entry(workflowId).instance
     for (const { event } of events) assertEventName(event)
     return events.map(({ event, data }) => $.send(event, data))
   }
 
   /**
-   * Send an event after a delay. The timer lives in this isolate and is
-   * cancelled when the workflow is stopped, restarted or destroyed.
+   * Send an event after a delay. It is cancelled when the workflow is stopped, restarted or
+   * destroyed. A workflow hosted by WorkflowStateDO keeps it when the process ends; one in
+   * your own WorkflowServiceCore does not.
    *
    * @param delayMs - Delay in milliseconds
    * @returns ID for `cancelScheduledEvent()`
@@ -727,7 +728,7 @@ export class WorkflowServiceCore extends RpcTarget {
     data: T,
     delayMs: number
   ): Promise<string> {
-    const entry = getEntry(workflowId)
+    const entry = this.#entry(workflowId)
     assertEventName(event)
     return entry.schedule(event, data, delayMs)
   }
@@ -738,12 +739,12 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns False if it was already sent or cancelled
    */
   async cancelScheduledEvent(workflowId: string, scheduledId: string): Promise<boolean> {
-    return getEntry(workflowId).cancelScheduled(scheduledId)
+    return this.#entry(workflowId).cancelScheduled(scheduledId)
   }
 
   /** Get delayed events that have not been sent, soonest first */
   getPendingEvents(workflowId: string): PendingWorkflowEvent[] {
-    return getEntry(workflowId).pendingEvents()
+    return this.#entry(workflowId).pendingEvents()
   }
 
   /**
@@ -754,7 +755,7 @@ export class WorkflowServiceCore extends RpcTarget {
     workflowId: string,
     listener: WorkflowEventListener
   ): WorkflowEventSubscription {
-    return getEntry(workflowId).subscribe(listener)
+    return this.#entry(workflowId).subscribe(listener)
   }
 
   /** Get sent events, oldest first. Events recorded by `$.track` are left out. */
@@ -763,7 +764,7 @@ export class WorkflowServiceCore extends RpcTarget {
     options: { limit?: number; offset?: number } = {}
   ): EmittedWorkflowEvent[] {
     const { limit = Infinity, offset = 0 } = options
-    return getEntry(workflowId)
+    return this.#entry(workflowId)
       .instance.state.history.filter(
         ({ type, name }) => type === 'event' && !name.startsWith('track:')
       )
@@ -772,25 +773,15 @@ export class WorkflowServiceCore extends RpcTarget {
   }
 
   /**
-   * Send an event to every workflow
+   * Send an event to every workflow of this service
    */
   emitToAll<T = unknown>(event: string, data: T): { eventIds: string[] } {
     assertEventName(event)
     return {
-      eventIds: Array.from(workflowRegistry.values(), ({ instance }) =>
+      eventIds: Array.from(this.#workflows.values(), ({ instance }) =>
         instance.$.send(event, data)
       ),
     }
-  }
-
-  /**
-   * Send an event using the global event bus (for standalone/testing)
-   *
-   * @param event - Event name
-   * @param data - Event data
-   */
-  async sendGlobal<T = unknown>(event: string, data: T): Promise<void> {
-    await send(event, data)
   }
 
   // ==================== State Management ====================
@@ -802,7 +793,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Current workflow state
    */
   getState(workflowId: string): WorkflowState {
-    const entry = getEntry(workflowId)
+    const entry = this.#entry(workflowId)
     return entry.instance.$.getState()
   }
 
@@ -814,7 +805,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @param value - Value to set
    */
   setState<T = unknown>(workflowId: string, key: string, value: T): void {
-    const entry = getEntry(workflowId)
+    const entry = this.#entry(workflowId)
     entry.instance.$.set(key, value)
   }
 
@@ -826,7 +817,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Value or undefined
    */
   getValue<T = unknown>(workflowId: string, key: string): T | undefined {
-    const entry = getEntry(workflowId)
+    const entry = this.#entry(workflowId)
     return entry.instance.$.get<T>(key)
   }
 
@@ -837,7 +828,7 @@ export class WorkflowServiceCore extends RpcTarget {
 
   /** Merge nested objects into workflow context. Arrays and other values are replaced. */
   mergeState(workflowId: string, updates: Record<string, unknown>): void {
-    const { context } = getEntry(workflowId).instance.state
+    const { context } = this.#entry(workflowId).instance.state
     Object.assign(context, deepMerge(context, updates))
   }
 
@@ -847,18 +838,18 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns True if the key existed
    */
   deleteValue(workflowId: string, key: string): boolean {
-    const { context } = getEntry(workflowId).instance.state
+    const { context } = this.#entry(workflowId).instance.state
     return Object.hasOwn(context, key) && delete context[key]
   }
 
   /** Check if a key exists in workflow context */
   hasValue(workflowId: string, key: string): boolean {
-    return Object.hasOwn(getEntry(workflowId).instance.state.context, key)
+    return Object.hasOwn(this.#entry(workflowId).instance.state.context, key)
   }
 
   /** Get several values from workflow context. Missing keys are undefined. */
   getValues(workflowId: string, keys: string[]): Record<string, unknown> {
-    const { context } = getEntry(workflowId).instance.state
+    const { context } = this.#entry(workflowId).instance.state
     return Object.fromEntries(
       keys.map((key) => [key, Object.hasOwn(context, key) ? context[key] : undefined])
     )
@@ -866,7 +857,7 @@ export class WorkflowServiceCore extends RpcTarget {
 
   /** Set several values in workflow context */
   setValues(workflowId: string, values: Record<string, unknown>): void {
-    const { $ } = getEntry(workflowId).instance
+    const { $ } = this.#entry(workflowId).instance
     for (const [key, value] of Object.entries(values)) $.set(key, value)
   }
 
@@ -879,7 +870,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Workflow instance info
    */
   get(workflowId: string): WorkflowInstanceInfo | null {
-    const entry = workflowRegistry.get(workflowId)
+    const entry = this.#workflows.get(workflowId)
     return entry ? describeEntry(entry) : null
   }
 
@@ -889,7 +880,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns Array of workflow IDs
    */
   list(): string[] {
-    return Array.from(workflowRegistry.keys())
+    return Array.from(this.#workflows.keys())
   }
 
   /**
@@ -899,7 +890,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @returns True if workflow exists
    */
   has(workflowId: string): boolean {
-    return workflowRegistry.has(workflowId)
+    return this.#workflows.has(workflowId)
   }
 
   /**
@@ -913,22 +904,22 @@ export class WorkflowServiceCore extends RpcTarget {
       .map((part) => part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
       .join('.*')
     const matcher = new RegExp(`^${source}$`, 's')
-    return this.list().filter((id) => matcher.test(getEntry(id).name))
+    return this.list().filter((id) => matcher.test(this.#entry(id).name))
   }
 
   /** List IDs of workflows with a run status */
   listByStatus(status: WorkflowRunStatus): string[] {
-    return this.list().filter((id) => getEntry(id).status === status)
+    return this.list().filter((id) => this.#entry(id).status === status)
   }
 
   /** Count all workflows */
   count(): number {
-    return workflowRegistry.size
+    return this.#workflows.size
   }
 
   /** Get info for all workflows */
   getAll(): WorkflowInstanceInfo[] {
-    return Array.from(workflowRegistry.values(), describeEntry)
+    return Array.from(this.#workflows.values(), describeEntry)
   }
 
   /**
@@ -969,18 +960,18 @@ export class WorkflowServiceCore extends RpcTarget {
 
   /** Get the workflow definition as data, in the form `createFromDefinition()` takes */
   getDefinition(workflowId: string): SerializableWorkflowDefinition {
-    return getEntry(workflowId).definition()
+    return this.#entry(workflowId).definition()
   }
 
   /** Get names of the events a workflow handles, without duplicates */
   getRegisteredEvents(workflowId: string): string[] {
-    const { events } = getEntry(workflowId).instance.definition
+    const { events } = this.#entry(workflowId).instance.definition
     return [...new Set(events.map(({ noun, event }) => `${noun}.${event}`))]
   }
 
   /** Get the intervals of the schedules a workflow handles */
   getRegisteredSchedules(workflowId: string): ScheduleInterval[] {
-    return getEntry(workflowId).instance.definition.schedules.map(({ interval }) => ({
+    return this.#entry(workflowId).instance.definition.schedules.map(({ interval }) => ({
       ...interval,
     }))
   }
@@ -994,12 +985,12 @@ export class WorkflowServiceCore extends RpcTarget {
 
   /** Get errors thrown by event and schedule handlers, oldest first */
   getErrors(workflowId: string): WorkflowErrorRecord[] {
-    return getEntry(workflowId).errors()
+    return this.#entry(workflowId).errors()
   }
 
   /** Forget all errors, which also leaves nothing to retry */
   clearErrors(workflowId: string): void {
-    getEntry(workflowId).clearErrors()
+    this.#entry(workflowId).clearErrors()
   }
 
   /**
@@ -1007,31 +998,31 @@ export class WorkflowServiceCore extends RpcTarget {
    * of that event do not run again.
    */
   async retry(workflowId: string): Promise<WorkflowRetryResult> {
-    return getEntry(workflowId).retry()
+    return this.#entry(workflowId).retry()
   }
 
   /** Set the listener for handler errors, replacing the previous one */
   setErrorHandler(workflowId: string, listener: WorkflowErrorListener): void {
-    getEntry(workflowId).onError(listener)
+    this.#entry(workflowId).onError(listener)
   }
 
   // ==================== Metrics ====================
 
   /** Get counters since creation or the last `resetMetrics()` */
   getMetrics(workflowId: string): WorkflowMetrics {
-    return getEntry(workflowId).metrics()
+    return this.#entry(workflowId).metrics()
   }
 
   /** Get metrics summed over all workflows */
   getAggregateMetrics(): WorkflowAggregateMetrics {
     const totals: WorkflowAggregateMetrics = {
-      totalWorkflows: workflowRegistry.size,
+      totalWorkflows: this.#workflows.size,
       runningWorkflows: 0,
       totalEventsProcessed: 0,
       totalEventsEmitted: 0,
       totalErrors: 0,
     }
-    for (const entry of workflowRegistry.values()) {
+    for (const entry of this.#workflows.values()) {
       const metrics = entry.metrics()
       if (entry.started) totals.runningWorkflows++
       totals.totalEventsProcessed += metrics.eventsProcessed
@@ -1043,71 +1034,7 @@ export class WorkflowServiceCore extends RpcTarget {
 
   /** Reset counters to zero. Uptime is not affected. */
   resetMetrics(workflowId: string): void {
-    getEntry(workflowId).resetMetrics()
-  }
-
-  // ==================== Global Event Handlers ====================
-
-  /**
-   * Register a global event handler (for standalone usage)
-   *
-   * @param noun - Noun (e.g., 'Customer')
-   * @param event - Event name (e.g., 'created')
-   * @param handler - Handler function
-   */
-  registerGlobalEvent(
-    noun: string,
-    event: string,
-    handler: (data: unknown, $: WorkflowContext) => void | Promise<void>
-  ): void {
-    registerEventHandler(noun, event, handler)
-  }
-
-  /**
-   * Get all global event handlers
-   *
-   * @returns Array of event registrations
-   */
-  getGlobalEventHandlers(): EventRegistration[] {
-    return getEventHandlers()
-  }
-
-  /**
-   * Clear all global event handlers
-   */
-  clearGlobalEventHandlers(): void {
-    clearEventHandlers()
-  }
-
-  // ==================== Global Schedule Handlers ====================
-
-  /**
-   * Register a global schedule handler (for standalone usage)
-   *
-   * @param interval - Schedule interval
-   * @param handler - Handler function
-   */
-  registerGlobalSchedule(
-    interval: ScheduleInterval,
-    handler: ($: WorkflowContext) => void | Promise<void>
-  ): void {
-    registerScheduleHandler(interval, handler)
-  }
-
-  /**
-   * Get all global schedule handlers
-   *
-   * @returns Array of schedule registrations
-   */
-  getGlobalScheduleHandlers(): ScheduleRegistration[] {
-    return getScheduleHandlers()
-  }
-
-  /**
-   * Clear all global schedule handlers
-   */
-  clearGlobalScheduleHandlers(): void {
-    clearScheduleHandlers()
+    this.#entry(workflowId).resetMetrics()
   }
 
   // ==================== Utilities ====================
@@ -1168,7 +1095,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * functions are left out.
    */
   toJSON(workflowId: string): Record<string, unknown> {
-    return toJsonValue(describeEntry(getEntry(workflowId))) as Record<string, unknown>
+    return toJsonValue(describeEntry(this.#entry(workflowId))) as Record<string, unknown>
   }
 
   /** List the methods that can be called over RPC */
@@ -1182,14 +1109,13 @@ export class WorkflowServiceCore extends RpcTarget {
   }
 
   /**
-   * Clear all workflows (for testing)
+   * Destroy all workflows of this service
    */
   clear(): void {
-    for (const entry of workflowRegistry.values()) {
+    for (const entry of this.#workflows.values()) {
       entry.destroy().catch(() => {})
     }
-    workflowRegistry.clear()
-    workflowIdCounter = 0
+    this.#workflows.clear()
   }
 
   // ==================== WorkflowBuilder Integration ====================
@@ -1255,7 +1181,7 @@ export class WorkflowServiceCore extends RpcTarget {
       }
     }
 
-    addEntry(new WorkflowEntry(id, setup, {}, workflow.name, undefined, schedules))
+    this.#add(new this.#Entry(id, setup, {}, workflow.name, undefined, schedules))
     return { id }
   }
 }
@@ -1264,7 +1190,9 @@ export class WorkflowServiceCore extends RpcTarget {
  * WorkflowService - WorkerEntrypoint for RPC access
  *
  * Provides `open()` method that returns an RpcTarget service
- * with all workflow methods.
+ * with the workflow methods that work over RPC. It serves the single scope in the
+ * WORKFLOW_SCOPE variable. A host with several tenants authenticates each caller and
+ * constructs WorkflowServiceSession with that caller's grant.
  *
  * @example
  * ```typescript
@@ -1277,12 +1205,13 @@ export class WorkflowServiceCore extends RpcTarget {
  */
 export class WorkflowService extends WorkerEntrypoint<Env> {
   /**
-   * Open the workflow service and get an RPC-enabled service
-   *
-   * @returns WorkflowServiceCore instance for RPC calls
+   * Open the workflow service and get an RPC-enabled service.
+   * Takes no arguments. A caller must not be able to choose a scope.
    */
-  open(): WorkflowServiceCore {
-    return new WorkflowServiceCore()
+  open(): WorkflowServiceSession {
+    const scope = this.env.WORKFLOW_SCOPE
+    if (!scope) throw new Error('missing_scope: set the WORKFLOW_SCOPE variable')
+    return new WorkflowServiceSession(this.env, { scope })
   }
 
   /**
@@ -1292,7 +1221,7 @@ export class WorkflowService extends WorkerEntrypoint<Env> {
    * binding `connect` is the built-in method that opens a TCP socket, so the call
    * never reaches this class.
    */
-  connect(): WorkflowServiceCore {
+  connect(): WorkflowServiceSession {
     return this.open()
   }
 }

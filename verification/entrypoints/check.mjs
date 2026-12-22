@@ -32,12 +32,28 @@ for (const { name, module } of services) {
   assert.ok(probes[name], `Add a probe for ${name}`)
 }
 
+// Every service with a Durable Object per scope: its binding, scope variable, class and module
+const owners = [
+  ['AGENT_STATE', 'AGENT_SCOPE', 'AgentStateDO', 'autonomous-agents'],
+  ['HUMAN_REVIEW_STATE', 'HUMAN_REVIEW_SCOPE', 'HumanReviewStateDO', 'human-in-the-loop'],
+  ['PRODUCT_CATALOG', 'PRODUCT_SCOPE', 'ProductCatalogDO', 'digital-products'],
+  ['TASK_STATE', 'TASK_SCOPE', 'TaskStateDO', 'digital-tasks'],
+  ['WORKER_STATE', 'WORKER_SCOPE', 'WorkerStateDO', 'digital-workers'],
+  ['WORKFLOW_STATE', 'WORKFLOW_SCOPE', 'WorkflowStateDO', 'ai-workflows'],
+].map(([binding, variable, className, name]) => ({
+  binding,
+  variable,
+  className,
+  path: `${name}/dist/worker.js`,
+}))
+
 const worker = `
 ${services
   .map(({ name, module }) => `export { ${name} } from ${JSON.stringify(module)}`)
   .join('\n')}
-export { TaskStateDO } from ${JSON.stringify(root + 'digital-tasks/dist/worker.js')}
-export { HumanReviewStateDO } from ${JSON.stringify(root + 'human-in-the-loop/dist/worker.js')}
+${owners
+  .map(({ className, path }) => `export { ${className} } from ${JSON.stringify(root + path)}`)
+  .join('\n')}
 
 const attempt = async (call) => {
   try {
@@ -66,7 +82,7 @@ export default {
   },
 }
 `
-// Databases, objects, tasks and reviews refuse to open without a configured namespace or scope
+// Databases, objects and the services above refuse to open without a configured namespace or scope
 const scope = {
   tenant: 'test-tenant',
   env: 'test',
@@ -81,16 +97,12 @@ const config = {
   vars: {
     DATABASE_NAMESPACE: 'shop',
     NS_NAMESPACE: 'shop',
-    TASK_SCOPE: scope,
-    HUMAN_REVIEW_SCOPE: scope,
+    ...Object.fromEntries(owners.map(({ variable }) => [variable, scope])),
   },
   durable_objects: {
-    bindings: [
-      { name: 'TASK_STATE', class_name: 'TaskStateDO' },
-      { name: 'HUMAN_REVIEW_STATE', class_name: 'HumanReviewStateDO' },
-    ],
+    bindings: owners.map(({ binding, className }) => ({ name: binding, class_name: className })),
   },
-  migrations: [{ tag: 'v1', new_sqlite_classes: ['TaskStateDO', 'HumanReviewStateDO'] }],
+  migrations: [{ tag: 'v1', new_sqlite_classes: owners.map(({ className }) => className) }],
 }
 
 // Inside the workspace, so that workerd finds esbuild

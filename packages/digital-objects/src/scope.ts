@@ -60,6 +60,87 @@ export function bindScope(grant: ScopeGrant | undefined): () => Promise<string> 
   }
 }
 
+/** A Durable Object binding in which each scope has its own object. */
+export interface ScopeOwners<Owner> {
+  idFromName(name: string): unknown
+  get(id: never): Owner
+}
+
+/**
+ * Calls the object through one stub, so that calls arrive in order. A stub can stay broken
+ * after a failure, for example when the object is reset, so the next call takes a new one.
+ * The failed call is not repeated, because it may have had an effect.
+ */
+function lasting<Owner>(get: () => Owner): Owner {
+  let stub: Owner | undefined
+  const call = async (method: string, args: unknown[]) => {
+    const used = (stub ??= get())
+    try {
+      return await (used as Record<string, (...args: unknown[]) => unknown>)[method]!(...args)
+    } catch (error) {
+      if (stub === used) stub = undefined
+      throw error
+    }
+  }
+  return new Proxy({} as Owner & object, {
+    // It is no promise, though it is resolved from one
+    get: (_, method) =>
+      typeof method === 'string' && method !== 'then'
+        ? (...args: unknown[]) => call(method, args)
+        : undefined,
+  })
+}
+
+/**
+ * Like {@link bindScope}, but the returned function resolves to the Durable Object that
+ * owns the scope. Only its methods can be used. They stay usable after a call has failed.
+ * `binding` tells a host without the binding what to configure.
+ */
+export function bindOwner<Owner>(
+  owners: ScopeOwners<Owner> | undefined,
+  grant: ScopeGrant | undefined,
+  binding: string
+): () => Promise<Owner> {
+  const resolve = bindScope(grant)
+  if (!owners) throw Error(`missing_owner: bind ${binding}`)
+  let owner: Owner | undefined
+  return async () => {
+    const name = await resolve()
+    return (owner ??= lasting(() => owners.get(owners.idFromName(name) as never)))
+  }
+}
+
+interface EntryWriter {
+  put(entries: Record<string, unknown>): Promise<void>
+}
+
+/**
+ * Store all entries or none. Without a transaction, the entries before one that is too
+ * large stay written, even within a single `put()`.
+ */
+export async function putAll(
+  storage: { transaction(write: (tx: EntryWriter) => Promise<void>): Promise<void> },
+  entries: [key: string, value: unknown][]
+): Promise<void> {
+  await storage.transaction(async (tx) => {
+    // One call accepts 128 keys
+    for (let i = 0; i < entries.length; i += 128) {
+      await tx.put(Object.fromEntries(entries.slice(i, i + 128)))
+    }
+  })
+}
+
+/**
+ * What an owner's method returns when it can refuse. An exception would break the
+ * caller's stub, so a refusal travels as data until {@link accepted} throws it.
+ */
+export type Answer<T> = { value: T } | { denied: string }
+
+export function accepted<T>(answer: Answer<T>): T {
+  if ('denied' in answer) throw Error(answer.denied)
+  return answer.value
+}
+
 /**
  * Authority over one namespace of the NS Durable Object, supplied by the host that
  * authenticated the caller. The namespace is the object's whole name, so two tenants

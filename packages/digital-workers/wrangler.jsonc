@@ -13,12 +13,21 @@
     "binding": "AI"
   },
 
+  // WorkerStateDO stores everything that one scope owns.
+  "durable_objects": {
+    "bindings": [{ "name": "WORKER_STATE", "class_name": "WorkerStateDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkerStateDO"] }],
+
   // The default export (DigitalWorkersService) extends WorkerEntrypoint
   // All public methods are automatically exposed via RPC
 
-  // Environment variables for AI Gateway
+  // Environment variables
   // These are loaded from .dev.vars or .env in local development
   "vars": {
-    // Placeholder - actual values come from .dev.vars
+    // Required. The worker refuses connections until its single scope is set.
+    // "WORKER_SCOPE": {
+    //   "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control"
+    // }
   }
 }

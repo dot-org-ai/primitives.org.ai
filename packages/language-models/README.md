@@ -135,7 +135,7 @@ if (supportsDirectRouting) {
 pnpm fetch-models
 ```
 
-Fetches the latest models from OpenRouter and updates `data/models.json`.
+Fetches the latest models from OpenRouter and updates `data/models.js`.
 
 ## License
 

@@ -294,6 +294,8 @@ export function createMetricsCollector(): MetricsCollector {
 /**
  * Default metrics collector singleton for backward compatibility.
  * Used when no explicit collector is provided to balancer factories.
+ * It is shared by the whole process and its metrics hold agent IDs, so a process that
+ * serves several customers must give each balancer the collector of its customer.
  */
 const defaultMetricsCollector = createMetricsCollector()
 

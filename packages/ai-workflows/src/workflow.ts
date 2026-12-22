@@ -19,6 +19,7 @@ import type {
   WorkflowState,
   WorkflowHistoryEntry,
   ScheduleHandler,
+  ScheduleInterval,
   WorkflowDefinition,
   WorkflowOptions,
   OnProxy,
@@ -48,6 +49,14 @@ import {
  */
 export function parseEvent(event: string): ParsedEvent | null {
   return runtimeParseEvent(event)
+}
+
+/** @internal The name of a schedule in history and errors */
+export function scheduleName(interval: ScheduleInterval): string {
+  if (interval.type === 'natural') return interval.description
+  return (
+    interval.natural ?? (interval.type === 'cron' ? `cron:${interval.expression}` : interval.type)
+  )
 }
 
 /**
@@ -157,11 +166,7 @@ export function Workflow(
     for (const [index, { interval, handler }] of scheduleRegistry.entries()) {
       // A custom converter can call stop() synchronously.
       if (activeJobs !== jobs) return
-      const name =
-        interval.type === 'natural'
-          ? interval.description
-          : interval.natural ??
-            (interval.type === 'cron' ? `cron:${interval.expression}` : interval.type)
+      const name = scheduleName(interval)
       const run = async () => {
         try {
           state.history.push({ type: 'schedule', name, timestamp: Date.now() })

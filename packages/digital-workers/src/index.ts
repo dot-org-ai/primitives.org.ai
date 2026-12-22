@@ -212,6 +212,9 @@ export type {
   DeliveryResult,
   Address,
   TransportHandler,
+  DeliveryOptions,
+  TransportRegistry,
+  Transports,
 } from './transports.js'
 
 export {

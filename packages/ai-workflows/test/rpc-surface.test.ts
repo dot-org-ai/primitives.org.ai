@@ -29,8 +29,6 @@ describe('RPC Surface: WorkflowServiceCore', () => {
 
   afterEach(() => {
     service.clear()
-    service.clearGlobalEventHandlers()
-    service.clearGlobalScheduleHandlers()
   })
 
   // ===========================================================================
@@ -858,7 +856,6 @@ describe('RPC Surface: WorkflowService (WorkerEntrypoint)', () => {
         'getPendingEvents',
         'subscribeToEvents',
         'getEventHistory',
-        'sendGlobal',
         // State
         'getState',
         'setState',
@@ -906,13 +903,6 @@ describe('RPC Surface: WorkflowService (WorkerEntrypoint)', () => {
         'clear',
         'toJSON',
         'describe',
-        // Global handlers
-        'registerGlobalEvent',
-        'registerGlobalSchedule',
-        'getGlobalEventHandlers',
-        'getGlobalScheduleHandlers',
-        'clearGlobalEventHandlers',
-        'clearGlobalScheduleHandlers',
         // State persistence
         'hasStatePersistence',
         'getStateAdapter',

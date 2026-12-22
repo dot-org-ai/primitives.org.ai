@@ -550,6 +550,41 @@ schema: {
 }
 ```
 
+## Product worker
+
+`digital-products/worker` stores products, features, versions and bundles in a
+`ProductCatalogDO` Durable Object. Each tenant, environment, namespace, branch and
+variant has its own object, so identical IDs never meet.
+
+`ProductService` serves one scope, read from the `PRODUCT_SCOPE` variable. It refuses
+connections until both the scope and the binding are configured. Callers cannot choose
+a scope.
+
+```jsonc
+// wrangler.jsonc
+"durable_objects": {
+  "bindings": [{ "name": "PRODUCT_CATALOG", "class_name": "ProductCatalogDO" }]
+},
+"migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProductCatalogDO"] }],
+"vars": {
+  "PRODUCT_SCOPE": { "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control" }
+}
+```
+
+A host with several tenants authenticates each caller and constructs the service with
+that caller's grant. The scope is fixed for the connection. `authorize` runs before
+every operation, so revoking access also stops connections that are already open.
+
+```ts
+import { ProductServiceCore } from 'digital-products/worker'
+
+const session = await authenticate(request)
+const products = new ProductServiceCore(env, {
+  scope: session.scope, // from the verified session, never from request input
+  authorize: () => sessions.isActive(session.id),
+})
+```
+
 ## License
 
 MIT

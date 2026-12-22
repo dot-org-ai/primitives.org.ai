@@ -1,6 +1,5 @@
 {
-  // Wrangler configuration for digital-products worker tests
-  // Used by @cloudflare/vitest-pool-workers for testing
+  // Worker deployment bindings. Vitest configures Miniflare independently.
 
   "name": "digital-products",
   "main": "src/worker.ts",
@@ -13,12 +12,21 @@
     "binding": "AI"
   },
 
+  // ProductCatalogDO stores everything that one scope owns.
+  "durable_objects": {
+    "bindings": [{ "name": "PRODUCT_CATALOG", "class_name": "ProductCatalogDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ProductCatalogDO"] }],
+
   // The default export (ProductService) extends WorkerEntrypoint
   // All public methods are automatically exposed via RPC
 
-  // Environment variables for AI Gateway
+  // Environment variables
   // These are loaded from .dev.vars or .env in local development
   "vars": {
-    // Placeholder - actual values come from .dev.vars
+    // Required. The worker refuses connections until its single scope is set.
+    // "PRODUCT_SCOPE": {
+    //   "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control"
+    // }
   }
 }

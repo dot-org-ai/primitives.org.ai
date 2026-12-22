@@ -310,37 +310,83 @@ export type TransportHandler = (
   config: TransportConfig
 ) => Promise<DeliveryResult>
 
-/**
- * Transport registry
- */
-const transportRegistry = new Map<Transport, TransportHandler>()
+/** The handler of each transport that can deliver */
+export type Transports = ReadonlyMap<Transport, TransportHandler>
+
+/** Transports to which others can be added */
+export type TransportRegistry = Map<Transport, TransportHandler>
+
+/** Accepted by every function that sends, such as `notify`, `ask` and `approve` */
+export interface DeliveryOptions {
+  /**
+   * The transports to send through, and no others. Without this option the shared
+   * registry of the process is used, where the last registration of a transport wins.
+   * **A process that serves several customers must always give the transports of the
+   * customer it acts for**, or a message can go out through the account of another.
+   */
+  transports?: Transports
+}
 
 /**
- * Register a transport handler
+ * The registry shared by the whole process, for hosts that serve a single tenant.
  */
-export function registerTransport(transport: Transport, handler: TransportHandler): void {
-  transportRegistry.set(transport, handler)
+const sharedRegistry: TransportRegistry = new Map()
+
+/**
+ * The transports that a call may use. An `undefined` set is refused: it is usually a failed
+ * lookup, and the shared registry could then send through the account of another customer.
+ */
+export function transportsOf(options: DeliveryOptions): Transports {
+  if (!('transports' in options)) return sharedRegistry
+  if (!options.transports) throw new Error('The transports option is set but has no value')
+  return options.transports
+}
+
+/**
+ * The registry that a caller passed as the last argument, or the shared one if there was no
+ * such argument. An `undefined` registry is refused for the reason given at `transportsOf`.
+ */
+function registryOf<T extends Transports>(given: [registry?: T]): T | TransportRegistry {
+  if (given.length === 0) return sharedRegistry
+  if (!given[0]) throw new Error('The registry argument is given but has no value')
+  return given[0]
+}
+
+/**
+ * Register a transport handler in a registry. Without one, it is registered for the whole
+ * process and replaces the handler that anyone else registered, so give a registry in a
+ * process that serves several customers.
+ */
+export function registerTransport(
+  transport: Transport,
+  handler: TransportHandler,
+  ...registry: [registry?: TransportRegistry]
+): void {
+  registryOf(registry).set(transport, handler)
 }
 
 /**
  * Get transport handler
  */
-export function getTransportHandler(transport: Transport): TransportHandler | undefined {
-  return transportRegistry.get(transport)
+export function getTransportHandler(
+  transport: Transport,
+  ...registry: [registry?: Transports]
+): TransportHandler | undefined {
+  return registryOf(registry).get(transport)
 }
 
 /**
  * Check if transport is registered
  */
-export function hasTransport(transport: Transport): boolean {
-  return transportRegistry.has(transport)
+export function hasTransport(transport: Transport, ...registry: [registry?: Transports]): boolean {
+  return registryOf(registry).has(transport)
 }
 
 /**
  * List registered transports
  */
-export function listTransports(): Transport[] {
-  return Array.from(transportRegistry.keys())
+export function listTransports(...registry: [registry?: Transports]): Transport[] {
+  return Array.from(registryOf(registry).keys())
 }
 
 // =============================================================================
@@ -348,14 +394,15 @@ export function listTransports(): Transport[] {
 // =============================================================================
 
 /**
- * Send via transport
+ * Send via transport, from the given registry or else the one shared by the process
  */
 export async function sendViaTransport(
   transport: Transport,
   payload: MessagePayload,
-  config?: TransportConfig
+  config?: TransportConfig,
+  ...registry: [registry?: Transports]
 ): Promise<DeliveryResult> {
-  const handler = transportRegistry.get(transport)
+  const handler = registryOf(registry).get(transport)
   if (!handler) {
     return {
       success: false,
@@ -381,10 +428,12 @@ export async function sendViaTransport(
 export async function sendToMultipleTransports(
   transports: Transport[],
   payload: MessagePayload,
-  configs?: Record<Transport, TransportConfig>
+  configs?: Record<Transport, TransportConfig>,
+  ...registry: [registry?: Transports]
 ): Promise<DeliveryResult[]> {
+  const used = registryOf(registry)
   const results = await Promise.all(
-    transports.map((transport) => sendViaTransport(transport, payload, configs?.[transport]))
+    transports.map((transport) => sendViaTransport(transport, payload, configs?.[transport], used))
   )
   return results
 }

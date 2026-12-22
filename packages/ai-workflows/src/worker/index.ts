@@ -137,9 +137,13 @@ export {
 export {
   WorkflowService,
   WorkflowServiceCore,
+  WorkflowServiceSession,
+  WorkflowStateDO,
   WorkflowWorker,
   TestWorkflow,
   type Env,
+  type Scope,
+  type ScopeGrant,
   type WorkflowInstanceInfo,
   type WorkflowBatchResult,
   type WorkflowAggregateMetrics,

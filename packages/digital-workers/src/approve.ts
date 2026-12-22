@@ -36,6 +36,14 @@ import type {
   ApprovalOptions,
   Contacts,
 } from './types.js'
+import {
+  channelToTransport,
+  resolveAddress,
+  sendViaTransport,
+  transportsOf,
+  type DeliveryOptions,
+  type Transports,
+} from './transports.js'
 
 /**
  * Route an approval request to a Worker (Human or AI Agent) and wait for response.
@@ -77,9 +85,10 @@ import type {
 export async function approve(
   request: string,
   target: ApproveTarget,
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> {
   const { via, timeout, context, escalate = false } = options
+  const transports = transportsOf(options)
 
   // Resolve a Role slot to its current filler before dispatching. Per
   // CONTEXT.md a Role resolves to its Person/Agent filler at invocation time.
@@ -120,7 +129,7 @@ export async function approve(
   }
 
   // Send the approval request and wait for response
-  const response = await sendApprovalRequest(channel, request, contacts, {
+  const response = await sendApprovalRequest(channel, request, contacts, transports, {
     ...(timeout !== undefined && { timeout }),
     ...(context !== undefined && { context }),
     approver,
@@ -164,7 +173,7 @@ approve.withContext = async (
     mitigations?: string[]
     alternatives?: string[]
   },
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> => {
   return approve(request, target, {
     ...options,
@@ -192,7 +201,7 @@ approve.withContext = async (
 approve.batch = async (
   requests: string[],
   target: ApproveTarget,
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult[]> => {
   return Promise.all(requests.map((request) => approve(request, target, options)))
 }
@@ -214,7 +223,7 @@ approve.withDeadline = async (
   request: string,
   target: ApproveTarget,
   deadline: Date,
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> => {
   const timeout = deadline.getTime() - Date.now()
   return approve(request, target, {
@@ -248,7 +257,7 @@ approve.withDeadline = async (
 approve.any = async (
   request: string,
   targets: ApproveTarget[],
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> => {
   if (targets.length === 0) throw new Error('approve.any() needs at least one approver')
 
@@ -282,7 +291,7 @@ approve.any = async (
 approve.all = async (
   request: string,
   targets: ApproveTarget[],
-  options: ApprovalOptions = {}
+  options: ApprovalOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult & { approvals: ApprovalResult[] }> => {
   const results = await Promise.all(targets.map((target) => approve(request, target, options)))
 
@@ -410,6 +419,7 @@ async function sendApprovalRequest(
   channel: ContactChannel,
   request: string,
   contacts: Contacts,
+  transports: Transports,
   options: {
     timeout?: number
     context?: Record<string, unknown>
@@ -423,16 +433,11 @@ async function sendApprovalRequest(
     throw new Error(`No ${channel} contact configured`)
   }
 
-  // Import transport functions dynamically to avoid circular dependencies
-  const { channelToTransport, sendViaTransport, hasTransport, resolveAddress } = await import(
-    './transports.js'
-  )
-
   const transport = channelToTransport(channel)
   const address = resolveAddress(contacts, channel)
 
   // If transport is registered, use it for real delivery
-  if (hasTransport(transport) && address) {
+  if (transports.has(transport) && address) {
     const { generateRequestId } = await import('./utils/id.js')
     const requestId = generateRequestId('apr')
 
@@ -456,7 +461,7 @@ async function sendApprovalRequest(
       ...(options.timeout !== undefined && { timeout: options.timeout }),
     }
 
-    const result = await sendViaTransport(transport, payload)
+    const result = await sendViaTransport(transport, payload, undefined, transports)
 
     if (result.success) {
       // For real transports, we need to wait for a response

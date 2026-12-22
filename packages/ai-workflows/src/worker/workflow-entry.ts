@@ -121,11 +121,11 @@ export class WorkflowEventSubscription extends RpcTarget {
 
 type Setup = ($: WorkflowContext) => void
 
-interface PendingEvent extends PendingWorkflowEvent {
+export interface PendingEvent extends PendingWorkflowEvent {
   timerId?: string
 }
 
-interface Failure {
+export interface Failure {
   record: WorkflowErrorRecord
   /** Removed when a retry starts, so one failure is never retried twice */
   source?: HandlerFailure
@@ -137,26 +137,26 @@ export class WorkflowEntry {
   started = false
   paused = false
 
-  private readonly initialContext: Record<string, unknown> | undefined
-  private readonly createdAt = Date.now()
-  private startedAt: number | undefined
+  protected readonly initialContext: Record<string, unknown> | undefined
+  protected createdAt = Date.now()
+  protected startedAt: number | undefined
   /** Identity of the current instance; observers of replaced instances are ignored */
   private run: object = {}
-  private readonly pending = new Map<string, PendingEvent>()
-  private failures: Failure[] = []
+  protected readonly pending = new Map<string, PendingEvent>()
+  protected failures: Failure[] = []
   private readonly listeners = new Set<WorkflowEventListener>()
   private errorListener: WorkflowErrorListener | undefined
-  private eventsEmitted = 0
-  private eventsProcessed = 0
-  private errorCount = 0
-  private lastEventAt: Date | null = null
+  protected eventsEmitted = 0
+  protected eventsProcessed = 0
+  protected errorCount = 0
+  protected lastEventAt: Date | null = null
 
   constructor(
     readonly id: string,
     private readonly setup: Setup,
     private readonly options: WorkflowOptions = {},
     name?: string,
-    private readonly declared: SerializableWorkflowDefinition | undefined = undefined,
+    protected readonly declared: SerializableWorkflowDefinition | undefined = undefined,
     /** Schedules that `$.every` cannot express, such as those with a timezone */
     private readonly schedules: readonly ScheduleRegistration[] = []
   ) {
@@ -175,7 +175,7 @@ export class WorkflowEntry {
 
   async start(): Promise<void> {
     if (this.started) return
-    await this.instance.start()
+    await this.startSchedules()
     this.started = true
     this.paused = false
     this.startedAt = Date.now()
@@ -237,7 +237,8 @@ export class WorkflowEntry {
       ...this.options,
       ...(this.initialContext && { context: this.initialContext }),
     }
-    const entry = new WorkflowEntry(id, this.setup, options, name, this.declared, this.schedules)
+    const Entry = this.constructor as typeof WorkflowEntry
+    const entry = new Entry(id, this.setup, options, name, this.declared, this.schedules)
     entry.replaceContext(copyValue(this.instance.state.context))
     return entry
   }
@@ -366,18 +367,37 @@ export class WorkflowEntry {
 
   // ==================== Internals ====================
 
-  private build(): WorkflowInstance {
+  // HostedWorkflow overrides what depends on the timers and memory of one process.
+
+  protected async startSchedules(): Promise<void> {
+    await this.instance.start()
+  }
+
+  protected sent(event: string, data: unknown): void {
+    this.eventsEmitted++
+    this.lastEventAt = new Date()
+    for (const listener of [...this.listeners]) this.notify(() => listener(event, data))
+  }
+
+  /** All handlers of a sent event have settled */
+  protected processed(): void {
+    this.eventsProcessed++
+  }
+
+  protected notify(call: () => unknown): void {
+    notify(call)
+  }
+
+  protected build(): WorkflowInstance {
     const run = {}
     this.run = run
     const observer: WorkflowObserver = {
       onEvent: (event, data) => {
         if (this.run !== run) return
-        this.eventsEmitted++
-        this.lastEventAt = new Date()
-        for (const listener of [...this.listeners]) notify(() => listener(event, data))
+        this.sent(event, data)
       },
       onProcessed: () => {
-        if (this.run === run) this.eventsProcessed++
+        if (this.run === run) this.processed()
       },
       onFailure: (failure) => {
         if (this.run === run) this.fail(failure)
@@ -403,7 +423,7 @@ export class WorkflowEntry {
     return instance
   }
 
-  private fail(failure: HandlerFailure): void {
+  protected fail(failure: HandlerFailure): void {
     const error = toError(failure.error)
     this.errorCount++
     this.failures.push({
@@ -416,7 +436,7 @@ export class WorkflowEntry {
       source: failure,
     })
     const listener = this.errorListener
-    if (listener) notify(() => listener(error))
+    if (listener) this.notify(() => listener(error))
   }
 
   private halt(): void {
@@ -434,14 +454,14 @@ export class WorkflowEntry {
     })
   }
 
-  private replaceContext(context: Record<string, unknown>): void {
+  protected replaceContext(context: Record<string, unknown>): void {
     // $.state refers to this object, so update it in place.
     const current = this.instance.state.context
     for (const key of Object.keys(current)) delete current[key]
     Object.assign(current, context)
   }
 
-  private arm(event: PendingEvent): void {
+  protected arm(event: PendingEvent): void {
     if (event.timerId !== undefined) return
     const cancel = setLocalTimeout(() => {
       this.disarm(event)
@@ -451,7 +471,7 @@ export class WorkflowEntry {
     event.timerId = registerTimer(this.id, cancel)
   }
 
-  private disarm(event: PendingEvent): void {
+  protected disarm(event: PendingEvent): void {
     if (event.timerId === undefined) return
     unregisterTimer(event.timerId)
     delete event.timerId
@@ -461,6 +481,24 @@ export class WorkflowEntry {
     for (const event of this.pending.values()) this.disarm(event)
     this.pending.clear()
   }
+}
+
+/** Where WorkflowServiceCore keeps its workflows. A Map is one. */
+export interface WorkflowRegistry {
+  readonly size: number
+  has(id: string): boolean
+  get(id: string): WorkflowEntry | undefined
+  set(id: string, entry: WorkflowEntry): unknown
+  delete(id: string): boolean
+  clear(): void
+  keys(): Iterable<string>
+  values(): Iterable<WorkflowEntry>
+}
+
+/** @internal What replaces the memory and timers of WorkflowServiceCore */
+export interface WorkflowHost {
+  workflows: WorkflowRegistry
+  Entry: typeof WorkflowEntry
 }
 
 // ==================== Validation ====================
@@ -626,7 +664,7 @@ function toError(error: unknown): Error {
 }
 
 /** Run a listener without letting its failure reach the workflow */
-function notify(call: () => unknown): void {
+export function notify(call: () => unknown): void {
   const report = (error: unknown) => getLogger().error('[workflow] Listener failed:', error)
   try {
     Promise.resolve(call()).catch(report)
@@ -636,7 +674,7 @@ function notify(call: () => unknown): void {
 }
 
 /** RPC disposes callback stubs when a call returns, so keep a duplicate */
-function retain<T extends (...args: never[]) => unknown>(callback: T): T {
+export function retain<T extends (...args: never[]) => unknown>(callback: T): T {
   const stub = callback as T & { dup?: () => T }
   return typeof stub.dup === 'function' ? stub.dup() : callback
 }
