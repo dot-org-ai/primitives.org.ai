@@ -16,7 +16,7 @@
  * ```
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   configure,
   resetContext,
@@ -37,6 +37,13 @@ import { captureOperation } from '../src/batch-map.js'
 // Memory adapter for testing - simulates batch processing locally
 // Import from .ts file for proper vite resolution
 import { configureMemoryAdapter, clearBatches } from '../src/batch/memory.ts'
+
+// These tests cover how operations are batched, not the model, so text generation
+// is local. Live generation is covered by batch-blog-posts and blog-generation.
+vi.mock('../src/generate.js', async (importActual) => ({
+  ...(await importActual<typeof import('../src/generate.js')>()),
+  generateText: vi.fn(async ({ prompt }: { prompt: string }) => ({ text: `Text for: ${prompt}` })),
+}))
 
 // ============================================================================
 // Tests
@@ -262,6 +269,7 @@ describe('Implicit Batch Processing', () => {
       results.forEach((result) => {
         expect(typeof result).toBe('string')
       })
+      expect(results).toEqual(items.map((item) => `Text for: Write about: ${item}`))
     })
 
     it('supports iteration over results', async () => {
@@ -287,7 +295,7 @@ describe('Implicit Batch Processing', () => {
         collected.push(result)
       }
 
-      expect(collected).toHaveLength(2)
+      expect(collected).toEqual(items.map((item) => `Text for: Generate: ${item}`))
     })
   })
 
