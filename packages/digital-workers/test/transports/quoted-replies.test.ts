@@ -7,9 +7,9 @@ import { createHumanRequestProcessor, InMemoryRequestStore } from '../../src/run
 import {
   createEmailTransportWithProvider,
   generateApprovalEmail,
-  parseApprovalReply,
   type EmailMessage,
 } from '../../src/transports/email.js'
+import { parseApprovalReply } from './verified.js'
 import { htmlToText } from '../../src/transports/email-reply.js'
 
 const parse = (text: string, sent?: ReturnType<typeof generateApprovalEmail>) =>
@@ -192,7 +192,7 @@ it.each(Object.entries(htmlStyles).filter(([name]) => name !== unmarked))(
     const quote = style(/<body>([\s\S]*)<\/body>/.exec(sent.html)![1]!)
     const reply = (own: string) =>
       parseApprovalReply(
-        { from: '', to: '', subject: '', html: `<div>${own}</div>${quote}` },
+        { from: 'ann@example.com', to: '', subject: '', html: `<div>${own}</div>${quote}` },
         { sent }
       )
     expect(reply('Approved')).toMatchObject({ approved: true, requestId: 'apr_1' })
@@ -375,7 +375,13 @@ describe('a line under the approval, taken from the request, is checked and kept
         const quote = style(/<body>([\s\S]*)<\/body>/.exec(sent.html)![1]!)
         const html = `<div>Approved<br>${escape(line)}</div>${quote}`
         const text = numbers.pick([undefined, `Approved\n${line}\n\n${mark(sent.text)}`])
-        const email = { from: '', to: '', subject: '', html, ...(text !== undefined && { text }) }
+        const email = {
+          from: 'ann@example.com',
+          to: '',
+          subject: '',
+          html,
+          ...(text !== undefined && { text }),
+        }
         check(parseApprovalReply(email, { sent }), line, html)
       }
     }
@@ -790,6 +796,7 @@ describe('HumanRequestProcessor', () => {
         type: 'email_reply',
         requestId: requestId!,
         from: 'ann@example.com',
+        verifiedDomain: 'example.com',
         content,
       })
     const text = outbox[0]!.text!

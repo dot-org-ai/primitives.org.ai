@@ -8,8 +8,8 @@ import { registerTransport } from '../../src/transports.js'
 import {
   createEmailTransportWithProvider,
   generateApprovalEmail,
-  parseApprovalReply,
 } from '../../src/transports/email.js'
+import { parseApprovalReply } from './verified.js'
 import { createSlackTransport } from '../../src/transports/slack.js'
 
 const parse = (text: string, subject = 'Re: Approval Required') =>
@@ -331,7 +331,13 @@ describe('HumanRequestProcessor', () => {
       transport: 'email',
     })
     const reply = (content: string, from: string | undefined = 'ann@example.com') =>
-      processor.handleWebhook('email', { type: 'email_reply', requestId: id, from, content })
+      processor.handleWebhook('email', {
+        type: 'email_reply',
+        requestId: id,
+        from,
+        verifiedDomain: 'example.com',
+        content,
+      })
     return { store, processor, onComplete, id, reply }
   }
 

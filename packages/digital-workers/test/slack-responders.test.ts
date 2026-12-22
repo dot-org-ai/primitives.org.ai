@@ -175,6 +175,7 @@ it('lets named responders decide a request to a group address', async () => {
       type: 'email_reply',
       requestId: requestId!,
       from,
+      verifiedDomain: 'example.com',
       content: 'APPROVED',
     })
   expect((await reply('finance@example.com')).success).toBe(false)

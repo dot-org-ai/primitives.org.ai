@@ -44,8 +44,8 @@ Request and notification emails now escape the keys and values of `context` and
 pending when there is no decision, where it used to record a rejection. It also
 refuses an email reply that is not from the address that was asked, or that names
 another request, and an approval response whose `approved` is not a boolean. The
-From header can be forged, so verify the sender (SPF, DKIM or DMARC) first. For a
-group address or a delegate, check who may decide and pass an `approval_response`.
+From header can be forged, so an email reply also needs `verifiedDomain`, the domain that
+passed DMARC. For a group address or a delegate, name each person in `responders`.
 
 `EmailTransport.toApprovalResult` throws when the reply contains no decision, where
 it used to return a rejection. An email that names two request IDs now yields none.
