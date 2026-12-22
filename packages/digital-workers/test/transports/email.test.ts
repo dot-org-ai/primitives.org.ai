@@ -347,6 +347,7 @@ describe('EmailTransport', () => {
       ['REJECTED\n\n予算を超えています', false],
       ['Approved 👍🏽', undefined],
       ['APPROVED\n\n👎', undefined],
+      ['APPROVED\n\nDon´t pay it', undefined],
       ['APPROVED\n\nPerò non oggi', undefined],
       ['APPROVED\n\nPero\u0300 domani', undefined],
       ['APPROVED\n\n金曜日以降', undefined],
@@ -375,6 +376,123 @@ describe('EmailTransport', () => {
         html: '<p>APPROVED</p><p>Très bien, José 👩‍💻 &#233;&#x1F389;</p>',
       })
       expect(result).toMatchObject({ approved: true, notes: 'Très bien, José 👩‍💻 é🎉' })
+    })
+
+    describe('with HTML entities', () => {
+      const parse = (html: string, text?: string) =>
+        transport.parseReply({
+          from: 'manager@example.com',
+          verifiedDomain: 'example.com',
+          to: 'approvals@example.com',
+          subject: 'Re: Approval',
+          html,
+          ...(text !== undefined && { text }),
+        })
+
+      it.each([
+        [
+          'Merci &agrave; tous, &laquo;&nbsp;Zo&euml;&nbsp;&raquo; &ndash; &Uuml;ber',
+          'Merci à tous, « Zoë » – Über',
+        ],
+        [
+          'Stra&szlig;e &euro;5 &frac12; &yuml; &amp; &lt;b&gt; &quot;a&quot;',
+          'Straße €5 ½ ÿ & <b> "a"',
+        ],
+        ['&#233; &#xE9; &#8364; &#128;', 'é é € €'],
+        [
+          'R&D and Q&A; see https://example.com/?a=1&amp;copy=2',
+          'R&D and Q&A; see https://example.com/?a=1&copy=2',
+        ],
+      ])('should decode %j', (html, notes) => {
+        expect(parse(`<p>APPROVED</p><p>${html}</p>`)).toMatchObject({ approved: true, notes })
+      })
+
+      it.each([
+        // Known entities, which spell a condition
+        'Per&ograve; domani',
+        'Per&#242; domani',
+        'Don&#146;t pay it',
+        'Don&acute;t pay it',
+        'n&shy;ot today',
+        'b&zwnj;ut later',
+        '&quot;not&quot; today',
+        '&iquest;Seguro&#63;',
+        '&#128078;',
+        // Encoded twice, by one or both forms
+        'Per&amp;ograve; domani',
+        'Per&#38;ograve; domani',
+        'Per&amp;amp;ograve; domani',
+        'Per&amp;#242; domani',
+        'Per&amp;ograve domani',
+        // Without a semicolon, which browsers accept for some
+        'Per&ograve domani',
+        'Per&#242 domani',
+        'Per&#xF2 domani',
+        '&gt but not today',
+        // Not known here, or not valid
+        'Per&ogravE; domani',
+        'n&omicron;t today',
+        '&not; today',
+        'n&ZeroWidthSpace;ot today',
+        '&#0;',
+        '&#x110000;',
+        '&#55357;',
+        '&#99999999999;',
+        '&#38;gt; but not today',
+        '&amp;gt; Friday',
+        // Signs that could be taken for markup or a new line
+        '&lt;p hidden&gt;not today&lt;/p&gt;',
+        '&lt;!-- not today --&gt;',
+        '&#60;s&#62;not today&#60;/s&#62;',
+        '&lt;blockquote&gt;not today',
+        'Thanks&#10;not today',
+        'Thanks&NewLine;not today',
+        // In the description of an image, or a field
+        '<img alt="Per&ograve; domani">',
+        '<img alt="n&omicron;t today">',
+        '<input value="n&omicron;t today">',
+      ])('should take no decision from APPROVED with %j', (html) => {
+        for (const reply of [
+          parse(`<p>APPROVED</p><p>${html}</p>`),
+          parse(`<p>APPROVED ${html}</p>`),
+          parse(`<p>APPROVED</p><p>${html}</p>`, 'APPROVED'),
+        ]) {
+          expect(reply.isApprovalResponse).toBe(false)
+          expect(reply).not.toHaveProperty('approved')
+        }
+      })
+
+      it.each([
+        'APPROVED&#10;REJECTED',
+        'Hold on&#10;APPROVED',
+        '&gt;&#10;APPROVED',
+        'not&NewLine;APPROVED',
+        '&lt;s&gt;APPROVED&lt;/s&gt;',
+        '&amp;lt;br&amp;gt;APPROVED',
+        '&quot;APPROVED&quot; is what Bob said',
+        '&nbsp;APPROVED&#63;',
+        '&foo;APPROVED',
+        'APPR&Omicron;VED',
+        '<span style="display&colon;none">APPROVED</span>',
+        '<span style="display&#58none">APPROVED</span>',
+        'REJECTED &foo;',
+      ])('should take no decision from %j', (html) => {
+        expect(parse(html)).not.toHaveProperty('approved')
+      })
+
+      it('should take no decision from entities in the plain text', () => {
+        for (const text of ['Per&ograve; domani', 'Per&#242; domani', 'Per&ograve domani']) {
+          expect(parse('', `APPROVED\n\n${text}`)).not.toHaveProperty('approved')
+        }
+      })
+
+      it('should ignore an unknown entity in the quoted request', () => {
+        const quote = '<blockquote>Fix the &amp;foo; entity &bigstar;</blockquote>'
+        expect(parse(`<p>APPROVED</p>${quote}`).approved).toBe(true)
+        expect(
+          parse(`<p>REJECTED &ndash; trop cher, d&eacute;sol&eacute;</p>${quote}`)
+        ).toMatchObject({ approved: false, notes: expect.stringContaining('trop cher, désolé') })
+      })
     })
 
     it('should handle non-approval emails', () => {
