@@ -5557,3 +5557,37 @@ Strict TS5.9.3 and erased originals scoped Node/Bun2/2, malformed
 un-narrowed helper TS18048 never executed. Separate expected phase
 model tags source and destination own presence, no prototype/species,
 host or boundary/payload changes; exact candidate verification later.
+
+### Exact sparse mapping and common phase hold
+
+P `9b37922390b110698756690334a0ff52e9442614` / RPC
+`84cc9cff64aad9add7ee7a5738083ff4412af904`, archive
+`sparse-map-audit.GLFybh`: exact
+`structural-esm-linked-sparse-array-map.test.mjs structural-esm-linked-sparse-array-map-oracle.test.mjs`
+Node/Bun4/4 each, isolated durable-follow-up/local fixtures, peer
+byte-identical. Exact decoder rejects wrong optional shape, missing
+first guard, other uses and more than one bounded exception. Same
+scalar/seen but actual hole skip versus guarded undefined callback.
+Prepared 20s broad nonterminal at audit, no duplicate full.
+
+Common independent dense/sparse phase `519cd000fd756fb8c3d679a46f39cd82353b4896`,
+Node/Bun1/1, eight previous execution/static shapes and six forgeries.
+Exact role of fresh result/captured length, monotonic callback frames,
+presence/guard and indexed put, no continuation or publication after
+abrupt. Check conjunction includes original peer oracle. Not a
+runtime proof or new admission.
+
+Read-only bounded Filter assessment: mapClosedIndexed currently
+allocates destination at captured input length and writes the same
+index unconditionally for each present visit. Existing source cursor,
+own indexed storage, scalar invocation and abrupt prefix are shareable;
+Filter needs one intentional output strategy (fresh length0,
+append unchanged original value at independent destination index
+only on true) and explicit private boolean return (or sound
+boolean-only exact AST role), neither demonstrated today. Reuse
+a single cursor/callback transition, not host Array.filter or
+duplicate runner. A useful same-sum fixture accepts two equal values
+by predicate provenance or uses equal final sums with different
+accepted source indices; test a false in the middle, exact compact
+placement and prior/abrupt stop. No sparse/species/Boolean wire
+expansion or authored successor until scope confirmation.
