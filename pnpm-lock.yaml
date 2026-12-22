@@ -511,6 +511,9 @@ importers:
       ai-functions:
         specifier: workspace:*
         version: link:../ai-functions
+      digital-objects:
+        specifier: workspace:*
+        version: link:../digital-objects
       rpc.do:
         specifier: '*'
         version: 0.1.4

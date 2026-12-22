@@ -1,5 +1,13 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 
+// The value of miniflare's kCurrentWorker, which is not a direct dependency
+const kCurrentWorker = Symbol.for('miniflare.kCurrentWorker')
+const client = (tenant: string) => ({
+  name: kCurrentWorker,
+  entrypoint: 'TenantHost',
+  props: { tenant },
+})
+
 export default defineWorkersConfig({
   test: {
     // CRITICAL: Limit concurrency to prevent resource exhaustion
@@ -10,13 +18,25 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.jsonc' },
+        main: './test/fixtures/host.ts',
         miniflare: {
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
           durableObjects: {
-            PRODUCT_CATALOG: 'ProductCatalog',
+            PRODUCT_CATALOG: { className: 'ProductCatalogDO', useSQLite: true },
           },
+          // The one scope that ProductService.open() serves
+          bindings: {
+            PRODUCT_SCOPE: {
+              tenant: 'test-tenant',
+              env: 'test',
+              ns: 'shop',
+              branch: 'main',
+              variant: 'control',
+            },
+          },
+          // Two clients of one deployment
+          serviceBindings: { TENANT_A: client('a'), TENANT_B: client('b') },
         },
       },
     },

@@ -1,17 +1,15 @@
 /**
- * Worker Export Tests (RED phase)
+ * Worker Export Tests
  *
  * Tests for the /worker export that provides ProductService (WorkerEntrypoint)
  * with a connect() method that returns ProductServiceCore (RpcTarget).
  *
  * IMPORTANT: NO MOCKS - These tests run against real Durable Objects with SQLite persistence
  * using @cloudflare/vitest-pool-workers and miniflare.
- *
- * These tests should FAIL initially because src/worker.ts doesn't exist yet.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { env } from 'cloudflare:test'
+import { createExecutionContext, env } from 'cloudflare:test'
 
 // Types for the expected service interface
 interface ProductData {
@@ -109,7 +107,6 @@ interface ProductServiceCoreInterface {
 describe('ProductService (WorkerEntrypoint)', () => {
   describe('class structure', () => {
     it('should extend WorkerEntrypoint', async () => {
-      // This import should fail initially - worker.ts doesn't exist
       const { ProductService } = await import('../src/worker.js')
 
       // Verify the class exists and extends WorkerEntrypoint
@@ -139,9 +136,9 @@ describe('ProductServiceCore (RpcTarget)', () => {
       expect(typeof ProductServiceCore).toBe('function')
     })
 
-    it('should accept env in constructor', async () => {
+    it('should accept env and a grant in constructor', async () => {
       const { ProductServiceCore } = await import('../src/worker.js')
-      const core = new ProductServiceCore(env)
+      const core = new ProductServiceCore(env as any, { scope: (env as any).PRODUCT_SCOPE })
       expect(core).toBeDefined()
     })
   })
@@ -155,7 +152,7 @@ describe('ProductServiceCore via connect()', () => {
     const { ProductService } = await import('../src/worker.js')
 
     // Create a service instance via connect()
-    const worker = new ProductService({ env } as any, {} as any)
+    const worker = new ProductService(createExecutionContext(), env as any)
     service = worker.connect() as ProductServiceCoreInterface
   })
 
@@ -833,7 +830,7 @@ describe('ProductServiceCore integration with AI', () => {
 
   beforeEach(async () => {
     const { ProductService } = await import('../src/worker.js')
-    const worker = new ProductService({ env } as any, {} as any)
+    const worker = new ProductService(createExecutionContext(), env as any)
     service = worker.connect() as ProductServiceCoreInterface
   })
 
@@ -861,7 +858,7 @@ describe('Data Persistence', () => {
     const { ProductService } = await import('../src/worker.js')
 
     // First connection - create data
-    const worker1 = new ProductService({ env } as any, {} as any)
+    const worker1 = new ProductService(createExecutionContext(), env as any)
     const service1 = worker1.connect() as ProductServiceCoreInterface
     const created = await service1.create({
       name: 'Persistent Product',
@@ -871,7 +868,7 @@ describe('Data Persistence', () => {
     const createdId = created.id
 
     // Second connection - verify data persists
-    const worker2 = new ProductService({ env } as any, {} as any)
+    const worker2 = new ProductService(createExecutionContext(), env as any)
     const service2 = worker2.connect() as ProductServiceCoreInterface
     const retrieved = await service2.get(createdId)
 
@@ -885,7 +882,7 @@ describe('Error Handling', () => {
 
   beforeEach(async () => {
     const { ProductService } = await import('../src/worker.js')
-    const worker = new ProductService({ env } as any, {} as any)
+    const worker = new ProductService(createExecutionContext(), env as any)
     service = worker.connect() as ProductServiceCoreInterface
   })
 

@@ -1,8 +1,8 @@
 /**
  * Worker Export - WorkerEntrypoint for RPC access to Digital Products
  *
- * Exposes ProductServiceCore methods via Cloudflare RPC.
- * Uses in-memory storage for products, features, versions, and bundles.
+ * Exposes ProductServiceCore methods via Cloudflare RPC. Each scope keeps its
+ * products, features, versions and bundles in its own ProductCatalogDO.
  *
  * @example
  * ```typescript
@@ -26,8 +26,20 @@
  * @packageDocumentation
  */
 
-// @ts-expect-error cloudflare:workers is a Cloudflare Workers runtime module
-import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+/// <reference types="@cloudflare/workers-types" />
+
+import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+import { ascendingDates } from 'digital-objects/creation-times'
+import {
+  accepted,
+  bindOwner,
+  type Answer,
+  type Scope,
+  type ScopeGrant,
+  type ScopeOwners,
+} from 'digital-objects/scope'
+
+export type { Scope, ScopeGrant } from 'digital-objects/scope'
 
 // =============================================================================
 // Types
@@ -97,80 +109,63 @@ export interface ListOptions {
   order?: 'asc' | 'desc'
 }
 
-/**
- * DurableObjectNamespace type declaration for Cloudflare Workers
- */
-declare interface DurableObjectNamespace {
-  idFromName(name: string): DurableObjectId
-  idFromString(id: string): DurableObjectId
-  newUniqueId(): DurableObjectId
-  get(id: DurableObjectId): DurableObjectStub
-}
-
-declare interface DurableObjectId {
-  toString(): string
-}
-
-declare interface DurableObjectStub {
-  fetch(request: Request): Promise<Response>
-}
+// Cloudflare's generated RPC type narrows unknown payloads to never.
+type ProductCatalogStub = Pick<
+  ProductCatalogDO,
+  Exclude<keyof ProductCatalogDO, keyof DurableObject>
+>
 
 /**
  * Environment bindings for the worker
  */
 export interface Env {
   AI?: unknown
-  PRODUCT_CATALOG?: DurableObjectNamespace
+  PRODUCT_CATALOG: ScopeOwners<ProductCatalogStub>
+  /** The scope that ProductService serves. It refuses connections when this is absent. */
+  PRODUCT_SCOPE?: Scope
 }
 
 // =============================================================================
-// In-Memory Storage
+// ProductCatalogDO
 // =============================================================================
 
-// Global storage maps for persistence across open() calls
-const products = new Map<string, ProductData>()
-const features = new Map<string, FeatureData>()
-const versions = new Map<string, VersionData>()
-const bundles = new Map<string, BundleData>()
+const byCreation = (a: { createdAt: Date }, b: { createdAt: Date }) =>
+  a.createdAt.getTime() - b.createdAt.getTime()
+
+const missing = (kind: string, id: string) => ({ denied: `${kind} not found: ${id}` })
+
+/** Encoded as JSON, so that no product ID can imitate the boundary before the version. */
+const versionKey = (productId: string, version: string) =>
+  `version:${JSON.stringify([productId, version])}`
 
 /**
- * Generate a unique ID
- */
-function generateId(): string {
-  return crypto.randomUUID()
-}
-
-// =============================================================================
-// ProductServiceCore
-// =============================================================================
-
-/**
- * ProductServiceCore - RpcTarget with all product operations
+ * Durable Object that owns every product, feature, version and bundle in one scope.
  *
- * Provides CRUD for products, features, versions, and bundles.
+ * The host selects the instance, so nothing here accepts or reports a scope.
+ * Everything is read from storage, whose operations hold the input gate, so each
+ * check and its write happen in one owner turn.
  */
-export class ProductServiceCore extends RpcTarget {
-  private env: Env
+export class ProductCatalogDO extends DurableObject<Env> {
+  /** Never repeats, so that createdAt also gives the order of creation */
+  readonly #now = ascendingDates()
 
-  constructor(env: Env) {
-    super()
-    this.env = env
+  async #all<T extends { createdAt: Date }>(prefix: string): Promise<T[]> {
+    return [...(await this.ctx.storage.list<T>({ prefix })).values()].sort(byCreation)
   }
 
-  // ==================== Product CRUD ====================
+  #product(id: string): Promise<ProductData | undefined> {
+    return this.ctx.storage.get(`product:${id}`)
+  }
 
-  /**
-   * Create a new product
-   */
-  async create(data: Partial<ProductData>): Promise<ProductData> {
-    // Validate required fields
+  async create(data: Partial<ProductData>): Promise<Answer<ProductData>> {
     if (!data.name || !data.description || !data.version) {
-      throw new Error('Missing required fields: name, description, and version are required')
+      return {
+        denied: 'Missing required fields: name, description, and version are required',
+      }
     }
-
-    const now = new Date()
+    const now = this.#now()
     const product: ProductData = {
-      id: data.id || generateId(),
+      id: data.id || crypto.randomUUID(),
       name: data.name,
       description: data.description,
       version: data.version,
@@ -181,271 +176,163 @@ export class ProductServiceCore extends RpcTarget {
       ...(data.metadata !== undefined && { metadata: data.metadata }),
       ...(data.tags !== undefined && { tags: data.tags }),
     }
-
-    products.set(product.id, product)
-    return product
+    await this.ctx.storage.put(`product:${product.id}`, product)
+    return { value: product }
   }
 
-  /**
-   * Get a product by ID
-   */
   async get(id: string): Promise<ProductData | null> {
-    return products.get(id) || null
+    return (await this.#product(id)) ?? null
   }
 
-  /**
-   * Update a product
-   */
-  async update(id: string, data: Partial<ProductData>): Promise<ProductData> {
-    const existing = products.get(id)
-    if (!existing) {
-      throw new Error(`Product not found: ${id}`)
-    }
-
+  async update(id: string, data: Partial<ProductData>): Promise<Answer<ProductData>> {
+    const existing = await this.#product(id)
+    if (!existing) return missing('Product', id)
     const updated: ProductData = {
       ...existing,
-      ...(data as unknown as Record<string, unknown>),
+      ...data,
       id: existing.id, // ID cannot be changed
       createdAt: existing.createdAt, // createdAt cannot be changed
-      updatedAt: new Date(),
+      updatedAt: this.#now(),
       // Merge metadata if provided
-      ...(data.metadata ? { metadata: { ...existing.metadata, ...data.metadata } } : {}),
-    } as unknown as ProductData
-
-    products.set(id, updated)
-    return updated
+      ...(data.metadata && { metadata: { ...existing.metadata, ...data.metadata } }),
+    }
+    await this.ctx.storage.put(`product:${id}`, updated)
+    return { value: updated }
   }
 
-  /**
-   * Delete a product
-   */
   async delete(id: string): Promise<boolean> {
-    const exists = products.has(id)
-    if (!exists) {
-      return false
+    if (!(await this.#product(id))) return false
+    const features = (await this.#all<FeatureData>('feature:')).filter((f) => f.productId === id)
+    const versions = await this.listVersions(id)
+    const keys = [
+      `product:${id}`,
+      ...features.map((feature) => `feature:${feature.id}`),
+      ...versions.map(({ version }) => versionKey(id, version)),
+    ]
+    // One call accepts 128 keys. Writes started without waiting in between commit together.
+    const deletions: Promise<number>[] = []
+    for (let i = 0; i < keys.length; i += 128) {
+      deletions.push(this.ctx.storage.delete(keys.slice(i, i + 128)))
     }
-
-    // Cascade delete features
-    for (const [featureId, feature] of features) {
-      if (feature.productId === id) {
-        features.delete(featureId)
-      }
-    }
-
-    // Cascade delete versions
-    for (const [versionId, version] of versions) {
-      if (version.productId === id) {
-        versions.delete(versionId)
-      }
-    }
-
-    products.delete(id)
+    await Promise.all(deletions)
     return true
   }
 
-  /**
-   * List products with optional filtering
-   */
   async list(options?: ListOptions): Promise<ProductData[]> {
-    let result = Array.from(products.values())
+    let result = await this.#all<ProductData>('product:')
 
-    // Filter by status
-    if (options?.status) {
-      result = result.filter((p) => p.status === options.status)
-    }
+    if (options?.status) result = result.filter((p) => p.status === options.status)
+    if (options?.type) result = result.filter((p) => p.type === options.type)
 
-    // Filter by type
-    if (options?.type) {
-      result = result.filter((p) => p.type === options.type)
-    }
-
-    // Sort
-    if (options?.orderBy) {
-      const order = options.order || 'asc'
+    const orderBy = options?.orderBy
+    if (orderBy) {
+      const direction = options.order === 'desc' ? -1 : 1
       result.sort((a, b) => {
-        const aVal = (a as unknown as Record<string, unknown>)[options.orderBy!]
-        const bVal = (b as unknown as Record<string, unknown>)[options.orderBy!]
-
-        if (typeof aVal === 'string' && typeof bVal === 'string') {
-          return order === 'asc' ? aVal.localeCompare(bVal) : bVal.localeCompare(aVal)
-        }
-
-        if (aVal instanceof Date && bVal instanceof Date) {
-          return order === 'asc' ? aVal.getTime() - bVal.getTime() : bVal.getTime() - aVal.getTime()
-        }
-
+        const aVal = (a as unknown as Record<string, unknown>)[orderBy]
+        const bVal = (b as unknown as Record<string, unknown>)[orderBy]
+        if (typeof aVal === 'string' && typeof bVal === 'string')
+          return direction * aVal.localeCompare(bVal)
+        if (aVal instanceof Date && bVal instanceof Date)
+          return direction * (aVal.getTime() - bVal.getTime())
         return 0
       })
     }
 
-    // Pagination
     const offset = options?.offset || 0
-    const limit = options?.limit || result.length
-    result = result.slice(offset, offset + limit)
-
-    return result
+    return result.slice(offset, offset + (options?.limit || result.length))
   }
 
-  // ==================== Feature Operations ====================
-
-  /**
-   * Add a feature to a product
-   */
-  async addFeature(productId: string, featureData: Partial<FeatureData>): Promise<FeatureData> {
-    const product = products.get(productId)
-    if (!product) {
-      throw new Error(`Product not found: ${productId}`)
+  async addFeature(productId: string, data: Partial<FeatureData>): Promise<Answer<FeatureData>> {
+    if (!(await this.#product(productId))) return missing('Product', productId)
+    if (!data.name || !data.description) {
+      return { denied: 'Missing required fields: name and description are required' }
     }
-
-    if (!featureData.name || !featureData.description) {
-      throw new Error('Missing required fields: name and description are required')
-    }
-
-    const now = new Date()
+    const now = this.#now()
     const feature: FeatureData = {
-      id: featureData.id || generateId(),
-      name: featureData.name,
-      description: featureData.description,
-      status: featureData.status || 'draft',
+      id: data.id || crypto.randomUUID(),
+      name: data.name,
+      description: data.description,
+      status: data.status || 'draft',
       productId,
       createdAt: now,
       updatedAt: now,
-      ...(featureData.metadata !== undefined && { metadata: featureData.metadata }),
+      ...(data.metadata !== undefined && { metadata: data.metadata }),
     }
-
-    features.set(feature.id, feature)
-    return feature
+    await this.ctx.storage.put(`feature:${feature.id}`, feature)
+    return { value: feature }
   }
 
-  /**
-   * Update a feature
-   */
-  async updateFeature(featureId: string, data: Partial<FeatureData>): Promise<FeatureData> {
-    const existing = features.get(featureId)
-    if (!existing) {
-      throw new Error(`Feature not found: ${featureId}`)
-    }
-
-    const updated: FeatureData = {
-      ...existing,
-      ...data,
-      id: existing.id,
-      productId: existing.productId,
-      createdAt: existing.createdAt,
-      updatedAt: new Date(),
-    }
-
-    features.set(featureId, updated)
-    return updated
+  async updateFeature(featureId: string, data: Partial<FeatureData>): Promise<Answer<FeatureData>> {
+    const existing = await this.ctx.storage.get<FeatureData>(`feature:${featureId}`)
+    if (!existing) return missing('Feature', featureId)
+    const { id, productId, createdAt } = existing
+    const updated = { ...existing, ...data, id, productId, createdAt, updatedAt: this.#now() }
+    await this.ctx.storage.put(`feature:${id}`, updated)
+    return { value: updated }
   }
 
-  /**
-   * Remove a feature
-   */
   async removeFeature(featureId: string): Promise<boolean> {
-    return features.delete(featureId)
+    return this.ctx.storage.delete(`feature:${featureId}`)
   }
 
-  /**
-   * List features for a product
-   */
   async listFeatures(productId: string): Promise<FeatureData[]> {
-    return Array.from(features.values()).filter((f) => f.productId === productId)
+    return (await this.#all<FeatureData>('feature:')).filter((f) => f.productId === productId)
   }
 
-  // ==================== Version Operations ====================
-
-  /**
-   * Publish a new version
-   */
-  async publish(productId: string, versionStr: string, changelog?: string): Promise<VersionData> {
-    const product = products.get(productId)
-    if (!product) {
-      throw new Error(`Product not found: ${productId}`)
+  async publish(
+    productId: string,
+    version: string,
+    changelog?: string
+  ): Promise<Answer<VersionData>> {
+    if (!(await this.#product(productId))) return missing('Product', productId)
+    if (await this.getVersion(productId, version)) {
+      return { denied: `Version ${version} already exists for product ${productId}` }
     }
-
-    // Check for duplicate version
-    const existingVersion = Array.from(versions.values()).find(
-      (v) => v.productId === productId && v.version === versionStr
-    )
-    if (existingVersion) {
-      throw new Error(`Version ${versionStr} already exists for product ${productId}`)
-    }
-
-    const now = new Date()
-    const version: VersionData = {
-      id: generateId(),
+    const now = this.#now()
+    const published: VersionData = {
+      id: crypto.randomUUID(),
       productId,
-      version: versionStr,
+      version,
       status: 'published',
       createdAt: now,
       publishedAt: now,
       ...(changelog !== undefined && { changelog }),
     }
-
-    versions.set(version.id, version)
-    return version
+    await this.ctx.storage.put(versionKey(productId, version), published)
+    return { value: published }
   }
 
-  /**
-   * List versions for a product
-   */
   async listVersions(productId: string): Promise<VersionData[]> {
-    return Array.from(versions.values()).filter((v) => v.productId === productId)
+    // The key without its version: `version:["id",`
+    return this.#all(versionKey(productId, '').slice(0, -3))
   }
 
-  /**
-   * Get a specific version
-   */
-  async getVersion(productId: string, versionStr: string): Promise<VersionData | null> {
-    return (
-      Array.from(versions.values()).find(
-        (v) => v.productId === productId && v.version === versionStr
-      ) || null
-    )
+  async getVersion(productId: string, version: string): Promise<VersionData | null> {
+    return (await this.ctx.storage.get<VersionData>(versionKey(productId, version))) ?? null
   }
 
-  /**
-   * Deprecate a version
-   */
-  async deprecateVersion(productId: string, versionStr: string): Promise<VersionData> {
-    const version = Array.from(versions.values()).find(
-      (v) => v.productId === productId && v.version === versionStr
-    )
-
-    if (!version) {
-      throw new Error(`Version ${versionStr} not found for product ${productId}`)
-    }
-
-    version.status = 'deprecated'
-    versions.set(version.id, version)
-    return version
+  async deprecateVersion(productId: string, version: string): Promise<Answer<VersionData>> {
+    const existing = await this.getVersion(productId, version)
+    if (!existing) return { denied: `Version ${version} not found for product ${productId}` }
+    const deprecated: VersionData = { ...existing, status: 'deprecated' }
+    await this.ctx.storage.put(versionKey(productId, version), deprecated)
+    return { value: deprecated }
   }
 
-  // ==================== Bundle Operations ====================
-
-  /**
-   * Compose a bundle from multiple products
-   */
   async compose(
     name: string,
     productIds: string[],
     options?: Partial<BundleData>
-  ): Promise<BundleData> {
+  ): Promise<Answer<BundleData>> {
     if (!productIds || productIds.length === 0) {
-      throw new Error('Bundle must contain at least one product')
+      return { denied: 'Bundle must contain at least one product' }
     }
-
-    // Verify all products exist
     for (const productId of productIds) {
-      if (!products.has(productId)) {
-        throw new Error(`Product not found: ${productId}`)
-      }
+      if (!(await this.#product(productId))) return missing('Product', productId)
     }
-
-    const now = new Date()
+    const now = this.#now()
     const bundle: BundleData = {
-      id: generateId(),
+      id: crypto.randomUUID(),
       name,
       description: options?.description || '',
       productIds,
@@ -454,44 +341,135 @@ export class ProductServiceCore extends RpcTarget {
       ...(options?.pricing !== undefined && { pricing: options.pricing }),
       ...(options?.metadata !== undefined && { metadata: options.metadata }),
     }
-
-    bundles.set(bundle.id, bundle)
-    return bundle
+    await this.ctx.storage.put(`bundle:${bundle.id}`, bundle)
+    return { value: bundle }
   }
 
-  /**
-   * Get a bundle by ID
-   */
   async getBundle(bundleId: string): Promise<BundleData | null> {
-    return bundles.get(bundleId) || null
+    return (await this.ctx.storage.get<BundleData>(`bundle:${bundleId}`)) ?? null
   }
 
-  /**
-   * Update a bundle
-   */
-  async updateBundle(bundleId: string, data: Partial<BundleData>): Promise<BundleData> {
-    const existing = bundles.get(bundleId)
-    if (!existing) {
-      throw new Error(`Bundle not found: ${bundleId}`)
-    }
-
-    const updated: BundleData = {
-      ...existing,
-      ...data,
-      id: existing.id,
-      createdAt: existing.createdAt,
-      updatedAt: new Date(),
-    }
-
-    bundles.set(bundleId, updated)
-    return updated
+  async updateBundle(bundleId: string, data: Partial<BundleData>): Promise<Answer<BundleData>> {
+    const existing = await this.getBundle(bundleId)
+    if (!existing) return missing('Bundle', bundleId)
+    const { id, createdAt } = existing
+    const updated = { ...existing, ...data, id, createdAt, updatedAt: this.#now() }
+    await this.ctx.storage.put(`bundle:${id}`, updated)
+    return { value: updated }
   }
 
-  /**
-   * List all bundles
-   */
   async listBundles(): Promise<BundleData[]> {
-    return Array.from(bundles.values())
+    return this.#all('bundle:')
+  }
+}
+
+// =============================================================================
+// ProductServiceCore
+// =============================================================================
+
+/**
+ * ProductServiceCore - RpcTarget with all product operations
+ *
+ * Provides CRUD for products, features, versions, and bundles.
+ *
+ * The host supplies a grant from configuration or an authenticated session.
+ * The scope stays fixed for the connection and access is checked on every call.
+ */
+export class ProductServiceCore extends RpcTarget {
+  readonly #owner: () => Promise<ProductCatalogStub>
+
+  constructor(env: Env, grant: ScopeGrant) {
+    super()
+    this.#owner = bindOwner(env.PRODUCT_CATALOG, grant, 'PRODUCT_CATALOG to ProductCatalogDO')
+  }
+
+  /** Create a new product */
+  async create(data: Partial<ProductData>): Promise<ProductData> {
+    return accepted(await (await this.#owner()).create(data))
+  }
+
+  /** Get a product by ID */
+  async get(id: string): Promise<ProductData | null> {
+    return (await this.#owner()).get(id)
+  }
+
+  /** Update a product */
+  async update(id: string, data: Partial<ProductData>): Promise<ProductData> {
+    return accepted(await (await this.#owner()).update(id, data))
+  }
+
+  /** Delete a product with its features and versions */
+  async delete(id: string): Promise<boolean> {
+    return (await this.#owner()).delete(id)
+  }
+
+  /** List products with optional filtering */
+  async list(options?: ListOptions): Promise<ProductData[]> {
+    return (await this.#owner()).list(options)
+  }
+
+  /** Add a feature to a product */
+  async addFeature(productId: string, featureData: Partial<FeatureData>): Promise<FeatureData> {
+    return accepted(await (await this.#owner()).addFeature(productId, featureData))
+  }
+
+  /** Update a feature */
+  async updateFeature(featureId: string, data: Partial<FeatureData>): Promise<FeatureData> {
+    return accepted(await (await this.#owner()).updateFeature(featureId, data))
+  }
+
+  /** Remove a feature */
+  async removeFeature(featureId: string): Promise<boolean> {
+    return (await this.#owner()).removeFeature(featureId)
+  }
+
+  /** List features for a product */
+  async listFeatures(productId: string): Promise<FeatureData[]> {
+    return (await this.#owner()).listFeatures(productId)
+  }
+
+  /** Publish a new version */
+  async publish(productId: string, versionStr: string, changelog?: string): Promise<VersionData> {
+    return accepted(await (await this.#owner()).publish(productId, versionStr, changelog))
+  }
+
+  /** List versions for a product */
+  async listVersions(productId: string): Promise<VersionData[]> {
+    return (await this.#owner()).listVersions(productId)
+  }
+
+  /** Get a specific version */
+  async getVersion(productId: string, versionStr: string): Promise<VersionData | null> {
+    return (await this.#owner()).getVersion(productId, versionStr)
+  }
+
+  /** Deprecate a version */
+  async deprecateVersion(productId: string, versionStr: string): Promise<VersionData> {
+    return accepted(await (await this.#owner()).deprecateVersion(productId, versionStr))
+  }
+
+  /** Compose a bundle from multiple products */
+  async compose(
+    name: string,
+    productIds: string[],
+    options?: Partial<BundleData>
+  ): Promise<BundleData> {
+    return accepted(await (await this.#owner()).compose(name, productIds, options))
+  }
+
+  /** Get a bundle by ID */
+  async getBundle(bundleId: string): Promise<BundleData | null> {
+    return (await this.#owner()).getBundle(bundleId)
+  }
+
+  /** Update a bundle */
+  async updateBundle(bundleId: string, data: Partial<BundleData>): Promise<BundleData> {
+    return accepted(await (await this.#owner()).updateBundle(bundleId, data))
+  }
+
+  /** List all bundles */
+  async listBundles(): Promise<BundleData[]> {
+    return (await this.#owner()).listBundles()
   }
 }
 
@@ -503,19 +481,21 @@ export class ProductServiceCore extends RpcTarget {
  * ProductService - WorkerEntrypoint for RPC access
  *
  * Provides `open()` method that returns a ProductServiceCore instance
- * with all product management operations.
+ * with all product management operations. It serves the single scope in the
+ * PRODUCT_SCOPE variable. A host with several tenants authenticates each caller and
+ * constructs ProductServiceCore with that caller's grant.
  */
 export class ProductService extends WorkerEntrypoint<Env> {
-  // Declare env property from WorkerEntrypoint
-  declare env: Env
-
   /**
-   * Open the service and get an RPC-enabled service
+   * Open the service and get an RPC-enabled service.
+   * Takes no arguments. A caller must not be able to choose a scope.
    *
    * @returns ProductServiceCore instance for RPC calls
    */
   open(): ProductServiceCore {
-    return new ProductServiceCore(this.env)
+    const scope = this.env.PRODUCT_SCOPE
+    if (!scope) throw new Error('missing_scope: set the PRODUCT_SCOPE variable')
+    return new ProductServiceCore(this.env, { scope })
   }
 
   /**
