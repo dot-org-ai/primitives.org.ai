@@ -13,7 +13,9 @@
  * here stays unchanged.
  *
  * Prices come from the `language-models` catalog, by full id
- * (`'anthropic/claude-opus-4.5'`) or by alias (`'opus'`). A name that the
+ * (`'anthropic/claude-opus-4.5'`) or by alias (`'opus'`). Case, `provider:`
+ * instead of `provider/`, a missing provider, dashes for dots and a release
+ * date at the end (`'claude-opus-4-5-20251101'`) do not matter. A name that the
  * catalog lacks gets the default price of the {@link BudgetTracker}, which
  * knows some older provider ids. Any other name gets Sonnet rates and one
  * `console.warn`. The tracker's own `'default'` rate is lower, and an estimate
@@ -49,17 +51,33 @@ const SONNET_PRICING: ModelPricing = {
   outputPricePerMillion: 15,
 }
 
-/** Catalog prices by model id. The catalog has dollars per token, as strings. */
+/** One spelling for all forms of a model name: `Anthropic:claude-opus-4.5` -> `anthropic/claude-opus-4-5` */
+function normalize(model: string): string {
+  return model
+    .trim()
+    .toLowerCase()
+    .replace(/^([^/:]+):/, '$1/')
+    .replace(/[.@]/g, '-')
+}
+
+/** `anthropic/claude-opus-4-5` -> `claude-opus-4-5` */
+const withoutProvider = (name: string): string => name.slice(name.indexOf('/') + 1)
+
+/** Catalog prices by normalized id, with and without the provider. */
 const CATALOG_PRICING = new Map<string, ModelPricing>()
 for (const { id, pricing } of list()) {
   const prompt = Number(pricing.prompt)
   const completion = Number(pricing.completion)
   // A router has the price -1, because its price depends on the model it picks
   if (!(prompt >= 0 && completion >= 0)) continue
-  CATALOG_PRICING.set(id, {
+  // The catalog has dollars per token
+  const price = {
     inputPricePerMillion: prompt * 1_000_000,
     outputPricePerMillion: completion * 1_000_000,
-  })
+  }
+  const name = normalize(id)
+  CATALOG_PRICING.set(name, price)
+  if (!CATALOG_PRICING.has(withoutProvider(name))) CATALOG_PRICING.set(withoutProvider(name), price)
 }
 
 /**
@@ -96,12 +114,32 @@ const BUDGET_TRACKER_KNOWN_MODELS: ReadonlySet<string> = new Set([
  */
 const _warnedUnknownModels: Set<string> = new Set()
 
-/** The price of `model`, or undefined when the BudgetTracker has it. */
-function pricingFor(model: string): ModelPricing | undefined {
-  const found = CATALOG_PRICING.get(model) ?? CATALOG_PRICING.get(ALIASES[model] ?? '')
-  if (found || BUDGET_TRACKER_KNOWN_MODELS.has(model)) return found
+/** The catalog price of a normalized name: an id, or an alias of a model of the same provider. */
+function catalogPricing(name: string): ModelPricing | undefined {
+  const bare = withoutProvider(name)
+  const alias = Object.hasOwn(ALIASES, bare) ? normalize(ALIASES[bare]!) : undefined
+  const sameProvider = bare === name || alias?.startsWith(name.slice(0, -bare.length))
+  return (
+    CATALOG_PRICING.get(name) ??
+    CATALOG_PRICING.get(bare) ??
+    (alias && sameProvider ? CATALOG_PRICING.get(alias) : undefined)
+  )
+}
+
+/** The name to record usage under, and its price unless the BudgetTracker has it. */
+function pricingFor(model: string): { name: string; pricing?: ModelPricing } {
+  const name = normalize(model)
+  const found = catalogPricing(name)
+  if (found) return { name, pricing: found }
+
+  const tracked = withoutProvider(model.trim().toLowerCase().replace(':', '/'))
+  if (BUDGET_TRACKER_KNOWN_MODELS.has(tracked)) return { name: tracked }
+
+  const dateless = catalogPricing(name.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, ''))
+  if (dateless) return { name, pricing: dateless }
+
   warnUnknownModelOnce(model)
-  return SONNET_PRICING
+  return { name, pricing: SONNET_PRICING }
 }
 
 /**
@@ -152,9 +190,8 @@ export function estimateCostFromUsage(usage: unknown, model?: string): number {
     return 0.001
   }
 
-  const modelName = model ?? 'sonnet'
-  const pricing = pricingFor(modelName)
-  const tracker = new BudgetTracker(pricing ? { customPricing: { [modelName]: pricing } } : {})
-  tracker.recordUsage({ inputTokens: inT, outputTokens: outT, model: modelName })
+  const { name, pricing } = pricingFor(model ?? 'sonnet')
+  const tracker = new BudgetTracker(pricing ? { customPricing: { [name]: pricing } } : {})
+  tracker.recordUsage({ inputTokens: inT, outputTokens: outT, model: name })
   return tracker.getTotalCost()
 }

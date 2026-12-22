@@ -29,6 +29,27 @@ describe('estimateCostFromUsage', () => {
     expect(estimateCostFromUsage(million, alias)).toBeCloseTo(catalogCost(id))
   })
 
+  it.each([
+    ['Opus', 'anthropic/claude-opus-4.5'],
+    [' OPUS ', 'anthropic/claude-opus-4.5'],
+    ['Anthropic/Claude-Opus-4.5', 'anthropic/claude-opus-4.5'],
+    ['anthropic:opus', 'anthropic/claude-opus-4.5'],
+    ['anthropic:claude-opus-4.5', 'anthropic/claude-opus-4.5'],
+    ['openrouter:anthropic/claude-opus-4.5', 'anthropic/claude-opus-4.5'],
+    ['claude-opus-4.5', 'anthropic/claude-opus-4.5'],
+    ['claude-opus-4-5', 'anthropic/claude-opus-4.5'],
+    ['claude-opus-4-5-20251101', 'anthropic/claude-opus-4.5'],
+    ['anthropic:claude-opus-4-5-20251101', 'anthropic/claude-opus-4.5'],
+    ['claude-opus-4-1-20250805', 'anthropic/claude-opus-4.1'],
+    ['claude-opus-4-1@20250805', 'anthropic/claude-opus-4.1'],
+    ['anthropic/claude-opus-4-20250514', 'anthropic/claude-opus-4'],
+    ['gpt-5-2025-08-07', 'openai/gpt-5'],
+  ])('prices %j as %s', (name, id) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(estimateCostFromUsage(million, name)).toBeCloseTo(catalogCost(id))
+    expect(warn).not.toHaveBeenCalled()
+  })
+
   it('assumes Sonnet when no model is named', () => {
     expect(estimateCostFromUsage(million)).toBe(estimateCostFromUsage(million, 'sonnet'))
   })
@@ -38,15 +59,27 @@ describe('estimateCostFromUsage', () => {
     expect(estimateCostFromUsage(million, free.id)).toBe(0)
   })
 
-  it('keeps the BudgetTracker price of a model outside the catalog', () => {
+  it.each(['claude-3-sonnet-20240229', 'anthropic:Claude-3-Sonnet-20240229'])(
+    'keeps the BudgetTracker price of %s, which is outside the catalog',
+    (model) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(estimateCostFromUsage(million, model)).toBeCloseTo(18)
+      expect(warn).not.toHaveBeenCalled()
+    }
+  )
+
+  it('keeps the price of Claude 3 Opus', () => {
     expect(estimateCostFromUsage(million, 'claude-3-opus-20240229')).toBeCloseTo(90)
   })
 
   // The catalog gives a price of -1 to a router, whose price depends on the model it picks
-  it.each(['unheard-of', 'openrouter/auto'])('warns once and uses Sonnet rates for %s', (id) => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(estimateCostFromUsage(million, id)).toBeCloseTo(18)
-    estimateCostFromUsage(million, id)
-    expect(warn).toHaveBeenCalledOnce()
-  })
+  it.each(['unheard-of', 'openrouter/auto', 'acme:opus'])(
+    'warns once and uses Sonnet rates for %s',
+    (id) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(estimateCostFromUsage(million, id)).toBeCloseTo(18)
+      estimateCostFromUsage(million, id)
+      expect(warn).toHaveBeenCalledOnce()
+    }
+  )
 })
