@@ -10,47 +10,47 @@ This repository holds no evidence of production use, so nothing below is called 
 
 ### Five or more packages here depend on these
 
-| Package | Version | What it does | Tests | Used by |
-| --- | --- | --- | --- | --- |
-| [`ai-functions`](./packages/ai-functions) | 2.5.0 | Calls models through `ai`, `generateObject()` and `generateText()`, with batching, retries and budgets | 45 | 12 |
-| [`digital-objects`](./packages/digital-objects) | 1.1.0 | Stores nouns, verbs, things and actions; includes a Durable Object owner | 34 | 10 |
-| [`@org.ai/types`](./packages/types) | 2.5.0 | Foundation types | 9 | 10 |
-| [`digital-workers`](./packages/digital-workers) | 2.5.0 | One interface for people and AI agents | 32 | 7 |
-| [`ai-database`](./packages/ai-database) | 2.5.0 | Database interface with generation and search | 99 | 6 |
-| [`business-as-code`](./packages/business-as-code) | 2.5.0 | Describes a business: goals, processes, finance and metrics | 37 | 5 |
-| [`language-models`](./packages/language-models) | 2.5.0 | Lists models and resolves aliases | 5 | 5 |
-| [`org.ai`](./packages/org.ai) | 0.0.1 | Types for applications; re-exports `@org.ai/types` | 5 | 5 |
+| Package                                           | Version | What it does                                                                                           | Tests | Used by |
+| ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------ | ----- | ------- |
+| [`ai-functions`](./packages/ai-functions)         | 2.5.0   | Calls models through `ai`, `generateObject()` and `generateText()`, with batching, retries and budgets | 45    | 12      |
+| [`digital-objects`](./packages/digital-objects)   | 1.1.0   | Stores nouns, verbs, things and actions; includes a Durable Object owner                               | 34    | 10      |
+| [`@org.ai/types`](./packages/types)               | 2.5.0   | Foundation types                                                                                       | 9     | 10      |
+| [`digital-workers`](./packages/digital-workers)   | 2.5.0   | One interface for people and AI agents                                                                 | 32    | 7       |
+| [`ai-database`](./packages/ai-database)           | 2.5.0   | Database interface with generation and search                                                          | 99    | 6       |
+| [`business-as-code`](./packages/business-as-code) | 2.5.0   | Describes a business: goals, processes, finance and metrics                                            | 37    | 5       |
+| [`language-models`](./packages/language-models)   | 2.5.0   | Lists models and resolves aliases                                                                      | 5     | 5       |
+| [`org.ai`](./packages/org.ai)                     | 0.0.1   | Types for applications; re-exports `@org.ai/types`                                                     | 5     | 5       |
 
 ### One to four packages here depend on these
 
-| Package | Version | What it does | Tests | Used by |
-| --- | --- | --- | --- | --- |
-| [`ai-workflows`](./packages/ai-workflows) | 2.5.0 | Event-driven workflows, schedules and state machines | 50 | 4 |
-| [`digital-tools`](./packages/digital-tools) | 2.5.0 | Tool types and providers for people and agents | 28 | 4 |
-| [`ai-providers`](./packages/ai-providers) | 2.5.0 | Provider registry with Cloudflare AI Gateway support | 7 | 3 |
-| [`ai-evaluate`](./packages/ai-evaluate) | 3.0.0 | Runs generated or untrusted code in V8 isolates | 26 | 2 |
-| [`services-as-software`](./packages/services-as-software) | 2.5.0 | Defines services with endpoints, pricing and orders | 22 | 2 |
-| [`@graphdl/core`](./packages/graphdl) | 0.4.0 | TypeScript DSL for entity graphs | 19 | 2 |
-| [`digital-products`](./packages/digital-products) | 2.5.0 | Defines apps, APIs, content, sites and other products | 13 | 2 |
-| [`digital-tasks`](./packages/digital-tasks) | 2.5.0 | Task lifecycle, assignment and dependencies | 8 | 2 |
-| [`human-in-the-loop`](./packages/human-in-the-loop) | 2.5.0 | Human approval, review and escalation | 21 | 1 |
-| [`ai-props`](./packages/ai-props) | 2.5.0 | Fills in component props with AI | 19 | 1 |
-| [`autonomous-agents`](./packages/autonomous-agents) | 2.5.0 | Agents with roles, teams and goals | 18 | 1 |
-| [`ai-experiments`](./packages/ai-experiments) | 2.5.0 | A/B tests and parameter sweeps for AI variants | 5 | 1 |
-| [`@org.ai/authority`](./packages/authority) | 0.1.0 | Types that turn authority mistakes into compile errors | 0 | 1 |
+| Package                                                   | Version | What it does                                           | Tests | Used by |
+| --------------------------------------------------------- | ------- | ------------------------------------------------------ | ----- | ------- |
+| [`ai-workflows`](./packages/ai-workflows)                 | 2.5.0   | Event-driven workflows, schedules and state machines   | 50    | 4       |
+| [`digital-tools`](./packages/digital-tools)               | 2.5.0   | Tool types and providers for people and agents         | 28    | 4       |
+| [`ai-providers`](./packages/ai-providers)                 | 2.5.0   | Provider registry with Cloudflare AI Gateway support   | 7     | 3       |
+| [`ai-evaluate`](./packages/ai-evaluate)                   | 3.0.0   | Runs generated or untrusted code in V8 isolates        | 26    | 2       |
+| [`services-as-software`](./packages/services-as-software) | 2.5.0   | Defines services with endpoints, pricing and orders    | 22    | 2       |
+| [`@graphdl/core`](./packages/graphdl)                     | 0.4.0   | TypeScript DSL for entity graphs                       | 19    | 2       |
+| [`digital-products`](./packages/digital-products)         | 2.5.0   | Defines apps, APIs, content, sites and other products  | 13    | 2       |
+| [`digital-tasks`](./packages/digital-tasks)               | 2.5.0   | Task lifecycle, assignment and dependencies            | 8     | 2       |
+| [`human-in-the-loop`](./packages/human-in-the-loop)       | 2.5.0   | Human approval, review and escalation                  | 21    | 1       |
+| [`ai-props`](./packages/ai-props)                         | 2.5.0   | Fills in component props with AI                       | 19    | 1       |
+| [`autonomous-agents`](./packages/autonomous-agents)       | 2.5.0   | Agents with roles, teams and goals                     | 18    | 1       |
+| [`ai-experiments`](./packages/ai-experiments)             | 2.5.0   | A/B tests and parameter sweeps for AI variants         | 5     | 1       |
+| [`@org.ai/authority`](./packages/authority)               | 0.1.0   | Types that turn authority mistakes into compile errors | 0     | 1       |
 
 ### No package here depends on these
 
-| Package | Version | What it does | Tests |
-| --- | --- | --- | --- |
-| [`autonomous-startups`](./packages/autonomous-startups) | 0.2.0 | Composes a startup from the other primitives | 11 |
-| [`ai-tests`](./packages/ai-tests) | 2.5.0 | Assertions and a small test runner over RPC | 7 |
-| [`digital-specs`](./packages/digital-specs) | 0.1.0 | Compiles readable specifications and replays evidence; private | 7 |
-| [`ai-primitives`](./packages/ai-primitives) | 2.0.2 | Umbrella that re-exports 17 packages | 6 |
-| [`@org.ai/config`](./packages/config) | 0.0.2 | ESLint and TypeScript presets, used by the workspace root | 3 |
-| [`worklists`](./packages/worklists) | 0.1.0 | Ordered views of the work a worker can see | 2 |
-| [`digital-sites`](./packages/digital-sites) | 0.1.0 | A site as code; types only | 0 |
-| [`hypothesis-evidence`](./packages/hypothesis-evidence) | 0.1.0 | Hypotheses, experiments and stage gates; types only | 0 |
+| Package                                                 | Version | What it does                                                   | Tests |
+| ------------------------------------------------------- | ------- | -------------------------------------------------------------- | ----- |
+| [`autonomous-startups`](./packages/autonomous-startups) | 0.2.0   | Composes a startup from the other primitives                   | 11    |
+| [`ai-tests`](./packages/ai-tests)                       | 2.5.0   | Assertions and a small test runner over RPC                    | 7     |
+| [`digital-specs`](./packages/digital-specs)             | 0.1.0   | Compiles readable specifications and replays evidence; private | 7     |
+| [`ai-primitives`](./packages/ai-primitives)             | 2.0.2   | Umbrella that re-exports 17 packages                           | 6     |
+| [`@org.ai/config`](./packages/config)                   | 0.0.2   | ESLint and TypeScript presets, used by the workspace root      | 3     |
+| [`worklists`](./packages/worklists)                     | 0.1.0   | Ordered views of the work a worker can see                     | 2     |
+| [`digital-sites`](./packages/digital-sites)             | 0.1.0   | A site as code; types only                                     | 0     |
+| [`hypothesis-evidence`](./packages/hypothesis-evidence) | 0.1.0   | Hypotheses, experiments and stage gates; types only            | 0     |
 
 ## Near-term work
 
