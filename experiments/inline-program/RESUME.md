@@ -4937,3 +4937,23 @@ Native scalar/calls observations and private held Reference phases
 are separate. Scoped Node/Bun `structural-esm-linked-owned-compound-oracle.test.mjs`
 2/2 each; dormant unknown computed key TS7053 never native.
 No host, object inputs, escape, or wire change.
+
+### Exact linked own compound audit
+
+P `f5262afc4826aeeb977d132c70029e100eb29e02` / RPC
+`5294460cd59f875829ae643a75241fef260af93a`, independent frozen
+archive `owned-compound-audit.9IHecA`, scoped Node/Bun
+`structural-esm-linked-owned-compound.test.mjs
+structural-esm-linked-owned-compound-oracle.test.mjs` each 4/4,
+held byte-identical. Independent authored native expectation,
+actual compiled/neutral/socketless pair and malformed checks.
+Prepared broader run nonterminal; no duplicate broad.
+
+Next meaningful composition after common evidence: lift retained own
+Reference across already owned async RHS/pulse using the current
+resumable body mechanism, no hook, new object input, or authority.
+Explicit held pre-release Get/stable receiver and occurrence; exact
+resumption then Put after RHS success, or retain prior RHS write and
+no Put/publication on reject. If portable implementation cannot reuse
+both existing declared mechanisms, do not substitute another isolated
+fixture runner.
