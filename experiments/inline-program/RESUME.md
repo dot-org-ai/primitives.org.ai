@@ -5802,3 +5802,33 @@ same slots/visited values and distinct callback frames, no extra
 result allocation or terminal publication on abrupt. Implementer
 has separate exact raw connector already; no need duplicate
 production/evidence code. Neither hold changed source/runtime.
+
+### Exact route derivation and pipeline evidence audit
+
+RPC `f753a24bdc16d6db7540877361e82936b16b5fcb` / unchanged P
+`c2a78667eb19de202843c46e3beb72d134383489`, isolated
+`cyclic-route-audit.ZCIFgi`, only scoped Node/Bun
+`structural-program-route-derivation.test.mjs`,
+`structural-program-route-derivation-held.test.mjs`,
+`structural-esm-array-pipeline-custody.test.mjs`,
+`structural-esm-linked-array-map-reduce.test.mjs`, 5/5 each
+with local fixture paths and DO_NOT_TRACK. Route hold and self-test
+byte-identical. Ten exact authored/pinned routes plus 14 forged
+projections; denied named original/artifact do not evaluate, checked
+inert resolver probe separately. Actual pipeline combines exact
+canonical/neutral/socketless and independent previous peer witness;
+integrated connector separate from optional auditor connector.
+Prepared broad pending. No runtime/wire changes or authority.
+
+Next ordinary parameter-default read-only assessment: legacy RPC
+bounded-recursion already calls the lazy withUndefinedBindingDefault
+helper, with native/pair tests distinguishing omitted versus explicit
+undefined (raw argument count untouched), supplied zero, and prior
+formal/TDZ in bounded separate profiles. Linked ordinary scalar
+prepareScalarCall has exact arity and no initializer phase; no
+admission implied. Worth reusing the same tiny undefined selection
+in neutral ownership, preserving exact old artifact bytes and effect
+order; one scalar named parameter, same-owner known initializer
+leaf with held side effect and optional numeric throw before body,
+no destructuring/rest/arbitrary calls, general undefined transport
+or owner authority. No new authored fixtures until exact alignment.
