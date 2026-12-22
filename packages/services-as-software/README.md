@@ -172,6 +172,48 @@ const translate = aws.service('translate')
 const result = await translate.do('translate', { text: 'Hello', to: 'es' })
 ```
 
+## Service disputes
+
+In the `./v3` API, `handle.dispute(reason)` moves a delivered invocation to
+`ESCALATED_TO_HUMAN_REVIEW`, where it waits. Closing it takes a ruling from a
+reviewer who is not the buyer, seller, caller or service.
+
+```typescript
+import {
+  AiDatabaseDisputeRepo,
+  completeDisputeRemedy,
+  configureDisputeAuthority,
+  configureDisputeRepo,
+  decideDispute,
+  loadDispute,
+} from 'services-as-software/v3'
+
+// At startup. Spread DisputeRepoSchema into the DB() schema.
+configureDisputeRepo(new AiDatabaseDisputeRepo(db))
+configureDisputeAuthority({ authorizeDecision, confirmRemedy })
+
+// In any process, once the host has authenticated the reviewer.
+const { reviews } = await loadDispute(invocationId)
+await decideDispute(invocationId, {
+  reviewRef: reviews.at(-1).$id,
+  decidedBy: 'worker:arbiter',
+  evidence: ['doc:invoice', 'doc:delivery-log'],
+  rationale: 'The invoice shows a double charge.',
+  remedy: { kind: 'refund', amount: { amount: 4000n, currency: 'USD' } },
+})
+await completeDisputeRemedy(invocationId, 'refund:1')
+```
+
+- `no-refund` moves the invocation to `CLOSED`. A refund moves it to `REFUNDED`
+  once `confirmRemedy` accepts the receipt. This package does not pay refunds.
+- A refund needs a `refundContract` and cannot exceed the outcome contract's
+  amount. Both are fixed when the service is invoked.
+- A review lasts 14 days, or `oversight.maxDwell.ESCALATED_TO_HUMAN_REVIEW` up to
+  30 days. After that the invocation returns to `DISPUTED`, and
+  `escalateDispute` requests a new review.
+- Without a configured authority, no ruling is accepted. The default repository
+  is process-local, so configure a durable one to keep disputes across restarts.
+
 ## Features
 
 - **Type-safe** - Full TypeScript support with comprehensive types

@@ -91,8 +91,8 @@ export interface MarketplaceListingRendered {
  * Service. Always populated by `Service.publish()` from `service.archetype`.
  *
  * Catalog search uses the name, promise and description copied from the
- * Service at publication. Audience filters match the primary audience,
- * the first entry when the Service declares several.
+ * Service at publication. Audience filters match every audience the Service
+ * serves (see {@link listingAudiences}).
  */
 export interface MarketplaceListing {
   readonly $id: string
@@ -102,7 +102,10 @@ export interface MarketplaceListing {
   readonly name: string
   readonly promise: string
   readonly description?: string
+  /** Primary audience, the first one the Service declares. */
   readonly audience: Audience
+  /** Every audience, primary first. Absent when the Service serves only one. */
+  readonly audiences?: readonly Audience[]
 
   readonly archetype: ServiceArchetypeRef
   readonly visibility: MarketplaceVisibility
@@ -112,4 +115,11 @@ export interface MarketplaceListing {
   readonly rendered: MarketplaceListingRendered
   readonly provenance: MarketplaceListingProvenance
   readonly runtimeUnitRef: string
+}
+
+/** Every audience a listing serves, including records that hold only one. */
+export function listingAudiences(
+  listing: Pick<MarketplaceListing, 'audience' | 'audiences'>
+): readonly Audience[] {
+  return listing.audiences ?? [listing.audience]
 }

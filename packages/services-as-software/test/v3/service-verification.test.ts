@@ -565,6 +565,48 @@ describe('Service.publish', () => {
       }
     })
 
+    it.each(['unit', 'listing'] as const)(
+      'recovers from another process after a crash following the %s write',
+      async (last) => {
+        const service = await verifiedService()
+        const repo = getMarketplaceRepo()
+        const put = repo.put.bind(repo)
+        vi.spyOn(repo, 'put').mockImplementationOnce(async (listing) => {
+          if (last === 'listing') await put(listing)
+          throw new Error('crash')
+        })
+        await expect(service.publish({ visibility: ['buyer'] })).rejects.toThrow('crash')
+        ServiceLifecycle.__resetForTests()
+
+        const listing = await Service.recoverPublication(service.$id)
+        expect(listing).toMatchObject({ serviceRef: service.$id, visibility: ['buyer'] })
+        expect(await repo.list()).toEqual([listing])
+        expect(await getRuntimeUnitRepo().list()).toMatchObject([{ $id: listing.runtimeUnitRef }])
+        expect(await Service.recoverPublication(service.$id)).toEqual(listing)
+        await expect(Service.load(service.$id)).resolves.toMatchObject({ name: 'Receipt' })
+      }
+    )
+
+    it.each(['unit', 'listing'] as const)(
+      'reuses both IDs on a retry after the %s write was stored but not acknowledged',
+      async (unacknowledged) => {
+        const service = await verifiedService()
+        const repo = unacknowledged === 'unit' ? getRuntimeUnitRepo() : getMarketplaceRepo()
+        const put = repo.put.bind(repo) as (record: unknown) => Promise<void>
+        vi.spyOn(repo, 'put').mockImplementationOnce(async (record: unknown) => {
+          await put(record)
+          throw new Error('timeout')
+        })
+        await expect(service.publish()).rejects.toThrow('timeout')
+        const listing = await service.publish({ visibility: 'tenant', tenantRef: 'buyer' })
+        expect(await getMarketplaceRepo().list()).toEqual([listing])
+        expect(await getRuntimeUnitRepo().list()).toMatchObject([
+          { $id: listing.runtimeUnitRef, tenantRef: 'buyer' },
+        ])
+        await expect(Service.load(service.$id)).resolves.toMatchObject({ name: 'Receipt' })
+      }
+    )
+
     it('drops optional fields when replacing a published pair', async () => {
       const service = await verifiedService()
       const listing = await service.publish({ visibility: 'tenant', tenantRef: 'buyer' })
@@ -612,6 +654,40 @@ describe('Service.publish', () => {
       expect(page.totalEstimate).toBe(1)
       expect(page.nextCursor).toBeUndefined()
       expect((await Service.collection({ audience: 'agent' })).items).toEqual([])
+    })
+
+    it('finds a listing once under each audience it serves', async () => {
+      const service = await verifiedService()
+      const listing = await publishService({
+        ...service,
+        audience: ['human', 'business', 'human'],
+      })
+      expect(listing).toMatchObject({ audience: 'human', audiences: ['human', 'business'] })
+      const repo = getMarketplaceRepo()
+      for (const audience of ['human', 'business'] as const) {
+        expect((await repo.list({ audience })).map((row) => row.$id)).toEqual([listing.$id])
+        const page = await Service.collection({ audience })
+        expect(page.items.map((row) => row.$id)).toEqual([listing.$id])
+        expect(page.totalEstimate).toBe(1)
+      }
+      expect(await repo.list({ audience: 'agent' })).toEqual([])
+      expect((await Service.collection()).items).toHaveLength(1)
+      expect((await Service.load(service.$id)).audience).toEqual(['human', 'business'])
+    })
+
+    it('reads single-audience records and clears audiences on replacement', async () => {
+      const service = await verifiedService()
+      const listing = await service.publish()
+      expect(listing).not.toHaveProperty('audiences')
+      const repo = getMarketplaceRepo()
+      expect(await repo.list({ audience: 'business' })).toEqual([listing])
+      expect((await Service.load(service.$id)).audience).toBe('business')
+
+      await repo.put({ ...listing, audiences: ['business', 'agent'] })
+      expect(await repo.list({ audience: 'agent' })).toHaveLength(1)
+      await repo.put(listing)
+      expect(await repo.list({ audience: 'agent' })).toEqual([])
+      expect(await repo.get(listing.$id)).toEqual(listing)
     })
 
     it('searches the published name and promise independently of the rendered hero', async () => {
@@ -794,6 +870,57 @@ describe('Service.publish', () => {
     await expect(service.publish()).rejects.toThrow('write failed')
     expect(ServiceLifecycle.canPublish(service.$id)).toBe(true)
     await expect(service.publish()).resolves.toMatchObject({ serviceRef: service.$id })
+  })
+
+  it('completes a failed publication in the same process and logs it once', async () => {
+    const service = await verifiedService()
+    const repo = getMarketplaceRepo()
+    const create = vi.fn(async () => ({ $id: 'action' }))
+    Object.assign(repo, { db: { actions: { create } } })
+    vi.spyOn(repo, 'put').mockRejectedValueOnce(new Error('write failed'))
+    await expect(service.publish({ publishedBy: 'user:publisher' })).rejects.toThrow('write failed')
+    expect(create).not.toHaveBeenCalled()
+
+    const listing = await Service.recoverPublication(service.$id)
+    expect(ServiceLifecycle.getState(service.$id)).toBe('published')
+    expect(ServiceLifecycle.getMarketplaceListing(service.$id)).toEqual(listing)
+    await Service.recoverPublication(service.$id)
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({ actor: 'user:publisher', action: 'publish', object: service.$id })
+    )
+  })
+
+  it('leaves a retired listing retired when recovery is repeated', async () => {
+    const service = await verifiedService()
+    const listing = await service.publish()
+    const retired = { ...listing, retiredAt: listing.publishedAt }
+    await getMarketplaceRepo().put(retired)
+    expect(await Service.recoverPublication(service.$id)).toEqual(retired)
+    expect(await getMarketplaceRepo().get(listing.$id)).toEqual(retired)
+  })
+
+  it('does not recover during a publication, or without a stored one', async () => {
+    const service = await verifiedService()
+    await expect(Service.recoverPublication(service.$id)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    })
+    const publishing = service.publish()
+    await expect(Service.recoverPublication(service.$id)).rejects.toMatchObject({
+      code: 'UNVERIFIED',
+    })
+    await publishing
+  })
+
+  it('does not resurrect a failed publication that a later one replaced', async () => {
+    const service = await verifiedService()
+    const repo = getMarketplaceRepo()
+    vi.spyOn(repo, 'put').mockRejectedValueOnce(new Error('write failed'))
+    await expect(service.publish()).rejects.toThrow('write failed')
+    await service.verify({ fixtures: [{ input: '42', context: signed }] })
+    const listing = await service.publish()
+    expect(await Service.recoverPublication(service.$id)).toEqual(listing)
+    expect(await repo.list()).toEqual([listing])
   })
 
   it('writes just one pair for simultaneous or repeated publish attempts', async () => {

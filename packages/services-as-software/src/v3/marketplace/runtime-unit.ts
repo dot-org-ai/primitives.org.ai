@@ -28,6 +28,7 @@ import type { EvaluatorPanel } from '../evaluator-panel.js'
 import type { OversightPolicy } from '../service-spec.js'
 import type { VersionVector } from '../lineage.js'
 import type { Schema } from '../types.js'
+import type { MarketplaceListing } from './listing.js'
 
 // ============================================================================
 // Sub-records
@@ -66,6 +67,12 @@ export interface RuntimeUnitDemand {
  */
 export interface RuntimeUnitMarketplace {
   listingRef: string
+  /**
+   * The publication this unit began. Written before the listing, it lets any
+   * process finish the publication if the listing write is lost. Absent on
+   * units published by earlier versions.
+   */
+  publication?: { listing: MarketplaceListing; publishedBy: string }
 }
 
 /**

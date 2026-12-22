@@ -11,6 +11,7 @@
 import { define } from './define.js'
 import { fromFunction } from './from-function.js'
 import { load } from './load.js'
+import { recoverPublication } from './publish.js'
 import { collection } from './collection.js'
 
 // ============================================================================
@@ -18,17 +19,19 @@ import { collection } from './collection.js'
 // ============================================================================
 
 /**
- * The `Service` namespace value. Carries the four factory functions per
+ * The `Service` namespace value. Carries the factory functions per
  * v3 §5 + ADR-0005:
  *   - `define`        — full specs
  *   - `fromFunction`  — migrating existing `ai-functions` calls
  *   - `load`          — fetching published Services from the marketplace
+ *   - `recoverPublication` — finishing a publication interrupted between writes
  *   - `collection`    — paginated catalog read-path (round-13, ADR-0005)
  */
 export const Service = {
   define,
   fromFunction,
   load,
+  recoverPublication,
   collection,
 }
 
@@ -36,7 +39,7 @@ export const Service = {
 // Re-exports
 // ============================================================================
 
-export { define, fromFunction, load, collection }
+export { define, fromFunction, load, recoverPublication, collection }
 
 export type { FromFunctionOpts } from './from-function.js'
 
