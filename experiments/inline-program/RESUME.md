@@ -5731,3 +5731,31 @@ effects and prior accepted scalar, no publication. Static source
 substitution TS-valid but out-of-profile and never native. Scoped
 Node/Bun oracle2/2; no runtime or role changes by auditor. Exact
 Reduce broader not terminal as last checked, no duplicate wide run.
+
+### Exact four-strategy traversal evidence and next structural route proof
+
+RPC `b7b2fca41581d09cd686e5bb1bef72d40fc819d4`, unchanged P
+`2b11382afbde35967eada1bdd0110ea95d7ae248`, independent isolate
+`traversal-stage-audit.joVtUK`, only
+`structural-esm-owned-array-traversal-stage.test.mjs` and four
+`structural-esm-linked-{array-reduce,array-filter,array-map,sparse-array-map}.test.mjs`
+under experiment cwd with local fixture env and DO_NOT_TRACK.
+Node/Bun 9/9 each; peer checker/test byte-identical. Actual
+frozen pairs remain distinct from held 22 cases/eight forgeries.
+Prepared scoped 20s **1199/1200** across 441 files (sole baseline),
+predecessor Reduce prepared **1198/1199** across 440 (same baseline).
+No duplicate broad.
+
+Next after pipeline: bounded Program route *derivation* evidence,
+not another collection method. Extend versioned non-authorizing
+summary (which only records requested/defining endpoints) with
+independently checked finite ResolveExport derivation for existing
+cyclic star, same-binding diamond collapse, distinct ambiguity,
+and explicit-override short-circuit. Exact query module/name and
+visited-cycle guard, ordered child results/role and final defining
+slot, no scalar equality as binding identity. Ambiguous named
+imports have denial evidence but no admitted summary, whereas
+namespace filters omit the ambiguous name. Reuse already frozen
+original/decoder graphs; optionally join one existing held readiness
+scope only as a distinct proof of no effects before successful link.
+Avoid claim about general export resolution, scheduler or permission.
