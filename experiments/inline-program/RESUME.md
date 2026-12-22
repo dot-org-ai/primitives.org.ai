@@ -4681,3 +4681,24 @@ advance from2. Only independent scoped Node/Bun
 `structural-esm-linked-counted-oracle.test.mjs`, 2/2 each, dormant
 unknown call TS2304 never natively executed. Portable decoder,
 scope, action/cursor, and paired execution remain to verify separately.
+
+### Linked counted exact audit and independent loop-finally hold
+
+Candidate P `3cfd9270f8fdc38ed0bc3232b5e6961149e0767d` / RPC
+`9a55af33834ba32f3b896b9c87863e9079cc8638`, independent
+`linked-counted-audit.zWtsMm`, hold byte-identical. Only
+`structural-esm-linked-counted.test.mjs structural-esm-linked-counted-oracle.test.mjs`
+under isolated experiment cwd with local strict TS/YAML/portable paths
+and DO_NOT_TRACK, Node/Bun 5/5 each. Prepared scoped full **1097/1098**
+across 384 files, sole known authored-mock provenance failure.
+
+Independent loop-finally `8ada6f549f8a6424cdc4eb264dc19873a1eb7b09`
+strict TS5.9.3, exact erasure and typed GraphDL originals, tested only
+`structural-esm-loop-finally-oracle.test.mjs`, Node/Bun2/2 each.
+n3 keeps the exact continue target through normal cleanup and advances
+once; n2 replacement throw17 and n2 body-throw foil both retain exact
+ordered writes, live5/cleaned2, same outward rejection, no cursor advance
+from1 and no publication. Phase model requires pending/selected origin
+and exact activation+cursor. Dormant invalid cleanup is TS2304, never
+natively executed. No runtime region path, binding, or portable evidence
+inferred until paired candidate verification.
