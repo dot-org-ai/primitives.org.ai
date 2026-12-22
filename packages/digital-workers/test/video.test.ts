@@ -12,15 +12,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 // Import directly from video.ts for tests to work independently of build status
 import { video } from '../src/video.js'
-import type {
-  VideoOptions,
-  VideoResult,
-  VideoResolution,
-  VideoAspectRatio,
-  VideoModel,
-  VideoStyle,
-  VideoMetadata,
-} from '../src/video.js'
+import type { VideoResolution, VideoAspectRatio, VideoModel, VideoStyle } from '../src/video.js'
 
 // Mock fetch for unit tests
 const mockFetch = vi.fn()
@@ -92,7 +84,7 @@ describe('video() - Video Generation Primitive', () => {
         }),
       })
 
-      const result = await video('A sunset over the ocean')
+      await video('A sunset over the ocean')
 
       expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(mockFetch).toHaveBeenCalledWith(
@@ -209,10 +201,7 @@ describe('video() - Video Generation Primitive', () => {
         json: async () => ({ url: 'https://example.com/animated.mp4' }),
       })
 
-      const result = await video.fromImage(
-        'https://example.com/image.jpg',
-        'Animate the clouds moving'
-      )
+      await video.fromImage('https://example.com/image.jpg', 'Animate the clouds moving')
 
       const body = JSON.parse(mockFetch.mock.calls[0][1].body)
       expect(body.mode).toBe('image-to-video')
@@ -243,7 +232,7 @@ describe('video() - Video Generation Primitive', () => {
         }),
       })
 
-      const result = await video.extend('https://example.com/original.mp4', 4)
+      await video.extend('https://example.com/original.mp4', 4)
 
       const body = JSON.parse(mockFetch.mock.calls[0][1].body)
       expect(body.mode).toBe('extend')
@@ -275,10 +264,7 @@ describe('video() - Video Generation Primitive', () => {
         json: async () => ({ url: 'https://example.com/edited.mp4' }),
       })
 
-      const result = await video.edit(
-        'https://example.com/original.mp4',
-        'Make it look like vintage film'
-      )
+      await video.edit('https://example.com/original.mp4', 'Make it look like vintage film')
 
       const body = JSON.parse(mockFetch.mock.calls[0][1].body)
       expect(body.mode).toBe('edit')

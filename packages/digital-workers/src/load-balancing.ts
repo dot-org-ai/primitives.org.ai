@@ -627,7 +627,7 @@ export function createCapabilityRouter(
     const available = getAvailableAgents()
 
     // Find agents with all required skills
-    let candidates = available.filter((a) => hasAllSkills(a, task.requiredSkills))
+    const candidates = available.filter((a) => hasAllSkills(a, task.requiredSkills))
 
     if (candidates.length === 0) {
       const result: RouteResult = {
@@ -1320,9 +1320,8 @@ export function createRoutingRuleEngine(
 // Composite Balancer
 // ============================================================================
 
-interface CompositeBalancer extends LoadBalancer {
-  // No additional methods for now
-}
+// No additional methods for now
+type CompositeBalancer = LoadBalancer
 
 /**
  * Create a composite load balancer
@@ -1392,7 +1391,7 @@ export function createCompositeBalancer(
 
       // Handle custom strategies
       if (strategy === 'custom' && config.customStrategies) {
-        for (const [name, fn] of Object.entries(config.customStrategies)) {
+        for (const fn of Object.values(config.customStrategies)) {
           const agent = fn(task, agents)
           if (agent) {
             const result: RouteResult = {
