@@ -976,6 +976,25 @@ describe('MemoryProvider', () => {
   })
 })
 
+describe('the concurrency of event handlers', () => {
+  it('limits the handlers of one event, but not those of another', async () => {
+    const provider = createMemoryProvider({ concurrency: 2 })
+    let release = () => {}
+    const hang = vi.fn(() => new Promise<void>((resolve) => (release = resolve)))
+    for (let i = 0; i < 3; i++) provider.on('Post.seen', hang)
+    const heard = vi.fn()
+    provider.on('Page.seen', heard)
+
+    // It never finishes, as when the request that called emit() has ended
+    void provider.emit('Post.seen')
+    await provider.emit('Page.seen')
+    expect(heard).toHaveBeenCalledOnce()
+    expect(hang).toHaveBeenCalledTimes(2)
+    release()
+    await vi.waitFor(() => expect(hang).toHaveBeenCalledTimes(3))
+  })
+})
+
 describe('Semaphore', () => {
   it('limits concurrent execution', async () => {
     const semaphore = new Semaphore(2)

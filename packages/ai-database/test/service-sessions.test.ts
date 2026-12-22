@@ -50,6 +50,35 @@ const CLIENT = `
       if (pathname === '/ids') {
         return Response.json((await db.list(type)).map((row) => row.$id))
       }
+      if (pathname === '/leave') {
+        // This request ends while its handler runs
+        await db.on(type + '.*', () => new Promise(() => {}))
+        db.emit(type + '.own').catch(() => {})
+        await scheduler.wait(20)
+        return new Response('left')
+      }
+      if (pathname === '/two') {
+        const heard = []
+        const other = await host.open()
+        await db.on(type + '.*', ({ event }) => { heard.push(event) })
+        await other.emit(type + '.other')
+        await db.emit(type + '.own')
+        return Response.json(heard)
+      }
+      if (pathname === '/subscribe') {
+        // A handler that waits or throws, in a request that ends after \`stay\` ms
+        const { readable, writable } = new TransformStream()
+        const writer = writable.getWriter()
+        ctx.waitUntil((async () => {
+          await db.on(type + '.*', searchParams.has('throw')
+            ? () => { throw new Error('handler failed') }
+            : () => new Promise(() => {}))
+          void writer.write(new TextEncoder().encode('ready'))
+          await scheduler.wait(Number(searchParams.get('stay')))
+          await writer.close()
+        })())
+        return new Response(readable)
+      }
       // Write one line for each event, without unsubscribing at the end
       const { readable, writable } = new TransformStream()
       const writer = writable.getWriter()
@@ -152,4 +181,50 @@ describe('a database service with two clients', () => {
       expect(ids).toEqual(['one', 'two', 'three'])
     }
   )
+
+  it('does not make writers wait for requests that ended while their handlers ran', async () => {
+    // One more than a provider runs at once
+    for (let i = 0; i < 11; i++) {
+      expect(await (await call('a', '/leave?host=worker&type=Left')).text()).toBe('left')
+    }
+    const written = call('b', '/write?host=worker&type=Left&id=one').then((r) => r.text())
+    const late = new Promise((resolve) => setTimeout(resolve, 5_000, 'still waiting'))
+    expect(await Promise.race([written, late])).toBe('written')
+  })
+
+  it.each([
+    { host: 'worker', heard: ['Two.own'] },
+    { host: 'durable', heard: ['Two.other', 'Two.own'] },
+  ])('a $host host tells a handler of $heard', async ({ host, heard }) => {
+    expect(await (await call('a', `/two?host=${host}&type=Two`)).json()).toEqual(heard)
+  })
+
+  describe('a durable host', () => {
+    const write = async (type: string, id: string) =>
+      (await call('b', `/write?host=durable&type=${type}&id=${id}`)).text()
+
+    it('stores a write whose subscriber disconnects while its handler runs', async () => {
+      const listening = await call('a', '/subscribe?host=durable&type=Gone&stay=300')
+      const reader = listening.body!.getReader()
+      await reader.read()
+      const started = Date.now()
+      const written = write('Gone', 'one')
+      while (!(await reader.read()).done);
+      expect(await written).toBe('written')
+      // It ended with the connection, not with the limit
+      expect(Date.now() - started).toBeGreaterThan(200)
+      expect(Date.now() - started).toBeLessThan(5_000)
+      expect(await write('Gone', 'two')).toBe('written')
+    })
+
+    it('still reports an error that a handler throws', async () => {
+      const listening = await call('a', '/subscribe?host=durable&type=Failing&throw&stay=1500')
+      const reader = listening.body!.getReader()
+      await reader.read()
+      expect(await write('Failing', 'one')).toContain('handler failed')
+      expect(await write('Failing', 'two')).toContain('handler failed')
+      while (!(await reader.read()).done);
+      expect(await write('Failing', 'three')).toBe('written')
+    })
+  })
 })

@@ -443,6 +443,8 @@ export interface HybridSearchResult extends SemanticSearchResult {
 
 /** A function passed over Workers RPC, which adds these methods. */
 interface RemoteHandler extends DatabaseEventHandler {
+  /** The property of the function itself, which the client answers */
+  readonly length: number & PromiseLike<number>
   dup(): RemoteHandler
   [Symbol.dispose](): void
 }
@@ -450,7 +452,10 @@ interface RemoteHandler extends DatabaseEventHandler {
 /** How long emitters wait for one subscriber's access check before that subscriber misses the event. */
 const DELIVERY_CHECK_MS = 5_000
 
-/** How long emitters wait for a handler passed over RPC before its subscription ends. */
+/**
+ * How long emitters wait for a handler passed over RPC, with its access check, before its
+ * subscription ends. All such handlers run at once, so this is also the limit for one event.
+ */
 const REMOTE_HANDLER_MS = 10_000
 
 /** A session that has not marked itself alive for this long has ended. */
@@ -514,24 +519,45 @@ class RemoteSubscriber {
     if (Date.now() - this.#lastAlive > SESSION_GONE_MS) this.#drop()
   }
 
+  /**
+   * Whether the client still answers. The error of a call does not tell: if the client disconnects
+   * during the call, it looks like an error of the handler.
+   */
+  async #isConnected(): Promise<boolean> {
+    try {
+      await this.#stub.length
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Whether the subscription goes on. Rejects only if the handler itself fails. */
+  async #call(event: DeserializedEventRow, isAllowed: () => Promise<boolean>): Promise<boolean> {
+    if (!(await isAllowed())) return true
+    try {
+      await this.#stub(event)
+      return true
+    } catch (error) {
+      if (await this.#isConnected()) throw error
+      return false
+    }
+  }
+
   /** Rejects only if the handler itself fails. */
   async deliver(event: DeserializedEventRow, isAllowed: () => Promise<boolean>): Promise<void> {
     if (!this.#isReachable()) return this.#dropIfGone()
-    if (!(await isAllowed())) return
 
+    // The timer belongs to the request that emits, and so does everything that waits here
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<typeof HANDLER_TIMED_OUT>((resolve) => {
       timer = setTimeout(() => resolve(HANDLER_TIMED_OUT), REMOTE_HANDLER_MS)
     })
     try {
-      // The call can throw before it returns a promise
-      const handled = (async () => this.#stub(event))()
-      if ((await Promise.race([handled, timeout])) !== HANDLER_TIMED_OUT) return
-      console.warn(`[ai-database] Dropped an event handler that ran for ${REMOTE_HANDLER_MS} ms`)
-    } catch (error) {
-      // The runtime marks what the handler threw as remote, and a lost connection as retryable
-      const { remote, retryable } = Object(error) as { remote?: boolean; retryable?: boolean }
-      if (remote && !retryable) throw error
+      const goesOn = await Promise.race([this.#call(event, isAllowed), timeout])
+      if (goesOn === true) return
+      if (goesOn === HANDLER_TIMED_OUT)
+        console.warn(`[ai-database] Dropped an event handler that ran for ${REMOTE_HANDLER_MS} ms`)
     } finally {
       clearTimeout(timer)
     }
@@ -761,10 +787,11 @@ export class DatabaseServiceCore extends RpcTarget {
   /**
    * Subscribe to events matching a pattern.
    *
-   * A handler passed over RPC hears the events of its own session until that session ends. Events
-   * of other sessions reach it only if a Durable Object hosts this class, not a plain Worker. A
-   * handler that fails rejects the emit() or write that called it, but a lost connection does not,
-   * nor does a handler over RPC that takes longer than 10 seconds. Both end the subscription.
+   * A handler passed over RPC hears the events caused by calls on this same object, until its
+   * caller releases it or disconnects. Events of other callers reach it only if a Durable Object
+   * hosts this class, not a plain Worker. A handler that fails rejects the emit() or write that
+   * called it, but a lost connection does not, nor does a handler over RPC that takes longer than
+   * 10 seconds. Both end the subscription.
    *
    * @returns Unsubscribe function ID (use unsubscribe() to remove)
    */
@@ -784,11 +811,15 @@ export class DatabaseServiceCore extends RpcTarget {
       'dup' in handler
         ? new RemoteSubscriber(handler as RemoteHandler, () => this.unsubscribe(handlerId))
         : undefined
-    const stop = provider.on(pattern, async (row) => {
-      const event = row as unknown as DeserializedEventRow
-      if (remote) return remote.deliver(event, isAllowed)
-      if (await isAllowed()) await handler(event)
-    })
+    const stop = provider.on(
+      pattern,
+      async (row) => {
+        const event = row as unknown as DeserializedEventRow
+        if (remote) return remote.deliver(event, isAllowed)
+        if (await isAllowed()) await handler(event)
+      },
+      { selfLimiting: remote !== undefined }
+    )
     this._eventHandlers.set(handlerId, () => {
       stop()
       remote?.close()

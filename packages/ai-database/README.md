@@ -720,17 +720,26 @@ its data. Names are 1-64 letters, digits, hyphens or underscores.
 
 #### Events over RPC
 
-A handler passed to `on()` over RPC hears the events of its own session, meaning those
-caused by calls on a service the same request opened. It hears nothing from other clients
-of `DatabaseWorker`, and does not affect their writes. Workers cannot call a handler on
-behalf of another request, so delivery across sessions needs a Durable Object: return
-`new DatabaseServiceCore({ namespace })` from a method of one, a new instance for each
-caller.
+A handler passed to `on()` over RPC hears the events caused by calls on the same service
+object, the one that `open()` returned. It hears nothing from other clients of
+`DatabaseWorker`, nor from another service that the same request opened, and does not
+affect their writes. Workers cannot call a handler on behalf of another request, and each
+`open()` is one. Delivery to other callers needs a Durable Object: return
+`new DatabaseServiceCore({ namespace })` from a method of one. Return a new instance to
+each caller, because a caller that releases a shared one ends the subscriptions of all.
 
 A handler that throws rejects the `emit()` or write that called it, although the event
-and the record are stored. In a Durable Object that can be the write of another client. A
-lost connection does not reject the write, nor does a handler over RPC that takes longer
-than 10 seconds. Either one ends the subscription, and so does the end of the session.
+and the record are stored. In a Durable Object that can be the write of another client. If
+the connection is lost, or the client no longer answers after an error, the write does not
+fail and the subscription ends.
+
+An event waits at most 10 seconds for all handlers over RPC together. A handler that takes
+longer, including its `authorize` check, loses its subscription. A write can cause more
+than one event, such as `Post.created` and `entity:created`. There is no such limit for a
+handler that the host itself passes to `on()`.
+
+A Durable Object does not hibernate while a handler over RPC is subscribed, because each
+one has a timer that shows it is alive. The timer stops when the subscription ends.
 
 **Upgrading.** `open()` used to serve any name, or `default` when given none.
 
@@ -1293,7 +1302,7 @@ import { createMemoryProvider } from 'ai-database'
 
 // Configure concurrency at the provider level
 const provider = createMemoryProvider({
-  concurrency: 10,  // Global limit on parallel operations
+  concurrency: 10,  // Limit on parallel operations, and on the parallel handlers of one event
 })
 ```
 

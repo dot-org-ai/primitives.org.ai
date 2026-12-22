@@ -32,6 +32,25 @@ describe('event subscriptions', () => {
     expect(hang).toHaveBeenCalledOnce()
   })
 
+  it('waits 10 seconds in total, however many handlers over RPC hang', async () => {
+    const hang = vi.fn(() => new Promise<void>(() => {}))
+    // One service has a slow access check, which counts too
+    const slow = connect(() => new Promise((resolve) => setTimeout(resolve, 4_000, true)))
+    const subscribed = slow.on('Post.*', overRpc(hang))
+    await vi.advanceTimersByTimeAsync(4_000)
+    await subscribed
+    for (let i = 0; i < 25; i++) await connect().on('Post.*', overRpc(hang))
+
+    let done = false
+    const emitted = writer.emit('Post.seen').then(() => (done = true))
+    await vi.advanceTimersByTimeAsync(9_000)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(1_500)
+    expect(done).toBe(true)
+    await emitted
+    expect(hang).toHaveBeenCalledTimes(26)
+  })
+
   it('waits for a local handler, as the memory provider does', async () => {
     let finish = () => {}
     await connect().on('Post.*', () => new Promise<void>((resolve) => (finish = resolve)))
