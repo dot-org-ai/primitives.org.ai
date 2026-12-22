@@ -18,10 +18,13 @@ async function clients() {
 }
 
 // Construct a second owner over the same storage, as eviction and restart do.
-function restarted<T>(tenant: string, use: (owner: WorkerStateDO) => Promise<T>): Promise<T> {
+function restarted<T>(
+  tenant: string,
+  use: (owner: WorkerStateDO, storage: DurableObjectStorage) => Promise<T>
+): Promise<T> {
   const id = env.WORKER_STATE.idFromName(scopeName(scopeOf(tenant))) as never
   const stub = env.WORKER_STATE.get(id) as unknown as DurableObjectStub<WorkerStateDO>
-  return runInDurableObject(stub, (_, state) => use(new WorkerStateDO(state, env)))
+  return runInDurableObject(stub, (_, state) => use(new WorkerStateDO(state, env), state.storage))
 }
 
 async function staff(service: DigitalWorkersServiceCore) {
@@ -99,6 +102,18 @@ describe('storage', () => {
     await a.race(ids, 'work', null)
     expect(await a.receive(ids[0]!)).toHaveLength(1)
     expect(await a.receive(ids[129]!)).toHaveLength(1)
+  })
+
+  it('records a task with all of its messages or not at all', async () => {
+    const [a] = await clients()
+    const { id } = await a.spawn()
+    await restarted('a', async (owner) => {
+      const attempt = owner.coordinate('race', [id], { type: 'x', payload: 'x'.repeat(2_300_000) })
+      await expect(attempt).rejects.toThrow('TOOBIG')
+    })
+    await restarted('a', async (_, storage) => {
+      expect([...(await storage.list({ prefix: 'task:' })).keys()]).toEqual([])
+    })
   })
 })
 

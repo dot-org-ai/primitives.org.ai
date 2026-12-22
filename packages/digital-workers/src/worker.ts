@@ -33,6 +33,7 @@ import { ascendingDates } from 'digital-objects/creation-times'
 import {
   accepted,
   bindOwner,
+  putAll,
   type Answer,
   type Scope,
   type ScopeGrant,
@@ -268,13 +269,8 @@ export class WorkerStateDO extends DurableObject<Env> {
     return this.ctx.storage.get(`worker:${id}`)
   }
 
-  async #put(entries: [string, unknown][]): Promise<void> {
-    // One call accepts 128 keys. Writes started without waiting in between commit together.
-    const writes: Promise<void>[] = []
-    for (let i = 0; i < entries.length; i += 128) {
-      writes.push(this.ctx.storage.put(Object.fromEntries(entries.slice(i, i + 128))))
-    }
-    await Promise.all(writes)
+  #put(entries: [string, unknown][]): Promise<void> {
+    return putAll(this.ctx.storage, entries)
   }
 
   #message<T>(
