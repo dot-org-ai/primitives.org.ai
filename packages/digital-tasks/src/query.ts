@@ -1,4 +1,4 @@
-import type { TaskData } from './client.js'
+import type { TaskData } from './client-core.js'
 import { priorityOrder } from './eligibility.js'
 import type { AnyTask, TaskQuery } from './types.js'
 
