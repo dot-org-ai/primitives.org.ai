@@ -139,6 +139,8 @@ export function setCronConverter(converter: (description: string) => Promise<str
  * Convert natural language to cron expression
  */
 export async function toCron(description: string): Promise<string> {
+  assertConvertible(description)
+
   // First check known patterns
   const known = parseKnownPattern(description)
   if (known) return known
@@ -148,11 +150,16 @@ export async function toCron(description: string): Promise<string> {
     return cronConverter(description)
   }
 
-  // Otherwise, assume it's already a cron expression or throw
-  if (/^[\d\*\-\/\,\s]+$/.test(description)) {
-    return description
-  }
+  // Otherwise, it's already a cron expression
+  return description
+}
 
+/**
+ * Throw if a description needs a converter and there is none
+ */
+export function assertConvertible(description: string): void {
+  if (cronConverter || parseKnownPattern(description)) return
+  if (/^[\d\*\-\/\,\s]+$/.test(description)) return
   throw new Error(
     `Unknown schedule pattern: "${description}". ` +
     `Set up AI conversion with setCronConverter() for natural language schedules.`

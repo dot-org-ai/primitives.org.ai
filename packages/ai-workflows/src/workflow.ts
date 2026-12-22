@@ -33,7 +33,7 @@ import {
   registerProcessCleanup,
 } from './timer-registry.js'
 import { createCronJob, stopCronJob, type CronJob } from './cron-scheduler.js'
-import { intervalToMs, toCron } from './every.js'
+import { assertConvertible, intervalToMs, toCron } from './every.js'
 import { getLogger } from './logger.js'
 import {
   createWorkflowRuntime,
@@ -64,6 +64,13 @@ export interface WorkflowInstance {
   send: <T = unknown>(event: string, data: T) => Promise<void>
   /** Start the workflow (begin processing schedules) */
   start: () => Promise<void>
+  /**
+   * Wait until the natural language schedules of the current start are converted.
+   *
+   * `start()` does not wait for the converter. This rejects if a schedule could not
+   * be converted, because that schedule does not run.
+   */
+  schedulesReady: () => Promise<void>
   /** Stop the workflow */
   stop: () => Promise<void>
   /** Destroy the workflow and clean up all resources */
@@ -137,6 +144,7 @@ export function Workflow(
   // Each start owns a fresh list, even for interval-only workflows. Its
   // identity lets pending conversions detect a stop followed by a restart.
   let activeJobs: CronJob[] | undefined
+  let conversions: Promise<void>[] = []
 
   setup($)
 
@@ -186,14 +194,23 @@ export function Workflow(
       if (interval.type === 'cron') {
         registerCron(interval.expression, interval.timezone)
       } else {
+        assertConvertible(interval.description)
+        const convert = async () => {
+          try {
+            registerCron(await toCron(interval.description))
+          } catch (cause) {
+            if (activeJobs !== jobs) return
+            const reason = cause instanceof Error ? cause.message : String(cause)
+            throw new Error(`Cannot convert the schedule "${name}": ${reason}`, { cause })
+          }
+        }
         // Conversion runs in the background so start() never waits for the converter.
-        toCron(interval.description)
-          .then((expression) => registerCron(expression))
-          .catch((error) => {
-            if (activeJobs === jobs) {
-              getLogger().error(`[workflow] Failed to parse natural schedule "${name}":`, error)
-            }
-          })
+        const conversion = convert()
+        conversions.push(conversion)
+        conversion.catch((error) => {
+          getLogger().error(`[workflow] Failed to parse natural schedule "${name}":`, error)
+          observer?.onFailure({ source: 'schedule', name, error, retry: convert })
+        })
       }
     }
   }
@@ -227,12 +244,17 @@ export function Workflow(
       if (activeJobs) return
       const jobs: CronJob[] = []
       activeJobs = jobs
+      conversions = []
       try {
         startSchedules(jobs)
       } catch (error) {
         if (activeJobs === jobs) cleanup()
         throw error
       }
+    },
+
+    async schedulesReady(): Promise<void> {
+      await Promise.all(conversions)
     },
 
     async stop(): Promise<void> {

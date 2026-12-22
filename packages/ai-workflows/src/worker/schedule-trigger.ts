@@ -1,5 +1,5 @@
 import { assertTimezone, parseCron } from '../cron-parser.js'
-import { KNOWN_PATTERNS } from '../every.js'
+import { assertConvertible, KNOWN_PATTERNS } from '../every.js'
 import type { ScheduleInterval, TimeIntervalType } from '../types.js'
 import type { ScheduleConfig } from './workflow-builder.js'
 
@@ -49,6 +49,7 @@ export function resolveScheduleTrigger(
     return { type: count[2] as TimeIntervalType, value, natural: `${value} ${count[2]}s` }
   }
   // Converted when the workflow starts, by the converter given to setCronConverter()
+  assertConvertible(schedule)
   return { type: 'natural', description: schedule }
 }
 
