@@ -1,5 +1,67 @@
 # ai-functions
 
+## 2.6.0
+
+### Patch Changes
+
+- 64af629: `decide()` returns the chosen option again. It failed on every call with
+  "AIPromise properties are read-only".
+
+  `embedText()` and `embedTexts()` work with AI SDK 6, which requires a list of
+  warnings from the embedding model.
+
+  Reading several properties of one `AIPromise` at the same time makes one model
+  call. Each property used to make its own call and could see a different answer.
+
+- 2a8ca34: Fix two features that called `require()` from an ES module and so did not work in Node. `findSimilar`, `pairwiseSimilarity` and `clusterBySimilarity` threw a `ReferenceError`. `cacheMiddleware({ store: 'disk' })` ignored the error and never read or wrote its file.
+- 35073c1: Stop a failed batch auto-submit from raising an unhandled rejection, which ended the Node process, when the caller handles the failure through the `error` event or `submissionError`.
+- b786a06: `withContext()` keeps its settings across `await` in two cases where it lost them. The code after the first `await` then used the default model and provider. It never used the settings of another call.
+
+  - Node: calls that ran while the module was still loading `AsyncLocalStorage` in the background.
+  - Cloudflare Workers with `nodejs_compat` or `nodejs_als`, where the runtime does not report a Node version. This affected every call.
+
+  Settings are still lost after the first `await` where there is no `AsyncLocalStorage`: in browsers, and in Workers without either flag. Node before 20.16, and 22.0 to 22.2, still load it in the background, so calls made while the module loads can lose them too.
+
+- Updated dependencies [40c62a1]
+- Updated dependencies [64af629]
+- Updated dependencies [6cfb42b]
+- Updated dependencies [cf1a6e4]
+- Updated dependencies [d58d6a4]
+- Updated dependencies [65d47e5]
+- Updated dependencies [cc04d88]
+- Updated dependencies [4ad7d69]
+- Updated dependencies [43fe789]
+- Updated dependencies [fae402b]
+- Updated dependencies [eef4ee5]
+- Updated dependencies [4878c1e]
+- Updated dependencies [de63466]
+- Updated dependencies [55fa1ae]
+- Updated dependencies [8c0eec4]
+- Updated dependencies [eddba46]
+- Updated dependencies [e587d24]
+- Updated dependencies [f9a5c0c]
+- Updated dependencies [b6bd84a]
+- Updated dependencies [5d8bdd8]
+- Updated dependencies [044f464]
+- Updated dependencies [1ea342e]
+- Updated dependencies [f2f48bf]
+- Updated dependencies [c7961c6]
+- Updated dependencies [03870f5]
+- Updated dependencies [2444640]
+- Updated dependencies [3c74438]
+- Updated dependencies [acfb7a9]
+- Updated dependencies [1db5b80]
+- Updated dependencies [73d4872]
+- Updated dependencies [13ca109]
+- Updated dependencies [b8b2303]
+- Updated dependencies [43bb4fc]
+  - ai-evaluate@3.1.0
+  - ai-providers@2.6.0
+  - ai-workflows@2.6.0
+  - digital-objects@1.2.0
+  - language-models@2.6.0
+  - @org.ai/types@2.6.0
+
 ## 2.5.0
 
 ### Minor Changes

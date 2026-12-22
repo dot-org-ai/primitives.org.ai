@@ -1,5 +1,18 @@
 # @org.ai/examples
 
+## 0.0.5
+
+### Patch Changes
+
+- Updated dependencies [64af629]
+- Updated dependencies [2a8ca34]
+- Updated dependencies [35073c1]
+- Updated dependencies [b786a06]
+- Updated dependencies [b6bd84a]
+- Updated dependencies [1ea342e]
+  - ai-functions@2.6.0
+  - ai-providers@2.6.0
+
 ## 0.0.4
 
 ### Patch Changes

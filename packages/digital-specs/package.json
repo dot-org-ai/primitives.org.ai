@@ -1,6 +1,6 @@
 {
   "name": "digital-specs",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Compile readable specifications and replay claims against supplied evidence.",
   "type": "module",
