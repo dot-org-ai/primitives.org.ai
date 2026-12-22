@@ -4702,3 +4702,26 @@ from1 and no publication. Phase model requires pending/selected origin
 and exact activation+cursor. Dormant invalid cleanup is TS2304, never
 natively executed. No runtime region path, binding, or portable evidence
 inferred until paired candidate verification.
+
+### Exact protected linked loop and independent common relation
+
+P `3d9c713c6bfa0113e1623ee6f35fce673872576e` / RPC
+`cef274a89eddc023e088246011869aca3b32a2ef`, independent archived
+`loop-finally-audit.RlYdNO`, local dependencies and DO_NOT_TRACK,
+only durable-follow-up cwd. `structural-esm-loop-finally.test.mjs
+structural-esm-loop-finally-oracle.test.mjs` Node/Bun 4/4 each, held
+oracle byte-identical, matched source/paired protected target. Prepared
+broader run nonterminal at check, no duplicate full run.
+
+Common independent relation `ec623c9c4dee9b5a9526e636d436e0f6e4da8cb4`
+derives cursor/open/advance/continue and owned write/region selection
+for seven executions + two static obligations, rejects seven forged
+projections, Node/Bun 1/1. Comparison row detail remains a separate
+original-witness and source/byte obligation. Next structural step
+proposed: one typed neutral Completion/worktable contract with explicit
+owner and target indexing, used by both standalone and linked scalar
+admission/dispatch, with exact v1 artifact adapters. Validate owner and
+target before running any branch; share transition and publication
+rules over existing loop/region/return examples rather than merely
+admitting another syntax. Compatibility or profile migration is a
+separate evidenced result, never assumed from a shared helper name.
