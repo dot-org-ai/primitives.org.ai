@@ -21,9 +21,13 @@ const withoutPages = (): DigitalObjectsProvider =>
 describe('the memory provider', () => exportsEverything(() => (work) => work(new MemoryProvider())))
 
 describe('the service, over Workers RPC', () =>
-  exportsEverything(() => async (work) => {
-    await work((await binding.open()) as unknown as DigitalObjectsProvider)
-  }))
+  exportsEverything(
+    () => async (work) => {
+      await work((await binding.open()) as unknown as DigitalObjectsProvider)
+    },
+    // The service has no find()
+    { find: false }
+  ))
 
 describe('a provider without exportPage()', () => {
   it('is exported in full', async () => {

@@ -660,10 +660,14 @@ await dbProvider.relate('User', user.$id, 'author', 'Post', post.$id)
 const userPosts = await dbProvider.related('Post', user.$id, 'author')
 ```
 
-Without a `limit`, `list()`, `search()` and `related()` return every record. The adapter reads them
-page by page from an offset, so if a record is deleted during the read, it can skip another. A
-provider of your own can have a lower limit per call, but not below 100: the adapter takes a shorter
-page for the last one.
+Without a `limit`, `list()`, `search()` and `related()` return every record. `list()` and `search()`
+then read from a stable position, so if a record is deleted during the read, no other is skipped.
+`related()`, a call with `orderBy`, and a provider without `exportPage()` read page by page from an
+offset: there a deletion during the read can skip another record. A call with a `limit` of at most
+1,000 is one read. A provider of your own can have a lower limit per call, but not below 100: the
+adapter takes a shorter page for the last one.
+
+`search()` with `fields` reads every record of the type that meets `where`, and looks in those fields.
 
 ## Type Definitions
 

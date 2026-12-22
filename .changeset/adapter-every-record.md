@@ -10,8 +10,8 @@ removed only the first 100 copies of a relation. **Set a `limit` where you relie
   and `search()`. The adapter then stops with an error once it gets 100 records or more, instead of
   leaving out the rest. An older NS can still leave out matches of `search()` without an error if
   fewer than 100 of those it returns have the right type.
-- Without a limit, the adapter reads page by page from an offset. If a record is deleted during the
-  read, it can skip another.
+- Without a limit, `related()` and every call with `orderBy` read page by page from an offset. If a
+  record is deleted during the read, they can skip another.
 - `related()` and `edges()` take an `offset`, on every provider. `NS` returns both in the order in
   which the edges were made.
 - `unrelate()` of `DigitalObjectsService` removes every copy of the relation. Before, it removed

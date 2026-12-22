@@ -10,6 +10,7 @@
 import type {
   DigitalObjectsProvider,
   ExportPage,
+  ExportFilter,
   Noun,
   NounDefinition,
   Verb,
@@ -137,6 +138,34 @@ function whereConditions(
     }
   }
   return { sql, params }
+}
+
+/** One RPC call carries 32 MiB, and a character can take two bytes */
+const MAX_FIND_SIZE = 12_000_000
+
+/** SQL for a filter, to use after WHERE in a query on things. Undefined if no stored value can match. */
+function thingConditions({
+  noun,
+  where,
+  query,
+}: ExportFilter): { sql: string; params: unknown[] } | undefined {
+  const conditions = whereConditions(where)
+  if (!conditions) return undefined
+  const parts: string[] = []
+  const params: unknown[] = []
+  if (query !== undefined) {
+    // Escape LIKE wildcards (%, _, \) so they match literally
+    parts.push(`LOWER(data) LIKE ? ESCAPE '\\'`)
+    params.push(`%${escapeLikePattern(query.toLowerCase())}%`)
+  }
+  if (noun !== undefined) {
+    parts.push('noun = ?')
+    params.push(noun)
+  }
+  return {
+    sql: (parts.join(' AND ') || '1=1') + conditions.sql,
+    params: [...params, ...conditions.params],
+  }
 }
 
 /** The `where` of a request for things */
@@ -535,7 +564,14 @@ export class NS implements DigitalObjectsProvider {
           throw new ValidationError('Export after a position that NS returned', [
             { field: 'after', message: 'Invalid position' },
           ])
-        return Response.json(await this.exportPage(kind as 'things', after))
+        const filter: ExportFilter = {
+          noun: url.searchParams.get('noun') ?? undefined,
+          where: whereFromUrl(url),
+          query: url.searchParams.get('q') ?? undefined,
+        }
+        return Response.json(
+          await this.exportPage(kind as 'things', after, kind === 'things' ? filter : undefined)
+        )
       }
 
       return Response.json({ error: 'NOT_FOUND', message: 'Endpoint not found' }, { status: 404 })
@@ -797,17 +833,15 @@ export class NS implements DigitalObjectsProvider {
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
     await this.ensureInitialized()
-    return this.select<T>('noun = ?', [noun], options)
+    return this.select<T>({ noun, where: options?.where }, options)
   }
 
-  /** The things that meet a condition and `where`, in order, from the offset to the limit */
-  private select<T>(condition: string, params: unknown[], options?: ListOptions): Thing<T>[] {
-    let sql = `SELECT * FROM things WHERE ${condition}`
-
-    const where = whereConditions(options?.where)
-    if (!where) return []
-    sql += where.sql
-    params.push(...where.params)
+  /** The things that meet a filter, in order, from the offset to the limit */
+  private select<T>(filter: ExportFilter, options?: ListOptions): Thing<T>[] {
+    const conditions = thingConditions(filter)
+    if (!conditions) return []
+    let sql = `SELECT * FROM things WHERE ${conditions.sql}`
+    const { params } = conditions
 
     if (options?.orderBy) {
       // Validate orderBy field to prevent SQL injection
@@ -836,7 +870,24 @@ export class NS implements DigitalObjectsProvider {
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
-    return this.list<T>(noun, { where: where as Record<string, unknown> })
+    await this.ensureInitialized()
+    const conditions = thingConditions({ noun, where: where as Record<string, unknown> })
+    if (!conditions) return []
+    const things: Thing<T>[] = []
+    let size = 0
+    for (const row of this.sql.exec(
+      `SELECT * FROM things WHERE ${conditions.sql} ORDER BY rowid`,
+      ...conditions.params
+    )) {
+      size += (row['data'] as string).length + 200
+      if (size > MAX_FIND_SIZE)
+        throw new ValidationError(
+          'Too much data matches for one answer. Use exportPage() with a filter, or list() with a limit.',
+          [{ field: 'where', message: 'Matches too much data' }]
+        )
+      things.push(thingFromRow<T>(row))
+    }
+    return things
   }
 
   async update<T>(id: string, data: Partial<T>, options?: ValidationOptions): Promise<Thing<T>> {
@@ -914,14 +965,7 @@ export class NS implements DigitalObjectsProvider {
   async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
     await this.ensureInitialized()
 
-    // Escape LIKE wildcards (%, _, \) so they match literally
-    const params: unknown[] = [`%${escapeLikePattern(query.toLowerCase())}%`]
-    let condition = `LOWER(data) LIKE ? ESCAPE '\\'`
-    if (options?.noun !== undefined) {
-      condition += ' AND noun = ?'
-      params.push(options.noun)
-    }
-    return this.select<T>(condition, params, options)
+    return this.select<T>({ query, noun: options?.noun, where: options?.where }, options)
   }
 
   // ==================== Actions ====================
@@ -1079,23 +1123,31 @@ export class NS implements DigitalObjectsProvider {
 
   // ==================== Export ====================
 
-  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(
+    kind: 'things',
+    after?: number,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown>>>
   async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
   async exportPage(
     kind: 'things' | 'actions',
-    after = 0
+    after = 0,
+    filter?: ExportFilter
   ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
     await this.ensureInitialized()
 
-    validateExportKind(kind)
+    validateExportKind(kind, filter)
+    const conditions = thingConditions(filter ?? {})
+    if (!conditions) return { items: [] }
     const table = kind === 'things' ? 'things' : 'actions'
     const decode = kind === 'things' ? thingFromRow : actionFromRow
     const items: (Thing<unknown> | Action<unknown>)[] = []
     let size = 0
     // A rowid stays with its row, so deleting other rows does not move the next page
     for (const row of this.sql.exec(
-      `SELECT rowid AS position, * FROM ${table} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+      `SELECT rowid AS position, * FROM ${table} WHERE rowid > ? AND ${conditions.sql} ORDER BY rowid LIMIT ?`,
       after,
+      ...conditions.params,
       MAX_LIMIT
     )) {
       items.push(decode(row))

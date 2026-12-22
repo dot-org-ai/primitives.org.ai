@@ -40,6 +40,7 @@ import type {
   ActionOptions,
   Direction,
   ExportPage,
+  ExportFilter,
 } from './types.js'
 import { MemoryProvider } from './memory-provider.js'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
@@ -193,13 +194,18 @@ export class DigitalObjectsService extends RpcTarget {
 
   // ==================== Export ====================
 
-  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(
+    kind: 'things',
+    after?: number,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown>>>
   async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
   async exportPage(
     kind: 'things' | 'actions',
-    after?: number
+    after?: number,
+    filter?: ExportFilter
   ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
-    return (await this.#provider()).exportPage(kind as 'things', after)
+    return (await this.#provider()).exportPage(kind as 'things', after, filter)
   }
 
   // ==================== Search ====================

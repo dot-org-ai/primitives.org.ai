@@ -10,6 +10,7 @@ import type {
   ThingSearchOptions,
   ActionOptions,
   ExportPage,
+  ExportFilter,
   Direction,
 } from './types.js'
 
@@ -56,7 +57,11 @@ export interface DigitalObjectsAPI {
   deleteAction(id: string): Promise<boolean>
 
   // Export
-  exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  exportPage(
+    kind: 'things',
+    after?: number,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown>>>
   exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
 
   // Search

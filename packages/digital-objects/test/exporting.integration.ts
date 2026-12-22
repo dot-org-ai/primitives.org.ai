@@ -20,6 +20,22 @@ const client = (stub: DurableObjectStub) =>
     fetch: ((url: string, init?: RequestInit) => stub.fetch(url, init)) as typeof fetch,
   })
 
+describe('find() of NS', () => {
+  it('refuses an answer that no RPC call can carry, instead of cutting it short', async () => {
+    await runInDurableObject(open(), async (instance) => {
+      const ns = instance as unknown as NS
+      for (let n = 0; n < 14; n++) await ns.create('Post', { text: 'x'.repeat(1_000_000) })
+      await expect(ns.find('Post', {})).rejects.toThrow('Too much')
+    })
+  })
+
+  it('has no such limit for NSClient, which reads pages', async () => {
+    const ns = client(open())
+    for (let n = 0; n < 14; n++) await ns.create('Post', { text: 'x'.repeat(1_000_000) })
+    expect(await ns.find('Post', {})).toHaveLength(14)
+  })
+})
+
 describe('NS methods', () =>
   exportsEverything(() => {
     const stub = open()
