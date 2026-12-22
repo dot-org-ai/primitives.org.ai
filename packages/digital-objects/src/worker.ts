@@ -93,10 +93,26 @@ export class DigitalObjectsService extends RpcTarget {
     return (await this.#provider()).defineNoun(def)
   }
 
+  async getNoun(name: string): Promise<Noun | null> {
+    return (await this.#provider()).getNoun(name)
+  }
+
+  async listNouns(): Promise<Noun[]> {
+    return (await this.#provider()).listNouns()
+  }
+
   // ==================== Verbs ====================
 
   async defineVerb(def: VerbDefinition): Promise<Verb> {
     return (await this.#provider()).defineVerb(def)
+  }
+
+  async getVerb(name: string): Promise<Verb | null> {
+    return (await this.#provider()).getVerb(name)
+  }
+
+  async listVerbs(): Promise<Verb[]> {
+    return (await this.#provider()).listVerbs()
   }
 
   // ==================== Things (CRUD) ====================
@@ -173,6 +189,10 @@ export class DigitalObjectsService extends RpcTarget {
 
   async listActions<T>(options?: ActionOptions): Promise<Action<T>[]> {
     return (await this.#provider()).listActions(options)
+  }
+
+  async deleteAction(id: string): Promise<boolean> {
+    return (await this.#provider()).deleteAction(id)
   }
 
   // ==================== Search ====================

@@ -22,9 +22,13 @@ import type {
 export interface DigitalObjectsAPI {
   // Nouns
   defineNoun(def: NounDefinition): Promise<Noun>
+  getNoun(name: string): Promise<Noun | null>
+  listNouns(): Promise<Noun[]>
 
   // Verbs
   defineVerb(def: VerbDefinition): Promise<Verb>
+  getVerb(name: string): Promise<Verb | null>
+  listVerbs(): Promise<Verb[]>
 
   // Things (CRUD)
   create<T>(noun: string, data: T, id?: string): Promise<Thing<T>>
@@ -47,6 +51,7 @@ export interface DigitalObjectsAPI {
   // Actions
   perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>>
   listActions<T>(options?: ActionOptions): Promise<Action<T>[]>
+  deleteAction(id: string): Promise<boolean>
 
   // Search
   search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]>
