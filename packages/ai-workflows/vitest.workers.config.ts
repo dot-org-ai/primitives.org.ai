@@ -1,6 +1,9 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 import { defaultExclude } from 'vitest/config'
 
+// The value of miniflare's kCurrentWorker, which is not a direct dependency
+const kCurrentWorker = Symbol.for('miniflare.kCurrentWorker')
+
 export default defineWorkersConfig({
   test: {
     // CRITICAL: Limit concurrency to prevent resource exhaustion
@@ -19,6 +22,10 @@ export default defineWorkersConfig({
         singleWorker: true,
         miniflare: {
           kvNamespaces: ['CASCADE_FAILURES'],
+          // Binds the fixture to itself so tests can call WorkflowServiceCore over real RPC
+          serviceBindings: {
+            WORKFLOWS: { name: kCurrentWorker, entrypoint: 'WorkflowServiceHost' },
+          },
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
         },

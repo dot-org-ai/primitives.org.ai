@@ -79,6 +79,27 @@ import { getLogger } from './logger.js'
 
 export { parseEvent } from './event-dispatch.js'
 
+/** A handler that threw, with the means to run that one handler again */
+export interface HandlerFailure {
+  source: 'event' | 'schedule'
+  /** Event name, or the name of the schedule */
+  name: string
+  error: unknown
+  retry: () => Promise<void>
+}
+
+/**
+ * Internal hooks for a host that tracks a workflow from outside. They are
+ * called synchronously and must not throw.
+ */
+export interface WorkflowObserver {
+  /** An event was sent, before its handlers run */
+  onEvent(event: string, data: unknown): void
+  /** All handlers of a sent event have settled */
+  onProcessed(event: string): void
+  onFailure(failure: HandlerFailure): void
+}
+
 /**
  * Options for constructing a {@link WorkflowRuntime}.
  *
@@ -109,6 +130,9 @@ export interface WorkflowRuntimeOptions {
    * Optional name for the cascade context (used when cascade is auto-created).
    */
   name?: string
+
+  /** Optional hooks for a host that tracks this runtime. */
+  observer?: WorkflowObserver
 }
 
 /**
@@ -246,7 +270,14 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
     })
   }
 
-  const { dispatch, execute } = createEventDispatcher(eventRegistry, () => $, 'runtime')
+  const { observer } = options
+  const { dispatch, execute } = createEventDispatcher(
+    eventRegistry,
+    () => $,
+    'runtime',
+    observer &&
+      ((name, error, retry) => observer.onFailure({ source: 'event', name, error, retry }))
+  )
 
   const $: WorkflowContext = {
     track(event: string, data: unknown): void {
@@ -263,6 +294,7 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
     send<T = unknown>(event: string, data: T): string {
       const eventId = crypto.randomUUID()
       pushHistory(state, { type: 'event', name: event, data })
+      observer?.onEvent(event, data)
 
       const payload = { ...(data as object), _eventId: eventId }
 
@@ -274,9 +306,11 @@ export function createWorkflowRuntime(options: WorkflowRuntimeOptions = {}): Wor
       }
 
       // Deliver
-      dispatch(event, payload).catch((err) => {
-        getLogger().error(`[runtime] Failed to deliver event ${event}:`, err)
-      })
+      dispatch(event, payload)
+        .then(() => observer?.onProcessed(event))
+        .catch((err) => {
+          getLogger().error(`[runtime] Failed to deliver event ${event}:`, err)
+        })
 
       return eventId
     },
