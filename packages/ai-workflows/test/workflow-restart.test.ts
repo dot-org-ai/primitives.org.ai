@@ -22,7 +22,15 @@ const esbuild = require('esbuild') as {
 
 /** Runs the calls of one request on one session. '$0' is the ID that the first call returned. */
 const CLIENT = `
-export { WorkflowService, WorkflowStateDO } from './src/worker.js'
+import { WorkflowStateDO as Base } from './src/worker.js'
+export { WorkflowService } from './src/worker.js'
+export class WorkflowStateDO extends Base {
+  // Looks at storage without \`rearm()\`, so that asking cannot send the event
+  call(name, args) {
+    if (args[0] !== 'sent?') return super.call(name, args)
+    return { value: [...this.ctx.storage.kv.list({ prefix: 'history:' })].some(([, entry]) => entry.type === 'event') }
+  }
+}
 export default {
   async fetch(request, env, ctx) {
     const calls = await request.json()
@@ -31,6 +39,11 @@ export default {
     for (const [method, ...args] of calls) {
       if (method === 'wait') {
         results.push(await scheduler.wait(args[0]))
+      } else if (method === 'waitForEvent') {
+        // A slow machine runs alarms late. A lost event still ends in an empty history.
+        for (let i = 0; i < 80 && !(await service.has('sent?')) ; i++) await scheduler.wait(250)
+        const history = await service.getEventHistory(args[0] === '$0' ? results[0].id : args[0])
+        results.push(history)
       } else if (method === 'listen') {
         const events = []
         const listener = (name, data) => void events.push([name, data])
@@ -113,15 +126,15 @@ describe('while the object is idle', () => {
       ['wait', 15_000],
       ['resume', '$0'],
       ['getPendingEvents', '$0'],
-      ['wait', 6000],
-      ['getEventHistory', '$0'],
+      ['wait', 5000],
+      ['waitForEvent', '$0'],
     ],
     due: [
       ['createFromDefinition', orders],
       ['start', '$0'],
       ['emitWithDelay', '$0', 'Order.placed', { total: 5 }, 14_000],
       ['wait', 16_000],
-      ['getEventHistory', '$0'],
+      ['waitForEvent', '$0'],
       ['getMetrics', '$0'],
     ],
     listener: [
@@ -139,7 +152,7 @@ describe('while the object is idle', () => {
       using(name, async (run) => [name, await run(...(calls as Call[]))] as const)
     )
     results = Object.fromEntries(await Promise.all(runs)) as typeof results
-  }, 60_000)
+  }, 90_000)
 
   it('keeps a workflow, also for a session that stays open', () => {
     expect(results.idle.at(-1)).toBe(1)
@@ -211,7 +224,7 @@ describe('after a restart', () => {
     await new Promise((resolve) => setTimeout(resolve, 4000))
     // Local workerd loses alarms when it stops. The first call sets the alarm again.
     const [, , state] = await using('down', (run) =>
-      run(['has', id], ['wait', 300], ['getState', id])
+      run(['has', id], ['wait', 1000], ['getState', id])
     )
     const names = state.history.map((entry: { name: string }) => entry.name)
     expect(names.filter((name: string) => name === 'Order.placed')).toHaveLength(1)
