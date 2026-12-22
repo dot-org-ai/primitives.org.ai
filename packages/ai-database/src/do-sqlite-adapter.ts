@@ -70,6 +70,7 @@ import type {
   VectorSimilarityMetric,
 } from './db-provider-port.js'
 import { VectorSearchUnavailableError } from './errors.js'
+import { rejectPrototypeKeys } from './validation.js'
 
 // =============================================================================
 // Cloudflare Workers shape (declared structurally so this module compiles in
@@ -658,7 +659,10 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   ): Promise<Record<string, unknown>[]> {
     const body: Record<string, unknown> = { type, query }
     if (options?.fields !== undefined) body['fields'] = options.fields
-    if (options?.limit !== undefined) body['limit'] = options.limit
+    // The object knows neither where nor offset, which come before the limit
+    if (options?.limit !== undefined && !options.where) {
+      body['limit'] = options.limit + (options.offset ?? 0)
+    }
     if (options?.minScore !== undefined) body['minScore'] = options.minScore
 
     const rows = await this.doFetch<Array<DOEntityRow & { score?: number }>>(
@@ -689,6 +693,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     id: string | undefined,
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
+    rejectPrototypeKeys(data)
     const body: Record<string, unknown> = { type, data }
     if (id !== undefined) body['id'] = id
 
@@ -705,6 +710,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     id: string,
     data: Record<string, unknown>
   ): Promise<Record<string, unknown>> {
+    rejectPrototypeKeys(data)
     // JSON has no undefined, so fields to remove are named
     const remove = Object.keys(data).filter((field) => data[field] === undefined)
     const row = await this.doFetch<DOEntityRow>(
@@ -750,6 +756,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     toId: string,
     metadata?: { matchMode?: 'exact' | 'fuzzy'; similarity?: number; matchedType?: string }
   ): Promise<void> {
+    rejectPrototypeKeys(metadata, 'metadata')
     const body: Record<string, unknown> = { from_id: fromId, relation, to_id: toId }
     if (metadata !== undefined) body['metadata'] = { ...metadata, fromType, toType }
     await this.doFetch<DORelRow>(
@@ -801,6 +808,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
       status?: SVOAction['status']
     }
   ): Promise<SVOAction<T>> {
+    rejectPrototypeKeys([input.roles, input.data], 'action')
     const id = crypto.randomUUID()
     const createdAt = new Date()
     const status: SVOAction['status'] = input.status ?? 'completed'
@@ -939,6 +947,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   // ===========================================================================
 
   async defineVerb(def: VerbDefinitionInput): Promise<VerbRecord> {
+    rejectPrototypeKeys(def, 'verb')
     const existing = await this.getVerb(def.name)
     if (existing) {
       // Idempotent re-registration is allowed when conjugations match;

@@ -1,0 +1,18 @@
+import { defineConfig } from 'vitest/config'
+
+/**
+ * Tests that read very long emails. They use no Workers API, and in CI they kept
+ * workerd so busy that it dropped the connection to the test runner.
+ */
+export const nodeTests = [
+  'test/transports/approval-replies.test.ts',
+  'test/transports/quoted-replies.test.ts',
+  'test/transports/reply-speed.test.ts',
+]
+
+export default defineConfig({
+  test: {
+    include: nodeTests,
+    testTimeout: 120_000,
+  },
+})

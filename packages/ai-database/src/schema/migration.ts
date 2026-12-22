@@ -305,12 +305,11 @@ async function executeOperation(
         if (id) {
           const transformed = operation.transform(entity)
           // Extract only the changed fields for update
-          const updates: Record<string, unknown> = {}
-          for (const [key, value] of Object.entries(transformed)) {
-            if (key !== '$id' && key !== '$type' && value !== entity[key]) {
-              updates[key] = value
-            }
-          }
+          const updates = Object.fromEntries(
+            Object.entries(transformed).filter(
+              ([key, value]) => key !== '$id' && key !== '$type' && value !== entity[key]
+            )
+          )
           if (Object.keys(updates).length > 0) {
             await provider.update(operation.entityName, id, updates)
           }

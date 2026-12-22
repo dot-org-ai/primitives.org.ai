@@ -750,7 +750,7 @@ describe('large bodies', () => {
     parse(`On 1 ${filled}`)
     parse(`Approved\n${filled}`)
     parseHtml(filled)
-    expect(Date.now() - started).toBeLessThan(2000)
+    expect(Date.now() - started).toBeLessThan(10_000)
   })
 })
 

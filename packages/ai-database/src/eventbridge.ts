@@ -13,6 +13,8 @@
  * @packageDocumentation
  */
 
+import { rejectPrototypeKeys } from './validation.js'
+
 // =============================================================================
 // Types
 // =============================================================================
@@ -228,6 +230,7 @@ export function createEventBridge(): EventBridgeAPI {
     },
 
     async publish(event: PublishEvent): Promise<void> {
+      rejectPrototypeKeys(event, 'event')
       const queue = getQueueForEvent(event.event)
       if (!queue) {
         throw new Error('Queue not configured for publishing events')
@@ -242,6 +245,7 @@ export function createEventBridge(): EventBridgeAPI {
 
     async publishBatch(events: PublishEvent[]): Promise<void> {
       if (events.length === 0) return
+      rejectPrototypeKeys(events, 'event')
 
       const queue = config.queue
       if (!queue) {
