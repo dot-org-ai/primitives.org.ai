@@ -568,7 +568,7 @@ describe('Spreadsheet Provider Implementations', () => {
 
     it('has correct info', () => {
       expect(provider.info.id).toBe('spreadsheet.xlsx')
-      expect(provider.info.name).toBe('XLSX (SheetJS)')
+      expect(provider.info.name).toBe('XLSX (in-memory)')
       expect(provider.info.category).toBe('spreadsheet')
     })
 

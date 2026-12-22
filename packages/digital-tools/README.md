@@ -1141,6 +1141,16 @@ const customer = await stripe.createCustomer({
 })
 ```
 
+`allProviders` lists the ID of every built-in provider by category. After `registerAllProviders()`, each of those IDs resolves through `getProvider` and `createProvider`.
+
+An adapter omits the optional operations its service cannot perform. Check for one before you call it:
+
+```typescript
+if (meeting.endMeeting) {
+  await meeting.endMeeting(meetingId)
+}
+```
+
 ## License
 
 MIT

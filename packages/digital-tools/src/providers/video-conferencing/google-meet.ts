@@ -16,8 +16,6 @@ import type {
   MeetingData,
   MeetingListOptions,
   PaginatedResult,
-  ParticipantData,
-  MeetingRecordingData,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
 
@@ -198,6 +196,8 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     }
   }
 
+  // The Calendar API cannot end a live meeting or read participants and recordings,
+  // so those optional operations are absent. Use deleteMeeting to cancel an event.
   return {
     info: googleMeetInfo,
 
@@ -379,24 +379,6 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
         hasMore: !!response.nextPageToken,
         ...(response.nextPageToken !== undefined && { nextCursor: response.nextPageToken }),
       }
-    },
-
-    endMeeting: async function (meetingId: string): Promise<boolean> {
-      // Google Meet doesn't support programmatically ending meetings
-      // We can delete the calendar event instead
-      return await this.deleteMeeting!(meetingId)
-    },
-
-    async getParticipants(meetingId: string): Promise<ParticipantData[]> {
-      // Google Calendar API doesn't provide participant data for past meetings
-      // This would require Google Meet API access which is more restricted
-      return []
-    },
-
-    async getRecordings(meetingId: string): Promise<MeetingRecordingData[]> {
-      // Google Meet recordings are stored in Google Drive
-      // This would require Google Drive API access
-      return []
     },
   }
 }

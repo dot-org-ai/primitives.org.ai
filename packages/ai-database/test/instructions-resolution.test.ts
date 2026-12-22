@@ -531,6 +531,24 @@ describe('$instructions Template Variable Resolution', () => {
       expect(result).toBe('Entity TestName has value TestValue')
     })
 
+    it.each([
+      ['replacement patterns', "$& $' $` $1 $$"],
+      ['template syntax', '{value}'],
+    ])('should insert values containing %s literally', async (_, name) => {
+      const provider = createMemoryProvider()
+      const { db } = DB({ Entity: { name: 'string', value: 'string' } })
+
+      const result = await resolveInstructions(
+        '{name} then {value} then {name}',
+        { name, value: 'V' },
+        'Entity',
+        db.$schema,
+        provider
+      )
+
+      expect(result).toBe(`${name} then V then ${name}`)
+    })
+
     it('should handle missing fields with empty string', async () => {
       setProvider(createMemoryProvider())
       const { db } = DB({
