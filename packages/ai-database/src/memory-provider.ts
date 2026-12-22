@@ -922,7 +922,9 @@ export class MemoryProvider implements DBProvider {
     validateSearchQuery(query)
     validateSearchOptions(options)
 
-    const all = await this.list(type, options)
+    // Paging applies to the matches, not to the records they are looked for in
+    const { limit, offset, ...matching } = options ?? {}
+    const all = await this.list(type, matching)
     const queryLower = query.toLowerCase()
     let fields = options?.fields || ['$all']
 
@@ -957,7 +959,8 @@ export class MemoryProvider implements DBProvider {
     }
 
     scored.sort((a, b) => b.score - a.score)
-    return scored.map((s) => s.entity)
+    const start = offset ?? 0
+    return scored.slice(start, limit ? start + limit : undefined).map((s) => s.entity)
   }
 
   /**
