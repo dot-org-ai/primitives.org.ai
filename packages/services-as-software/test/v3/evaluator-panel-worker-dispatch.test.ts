@@ -216,6 +216,8 @@ describe('EvaluatorPanel — mixed Agent + Person dispatch (aip-hhzf headline)',
     ['I do not approve', 'rejected'],
     ['not ok', 'rejected'],
     ['approve?', 'rejected'],
+    ['approve, the first draft', 'rejected'],
+    ['approve\n\nClear and complete.', 'all-approved'],
     ['approve, but only the first half', 'rejected'],
     ['I have not read it', 'rejected'],
     ['', 'rejected'],
@@ -261,7 +263,7 @@ describe('EvaluatorPanel — mixed Agent + Person dispatch (aip-hhzf headline)',
         resolve: async () => {
           personResolveCalls++
           // Person returns prose; coerceVerdict reads the clear decision in it.
-          return 'approve — Priya signs off'
+          return 'approve — looks good'
         },
       }),
     }

@@ -441,7 +441,7 @@ function synthesizeAgentWorker(
  * - Synthesized-agent path: `generateObject({ schema: VerdictSchema })`
  *   returns the parsed object directly.
  * - External-worker path (Person / custom Agent): the dispatcher may
- *   return a string ("approve, looks good") or a `{ verdict, rationale }`
+ *   return a string ("approve, looks good", with any reason on the next line) or a `{ verdict, rationale }`
  *   object. We accept either: a string approves only when it clearly says so.
  *   Anything else, including an unclear answer, is a rejection whose rationale
  *   quotes the answer, so the panel never approves what nobody approved.

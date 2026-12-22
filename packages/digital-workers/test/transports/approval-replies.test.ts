@@ -45,7 +45,11 @@ describe('approval replies', () => {
     'Okay, thanks!',
     'LGTM',
     'Approved, thanks',
-    'Approved - great work',
+    'Approved - looks good to me',
+    'Approved, many thanks!',
+    'Hi Bob,\n\nApproved',
+    'Good morning team\nI approve this request, thanks',
+    'APPROVED\n\nPriya signs the contract.',
     'APPROVED\n\nLooks good, proceed with deployment.',
     'APPROVED\nNo concerns.',
     'APPROVED\n\nThanks,\nMax',
@@ -83,6 +87,7 @@ describe('approval replies', () => {
     'Not OK with me',
     'No, I do not approve',
     'REJECTED\n\nI cannot approve this amount.',
+    'Hello Bob,\n\nI do not approve',
   ])('refuses %j', (text) => {
     expect(parse(text)).toMatchObject({ isApprovalResponse: true, approved: false })
   })
@@ -98,6 +103,19 @@ describe('approval replies', () => {
     'approved, but not until Friday',
     'approved if legal agrees',
     'Approved for $400',
+    // Conditions that no word list would catch
+    'Approved, the blue one',
+    'Approved - great work',
+    'Approved, Bob signs it',
+    'Approved, 400 dollars',
+    'Approved: invoice 6',
+    'Approved 👍',
+    'Hi Bob, approved',
+    'Hey no\nApproved',
+    'Hi I disagree\nApproved',
+    'Hi Bob,\nHi Ann,\nApproved',
+    'Bob\nApproved',
+    'Hi Bob,\n\nApproved, but not today',
     'Approved, up to $400',
     'Approved, max $400',
     'Approved with changes',
@@ -142,7 +160,12 @@ describe('approval replies', () => {
   })
 
   it('keeps the notes', () => {
-    expect(parse('Approved, great work').notes).toBe('great work')
+    expect(parse('Approved, looks good').notes).toBe('looks good')
+    // An unusual condition on a later line still approves, so callers must show the notes
+    expect(parse('Hi Bob,\n\nAPPROVED\n\nThe blue one.')).toMatchObject({
+      approved: true,
+      notes: 'The blue one.',
+    })
     expect(parse('REJECTED: too expensive\nAsk again in May.').notes).toBe(
       'too expensive\nAsk again in May.'
     )
@@ -219,8 +242,10 @@ describe('quoted text', () => {
 
 it('stays fast on hostile input', () => {
   const started = Date.now()
-  for (const part of ['\n', ' ', 'On 1 a\n', 'From: a\n', '_', 'no ']) {
+  for (const part of ['\n', ' ', 'On 1 a\n', 'From: a\n', '_', 'no ', ', ', ' thanks']) {
     parse(`APPROVED\n${part.repeat(50_000)}x`)
+    parse(`APPROVED${part.repeat(50_000)}x`)
+    parse(`Hi ${part.repeat(50_000)}x`)
     parseHtml(`<s>${part.repeat(50_000)}`)
   }
   expect(Date.now() - started).toBeLessThan(5000)

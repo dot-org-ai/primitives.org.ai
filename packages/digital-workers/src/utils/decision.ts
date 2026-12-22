@@ -4,6 +4,12 @@
  * An approval authorizes a real action, so only a clear decision counts. A
  * negated, conditional, mixed or questioning reply is not an approval, and
  * neither is anything this parser does not recognize.
+ *
+ * The line with the decision is read strictly: it approves only when it holds a
+ * decision and plain courtesies. The lines after it are free text, which no
+ * parser can read reliably. They cancel an approval when they contain a word that
+ * usually limits or reverses one, but an unusual condition gets through. They are
+ * returned as `notes`: show them to a person before acting on the approval.
  */
 
 /**
@@ -13,20 +19,23 @@
 export interface ApprovalDecision {
   /** True to approve, false to refuse, absent when the reply is unclear */
   approved?: boolean
-  /** Text that followed the decision */
+  /** What else the person wrote. It may limit an approval, so show it to a person. */
   notes?: string
 }
 
 const THE_REQUEST = String.raw`(?:\s+(?:this|it|that|(?:this|the|your)\s+request))?`
-const COURTESY = String.raw`(?:[\s,]+(?:please|thanks|thank you|thx))?`
 const APPROVE = String.raw`(?:i\s+(?:hereby\s+)?approved?|approved?)${THE_REQUEST}|(?:(?:this|it|(?:this|the|your)\s+request)(?:\s+is|'s)?|it's)\s+approved|lgtm`
-// The text must end or pause here, so "approved for $400" is not a plain approval.
+const SEPARATOR = String.raw`[\s,.!:;)–—-]+`
+const COURTESY = String.raw`(?:please|(?:many\s+)?thanks|thank\s+you|thx|cheers|looks\s+good(?:\s+to\s+me)?|go\s+ahead)`
+/** Nothing but courtesies up to the end of the line */
+const REST_OF_LINE = String.raw`(?:${SEPARATOR}${COURTESY})*(?:${SEPARATOR})?$`
+
+const APPROVAL = new RegExp(`^(?:(?:yes|ok|okay)[\\s,.!]+)?(?:${APPROVE})${REST_OF_LINE}`)
+// These words also open replies such as "ok" and then "let me check", so nothing may follow.
+const WEAK_APPROVAL = new RegExp(`^(?:yes|ok|okay)${REST_OF_LINE}`)
+
+// The refusal must end or pause here, so "no idea" is not a refusal.
 const PAUSE = String.raw`(?=\s*(?:[,.!:;)–—-]+(?:\s|$)|\n|$))`
-
-const APPROVAL = new RegExp(`^(?:(?:yes|ok|okay)[\\s,.!]+)?(?:${APPROVE})${COURTESY}${PAUSE}`)
-// These words also open replies such as "ok, let me check", so they must stand alone.
-const WEAK_APPROVAL = new RegExp(`^(?:yes|ok|okay)(?:[\\s,]+go\\s+ahead)?${COURTESY}[.!]*$`)
-
 const NEGATION = String.raw`(?:do\s+not|don't|dont|did\s+not|didn't|cannot|can\s+not|can't|cant|will\s+not|won't|wont|would\s+not|wouldn't|am\s+not|'m\s+not|is\s+not|isn't|not|never)`
 const NEGATED_APPROVAL = String.raw`(?:(?:i|we|please|it's|this|it|that|(?:this|the|your)\s+request)\s*)?(?:is\s+)?${NEGATION}\s+(?:be\s+|to\s+)?(?:approv(?:e|ed|ing)|ok|okay|lgtm)\b${THE_REQUEST}`
 const REFUSAL = new RegExp(
@@ -36,6 +45,10 @@ const REFUSAL = new RegExp(
 /** Phrases that contain a word below without qualifying the decision */
 const HARMLESS =
   /\b(?:no|without)\s+(?:issues?|concerns?|problems?|objections?|questions?|comments?|notes?|changes?|worries|rush)\b|\bnot\s+a\s+problem\b/g
+
+/** A line such as "Hi Bob," above the decision */
+const GREETING =
+  /^(?:hi|hello|hey|dear|good\s+(?:morning|afternoon|evening))(?:(?:\s+[\p{L}.'-]+){0,3}\s*[,.!:]|(?:\s+[\p{L}.'-]+)?)$/u
 
 /** Words that can limit, delay, reverse or doubt an approval */
 const QUALIFIER = new RegExp(
@@ -65,13 +78,14 @@ function normalize(text: string): string {
  *
  * @example
  * ```ts
- * readApprovalDecision('APPROVED, looks good')      // { approved: true, notes: 'looks good' }
- * readApprovalDecision("I don't approve this")      // { approved: false }
- * readApprovalDecision('approved, but not today')   // {}
+ * readApprovalDecision('APPROVED\n\nNice work')     // { approved: true, notes: 'Nice work' }
+ * readApprovalDecision("I don't approve this")      // { approved: false, notes: ... }
+ * readApprovalDecision('approved, the blue one')    // {}
  * ```
  */
 export function readApprovalDecision(text: string): ApprovalDecision {
-  const message = normalize(text)
+  const words = skipGreeting(text)
+  const message = normalize(words)
   const questionable = message.replace(/https?:\/\/\S+/g, '')
   if (/[?\u061f]/.test(questionable)) return {}
 
@@ -80,19 +94,29 @@ export function readApprovalDecision(text: string): ApprovalDecision {
     const rest = message
       .slice(refusal[0].length)
       .replace(new RegExp(`\\b${NEGATED_APPROVAL}`, 'g'), '')
-    return REVERSAL.test(rest) ? {} : { approved: false, ...readNotes(text) }
+    return REVERSAL.test(rest) ? {} : { approved: false, ...readNotes(words) }
   }
 
-  const approval = APPROVAL.exec(message)
-  if (approval) {
-    const rest = message.slice(approval[0].length).replace(HARMLESS, '')
-    // Notes in a script this parser cannot read may qualify the decision.
-    const unreadable = /[^\P{L}\p{Script=Latin}]/u.test(rest)
-    const plain = rest.normalize('NFD').replace(/\p{M}/gu, '')
-    return unreadable || QUALIFIER.test(plain) ? {} : { approved: true, ...readNotes(text) }
+  const [line = '', ...later] = message.split('\n')
+  const rest = later.join('\n').trim()
+  if (APPROVAL.test(line.trim())) {
+    return mayQualify(rest) ? {} : { approved: true, ...readNotes(words) }
   }
+  return !rest && WEAK_APPROVAL.test(line.trim()) ? { approved: true } : {}
+}
 
-  return WEAK_APPROVAL.test(message) ? { approved: true } : {}
+/** Remove one greeting line, unless its words could change the decision */
+function skipGreeting(text: string): string {
+  const [first = '', ...later] = text.trim().split('\n')
+  const greeting = normalize(first)
+  return GREETING.test(greeting) && !mayQualify(greeting) ? later.join('\n').trim() : text
+}
+
+/** Whether text contains a word that can limit or reverse an approval, or cannot be read */
+function mayQualify(text: string): boolean {
+  const rest = text.replace(HARMLESS, '')
+  const unreadable = /[^\P{L}\p{Script=Latin}]/u.test(rest)
+  return unreadable || QUALIFIER.test(rest.normalize('NFD').replace(/\p{M}/gu, ''))
 }
 
 /** The words after the decision, or the whole first line when it is a sentence, then later lines */
