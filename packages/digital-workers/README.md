@@ -245,6 +245,18 @@ await processor.handleSlackWebhook({ headers, body })
 
 Any other response returns `success: false` with a reason, and the request stays pending. `handleSlackWebhook()` verifies Slack's signature.
 
+Offer answers to a question as buttons with `choices`, up to 5, on Slack only:
+
+```typescript
+await processor.submitRequest({
+  type: 'question',
+  target: 'U012AB3CD',
+  content: 'When should we deploy?',
+  choices: ['Now', 'Tomorrow morning'],
+  transport: 'slack',
+})
+```
+
 The first decision counts, and later ones return `success: false`. If several processors share your own `HumanRequestStore`, for example one per web request, **implement `updatePending()` in it**. It must check that the request is still pending and write in one step. Otherwise two of them can each record a decision.
 
 ### Email senders

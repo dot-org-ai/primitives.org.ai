@@ -402,6 +402,9 @@ export interface WebhookHandlerResult {
 // SlackTransport Class
 // =============================================================================
 
+/** How many answers to a question become buttons */
+export const MAX_CHOICES = 5
+
 /**
  * Slack Transport for digital-workers communication
  *
@@ -563,7 +566,7 @@ export class SlackTransport {
    *
    * @param target - Channel (#channel) or user (@user or user ID)
    * @param question - Question text
-   * @param options - Additional options
+   * @param options - Additional options. Only the first 5 choices become buttons.
    */
   async sendQuestion(
     target: string,
@@ -1028,7 +1031,7 @@ export class SlackTransport {
       blocks.push({
         type: 'actions',
         block_id: `question_choices_${options.requestId}`,
-        elements: options.choices.slice(0, 5).map(
+        elements: options.choices.slice(0, MAX_CHOICES).map(
           (choice, index): SlackButtonElement => ({
             type: 'button',
             text: {
@@ -1122,7 +1125,8 @@ export class SlackTransport {
       if (typeof body === 'string') {
         // URL-encoded payload (application/x-www-form-urlencoded)
         if (body.startsWith('payload=')) {
-          const decoded = decodeURIComponent(body.slice(8))
+          // A form writes a space as `+`, which decodeURIComponent() keeps
+          const decoded = new URLSearchParams(body).get('payload')!
           return JSON.parse(decoded) as SlackInteractionPayload
         }
         // JSON payload

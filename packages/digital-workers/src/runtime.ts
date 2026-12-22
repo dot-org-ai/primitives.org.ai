@@ -17,6 +17,7 @@ import type { Transport, DeliveryResult } from './transports.js'
 import type { WorkerRef } from './types.js'
 import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
+import { MAX_CHOICES } from './transports/slack.js'
 import { generateApprovalEmail, parseApprovalReply } from './transports/email.js'
 import { emailAddress, isOneAddress, isVerifiedSender, UNVERIFIED_SENDER } from './utils/address.js'
 
@@ -66,6 +67,8 @@ export interface HumanRequest {
   responders?: string[]
   /** Request content/message */
   content: string
+  /** The answers that a question offered */
+  choices?: string[]
   /** Current status */
   status: RequestStatus
   /** Transport used to send the request */
@@ -96,6 +99,7 @@ export interface CreateRequestData {
   target: string
   responders?: string[]
   content: string
+  choices?: string[]
   transport: Transport
   requestedBy?: WorkerRef
   context?: Record<string, unknown>
@@ -179,6 +183,9 @@ export class InMemoryRequestStore implements HumanRequestStore {
 
     if (data.responders !== undefined) {
       request.responders = data.responders
+    }
+    if (data.choices !== undefined) {
+      request.choices = data.choices
     }
     if (data.requestedBy !== undefined) {
       request.requestedBy = data.requestedBy
@@ -304,6 +311,8 @@ export interface SubmitRequestData {
    */
   responders?: string[]
   content: string
+  /** Up to 5 answers to a question sent to Slack, each shown as a button */
+  choices?: string[]
   transport: Transport
   context?: Record<string, unknown>
   requestedBy?: WorkerRef
@@ -460,7 +469,7 @@ export class HumanRequestProcessor {
       }
     }
 
-    const problem = respondersProblem(data)
+    const problem = respondersProblem(data) ?? choicesProblem(data)
     if (problem) return { success: false, error: problem }
 
     // Calculate expiration time if timeout specified
@@ -479,6 +488,9 @@ export class HumanRequestProcessor {
     const responders = data.transport === 'slack' ? respondersOf(data) : data.responders
     if (responders !== undefined) {
       createData.responders = responders
+    }
+    if (data.choices !== undefined) {
+      createData.choices = data.choices
     }
     if (data.requestedBy !== undefined) {
       createData.requestedBy = data.requestedBy
@@ -499,7 +511,13 @@ export class HumanRequestProcessor {
     let deliveryResult: DeliveryResult
 
     try {
-      deliveryResult = await this.sendViaTransport(data.transport, transport, request)
+      deliveryResult = await this.sendViaTransport(
+        data.transport,
+        transport,
+        request,
+        // Not from the request, because a store may not keep them
+        data.choices
+      )
     } catch (error) {
       // Update request status to failed
       await this.close(request.id, { status: 'failed' })
@@ -839,7 +857,8 @@ export class HumanRequestProcessor {
   private async sendViaTransport(
     transportName: Transport,
     transport: SlackTransport | EmailTransport,
-    request: HumanRequest
+    request: HumanRequest,
+    choices?: string[]
   ): Promise<DeliveryResult> {
     if (transportName === 'slack') {
       const slackTransport = transport as SlackTransport
@@ -855,6 +874,7 @@ export class HumanRequestProcessor {
       } else if (request.type === 'question') {
         return slackTransport.sendQuestion(request.target, request.content, {
           requestId: request.id,
+          ...(choices !== undefined && { choices }),
         })
       } else {
         return slackTransport.sendNotification(request.target, request.content)
@@ -988,6 +1008,18 @@ function respondersProblem(request: Addressed): string | undefined {
     }
   }
   return undefined
+}
+
+/** Why a request could not show its choices, if so */
+function choicesProblem({ type, transport, choices }: SubmitRequestData): string | undefined {
+  if (!choices?.length) return undefined
+  if (type !== 'question' || transport !== 'slack') {
+    return 'Only a question sent to Slack can have `choices`. Write them in `content` instead.'
+  }
+  // Slack would show the first ones only
+  return choices.length > MAX_CHOICES
+    ? `A question can have at most ${MAX_CHOICES} choices, not ${choices.length}`
+    : undefined
 }
 
 /** Whether a response that is not an email reply comes from a person who was asked */
