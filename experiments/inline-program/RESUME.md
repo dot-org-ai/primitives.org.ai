@@ -3836,3 +3836,24 @@ ToPropertyKey/accessor/prototype or arrays unless separately evidenced.
 Loops alternatively require backedge/fuel/abrupt continue-break ownership
 in addition, so offer a broader but less direct proof seam. No
 implementation in this audit.
+
+### Independent owned-data retained Reference oracle
+
+Local `codex/own-reference-independent`, exact pin
+`bbcb0d751f7f1a93f5c17190ddc28ffa58c297fb` at
+`~/esm-v5-recovered.xEu01C/own-reference-oracle.BpO6Ek/prim`.
+Module-missing test-first red then **4/4 each on Node/Bun**: four exact
+native normal/abrupt receiver cases and separate native-only catch probe.
+All use own plain data; no accessors/proxy. Key's known return v and
+one owned counter update precede Get4. RHS overwrites selected v to9
+before returning 2; final selected v6/sum10 distinguishes Get-before-RHS
+from incorrect late re-read (v11/sum15). Both receiver choices expose
+same [1,10]/return10 while outputs at private cells differ. Abrupt17
+never performs compound Put/publication; separate native catch test
+observes retained own RHS write9, other4, count1 without implying
+portable catch admission. Main native fixture reports no public
+observations on throw. Private Reference(base,receiver,key) and ordered
+events must be independently derived from candidate evidence; rejecting
+same-public wrong receiver, wrong/late Get, duplicate key, forged abrupt
+Put is scoped finite evidence. Worker has exact pin. No runtime, main,
+registration or authority edits by audit.
