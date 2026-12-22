@@ -21,7 +21,7 @@ export default defineConfig({
     include: ['test/**/*.test.ts'],
     // These import 'cloudflare:test' and need workerd, so `pnpm test:workers` runs them with
     // vitest.workers.config.ts.
-    exclude: ['node_modules/**', 'dist/**', 'test/worker/**', 'test/core-schema.test.ts'],
+    exclude: ['node_modules/**', 'dist/**', 'test/worker/**'],
     testTimeout: 30000,
     hookTimeout: 15000,
     // Run tests sequentially for database operations

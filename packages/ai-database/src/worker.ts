@@ -57,6 +57,7 @@ export interface SqlStorageResult {
  */
 export interface MockDurableObjectStorage {
   sql: SqlStorage
+  transactionSync?<T>(run: () => T): T
 }
 
 /**
@@ -357,6 +358,7 @@ try {
   DurableObjectBase = MockDurableObject
 }
 import { MemoryProvider } from './memory-provider.js'
+import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
 import type {
   ListOptions,
@@ -901,6 +903,7 @@ export class DatabaseServiceCore extends RpcTarget {
  */
 export class DatabaseDO extends DurableObjectBase {
   private sql!: SqlStorage
+  private schemas: SchemaRegistry
   private initialized = false
 
   // Pipeline state for R2 streaming
@@ -919,6 +922,7 @@ export class DatabaseDO extends DurableObjectBase {
   constructor(state: MockDurableObjectState, env: unknown) {
     super(state, env)
     this.sql = state.storage.sql
+    this.schemas = new SchemaRegistry(state.storage)
   }
 
   private ensureSchema(): void {
@@ -1018,6 +1022,8 @@ export class DatabaseDO extends DurableObjectBase {
     )
     this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_embeddings_type ON _embeddings(entity_type)`)
 
+    this.schemas.createTables()
+
     this.initialized = true
   }
 
@@ -1034,7 +1040,7 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleListData(url)
       }
       if (path === '/data' && method === 'POST') {
-        return this.handleInsertData(request)
+        return await this.handleInsertData(request)
       }
 
       // Route: /data/:id (get, update, delete)
@@ -1042,7 +1048,7 @@ export class DatabaseDO extends DurableObjectBase {
       if (dataMatch) {
         const id = decodeURIComponent(dataMatch[1]!)
         if (method === 'GET') return this.handleGetData(id)
-        if (method === 'PATCH') return this.handleUpdateData(id, request)
+        if (method === 'PATCH') return await this.handleUpdateData(id, request)
         if (method === 'DELETE') return this.handleDeleteData(id, url, request)
       }
 
@@ -1080,6 +1086,12 @@ export class DatabaseDO extends DurableObjectBase {
       // Route: /meta/version (schema version)
       if (path === '/meta/version' && method === 'GET') {
         return this.handleGetVersion()
+      }
+
+      // Route: /schema and /schema/* (stored schemas and migrations)
+      if (path === '/schema' || path.startsWith('/schema/')) {
+        const response = await this.handleSchema(path, url, request)
+        if (response) return response
       }
 
       // Route: /query/list (GET for simple, POST for complex)
@@ -1233,6 +1245,9 @@ export class DatabaseDO extends DurableObjectBase {
 
       return Response.json({ error: 'Not found' }, { status: 404 })
     } catch (err: unknown) {
+      if (err instanceof SchemaRegistryError) {
+        return Response.json({ error: err.message }, { status: err.status })
+      }
       const message = err instanceof Error ? err.message : 'Internal error'
       return Response.json({ error: message }, { status: 500 })
     }
@@ -1296,8 +1311,9 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Record with this id already exists' }, { status: 409 })
     }
 
+    const record = this.schemas.prepareInsert(type, data ?? {})
     const now = new Date().toISOString()
-    const dataJson = JSON.stringify(data ?? {})
+    const dataJson = JSON.stringify(record)
 
     this.sql.exec(
       'INSERT INTO _data (id, type, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
@@ -1314,7 +1330,7 @@ export class DatabaseDO extends DurableObjectBase {
       event: `${type}.created`,
       actor,
       object: `${type}/${id}`,
-      data: data ?? {},
+      data: record,
     })
 
     // Note: Embedding generation happens lazily when first queried or via batch/warmup/search
@@ -1323,7 +1339,7 @@ export class DatabaseDO extends DurableObjectBase {
     const result = {
       id,
       type,
-      data: data ?? {},
+      data: record,
       created_at: now,
       updated_at: now,
     }
@@ -1349,6 +1365,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     // Merge data fields (shallow merge)
     const mergedData = { ...existing.data, ...(body.data ?? {}) }
+    this.schemas.checkUpdate(existing.type, id, mergedData, Object.keys(body.data ?? {}))
     const now = new Date().toISOString()
     const dataJson = JSON.stringify(mergedData)
 
@@ -2063,6 +2080,61 @@ export class DatabaseDO extends DurableObjectBase {
     }
     const metaRow = rows[0] as MetaRow
     return Response.json({ version: parseInt(metaRow.value, 10) })
+  }
+
+  // ===========================================================================
+  // _schema handlers
+  // ===========================================================================
+
+  private async handleSchema(
+    path: string,
+    url: URL,
+    request: Request
+  ): Promise<Response | undefined> {
+    if (request.method === 'GET') {
+      switch (path) {
+        case '/schema': {
+          const version = url.searchParams.get('version')
+          if (version !== null && !/^\d+$/.test(version)) {
+            return Response.json({ error: 'version must be an integer' }, { status: 400 })
+          }
+          return Response.json(this.schemas.get(version === null ? undefined : Number(version)))
+        }
+        case '/schema/version':
+          return Response.json({ version: this.schemas.version() })
+        case '/schema/history':
+          return Response.json(this.schemas.history())
+        case '/schema/migrations':
+          return Response.json(this.schemas.migrations())
+      }
+      return undefined
+    }
+    if (request.method !== 'POST') return undefined
+
+    const routes = ['/schema', '/schema/migrate', '/schema/diff', '/schema/validate']
+    if (!routes.includes(path)) return undefined
+
+    let body: unknown
+    try {
+      body = await request.json()
+    } catch {
+      return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
+    }
+
+    if (path === '/schema') {
+      return Response.json({ success: true, version: this.schemas.set(body) })
+    }
+    if (path === '/schema/migrate') {
+      return Response.json({ success: true, version: this.schemas.migrate(body) })
+    }
+    if (path === '/schema/diff') {
+      const changes = this.schemas.diff(body)
+      return Response.json({ hasChanges: changes.length > 0, changes })
+    }
+    const { type, data } = (body ?? {}) as Partial<CreateDataBody>
+    if (!type) return Response.json({ error: 'type field is required' }, { status: 400 })
+    const errors = this.schemas.validate(type, data ?? {})
+    return Response.json({ valid: errors.length === 0, errors })
   }
 
   // ===========================================================================
