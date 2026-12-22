@@ -13,18 +13,6 @@
     "binding": "AI"
   },
 
-  // Durable Objects for product catalog persistence
-  "durable_objects": {
-    "bindings": [
-      { "name": "PRODUCT_CATALOG", "class_name": "ProductCatalog" }
-    ]
-  },
-
-  // Migrations for Durable Objects
-  "migrations": [
-    { "tag": "v1", "new_classes": ["ProductCatalog"] }
-  ],
-
   // The default export (ProductService) extends WorkerEntrypoint
   // All public methods are automatically exposed via RPC
 

@@ -1,0 +1,270 @@
+/** The HTTP route to NS, on real Durable Objects. */
+import { env, SELF } from 'cloudflare:test'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import worker, { fetchNamespace, type Env } from '../src/ns-exports.js'
+import { NSClient } from '../src/ns-client.js'
+import { sessions } from './owner.fixture.js'
+
+declare module 'cloudflare:test' {
+  interface ProvidedEnv {
+    NS: DurableObjectNamespace
+  }
+}
+
+const base = 'https://ns.test'
+const names = () => {
+  const run = crypto.randomUUID()
+  return { mine: `mine-${run}`, theirs: `theirs-${run}` }
+}
+
+/** Reach an object as the previous version did: by the plain namespace, with no check. */
+const stored = (namespace: string) =>
+  new NSClient({
+    baseUrl: base,
+    fetch: ((url: string, init?: RequestInit) =>
+      env.NS.get(env.NS.idFromName(namespace)).fetch(url, init)) as typeof fetch,
+  })
+
+const configured = (namespace?: string): Env => ({
+  NS: env.NS,
+  ...(namespace !== undefined && { NS_NAMESPACE: namespace }),
+})
+
+async function refused(response: Response, status: number, error: string) {
+  const body = (await response.json()) as { error: string; message: string }
+  expect([response.status, body.error]).toEqual([status, error])
+  return body.message
+}
+
+const json = (body: unknown) => JSON.stringify(body)
+const routes: [method: string, path: string, body?: string][] = [
+  ['POST', '/nouns', json({ name: 'Post' })],
+  ['GET', '/nouns'],
+  ['GET', '/nouns/Post'],
+  ['POST', '/verbs', json({ name: 'write' })],
+  ['GET', '/verbs'],
+  ['GET', '/verbs/write'],
+  ['POST', '/things', json({ noun: 'Post', id: 'new', data: { title: 'New' } })],
+  ['GET', '/things?noun=Post'],
+  ['GET', '/things/one'],
+  ['PATCH', '/things/one', json({ data: { title: 'Changed' } })],
+  ['GET', '/search?q=Secret'],
+  ['POST', '/actions', json({ verb: 'write', subject: 'one', object: 'two' })],
+  ['GET', '/actions'],
+  ['GET', '/actions/missing'],
+  ['DELETE', '/actions/missing'],
+  ['GET', '/edges/one'],
+  ['GET', '/related/one'],
+  ['POST', '/batch/things', json({ noun: 'Post', items: [{ title: 'Batch' }] })],
+  ['PATCH', '/batch/things', json({ updates: [{ id: 'one', data: { title: 'Changed' } }] })],
+  ['DELETE', '/batch/things', json({ ids: ['one'] })],
+  ['POST', '/batch/actions', json({ actions: [{ verb: 'write' }] })],
+  ['DELETE', '/things/one'],
+  // Not routes. They must be refused in the same way, before the object sees them.
+  ['PUT', '/things/one', json({ data: {} })],
+  ['OPTIONS', '/things'],
+  ['HEAD', '/things/one'],
+  ['GET', '/'],
+]
+const send = ([method, path, body]: (typeof routes)[number], ns?: string) => {
+  const url = new URL(path, base)
+  if (ns !== undefined) url.searchParams.set('ns', ns)
+  return new Request(url, { method, ...(body !== undefined && { body }) })
+}
+
+afterEach(() => sessions.clear())
+
+describe('default handler', () => {
+  it('serves only the configured namespace, on every method and route', async () => {
+    const { mine, theirs } = names()
+    await stored(theirs).create('Post', { title: 'Secret' }, 'one')
+    for (const route of routes)
+      await refused(
+        await worker.fetch(send(route, theirs), configured(mine)),
+        403,
+        'NAMESPACE_DENIED'
+      )
+    // Nothing was read, changed or remapped to the caller's own object
+    expect(await stored(theirs).list('Post')).toMatchObject([
+      { id: 'one', data: { title: 'Secret' } },
+    ])
+    expect(await stored(theirs).listNouns()).toEqual([])
+    expect(await stored(theirs).listActions()).toEqual([])
+    expect(await stored(mine).list('Post')).toEqual([])
+    expect(await stored(mine).listNouns()).toEqual([])
+  })
+
+  it('answers every route as the object does, with and without the matching parameter', async () => {
+    for (const named of [true, false]) {
+      const { mine, theirs: twin } = names()
+      for (const ns of [mine, twin]) await stored(ns).create('Post', { title: 'Secret' }, 'one')
+      const direct = env.NS.get(env.NS.idFromName(twin))
+      for (const route of routes) {
+        const response = await worker.fetch(send(route, named ? mine : undefined), configured(mine))
+        const expected = await direct.fetch(send(route))
+        expect([...route, response.status]).toEqual([...route, expected.status])
+        await Promise.all([response.arrayBuffer(), expected.arrayBuffer()])
+      }
+      // The routes changed the granted object: 'one' was deleted and 'new' was created
+      expect(await stored(mine).get('one')).toBeNull()
+      expect(await stored(mine).get('new')).toMatchObject({ data: { title: 'New' } })
+    }
+  })
+
+  it('refuses every route when no usable namespace is configured', async () => {
+    const idFromName = vi.fn()
+    const NS = { idFromName, get: vi.fn() } as unknown as DurableObjectNamespace
+    for (const route of routes)
+      for (const ns of [undefined, 'default', 'undefined'])
+        expect(
+          await refused(
+            await worker.fetch(send(route, ns), { NS }),
+            500,
+            'NAMESPACE_NOT_CONFIGURED'
+          )
+        ).toContain('NS_NAMESPACE')
+    for (const namespace of ['', 'a.b', 'a/b', ' shop', 'a'.repeat(65), null, 7, ['shop'], {}])
+      await refused(
+        await worker.fetch(new Request(base + '/nouns'), { NS, NS_NAMESPACE: namespace as string }),
+        500,
+        'NAMESPACE_NOT_CONFIGURED'
+      )
+    expect(idFromName).not.toHaveBeenCalled()
+  })
+
+  it('refuses malformed, near and repeated names without naming the real one', async () => {
+    const { mine, theirs } = names()
+    const ask = (query: string) =>
+      worker.fetch(new Request(`${base}/nouns?${query}`), configured(mine))
+    for (const ns of [
+      '',
+      '.',
+      'a.b',
+      '../' + mine,
+      'a b',
+      mine + '\n',
+      mine + '\0',
+      'ñ',
+      'a'.repeat(65),
+    ])
+      await refused(await ask('ns=' + encodeURIComponent(ns)), 400, 'INVALID_NAMESPACE')
+    for (const query of [
+      'ns=' + mine.toUpperCase(),
+      `ns=${mine}&ns=${theirs}`,
+      `ns=${theirs}&ns=${mine}`,
+      `n%73=${theirs}`,
+    ])
+      expect(await refused(await ask(query), 403, 'NAMESPACE_DENIED')).not.toContain(mine)
+    expect((await ask(`ns=${mine}&ns=${mine}`)).status).toBe(200)
+  })
+
+  it('keeps data stored before the upgrade readable under its existing name', async () => {
+    // 'default' is where callers that sent no parameter were stored
+    for (const namespace of ['default', names().mine]) {
+      const { id } = await stored(namespace).create('Post', { title: 'Before' })
+      const response = await worker.fetch(
+        new Request(`${base}/things/${id}`),
+        configured(namespace)
+      )
+      expect(await response.json()).toMatchObject({ id, data: { title: 'Before' } })
+    }
+  })
+})
+
+describe('fetchNamespace', () => {
+  it('checks current access on every request and accepts only true', async () => {
+    const { mine } = names()
+    const authorize = vi.fn<() => Promise<boolean>>().mockResolvedValue(false)
+    const grant = { namespace: mine, authorize }
+    for (const route of routes)
+      await refused(await fetchNamespace(send(route, mine), env, grant), 403, 'NAMESPACE_DENIED')
+    expect(authorize).toHaveBeenCalledTimes(routes.length)
+    for (const answer of [undefined, 1, 'yes']) {
+      authorize.mockResolvedValueOnce(answer as never)
+      await refused(await fetchNamespace(send(routes[1]!), env, grant), 403, 'NAMESPACE_DENIED')
+    }
+    expect(await stored(mine).listNouns()).toEqual([])
+    authorize.mockResolvedValueOnce(true)
+    expect((await fetchNamespace(send(routes[1]!), env, grant)).status).toBe(200)
+  })
+
+  it('stays closed, and says nothing internal, when the check fails or the grant is unusable', async () => {
+    const { mine } = names()
+    const authorize = () => Promise.reject(new Error('directory at 10.0.0.1 offline'))
+    const message = await refused(
+      await fetchNamespace(send(routes[1]!), env, { namespace: mine, authorize }),
+      500,
+      'INTERNAL_ERROR'
+    )
+    expect(message).not.toContain('10.0.0.1')
+    await refused(
+      await fetchNamespace(send(routes[1]!), env, { namespace: mine, authorize: true as never }),
+      500,
+      'INTERNAL_ERROR'
+    )
+    await refused(
+      await fetchNamespace(send(routes[1]!), env, undefined as never),
+      500,
+      'NAMESPACE_NOT_CONFIGURED'
+    )
+  })
+})
+
+describe('NSClient through an authenticating host', () => {
+  const connect = (token: string, namespace?: string) =>
+    new NSClient({
+      baseUrl: base,
+      ...(namespace !== undefined && { namespace }),
+      fetch: ((url: string, init?: RequestInit) =>
+        SELF.fetch(url, {
+          ...init,
+          headers: {
+            ...(init?.headers as Record<string, string>),
+            authorization: `Bearer ${token}`,
+          },
+        })) as typeof fetch,
+    })
+
+  it('reaches its own namespace, with or without naming it', async () => {
+    const { mine, theirs } = names()
+    sessions.set('ann', { namespace: mine, active: true })
+    sessions.set('bob', { namespace: theirs, active: true })
+    const ann = connect('ann')
+    await ann.defineNoun({ name: 'Post' })
+    const post = await ann.create('Post', { title: 'Hello' })
+    await ann.update(post.id, { title: 'Changed' })
+    await ann.perform('publish', post.id)
+    expect(await connect('ann', mine).get(post.id)).toMatchObject({ data: { title: 'Changed' } })
+    expect(await ann.listActions({ subject: post.id })).toHaveLength(1)
+    expect(await connect('bob').get(post.id)).toBeNull()
+    expect(await connect('bob').list('Post')).toEqual([])
+    expect(await stored(mine).get(post.id)).toMatchObject({ data: { title: 'Changed' } })
+    expect(await ann.delete(post.id)).toBe(true)
+  })
+
+  it('reports a refusal instead of returning an empty result', async () => {
+    const { mine, theirs } = names()
+    sessions.set('ann', { namespace: mine, active: true })
+    await stored(theirs).create('Post', { title: 'Secret' }, 'one')
+    const denied = { statusCode: 403, message: expect.stringContaining('403') }
+    const thief = connect('ann', theirs)
+    await expect(thief.get('one')).rejects.toMatchObject(denied)
+    await expect(thief.list('Post')).rejects.toMatchObject(denied)
+    await expect(thief.delete('one')).rejects.toMatchObject(denied)
+    await expect(connect('nobody', mine).listNouns()).rejects.toMatchObject(denied)
+    expect(await stored(theirs).get('one')).not.toBeNull()
+  })
+
+  it('stops an open client when its access is revoked', async () => {
+    const { mine } = names()
+    const session = { namespace: mine, active: true }
+    sessions.set('ann', session)
+    const ann = connect('ann')
+    await ann.create('Post', { title: 'Hello' }, 'one')
+    session.active = false
+    await expect(ann.get('one')).rejects.toMatchObject({ statusCode: 403 })
+    await expect(ann.update('one', { title: 'Late' })).rejects.toMatchObject({ statusCode: 403 })
+    session.active = true
+    expect(await ann.get('one')).toMatchObject({ data: { title: 'Hello' } })
+  })
+})

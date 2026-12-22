@@ -1,8 +1,8 @@
 /**
  * Worker Export - WorkerEntrypoint for RPC access to Digital Objects
  *
- * Exposes DigitalObjectsProvider methods via Cloudflare RPC.
- * Works both in Cloudflare Workers (with NS Durable Object) and standalone (with MemoryProvider).
+ * Exposes DigitalObjectsProvider methods via Cloudflare RPC, backed by MemoryProvider.
+ * For durable storage, use the NS Durable Object in `digital-objects/ns`.
  *
  * @example
  * ```typescript
@@ -16,7 +16,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const service = env.DIGITAL_OBJECTS.open('my-namespace')
+ *     const service = env.DIGITAL_OBJECTS.open()
  *     const post = await service.create('Post', { title: 'Hello' })
  *     return Response.json(post)
  *   }
@@ -39,12 +39,15 @@ import type {
   Direction,
 } from './types.js'
 import { MemoryProvider } from './memory-provider.js'
+import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
 
 /**
  * Environment bindings for the worker
  */
 export interface Env {
   NS?: DurableObjectNamespace
+  /** The namespace that DigitalObjectsWorker serves. It refuses connections when this is absent. */
+  NS_NAMESPACE?: string
 }
 
 /**
@@ -69,48 +72,53 @@ function getOrCreateProvider(namespace: string): MemoryProvider {
  * DigitalObjectsService - RpcTarget wrapper around MemoryProvider
  *
  * Exposes all required methods as RPC-callable methods.
- * This is the core service class that can be instantiated directly.
+ * A host instantiates it with a grant, from configuration or an authenticated session.
+ * The namespace stays fixed and access is checked on every call.
  */
 export class DigitalObjectsService extends RpcTarget {
-  private provider: MemoryProvider
+  readonly #authorize: () => Promise<string>
 
-  constructor(namespace: string = 'default') {
+  constructor(grant: NamespaceGrant) {
     super()
-    this.provider = getOrCreateProvider(namespace)
+    this.#authorize = bindNamespace(grant)
+  }
+
+  async #provider(): Promise<MemoryProvider> {
+    return getOrCreateProvider(await this.#authorize())
   }
 
   // ==================== Nouns ====================
 
   async defineNoun(def: NounDefinition): Promise<Noun> {
-    return this.provider.defineNoun(def)
+    return (await this.#provider()).defineNoun(def)
   }
 
   // ==================== Verbs ====================
 
   async defineVerb(def: VerbDefinition): Promise<Verb> {
-    return this.provider.defineVerb(def)
+    return (await this.#provider()).defineVerb(def)
   }
 
   // ==================== Things (CRUD) ====================
 
   async create<T>(noun: string, data: T, id?: string): Promise<Thing<T>> {
-    return this.provider.create(noun, data, id)
+    return (await this.#provider()).create(noun, data, id)
   }
 
   async get<T>(id: string): Promise<Thing<T> | null> {
-    return this.provider.get(id)
+    return (await this.#provider()).get(id)
   }
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
-    return this.provider.list(noun, options)
+    return (await this.#provider()).list(noun, options)
   }
 
   async update<T>(id: string, data: Partial<T>): Promise<Thing<T>> {
-    return this.provider.update(id, data)
+    return (await this.#provider()).update(id, data)
   }
 
   async delete(id: string): Promise<boolean> {
-    return this.provider.delete(id)
+    return (await this.#provider()).delete(id)
   }
 
   // ==================== Relationships ====================
@@ -120,7 +128,7 @@ export class DigitalObjectsService extends RpcTarget {
    * This is a convenience method that uses perform() under the hood
    */
   async relate<T>(subject: string, verb: string, object: string, data?: T): Promise<Action<T>> {
-    return this.provider.perform(verb, subject, object, data)
+    return (await this.#provider()).perform(verb, subject, object, data)
   }
 
   /**
@@ -128,7 +136,8 @@ export class DigitalObjectsService extends RpcTarget {
    * Finds and deletes actions matching the subject/verb/object pattern
    */
   async unrelate(subject: string, verb: string, object: string): Promise<boolean> {
-    const actions = await this.provider.listActions({
+    const provider = await this.#provider()
+    const actions = await provider.listActions({
       verb,
       subject,
       object,
@@ -137,51 +146,53 @@ export class DigitalObjectsService extends RpcTarget {
     const action = actions[0]
     if (!action) return false
 
-    return this.provider.deleteAction(action.id)
+    return provider.deleteAction(action.id)
   }
 
   /**
    * Get things related to the given ID via relationships
    */
   async related<T>(id: string, verb?: string, direction: Direction = 'out'): Promise<Thing<T>[]> {
-    return this.provider.related(id, verb, direction)
+    return (await this.#provider()).related(id, verb, direction)
   }
 
   // ==================== Actions ====================
 
   async perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>> {
-    return this.provider.perform(verb, subject, object, data)
+    return (await this.#provider()).perform(verb, subject, object, data)
   }
 
   async listActions<T>(options?: ActionOptions): Promise<Action<T>[]> {
-    return this.provider.listActions(options)
+    return (await this.#provider()).listActions(options)
   }
 
   // ==================== Search ====================
 
   async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
-    return this.provider.search(query, options)
+    return (await this.#provider()).search(query, options)
   }
 }
 
 /**
  * DigitalObjectsWorker - WorkerEntrypoint for RPC access
  *
- * Provides `open(namespace)` method that returns an RpcTarget service
- * with all DigitalObjectsProvider methods.
- *
- * When used in Cloudflare Workers with NS binding, delegates to the Durable Object.
- * When used standalone (in tests), uses an in-memory provider with namespace isolation.
+ * Provides `open()`, which returns an RpcTarget service with all DigitalObjectsProvider
+ * methods. It serves the single namespace in the NS_NAMESPACE variable, from memory.
+ * A host with several tenants authenticates each caller and constructs
+ * DigitalObjectsService with that caller's grant.
  */
 export class DigitalObjectsWorker extends WorkerEntrypoint<Env> {
   /**
-   * Open a namespace and get an RPC-enabled service
+   * Open the configured namespace and get an RPC-enabled service
    *
-   * @param namespace - The namespace to open (defaults to 'default')
+   * @param namespace - The namespace the caller expects. Any but the configured one is refused.
    * @returns DigitalObjectsService instance for RPC calls
    */
   open(namespace?: string): DigitalObjectsService {
-    return new DigitalObjectsService(namespace ?? 'default')
+    const granted = this.env.NS_NAMESPACE as string
+    const service = new DigitalObjectsService({ namespace: granted })
+    if (namespace != null) checkNamespace(granted, namespace)
+    return service
   }
 
   /**

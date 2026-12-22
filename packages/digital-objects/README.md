@@ -441,28 +441,86 @@ await provider.close()
 
 ### NS (Namespace Durable Object)
 
-SQLite-backed implementation for Cloudflare Workers with multi-tenant support:
+SQLite-backed implementation for Cloudflare Workers. Each namespace is one
+Durable Object, named by the namespace itself.
+
+Callers never choose the namespace. A Worker that serves one namespace reads it
+from the `NS_NAMESPACE` variable:
+
+```jsonc
+// wrangler.jsonc
+{
+  "main": "src/worker.ts",
+  "durable_objects": { "bindings": [{ "name": "NS", "class_name": "NS" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NS"] }],
+  "vars": { "NS_NAMESPACE": "shop" }
+}
+```
 
 ```typescript
-// In wrangler.toml:
-// [[durable_objects.bindings]]
-// name = "NS"
-// class_name = "NS"
+// src/worker.ts
+export { NS, default } from 'digital-objects/ns'
+```
 
-// Import for Workers
-import { NS } from 'digital-objects/ns'
+This handler does not authenticate anyone. Whoever can send it a request can read
+and change that namespace, so set `workers_dev` to `false`, add no public route
+and call it over a service binding, or put an authenticating proxy in front.
 
-// Access via HTTP
+A host with several tenants authenticates each caller and supplies a grant.
+`authorize` runs on every request, so revoked access stops at once:
+
+```typescript
+import { fetchNamespace, type Env } from 'digital-objects/ns'
+export { NS } from 'digital-objects/ns'
+
 export default {
   async fetch(request: Request, env: Env) {
-    const namespace = 'tenant-123'
-    const id = env.NS.idFromName(namespace)
-    const stub = env.NS.get(id)
-    return stub.fetch(request)
-  }
+    const session = await authenticate(request)
+    if (!session) return new Response('Unauthorized', { status: 401 })
+    return fetchNamespace(request, env, {
+      namespace: session.namespace, // from the verified session, never from request input
+      authorize: () => sessions.isActive(session.id),
+    })
+  },
 }
+```
 
-// HTTP API endpoints:
+The namespace is the whole boundary. Tenants that are granted the same name share
+its data, so give each tenant, environment and branch its own.
+
+| Response | Cause |
+|----------|-------|
+| `500 NAMESPACE_NOT_CONFIGURED` | `NS_NAMESPACE` or the grant's namespace is missing or malformed |
+| `403 NAMESPACE_DENIED` | `authorize` did not return `true`, or `?ns=` names another namespace |
+| `400 INVALID_NAMESPACE` | `?ns=` is not 1-64 letters, digits, hyphens or underscores |
+
+`DigitalObjectsWorker` in `digital-objects/worker` follows the same rules over RPC.
+`open()` serves `NS_NAMESPACE` and refuses any other name. A host with several
+tenants constructs `new DigitalObjectsService({ namespace, authorize })`. This
+service keeps its data in memory.
+
+#### Upgrading
+
+Earlier versions opened whichever namespace the caller put in `?ns=`, or `default`
+when it sent none. Object names have not changed, so no data moves. Keep the same
+Worker name, binding and migrations, then:
+
+- **One namespace.** Set `NS_NAMESPACE` to the name you already use. If callers
+  never sent `ns`, that is `default`.
+- **Several namespaces.** Replace the default handler with a host like the one
+  above. Grant each caller the name its data is stored under.
+
+Until you do one of these, every request fails with `NAMESPACE_NOT_CONFIGURED`.
+`NSClient` now omits `ns` when you give it no `namespace`, and the server uses the
+granted one. Upgrade clients that rely on the old default, because they still send
+`ns=default`. A client that names a namespace must name the granted one.
+
+A Worker that selects the object itself with `env.NS.idFromName(name)` is
+unaffected by the upgrade. Check that `name` does not come from the request.
+
+#### HTTP API
+
+```typescript
 // POST /nouns        - Define a noun
 // GET  /nouns/:name  - Get a noun
 // GET  /nouns        - List nouns
@@ -484,11 +542,19 @@ import { createNSClient } from 'digital-objects'
 
 const client = createNSClient({
   baseUrl: 'https://ns.example.com',
-  namespace: 'my-namespace',
+  // Send the credentials that your host authenticates
+  fetch: (input, init) => {
+    const headers = new Headers(init?.headers)
+    headers.set('authorization', `Bearer ${token}`)
+    return fetch(input, { ...init, headers })
+  },
 })
 
 const post = await client.create('Post', { title: 'Hello' })
 ```
+
+`namespace` is optional. It states which namespace the client expects, and the
+server refuses the request with a 403 if the caller was granted another.
 
 ## R2 Persistence
 

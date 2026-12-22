@@ -57,7 +57,7 @@
     "test:live": "AI_LIVE_TESTS=true vitest run",
     "test:workers": "vitest run --config vitest.workers.config.ts",
     "test:coverage": "vitest run --coverage",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist"
   },

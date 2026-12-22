@@ -22,7 +22,9 @@
  *     "bindings": [
  *       { "name": "DATABASE_DO", "class_name": "DatabaseDO" }
  *     ]
- *   }
+ *   },
+ *   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DatabaseDO"] }],
+ *   "vars": { "DATABASE_NAMESPACE": "my-namespace" }
  * }
  * ```
  *
@@ -49,6 +51,8 @@ export {
 export type {
   // Environment types
   Env,
+  // The authority that a host supplies to DatabaseServiceCore
+  NamespaceGrant,
   EnvWithAI,
   // Execution context
   MockExecutionContext,

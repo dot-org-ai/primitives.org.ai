@@ -123,6 +123,8 @@ export { DatabaseDO }
 export default DatabaseWorker
 ```
 
+Set the `DATABASE_NAMESPACE` variable to the one namespace it serves. It refuses callers until you do.
+
 ---
 
 ## 4. Wire the adapter and analytical emitter

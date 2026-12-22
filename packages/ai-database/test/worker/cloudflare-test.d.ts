@@ -14,6 +14,7 @@ interface DurableObjectId {
 }
 
 declare module 'cloudflare:test' {
+  export function createExecutionContext(): ExecutionContext
   export const env: {
     DATABASE: {
       idFromName(name: string): DurableObjectId
