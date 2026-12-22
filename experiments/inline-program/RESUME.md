@@ -5832,3 +5832,19 @@ order; one scalar named parameter, same-owner known initializer
 leaf with held side effect and optional numeric throw before body,
 no destructuring/rest/arbitrary calls, general undefined transport
 or owner authority. No new authored fixtures until exact alignment.
+
+Cyclic route/pipeline evidence prepared scoped 20s terminal
+**1206/1207** across 446 files, sole historical authored-mock
+provenance. No duplicate broad.
+
+Independent exact linked parameter-default originals
+`1819f0604c9a44db594afc8b017b049f0fb7e5d8`, strict TS5.9.3,
+true erased JS and typed GraphDL. Same [0]/0 omitted, explicit
+undefined, supplied0; omitted argc0 vs explicit argc1 but both
+lazy same-owner private unary seed runs once and retains seen1,
+supplied actual skips seed and retains seen0. Omitted abrupt keeps
+initializer effect then throw17 before local bind/body/publication.
+Excess actuals TS2554 before emit and never native. Scoped
+Node/Bun `structural-esm-linked-parameter-default-oracle.test.mjs` 2/2
+each. Native sees scalar/seen only; exact argc/formal phase is
+independent held model, no transport or authority claim.
