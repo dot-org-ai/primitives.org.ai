@@ -358,6 +358,56 @@ describe('pinned pricing on a receipt', () => {
     expect(replay([...sold, later]).receipts[0]!.quote).toEqual(q1)
   })
 
+  it('keeps the released margin floor when a proposal carries a lower one', () => {
+    const lax = { ...policy, id: 'margin@0', targetBasisPoints: 0, floorBasisPoints: 0 }
+    const dear = { ...basis, id: 'cost-c', total: '900' }
+    const lower = { ...price('lower', 6, dear, '2'), policy: lax } as PurchaseEvent
+    // A 2-cent price now earns 55%, under the 60% floor the seller put on sale.
+    expect(() => replay([...setup, lower, quoted(q1, 6)])).toThrow(/margin floor/)
+    // Only the seller's release puts the lower floor into effect.
+    const events = [...setup, lower, release('lower', 7, 'two')]
+    const q = quoteFor(replay(events), 'ann', 'lower', 'q1', 8)
+    expect(replay([...events, quoted(q, 8)]).released).toEqual({ [offer]: 'lower' })
+  })
+
+  it('stops an earlier price once the brand sets a local one', () => {
+    const local: CatalogRule = {
+      ...rule,
+      id: 'lookups@2',
+      exceptions: { ...rule.exceptions, patent: { kind: 'price', amount: '4' } },
+    }
+    const events = [
+      ...setup,
+      price('one', 5, basis, '1'),
+      on('select-2', 6, 'brand-co', { kind: 'select', rule: local, snapshot: first }),
+    ]
+    const start = on('trial', 7, 'brand-co', {
+      kind: 'trial',
+      trial: 't1',
+      offer,
+      arms: ['two', 'one'],
+    })
+    for (const event of [start, release('one', 7, 'two'), quoted({ ...q1, until: 50 }, 7)])
+      expect(() => replay([...events, event])).toThrow(/local price/)
+    const set = [...events, price('four', 7, basis), release('four', 8, 'two')]
+    const q = quoteFor(replay(set), 'ann', 'four', 'q1', 9)
+    expect(replay([...set, quoted(q, 9)]).released).toEqual({ [offer]: 'four' })
+  })
+
+  it('refuses a snapshot or exposure reference with changed content', () => {
+    const select = on('select-2', 5, 'brand-co', {
+      kind: 'select',
+      rule,
+      snapshot: { ...first, items: [...first.items, lookup('trademark')] },
+    })
+    expect(() => replay([...setup, select])).toThrow(/Changed snapshot/)
+    const q2 = { ...q1, id: 'q2' }
+    const seen = shown(q2, 7) as Extract<PurchaseEvent, { kind: 'expose' }>
+    const reused = { ...seen, exposure: { ...seen.exposure, id: 'seen-q1' } }
+    const events = [...setup, quoted(q1, 5), quoted(q2, 5), shown(q1, 6)]
+    expect(() => replay([...events, reused])).toThrow(/Changed exposure/)
+  })
+
   it('preserves an explicit local price and keeps it outside experiments', () => {
     const company = { ...price('local', 5, basis), capability: 'company', offer: 'company-lookup' }
     expect(replay([...setup, company]).decisions.at(-1)).toMatchObject({
@@ -410,7 +460,11 @@ describe('price trial', () => {
     expect(() => replay([...breached, quoted(again, 12)])).toThrow(/margin floor/)
     // A link opened before the breach stops too.
     const link = [...trial, quoted(cheap, 8), shown(cheap, 9), price('three', 11, risen)]
-    expect(() => replay([...link, accepted(cheap, 12)])).toThrow(/margin floor/)
+    const refusal = /^Price no longer offered$/
+    expect(() => replay([...link, accepted(cheap, 12)])).toThrow(refusal)
+    // The buyer reads this refusal, so it says nothing about costs or margins.
+    const uncosted = [...link.slice(0, -1), price('unknown', 11, null)]
+    expect(() => replay([...uncosted, accepted(cheap, 12)])).toThrow(refusal)
     expect(replay(breached).receipts[0]).toEqual(original)
 
     const stop = on('stop', 12, 'brand-co', { kind: 'stop', trial: 't1' })
