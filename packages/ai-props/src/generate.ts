@@ -14,6 +14,7 @@ import type {
   AIPropsConfig,
 } from './types.js'
 import { createCacheKey, getDefaultCache } from './cache.js'
+import { assertSafeKey } from './mdx-utils.js'
 
 /**
  * Default configuration
@@ -260,6 +261,7 @@ export async function mergeWithGenerated<T extends Record<string, unknown>>(
   // Build partial schema for missing props only
   const partialSchema: Record<string, unknown> = {}
   for (const key of missingKeys) {
+    assertSafeKey(key, 'schema')
     partialSchema[key] = (schemaObj as Record<string, unknown>)[key]
   }
 

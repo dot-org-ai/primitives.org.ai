@@ -35,7 +35,8 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "test": "vitest run",
-    "test:worker": "vitest --config vitest.workers.config.ts",
+    "test:worker": "vitest run --config vitest.workers.config.ts",
+    "test:live": "AI_LIVE_TESTS=true vitest run --config vitest.workers.config.ts test/worker/live-model.test.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist"

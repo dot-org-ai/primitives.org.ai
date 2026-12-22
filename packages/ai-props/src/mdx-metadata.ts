@@ -207,7 +207,7 @@ const FRONTMATTER = /^---\r?\n[\s\S]*?\n---(?=\r?\n|$)/
  * hostile input cannot make this slow. As in CommonMark, a fence that never closes runs to the
  * end of the text.
  */
-function blankNonCode(mdx: string): string {
+export function blankNonCode(mdx: string): string {
   const text = blank(mdx, FRONTMATTER)
   const opener = /^[ \t]*(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)$|\{\s*\/\*|<!--/gm
   let result = ''

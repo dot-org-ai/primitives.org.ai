@@ -1,24 +1,19 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 import { resolve } from 'path'
-import { readFileSync, existsSync } from 'fs'
+import {
+  liveSkipReason,
+  liveTestsRequested,
+  prepareModelEnvironment,
+} from '../ai-functions/test/support/model-environment.js'
+import { FIXTURE_GATEWAY_URL, fixtureGateway } from './test/worker/support/fixture-gateway.js'
 
-// Load .env file from project root for AI Gateway credentials
-const envPath = resolve(__dirname, '../../.env')
-const envBindings: Record<string, string> = {}
-if (existsSync(envPath)) {
-  const envContent = readFileSync(envPath, 'utf-8')
-  for (const line of envContent.split('\n')) {
-    const trimmed = line.trim()
-    if (trimmed && !trimmed.startsWith('#')) {
-      const [key, ...valueParts] = trimmed.split('=')
-      if (key && valueParts.length > 0) {
-        const value = valueParts.join('=')
-        process.env[key] = value
-        envBindings[key] = value
-      }
-    }
-  }
-}
+// Offline unless AI_LIVE_TESTS=true. A live run also reads the root .env.
+prepareModelEnvironment([resolve(__dirname, '../../.env')])
+
+const live = liveTestsRequested()
+const skipReason = liveSkipReason('AI_GATEWAY_URL+AI_GATEWAY_TOKEN', 'OPENROUTER_API_KEY')
+// The reporters do not print the names of skipped suites
+if (skipReason) console.log(`Skipping test/worker/live-model.test.ts: ${skipReason}`)
 
 export default defineWorkersConfig({
   test: {
@@ -30,12 +25,26 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.jsonc' },
+        // One file at a time, because all files share the call log of the fixture gateway
+        singleWorker: true,
+        // Not the package's wrangler.jsonc: that binds the hosted Workers AI and loads .dev.vars
+        wrangler: { configPath: './test/worker/wrangler.jsonc' },
+        experimental_remoteBindings: false,
         miniflare: {
-          compatibilityDate: '2025-01-20',
-          compatibilityFlags: ['nodejs_compat_v2'],
-          // Pass environment variables as bindings to the worker
-          bindings: envBindings,
+          bindings: {
+            AI_GATEWAY_URL: FIXTURE_GATEWAY_URL,
+            AI_GATEWAY_TOKEN: 'fixture',
+            // Read by live-model.test.ts only
+            LIVE_SKIP_REASON: skipReason || '',
+            LIVE_AI_GATEWAY_URL: process.env['AI_GATEWAY_URL'] ?? '',
+            LIVE_AI_GATEWAY_TOKEN: process.env['AI_GATEWAY_TOKEN'] ?? '',
+            LIVE_OPENROUTER_API_KEY: process.env['OPENROUTER_API_KEY'] ?? '',
+          },
+          outboundService: async (request: Request) => {
+            if (new URL(request.url).origin === FIXTURE_GATEWAY_URL) return fixtureGateway(request)
+            if (live) return fetch(request)
+            throw new Error('Outbound Worker fetch is disabled in the offline suite')
+          },
         },
       },
     },

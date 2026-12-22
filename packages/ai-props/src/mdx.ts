@@ -28,6 +28,7 @@ import {
   createParseError,
 } from './mdx-utils.js'
 import { extractMetadata, findThrowInExpression } from './mdx-metadata.js'
+import { removeStatements } from './mdx-statements.js'
 
 // Re-export types from mdx-types.ts
 export type {
@@ -618,7 +619,7 @@ export function createMDXPropsGenerator(options: MDXPropsGeneratorOptions): MDXP
     // Build schema for missing props only
     const missingPropsSchema: Record<string, string> = {}
     for (const [key, value] of Object.entries(schema)) {
-      if (!(key in explicitProps)) {
+      if (!Object.hasOwn(explicitProps, key)) {
         missingPropsSchema[key] = value
       }
     }
@@ -927,11 +928,7 @@ export async function compileMDX(
 
   const { metadata, rest } = extractMetadata(mdx)
 
-  // Remove import/export statements for processing
-  const cleanMdx = rest
-    .replace(/^import\s+.*$/gm, '')
-    .replace(/^export\s+.*$/gm, '')
-    .trim()
+  const cleanMdx = removeStatements(rest).trim()
 
   // Parse once for validation (this also caches the result)
   parseMDX(cleanMdx)
