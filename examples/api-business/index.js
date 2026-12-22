@@ -15,7 +15,6 @@
 // Use any for flexibility - these examples define the ideal API shape
 const Business = (def) => def;
 const Product = (def) => def;
-const Service = (def) => def;
 const Goals = (defs) => defs;
 const Vision = (def) => def;
 const kpis = (defs) => defs;
@@ -25,11 +24,6 @@ const Process = (def) => def;
 const Workflow = (def) => def;
 const createBusinessRole = (def) => def;
 // $ helper placeholder
-const $ = {
-    format: (n) => `$${n.toLocaleString()}`,
-    growth: (current, previous) => ((current - previous) / previous * 100).toFixed(1),
-    margin: (revenue, cost) => ((revenue - cost) / revenue * 100).toFixed(1),
-};
 // =============================================================================
 // 1. BUSINESS DEFINITION
 // =============================================================================

@@ -16,7 +16,6 @@
 // Use any for flexibility - these examples define the ideal API shape
 const Business = (def) => def;
 const Product = (def) => def;
-const Service = (def) => def;
 const Goals = (defs) => defs;
 const Vision = (def) => def;
 const kpis = (defs) => defs;
