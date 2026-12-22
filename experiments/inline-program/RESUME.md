@@ -4575,3 +4575,21 @@ cwd and local fixture paths only: Node and Bun
 `structural-logical-assignment.test.mjs structural-esm-entry-logical-guard.test.mjs`
 each 6/6. Corrected scoped broader footer pending at audit; no second
 broad run. Provider-local hold not started pending gate.
+
+### Repaired scoped footer and independent provider-local lazy guard
+
+Corrected entry scope `98a64a80/b32a44da` prepared full **1081/1082**,
+all three prior logical-assignment regressions absent; one known authored
+mock provenance failure. No attribution to new typed semantics.
+
+Independent provider-local source and model
+`96704a896c778039e2d27faa69e746adc01277d9`: strict TS5.9.3 NodeNext,
+erased JS and typed GraphDL envelope; imported choose owns activation 1,
+selects private unary gate in distinct activation 2 only for n1/n2.
+n0/n1 both [6]/6 but only n1 changes live4→5 and writes its activation's
+result slot. n2 retains provider live5 then unwinds gate and choose with
+17 and no branch or publication. Dormant bad parameter and local scalar
+shadow are TS2345/2349, compile only, not natively executed. Scoped
+`structural-esm-provider-logical-guard-oracle.test.mjs` under Node/Bun
+2/2 each. Independent expected phase does not imply portable admission,
+runtime ownership or transport behavior before implementation audit.
