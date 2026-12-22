@@ -5848,3 +5848,30 @@ Excess actuals TS2554 before emit and never native. Scoped
 Node/Bun `structural-esm-linked-parameter-default-oracle.test.mjs` 2/2
 each. Native sees scalar/seen only; exact argc/formal phase is
 independent held model, no transport or authority claim.
+
+### Exact named default binding audit
+
+P `8db55969c237b6b7f999ba54ae3c121ba2505bbb` / RPC
+`af9d19f0f91f8e5b1801ac55592a64f17d66b5ba`, isolate
+`default-audit.p6uPzQ`. Only scoped Node/Bun
+`structural-esm-linked-parameter-default.test.mjs structural-esm-linked-parameter-default-oracle.test.mjs`
+4/4 each with DO_NOT_TRACK and pinned local dependencies, peer
+hold byte-identical. Actual small closed-binding-default selector
+shared with lexical path, single new linked private scalar activation
+includes argument presence tag and initializes prior to body.
+No unrestricted explicit undefined, transport or authority change.
+Prepared broad nonterminal at audit. Bun existing legacy extensionless
+TS resolution remains separate from scoped Node verification.
+
+Read-only second-formal scope: current default decoder/activation
+supports one formal, entirely initializes it before any body, so no
+ordered sibling binding in this exact pin. Smallest honest successor
+requires first numeric formal, then trailing b default reads that
+already initialized same activation slot (e.g. a+1), keeping raw
+argc and exactly lazy undefined-only selector. Compare op(4),
+op(4,undefined), op(4,5) equal effects/public scalar5; prior slot
+and fallback read ownership evidence matter. Later formal/self-read
+must stay static denied (strict TS ordinarily rejects), unless a
+separate exact shared role can represent its uninitialized frame cell
+and model native erased runtime behavior; do not infer from earlier
+legacy TDZ or execute malformed fixtures. No successor authored yet.
