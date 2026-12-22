@@ -5427,3 +5427,18 @@ Membership/use are descriptive static facts, not authority; exact
 original AST vs artifact must be checked independently.
 Independent held corpus awaits implementation schema; no source or
 runtime widening and no duplicate extractor.
+
+Independent static Program route hold
+`a62761baaa9c329f0332db9aa1883e94b64d36b5`: 7 exact projected
+scenarios across protected private borrow, typed async, typed mixed
+barrel construct/live-call, shared vs explicit-override star, and
+shared vs explicit-override namespace. Named immediate and defining
+module/index role, namespace's own derived membership per alias,
+static mode and authority false, UTF-16 canonical row order.
+Ambiguous named binding cannot create an admitted summary; ambiguous
+namespace name omitted (explicit override realized).
+14 malformed owner/edge/role/arity/namespace/canonical/authority
+controls. Pure scoped Node/Bun1/1, actual derived bridge still
+separate. Does not attest full ResolveExport walk, actual invocation,
+runtime admission/authority, or arbitrary Programs. No source/runtime
+changes or compiler implementation in peer.
