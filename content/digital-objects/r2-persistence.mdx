@@ -164,6 +164,8 @@ writers, after a restart, and when a clock is behind or steps back. Await each a
 next write to the same records: appends that run at the same time sort by `timestamp`, and those of
 one process and one millisecond by the order of the calls.
 
+A `timestamp` is in milliseconds since 1970 and has at most 13 digits.
+
 To find its place, each append lists the WAL once before it writes. R2 bills both as Class A
 operations.
 

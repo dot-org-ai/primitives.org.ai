@@ -20,5 +20,6 @@ one that is not updated can still lose entries in these ways. Then make a new sn
 - `replayWAL()` no longer stops at an update of a missing thing. It replays the rest, and throws a
   `ReplayGapError` at the end if no later entry deletes or replaces that thing.
 - After it deletes the last entry, `compactWAL()` leaves one small `_compacted.json` object. Keep it.
+- `appendWAL()` refuses a timestamp with more than 13 digits, such as one in microseconds.
 - A dated snapshot no longer replaces another one of the same millisecond.
 - A bucket of your own needs `list()` for `appendWAL()` and `createSnapshot()`.

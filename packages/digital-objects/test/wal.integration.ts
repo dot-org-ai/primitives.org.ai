@@ -100,6 +100,14 @@ describe('the order of the WAL', () => {
     expect(await replayed(T)).toEqual([4, 5, 6])
   })
 
+  it('places keys of earlier versions with more than 13 digits by their first 13', async () => {
+    await old(1, T)
+    await old(2, (T + 1) * 1_000 + 5)
+    await append(3, T)
+    await append(4, T + 9)
+    expect(await replayed()).toEqual([1, 2, 3, 4])
+  })
+
   it('leaves out namespaces whose name continues this one', async () => {
     await append(1)
     await appendWAL(r2(), `${ns}/other`, set(2))
@@ -107,7 +115,7 @@ describe('the order of the WAL', () => {
   })
 
   it('refuses a timestamp that has no place in it', async () => {
-    for (const timestamp of [NaN, -1, Infinity])
+    for (const timestamp of [NaN, -1, Infinity, T * 10, T * 1_000])
       await expect(append(1, timestamp)).rejects.toThrow('timestamp')
   })
 })

@@ -139,6 +139,8 @@ interface WALObject extends Position {
 
 const START: Position = { time: 0, count: 0 }
 const LAST_COUNT = 999_999
+/** Keys have 13 digits for the time, enough until the year 2286. More would sort wrongly. */
+const LAST_TIME = 9_999_999_999_999
 
 const comparePositions = (a: Position, b: Position) => a.time - b.time || a.count - b.count
 
@@ -148,7 +150,12 @@ const formatPosition = ({ time, count }: Position) =>
 
 function parsePosition(text: string): Position | undefined {
   const [, time, count] = /^(\d+(?:\.\d+)?)(?:_(\d+))?/.exec(text) ?? []
-  return time === undefined ? undefined : { time: Number(time), count: Number(count ?? 0) }
+  if (time === undefined) return undefined
+  // Earlier versions took a time in microseconds too. As text it sorts within its millisecond.
+  const milliseconds = /^\d{14}/.test(time)
+    ? `${time.slice(0, 13)}.${time.slice(13).replace('.', '')}`
+    : time
+  return { time: Number(milliseconds), count: Number(count ?? 0) }
 }
 
 /** What the WAL of a namespace holds, in the order of writing. With `from`, at least all since then. */
@@ -344,9 +351,9 @@ export async function appendWAL(
   entry: WALEntry
 ): Promise<void> {
   const time = Math.trunc(entry.timestamp)
-  if (!(time >= 0 && time < Infinity))
+  if (!(time >= 0 && time <= LAST_TIME))
     throw new ValidationError('A WAL entry needs a timestamp', [
-      { field: 'timestamp', message: 'Expected milliseconds since 1970' },
+      { field: 'timestamp', message: 'Expected milliseconds since 1970, with at most 13 digits' },
     ])
   writer ??= crypto.randomUUID()
   const own = `_${writer}_`
@@ -359,7 +366,7 @@ export async function appendWAL(
     if (theirs && theirs > call) continue
     if (comparePositions(last, position) < 0) continue
     position =
-      last.count < LAST_COUNT
+      last.count < LAST_COUNT && Number.isInteger(last.time)
         ? { time: last.time, count: last.count + 1 }
         : { time: Math.floor(last.time) + 1, count: 0 }
   }
