@@ -5225,3 +5225,23 @@ foreign key, duplicate consumption, scalar vs escaping result.
 Symbolic atoms are abstract names, not runtime token/auth claims.
 Abstract proof separate from typed runtime borrow and prospective
 structural erased inference.
+
+Typed borrow prepared scoped 20s terminal **1152/1153**, 413
+files, sole known provenance failure. Exact proof RPC
+`b97dbf5400a152ccd1430a71e0cb7d12b4c0f7d8` / P
+`5ce05ee4b3d2247e6b07281e4d16f5f553771c97`, independent archive
+`record-borrow-proof-audit.FG4mPO`: local experiment-only
+`structural-record-borrow-proof.test.mjs structural-esm-linked-record-borrow.test.mjs`
+under Node/Bun 4/4 each, held objects byte-identical. 2/30 bounded
+symbolic proof, 20 refusals; actual paired typed fixture checked
+separately. Prepared proof broader pending at check.
+
+Erased independent gate hold `954c7f6802903a6978f3b677106c35d47d199679`:
+the only two native runs are exact annotation erasures of previous
+typed fixtures; same role/result and prior causal peer expectation,
+Node/Bun 2/2 scoped. Five compile-only original controls: dormant
+wrong shape, selected known wrong own field, rebound, record escape,
+other callsite. These malformed JS sources never execute. Erased
+admission not yet independently observed; exact candidate must
+derive formal role from the owning prefix+resolved sole call, not
+annotation or method-name/same-output guess.
