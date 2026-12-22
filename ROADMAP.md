@@ -14,12 +14,11 @@ This repository holds no evidence of production use, so nothing below is called 
 | ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------ | ------- |
 | [`ai-functions`](./packages/ai-functions)         | 2.5.0   | Calls models through `ai`, `generateObject()` and `generateText()`, with batching, retries and budgets | 12      |
 | [`digital-objects`](./packages/digital-objects)   | 1.1.0   | Stores nouns, verbs, things and actions; includes a Durable Object owner                               | 10      |
-| [`@org.ai/types`](./packages/types)               | 2.5.0   | Foundation types                                                                                       | 10      |
+| [`@org.ai/types`](./packages/types)               | 2.5.0   | Foundation types                                                                                       | 15      |
 | [`digital-workers`](./packages/digital-workers)   | 2.5.0   | One interface for people and AI agents                                                                 | 7       |
 | [`ai-database`](./packages/ai-database)           | 2.5.0   | Database interface with generation and search                                                          | 6       |
 | [`business-as-code`](./packages/business-as-code) | 2.5.0   | Describes a business: goals, processes, finance and metrics                                            | 5       |
 | [`language-models`](./packages/language-models)   | 2.5.0   | Lists models and resolves aliases                                                                      | 5       |
-| [`org.ai`](./packages/org.ai)                     | 0.0.1   | Types for applications; re-exports `@org.ai/types`                                                     | 5       |
 
 ### One to four packages here depend on these
 
@@ -41,29 +40,31 @@ This repository holds no evidence of production use, so nothing below is called 
 
 ### No package here depends on these
 
-| Package                                                 | Version | What it does                                                   |
-| ------------------------------------------------------- | ------- | -------------------------------------------------------------- |
-| [`autonomous-startups`](./packages/autonomous-startups) | 0.2.0   | Composes a startup from the other primitives                   |
-| [`ai-tests`](./packages/ai-tests)                       | 2.5.0   | Assertions and a small test runner over RPC                    |
-| [`digital-specs`](./packages/digital-specs)             | 0.1.0   | Compiles readable specifications and replays evidence; private |
-| [`ai-primitives`](./packages/ai-primitives)             | 2.0.2   | Umbrella that re-exports 17 packages                           |
-| [`@org.ai/config`](./packages/config)                   | 0.0.2   | ESLint and TypeScript presets, used by the workspace root      |
-| [`worklists`](./packages/worklists)                     | 0.1.0   | Ordered views of the work a worker can see                     |
-| [`digital-sites`](./packages/digital-sites)             | 0.1.0   | A site as code; types only                                     |
-| [`hypothesis-evidence`](./packages/hypothesis-evidence) | 0.1.0   | Hypotheses, experiments and stage gates; types only            |
+| Package                                                 | Version | What it does                                                                |
+| ------------------------------------------------------- | ------- | --------------------------------------------------------------------------- |
+| [`org.ai`](./packages/org.ai)                           | 0.0.1   | Types for applications; re-exports `@org.ai/types`. Not published from here |
+| [`autonomous-startups`](./packages/autonomous-startups) | 0.2.0   | Composes a startup from the other primitives                                |
+| [`ai-tests`](./packages/ai-tests)                       | 2.5.0   | Assertions and a small test runner over RPC                                 |
+| [`digital-specs`](./packages/digital-specs)             | 0.1.0   | Compiles readable specifications and replays evidence; private              |
+| [`ai-primitives`](./packages/ai-primitives)             | 2.0.2   | Umbrella that re-exports 17 packages                                        |
+| [`@org.ai/config`](./packages/config)                   | 0.0.2   | ESLint and TypeScript presets, used by the workspace root                   |
+| [`worklists`](./packages/worklists)                     | 0.1.0   | Ordered views of the work a worker can see                                  |
+| [`digital-sites`](./packages/digital-sites)             | 0.1.0   | A site as code; types only                                                  |
+| [`hypothesis-evidence`](./packages/hypothesis-evidence) | 0.1.0   | Hypotheses, experiments and stage gates; types only                         |
 
 ## Near-term work
 
 Open P0 and P1 bugs on 22 December 2026. `bd show <id>` has the details.
 
-- **aip-v9fb** (P0): nine packages cannot be installed from npm, because the published `org.ai` 0.0.1 is broken: `ai-primitives`, `autonomous-agents`, `autonomous-startups`, `business-as-code`, `digital-tasks`, `digital-tools`, `digital-workers`, `human-in-the-loop` and `services-as-software`.
 - **aip-43bj**: `ai-evaluate` is at 3.0.0 here and 2.4.0 on npm. Its next version is not decided.
 - **aip-u0rx**: `HumanManager` can escalate a request that is already decided, and can accept a late answer from the wrong person.
 - **aip-rfu1**: an email can decide an approval without proof of who sent it.
 - **aip-j6ew**: Postgres and ClickHouse search ignores filters and offsets, and lists stop at 1,000 rows by default.
 - **aip-ikyk**: `createWorkerProvider` in `ai-database` ignores its namespace option, so it gives no isolation.
 - **aip-wqps**: `ai-database` does not check nested input for prototype keys.
-- **aip-acgu**: `autonomous-agents`, `digital-workers`, `digital-products` and `ai-workflows` may share in-memory state between callers. Not yet reproduced.
+- **aip-acgu**: the Workers of `autonomous-agents`, `digital-workers`, `digital-products` and `ai-workflows` share in-memory state between all callers of one deployment. Use one deployment per tenant.
+- **aip-xye6**: `digital-workers` has one transport registry per process, so several customers in one process can send through each other's accounts.
+- **aip-otz8**: the bundled `autonomous-agents` Worker did not start in local workerd.
 
 ## Done from the earlier roadmap
 

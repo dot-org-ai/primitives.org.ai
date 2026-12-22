@@ -21,7 +21,7 @@
     "mocks/*.ts"
   ],
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --import tsx --test test/*.test.mjs",
     "lint": "eslint ."
   },
   "dependencies": {

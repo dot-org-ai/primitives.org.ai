@@ -69,6 +69,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@org.ai/types": "workspace:*",
     "ai-functions": "workspace:*",
     "business-as-code": "workspace:*",
     "chat": "^4.27.0",
@@ -77,18 +78,9 @@
     "digital-workers": "workspace:*",
     "rpc.do": "*"
   },
-  "peerDependencies": {
-    "org.ai": "0.0.1"
-  },
-  "peerDependenciesMeta": {
-    "org.ai": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.8.0",
     "@cloudflare/workers-types": "^4.20250124.0",
-    "org.ai": "workspace:*",
     "vitest": "3.0.4"
   },
   "keywords": [

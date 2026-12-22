@@ -1,5 +1,5 @@
 /**
- * Consolidated Goal type for org.ai
+ * Consolidated Goal type
  *
  * Combines the best features from:
  * - autonomous-agents Goal (id, description, target, progress, deadline, priority, status, subgoals, successCriteria)

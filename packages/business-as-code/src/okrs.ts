@@ -1,21 +1,26 @@
 /**
  * Objectives and Key Results (OKRs) management
  *
- * Uses org.ai OKR types for standardized OKR definitions across the ecosystem.
+ * Uses @org.ai/types OKR types for standardized OKR definitions across the ecosystem.
  */
 
 import type { OKRDefinition, KeyResult } from './types.js'
-import type { OKR as OrgOKR, KeyResult as OrgKeyResult, OKRStatus, KeyResultStatus } from 'org.ai'
+import type {
+  OKR as OrgOKR,
+  KeyResult as OrgKeyResult,
+  OKRStatus,
+  KeyResultStatus,
+} from '@org.ai/types'
 
-// Re-export org.ai OKR types for convenience
+// Re-export @org.ai/types OKR types for convenience
 export type { OrgOKR, OrgKeyResult, OKRStatus, KeyResultStatus }
 
 /**
- * Convert a business-as-code KeyResult to an org.ai KeyResult
+ * Convert a business-as-code KeyResult to an @org.ai/types KeyResult
  *
  * @param kr - Business key result
  * @param id - Optional identifier
- * @returns org.ai KeyResult object
+ * @returns @org.ai/types KeyResult object
  */
 export function toOrgKeyResult(kr: KeyResult, id?: string): OrgKeyResult {
   const result: OrgKeyResult = {
@@ -39,9 +44,9 @@ export function toOrgKeyResult(kr: KeyResult, id?: string): OrgKeyResult {
 }
 
 /**
- * Convert an org.ai KeyResult to a business-as-code KeyResult
+ * Convert an @org.ai/types KeyResult to a business-as-code KeyResult
  *
- * @param kr - org.ai KeyResult object
+ * @param kr - @org.ai/types KeyResult object
  * @returns Business key result
  */
 export function fromOrgKeyResult(kr: OrgKeyResult): KeyResult {
@@ -59,11 +64,11 @@ export function fromOrgKeyResult(kr: OrgKeyResult): KeyResult {
 }
 
 /**
- * Convert a business-as-code OKRDefinition to an org.ai OKR
+ * Convert a business-as-code OKRDefinition to an @org.ai/types OKR
  *
  * @param definition - Business OKR definition
  * @param id - Optional unique identifier
- * @returns org.ai OKR object
+ * @returns @org.ai/types OKR object
  */
 export function toOrgOKR(definition: OKRDefinition, id?: string): OrgOKR {
   const result: OrgOKR = {
@@ -82,9 +87,9 @@ export function toOrgOKR(definition: OKRDefinition, id?: string): OrgOKR {
 }
 
 /**
- * Convert an org.ai OKR to a business-as-code OKRDefinition
+ * Convert an @org.ai/types OKR to a business-as-code OKRDefinition
  *
- * @param okr - org.ai OKR object
+ * @param okr - @org.ai/types OKR object
  * @returns Business OKR definition
  */
 export function fromOrgOKR(okr: OrgOKR): OKRDefinition {

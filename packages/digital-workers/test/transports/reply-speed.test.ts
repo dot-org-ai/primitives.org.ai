@@ -4,8 +4,8 @@ import { createHumanRequestProcessor, InMemoryRequestStore } from '../../src/run
 import {
   createEmailTransportWithProvider,
   generateApprovalEmail,
-  parseApprovalReply,
 } from '../../src/transports/email.js'
+import { parseApprovalReply } from './verified.js'
 import { computeHmacSha256Hex, createSlackTransport } from '../../src/transports/slack.js'
 import { readApprovalDecision } from '../../src/utils/decision.js'
 
@@ -83,7 +83,9 @@ describe.each(PARTS)('stays fast with %j repeated', (part) => {
     for (const frame of FRAMES) {
       const text = 'Approved\n\nFrom: Bob\nTo: Ann\n\nPay'
       const value = fill(part, frame)
-      timed(`From ${frame[0]}`, () => parseApprovalReply({ ...email, from: value, text }, { sent }))
+      timed(`From ${frame[0]}`, () =>
+        parseApprovalReply({ ...email, from: `${value} <ann@example.com>`, text }, { sent })
+      )
       timed(`Subject ${frame[0]}`, () => parseApprovalReply({ ...email, subject: value, text }))
       for (const key of ['from', 'to', 'replyTo', 'subject', 'text'] as const) {
         timed(`sent ${key} ${frame[0]}`, () =>
@@ -133,7 +135,13 @@ describe.each(PARTS)('stays fast with %j repeated', (part) => {
         ],
         [
           'reply',
-          () => processor.handleWebhook('email', { type: 'email_reply', requestId, from: value }),
+          () =>
+            processor.handleWebhook('email', {
+              type: 'email_reply',
+              requestId,
+              from: value,
+              verifiedDomain: value,
+            }),
         ],
         ['Slack', () => processor.handleSlackWebhook({ headers, body })],
       ]

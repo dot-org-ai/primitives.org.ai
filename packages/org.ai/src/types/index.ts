@@ -1,13 +1,10 @@
 /**
- * Consolidated types for org.ai
- *
- * This module exports consolidated type definitions that combine
- * the best features from multiple packages in the AI primitives ecosystem.
+ * Organizational types. They are defined in `@org.ai/types`.
  */
 
 // Role types
-export type { Role, BusinessRoleType, RoleWorkerType } from './role.js'
-export { isRole, createRole } from './role.js'
+export type { Role, BusinessRoleType, RoleWorkerType } from '@org.ai/types'
+export { isRole, createRole } from '@org.ai/types'
 
 // Team types
 export type {
@@ -18,12 +15,12 @@ export type {
   MemberType,
   MemberStatus,
   MemberAvailability,
-} from './team.js'
-export { isTeam, createTeam } from './team.js'
+} from '@org.ai/types'
+export { isTeam, createTeam } from '@org.ai/types'
 
 // Goal types
-export type { Goal, Goals, GoalStatus, GoalCategory, GoalPriority } from './goal.js'
-export { isGoal } from './goal.js'
+export type { Goal, Goals, GoalStatus, GoalCategory, GoalPriority } from '@org.ai/types'
+export { isGoal } from '@org.ai/types'
 
 // KPI types
 export type {
@@ -33,9 +30,9 @@ export type {
   KPITrend,
   KPIFrequency,
   KPIHistoryEntry,
-} from './kpi.js'
-export { isKPI } from './kpi.js'
+} from '@org.ai/types'
+export { isKPI } from '@org.ai/types'
 
 // OKR types
-export type { OKR, KeyResult, OKRStatus, KeyResultStatus } from './okr.js'
-export { isOKR } from './okr.js'
+export type { OKR, KeyResult, OKRStatus, KeyResultStatus } from '@org.ai/types'
+export { isOKR } from '@org.ai/types'

@@ -1,7 +1,7 @@
 /**
  * Business goals definition and tracking
  *
- * Uses org.ai Goal types for standardized goal definitions across the ecosystem.
+ * Uses @org.ai/types Goal types for standardized goal definitions across the ecosystem.
  */
 
 import type { GoalDefinition } from './types.js'
@@ -11,17 +11,17 @@ import type {
   GoalStatus,
   GoalCategory,
   GoalPriority,
-} from 'org.ai'
+} from '@org.ai/types'
 
-// Re-export org.ai goal types for convenience
+// Re-export @org.ai/types goal types for convenience
 export type { OrgGoal, OrgGoals, GoalStatus, GoalCategory, GoalPriority }
 
 /**
- * Convert a business-as-code GoalDefinition to an org.ai Goal
+ * Convert a business-as-code GoalDefinition to an @org.ai/types Goal
  *
  * @param definition - Business goal definition
  * @param id - Unique identifier for the goal
- * @returns org.ai Goal object
+ * @returns @org.ai/types Goal object
  */
 export function toOrgGoal(definition: GoalDefinition, id: string): OrgGoal {
   const result: OrgGoal = {
@@ -45,9 +45,9 @@ export function toOrgGoal(definition: GoalDefinition, id: string): OrgGoal {
 }
 
 /**
- * Convert an org.ai Goal to a business-as-code GoalDefinition
+ * Convert an @org.ai/types Goal to a business-as-code GoalDefinition
  *
- * @param goal - org.ai Goal object
+ * @param goal - @org.ai/types Goal object
  * @returns Business goal definition
  */
 export function fromOrgGoal(goal: OrgGoal): GoalDefinition {

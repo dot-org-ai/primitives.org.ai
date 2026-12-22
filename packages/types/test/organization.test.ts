@@ -1,20 +1,9 @@
 /**
- * TDD RED Phase: Failing tests for consolidated types in org.ai
- *
- * These tests define the expected interface for consolidated types that combine
- * the best features from:
- * - digital-workers
- * - autonomous-agents
- * - human-in-the-loop
- * - business-as-code
- *
- * These tests SHOULD FAIL initially because org.ai doesn't export these yet.
+ * Tests for the organizational types: Role, Team, Goal, KPI and OKR.
  */
 
 import { describe, it, expect } from 'vitest'
 
-// These imports should fail until we implement the consolidated types
-// Import from the index file to test exports
 import {
   // Role types
   type Role,
@@ -45,7 +34,7 @@ import {
   isOKR,
 } from '../src/index.js'
 
-describe('Consolidated Types - org.ai', () => {
+describe('Organizational types', () => {
   // ==========================================================================
   // Role Types
   // ==========================================================================

@@ -44,11 +44,11 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@org.ai/types": "workspace:*",
     "ai-database": "workspace:*",
     "ai-functions": "workspace:*",
     "ai-workflows": "workspace:*",
-    "digital-workers": "workspace:*",
-    "org.ai": "workspace:*"
+    "digital-workers": "workspace:*"
   },
   "devDependencies": {},
   "keywords": [

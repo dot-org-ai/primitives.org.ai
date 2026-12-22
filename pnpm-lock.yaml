@@ -208,6 +208,9 @@ importers:
 
   packages/ai-primitives:
     dependencies:
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       ai-database:
         specifier: workspace:*
         version: link:../ai-database
@@ -253,9 +256,6 @@ importers:
       language-models:
         specifier: workspace:*
         version: link:../language-models
-      org.ai:
-        specifier: workspace:*
-        version: link:../org.ai
       services-as-software:
         specifier: workspace:*
         version: link:../services-as-software
@@ -379,6 +379,9 @@ importers:
 
   packages/autonomous-agents:
     dependencies:
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       ai-functions:
         specifier: workspace:*
         version: link:../ai-functions
@@ -388,9 +391,6 @@ importers:
       digital-workers:
         specifier: workspace:*
         version: link:../digital-workers
-      org.ai:
-        specifier: workspace:*
-        version: link:../org.ai
       rpc.do:
         specifier: '*'
         version: 0.1.4
@@ -447,6 +447,9 @@ importers:
 
   packages/business-as-code:
     dependencies:
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       ai-database:
         specifier: workspace:*
         version: link:../ai-database
@@ -459,9 +462,6 @@ importers:
       digital-workers:
         specifier: workspace:*
         version: link:../digital-workers
-      org.ai:
-        specifier: workspace:*
-        version: link:../org.ai
 
   packages/config:
     dependencies:
@@ -622,6 +622,9 @@ importers:
 
   packages/digital-workers:
     dependencies:
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       ai-functions:
         specifier: workspace:*
         version: link:../ai-functions
@@ -631,9 +634,6 @@ importers:
       digital-objects:
         specifier: workspace:*
         version: link:../digital-objects
-      org.ai:
-        specifier: workspace:*
-        version: link:../org.ai
       rpc.do:
         specifier: '*'
         version: 0.1.4
@@ -662,6 +662,9 @@ importers:
 
   packages/human-in-the-loop:
     dependencies:
+      '@org.ai/types':
+        specifier: workspace:*
+        version: link:../types
       ai-functions:
         specifier: workspace:*
         version: link:../ai-functions
@@ -690,9 +693,6 @@ importers:
       '@cloudflare/workers-types':
         specifier: ^4.20250124.0
         version: 4.20251202.0
-      org.ai:
-        specifier: workspace:*
-        version: link:../org.ai
       vitest:
         specifier: 3.0.4
         version: 3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)

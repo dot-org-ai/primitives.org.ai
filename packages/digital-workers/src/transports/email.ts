@@ -8,6 +8,7 @@
  * @packageDocumentation
  */
 
+import { isVerifiedSender, UNVERIFIED_SENDER } from '../utils/address.js'
 import type {
   TransportConfig,
   MessagePayload,
@@ -165,8 +166,13 @@ export interface ApprovalRequestData {
  * Parsed email reply for approval
  */
 export interface ParsedEmailReply {
-  /** Whether the reply contains a clear decision. If not, ask the person again. */
+  /**
+   * Whether the reply contains a clear decision by a verified sender. If not, look at
+   * `senderVerified`: ask the person again only when it is true.
+   */
   isApprovalResponse: boolean
+  /** Whether `verifiedDomain` is the domain in From. The parser always sets it. */
+  senderVerified?: boolean
   /** The decision, absent when the reply contains none */
   approved?: boolean
   /** The approval request ID, absent when the email has none or names several */
@@ -177,7 +183,7 @@ export interface ParsedEmailReply {
    * condition that was not recognized, so show them to a person.
    */
   notes?: string
-  /** The unverified From header. Check it against whoever was asked. */
+  /** The From header, forgeable unless `senderVerified`. Check it against whoever was asked. */
   from?: string
   /** When they replied */
   repliedAt?: Date
@@ -189,8 +195,15 @@ export interface ParsedEmailReply {
  * Inbound email for parsing
  */
 export interface InboundEmail {
-  /** Sender address */
+  /** Sender address, as the From header gives it */
   from: string
+  /**
+   * The domain in `from`, set only when your own mail server or provider reports that this
+   * message passed DMARC for it. Without it, or with any other domain, the email decides
+   * nothing. Never read it from an Authentication-Results header that your own server did
+   * not add, because the sender can write one.
+   */
+  verifiedDomain?: string
   /** Recipient address */
   to: string | string[]
   /** Email subject */
@@ -647,8 +660,9 @@ function findRequestId(subject: string, content: string): string | undefined {
  * again to write the decision at the top. Show `notes` to a person before acting:
  * they hold every other line that has no quote mark, except a full copy of the request.
  *
- * This does not know who was asked. Before acting on the result, check that
- * the email passed sender authentication (SPF, DKIM or DMARC), that `from` is
+ * An email without a matching `verifiedDomain` holds no decision, whatever it says.
+ *
+ * This does not know who was asked. Before acting on the result, check that `from` is
  * the person who was asked, and that `requestId` is the request in question.
  */
 export function parseApprovalReply(
@@ -657,9 +671,10 @@ export function parseApprovalReply(
 ): ParsedEmailReply {
   const { text = '', html = '' } = email
   const from = email.from
+  const senderVerified = isVerifiedSender(email)
   if (text.length > MAX_BODY_LENGTH || html.length > MAX_BODY_LENGTH) {
     const rawContent = (text.trim() ? text : html).slice(0, MAX_BODY_LENGTH)
-    return { isApprovalResponse: false, from, repliedAt: new Date(), rawContent }
+    return { isApprovalResponse: false, senderVerified, from, repliedAt: new Date(), rawContent }
   }
 
   const sent = readSent(requestTemplates(), options.sent, from)
@@ -684,12 +699,13 @@ export function parseApprovalReply(
     const notes = joinLines(decision.notes, ...missing)
     decision = other.approved ? { approved: true, ...(notes && { notes }) } : {}
   }
-  const { approved, notes } = decision
+  const { approved, notes } = senderVerified ? decision : {}
   const requestId = findRequestId(email.subject || '', content)
 
   // Build result with only defined properties
   return {
     isApprovalResponse: approved !== undefined,
+    senderVerified,
     from,
     repliedAt: new Date(),
     rawContent: content,
@@ -981,10 +997,13 @@ export class EmailTransport {
   /**
    * Convert parsed reply to ApprovalResult
    *
-   * @throws If the reply contains no clear decision, because recording either
-   * outcome would be wrong. Check `isApprovalResponse` first.
+   * @throws If the sender is not verified, or the reply contains no clear decision,
+   * because recording either outcome would be wrong. Check `isApprovalResponse` first.
    */
   toApprovalResult(reply: ParsedEmailReply, approver?: WorkerRef): ApprovalResult {
+    if (reply.senderVerified !== true) {
+      throw new Error(`The reply decides nothing, because ${UNVERIFIED_SENDER}`)
+    }
     if (!reply.isApprovalResponse || typeof reply.approved !== 'boolean') {
       throw new Error('The reply contains no clear decision. Ask the approver again.')
     }
@@ -1189,15 +1208,15 @@ export function isEmailTransportConfig(config: unknown): config is EmailTranspor
 }
 
 /**
- * Check if a parsed reply indicates approval
+ * Check if a parsed reply indicates approval by a verified sender
  */
 export function isApproved(reply: ParsedEmailReply): boolean {
-  return reply.isApprovalResponse && reply.approved === true
+  return reply.senderVerified === true && reply.isApprovalResponse && reply.approved === true
 }
 
 /**
- * Check if a parsed reply indicates rejection
+ * Check if a parsed reply indicates rejection by a verified sender
  */
 export function isRejected(reply: ParsedEmailReply): boolean {
-  return reply.isApprovalResponse && reply.approved === false
+  return reply.senderVerified === true && reply.isApprovalResponse && reply.approved === false
 }

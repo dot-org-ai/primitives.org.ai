@@ -13,6 +13,7 @@
  *   1. Replace the `deliver` body with your email provider SDK call.
  *   2. Wire up an inbound webhook handler (e.g. Postmark inbound, Resend
  *      webhook) that parses the reply and calls `emailAdapter.respond(id, res, store)`.
+ *      Verify the sender first (DMARC), because a From header can be forged.
  *
  * @example
  * ```ts

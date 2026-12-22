@@ -216,10 +216,10 @@ digital-workers -----> autonomous-agents
 
 | Package | Depends On | Notes |
 |---------|------------|-------|
-| `digital-workers` | `ai-functions`, `ai-workflows`, `org.ai`, `zod` | Core dependency |
+| `digital-workers` | `ai-functions`, `ai-workflows`, `@org.ai/types`, `zod` | Core dependency |
 | `ai-workflows` | `@org.ai/types` | Minimal dependencies |
-| `autonomous-agents` | `ai-functions`, `digital-workers`, `org.ai`, `zod` | Full integration |
-| `human-in-the-loop` | `ai-functions`, `digital-workers`, `org.ai` | Full integration |
+| `autonomous-agents` | `ai-functions`, `digital-workers`, `@org.ai/types`, `zod` | Full integration |
+| `human-in-the-loop` | `ai-functions`, `digital-workers`, `@org.ai/types` | Full integration |
 
 ---
 

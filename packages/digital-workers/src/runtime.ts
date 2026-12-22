@@ -18,6 +18,7 @@ import type { WorkerRef } from './types.js'
 import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
 import { generateApprovalEmail, parseApprovalReply } from './transports/email.js'
+import { emailAddress, isOneAddress, isVerifiedSender, UNVERIFIED_SENDER } from './utils/address.js'
 
 // =============================================================================
 // Request Types
@@ -305,7 +306,15 @@ export interface WebhookPayload {
   answer?: unknown
   respondedBy?: WorkerRef
   notes?: string
+  /** The From header of an `email_reply` */
   from?: string
+  /**
+   * The domain in `from`, set only when your own mail server or provider reports that this
+   * message passed DMARC for it. Without it, or with any other domain, the email decides
+   * nothing. Never read it from an Authentication-Results header that your own server did
+   * not add, because the sender can write one.
+   */
+  verifiedDomain?: string
   content?: string
 }
 
@@ -528,11 +537,11 @@ export class HumanRequestProcessor {
    * A response at or after `expiresAt` decides nothing. It expires the request, if
    * the timeout checker has not done so yet.
    *
-   * This method trusts `respondedBy` and `from`. For Slack, call
-   * `handleSlackWebhook()`, which verifies the click. An email From header can be
-   * forged, so the inbound mail handler must verify the sender (SPF, DKIM or DMARC)
-   * first. An `approval_response` to an email request without `responders` is not
-   * checked, so check who may decide before you pass one.
+   * An `email_reply` counts only with `verifiedDomain`, because a From header can be forged.
+   *
+   * This method trusts `respondedBy` and `verifiedDomain`. For Slack, call
+   * `handleSlackWebhook()`, which verifies the click. An `approval_response` to an email
+   * request without `responders` is not checked, so check who may decide before you pass one.
    */
   async handleWebhook(transport: Transport, payload: WebhookPayload): Promise<WebhookResult> {
     const { requestId } = payload
@@ -577,6 +586,11 @@ export class HumanRequestProcessor {
       if (request.transport !== 'email' || !from || !includesAddress(asked, from)) {
         return refuse(`Reply to request '${requestId}' is not from the person who was asked`)
       }
+      if (!isVerifiedSender(payload)) {
+        return refuse(
+          `Reply to request '${requestId}' decides nothing, because ${UNVERIFIED_SENDER}`
+        )
+      }
       result = { via: transport, respondedAt: new Date(), respondedBy: { id: payload.from! } }
 
       if (request.type === 'approval') {
@@ -589,7 +603,13 @@ export class HumanRequestProcessor {
           this.transports.email?.renderApprovalRequest(data) ??
           generateApprovalEmail(request.content, data)
         const reply = parseApprovalReply(
-          { from: payload.from!, to: '', subject: '', text: payload.content ?? '' },
+          {
+            from: payload.from!,
+            verifiedDomain: payload.verifiedDomain!,
+            to: '',
+            subject: '',
+            text: payload.content ?? '',
+          },
           // The sender is configured, and the target is who the application chose to ask
           { sent: { ...sent, to: request.target } }
         )
@@ -934,19 +954,6 @@ function mayRespond(request: Addressed, id: string | undefined): boolean {
 
 function includesAddress(addresses: string[], address: string): boolean {
   return addresses.some((candidate) => emailAddress(candidate) === address)
-}
-
-/** Whether a target is one address. A name such as `Ann @ Acme` may precede it. */
-function isOneAddress(target: string): boolean {
-  const unquoted = target.replace(/"[^"]*"/g, '')
-  return emailAddress(target) !== undefined && !/;|@[^@,]*,/.test(unquoted)
-}
-
-/** The bare address in a From header such as `Ann Lee <ann@example.com>`, in lower case */
-function emailAddress(value: string | undefined): string | undefined {
-  const text = value?.trim() ?? ''
-  const address = /<([^<>]*)>$/.exec(text)?.[1] ?? text
-  return /^[^\s@,;<>]+@[^\s@,;<>]+$/.test(address.trim()) ? address.trim().toLowerCase() : undefined
 }
 
 // =============================================================================

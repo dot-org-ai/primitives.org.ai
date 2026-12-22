@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { calculateProgressPercent } from 'org.ai'
+import { calculateProgressPercent } from '@org.ai/types'
 import type { KPI, OKR, KeyResult } from './types.js'
 
 /**

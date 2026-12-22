@@ -69,7 +69,7 @@ export type {
   CommunicationChannel,
 } from './types.js'
 
-// Re-export consolidated org.ai shared types for consumers
+// Re-export consolidated @org.ai/types shared types for consumers
 // Use these for interoperability with other packages in the ecosystem
 export type {
   GoalPriority,
@@ -84,10 +84,10 @@ export type {
   MemberType,
   MemberStatus,
   MemberAvailability,
-} from 'org.ai/types'
+} from '@org.ai/types'
 
-// Re-export org.ai types with Org prefix for explicit interoperability
-// These are the canonical types from org.ai/types, different from the agent-specific types above
+// Re-export @org.ai/types types with Org prefix for explicit interoperability
+// These are the canonical types from @org.ai/types, different from the agent-specific types above
 export type {
   OrgRole,
   OrgTeam,

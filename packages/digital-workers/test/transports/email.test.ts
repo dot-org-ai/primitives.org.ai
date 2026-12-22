@@ -230,6 +230,7 @@ describe('EmailTransport', () => {
     it('should parse APPROVED reply', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval Required',
         text: 'APPROVED\n\nLooks good to me.',
@@ -246,6 +247,7 @@ describe('EmailTransport', () => {
     it('should parse REJECTED reply', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval Required',
         text: 'REJECTED\n\nBudget exceeded.',
@@ -264,6 +266,7 @@ describe('EmailTransport', () => {
       for (const keyword of approvalKeywords) {
         const email: InboundEmail = {
           from: 'test@example.com',
+          verifiedDomain: 'example.com',
           to: 'approvals@example.com',
           subject: 'Re: Approval',
           text: keyword,
@@ -281,6 +284,7 @@ describe('EmailTransport', () => {
       for (const keyword of rejectionKeywords) {
         const email: InboundEmail = {
           from: 'test@example.com',
+          verifiedDomain: 'example.com',
           to: 'approvals@example.com',
           subject: 'Re: Approval',
           text: keyword,
@@ -295,6 +299,7 @@ describe('EmailTransport', () => {
     it('should extract request ID from content', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval Required',
         text: 'APPROVED\n\nRequest ID: apr_123',
@@ -307,6 +312,7 @@ describe('EmailTransport', () => {
     it('should skip quoted content', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval Required',
         text: 'APPROVED\n\n> Previous message content\n> More quoted text',
@@ -320,6 +326,7 @@ describe('EmailTransport', () => {
     it('should handle HTML-only emails', () => {
       const email: InboundEmail = {
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         html: '<p>APPROVED</p><p>Great work!</p>',
@@ -333,6 +340,7 @@ describe('EmailTransport', () => {
     it('should handle non-approval emails', () => {
       const email: InboundEmail = {
         from: 'user@example.com',
+        verifiedDomain: 'example.com',
         to: 'support@example.com',
         subject: 'Question about the system',
         text: 'I have a question about how approvals work.',
@@ -348,6 +356,7 @@ describe('EmailTransport', () => {
     it('should convert parsed reply to ApprovalResult', () => {
       const reply = transport.parseReply({
         from: 'manager@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         text: 'APPROVED\n\nGood to go!',
@@ -364,6 +373,7 @@ describe('EmailTransport', () => {
     it('should use email from address if no approver provided', () => {
       const reply = transport.parseReply({
         from: 'approver@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         text: 'APPROVED',
@@ -722,6 +732,7 @@ describe('Type Guards', () => {
     it('should identify approved replies', () => {
       const reply = parseApprovalReply({
         from: 'test@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         text: 'APPROVED',
@@ -734,6 +745,7 @@ describe('Type Guards', () => {
     it('should identify rejected replies', () => {
       const reply = parseApprovalReply({
         from: 'test@example.com',
+        verifiedDomain: 'example.com',
         to: 'approvals@example.com',
         subject: 'Re: Approval',
         text: 'REJECTED',
@@ -746,6 +758,7 @@ describe('Type Guards', () => {
     it('should return false for non-approval replies', () => {
       const reply = parseApprovalReply({
         from: 'test@example.com',
+        verifiedDomain: 'example.com',
         to: 'support@example.com',
         subject: 'General question',
         text: 'How does this work?',
@@ -812,6 +825,7 @@ describe('Integration', () => {
     // 2. Simulate email reply
     const replyEmail: InboundEmail = {
       from: 'manager@example.com',
+      verifiedDomain: 'example.com',
       to: 'approvals@example.com',
       subject: 'Re: Approval Required: Deploy v2.0 to production',
       text: 'APPROVED\n\nLooks good, proceed with deployment.\n\nRequest ID: apr_deploy_123',

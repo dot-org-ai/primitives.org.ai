@@ -1,5 +1,5 @@
 /**
- * Consolidated Role type for org.ai
+ * Consolidated Role type
  *
  * Combines the best features from:
  * - autonomous-agents Role (id, name, description, skills, permissions, tools, outputs)

@@ -2,7 +2,7 @@
  * Human-in-the-loop primitives implementation
  */
 
-import type { Role, Team, Goal, KPI, OKR } from 'org.ai'
+import type { Role, Team, Goal, KPI, OKR } from '@org.ai/types'
 import type {
   AnswerOptions,
   Human as HumanType,

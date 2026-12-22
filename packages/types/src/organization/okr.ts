@@ -1,5 +1,5 @@
 /**
- * Consolidated OKR type for org.ai
+ * Consolidated OKR type
  *
  * Combines the best features from:
  * - digital-workers OKR (objective, keyResults, owner, dueDate, progress)

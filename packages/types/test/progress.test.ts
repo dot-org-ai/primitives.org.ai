@@ -1,5 +1,5 @@
 /**
- * Tests for utility functions in org.ai
+ * Tests for the progress helpers
  *
  * Tests the progress calculation utilities: calculateProgress,
  * calculateProgressPercent, isOnTrack, and calculateGap.

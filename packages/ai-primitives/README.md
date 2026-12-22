@@ -524,7 +524,7 @@ const experiment = Experiment({
 
 ## Type Exports
 
-The package also exports shared types from org.ai:
+The package also exports shared types from `@org.ai/types`:
 
 ```typescript
 import type {
@@ -565,7 +565,7 @@ import type {
 | `business-as-code` | Business logic |
 | `ai-props` | AI-powered component props |
 | `ai-evaluate` | Sandboxed code evaluation |
-| `org.ai` | Shared types |
+| `@org.ai/types` | Shared types |
 
 ## License
 

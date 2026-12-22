@@ -2,17 +2,17 @@
  * KPI and OKR tracking functionality for digital workers
  */
 
-import { calculateProgress, isOnTrack, calculateGap } from 'org.ai'
+import { calculateProgress, isOnTrack, calculateGap } from '@org.ai/types'
 import type { WorkerKPI, WorkerOKR } from './types.js'
 
-// Re-export KPI, OKR from org.ai for convenience
-export type { KPI, OKR, KeyResult } from 'org.ai'
+// Re-export KPI, OKR from @org.ai/types for convenience
+export type { KPI, OKR, KeyResult } from '@org.ai/types'
 
 /**
  * Define and track Key Performance Indicators
  *
  * Uses WorkerKPI which has a simpler interface with `current` and `target`
- * as required number fields. For the full org.ai KPI with `id`, `value`,
+ * as required number fields. For the full @org.ai/types KPI with `id`, `value`,
  * `category`, and `history`, use the KPI type directly.
  *
  * @param definition - KPI definition or array of KPIs
@@ -208,7 +208,7 @@ kpis.compare = (
  * Define OKRs (Objectives and Key Results)
  *
  * Uses WorkerOKR which has WorkerRef for owner.
- * For the full org.ai OKR with `id`, `status`, `period`, etc.,
+ * For the full @org.ai/types OKR with `id`, `status`, `period`, etc.,
  * use the OKR type directly.
  *
  * @param definition - OKR definition

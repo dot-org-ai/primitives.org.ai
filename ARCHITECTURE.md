@@ -23,7 +23,7 @@ graph TD
         config["@org.ai/config<br/><i>Build tooling config</i>"]
         digital-objects["digital-objects<br/><i>SVO storage ontology</i>"]
         graphdl["@graphdl/core<br/><i>Entity-graph DSL (ratified binding)</i>"]
-        org-ai["org.ai<br/><i>Consumer-facing types</i>"]
+        org-ai["org.ai<br/><i>Re-exports types (not published)</i>"]
         authority["@org.ai/authority<br/><i>Authority kernel (types)</i>"]
         worklists["worklists<br/><i>Ordered views of work</i>"]
         digital-sites["digital-sites<br/><i>Site as code (types only)</i>"]
@@ -97,7 +97,7 @@ graph TD
     digital-workers --> ai-functions
     digital-workers --> ai-workflows
     digital-workers --> digital-objects
-    digital-workers --> org-ai
+    digital-workers --> types
     digital-tools --> types
     digital-tools --> ai-database
     digital-tools --> ai-functions
@@ -113,18 +113,18 @@ graph TD
     autonomous-agents --> ai-functions
     autonomous-agents --> digital-objects
     autonomous-agents --> digital-workers
-    autonomous-agents --> org-ai
+    autonomous-agents --> types
     human-in-the-loop --> ai-functions
     human-in-the-loop --> business-as-code
     human-in-the-loop --> digital-objects
     human-in-the-loop --> digital-tasks
     human-in-the-loop --> digital-workers
-    human-in-the-loop --> org-ai
+    human-in-the-loop --> types
     business-as-code --> ai-database
     business-as-code --> ai-functions
     business-as-code --> ai-workflows
     business-as-code --> digital-workers
-    business-as-code --> org-ai
+    business-as-code --> types
     services-as-software --> types
     services-as-software --> ai-database
     services-as-software --> ai-functions
@@ -169,7 +169,7 @@ graph TD
     ai-primitives --> digital-workers
     ai-primitives --> human-in-the-loop
     ai-primitives --> language-models
-    ai-primitives --> org-ai
+    ai-primitives --> types
     ai-primitives --> services-as-software
 ```
 
@@ -184,7 +184,7 @@ graph TD
 | `@org.ai/config`            | ESLint and TypeScript configuration presets                                                                                                                                                              |
 | `digital-objects`           | SVO storage ontology — Nouns, Verbs (with Frames), Things, Actions. The substrate the runtime triangle (`digital-workers` / `digital-tools` / `digital-tasks`) realigns onto per the SVO co-design plan. |
 | `@graphdl/core` (`graphdl`) | Pure TypeScript DSL for defining entity graphs with noun/verb semantics and relationship operators.                                                                                                      |
-| `org.ai`                    | Consumer-facing types: re-exports `@org.ai/types` and adds Role, Team, Goal, KPI and OKR.                                                                                                                |
+| `org.ai`                    | Re-exports `@org.ai/types` and adds the identity facade. Not published from here: `org.ai` on npm is a different package.                                                                                |
 | `@org.ai/authority`         | Authority kernel: types that turn authority mistakes into compile errors.                                                                                                                                |
 | `worklists`                 | Ordered views of assigned and claimable work.                                                                                                                                                            |
 | `digital-sites`             | Types for a site as code. Types only.                                                                                                                                                                    |
@@ -432,7 +432,7 @@ These packages have no workspace dependencies, or depend only on others in this 
 
 | Package                     | Internal Deps                  | External Deps                 | Purpose                                                                                                                                                                                                       |
 | --------------------------- | ------------------------------ | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@org.ai/types`             | None                           | zod                           | Shared TypeScript type definitions (scoped)                                                                                                                                                                   |
+| `@org.ai/types`             | None                           | zod                           | Shared types with their guards, factories and progress helpers (scoped)                                                                                                                                       |
 | `@org.ai/config`            | None                           | @eslint/js, typescript-eslint | Build tooling configuration (scoped)                                                                                                                                                                          |
 | `language-models`           | None                           | None                          | Model listing and resolution                                                                                                                                                                                  |
 | `ai-tests`                  | None                           | chai                          | Test assertion utilities                                                                                                                                                                                      |
@@ -442,7 +442,7 @@ These packages have no workspace dependencies, or depend only on others in this 
 | `digital-sites`             | None                           | None                          | Site as code (types only)                                                                                                                                                                                     |
 | `hypothesis-evidence`       | None                           | None                          | Hypotheses and stage gates (types only)                                                                                                                                                                       |
 | `digital-objects`           | @org.ai/types                  | rpc.do, zod                   | SVO storage ontology — Nouns, Verbs (with Frames), Things, Actions. Substrate for the runtime triangle (`digital-workers` / `digital-tools` / `digital-tasks`); see `docs/plans/2026-05-05-svo-co-design.md`. |
-| `org.ai`                    | @org.ai/types                  | id.org.ai, schema.org.ai, zod | Consumer-facing types                                                                                                                                                                                         |
+| `org.ai`                    | @org.ai/types                  | id.org.ai, schema.org.ai, zod | Re-exports `@org.ai/types` and the identity facade                                                                                                                                                            |
 | `ai-workflows`              | @org.ai/types, digital-objects | xstate                        | Event-driven workflow primitives                                                                                                                                                                              |
 
 **Layer Rule**: Layer 0 packages MUST NOT import from any other workspace packages. `digital-objects`, `org.ai` and `ai-workflows` are exceptions; see [Dependency Analysis](#dependency-analysis).
@@ -485,7 +485,7 @@ Depends on Layer 0-3.
 
 | Package           | Internal Deps                                                                | Purpose                   |
 | ----------------- | ---------------------------------------------------------------------------- | ------------------------- |
-| `digital-workers` | ai-functions, ai-workflows, digital-objects, org.ai                          | Abstract worker interface |
+| `digital-workers` | @org.ai/types, ai-functions, ai-workflows, digital-objects                   | Abstract worker interface |
 | `digital-tools`   | @org.ai/types, ai-database, ai-functions, business-as-code, digital-objects  | Tools for workers         |
 | `digital-tasks`   | @org.ai/types, ai-functions, digital-objects, digital-tools, digital-workers | Task management           |
 
@@ -497,9 +497,9 @@ Depends on Layer 0-4.
 
 | Package                | Internal Deps                                                                                                                               | Purpose                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| `autonomous-agents`    | ai-functions, digital-objects, digital-workers, org.ai                                                                                      | Autonomous agent primitives |
-| `human-in-the-loop`    | ai-functions, business-as-code, digital-objects, digital-tasks, digital-workers, org.ai                                                     | Human oversight primitives  |
-| `business-as-code`     | ai-database, ai-functions, ai-workflows, digital-workers, org.ai                                                                            | Business logic as code      |
+| `autonomous-agents`    | @org.ai/types, ai-functions, digital-objects, digital-workers                                                                               | Autonomous agent primitives |
+| `human-in-the-loop`    | @org.ai/types, ai-functions, business-as-code, digital-objects, digital-tasks, digital-workers                                              | Human oversight primitives  |
+| `business-as-code`     | @org.ai/types, ai-database, ai-functions, ai-workflows, digital-workers                                                                     | Business logic as code      |
 | `services-as-software` | @org.ai/types, ai-database, ai-functions, business-as-code, digital-objects, digital-tools, digital-workers, language-models                | AI-powered services         |
 | `digital-products`     | @org.ai/types, ai-database, ai-functions                                                                                                    | Digital product primitives  |
 | `autonomous-startups`  | @org.ai/authority, @org.ai/types, business-as-code, digital-objects, digital-products, digital-tools, digital-workers, services-as-software | Startup composition         |
@@ -519,9 +519,9 @@ These packages exist parallel to the main stack for testing/evaluation.
 
 ### Meta Package (Top Level)
 
-| Package         | Internal Deps                                                                                                                                                                                                                                                        | Purpose                |
-| --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
-| `ai-primitives` | ai-database, ai-evaluate, ai-experiments, ai-functions, ai-props, ai-providers, ai-workflows, autonomous-agents, business-as-code, digital-products, digital-tasks, digital-tools, digital-workers, human-in-the-loop, language-models, org.ai, services-as-software | Umbrella for this repo |
+| Package         | Internal Deps                                                                                                                                                                                                                                                               | Purpose                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| `ai-primitives` | @org.ai/types, ai-database, ai-evaluate, ai-experiments, ai-functions, ai-props, ai-providers, ai-workflows, autonomous-agents, business-as-code, digital-products, digital-tasks, digital-tools, digital-workers, human-in-the-loop, language-models, services-as-software | Umbrella for this repo |
 
 ## Dependency Analysis
 
@@ -533,6 +533,8 @@ The tables and diagram above list the workspace `dependencies` and `peerDependen
 2. **`ai-functions` imports `ai-evaluate`**: a core package uses the sandbox from the testing layer. `ai-evaluate` has no workspace dependencies.
 3. **`digital-tools` (Layer 4) imports `business-as-code` (Layer 5)**: accepted for the `business-as-code/finance` types; see `CLAUDE.md`.
 4. **Within Layer 5**: `human-in-the-loop` and `services-as-software` import `business-as-code`; `autonomous-startups` composes several Layer 5 packages.
+
+No published package may depend on `org.ai` or another package that is not published from this repository. `packages/config/test/publishing-law.test.mjs` enforces this, and `pnpm verify:installable` installs every public package with npm.
 
 ### Architectural Notes
 
