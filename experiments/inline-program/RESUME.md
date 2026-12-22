@@ -5442,3 +5442,20 @@ controls. Pure scoped Node/Bun1/1, actual derived bridge still
 separate. Does not attest full ResolveExport walk, actual invocation,
 runtime admission/authority, or arbitrary Programs. No source/runtime
 changes or compiler implementation in peer.
+
+Read-only confined Array.prototype.map assessment (no authored
+fixture): scalar-map-cut.mjs handles keyed JS Map and its
+iterator, not Array mapping; Cap’n result mapping is unrelated.
+Shared closed-indexed-data-reference.mjs supplies physical
+read/write/key custody and existingOnly; current scalar worktable
+supplies checked private synchronous activation and scalar
+Completion, but no existing dense traversal plus fresh result
+Array kernel. Next substantive cut only if one reusable reducer
+captures initial length, visits known existing numeric indices in
+order, calls the actual private owned callback, places exactly
+one result per visit, cleanly abandons partial private array on
+abrupt while preserving observed effects. Small authored [4,5]
+vs [5,4] same geometry/output sum but distinctive callback order,
+throw first suppresses next visit/publication. No host .map,
+species/custom prototype, sparse elements, thisArg, array inputs/
+escape or runtime/transport changes until aligned.
