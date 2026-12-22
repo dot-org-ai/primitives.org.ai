@@ -194,6 +194,16 @@ export function matchesCron(date: Date, cron: ParsedCron): boolean {
   if (!cron.seconds.includes(second)) return false
   if (!cron.minutes.includes(minute)) return false
   if (!cron.hours.includes(hour)) return false
+  return matchesDay(cron, dayOfMonth, month, dayOfWeek)
+}
+
+/** Check if a day matches the day and month fields */
+function matchesDay(
+  cron: ParsedCron,
+  dayOfMonth: number,
+  month: number,
+  dayOfWeek: number
+): boolean {
   if (!cron.months.includes(month)) return false
 
   // Handle day matching (special cron semantics)
@@ -315,6 +325,96 @@ export function getNextCronDate(
     next.setSeconds(cron.seconds[0]!)
   }
 
+  return null
+}
+
+const zoneFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** The format that reads the wall clock of a timezone. Throws for an unknown timezone. */
+function zoneFormat(timezone: string): Intl.DateTimeFormat {
+  let format = zoneFormats.get(timezone)
+  if (!format) {
+    try {
+      format = new Intl.DateTimeFormat('en-US', {
+        timeZone: timezone,
+        hourCycle: 'h23',
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: 'numeric',
+        second: 'numeric',
+      })
+    } catch {
+      throw new Error(`Unknown timezone: "${timezone}". Use an IANA name such as America/New_York`)
+    }
+    zoneFormats.set(timezone, format)
+  }
+  return format
+}
+
+/** Throw unless the runtime knows the timezone */
+export function assertTimezone(timezone: string): void {
+  zoneFormat(timezone)
+}
+
+/** A date whose UTC fields hold the wall clock of the timezone */
+function toWallClock(time: number, format: Intl.DateTimeFormat): Date {
+  const parts: Record<string, number> = {}
+  for (const { type, value } of format.formatToParts(time)) parts[type] = Number(value)
+  const { year, month, day, hour, minute, second } = parts
+  return new Date(Date.UTC(year!, month! - 1, day!, hour!, minute!, second!))
+}
+
+const HOUR_MS = 60 * 60 * 1000
+// Two leap days can be eight years apart, as around 2100.
+const MAX_ZONE_SEARCH_MS = (8 * 366 + 1) * 24 * HOUR_MS
+
+/**
+ * Find the next time that a cron expression matches on the wall clock of a timezone
+ *
+ * When the clocks change, a schedule for set hours runs once: a time that is
+ * skipped runs an hour later, and a time that repeats runs only the first time.
+ * A schedule for every hour follows elapsed time instead.
+ *
+ * @returns Next matching Date, or null if there is none
+ */
+export function getNextCronDateInZone(
+  cron: ParsedCron,
+  timezone: string,
+  from: Date = new Date()
+): Date | null {
+  const format = zoneFormat(timezone)
+  const everyHour = cron.hours.length === 24
+  let time = Math.floor(from.getTime() / 1000) * 1000 + 1000
+  const end = time + MAX_ZONE_SEARCH_MS
+
+  while (time < end) {
+    const wall = toWallClock(time, format)
+    const hour = wall.getUTCHours()
+    const toNextHour = HOUR_MS - (wall.getTime() % HOUR_MS)
+
+    if (!matchesDay(cron, wall.getUTCDate(), wall.getUTCMonth() + 1, wall.getUTCDay())) {
+      time += toNextHour
+      continue
+    }
+    if (!everyHour) {
+      const hourBefore = toWallClock(time - HOUR_MS, format).getUTCHours()
+      const repeated = hourBefore === hour
+      const skipped = (hour - hourBefore + 24) % 24 === 2 && cron.hours.includes((hour + 23) % 24)
+      if (repeated || !(cron.hours.includes(hour) || skipped)) {
+        time += toNextHour
+        continue
+      }
+    }
+    if (!cron.minutes.includes(wall.getUTCMinutes())) {
+      time += 60_000 - (wall.getTime() % 60_000)
+    } else if (!cron.seconds.includes(wall.getUTCSeconds())) {
+      time += 1000
+    } else {
+      return new Date(time)
+    }
+  }
   return null
 }
 

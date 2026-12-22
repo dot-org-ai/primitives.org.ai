@@ -248,9 +248,20 @@ export interface EventTriggerChain<T = unknown> {
  * Schedule trigger chain for configuring scheduled steps
  */
 export interface ScheduleTriggerChain {
-  /** Set time of day */
+  /**
+   * Set time of day, such as '9am', '9:30pm' or '14:30'
+   *
+   * For schedules that name a day, such as 'day', 'weekday' or 'Monday'.
+   * `registerWorkflow()` rejects a time on any other schedule.
+   */
   at(time: string): ScheduleTriggerChain
-  /** Set timezone */
+  /**
+   * Set the IANA timezone, such as 'America/New_York'. Defaults to that of the host,
+   * which is UTC on Cloudflare Workers.
+   *
+   * For schedules that name a day and for cron expressions.
+   * `registerWorkflow()` rejects a timezone on any other schedule.
+   */
   timezone(tz: string): ScheduleTriggerChain
   /** Execute a step on schedule */
   do(stepName: string): StepChain

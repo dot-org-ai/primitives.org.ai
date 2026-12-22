@@ -56,7 +56,7 @@ export function registerScheduleHandler(
 /**
  * Well-known cron patterns for common schedules
  */
-const KNOWN_PATTERNS: Record<string, string> = {
+export const KNOWN_PATTERNS: Record<string, string> = {
   // Time units
   'second': '* * * * * *',
   'minute': '* * * * *',
@@ -361,7 +361,7 @@ export function formatInterval(interval: ScheduleInterval): string {
         ? `every ${interval.value} weeks`
         : 'every week'
     case 'cron':
-      return `cron: ${interval.expression}`
+      return `cron: ${interval.expression}${interval.timezone ? ` (${interval.timezone})` : ''}`
     case 'natural':
       return interval.description
   }

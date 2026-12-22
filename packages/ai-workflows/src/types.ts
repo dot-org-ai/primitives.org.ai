@@ -391,7 +391,8 @@ export type ScheduleInterval =
   | { type: 'hour'; value?: number; natural?: string }
   | { type: 'day'; value?: number; natural?: string }
   | { type: 'week'; value?: number; natural?: string }
-  | { type: 'cron'; expression: string; natural?: string }
+  /** Runs on the wall clock of `timezone` (an IANA name), or of the host without one */
+  | { type: 'cron'; expression: string; natural?: string; timezone?: string }
   | { type: 'natural'; description: string }
 
 /**

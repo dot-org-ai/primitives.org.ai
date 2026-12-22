@@ -60,6 +60,7 @@ import {
   formatInterval,
 } from './every.js'
 import { send, getEventBus } from './send.js'
+import { resolveScheduleTrigger } from './worker/schedule-trigger.js'
 import {
   WorkflowStateAdapter,
   type DatabaseConnection,
@@ -1200,6 +1201,7 @@ export class WorkflowServiceCore extends RpcTarget {
    *
    * @param workflow - The built workflow from WorkflowBuilder.build()
    * @returns Registration info with unique ID
+   * @throws If a schedule cannot run exactly as declared
    */
   registerWorkflow(workflow: {
     name: string
@@ -1222,11 +1224,13 @@ export class WorkflowServiceCore extends RpcTarget {
     const eventTriggers = workflow.triggers.events
     const scheduleTriggers = workflow.triggers.schedules
 
-    // Parse schedule intervals outside the closure
-    const scheduleIntervals = scheduleTriggers.map((trigger) => ({
-      trigger,
-      interval: this.#parseScheduleToInterval(trigger.schedule, trigger.time, trigger.timezone),
-    }))
+    // Reject a schedule that cannot run as declared before registering anything
+    const schedules = scheduleTriggers.flatMap((trigger): ScheduleRegistration[] => {
+      const interval = resolveScheduleTrigger(trigger)
+      const step = steps.find((s) => s.name === trigger.stepName)
+      if (!step) return []
+      return [{ interval, handler: ($) => step.fn(undefined, $), source: step.fn.toString() }]
+    })
 
     // Create a workflow instance with the built workflow's configuration
     const setup = ($: WorkflowContext) => {
@@ -1250,85 +1254,10 @@ export class WorkflowServiceCore extends RpcTarget {
           }
         }
       }
-
-      // Register schedule handlers from the built workflow using $.every
-      for (const { trigger, interval } of scheduleIntervals) {
-        const step = steps.find((s) => s.name === trigger.stepName)
-        if (step) {
-          // Use appropriate $.every method based on interval type
-          if (interval.type === 'second') {
-            if (interval.value && interval.value > 1) {
-              $.every.seconds(interval.value)(async (ctx: WorkflowContext) =>
-                step.fn(undefined, ctx)
-              )
-            } else {
-              $.every.second(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-            }
-          } else if (interval.type === 'minute') {
-            if (interval.value && interval.value > 1) {
-              $.every.minutes(interval.value)(async (ctx: WorkflowContext) =>
-                step.fn(undefined, ctx)
-              )
-            } else {
-              $.every.minute(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-            }
-          } else if (interval.type === 'hour') {
-            if (interval.value && interval.value > 1) {
-              $.every.hours(interval.value)(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-            } else {
-              $.every.hour(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-            }
-          } else if (interval.type === 'day') {
-            $.every.day(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-          } else if (interval.type === 'week') {
-            $.every.week(async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-          } else if (interval.type === 'natural') {
-            $.every(interval.description, async (ctx: WorkflowContext) => step.fn(undefined, ctx))
-          }
-        }
-      }
     }
 
-    addEntry(new WorkflowEntry(id, setup, {}, workflow.name))
+    addEntry(new WorkflowEntry(id, setup, {}, workflow.name, undefined, schedules))
     return { id }
-  }
-
-  /**
-   * Parse schedule string to ScheduleInterval
-   */
-  #parseScheduleToInterval(schedule: string, time?: string, timezone?: string): ScheduleInterval {
-    // Handle milliseconds for testing
-    if (schedule.endsWith('ms')) {
-      const value = parseInt(schedule.slice(0, -2), 10)
-      return { type: 'second', value: Math.max(1, Math.ceil(value / 1000)) }
-    }
-
-    // Handle common intervals
-    const scheduleMap: Record<string, ScheduleInterval> = {
-      second: { type: 'second' },
-      minute: { type: 'minute' },
-      hour: { type: 'hour' },
-      day: { type: 'day' },
-      week: { type: 'week' },
-    }
-
-    if (schedule in scheduleMap) {
-      const result = scheduleMap[schedule]
-      if (result) {
-        return result
-      }
-    }
-
-    // Handle numeric intervals like "5 minutes"
-    const match = schedule.match(/^(\d+)\s*(second|minute|hour|day|week)s?$/)
-    if (match && match[1] !== undefined && match[2] !== undefined) {
-      const value = parseInt(match[1], 10)
-      const type = match[2] as 'second' | 'minute' | 'hour' | 'day' | 'week'
-      return { type, value }
-    }
-
-    // Handle day names and cron expressions as natural language
-    return { type: 'natural', description: schedule }
   }
 }
 

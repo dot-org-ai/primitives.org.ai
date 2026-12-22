@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { parseCron, matchesCron, getNextCronDate, getNextCronMs } from '../src/cron-parser.js'
+import {
+  parseCron,
+  matchesCron,
+  getNextCronDate,
+  getNextCronDateInZone,
+  getNextCronMs,
+} from '../src/cron-parser.js'
 
 describe('parseCron', () => {
   describe('basic parsing', () => {
@@ -312,5 +318,37 @@ describe('getNextCronMs', () => {
     const ms = getNextCronMs(cron)
     expect(ms).not.toBeNull()
     expect(ms).toBeGreaterThan(0)
+  })
+})
+
+describe('getNextCronDateInZone', () => {
+  const next = (expression: string, from: string, timezone = 'America/New_York') =>
+    getNextCronDateInZone(parseCron(expression), timezone, new Date(from))?.toISOString()
+
+  it('uses the wall clock of the timezone', () => {
+    expect(next('0 9 * * *', '2026-01-05T13:59:59Z')).toBe('2026-01-05T14:00:00.000Z')
+    expect(next('0 9 * * *', '2026-01-05T14:00:00Z')).toBe('2026-01-06T14:00:00.000Z')
+    expect(next('30 0 1 * *', '2026-01-31T17:00:00Z', 'Asia/Kolkata')).toBe(
+      '2026-01-31T19:00:00.000Z'
+    )
+    expect(next('0 0 29 2 *', '2026-01-01T00:00:00Z', 'UTC')).toBe('2028-02-29T00:00:00.000Z')
+    expect(next('0 0 31 2 *', '2026-01-01T00:00:00Z', 'UTC')).toBeUndefined()
+  })
+
+  it('runs a skipped time once, just after the clocks go forward', () => {
+    // 02:30 does not exist on 8 March 2026.
+    expect(next('30 2 * * *', '2026-03-07T12:00:00Z')).toBe('2026-03-08T07:30:00.000Z')
+    expect(next('30 2 * * *', '2026-03-08T07:30:00Z')).toBe('2026-03-09T06:30:00.000Z')
+    // Midnight does not exist in Cairo on 24 April 2026.
+    expect(next('0 0 * * *', '2026-04-23T12:00:00Z', 'Africa/Cairo')).toBe(
+      '2026-04-23T22:00:00.000Z'
+    )
+  })
+
+  it('runs a repeated time once, but an all-day schedule through both hours', () => {
+    // 01:30 happens twice on 1 November 2026.
+    expect(next('30 1 * * *', '2026-11-01T00:00:00Z')).toBe('2026-11-01T05:30:00.000Z')
+    expect(next('30 1 * * *', '2026-11-01T05:30:00Z')).toBe('2026-11-02T06:30:00.000Z')
+    expect(next('30 * * * *', '2026-11-01T05:30:00Z')).toBe('2026-11-01T06:30:00.000Z')
   })
 })

@@ -176,16 +176,19 @@ export function Workflow(
         continue
       }
 
-      const registerCron = (expression: string) => {
+      const registerCron = (expression: string, timezone?: string) => {
         if (activeJobs !== jobs) return
-        jobs.push(createCronJob(expression, run, { id: `${workflowId}-${interval.type}-${index}` }))
+        const id = `${workflowId}-${interval.type}-${index}`
+        jobs.push(
+          createCronJob(expression, run, { id, ...(timezone !== undefined && { timezone }) })
+        )
       }
       if (interval.type === 'cron') {
-        registerCron(interval.expression)
+        registerCron(interval.expression, interval.timezone)
       } else {
         // Conversion runs in the background so start() never waits for the converter.
         toCron(interval.description)
-          .then(registerCron)
+          .then((expression) => registerCron(expression))
           .catch((error) => {
             if (activeJobs === jobs) {
               getLogger().error(`[workflow] Failed to parse natural schedule "${name}":`, error)
