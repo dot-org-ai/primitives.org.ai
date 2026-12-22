@@ -152,6 +152,29 @@ describe('Context Propagation via $instructions and $context', () => {
       expect((problem.description as string).toLowerCase()).toMatch(/nurse|healthcare|patient/i)
     })
 
+    it('does not find keywords in the ids of records', async () => {
+      const { db } = offline({
+        Problem: {
+          $instructions: 'Identify problems for occupation: {task.occupation.title}',
+          task: '<-Task',
+          description: 'string',
+        },
+        Task: { name: 'string', occupation: '->Occupation' },
+        Occupation: { title: 'string' },
+      })
+
+      const occupation = await db.Occupation.create('8b2b1c5e-0b2b-4b2b-8b2b-1b2b3b2b5b2b', {
+        title: 'Nurse',
+      })
+      const task = await db.Task.create('0b2b1c5e-0b2b-4b2b-8b2b-1b2b3b2b5b2b', {
+        name: 'Documentation',
+        occupation: occupation.$id,
+      })
+      const problem = await db.Problem.create({ task: task.$id })
+
+      expect(problem.description).toMatch(/nurse/i)
+    })
+
     it('should resolve nested template variables', async () => {
       const { db } = offline({
         Report: {
