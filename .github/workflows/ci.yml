@@ -120,5 +120,6 @@ jobs:
       - name: Run database tests against PostgreSQL and ClickHouse
         run: pnpm --filter ai-database exec vitest run --testTimeout=120000 test/real-databases.test.ts
         env:
+          REQUIRE_DATABASES: 'true'
           PG_TEST_URL: postgresql://test:test@localhost:5432/test
           CLICKHOUSE_TEST_URL: http://test:test@localhost:8123

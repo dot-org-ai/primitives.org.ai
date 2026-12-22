@@ -341,7 +341,7 @@ describe('Natural Language Queries with LLM Integration', () => {
           interpretation: 'In range',
         })
         await expect(DB(schema).db.Lead`leads from then`).rejects.toThrow(
-          'Cannot apply a time range to Lead: 1 of 1 records lack createdAt'
+          'Cannot apply a time range to Lead: 1 of 1 records lack createdAt (a)'
         )
       })
 
@@ -349,12 +349,15 @@ describe('Natural Language Queries with LLM Integration', () => {
         const provider = createMemoryProvider()
         const createdAt = '2021-06-01T00:00:00Z'
         provider.list = async () =>
-          [{ createdAt }, {}, { createdAt: null }].map((data, n) => ({ $id: `${n}`, ...data }))
+          [{ createdAt }, {}, { createdAt: null }, {}, {}, {}, {}].map((data, n) => ({
+            $id: `lead-${n}`,
+            ...data,
+          }))
         setProvider(provider)
         const plan = { types: ['Lead'], interpretation: 'In range' }
         planned({ ...plan, timeRange: { since: '2021-01-01T00:00:00Z' } })
         await expect(DB(schema).db.Lead`leads from then`).rejects.toThrow(
-          'Cannot apply a time range to Lead: 2 of 3 records lack createdAt'
+          'Cannot apply a time range to Lead: 6 of 7 records lack createdAt (lead-1, lead-2, lead-3, lead-4, lead-5, ...)'
         )
       })
     })

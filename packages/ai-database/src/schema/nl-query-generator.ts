@@ -386,10 +386,12 @@ export function applyTimeRange<T extends Record<string, unknown>>(
   { since, until }: NonNullable<NLQueryPlan['timeRange']>
 ): T[] {
   if (!since && !until) return entities
-  const undated = entities.filter((entity) => entity['createdAt'] == null).length
-  if (undated > 0) {
+  const undated = entities.filter((entity) => entity['createdAt'] == null)
+  if (undated.length > 0) {
+    const ids = undated.slice(0, 5).map((entity) => String(entity['$id']))
     throw new Error(
-      `Cannot apply a time range to ${type}: ${undated} of ${entities.length} records lack createdAt`
+      `Cannot apply a time range to ${type}: ${undated.length} of ${entities.length} records lack ` +
+        `createdAt (${ids.join(', ')}${undated.length > ids.length ? ', ...' : ''})`
     )
   }
   return applyFilters(entities, {

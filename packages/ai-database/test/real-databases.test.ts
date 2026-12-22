@@ -4,6 +4,8 @@
  *   PG_TEST_URL=postgresql://user@localhost/db   (needs psql on the PATH)
  *   CLICKHOUSE_TEST_URL=http://localhost:8123   (or http://user:password@localhost:8123)
  *
+ * With REQUIRE_DATABASES, as in CI, a missing name is an error.
+ *
  * Every run drops and recreates its own `ai_database_test` schema and databases.
  */
 
@@ -34,6 +36,10 @@ const NAME = 'ai_database_test'
 const pgUrl = process.env['PG_TEST_URL']
 const chUrl = process.env['CLICKHOUSE_TEST_URL']
 const run = promisify(execFile)
+
+if (process.env['REQUIRE_DATABASES'] && !(pgUrl && chUrl)) {
+  throw new Error('Set PG_TEST_URL and CLICKHOUSE_TEST_URL, or these tests are skipped')
+}
 
 /** fetch() does not take a URL with a name and a password in it */
 function clickHouse(database?: string) {
