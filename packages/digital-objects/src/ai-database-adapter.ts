@@ -133,8 +133,9 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       query: string,
       options?: SearchOptions
     ): Promise<Record<string, unknown>[]> {
-      const things = await provider.search(query, { ...options, where: { ...options?.where } })
-      // Filter by type since search is global
+      const where = { ...options?.where }
+      const things = await provider.search(query, { ...options, where, noun: type })
+      // Not every provider knows the noun option
       return things.filter((t) => t.noun === type).map(thingToEntity)
     },
 

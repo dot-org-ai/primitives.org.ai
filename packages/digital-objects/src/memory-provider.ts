@@ -14,6 +14,7 @@ import type {
   Thing,
   Action,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
   ValidationOptions,
   Direction,
@@ -53,6 +54,46 @@ function matchingWhere<T>(things: Thing<T>[], where?: Record<string, unknown>): 
   return things.filter(({ data }) =>
     keys.every((key) => (data as Record<string, unknown>)[key] === where[key])
   )
+}
+
+/** Applies `where`, then the order, the offset and the limit */
+function selected<T>(things: Thing<T>[], options?: ListOptions): Thing<T>[] {
+  let results = matchingWhere(things, options?.where)
+
+  if (options?.orderBy) {
+    const key = options.orderBy
+    const dir = options.order === 'desc' ? -1 : 1
+    results.sort((a, b) => {
+      const aVal = (a.data as Record<string, unknown>)[key] as
+        | string
+        | number
+        | boolean
+        | null
+        | undefined
+      const bVal = (b.data as Record<string, unknown>)[key] as
+        | string
+        | number
+        | boolean
+        | null
+        | undefined
+      if (aVal == null && bVal == null) return 0
+      if (aVal == null) return 1 * dir
+      if (bVal == null) return -1 * dir
+      if (aVal < bVal) return -1 * dir
+      if (aVal > bVal) return 1 * dir
+      return 0
+    })
+  }
+
+  if (options?.offset) {
+    results = results.slice(options.offset)
+  }
+
+  // Apply limit with safety bounds
+  const limit = effectiveLimit(options?.limit)
+  results = results.slice(0, limit)
+
+  return results
 }
 
 function generateId(): string {
@@ -276,44 +317,8 @@ export class MemoryProvider implements DigitalObjectsProvider {
   }
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
-    let results = Array.from(this.things.values()).filter((t) => t.noun === noun) as Thing<T>[]
-
-    results = matchingWhere(results, options?.where)
-
-    if (options?.orderBy) {
-      const key = options.orderBy
-      const dir = options.order === 'desc' ? -1 : 1
-      results.sort((a, b) => {
-        const aVal = (a.data as Record<string, unknown>)[key] as
-          | string
-          | number
-          | boolean
-          | null
-          | undefined
-        const bVal = (b.data as Record<string, unknown>)[key] as
-          | string
-          | number
-          | boolean
-          | null
-          | undefined
-        if (aVal == null && bVal == null) return 0
-        if (aVal == null) return 1 * dir
-        if (bVal == null) return -1 * dir
-        if (aVal < bVal) return -1 * dir
-        if (aVal > bVal) return 1 * dir
-        return 0
-      })
-    }
-
-    if (options?.offset) {
-      results = results.slice(options.offset)
-    }
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+    const results = Array.from(this.things.values()).filter((t) => t.noun === noun) as Thing<T>[]
+    return selected(results, options)
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
@@ -407,18 +412,14 @@ export class MemoryProvider implements DigitalObjectsProvider {
     return this.things.delete(id)
   }
 
-  async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
+  async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
     const q = query.toLowerCase()
-    let results = Array.from(this.things.values()).filter((t) =>
-      JSON.stringify(t.data).toLowerCase().includes(q)
+    const noun = options?.noun
+    const results = Array.from(this.things.values()).filter(
+      (t) =>
+        (noun === undefined || t.noun === noun) && JSON.stringify(t.data).toLowerCase().includes(q)
     ) as Thing<T>[]
-    results = matchingWhere(results, options?.where)
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+    return selected(results, options)
   }
 
   // ==================== Actions ====================

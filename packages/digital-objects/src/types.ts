@@ -301,6 +301,12 @@ export interface ListOptions {
   order?: 'asc' | 'desc' | undefined
 }
 
+/** Options of search(). Everything is applied before the limit. */
+export interface ThingSearchOptions extends ListOptions {
+  /** Find only things of this noun */
+  noun?: string | undefined
+}
+
 /**
  * Action query options
  */
@@ -350,7 +356,7 @@ export interface DigitalObjectsProvider {
    */
   put?<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>>
   delete(id: string): Promise<boolean>
-  search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]>
+  search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]>
 
   // Actions (events + edges)
   perform<T>(verb: string, subject?: string, object?: string, data?: T): Promise<Action<T>>

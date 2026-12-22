@@ -157,6 +157,18 @@ describe('ai-database Adapter', () => {
       expect(entities).toHaveLength(1)
     })
 
+    it('should apply limit, offset and order to the matches of the type', async () => {
+      for (let n = 0; n < 3; n++) await memoryProvider.create('Comment', { text: `needle ${n}` })
+      for (const rank of [2, 3, 1])
+        await memoryProvider.create('Article', { title: 'needle', rank }, `needle-${rank}`)
+      const search = async (options: object) =>
+        (await adapter.search('Article', 'needle', options)).map(({ rank }) => rank)
+      expect(await search({ limit: 2 })).toEqual([2, 3])
+      expect(await search({ offset: 1 })).toEqual([3, 1])
+      expect(await search({ orderBy: 'rank' })).toEqual([1, 2, 3])
+      expect(await search({ orderBy: 'rank', order: 'desc', limit: 1, offset: 1 })).toEqual([2])
+    })
+
     it('should apply where to the matches', async () => {
       const where = { title: 'TypeScript Guide' }
       const search = (query: string) => adapter.search('Article', query, { where, limit: 1 })

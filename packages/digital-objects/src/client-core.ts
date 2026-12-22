@@ -7,6 +7,7 @@ import type {
   Thing,
   Action,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
   ExportPage,
   Direction,
@@ -59,7 +60,7 @@ export interface DigitalObjectsAPI {
   exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
 
   // Search
-  search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]>
+  search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]>
 }
 
 // ==================== Client Options ====================

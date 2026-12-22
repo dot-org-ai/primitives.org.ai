@@ -255,10 +255,29 @@ describe('where in search()', () => {
     await expect(search({ "a') OR 1=1 --": 1 })).rejects.toThrow('where')
   })
 
+  it('comes with noun, order and offset, all before the limit', async () => {
+    const client = stored(names().mine)
+    await client.createMany('Other', [{ name: 'match b' }])
+    await client.createMany('Item', [{ name: 'match c' }, { name: 'match a' }, { name: 'match b' }])
+    const search = async (options: object) =>
+      (await client.search<{ name: string }>('match', options)).map(({ data }) => data.name)
+    expect(await search({ noun: 'Item', limit: 1 })).toEqual(['match c'])
+    expect(await search({ noun: 'Item', orderBy: 'name', limit: 1, offset: 1 })).toEqual([
+      'match b',
+    ])
+    expect(await search({ orderBy: 'name', order: 'desc', limit: 1 })).toEqual(['match c'])
+    await expect(search({ orderBy: "a') --" })).rejects.toThrow('NS request failed')
+  })
+
   it('filters what an NS from before it returns', async () => {
-    const things = [{ data: { draft: true } }, { data: { draft: false } }]
+    const things = [
+      { noun: 'Item', data: { draft: true } },
+      { noun: 'Item', data: { draft: false } },
+      { noun: 'Other', data: { draft: false } },
+    ]
     const client = new NSClient({ baseUrl: base, fetch: async () => Response.json(things) })
-    expect(await client.search('needle', { where: { draft: false } })).toEqual([things[1]])
+    const where = { draft: false }
+    expect(await client.search('needle', { noun: 'Item', where })).toEqual([things[1]])
   })
 })
 

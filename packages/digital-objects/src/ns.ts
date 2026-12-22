@@ -18,6 +18,7 @@ import type {
   Action,
   ActionStatusType,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
   ValidationOptions,
   Direction,
@@ -161,6 +162,20 @@ function whereFromUrl(url: URL): Record<string, unknown> {
     }
   })
   return where
+}
+
+/** The options of a request for things */
+function listOptionsFromUrl(url: URL): ListOptions {
+  const options: ListOptions = { where: whereFromUrl(url) }
+  const limit = url.searchParams.get('limit')
+  const offset = url.searchParams.get('offset')
+  const orderBy = url.searchParams.get('orderBy')
+  const order = url.searchParams.get('order')
+  if (limit) options.limit = parseInt(limit, 10)
+  if (offset) options.offset = parseInt(offset, 10)
+  if (orderBy) options.orderBy = orderBy
+  if (order === 'asc' || order === 'desc') options.order = order
+  return options
 }
 
 // Whitelist of allowed orderBy fields for SQL injection prevention
@@ -415,26 +430,14 @@ export class NS implements DigitalObjectsProvider {
         if (!noun) {
           return new Response('noun parameter required', { status: 400 })
         }
-        const options: ListOptions = {}
-        const limit = url.searchParams.get('limit')
-        const offset = url.searchParams.get('offset')
-        const orderBy = url.searchParams.get('orderBy')
-        const order = url.searchParams.get('order')
-        if (limit) options.limit = parseInt(limit, 10)
-        if (offset) options.offset = parseInt(offset, 10)
-        if (orderBy) options.orderBy = orderBy
-        if (order === 'asc' || order === 'desc') options.order = order
-        options.where = whereFromUrl(url)
-        const things = await this.list(noun, options)
+        const things = await this.list(noun, listOptionsFromUrl(url))
         return Response.json(things)
       }
 
       if (path === '/search' && method === 'GET') {
         const query = url.searchParams.get('q') ?? ''
-        const options: ListOptions = { where: whereFromUrl(url) }
-        const limit = url.searchParams.get('limit')
-        if (limit) options.limit = parseInt(limit, 10)
-        const things = await this.search(query, options)
+        const noun = url.searchParams.get('noun') ?? undefined
+        const things = await this.search(query, { ...listOptionsFromUrl(url), noun })
         return Response.json(things)
       }
 
@@ -826,9 +829,12 @@ export class NS implements DigitalObjectsProvider {
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
     await this.ensureInitialized()
+    return this.select<T>('noun = ?', [noun], options)
+  }
 
-    let sql = 'SELECT * FROM things WHERE noun = ?'
-    const params: unknown[] = [noun]
+  /** The things that meet a condition and `where`, in order, from the offset to the limit */
+  private select<T>(condition: string, params: unknown[], options?: ListOptions): Thing<T>[] {
+    let sql = `SELECT * FROM things WHERE ${condition}`
 
     const where = whereConditions(options?.where)
     if (!where) return []
@@ -848,28 +854,15 @@ export class NS implements DigitalObjectsProvider {
     }
 
     // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
     sql += ` LIMIT ?`
-    params.push(limit)
+    params.push(effectiveLimit(options?.limit))
 
     if (options?.offset) {
       sql += ` OFFSET ?`
       params.push(options.offset)
     }
 
-    const rows = [...this.sql.exec(sql, ...params)]
-    const results = rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        noun: r['noun'] as string,
-        data: JSON.parse(r['data'] as string) as T,
-        createdAt: new Date(r['created_at'] as number),
-        updatedAt: new Date(r['updated_at'] as number),
-      }
-    })
-
-    return results
+    return [...this.sql.exec(sql, ...params)].map(thingFromRow<T>)
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
@@ -948,35 +941,17 @@ export class NS implements DigitalObjectsProvider {
     return this.sql.exec('DELETE FROM things WHERE id = ?', id).rowsWritten > 0
   }
 
-  async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
+  async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
     await this.ensureInitialized()
 
     // Escape LIKE wildcards (%, _, \) so they match literally
-    const q = `%${escapeLikePattern(query.toLowerCase())}%`
-    let sql = `SELECT * FROM things WHERE LOWER(data) LIKE ? ESCAPE '\\'`
-    const params: unknown[] = [q]
-
-    const where = whereConditions(options?.where)
-    if (!where) return []
-    sql += where.sql
-    params.push(...where.params)
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    sql += ` LIMIT ?`
-    params.push(limit)
-
-    const rows = [...this.sql.exec(sql, ...params)]
-    return rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        noun: r['noun'] as string,
-        data: JSON.parse(r['data'] as string) as T,
-        createdAt: new Date(r['created_at'] as number),
-        updatedAt: new Date(r['updated_at'] as number),
-      }
-    })
+    const params: unknown[] = [`%${escapeLikePattern(query.toLowerCase())}%`]
+    let condition = `LOWER(data) LIKE ? ESCAPE '\\'`
+    if (options?.noun !== undefined) {
+      condition += ' AND noun = ?'
+      params.push(options.noun)
+    }
+    return this.select<T>(condition, params, options)
   }
 
   // ==================== Actions ====================

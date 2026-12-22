@@ -13,6 +13,7 @@ import type {
   Thing,
   Action,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
   ExportPage,
 } from './types.js'
@@ -201,30 +202,31 @@ export class NSClient implements DigitalObjectsProvider {
   }
 
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
-    const params = new URLSearchParams({ noun })
+    return this.requestThings('/things', new URLSearchParams({ noun }), options)
+  }
+
+  /** Request things with these options. */
+  private async requestThings<T>(
+    path: string,
+    params: URLSearchParams,
+    options?: ThingSearchOptions
+  ): Promise<Thing<T>[]> {
     if (options?.limit !== undefined) params.set('limit', String(options.limit))
     if (options?.offset) params.set('offset', String(options.offset))
     if (options?.orderBy) params.set('orderBy', options.orderBy)
     if (options?.order) params.set('order', options.order)
-    return this.requestMatching('/things', params, options?.where)
-  }
-
-  /** Request the things that match `where`. */
-  private async requestMatching<T>(
-    path: string,
-    params: URLSearchParams,
-    where: Record<string, unknown> | undefined
-  ): Promise<Thing<T>[]> {
-    const filters = Object.entries(where ?? {})
+    if (options?.noun !== undefined) params.set('noun', options.noun)
+    const filters = Object.entries(options?.where ?? {})
     for (const [key, value] of filters) {
       params.set(`where.${key}`, JSON.stringify(value) ?? '')
     }
 
     const results = await this.request<Thing<T>[]>(path, undefined, params)
-    // Older namespaces ignore typed filters. Keep unrelated rows out of their responses.
-    if (!filters.length) return results
-    return results.filter(({ data }) =>
-      filters.every(([key, value]) => (data as Record<string, unknown>)[key] === value)
+    // Older namespaces ignore some filters. Keep unrelated rows out of their responses.
+    return results.filter(
+      ({ noun, data }) =>
+        (options?.noun === undefined || noun === options.noun) &&
+        filters.every(([key, value]) => (data as Record<string, unknown>)[key] === value)
     )
   }
 
@@ -253,10 +255,8 @@ export class NSClient implements DigitalObjectsProvider {
     return result.deleted
   }
 
-  async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
-    const params = new URLSearchParams({ q: query })
-    if (options?.limit) params.set('limit', String(options.limit))
-    return this.requestMatching('/search', params, options?.where)
+  async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
+    return this.requestThings('/search', new URLSearchParams({ q: query }), options)
   }
 
   // ==================== Actions ====================

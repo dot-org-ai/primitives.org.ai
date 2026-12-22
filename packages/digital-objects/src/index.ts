@@ -31,6 +31,7 @@ export type {
   ActionOptions,
   DigitalObjectsProvider,
   ExportPage,
+  ThingSearchOptions,
   Direction,
   // SVO co-design (aip-akqb): Frame, role taxonomy, provenance
   Frame,

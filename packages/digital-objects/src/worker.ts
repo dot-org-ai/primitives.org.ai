@@ -35,6 +35,7 @@ import type {
   Thing,
   Action,
   ListOptions,
+  ThingSearchOptions,
   ActionOptions,
   Direction,
   ExportPage,
@@ -209,7 +210,7 @@ export class DigitalObjectsService extends RpcTarget {
 
   // ==================== Search ====================
 
-  async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
+  async search<T>(query: string, options?: ThingSearchOptions): Promise<Thing<T>[]> {
     return (await this.#provider()).search(query, options)
   }
 }
