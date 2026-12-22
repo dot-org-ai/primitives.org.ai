@@ -2721,6 +2721,11 @@ export class DatabaseDO extends DurableObjectBase {
 
   /**
    * Handle POST /events/rebuild - rebuild entity from events
+   *
+   * The stored schema is reported on, not enforced. The history was valid under the schema of its
+   * day, and refusing it or filling in defaults would lose or change it. `schemaErrors` in the
+   * response lists where the record breaks the current schema. A later PATCH checks the fields it
+   * changes, as for any record older than the schema. Unique fields are not compared with others.
    */
   private async handleRebuildEntity(request: Request): Promise<Response> {
     let body: Record<string, unknown>
@@ -2744,7 +2749,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     // Get all events for this object in chronological order
     const rows = this.sql
-      .exec('SELECT * FROM _events WHERE object = ? ORDER BY timestamp ASC', object as string)
+      .exec('SELECT * FROM _events WHERE object = ? ORDER BY timestamp, rowid', object as string)
       .toArray()
 
     if (rows.length === 0) {
@@ -2764,7 +2769,10 @@ export class DatabaseDO extends DurableObjectBase {
         entityData = (event['data'] as Record<string, unknown>) ?? {}
         hasData = true
       } else if (eventType.endsWith('.updated')) {
-        entityData = { ...entityData, ...((event['data'] as Record<string, unknown>) ?? {}) }
+        const data = (event['data'] as Record<string, unknown>) ?? {}
+        // PATCH records the whole record, without the fields it removed, and what was there before.
+        // An event posted to /events can hold only the changes.
+        entityData = event['previousData'] ? data : { ...entityData, ...data }
         hasData = true
       }
       // Skip .deleted events - we want to restore to the state before deletion
@@ -2801,6 +2809,7 @@ export class DatabaseDO extends DurableObjectBase {
       data: entityData,
       rebuilt: true,
       eventsApplied: rows.length,
+      schemaErrors: this.schemas.validate(type, entityData),
     })
   }
 
