@@ -413,6 +413,9 @@ importers:
       business-as-code:
         specifier: workspace:*
         version: link:../business-as-code
+      digital-objects:
+        specifier: workspace:*
+        version: link:../digital-objects
       digital-products:
         specifier: workspace:*
         version: link:../digital-products
