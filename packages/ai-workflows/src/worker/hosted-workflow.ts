@@ -101,18 +101,26 @@ export class HostedWorkflow extends WorkflowEntry {
     return times.length ? times.reduce((a, b) => Math.min(a, b)) : undefined
   }
 
-  /** Send the delayed events and run the schedules that are due, each schedule once. */
-  runDue(now: number): void {
+  /**
+   * Send the delayed events and run the schedules that are due, each schedule once.
+   * Returns true if there are natural schedules to convert first.
+   */
+  runDue(now: number): boolean {
+    let unconverted = false
     for (const { id, event, data, scheduledFor } of this.pendingEvents()) {
       if (scheduledFor.getTime() > now) break
       this.pending.delete(id)
       this.instance.$.send(event, data)
     }
     this.#eachDue(now, (timing, interval) => {
-      if (interval.type === 'natural' && !timing.cron) return
+      if (interval.type === 'natural' && !timing.cron) {
+        unconverted = true
+        return
+      }
       this.history.push({ type: 'schedule', name: scheduleName(interval), timestamp: Date.now() })
       timing.next = nextRun(interval, timing.next!, now, timing.cron)
     })
+    return unconverted
   }
 
   /** Convert natural schedules that `start()` left to the alarm, so that it need not wait. */
@@ -379,18 +387,19 @@ export class WorkflowStore implements WorkflowRegistry {
     const now = Date.now()
     this.#alarm = null
     const due = this.#kv.list<string>({ start: 'due:', end: `due:${pad(now + 1)}` })
-    for (const id of Array.from(due, ([, id]) => id)) {
-      try {
-        await this.change(async () => {
-          await this.get(id)?.convertDue(now)
-          // Looked up again, as it may have been destroyed during the conversion
-          this.get(id)?.runDue(now)
-        })
-      } catch (error) {
-        getLogger().error(`[workflow] Due events of ${id} could not be stored:`, error)
-        this.#storage.transactionSync(() => this.#setDue(id, now + RETRY_MS))()
-      }
-    }
+    const ids = Array.from(due, ([, id]) => id)
+    // Side by side, as a conversion can take long
+    await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const unconverted = await this.change(() => this.get(id)?.runDue(now))
+          if (unconverted) await this.change(() => this.get(id)?.convertDue(now))
+        } catch (error) {
+          getLogger().error(`[workflow] Due events of ${id} could not be stored:`, error)
+          this.#storage.transactionSync(() => this.#setDue(id, now + RETRY_MS))()
+        }
+      })
+    )
     await this.#setAlarm()
   }
 

@@ -159,6 +159,29 @@ describe('due events', () => {
       expect(names(open(storage).service.getState(id).history)).toEqual(heard)
     }))
 
+  it('do not wait for a schedule that is still being converted', () =>
+    inObject(async (storage) => {
+      let answer = (_: string) => {}
+      setCronConverter(() => new Promise((resolve) => (answer = resolve)))
+      const { workflows, service } = open(storage)
+      const { id: slow } = await workflows.change(() =>
+        service.createFromDefinition({
+          name: 'slow',
+          schedules: [{ type: 'natural', description: 'at the end of the quarter' }],
+        })
+      )
+      await workflows.change(() => service.start(slow))
+      const { id } = await workflows.change(() => service.create())
+      await workflows.change(() => service.emitWithDelay(id, 'Order.placed', 1, 0))
+      const run = workflows.runDue()
+      await vi.waitFor(() =>
+        expect(names(open(storage).service.getState(id).history)).toEqual(['Order.placed'])
+      )
+      answer('0 0 1 */3 *')
+      await run
+      expect(await storage.getAlarm()).toBeGreaterThan(Date.now() + 1000)
+    }))
+
   it('are held while paused and dropped by stop, destroy and clear', () =>
     inObject(async (storage) => {
       const { workflows, service } = open(storage)
