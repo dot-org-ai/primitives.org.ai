@@ -553,7 +553,7 @@ export class DatabaseServiceCore extends RpcTarget {
 
   /** Take back a create(). See DBProvider.undoCreate(). */
   async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
-    return this.provider.undoCreate(type, id, created)
+    return (await this.#provider()).undoCreate(type, id, created)
   }
 
   // ===========================================================================
