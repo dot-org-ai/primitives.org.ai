@@ -23,6 +23,11 @@ graph TD
         config["@org.ai/config<br/><i>Build tooling config</i>"]
         digital-objects["digital-objects<br/><i>SVO storage ontology</i>"]
         graphdl["@graphdl/core<br/><i>Entity-graph DSL (ratified binding)</i>"]
+        org-ai["org.ai<br/><i>Consumer-facing types</i>"]
+        authority["@org.ai/authority<br/><i>Authority kernel (types)</i>"]
+        worklists["worklists<br/><i>Ordered views of work</i>"]
+        digital-sites["digital-sites<br/><i>Site as code (types only)</i>"]
+        hypothesis-evidence["hypothesis-evidence<br/><i>Hypotheses and gates (types only)</i>"]
     end
 
     subgraph "Provider Layer"
@@ -30,11 +35,10 @@ graph TD
     end
 
     subgraph "Core Layer"
-        ai-core["ai-core<br/><i>AIPromise, generate, context</i>"]
+        ai-functions["ai-functions<br/><i>AIPromise, generate, context, batch, resilience</i>"]
     end
 
     subgraph "Functions Layer"
-        ai-functions["ai-functions<br/><i>Full feature set</i>"]
         ai-database["ai-database<br/><i>AI-powered data interface</i>"]
         ai-workflows["ai-workflows<br/><i>Event-driven state machines</i>"]
     end
@@ -51,6 +55,7 @@ graph TD
         business-as-code["business-as-code<br/><i>Business logic</i>"]
         services-as-software["services-as-software<br/><i>AI services</i>"]
         digital-products["digital-products<br/><i>Product primitives</i>"]
+        autonomous-startups["autonomous-startups<br/><i>Startup composition</i>"]
     end
 
     subgraph "Testing & Evaluation"
@@ -58,32 +63,49 @@ graph TD
         ai-evaluate["ai-evaluate<br/><i>Sandboxed execution</i>"]
         ai-experiments["ai-experiments<br/><i>A/B testing</i>"]
         ai-props["ai-props<br/><i>Component props</i>"]
+        digital-specs["digital-specs<br/><i>Specification compiler (private)</i>"]
     end
 
     subgraph "Meta Packages"
         ai-primitives["ai-primitives<br/><i>Primary umbrella (this repo)</i>"]
-        org-ai["org.ai<br/><i>Cross-repo umbrella w/ subpath exports</i>"]
     end
 
-    %% Foundation dependencies
+    %% Foundation
+    digital-objects --> types
+    org-ai --> types
+    ai-workflows --> types
+    ai-workflows --> digital-objects
+
+    %% Provider
     ai-providers --> language-models
 
-    %% Core dependencies
-    ai-core --> ai-providers
-    ai-core --> language-models
+    %% Core
+    ai-functions --> types
+    ai-functions --> ai-evaluate
+    ai-functions --> ai-providers
+    ai-functions --> ai-workflows
+    ai-functions --> digital-objects
+    ai-functions --> language-models
 
     %% Functions layer
-    ai-functions --> ai-core
-    ai-functions --> ai-providers
-    ai-functions --> language-models
+    ai-database --> graphdl
+    ai-database --> types
     ai-database --> ai-functions
+    ai-database --> digital-objects
 
     %% Workers layer
     digital-workers --> ai-functions
     digital-workers --> ai-workflows
-    digital-tools --> ai-functions
+    digital-workers --> digital-objects
+    digital-workers --> org-ai
+    digital-tools --> types
     digital-tools --> ai-database
+    digital-tools --> ai-functions
+    digital-tools --> business-as-code
+    digital-tools --> digital-objects
+    digital-tasks --> types
     digital-tasks --> ai-functions
+    digital-tasks --> digital-objects
     digital-tasks --> digital-tools
     digital-tasks --> digital-workers
 
@@ -91,45 +113,64 @@ graph TD
     autonomous-agents --> ai-functions
     autonomous-agents --> digital-objects
     autonomous-agents --> digital-workers
+    autonomous-agents --> org-ai
     human-in-the-loop --> ai-functions
+    human-in-the-loop --> business-as-code
+    human-in-the-loop --> digital-objects
+    human-in-the-loop --> digital-tasks
     human-in-the-loop --> digital-workers
-    business-as-code --> ai-functions
+    human-in-the-loop --> org-ai
     business-as-code --> ai-database
-    services-as-software --> ai-functions
+    business-as-code --> ai-functions
+    business-as-code --> ai-workflows
+    business-as-code --> digital-workers
+    business-as-code --> org-ai
+    services-as-software --> types
     services-as-software --> ai-database
+    services-as-software --> ai-functions
+    services-as-software --> business-as-code
+    services-as-software --> digital-objects
+    services-as-software --> digital-tools
     services-as-software --> digital-workers
-    digital-products --> ai-functions
+    services-as-software --> language-models
+    digital-products --> types
     digital-products --> ai-database
+    digital-products --> ai-functions
+    autonomous-startups --> authority
+    autonomous-startups --> types
+    autonomous-startups --> business-as-code
+    autonomous-startups --> digital-objects
+    autonomous-startups --> digital-products
+    autonomous-startups --> digital-tools
+    autonomous-startups --> digital-workers
+    autonomous-startups --> services-as-software
 
-    %% Testing dependencies
-    ai-evaluate --> ai-functions
-    ai-evaluate --> ai-tests
+    %% Testing and evaluation
+    ai-experiments --> ai-database
     ai-experiments --> ai-functions
     ai-props --> ai-functions
+    ai-props --> ai-providers
+    ai-props --> language-models
+    digital-specs --> graphdl
 
-    %% Meta packages
-    ai-primitives --> ai-functions
+    %% Meta package
     ai-primitives --> ai-database
+    ai-primitives --> ai-evaluate
+    ai-primitives --> ai-experiments
+    ai-primitives --> ai-functions
+    ai-primitives --> ai-props
+    ai-primitives --> ai-providers
     ai-primitives --> ai-workflows
-    ai-primitives --> digital-workers
-    ai-primitives --> digital-tools
-    ai-primitives --> digital-tasks
     ai-primitives --> autonomous-agents
-    ai-primitives --> human-in-the-loop
     ai-primitives --> business-as-code
-    ai-primitives --> services-as-software
     ai-primitives --> digital-products
-    org-ai --> ai-functions
-    org-ai --> ai-database
-    org-ai --> ai-workflows
-    org-ai --> digital-workers
-    org-ai --> digital-tools
-    org-ai --> digital-tasks
-    org-ai --> autonomous-agents
-    org-ai --> human-in-the-loop
-    org-ai --> business-as-code
-    org-ai --> services-as-software
-    org-ai --> digital-products
+    ai-primitives --> digital-tasks
+    ai-primitives --> digital-tools
+    ai-primitives --> digital-workers
+    ai-primitives --> human-in-the-loop
+    ai-primitives --> language-models
+    ai-primitives --> org-ai
+    ai-primitives --> services-as-software
 ```
 
 ## Package Layers
@@ -142,7 +183,12 @@ graph TD
 | `@org.ai/types` | Shared TypeScript type definitions |
 | `@org.ai/config` | ESLint and TypeScript configuration presets |
 | `digital-objects` | SVO storage ontology — Nouns, Verbs (with Frames), Things, Actions. The substrate the runtime triangle (`digital-workers` / `digital-tools` / `digital-tasks`) realigns onto per the SVO co-design plan. |
-| `@graphdl/core` (`graphdl`) | Pure TypeScript DSL for defining entity graphs with noun/verb semantics and relationship operators. **Interim** in this repo — slated for its own repo when stable. |
+| `@graphdl/core` (`graphdl`) | Pure TypeScript DSL for defining entity graphs with noun/verb semantics and relationship operators. |
+| `org.ai` | Consumer-facing types: re-exports `@org.ai/types` and adds Role, Team, Goal, KPI and OKR. |
+| `@org.ai/authority` | Authority kernel: types that turn authority mistakes into compile errors. |
+| `worklists` | Ordered views of assigned and claimable work. |
+| `digital-sites` | Types for a site as code. Types only. |
+| `hypothesis-evidence` | Types for hypotheses, experiments, evidence and stage gates. Types only. |
 
 ### Provider Layer
 
@@ -154,13 +200,12 @@ graph TD
 
 | Package | Description |
 |---------|-------------|
-| `ai-core` | Foundational primitives: `generate()`, `AIPromise`, template literals, and context management. Lightweight package for basic usage. |
+| `ai-functions` | AI primitives: `generate()`, `AIPromise`, template literals and context management, plus batch processing, retry/resilience, caching, budget tracking, and tool orchestration. Replaces the former `ai-core` package. |
 
 ### Functions Layer
 
 | Package | Description |
 |---------|-------------|
-| `ai-functions` | Full-featured AI primitives including batch processing, retry/resilience, caching, budget tracking, and tool orchestration. Re-exports all of `ai-core`. |
 | `ai-database` | AI-powered database interface with mdxld conventions for linked data. |
 | `ai-workflows` | Event-driven workflows with state machine support. |
 
@@ -181,6 +226,7 @@ graph TD
 | `business-as-code` | Express business logic and processes as code. |
 | `services-as-software` | Build AI-powered services that operate as software. |
 | `digital-products` | Define and build digital products. |
+| `autonomous-startups` | Compose a startup from the other primitives, with authority-gated lifecycle steps. |
 
 ### Testing & Evaluation
 
@@ -190,15 +236,13 @@ graph TD
 | `ai-evaluate` | Secure code execution in sandboxed environments (Miniflare). |
 | `ai-experiments` | A/B testing and experimentation with ClickHouse storage. |
 | `ai-props` | AI-powered props for intelligent component properties. |
+| `digital-specs` | Compiles readable specifications and replays evidence. Private to this workspace. |
 
-### Meta Packages
-
-Two umbrellas remain canonical: `ai-primitives` (this repo's primary umbrella) and `org.ai` (cross-repo umbrella with subpath exports). All other historical bundles have been retired.
+### Meta Package
 
 | Package | Description |
 |---------|-------------|
-| `ai-primitives` | Primary umbrella for this repo — bundles all primitives. |
-| `org.ai` | Cross-repo umbrella; all primitives bundled with subpath exports. |
+| `ai-primitives` | Umbrella for this repo. Re-exports 17 of the packages above. |
 
 ## Key Concepts
 
@@ -268,7 +312,7 @@ const analyses = await items.map(item => ai`analyze ${item}`)
 
 ### Resilience Patterns
 
-The `ai-functions` package provides enterprise-grade resilience:
+The `ai-functions` package provides resilience patterns:
 
 **Retry Policy:**
 - Exponential backoff with configurable base delay and multiplier
@@ -366,13 +410,8 @@ regular npm dependencies:
 | [`id.org.ai`](https://www.npmjs.com/package/id.org.ai) (`^0.3.0`) | [`dot-org-ai/id.org.ai`](https://github.com/dot-org-ai/id.org.ai) | Agent-first identity SDK (auth, OAuth, MCP, JWT, WorkOS). |
 | [`schema.org.ai`](https://www.npmjs.com/package/schema.org.ai) (`^0.1.0`) | [`dot-org-ai/schema.org.ai`](https://github.com/dot-org-ai/schema.org.ai) | Shared schema types referenced by id.org.ai and downstream consumers. |
 
-> Note: the `org.ai` package (`packages/org.ai`) re-exports from `id.org.ai`.
-> The remote `id.org.ai` SDK has a different API surface than the previous
-> local stub (auth/OAuth-focused vs. the prior identity-record shape with
-> `User`, `AgentIdentity`, `Credential`, `Session`). Until `org.ai`'s identity
-> layer is reconciled with the upstream SDK, its tests against those legacy
-> symbols will fail. Source typechecks pass because `org.ai/src/identity.ts`
-> is a wildcard re-export.
+> Note: `packages/org.ai/src/identity.ts` re-exports named identity, auth and
+> payment symbols from `id.org.ai`.
 
 > Historical: `id.org.ai` was previously integrated as a git submodule under
 > `external/id.org.ai` (bead `aip-erex`). Migrated to npm in `aip-isod` once
@@ -382,21 +421,26 @@ regular npm dependencies:
 
 This section provides detailed layer analysis with actual package.json dependencies and layer rules.
 
-### Layer 0: Foundation (No Internal Dependencies)
+### Layer 0: Foundation
 
-These packages have zero dependencies on other workspace packages. They form the absolute foundation.
+These packages have no workspace dependencies, or depend only on others in this layer.
 
 | Package | Internal Deps | External Deps | Purpose |
 |---------|--------------|---------------|---------|
-| `@org.ai/types` | None | None | Shared TypeScript type definitions (scoped) |
-| `@org.ai/config` | None | eslint, typescript-eslint | Build tooling configuration (scoped) |
+| `@org.ai/types` | None | zod | Shared TypeScript type definitions (scoped) |
+| `@org.ai/config` | None | @eslint/js, typescript-eslint | Build tooling configuration (scoped) |
 | `language-models` | None | None | Model listing and resolution |
-| `ai-workflows` | None | None | Event-driven workflow primitives |
 | `ai-tests` | None | chai | Test assertion utilities |
-| `digital-objects` | None | rpc.do, zod | SVO storage ontology — Nouns, Verbs (with Frames), Things, Actions. Substrate for the runtime triangle (`digital-workers` / `digital-tools` / `digital-tasks`); see `docs/plans/2026-05-05-svo-co-design.md`. |
-| `@graphdl/core` (`graphdl`) | None | None | Pure TypeScript DSL for entity graphs with noun/verb semantics and relationship operators. **Interim** — co-located here for now, extracts to its own repo when stable. |
+| `@graphdl/core` (`graphdl`) | None | None | Pure TypeScript DSL for entity graphs with noun/verb semantics and relationship operators. The ratified graph-substrate binding per org.ai ADR 0006. |
+| `@org.ai/authority` | None | None | Authority kernel (types) |
+| `worklists` | None | None | Ordered views of work |
+| `digital-sites` | None | None | Site as code (types only) |
+| `hypothesis-evidence` | None | None | Hypotheses and stage gates (types only) |
+| `digital-objects` | @org.ai/types | rpc.do, zod | SVO storage ontology — Nouns, Verbs (with Frames), Things, Actions. Substrate for the runtime triangle (`digital-workers` / `digital-tools` / `digital-tasks`); see `docs/plans/2026-05-05-svo-co-design.md`. |
+| `org.ai` | @org.ai/types | id.org.ai, schema.org.ai, zod | Consumer-facing types |
+| `ai-workflows` | @org.ai/types, digital-objects | xstate | Event-driven workflow primitives |
 
-**Layer Rule**: Layer 0 packages MUST NOT import from any other workspace packages.
+**Layer Rule**: Layer 0 packages MUST NOT import from any other workspace packages. `digital-objects`, `org.ai` and `ai-workflows` are exceptions; see [Dependency Analysis](#dependency-analysis).
 
 **Transport Rule** (all layers): only `src/transports/rpc.ts` may import `rpc.do`, and only the compatibility entry `src/client.ts` may import that adapter. Other source uses the transport port in `src/client-core.ts`. `packages/config/test/adapter-law.test.mjs` enforces this.
 
@@ -416,7 +460,7 @@ Depends on Layer 0-1.
 
 | Package | Internal Deps | External Deps | Purpose |
 |---------|--------------|---------------|---------|
-| `ai-core` | ai-providers, language-models | ai, yaml, zod | Core AIPromise, generate(), context |
+| `ai-functions` | @org.ai/types, ai-evaluate, ai-providers, ai-workflows, digital-objects, language-models | @ai-sdk/amazon-bedrock, @ai-sdk/provider, ai, yaml, zod, zod-to-json-schema | AIPromise, generate(), context, resilience, batch |
 
 **Layer Rule**: Layer 2 packages may import from Layers 0-1.
 
@@ -426,10 +470,9 @@ Depends on Layer 0-2.
 
 | Package | Internal Deps | External Deps | Purpose |
 |---------|--------------|---------------|---------|
-| `ai-functions` | ai-core, ai-providers, language-models | ai, yaml, zod | Full feature set, resilience, batch |
-| `ai-database` | ai-functions | mdxld | AI-powered data interface |
+| `ai-database` | @graphdl/core, @org.ai/types, ai-functions, digital-objects | hyparquet, hyparquet-writer, rpc.do | AI-powered data interface |
 
-**Layer Rule**: Layer 3 packages may import from Layers 0-2. `ai-database` can import `ai-functions`.
+**Layer Rule**: Layer 3 packages may import from Layers 0-2.
 
 ### Layer 4: Workers Infrastructure
 
@@ -437,9 +480,9 @@ Depends on Layer 0-3.
 
 | Package | Internal Deps | Purpose |
 |---------|--------------|---------|
-| `digital-workers` | ai-functions, ai-workflows | Abstract worker interface |
-| `digital-tools` | ai-functions, ai-database | Tools for workers |
-| `digital-tasks` | ai-functions, digital-tools, digital-workers | Task management |
+| `digital-workers` | ai-functions, ai-workflows, digital-objects, org.ai | Abstract worker interface |
+| `digital-tools` | @org.ai/types, ai-database, ai-functions, business-as-code, digital-objects | Tools for workers |
+| `digital-tasks` | @org.ai/types, ai-functions, digital-objects, digital-tools, digital-workers | Task management |
 
 **Layer Rule**: Layer 4 packages may import from Layers 0-3. Within Layer 4, `digital-tasks` may depend on both `digital-tools` and `digital-workers`.
 
@@ -449,11 +492,12 @@ Depends on Layer 0-4.
 
 | Package | Internal Deps | Purpose |
 |---------|--------------|---------|
-| `autonomous-agents` | ai-functions, digital-objects, digital-workers | Autonomous agent primitives |
-| `human-in-the-loop` | ai-functions, digital-workers | Human oversight primitives |
-| `business-as-code` | ai-functions, ai-database | Business logic as code |
-| `services-as-software` | ai-functions, ai-database, digital-workers | AI-powered services |
-| `digital-products` | ai-functions, ai-database | Digital product primitives |
+| `autonomous-agents` | ai-functions, digital-objects, digital-workers, org.ai | Autonomous agent primitives |
+| `human-in-the-loop` | ai-functions, business-as-code, digital-objects, digital-tasks, digital-workers, org.ai | Human oversight primitives |
+| `business-as-code` | ai-database, ai-functions, ai-workflows, digital-workers, org.ai | Business logic as code |
+| `services-as-software` | @org.ai/types, ai-database, ai-functions, business-as-code, digital-objects, digital-tools, digital-workers, language-models | AI-powered services |
+| `digital-products` | @org.ai/types, ai-database, ai-functions | Digital product primitives |
+| `autonomous-startups` | @org.ai/authority, @org.ai/types, business-as-code, digital-objects, digital-products, digital-tools, digital-workers, services-as-software | Startup composition |
 
 **Layer Rule**: Layer 5 packages may import from Layers 0-4.
 
@@ -463,60 +507,35 @@ These packages exist parallel to the main stack for testing/evaluation.
 
 | Package | Internal Deps | Purpose |
 |---------|--------------|---------|
-| `ai-evaluate` | ai-functions, ai-tests | Sandboxed code execution |
-| `ai-experiments` | ai-functions | A/B testing with ClickHouse |
-| `ai-props` | ai-functions | AI-powered component props |
+| `ai-evaluate` | None | Sandboxed code execution |
+| `ai-experiments` | ai-database, ai-functions | A/B testing with ClickHouse |
+| `ai-props` | ai-functions, ai-providers, language-models | AI-powered component props |
+| `digital-specs` | @graphdl/core | Specification compiler (private) |
 
-### Meta Packages (Top Level)
-
-Bundle packages for convenience. The two canonical umbrellas are `ai-primitives` (primary, this repo) and `org.ai` (cross-repo with subpath exports).
+### Meta Package (Top Level)
 
 | Package | Internal Deps | Purpose |
 |---------|--------------|---------|
-| `ai-primitives` | All packages | Primary umbrella for this repo |
-| `org.ai` | All packages | Cross-repo umbrella with subpath exports |
+| `ai-primitives` | ai-database, ai-evaluate, ai-experiments, ai-functions, ai-props, ai-providers, ai-workflows, autonomous-agents, business-as-code, digital-products, digital-tasks, digital-tools, digital-workers, human-in-the-loop, language-models, org.ai, services-as-software | Umbrella for this repo |
 
 ## Dependency Analysis
 
-### Current Layer Compliance
+The tables and diagram above list the workspace `dependencies` and `peerDependencies` in each `package.json`. There are no circular dependencies among them.
 
-Analysis based on actual package.json dependencies:
+### Exceptions to the Layer Rules
 
-**Compliant Packages:**
-- `@org.ai/types`: No workspace deps (Layer 0, scoped)
-- `@org.ai/config`: No workspace deps (Layer 0, scoped)
-- `language-models`: No workspace deps (Layer 0)
-- `ai-workflows`: No workspace deps (Layer 0)
-- `ai-tests`: No workspace deps (Layer 0)
-- `digital-objects`: No workspace deps (Layer 0)
-- `@graphdl/core` (`graphdl`): No workspace deps (Layer 0; the ratified graph-substrate binding per org.ai ADR 0006 — permanent law, not interim)
-- `ai-providers`: Only depends on `language-models` (Layer 1)
-- `ai-core`: Depends on `ai-providers`, `language-models` (Layer 2)
-- `ai-functions`: Depends on `ai-core`, `ai-providers`, `language-models` (Layer 3)
-- `ai-database`: Depends on `ai-functions` (Layer 3)
-- `digital-workers`: Depends on `ai-functions`, `ai-workflows` (Layer 4)
-- `digital-tools`: Depends on `ai-functions`, `ai-database` (Layer 4)
-- `digital-tasks`: Depends on `ai-functions`, `digital-tools`, `digital-workers` (Layer 4)
-- All Layer 5 packages follow correct dependency rules
-
-### No Layer Violations Detected
-
-The codebase currently follows proper layer stratification:
-
-1. **No circular dependencies**: Each package only depends on lower layers
-2. **No skip-layer imports**: All imports follow the layer hierarchy
-3. **Foundation packages are pure**: Layer 0 packages have no internal deps
-4. **Re-exports are proper**: `ai-functions` re-exports from `ai-providers` (not vice versa)
+1. **Within Layer 0**: `digital-objects` and `org.ai` import `@org.ai/types`; `ai-workflows` imports `@org.ai/types` and `digital-objects`.
+2. **`ai-functions` imports `ai-evaluate`**: a core package uses the sandbox from the testing layer. `ai-evaluate` has no workspace dependencies.
+3. **`digital-tools` (Layer 4) imports `business-as-code` (Layer 5)**: accepted for the `business-as-code/finance` types; see `CLAUDE.md`.
+4. **Within Layer 5**: `human-in-the-loop` and `services-as-software` import `business-as-code`; `autonomous-startups` composes several Layer 5 packages.
 
 ### Architectural Notes
 
-1. **ai-workflows Independence**: Notable that `ai-workflows` has no internal dependencies despite being a "Functions Layer" package in the diagram. This is actually correct - it provides standalone workflow primitives.
+1. **ai-tests Independence**: `ai-tests` is pure (Chai-based assertions only) making it usable at any layer.
 
-2. **ai-tests Independence**: `ai-tests` is pure (Chai-based assertions only) making it usable at any layer.
+2. **Proper Re-export Pattern**: `ai-functions/providers/cloudflare.ts` correctly re-exports from `ai-providers/cloudflare` rather than duplicating code.
 
-3. **Proper Re-export Pattern**: `ai-functions/providers/cloudflare.ts` correctly re-exports from `ai-providers/cloudflare` rather than duplicating code.
-
-4. **Clear Worker Hierarchy**: `digital-tasks` depends on both `digital-workers` and `digital-tools`, establishing it as the highest package within Layer 4.
+3. **Clear Worker Hierarchy**: `digital-tasks` depends on both `digital-workers` and `digital-tools`, establishing it as the highest package within Layer 4.
 
 ## Enforcing Layer Rules
 
