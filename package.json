@@ -9,6 +9,7 @@
     "dev": "turbo dev",
     "test": "turbo test",
     "verify:workerd": "node --import tsx verification/workerd/check.mjs",
+    "verify:entrypoints": "node verification/entrypoints/check.mjs",
     "verify:franchise": "node verification/franchise/check.mjs && node verification/franchise/workerd.mjs",
     "verify:business": "node --import tsx verification/business/check.mjs",
     "verify:primitives": "node --import tsx verification/check.mjs",

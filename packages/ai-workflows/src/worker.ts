@@ -16,7 +16,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const service = env.WORKFLOWS.connect()
+ *     const service = env.WORKFLOWS.open()
  *     const workflow = service.create('my-workflow', {
  *       context: { userId: '123' }
  *     })
@@ -134,7 +134,7 @@ const RPC_VERSION = '1.0.0'
 
 /**
  * Global workflow registry for in-memory workflow instances
- * This enables workflow isolation and persistence across connect() calls in tests
+ * This enables workflow isolation and persistence across open() calls in tests
  */
 const workflowRegistry = new Map<string, WorkflowEntry>()
 
@@ -1335,13 +1335,13 @@ export class WorkflowServiceCore extends RpcTarget {
 /**
  * WorkflowService - WorkerEntrypoint for RPC access
  *
- * Provides `connect()` method that returns an RpcTarget service
+ * Provides `open()` method that returns an RpcTarget service
  * with all workflow methods.
  *
  * @example
  * ```typescript
  * // In consuming worker
- * const service = env.WORKFLOWS.connect()
+ * const service = env.WORKFLOWS.open()
  * const workflow = service.create('my-workflow')
  * await service.start(workflow.id)
  * service.emit(workflow.id, 'Customer.created', { name: 'John' })
@@ -1349,12 +1349,23 @@ export class WorkflowServiceCore extends RpcTarget {
  */
 export class WorkflowService extends WorkerEntrypoint<Env> {
   /**
-   * Connect to the workflow service and get an RPC-enabled service
+   * Open the workflow service and get an RPC-enabled service
    *
    * @returns WorkflowServiceCore instance for RPC calls
    */
-  connect(): WorkflowServiceCore {
+  open(): WorkflowServiceCore {
     return new WorkflowServiceCore()
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): WorkflowServiceCore {
+    return this.open()
   }
 }
 

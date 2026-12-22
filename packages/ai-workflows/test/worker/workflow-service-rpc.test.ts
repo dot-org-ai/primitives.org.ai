@@ -1,12 +1,11 @@
-/** Calls WorkflowServiceCore through a service binding, so every value crosses real Workers RPC. */
+/** Calls WorkflowService through a service binding, so every value crosses real Workers RPC. */
 import { env } from 'cloudflare:test'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { WorkflowServiceCore } from '../../src/worker.js'
-import type { WorkflowServiceHost } from './fixtures/workflow-worker.js'
+import type { WorkflowService, WorkflowServiceCore } from '../../src/worker.js'
 
-const binding = (env as unknown as { WORKFLOWS: Service<WorkflowServiceHost> }).WORKFLOWS
+const binding = (env as unknown as { WORKFLOWS: Service<WorkflowService> }).WORKFLOWS
 
-describe('WorkflowServiceCore over Workers RPC', () => {
+describe('WorkflowService over Workers RPC', () => {
   // RPC stubs make every method async; the tests await each call.
   let service: WorkflowServiceCore
 

@@ -15,7 +15,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const service = env.DIGITAL_WORKERS.connect()
+ *     const service = env.DIGITAL_WORKERS.open()
  *     const worker = await service.spawn({ name: 'my-worker' })
  *     return Response.json(worker)
  *   }
@@ -979,25 +979,36 @@ Respond only with valid JSON.`
 /**
  * Digital Workers Service - WorkerEntrypoint for RPC access
  *
- * Provides `connect()` method that returns an RpcTarget service
+ * Provides `open()` method that returns an RpcTarget service
  * with all worker management methods.
  *
  * @example
  * ```typescript
  * // In consuming worker
- * const workers = env.DIGITAL_WORKERS.connect()
+ * const workers = env.DIGITAL_WORKERS.open()
  * const worker = await workers.spawn({ name: 'my-agent' })
  * await workers.send(worker.id, otherWorkerId, 'task', { data: 'hello' })
  * ```
  */
 export class DigitalWorkersService extends WorkerEntrypoint<Env> {
   /**
-   * Connect to the digital workers service
+   * Open the digital workers service
    *
    * @returns DigitalWorkersServiceCore instance for RPC calls
    */
-  connect(): DigitalWorkersServiceCore {
+  open(): DigitalWorkersServiceCore {
     return new DigitalWorkersServiceCore(this.env)
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(): DigitalWorkersServiceCore {
+    return this.open()
   }
 }
 

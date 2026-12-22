@@ -22,9 +22,9 @@ export default defineWorkersConfig({
         singleWorker: true,
         miniflare: {
           kvNamespaces: ['CASCADE_FAILURES'],
-          // Binds the fixture to itself so tests can call WorkflowServiceCore over real RPC
+          // Binds the fixture to itself so tests can call WorkflowService over real RPC
           serviceBindings: {
-            WORKFLOWS: { name: kCurrentWorker, entrypoint: 'WorkflowServiceHost' },
+            WORKFLOWS: { name: kCurrentWorker, entrypoint: 'WorkflowService' },
           },
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],

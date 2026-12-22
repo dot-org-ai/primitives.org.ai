@@ -648,12 +648,22 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
  * Main task service exposed via RPC as WorkerEntrypoint
  *
  * Usage:
- *   const tasks = await env.TASKS.connect()
+ *   const tasks = await env.TASKS.open()
  *   const task = await tasks.create({ name: 'My Task', description: 'Do something' })
  *   await tasks.execute(task.id)
  *   await tasks.complete(task.id, { result: 'done' })
  */
 export class TaskService extends WorkerEntrypoint<Env> {
+  /** Get the task service. This is the method to call over a service binding. */
+  open(): TaskServiceCore {
+    return this.connect()
+  }
+
+  /**
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
   connect(): TaskServiceCore {
     return new TaskServiceCore(this.env)
   }

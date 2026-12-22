@@ -1,7 +1,7 @@
 /**
  * Worker Export - HumanReviewService WorkerEntrypoint
  *
- * Provides HumanReviewWorker (WorkerEntrypoint with connect() method)
+ * Provides HumanReviewWorker (WorkerEntrypoint with open() method)
  * and HumanReviewServiceCore (RpcTarget with review service methods).
  *
  * @packageDocumentation
@@ -400,7 +400,7 @@ const sharedStore = new SharedStore()
 /**
  * HumanReviewServiceCore - RpcTarget that provides human review operations
  *
- * This class is returned by HumanReviewWorker.connect() and provides:
+ * This class is returned by HumanReviewWorker.open() and provides:
  * - requestReview() - create review requests
  * - approve() - approve items
  * - reject() - reject items
@@ -673,18 +673,28 @@ export class HumanReviewServiceCore extends RpcTarget {
  * HumanReviewWorker - WorkerEntrypoint for human review service
  *
  * Extends WorkerEntrypoint to provide RPC access to HumanReviewServiceCore.
- * The connect() method returns an RpcTarget that can be used via Service Bindings.
+ * The open() method returns an RpcTarget that can be used via Service Bindings.
  *
  * Usage:
  * ```ts
  * // In another worker with a service binding
- * const service = env.HUMAN_REVIEW.connect()
+ * const service = env.HUMAN_REVIEW.open()
  * const request = await service.requestReview({...})
  * ```
  */
 export class HumanReviewWorker extends WorkerEntrypoint<Env> {
   /**
-   * Returns an RpcTarget that provides human review service methods
+   * Returns an RpcTarget that provides human review service methods.
+   * This is the method to call over a service binding.
+   */
+  open(): HumanReviewServiceCore {
+    return this.connect()
+  }
+
+  /**
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
    */
   connect(): HumanReviewServiceCore {
     // @ts-expect-error - this.env is provided by WorkerEntrypoint at runtime

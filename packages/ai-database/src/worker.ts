@@ -16,7 +16,7 @@
  * // worker.ts - consuming service
  * export default {
  *   async fetch(request: Request, env: Env) {
- *     const db = env.AI_DATABASE.connect('my-namespace')
+ *     const db = env.AI_DATABASE.open('my-namespace')
  *     const post = await db.create('Post', { title: 'Hello' })
  *     return Response.json(post)
  *   }
@@ -375,7 +375,7 @@ export interface Env {
 
 /**
  * Global namespace registry for in-memory providers (used when no DO binding is available)
- * This enables namespace isolation and persistence across connect() calls in tests
+ * This enables namespace isolation and persistence across open() calls in tests
  */
 const namespaceProviders = new Map<string, MemoryProvider>()
 
@@ -3901,21 +3901,32 @@ export class DatabaseDO extends DurableObjectBase {
 /**
  * DatabaseService - WorkerEntrypoint for RPC access
  *
- * Provides `connect(namespace)` method that returns an RpcTarget service
+ * Provides `open(namespace)` method that returns an RpcTarget service
  * with all database operations.
  *
  * When used standalone (in tests), uses an in-memory provider with namespace isolation.
  */
 export class DatabaseService extends WorkerEntrypoint<Env> {
   /**
-   * Connect to a namespace and get an RPC-enabled service
+   * Open a namespace and get an RPC-enabled service
    *
-   * @param namespace - The namespace to connect to (defaults to 'default')
+   * @param namespace - The namespace to open (defaults to 'default')
    * @param options - Optional provider configuration
    * @returns DatabaseServiceCore instance for RPC calls
    */
-  connect(namespace?: string, options?: MemoryProviderOptions): DatabaseServiceCore {
+  open(namespace?: string, options?: MemoryProviderOptions): DatabaseServiceCore {
     return new DatabaseServiceCore(namespace ?? 'default', options)
+  }
+
+  /**
+   * Alias of {@link open} for code that holds a direct instance of this class.
+   *
+   * @deprecated Use `open()`. This works only on a direct instance: on a service
+   * binding `connect` is the built-in method that opens a TCP socket, so the call
+   * never reaches this class.
+   */
+  connect(namespace?: string, options?: MemoryProviderOptions): DatabaseServiceCore {
+    return this.open(namespace, options)
   }
 
   /**
