@@ -659,7 +659,10 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
   ): Promise<Record<string, unknown>[]> {
     const body: Record<string, unknown> = { type, query }
     if (options?.fields !== undefined) body['fields'] = options.fields
-    if (options?.limit !== undefined) body['limit'] = options.limit
+    // The object knows neither where nor offset, which come before the limit
+    if (options?.limit !== undefined && !options.where) {
+      body['limit'] = options.limit + (options.offset ?? 0)
+    }
     if (options?.minScore !== undefined) body['minScore'] = options.minScore
 
     const rows = await this.doFetch<Array<DOEntityRow & { score?: number }>>(
