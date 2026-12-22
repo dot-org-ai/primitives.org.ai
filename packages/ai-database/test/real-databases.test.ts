@@ -236,6 +236,23 @@ function createQueryParitySuite(
       await provider.search('Row', 'match', { where: { half: 1 }, offset: 1200 })
     ).toHaveLength(50)
   })
+
+  it('returns every action unless limited, and pages through those of one moment', async () => {
+    const provider = open()
+    const actions = Array.from({ length: 2500 }, (_, n) => ({ id: `a${n}`, verb: 'send' }))
+    await provider.commitBatch({ actions })
+    expect(await provider.queryActions()).toHaveLength(2500)
+    expect(await provider.queryActions({ limit: Infinity, offset: 2400 })).toHaveLength(100)
+    expect(await provider.queryActions({ limit: 0 })).toEqual([])
+    const ids = new Set<string>()
+    for (let offset = 0; offset < 2500; offset += 500) {
+      const page = await provider.queryActions({ verb: 'send', limit: 500, offset })
+      for (const { id } of page) ids.add(id)
+    }
+    expect(ids.size).toBe(2500)
+    await expect(provider.queryActions({ limit: -1 })).rejects.toThrow('Invalid limit')
+    await expect(provider.queryActions({ offset: '1' as never })).rejects.toThrow('Invalid offset')
+  })
 }
 
 describe.runIf(pgUrl)('Postgres', () => {

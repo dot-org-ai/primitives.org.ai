@@ -781,9 +781,14 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     return action
   }
 
+  /**
+   * Find actions, oldest first. Returns every match unless `limit` is given, so pass `limit` and
+   * `offset` to read a long history in pages.
+   */
   async queryActions<T extends Record<string, unknown> = Record<string, unknown>>(
     query: ActionQuery = {}
   ): Promise<SVOAction<T>[]> {
+    validateListOptions(query)
     const conditions: string[] = ['ns = $1']
     const params: unknown[] = [this.namespace]
     let n = 2
@@ -826,16 +831,12 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
       params.push(query.until.toISOString())
     }
 
-    const limit = query.limit ?? 1000
-    const offset = query.offset ?? 0
-    params.push(limit, offset)
-
     const rows = await this.executor(
       `SELECT id, verb, subject, object, roles, data, status, created_at, completed_at
        FROM ${this.schema}.actions
        WHERE ${conditions.join(' AND ')}
-       ORDER BY created_at ASC
-       LIMIT $${n++} OFFSET $${n++}`,
+       ORDER BY created_at ASC, id
+       ${pageClause(query, (value) => `$${params.push(value)}`)}`,
       params
     )
 

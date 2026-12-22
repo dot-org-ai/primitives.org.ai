@@ -395,7 +395,7 @@ function queryActionsFromStore(store: FakeChStore, sql: string): Array<Record<st
 
   const limitMatch = sql.match(/LIMIT\s+(\d+)/i)
   const offsetMatch = sql.match(/OFFSET\s+(\d+)/i)
-  const limit = limitMatch ? Number(limitMatch[1]) : 1000
+  const limit = limitMatch ? Number(limitMatch[1]) : Infinity
   const offset = offsetMatch ? Number(offsetMatch[1]) : 0
 
   return acts.slice(offset, offset + limit).map((a) => ({

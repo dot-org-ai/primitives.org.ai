@@ -473,6 +473,13 @@ function orderByTerms({ orderBy, order }: ListOptions = {}, bind: Bind): string[
   ]
 }
 
+function pageClause({ limit, offset }: ListOptions = {}): string {
+  return [
+    ...(limit !== undefined && limit !== Infinity ? [`LIMIT ${Number(limit)}`] : []),
+    ...(offset ? [`OFFSET ${Number(offset)}`] : []),
+  ].join(' ')
+}
+
 // =============================================================================
 // ClickHouseProvider
 // =============================================================================
@@ -596,16 +603,11 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     options: ListOptions | undefined,
     params: Record<string, string>
   ): Promise<Record<string, unknown>[]> {
-    const { limit, offset } = options ?? {}
     const scope = [`ns = ${quote(this.namespace)}`, `type = ${quote(type)}`]
-    const page = [
-      ...(limit !== undefined && limit !== Infinity ? [`LIMIT ${Number(limit)}`] : []),
-      ...(offset ? [`OFFSET ${Number(offset)}`] : []),
-    ]
     const sql = `SELECT id, data FROM ${this.database}.things FINAL
        WHERE ${[...scope, ...conditions].join(' AND ')}
        ORDER BY ${[...order, 'id'].join(', ')}
-       ${page.join(' ')}
+       ${pageClause(options)}
        FORMAT JSON`
     // Without filters, a fetcher that takes only (query, body) still works
     const text = await (Object.keys(params).length > 0
@@ -891,9 +893,14 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     return action
   }
 
+  /**
+   * Find actions, oldest first. Returns every match unless `limit` is given, so pass `limit` and
+   * `offset` to read a long history in pages.
+   */
   async queryActions<T extends Record<string, unknown> = Record<string, unknown>>(
     query: ActionQuery = {}
   ): Promise<SVOAction<T>[]> {
+    validateListOptions(query)
     const conditions: string[] = [`ns = ${quote(this.namespace)}`]
 
     if (query.verb !== undefined) {
@@ -928,19 +935,16 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
       conditions.push(`created_at <= ${quote(chDateTime(query.until))}`)
     }
 
-    const limit = query.limit ?? 1000
-    const offset = query.offset ?? 0
-
     const sql = `SELECT id, verb, subject, object, roles, data, status,
         toString(created_at) AS created_at,
         toString(completed_at) AS completed_at
        FROM ${this.database}.actions
        WHERE ${conditions.join(' AND ')}
-       ORDER BY created_at ASC
-       LIMIT ${Number(limit)} OFFSET ${Number(offset)}
+       ORDER BY actions.created_at ASC, id
+       ${pageClause(query)}
        FORMAT JSON`
     const text = await this.fetcher(sql)
-    const rows = parseJsonResponse<{
+    const rows = parseCompleteResponse<{
       id: string
       verb: string
       subject: string

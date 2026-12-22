@@ -398,7 +398,7 @@ function queryActionsFromStore(
 
   acts.sort((a, b) => a.created_at.getTime() - b.created_at.getTime())
 
-  const limit = Number(params[n++] ?? 1000)
+  const limit = /\bLIMIT\b/.test(sql) ? Number(params[n++]) : Infinity
   const offset = Number(params[n++] ?? 0)
 
   return acts.slice(offset, offset + limit).map((a) => ({
