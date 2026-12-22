@@ -14,6 +14,10 @@
       "import": "./dist/worker/index.js",
       "types": "./dist/worker/index.d.ts"
     },
+    "./source-turn": {
+      "import": "./dist/source-turn.js",
+      "types": "./dist/source-turn.d.ts"
+    },
     "./durable-execution": {
       "import": "./dist/durable-execution.js",
       "types": "./dist/durable-execution.d.ts"
