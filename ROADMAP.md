@@ -54,9 +54,9 @@ This repository holds no evidence of production use, so nothing below is called 
 
 ## Near-term work
 
-The open P0 and P1 bugs. `bd show <id>` has the details.
+Open P0 and P1 bugs on 22 December 2026. `bd show <id>` has the details.
 
-- **aip-v9fb** (P0): `digital-workers`, `human-in-the-loop`, `business-as-code`, `autonomous-agents` and `services-as-software` 2.4.0 cannot be installed from npm, because the published `org.ai` 0.0.1 is broken.
+- **aip-v9fb** (P0): nine packages cannot be installed from npm, because the published `org.ai` 0.0.1 is broken: `ai-primitives`, `autonomous-agents`, `autonomous-startups`, `business-as-code`, `digital-tasks`, `digital-tools`, `digital-workers`, `human-in-the-loop` and `services-as-software`.
 - **aip-43bj**: `ai-evaluate` is at 3.0.0 here and 2.4.0 on npm. Its next version is not decided.
 - **aip-u0rx**: `HumanManager` can escalate a request that is already decided, and can accept a late answer from the wrong person.
 - **aip-rfu1**: an email can decide an approval without proof of who sent it.

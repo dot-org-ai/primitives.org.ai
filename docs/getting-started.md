@@ -242,9 +242,6 @@ console.log(JSON.stringify(result, null, 2))
 
 ## Next Steps
 
-- [API Reference](./api-reference.md) - Complete function documentation
-- [Batch Processing](./batch-processing.md) - Optimize for high volume
-- [Error Handling](./error-handling.md) - Retry policies and circuit breakers
 - [ai-functions README](../packages/ai-functions/README.md) - Full feature overview
 
 ## Model Aliases
