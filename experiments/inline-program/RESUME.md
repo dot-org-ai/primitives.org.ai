@@ -5630,3 +5630,33 @@ unchanged; new strict TS5.9.3/true erased native and typed GraphDL
 fixtures, Node/Bun scoped2/2 each. Static-only thisArg still never
 executed. No runtime grammar/semantics change by auditor; exact
 candidate pair audit pending.
+
+### Exact dense Filter audit and common traversal phase
+
+P `4dc815f5e6bccadc756dc9648c908fa1c4e35330` / RPC
+`195543db5e92e2cfc2d39b89ab18eec1e0330c76`, independent
+`array-filter-audit.Fi1WPt`. Only scoped Node/Bun
+`structural-esm-linked-array-filter.test.mjs structural-esm-linked-array-filter-oracle.test.mjs`
+with local dependencies and DO_NOT_TRACK, 4/4 each, peer oracle
+byte-identical. Actual shared indexed traversal and private Boolean
+leaf, compact destination and early/mid/late cutoff. Prepared
+20s broad still active at check, no rerun.
+
+Independent common traversal hold `a8eedc8c68dd685b1f5a49a640892ae7d3edc8c2`
+combines dense/sparse map, dense Filter over prior exact witness
+schemas. Fifteen held incl static outcomes and seven forgeries;
+Node/Bun1/1. Exact compact rank separated from traversed source
+rank, actual original value appended for true, no write on false,
+no continuation/publication after abrupt. No runtime or authority.
+
+Next bounded explicit-initial Reduce assessment: traverseClosedIndexed
+currently mandates allocation of an output Array and Put policy, so
+factor a shared owned cursor/invoke kernel with a third no-destination
+strategy, not a duplicate loop or dummy Array with fake events.
+Strategy prep owns one scalar initial accumulator2, invokes existing
+closed private two-scalar leaf with exact prior accumulator/value,
+selects scalar returned as next; abrupt leaves prior store and latest
+accepted accumulator but never invokes subsequent site or publishes.
+Use six exact proven dense itineraries and private callback profile
+rather than new effect/array authority. No seedless, sparse, host,
+species, array args or wire expansion, no authored successor yet.
