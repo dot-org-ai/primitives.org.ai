@@ -4957,3 +4957,23 @@ resumption then Put after RHS success, or retain prior RHS write and
 no Put/publication on reject. If portable implementation cannot reuse
 both existing declared mechanisms, do not substitute another isolated
 fixture runner.
+
+Linked own compound prepared scoped full **1126/1127** across 400
+files, sole historical authored-mock provenance baseline.
+
+Independent common own Reference phase `5047e602c37df981672a5f87810c156143aef253`
+holds 12 standalone lexical/current descriptor plus linked direct/
+compound normalized cases, with five forged Receiver/Get/RHS/Put
+tests. Exact positive held source and artifact remain independent
+obligations per profile. Node/Bun scoped 1/1 each.
+
+Independent retained async own Reference held
+`e0efdb8e5f5186d966b93d1f52dfa20e4bbd94c5`, strict TS5.9.3
+typed originals only plus local emitted native ES modules. Declared
+named async choose(3) owns same-shape left/right and readonly alias;
+one synthetic scalar pulse fulfils0 or rejects17. Native held
+prior to observable terminal, exactly one open; normal scalar
+[4]/4 same both owners despite real Put4→4 in held private model;
+reject17 no Put or publication, different provider/caller resume.
+Node/Bun scoped 2/2 each. No native microtask identity assumption
+or user authority, no external fixture/host.
