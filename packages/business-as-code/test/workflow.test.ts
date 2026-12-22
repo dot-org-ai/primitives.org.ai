@@ -269,6 +269,58 @@ describe('Workflow', () => {
   })
 
   describe('parseWaitDuration()', () => {
+    const second = 1000
+    const minute = 60 * second
+    const hour = 60 * minute
+    const day = 24 * hour
+
+    it.each([
+      [['ms', 'msec', 'msecs', 'millis', 'millisecond', 'milliseconds'], 1],
+      [['s', 'sec', 'secs', 'second', 'seconds'], second],
+      [['m', 'min', 'mins', 'minute', 'minutes'], minute],
+      [['h', 'hr', 'hrs', 'hour', 'hours'], hour],
+      [['d', 'day', 'days'], day],
+      [['w', 'wk', 'wks', 'week', 'weeks'], 7 * day],
+    ])('reads the units %j', (units, size) => {
+      for (const unit of units) {
+        expect(parseWaitDuration(`5${unit}`)).toBe(5 * size)
+        expect(parseWaitDuration(`5 ${unit}`)).toBe(5 * size)
+      }
+    })
+
+    it.each([
+      ['1h30m', 90 * minute],
+      ['1 hour 30 minutes', 90 * minute],
+      ['1 day, 2 hours and 5 min', day + 2 * hour + 5 * minute],
+      ['1.5h', 90 * minute],
+      ['.5 hours', 30 * minute],
+      ['1,500 ms', 1500],
+      ['5 Minutes', 5 * minute],
+      ['Wait 24 hours.', day],
+      ['Step 2: 5 minutes', 5 * minute],
+      ['5 minutes after 2 failures', 5 * minute],
+      ['5-10 minutes', 10 * minute],
+      ['5 to 10 minutes', 10 * minute],
+      ['0', 0],
+      ['0 minutes', 0],
+    ])('reads %s', (duration, expected) => {
+      expect(parseWaitDuration(duration)).toBe(expected)
+    })
+
+    it.each([
+      '2 months',
+      '3 business days',
+      '2 fortnights',
+      '30',
+      '5M',
+      'P1M',
+      '1 hour 30',
+      '1h 2 months',
+      '2 months 5 minutes',
+    ])('throws for %s instead of not waiting', (duration) => {
+      expect(() => parseWaitDuration(duration)).toThrow(RangeError)
+    })
+
     it('should parse milliseconds', () => {
       expect(parseWaitDuration('100 ms')).toBe(100)
       expect(parseWaitDuration('500 milliseconds')).toBe(500)
@@ -302,7 +354,6 @@ describe('Workflow', () => {
 
     it('should return 0 for invalid format', () => {
       expect(parseWaitDuration('invalid')).toBe(0)
-      expect(parseWaitDuration('2 months')).toBe(0)
       expect(parseWaitDuration('')).toBe(0)
       expect(parseWaitDuration('minutes')).toBe(0)
     })
