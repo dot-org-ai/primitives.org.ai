@@ -4893,3 +4893,16 @@ effects, and dormant wrong owned binding rejected at both lowering
 and decoder. First factor law-preserving storage/Reference dispatch
 from standalone into linked activation via exact precedent adapters;
 a new shape-specific evaluator would not meet shared-evaluator goal.
+
+Nested counted prepared scoped full **1116/1117** across 395 files,
+sole established authored-mock provenance baseline.
+
+Independent linked owned-record original `96778b24cfa77f68edfd210b7bc0259e77dee296`
+uses two equal own-data shapes, confined readonly alias and own
+constant-key Get/Put, final direct receiver read, same public [6]/6
+for selected left vs right. Strict TS5.9.3 NodeNext, erased JS,
+typed GraphDL envelope; Node/Bun scoped independent oracle 2/2.
+The native entry sees only scalar; private alias/Receiver/Reference
+and alternate store are held phase requirements, not claimed as
+direct native instrumentation. Dormant unknown own field TS2339
+is compile-only and never executed. Runtime sources untouched.
