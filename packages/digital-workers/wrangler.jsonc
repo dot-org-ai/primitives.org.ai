@@ -13,18 +13,6 @@
     "binding": "AI"
   },
 
-  // Durable Objects for worker state management
-  "durable_objects": {
-    "bindings": [
-      { "name": "WORKER_STATE", "class_name": "WorkerStateDO" }
-    ]
-  },
-
-  // Migrations for Durable Objects
-  "migrations": [
-    { "tag": "v1", "new_classes": ["WorkerStateDO"] }
-  ],
-
   // The default export (DigitalWorkersService) extends WorkerEntrypoint
   // All public methods are automatically exposed via RPC
 

@@ -10,6 +10,7 @@
  *   "durable_objects": {
  *     "bindings": [{ "name": "NS", "class_name": "NS" }]
  *   },
+ *   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["NS"] }],
  *   "vars": { "NS_NAMESPACE": "my-namespace" }
  * }
  *
