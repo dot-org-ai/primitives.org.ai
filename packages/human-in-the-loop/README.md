@@ -646,9 +646,19 @@ const reviews = new HumanReviewServiceCore(env, {
 })
 ```
 
-Only a current assignee can decide an assigned request. Assigning or escalating
-it replaces the earlier reviewers. A decided request cannot be reopened. The
-service trusts the host to check that `decidedBy` names the authenticated person.
+Only `approve()` and `reject()` decide a request, and both record a decision that
+`getDecision()` returns. `updateStatus()` cannot complete or reject a request.
+
+Only a current assignee can decide an assigned request. `assign()` and `escalate()`
+replace the earlier reviewers and must name at least one. Anyone whom the host lets
+in can decide a request that has no assignee: `role` and `team` only filter the queue.
+
+A request that is approved, rejected, cancelled or timed out is closed: it cannot be
+decided, assigned, escalated or reopened. A `timeout` in milliseconds closes it at
+that time, also after an escalation.
+
+The service trusts the host to check that `decidedBy` names the authenticated person,
+and to choose who may call `assign()`, `escalate()` and `updateStatus()`.
 
 ## Architecture
 
