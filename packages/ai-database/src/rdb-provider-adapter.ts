@@ -94,16 +94,12 @@ interface RDBProvider {
 /**
  * Normalizes an RDB entity to ai-database format
  *
- * RDB uses: { id: 'xxx', type: 'User', name: 'John' }
- * ai-database uses: { $id: 'xxx', $type: 'User', name: 'John' }
+ * RDB uses: { id: 'xxx', type: 'User', name: 'John', _created_at: '...', _updated_at: '...' }
+ * ai-database uses: { $id: 'xxx', $type: 'User', name: 'John', createdAt: '...', updatedAt: '...' }
  */
 function normalizeEntity(entity: RDBEntity): Record<string, unknown> {
-  const { id, type, ...rest } = entity
-  return {
-    $id: id,
-    $type: type,
-    ...rest,
-  }
+  const { id, type, _created_at: createdAt, _updated_at: updatedAt, ...rest } = entity
+  return { ...rest, $id: id, $type: type, createdAt, updatedAt }
 }
 
 type Entity = Record<string, unknown>
@@ -114,7 +110,7 @@ const PAGE_SIZE = 1000
 const RELATED_PAGE_SIZE = 100
 
 /** Set by the provider, so not part of the text that search() matches by default */
-const METADATA_FIELDS = new Set(['$id', '$type', '_created_at', '_updated_at'])
+const METADATA_FIELDS = new Set(['$id', '$type', 'createdAt', 'updatedAt'])
 
 function matchesWhere(entity: Entity, where: Entity = {}): boolean {
   return Object.entries(where).every(([field, value]) => entity[field] === value)

@@ -1,246 +1,147 @@
-/**
- * Entity as RDB returns it
- */
+/** Entity as RDB returns it */
 interface RDBEntity {
   id: string
   type: string
   [key: string]: unknown
 }
 
-/**
- * Filter as RDB takes it
- */
-type Filter = Record<string, unknown>
+interface Row {
+  id: string
+  type: string
+  data: string
+  created_at: string
+  updated_at: string
+}
+
+interface Page {
+  limit?: number
+  offset?: number
+  orderBy?: string
+  order?: 'asc' | 'desc'
+}
+
+const SORTABLE = ['id', 'created_at', 'updated_at'] as const
+
+function toEntity({ data, id, type, created_at, updated_at }: Row): RDBEntity {
+  return { ...JSON.parse(data), id, type, _created_at: created_at, _updated_at: updated_at }
+}
+
+function select(rows: Row[], { limit = 100, offset = 0, orderBy, order }: Page = {}): RDBEntity[] {
+  // Any other column falls back to created_at without an error
+  const column = SORTABLE.find((name) => name === orderBy) ?? 'created_at'
+  const direction = order === 'asc' ? 1 : -1
+  return [...rows]
+    .sort((a, b) => (a[column] < b[column] ? -direction : a[column] > b[column] ? direction : 0))
+    .slice(offset, offset + limit)
+    .map(toEntity)
+}
 
 /**
  * An in-memory stand-in for the `RDB` class of the separate rdb repository.
  *
- * It follows the interface that RDBProviderAdapter declares, which is more than the real class
- * delivers on SQLite: `orderBy` takes any field, entities carry `createdAt`/`updatedAt`, and
- * `list()` has no default limit. Set RDB_SRC to test the real one.
+ * It keeps the limits of the real class on SQLite: records are stored as JSON, an id is unique
+ * across types, reads return 100 rows unless told otherwise, only the id and timestamp columns
+ * sort, and `$regex` fails. in-memory-rdb.test.ts checks both classes against the same list. Name
+ * and id validation is left out.
  */
 export class InMemoryRDB {
-  private entities = new Map<string, Map<string, RDBEntity>>()
-  private relations = new Map<string, Set<string>>()
-  private idCounter = 0
+  private rows = new Map<string, Row>()
+  private relations: Array<{ from: string; relation: string; to: string }> = []
+  private created = 0
 
-  private getTypeStore(type: string): Map<string, RDBEntity> {
-    if (!this.entities.has(type)) {
-      this.entities.set(type, new Map())
-    }
-    return this.entities.get(type)!
-  }
-
-  private generateId(): string {
-    return `mock-id-${++this.idCounter}`
+  private ofType(type: string): Row[] {
+    return [...this.rows.values()].filter((row) => row.type === type)
   }
 
   async get(type: string, id: string): Promise<RDBEntity | null> {
-    const store = this.getTypeStore(type)
-    const entity = store.get(id)
-    return entity ?? null
+    const row = this.rows.get(id)
+    return row?.type === type ? toEntity(row) : null
   }
 
-  async list(
-    type: string,
-    options?: { limit?: number; offset?: number; orderBy?: string; order?: 'asc' | 'desc' }
-  ): Promise<RDBEntity[]> {
-    const store = this.getTypeStore(type)
-    let results = Array.from(store.values())
-
-    // Sort
-    if (options?.orderBy) {
-      const field = options.orderBy
-      const dir = options.order === 'desc' ? -1 : 1
-      results.sort((a, b) => {
-        const aVal = a[field]
-        const bVal = b[field]
-        if (aVal === undefined && bVal === undefined) return 0
-        if (aVal === undefined) return dir
-        if (bVal === undefined) return -dir
-        if ((aVal as string | number) < (bVal as string | number)) return -dir
-        if ((aVal as string | number) > (bVal as string | number)) return dir
-        return 0
-      })
-    }
-
-    // Paginate
-    if (options?.offset) {
-      results = results.slice(options.offset)
-    }
-    if (options?.limit) {
-      results = results.slice(0, options.limit)
-    }
-
-    return results
+  async list(type: string, options?: Page): Promise<RDBEntity[]> {
+    return select(this.ofType(type), options)
   }
 
+  /** Supports equality only. Every operator is rejected, `$regex` with SQLite's own message. */
   async search(
     type: string,
-    filter: Filter,
-    options?: { limit?: number; offset?: number }
+    filter: Record<string, unknown>,
+    options?: Page
   ): Promise<RDBEntity[]> {
-    const store = this.getTypeStore(type)
-    let results = Array.from(store.values())
-
-    // Apply filter
-    for (const [field, condition] of Object.entries(filter)) {
-      if (condition && typeof condition === 'object' && '$regex' in condition) {
-        throw new Error('no such function: REGEXP')
-      }
-      results = results.filter((entity) => entity[field] === condition)
+    for (const condition of Object.values(filter)) {
+      if (condition === null || typeof condition !== 'object') continue
+      throw new Error(
+        '$regex' in condition
+          ? 'no such function: REGEXP'
+          : `InMemoryRDB does not implement ${JSON.stringify(condition)}`
+      )
     }
-
-    // Paginate
-    if (options?.offset) {
-      results = results.slice(options.offset)
-    }
-    if (options?.limit) {
-      results = results.slice(0, options.limit)
-    }
-
-    return results
+    const matches = this.ofType(type).filter((row) => {
+      const data = JSON.parse(row.data)
+      return Object.entries(filter).every(([field, value]) => data[field] === value)
+    })
+    return select(matches, options)
   }
 
   async create(type: string, data: Record<string, unknown>, id?: string): Promise<RDBEntity> {
-    const store = this.getTypeStore(type)
-    const entityId = id || this.generateId()
+    const entityId = id || `generated_${++this.created}`
+    if (this.rows.has(entityId)) throw new Error('UNIQUE constraint failed: _data.id')
 
-    if (store.has(entityId)) {
-      throw new Error(`Entity ${type}/${entityId} already exists`)
-    }
-
-    const entity: RDBEntity = {
+    const now = new Date().toISOString()
+    this.rows.set(entityId, {
       id: entityId,
       type,
-      ...data,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }
-
-    store.set(entityId, entity)
-    return entity
+      data: JSON.stringify(data),
+      created_at: now,
+      updated_at: now,
+    })
+    return { id: entityId, type, ...data, _created_at: now, _updated_at: now }
   }
 
   async update(type: string, id: string, data: Record<string, unknown>): Promise<RDBEntity> {
-    const store = this.getTypeStore(type)
-    const existing = store.get(id)
+    const row = this.rows.get(id)
+    if (row?.type !== type) throw new Error(`Entity not found: ${type}/${id}`)
 
-    if (!existing) {
-      throw new Error(`Entity ${type}/${id} not found`)
-    }
-
-    const updated: RDBEntity = {
-      ...existing,
-      ...data,
-      updatedAt: new Date().toISOString(),
-    }
-
-    store.set(id, updated)
-    return updated
+    const merged = { ...JSON.parse(row.data), ...data }
+    const now = new Date().toISOString()
+    this.rows.set(id, { ...row, data: JSON.stringify(merged), updated_at: now })
+    return { id, type, ...merged, _created_at: row.created_at, _updated_at: now }
   }
 
   async delete(type: string, id: string): Promise<void> {
-    const store = this.getTypeStore(type)
-
-    if (!store.has(id)) {
-      throw new Error(`Entity ${type}/${id} not found`)
-    }
-
-    store.delete(id)
-
-    // Clean up relations
-    for (const [key, targets] of this.relations) {
-      if (key.startsWith(`${type}:${id}:`)) {
-        this.relations.delete(key)
-      }
-      targets.delete(`${type}:${id}`)
-    }
+    if (this.rows.get(id)?.type === type) this.rows.delete(id)
+    this.relations = this.relations.filter(({ from, to }) => from !== id && to !== id)
   }
 
-  async relate(
-    fromType: string,
-    fromId: string,
-    relation: string,
-    toType: string,
-    toId: string,
-    _metadata?: Record<string, unknown>
-  ): Promise<void> {
-    const key = `${fromType}:${fromId}:${relation}`
-
-    if (!this.relations.has(key)) {
-      this.relations.set(key, new Set())
-    }
-
-    this.relations.get(key)!.add(`${toType}:${toId}`)
+  async relate(_fromType: string, from: string, relation: string, _toType: string, to: string) {
+    await this.unrelate(_fromType, from, relation, _toType, to)
+    this.relations.push({ from, relation, to })
   }
 
-  async unrelate(
-    fromType: string,
-    fromId: string,
-    relation: string,
-    toType: string,
-    toId: string
-  ): Promise<void> {
-    const key = `${fromType}:${fromId}:${relation}`
-    const targets = this.relations.get(key)
-
-    if (targets) {
-      targets.delete(`${toType}:${toId}`)
-    }
+  async unrelate(_fromType: string, from: string, relation: string, _toType: string, to: string) {
+    this.relations = this.relations.filter(
+      (edge) => edge.from !== from || edge.relation !== relation || edge.to !== to
+    )
   }
 
   async related(
-    type: string,
+    _type: string,
     id: string,
     relation: string,
-    options?: { direction?: 'outgoing' | 'incoming' | 'both'; limit?: number; offset?: number }
+    {
+      direction = 'outgoing',
+      limit = 100,
+      offset = 0,
+    }: { direction?: 'outgoing' | 'incoming' | 'both'; limit?: number; offset?: number } = {}
   ): Promise<RDBEntity[]> {
-    const direction = options?.direction ?? 'outgoing'
-    const results: RDBEntity[] = []
-
-    if (direction === 'outgoing' || direction === 'both') {
-      const key = `${type}:${id}:${relation}`
-      const targets = this.relations.get(key)
-
-      if (targets) {
-        for (const target of targets) {
-          const [targetType, targetId] = target.split(':')
-          const entity = await this.get(targetType!, targetId!)
-          if (entity) {
-            results.push(entity)
-          }
-        }
-      }
-    }
-
-    if (direction === 'incoming' || direction === 'both') {
-      // Look for relationships pointing to this entity
-      for (const [key, targets] of this.relations) {
-        if (targets.has(`${type}:${id}`)) {
-          const [fromType, fromId] = key.split(':')
-          const entity = await this.get(fromType!, fromId!)
-          if (entity) {
-            results.push(entity)
-          }
-        }
-      }
-    }
-
-    // Paginate
-    let finalResults = results
-    if (options?.offset) {
-      finalResults = finalResults.slice(options.offset)
-    }
-    if (options?.limit) {
-      finalResults = finalResults.slice(0, options.limit)
-    }
-
-    return finalResults
-  }
-
-  clear(): void {
-    this.entities.clear()
-    this.relations.clear()
+    const edges = this.relations.filter((edge) => edge.relation === relation)
+    const outgoing = edges.filter((edge) => edge.from === id).map((edge) => edge.to)
+    const incoming = edges.filter((edge) => edge.to === id).map((edge) => edge.from)
+    const ids = { outgoing, incoming, both: [...outgoing, ...incoming] }[direction]
+    // Ids without an entity take up room on the page
+    return ids.slice(offset, offset + limit).flatMap((relatedId) => {
+      const row = this.rows.get(relatedId)
+      return row ? [toEntity(row)] : []
+    })
   }
 }

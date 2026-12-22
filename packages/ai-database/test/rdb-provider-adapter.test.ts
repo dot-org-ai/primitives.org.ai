@@ -225,6 +225,15 @@ describe('RDBProviderAdapter', () => {
       expect(results[0]?.title).toBe('Advanced JavaScript Patterns')
     })
 
+    it('reads types that take several pages', async () => {
+      const rdb = new InMemoryRDB()
+      for (let n = 0; n < 2001; n++) await rdb.create('Item', { label: `item ${n}` }, `id${n}`)
+      const paged = new RDBProviderAdapter(rdb)
+
+      expect(await paged.list('Item')).toHaveLength(2001)
+      expect(await paged.search('Item', 'item 2000')).toHaveLength(1)
+    })
+
     it('surfaces errors from RDB', async () => {
       const rdb = new InMemoryRDB()
       rdb.list = () => Promise.reject(new Error('disk full'))

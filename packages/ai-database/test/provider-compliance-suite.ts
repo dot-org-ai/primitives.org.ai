@@ -303,6 +303,12 @@ export function createProviderComplianceSuite(
         expect(results.map((r) => r.age)).toEqual([35, 30, 25])
       })
 
+      it('sorts and filters by createdAt', async () => {
+        const [first] = await provider.list('User', { orderBy: 'createdAt', order: 'asc' })
+        const same = await provider.list('User', { where: { createdAt: first?.createdAt } })
+        expect(same.map((r) => r.$id)).toContain('john')
+      })
+
       it('limits results', async () => {
         const results = await provider.list('User', {
           limit: 2,
