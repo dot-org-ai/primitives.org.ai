@@ -414,6 +414,15 @@ describe('a $10 sale and one $2 supplier bill', () => {
     expect(attempt(...received, by(reverse('re', 'po-1', '200'), 'db-co'))).toThrow(own)
     expect(attempt(...received, reverse('re', 'po-1', '200'))).not.toThrow()
 
+    // Nor may it undo a payment of its own bill, which would let it collect again.
+    const theirs = /payment of its own bill/
+    expect(attempt(...collected, cancel('c1', 'db-co'))).toThrow(theirs)
+    expect(attempt(...funded, cancel('f1', 'db-co'))).toThrow(theirs)
+    expect(attempt(bill(), invoice, cancel('inv', 'db-co'))).toThrow(theirs)
+    expect(attempt(...settled, by(reverse('re', 'mv-c1', '200'), 'db-co'))).toThrow(theirs)
+    expect(attempt(...paid, by(reverse('re', 'mv-f1', '200'), 'db-co'))).toThrow(theirs)
+    expect(attempt(...drawn, cancel('d1', 'db-co'))).not.toThrow()
+
     const observers = ['processor', 'app-co']
     expect(() => replaySettlement({ ...host, observers }, [])).toThrow(/seller cannot observe/)
   })
