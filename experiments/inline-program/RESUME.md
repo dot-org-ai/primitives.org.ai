@@ -4798,3 +4798,20 @@ role oracle and native values/store. Dormant invalid target has
 TypeScript label diagnostic before emit and neither language is
 executed there. Scoped Node/Bun 2/2 each. Exact artifact equality
 is an explicit candidate obligation, not proven merely by native output.
+
+Corrected worktable prepared scoped full `72e9219f/cfc56f6d`
+**1106/1107** across 390 files, escaped let/var regression absent,
+sole unchanged authored-mock provenance baseline.
+
+Exact label candidate RPC `81ceae2c6cc9372dbbbc75c9458df3eec60c1606` /
+unchanged P `72e9219f4c5bbb741a30904a7f693deaf7050eb2`, isolated
+`linked-label-audit.5wpj5j`, Node/Bun
+`structural-esm-linked-loop-label.test.mjs structural-esm-linked-loop-label-oracle.test.mjs`
+4/4 each under durable-follow-up cwd with named local fixture paths
+and DO_NOT_TRACK. Independent model byte-identical. One local label
+and its alpha variant produce exact frozen unlabeled bytes and role
+through normal/override; dormant unresolved or nonloop/cleanup
+target fails prior to execution. Candidate scoped broad still pending
+at audit. Next abstract proof bounded to two nested targets, one
+protected region, and a second instance of a role; no generic
+runtime guarantees, wire change or new compiler grammar.
