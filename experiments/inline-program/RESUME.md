@@ -4863,3 +4863,33 @@ after override. Only scoped `structural-esm-nested-target-oracle.test.mjs`
 Node/Bun 2/2, dormant missing target is a TS diagnostic, never executed.
 Original and held phase evidence only; portable artifact and raw path
 proof remain separate.
+
+### Exact nest and common target custody
+
+P `2f05ad81823568caa5a8e7ab3e9a7091ea1124d0` / RPC
+`77a757c726959a112eed7b52699af2fcca04c5ea`, archived
+`nested-target-audit.JnJJH5`. Scoped Node and Bun
+`structural-esm-linked-nested-counted.test.mjs structural-esm-nested-target-oracle.test.mjs`
+4/4 each, original held oracle byte-identical. Prepared broad in
+progress at audit. Candidate tests include exact paired target
+selection and independent preflight denials of depth, bound and
+target. No wire feature or host authority inferred.
+
+Independent join held `01861456670554d423a9fa3e65c2fe08f438cf36`:
+14 prior/nested normalized cases including static denials, 8 forged
+nested paths, Node/Bun1/1. New relation consumes exact ordered
+control, target activation and cleanup coordinates plus owner write
+prefix, reuses prior independent validation for counted/finally.
+No source spelling is a target proof.
+
+Recommended next substantial parity intersection: linked callable
+scalar locals with one closed ordinary data-record receiver, one
+constant own-key read/assignment using existing shared lexical
+Reference/descriptor primitives. Record stays internal; only scalar
+leaves, no prototypes/proxies/getters/callbacks or host. Acceptance:
+two equal records and swapped receivers are same-public but distinct
+own identity/descriptor write, retain receiver and pre-write operand
+effects, and dormant wrong owned binding rejected at both lowering
+and decoder. First factor law-preserving storage/Reference dispatch
+from standalone into linked activation via exact precedent adapters;
+a new shape-specific evaluator would not meet shared-evaluator goal.
