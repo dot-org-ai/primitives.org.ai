@@ -514,6 +514,33 @@ function edgeType(row: Row, types: readonly string[]) {
   return typeof type === 'string' && types.includes(type) ? type : undefined
 }
 
+const PAGE_SIZE = 1000
+
+const idOf = (row: Row | undefined) => row && (row['$id'] ?? row['id'])
+
+/** Every record of a type once, without holding all of them unless the last one is reached */
+async function* eachRecord(provider: DBProvider, type: string) {
+  const seen = new Set<unknown>()
+  let first: unknown
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = await provider.list(type, { limit: PAGE_SIZE, offset })
+    // A provider that ignores the offset sends the same page again
+    if (offset > 0 && idOf(page[0]) === first) break
+    first = idOf(page[0])
+    for (const row of page) {
+      if (seen.has(idOf(row))) continue
+      seen.add(idOf(row))
+      yield row
+    }
+    if (page.length === PAGE_SIZE) continue
+    // One page is a complete answer
+    if (offset === 0) return
+    break
+  }
+  // A record deleted between two pages moves a later one to a page that was read already
+  for (const row of await provider.list(type)) if (!seen.has(idOf(row))) yield row
+}
+
 async function inverseRows(
   provider: DBProvider,
   target: ParsedEntity,
@@ -685,7 +712,8 @@ export function hydrateEntity(
           } else {
             for (const [link, forward] of inverse) {
               const targets = forward.unionTypes ?? [entity.name]
-              for (const candidate of await provider.list(type)) {
+              // Providers cannot look up a link from its target, so try each record
+              for await (const candidate of eachRecord(provider, type)) {
                 const from = (candidate['$id'] || candidate['id']) as string
                 const rows = await provider.related(type, from, link)
                 const matches = rows.some(

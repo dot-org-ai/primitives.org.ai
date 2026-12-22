@@ -3,6 +3,7 @@ import { env } from 'cloudflare:test'
 import { expect, it } from 'vitest'
 import { createDOSqliteAdapter } from '../../src/do-sqlite-adapter.js'
 import { recordWrites } from '../../src/schema/recorded-writes.js'
+import { filtersActions } from '../action-filters.js'
 import { doJSON, doRequest } from './test-helpers.js'
 
 function open(defaultCascadeId = crypto.randomUUID()) {
@@ -25,6 +26,16 @@ it('search() filters before it applies offset and limit', async () => {
   expect(await ids({ limit: 0 })).toEqual([])
   expect(await ids({ limit: Infinity, offset: 10 })).toEqual(['p10', 'p11'])
   expect(await ids({ where })).toHaveLength(6)
+})
+
+it('filters actions by status and role as every provider does', async () => {
+  const provider = open()
+  await filtersActions(provider)
+  for (const limit of [NaN, -1, 0.5]) {
+    await expect(provider.queryActions({ limit })).rejects.toThrow('limit')
+  }
+  expect(await provider.queryActions({ limit: 0 })).toEqual([])
+  expect(await provider.queryActions({ limit: 1, offset: 1 })).toHaveLength(1)
 })
 
 it('undoes an update of a value that is not accepted any more, and accepts no other', async () => {

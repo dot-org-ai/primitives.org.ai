@@ -94,6 +94,7 @@
 import {
   isTerminalActionStatus,
   normalizeActionStatus,
+  actionStatusOf,
   storedActionStatuses,
 } from 'digital-objects/action-status'
 import type { ActionState } from 'digital-objects/action-status'
@@ -118,6 +119,7 @@ import {
   validateRelationName,
   validateSearchQuery,
   validateListOptions,
+  vectorSearchLimit,
   validateSearchOptions,
   isDangerousField,
   rejectPrototypeKeys,
@@ -923,8 +925,10 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
         }
       }
     }
-    if (query.status) {
-      const statuses = [query.status].flat().flatMap(storedActionStatuses)
+    if (query.status !== undefined) {
+      const wanted = [query.status].flat().map(actionStatusOf)
+      if (wanted.length === 0) return []
+      const statuses = wanted.flatMap(storedActionStatuses)
       const inList = statuses.map((s) => quote(s)).join(', ')
       conditions.push(`status IN (${inList})`)
     }
@@ -1250,7 +1254,8 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     }
 
     const metric: VectorSimilarityMetric = options?.metric ?? 'cosine'
-    const limit = Math.max(1, options?.limit ?? 10)
+    const limit = vectorSearchLimit(options?.limit)
+    if (limit === 0) return []
 
     let scoreExpr: string
     let orderExpr: string

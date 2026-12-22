@@ -42,7 +42,7 @@
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
 import { mergeEntity } from './merge-entity.js'
-import { rejectPrototypeKeys } from './validation.js'
+import { rejectPrototypeKeys, validateOrder, validatePaging } from './validation.js'
 
 /**
  * RDB Entity interface (from @dotdo/rdb)
@@ -192,8 +192,10 @@ export class RDBProviderAdapter implements DBProvider {
    * List entities of a type, ordered by id unless `orderBy` is given
    */
   async list(type: string, options: ListOptions = {}): Promise<Record<string, unknown>[]> {
-    const { where, orderBy, order, limit, offset = 0 } = options
-    if (!where && !orderBy && limit !== undefined) {
+    validatePaging(options)
+    validateOrder(options.order)
+    const { where, orderBy, order, limit = Infinity, offset = 0 } = options
+    if (!where && !orderBy && limit !== Infinity) {
       const page = await this.rdb.list(type, { limit, offset, orderBy: 'id', order: 'asc' })
       return page.map(normalizeEntity)
     }
@@ -213,6 +215,8 @@ export class RDBProviderAdapter implements DBProvider {
     query: string,
     options: SearchOptions = {}
   ): Promise<Record<string, unknown>[]> {
+    validatePaging(options)
+    validateOrder(options.order)
     const text = query.toLowerCase()
     const { where, orderBy, order, fields } = options
     const entities = (await this.all(type)).filter(

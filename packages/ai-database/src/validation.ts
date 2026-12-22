@@ -512,6 +512,9 @@ export function acceptStored<T extends object>(data: T): T {
  * are members that an object inherits. A key set to `undefined` stores nothing, so update() can use
  * it to remove one that was stored earlier.
  *
+ * An object with a toJSON() method must pass as it is and as that method returns it, because the
+ * databases store the second.
+ *
  * Every method that stores data from a caller must call this, or validateEntityData(). It accepts
  * cyclic values and any depth.
  *
@@ -520,6 +523,8 @@ export function acceptStored<T extends object>(data: T): T {
 export function rejectPrototypeKeys(value: unknown, name = 'data'): void {
   const seen = new Set<object>()
   const pending: unknown[] = [value]
+  // JSON.stringify() does not call toJSON() on what toJSON() returned
+  const converted = new Set<unknown>()
   while (pending.length > 0) {
     const next = pending.pop()
     if (next === null || typeof next !== 'object' || seen.has(next) || stored.has(next)) continue
@@ -538,6 +543,11 @@ export function rejectPrototypeKeys(value: unknown, name = 'data'): void {
       )
     }
     for (const nested of nestedValues(next)) pending.push(nested)
+    if (!converted.has(next) && 'toJSON' in next && typeof next.toJSON === 'function') {
+      const json: unknown = next.toJSON('')
+      converted.add(json)
+      pending.push(json)
+    }
   }
 }
 
@@ -800,12 +810,53 @@ export function isDangerousField(field: string): boolean {
 }
 
 /**
+ * Validate `limit` and `offset`. A `limit` of 0 asks for nothing, and Infinity for everything.
+ *
+ * @throws ValidationError if one is not a whole number, zero or more
+ */
+export function validatePaging({ limit, offset }: { limit?: unknown; offset?: unknown }): void {
+  for (const [name, value] of Object.entries({ limit, offset })) {
+    if (value === undefined || (name === 'limit' && value === Infinity)) continue
+    if (typeof value !== 'number') {
+      throw new ValidationError(
+        `Invalid ${name}: must be a number, got ${typeof value}`,
+        'Input',
+        name,
+        value
+      )
+    }
+    if (!Number.isSafeInteger(value) || value < 0) {
+      throw new ValidationError(
+        `Invalid ${name}: must be positive or zero, and a whole number`,
+        'Input',
+        name,
+        value
+      )
+    }
+  }
+}
+
+/** Validate a direction to sort in. Any other word would sort ascending without saying so. */
+export function validateOrder(order: unknown): void {
+  if (order === undefined || order === 'asc' || order === 'desc') return
+  throw new ValidationError('Invalid order: must be asc or desc', 'Input', 'order', order)
+}
+
+/** Validate the `limit` of a vector search, which always has one */
+export function vectorSearchLimit(limit: unknown = 10): number {
+  validatePaging({ limit })
+  if (limit !== Infinity) return limit as number
+  throw new ValidationError('Invalid limit: must be finite', 'Input', 'limit', limit)
+}
+
+/**
  * Validate list options
  *
  * Requirements:
- * - limit must be a non-negative number if provided
- * - offset must be a non-negative number if provided
+ * - limit must be a whole number, zero or more, if provided
+ * - offset must be a whole number, zero or more, if provided
  * - orderBy must be a valid field name if provided
+ * - order must be `asc` or `desc` if provided
  *
  * @throws ValidationError if validation fails
  */
@@ -820,45 +871,8 @@ export function validateListOptions(options: unknown): void {
 
   const opts = options as Record<string, unknown>
 
-  // Validate limit
-  if (opts['limit'] !== undefined) {
-    if (typeof opts['limit'] !== 'number') {
-      throw new ValidationError(
-        `Invalid limit: must be a number, got ${typeof opts['limit']}`,
-        'Input',
-        'limit',
-        opts['limit']
-      )
-    }
-    if (opts['limit'] < 0) {
-      throw new ValidationError(
-        'Invalid limit: must be positive or zero',
-        'Input',
-        'limit',
-        opts['limit']
-      )
-    }
-  }
-
-  // Validate offset
-  if (opts['offset'] !== undefined) {
-    if (typeof opts['offset'] !== 'number') {
-      throw new ValidationError(
-        `Invalid offset: must be a number, got ${typeof opts['offset']}`,
-        'Input',
-        'offset',
-        opts['offset']
-      )
-    }
-    if (opts['offset'] < 0) {
-      throw new ValidationError(
-        'Invalid offset: must be positive or zero',
-        'Input',
-        'offset',
-        opts['offset']
-      )
-    }
-  }
+  validatePaging(opts)
+  validateOrder(opts['order'])
 
   // Validate orderBy
   if (opts['orderBy'] !== undefined) {

@@ -55,6 +55,22 @@ async function rejectsHostile(
 }
 
 describe('validateEntityData', () => {
+  it('checks what toJSON() returns, which is what a database stores', () => {
+    const bad = JSON.parse('{"a":{"__proto__":{"admin":true}}}') as Data
+    for (const data of [
+      { toJSON: () => bad },
+      { nested: [{ toJSON: () => bad }] },
+      { nested: { toJSON: () => ({ again: { toJSON: () => bad } }) } },
+    ]) {
+      expect(() => validateEntityData(data)).toThrow(denied)
+    }
+    const self: Data = { title: 'fine', toJSON: () => self }
+    const copy: Data = { title: 'fine', toJSON: () => ({ ...copy }) }
+    for (const data of [self, copy, { when: new Date(NaN) }, { toJSON: () => undefined }]) {
+      expect(() => validateEntityData(data)).not.toThrow()
+    }
+  })
+
   it('rejects prototype keys at any level, and in a Map or Set', () => {
     for (const data of [
       ...hostile,

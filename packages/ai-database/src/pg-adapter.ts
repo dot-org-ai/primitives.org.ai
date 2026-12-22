@@ -106,6 +106,7 @@
 import {
   isTerminalActionStatus,
   normalizeActionStatus,
+  actionStatusOf,
   storedActionStatuses,
 } from 'digital-objects/action-status'
 import type { ActionState } from 'digital-objects/action-status'
@@ -130,6 +131,7 @@ import {
   validateRelationName,
   validateSearchQuery,
   validateListOptions,
+  vectorSearchLimit,
   validateSearchOptions,
   isDangerousField,
   rejectPrototypeKeys,
@@ -540,6 +542,9 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
    * Find entities whose stored text, or `options.fields`, contains `query`, ignoring case. The
    * earlier the match, the higher the score; best first, then `orderBy`, then id. Returns every
    * match unless `limit` is given.
+   *
+   * Whether `É` finds `é` depends on the locale of the database (`LC_CTYPE`). In `C` or `POSIX`,
+   * PostgreSQL ignores case only for the letters A to Z.
    */
   async search(
     type: string,
@@ -807,6 +812,8 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     }
     if (query.role) {
       for (const [role, value] of Object.entries(query.role)) {
+        // PostgreSQL would compare a number as text
+        if (typeof value !== 'string') return []
         if (role === 'subject' || role === 'object') {
           conditions.push(`${role} = $${n++}`)
         } else {
@@ -816,8 +823,10 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
         params.push(value)
       }
     }
-    if (query.status) {
-      const statuses = [query.status].flat().flatMap(storedActionStatuses)
+    if (query.status !== undefined) {
+      const wanted = [query.status].flat().map(actionStatusOf)
+      if (wanted.length === 0) return []
+      const statuses = wanted.flatMap(storedActionStatuses)
       const placeholders = statuses.map(() => `$${n++}`).join(', ')
       conditions.push(`status IN (${placeholders})`)
       for (const s of statuses) params.push(s)
@@ -1155,7 +1164,8 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     }
 
     const metric: VectorSimilarityMetric = options?.metric ?? 'cosine'
-    const limit = Math.max(1, options?.limit ?? 10)
+    const limit = vectorSearchLimit(options?.limit)
+    if (limit === 0) return []
 
     // Operator + score expression per metric. pgvector convention: all
     // operators return "distance" where smaller is more similar; we wrap

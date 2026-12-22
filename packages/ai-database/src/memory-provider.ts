@@ -6,7 +6,11 @@
  * Supports automatic embedding generation on create/update.
  */
 
-import { isTerminalActionStatus, type ActionStatusType } from 'digital-objects/action-status'
+import {
+  actionStatusOf,
+  isTerminalActionStatus,
+  type ActionStatusType,
+} from 'digital-objects/action-status'
 import { CreationTimes } from 'digital-objects/creation-times'
 import type {
   DBProvider,
@@ -38,6 +42,7 @@ import {
   validateActionType,
   validateArtifactUrl,
   validateListOptions,
+  validatePaging,
   validateSearchOptions,
   isDangerousField,
 } from './validation.js'
@@ -914,7 +919,7 @@ export class MemoryProvider implements DBProvider {
     if (options?.offset) {
       results = results.slice(options.offset)
     }
-    if (options?.limit) {
+    if (options?.limit !== undefined) {
       results = results.slice(0, options.limit)
     }
 
@@ -968,7 +973,7 @@ export class MemoryProvider implements DBProvider {
 
     scored.sort((a, b) => b.score - a.score)
     const start = offset ?? 0
-    return scored.slice(start, limit ? start + limit : undefined).map((s) => s.entity)
+    return scored.slice(start, limit === undefined ? undefined : start + limit).map((s) => s.entity)
   }
 
   /**
@@ -984,6 +989,7 @@ export class MemoryProvider implements DBProvider {
     query: string,
     options?: SemanticSearchOptions
   ): Promise<Array<Record<string, unknown> & { $score: number }>> {
+    validatePaging(options ?? {})
     const store = this.getTypeStore(type)
     const limit = options?.limit ?? 10
     const minScore = options?.minScore ?? 0
@@ -1117,6 +1123,7 @@ export class MemoryProvider implements DBProvider {
       }
     >
   > {
+    validatePaging(options ?? {})
     const limit = options?.limit ?? 10
     const offset = options?.offset ?? 0
     const rrfK = options?.rrfK ?? 60
@@ -1135,7 +1142,7 @@ export class MemoryProvider implements DBProvider {
     // Get semantic results with their ranks and scores
     // Get more results to ensure we have enough after offset
     const semanticResults = await this.semanticSearch(type, query, {
-      limit: (limit + offset) * 2,
+      limit: Math.min((limit + offset) * 2, Number.MAX_SAFE_INTEGER),
       minScore,
     })
     const semanticRanks = new Map<string, { rank: number; score: number }>()
@@ -1617,6 +1624,7 @@ export class MemoryProvider implements DBProvider {
     /** @deprecated Use 'event' instead */
     type?: string
   }): Promise<Event[]> {
+    validatePaging({ limit: options?.limit })
     let results = [...this.events]
 
     // Filter by event pattern
@@ -1636,8 +1644,8 @@ export class MemoryProvider implements DBProvider {
     if (options?.until) {
       results = results.filter((e) => e.timestamp <= options.until!)
     }
-    if (options?.limit) {
-      results = results.slice(-options.limit)
+    if (options?.limit !== undefined) {
+      results = results.slice(Math.max(0, results.length - options.limit))
     }
 
     return results
@@ -1833,10 +1841,12 @@ export class MemoryProvider implements DBProvider {
     /** @deprecated Use 'action' instead */
     type?: string
   }): Promise<Action[]> {
+    validatePaging({ limit: options?.limit })
     let results = Array.from(this.actions.values())
 
-    if (options?.status) {
-      results = results.filter((a) => a.status === options.status)
+    if (options?.status !== undefined) {
+      const status = actionStatusOf(options.status)
+      results = results.filter((a) => a.status === status)
     }
     // Filter by action or legacy type
     const actionFilter = options?.action ?? options?.type
@@ -1855,7 +1865,7 @@ export class MemoryProvider implements DBProvider {
     if (options?.until) {
       results = results.filter((a) => a.createdAt <= options.until!)
     }
-    if (options?.limit) {
+    if (options?.limit !== undefined) {
       results = results.slice(0, options.limit)
     }
 
