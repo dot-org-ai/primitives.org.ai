@@ -39,6 +39,24 @@ describe('the example worker (workerd)', () => {
     expect(JSON.parse(second.body).value).toEqual({ token: null, calls: 1 })
   })
 
+  it('neither requests a path as a version nor falls back to esm.sh for a syntax error', async () => {
+    const path = await post({
+      script: 'return 1',
+      dependencies: { 'is-number': '7.0.0/evil.js?raw' },
+    })
+    expect(path).toMatchObject({ status: 400, body: expect.stringContaining('must be a version') })
+
+    const mistake = await post({
+      script: 'import n from "is-number"; const = n',
+      dependencies: { 'is-number': '7.0.0' },
+    })
+    expect(mistake.status).toBe(400)
+    expect(JSON.parse(mistake.body)).toMatchObject({
+      error: expect.stringMatching(/^SyntaxError: /),
+      logs: [],
+    })
+  }, 60000)
+
   it('has no network access', async () => {
     const { status, body } = await post({
       script: 'return (await fetch("https://example.com")).status',

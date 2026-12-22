@@ -305,6 +305,29 @@ export async function evaluate(
   }
 }
 
+const ESM_SH = 'https://esm.sh'
+const MAX_REDIRECTS = 5
+
+/**
+ * Fetch text from esm.sh. A package's own files can name any URL, in a redirect or a stub, and the
+ * request comes from the host, so nothing outside esm.sh is followed.
+ */
+async function fetchFromEsmSh(url: URL): Promise<string> {
+  let current = url
+  for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
+    if (current.origin !== ESM_SH) throw new Error(`refused to follow ${current} outside ${ESM_SH}`)
+    const response = await fetch(current.href, { redirect: 'manual' })
+    const location = response.headers.get('location')
+    if (response.status >= 300 && response.status < 400 && location) {
+      current = new URL(location, current)
+      continue
+    }
+    if (!response.ok) throw new Error(`Failed to fetch ${current}: ${response.status}`)
+    return response.text()
+  }
+  throw new Error(`too many redirects from ${url}`)
+}
+
 /**
  * Fetch one esm.sh module as a self-contained bundle.
  *
@@ -316,13 +339,12 @@ export async function evaluate(
  * resolve - a limit of this fallback the bundler does not have.
  */
 async function fetchEsmShBundle(url: string): Promise<string> {
-  const parsed = new URL(url)
-  const bundleUrl = parsed.searchParams.has('bundle')
-    ? url
-    : `${url}${parsed.search ? '&' : '?'}bundle`
-  const response = await fetch(bundleUrl, { redirect: 'follow' })
-  if (!response.ok) throw new Error(`Failed to fetch ${url}: ${response.status}`)
-  const source = await response.text()
+  const bundleUrl = new URL(url)
+  bundleUrl.protocol = 'https:'
+  if (!bundleUrl.searchParams.has('bundle')) {
+    bundleUrl.search += `${bundleUrl.search ? '&' : '?'}bundle`
+  }
+  const source = await fetchFromEsmSh(bundleUrl)
   const reexports = [...source.matchAll(/^export\s+(?:\*|\{[^}]*\})\s+from\s+"(\/[^"]+)"/gm)]
   const target = reexports[0]?.[1]
   // A stub: every line is a re-export (or a bare import) of one esm.sh path
@@ -333,10 +355,7 @@ async function fetchEsmShBundle(url: string): Promise<string> {
       .split('\n')
       .every((line) => /^\/\*|^(?:export|import)\b/.test(line.trim())) &&
     reexports.every((match) => match[1] === target)
-  if (!isStub) return source
-  const bundled = await fetch(new URL(target, parsed.origin), { redirect: 'follow' })
-  if (!bundled.ok) throw new Error(`Failed to fetch ${bundled.url}: ${bundled.status}`)
-  return bundled.text()
+  return isStub ? fetchFromEsmSh(new URL(target, bundleUrl)) : source
 }
 
 /**
@@ -351,9 +370,8 @@ async function prefetchModules(
   await Promise.all(
     urls.map(async ({ index, url }) => {
       try {
-        modules[`__external_${index}__.js`] = url.includes('esm.sh/')
-          ? await fetchEsmShBundle(url)
-          : await fetchText(url)
+        modules[`__external_${index}__.js`] =
+          new URL(url).hostname === 'esm.sh' ? await fetchEsmShBundle(url) : await fetchText(url)
       } catch (error) {
         throw new Error(
           `Failed to fetch import ${url}: ${error instanceof Error ? error.message : String(error)}`
@@ -756,6 +774,21 @@ export async function buildWorkerCodeWithWarnings(
 }
 
 /**
+ * The error to report when the bundler failed on the caller's own code, not on a package. Another
+ * source for the packages cannot help then.
+ */
+function sourceError(error: unknown): Error | undefined {
+  const { errors } = Object(error) as {
+    errors?: { text: string; location?: { file: string; lineText: string } | null }[]
+  }
+  const own = errors?.find(
+    ({ location }) => location && !/(?:^|[:/])node_modules\//.test(location.file)
+  )
+  if (!own?.location) return undefined
+  return new Error(`SyntaxError: ${own.text} (${own.location.lineText.trim().slice(0, 200)})`)
+}
+
+/**
  * Resolve one worker entry into its module set: through the bundler when
  * there are dependencies to install (and `bundler` allows it), else as plain
  * modules with the esm.sh fallback for dependencies. `siblings` are modules
@@ -789,6 +822,8 @@ async function assembleWorker(
         modules: { ...bundled.modules, ...extraModules, ...siblings },
       }
     } catch (error) {
+      const mistake = sourceError(error)
+      if (mistake) throw mistake
       const reason = error instanceof Error ? error.message : String(error)
       warnings.push(
         error instanceof BundlerUnavailableError

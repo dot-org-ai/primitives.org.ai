@@ -5,7 +5,12 @@
  */
 
 import type { EvaluateOptions, FetchConfig } from './types.js'
-import { isPackageName, parseImportSpecifier, PACKAGE_JSON_MODULE } from './shared.js'
+import {
+  isPackageName,
+  isPackageVersion,
+  parseImportSpecifier,
+  PACKAGE_JSON_MODULE,
+} from './shared.js'
 import { OUTBOUND_JSON_MODULE, OUTBOUND_RPC_CACHED_ERROR } from './outbound.js'
 import {
   SANDBOX_HOST_BINDING_KEY,
@@ -292,7 +297,7 @@ export function validateOptions(options: EvaluateOptions): void {
       if (!isPackageName(name)) {
         throw new ValidationError(`dependencies has an invalid package name: ${name}`)
       }
-      if (typeof version !== 'string' || version.length === 0 || /\s/.test(version)) {
+      if (typeof version !== 'string' || !isPackageVersion(version)) {
         throw new ValidationError(
           `dependencies.${name} must be a version or range string (e.g. "4.17.21", "^4")`
         )

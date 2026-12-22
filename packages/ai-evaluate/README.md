@@ -519,7 +519,7 @@ const result = await evaluate(
 )
 ```
 
-Versions are anything npm accepts (`4.17.21`, `^4`, `latest`); subpaths
+Versions are versions, ranges without spaces, or tags (`4.17.21`, `^4`, `latest`), not URLs or paths; subpaths
 (`import { cors } from 'hono/cors'`) and scoped packages work. A package the
 code imports but does not declare is resolved at `latest` and reported in
 `logs` as a warning - pin it. `dependencies` are part of the content-addressed
@@ -539,10 +539,11 @@ so repeated evaluations over the same packages do not touch the registry.
 
 **esm.sh is the fallback, not the path.** Where the bundler cannot load -
 the local Miniflare host of `ai-evaluate/node`, which runs `evaluate()` as a
-plain module graph - or when it fails, or with `bundler: false`, each
+plain module graph - or when it fails on a package, or with `bundler: false`, each
 dependency is fetched from `https://esm.sh/<name>@<version>` as a single
 bundled module and registered under its bare name, so the same `import`
-syntax keeps working. The fallback is announced with a `warn` log entry
+syntax keeps working. A syntax error in your own code is reported at once
+instead. The fallback is announced with a `warn` log entry
 (except under an explicit `bundler: false`). Its limits: no subpath imports
 (`hono/cors`), and packages whose esm.sh bundle pulls Node polyfills
 (`/node/buffer.mjs`) will not load; on the bundler path these work.

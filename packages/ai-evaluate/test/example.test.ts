@@ -84,6 +84,7 @@ describe('the example worker', () => {
     expect(evaluate).toHaveBeenCalledWith(expect.objectContaining({ fetch: false }), {})
     evaluate.mockClear()
     expect((await get('imports=lodash,https://example.com/x.js')).status).toBe(400)
+    expect((await get('imports=is-number@7.0.0/evil.js%3Fraw')).status).toBe(400)
     expect(evaluate).not.toHaveBeenCalled()
   })
 

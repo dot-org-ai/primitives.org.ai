@@ -45,6 +45,17 @@ export function normalizeImports(imports: string[] | undefined): string[] | unde
  */
 const PACKAGE_NAME_PATTERN = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/
 
+/**
+ * A version, range or tag: `4.17.21`, `^4`, `>=1.2||2.x`, `latest`. Only these characters, because
+ * the version goes into a URL, where `/`, `?` or `#` would select another file.
+ */
+const PACKAGE_VERSION_PATTERN = /^[\w.+^~<>=*|-]+$/
+
+/** Whether a string can be the version of a `dependencies` entry */
+export function isPackageVersion(version: string): boolean {
+  return PACKAGE_VERSION_PATTERN.test(version)
+}
+
 /** A bare import specifier split into its package name and version range */
 export interface ImportSpecifier {
   /** Package name, scope included: `lodash`, `@scope/pkg` */
@@ -66,9 +77,7 @@ export function parseImportSpecifier(specifier: string): ImportSpecifier | null 
   const at = specifier.lastIndexOf('@')
   const [name, version] =
     at > 0 ? [specifier.slice(0, at), specifier.slice(at + 1)] : [specifier, 'latest']
-  if (!PACKAGE_NAME_PATTERN.test(name) || version.length === 0 || /\s/.test(version)) {
-    return null
-  }
+  if (!isPackageName(name) || !isPackageVersion(version)) return null
   return { name, version }
 }
 
