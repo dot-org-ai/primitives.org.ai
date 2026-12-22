@@ -122,6 +122,7 @@ export {
   NotFoundError,
   ValidationError,
   ConflictError,
+  ReplayGapError,
   TokenStratumViolation,
   errorToResponse,
 } from './errors.js'

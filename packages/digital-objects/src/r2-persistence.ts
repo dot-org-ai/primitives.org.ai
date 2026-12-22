@@ -6,7 +6,7 @@
  */
 
 import { putThing } from './put-thing.js'
-import { ValidationError } from './errors.js'
+import { ReplayGapError, ValidationError } from './errors.js'
 import { DEFAULT_LIMIT } from './types.js'
 import type { DigitalObjectsProvider, ExportPage, Noun, Verb, Thing, Action } from './types.js'
 
@@ -356,6 +356,12 @@ export async function appendWAL(
  *
  * Pass the restored snapshot, or its timestamp, as `after` to replay what it does not cover. Any
  * other timestamp replays the entries whose time is later.
+ *
+ * A snapshot that ran while a thing was changed and then deleted does not hold it, so the replay
+ * skips the change. If no later entry deletes or replaces the thing, an entry must be lost.
+ *
+ * @returns How many entries were replayed or skipped
+ * @throws ReplayGapError at the end, after all other entries, if an entry is lost
  */
 export async function replayWAL(
   provider: DigitalObjectsProvider,
@@ -375,12 +381,16 @@ export async function replayWAL(
   )
 
   let replayed = 0
+  let missing: ReplayGapError['missing'] = []
 
   for (const { key } of entries) {
     const obj = await r2.get(key)
     if (!obj) continue
 
     const entry = await obj.json<WALEntry>()
+    // This settles what the thing is, whatever came before
+    if (entry.type === 'delete' || entry.type === 'create')
+      missing = missing.filter(({ id }) => id !== entry.id)
 
     switch (entry.type) {
       case 'defineNoun':
@@ -393,7 +403,13 @@ export async function replayWAL(
         await putThing(provider, entry.noun, entry.data, entry.id)
         break
       case 'update':
-        await provider.update(entry.id, entry.data as Record<string, unknown>)
+        try {
+          await provider.update(entry.id, entry.data as Record<string, unknown>)
+        } catch (error) {
+          // An error that comes over RPC has lost its class
+          if (await provider.get(entry.id)) throw error
+          missing.push({ id: entry.id, key })
+        }
         break
       case 'delete':
         await provider.delete(entry.id)
@@ -406,6 +422,7 @@ export async function replayWAL(
     replayed++
   }
 
+  if (missing.length) throw new ReplayGapError(replayed, missing)
   return replayed
 }
 

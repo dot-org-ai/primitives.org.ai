@@ -1,6 +1,7 @@
 /** The WAL and snapshots, on a real R2 bucket. */
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ReplayGapError } from '../src/errors.js'
 import { MemoryProvider } from '../src/memory-provider.js'
 import {
   appendWAL,
@@ -214,6 +215,59 @@ describe('snapshots and the WAL', () => {
     await at(T + 10, () => createSnapshot(slow, r2(), ns))
     expect(await compactWAL(r2(), ns)).toBe(1)
     expect(await replayed()).toEqual([2])
+  })
+
+  it('replay to the end when a record is changed and deleted during one', async () => {
+    const source = new MemoryProvider()
+    await source.create('Post', { n: 1 }, 'a')
+    await append(1)
+    const listVerbs = source.listVerbs.bind(source)
+    source.listVerbs = async () => {
+      await source.update('a', { n: 2 })
+      await appendWAL(r2(), ns, { type: 'update', id: 'a', data: { n: 2 }, timestamp: T })
+      await source.delete('a')
+      await appendWAL(r2(), ns, { type: 'delete', id: 'a', timestamp: T })
+      await source.create('Post', { n: 3 }, 'b')
+      await appendWAL(r2(), ns, set(3, T, 'b'))
+      return listVerbs()
+    }
+    const result = await at(T + 10, () => createSnapshot(source, r2(), ns))
+    const target = new MemoryProvider()
+    await restoreSnapshot(target, r2(), ns)
+    expect(await replayWAL(target, r2(), ns, result)).toBe(3)
+    expect(await target.get('a')).toBeNull()
+    expect((await target.get('b'))?.data).toEqual({ n: 3 })
+  })
+
+  it('replay to the end, and then tell which changes had no record', async () => {
+    const update = (id: string) =>
+      appendWAL(r2(), ns, { type: 'update', id, data: { n: 0 }, timestamp: T })
+    for (const id of ['lost', 'replaced', 'lost']) await update(id)
+    await appendWAL(r2(), ns, set(1, T, 'replaced'))
+    await append(2)
+    const target = new MemoryProvider()
+    const error = await replayWAL(target, r2(), ns).then(
+      () => undefined,
+      (error: unknown) => error
+    )
+    expect(error).toBeInstanceOf(ReplayGapError)
+    const { message, replayed, missing } = error as ReplayGapError
+    expect(message).toContain('lost')
+    expect(replayed).toBe(5)
+    expect(missing.map(({ id }) => id)).toEqual(['lost', 'lost'])
+    expect(missing.every(({ key }) => key.startsWith(`wal/${ns}/`))).toBe(true)
+    expect((await target.get('a'))?.data).toEqual({ n: 2 })
+    expect((await target.get('replaced'))?.data).toEqual({ n: 1 })
+  })
+
+  it('stop a replay at an update that fails for another reason', async () => {
+    await append(1)
+    await appendWAL(r2(), ns, { type: 'update', id: 'a', data: { n: 2 }, timestamp: T })
+    const target = new MemoryProvider()
+    target.update = async () => {
+      throw new Error('The disk is full')
+    }
+    await expect(replayWAL(target, r2(), ns)).rejects.toThrow('The disk is full')
   })
 
   it('of one millisecond do not replace each other', async () => {
