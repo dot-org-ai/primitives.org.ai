@@ -10,6 +10,10 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./dollar": {
+      "types": "./dist/dollar.d.ts",
+      "import": "./dist/dollar.js"
+    },
     "./franchise": {
       "types": "./dist/franchise/index.d.ts",
       "import": "./dist/franchise/index.js"
@@ -23,13 +27,14 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.types.json",
     "lint": "eslint .",
     "clean": "rm -rf dist"
   },
   "dependencies": {
     "ai-database": "workspace:*",
     "ai-functions": "workspace:*",
+    "ai-workflows": "workspace:*",
     "digital-workers": "workspace:*",
     "org.ai": "workspace:*"
   },

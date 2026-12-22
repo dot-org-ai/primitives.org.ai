@@ -308,8 +308,26 @@ export {
   validateFinancials,
 } from './financials.js'
 
-// Export $ helper and context management
-export { $, createBusinessOperations, updateContext, getContext, resetContext } from './dollar.js'
+// Export $, its extension point and context management
+export {
+  $,
+  createDollar,
+  createBusinessOperations,
+  updateContext,
+  getContext,
+  resetContext,
+} from './dollar.js'
+export type {
+  Dollar,
+  DollarExtension,
+  DollarOn,
+  DollarOptions,
+  DollarWorkflow,
+  RemoteActions,
+  RemotePath,
+  UntypedRemote,
+  WorkflowDollar,
+} from './dollar.js'
 
 // Export SaaS metrics
 export type {

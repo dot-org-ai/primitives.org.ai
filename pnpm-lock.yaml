@@ -441,6 +441,9 @@ importers:
       ai-functions:
         specifier: workspace:*
         version: link:../ai-functions
+      ai-workflows:
+        specifier: workspace:*
+        version: link:../ai-workflows
       digital-workers:
         specifier: workspace:*
         version: link:../digital-workers
