@@ -328,6 +328,7 @@ export interface DigitalObjectsProvider {
   listVerbs(): Promise<Verb[]>
 
   // Things
+  /** Rejects an id that exists, whatever its noun. Use update() to change a thing. */
   create<T>(noun: string, data: T, id?: string, options?: ValidationOptions): Promise<Thing<T>>
   get<T>(id: string): Promise<Thing<T> | null>
   list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]>

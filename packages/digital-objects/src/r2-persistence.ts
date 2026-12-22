@@ -29,6 +29,17 @@ export interface Snapshot {
   actions: Action<unknown>[]
 }
 
+/** Create a thing, or replace the one with this id: create() rejects an id that exists. */
+async function putThing(
+  provider: DigitalObjectsProvider,
+  noun: string,
+  data: unknown,
+  id: string
+): Promise<void> {
+  await provider.delete(id)
+  await provider.create(noun, data, id)
+}
+
 /**
  * WAL entry types
  */
@@ -151,7 +162,7 @@ export async function restoreSnapshot(
 
   // Restore things
   for (const thing of snapshot.things) {
-    await provider.create(thing.noun, thing.data, thing.id)
+    await putThing(provider, thing.noun, thing.data, thing.id)
   }
 
   // Restore actions
@@ -163,7 +174,11 @@ export async function restoreSnapshot(
 /**
  * Append an operation to the WAL
  */
-export async function appendWAL(r2: SnapshotBucket, namespace: string, entry: WALEntry): Promise<void> {
+export async function appendWAL(
+  r2: SnapshotBucket,
+  namespace: string,
+  entry: WALEntry
+): Promise<void> {
   const key = `wal/${namespace}/${entry.timestamp}.json`
   await r2.put(key, JSON.stringify(entry))
 }
@@ -204,7 +219,7 @@ export async function replayWAL(
         await provider.defineVerb(entry.data)
         break
       case 'create':
-        await provider.create(entry.noun, entry.data, entry.id)
+        await putThing(provider, entry.noun, entry.data, entry.id)
         break
       case 'update':
         await provider.update(entry.id, entry.data as Record<string, unknown>)
@@ -327,7 +342,7 @@ export async function importJSONL(
       }
       case 'thing': {
         const thing = entry.data as Thing
-        await provider.create(thing.noun, thing.data, thing.id)
+        await putThing(provider, thing.noun, thing.data, thing.id)
         stats.things++
         break
       }

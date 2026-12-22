@@ -22,6 +22,10 @@
       "types": "./dist/worker-exports.d.ts",
       "import": "./dist/worker-exports.js"
     },
+    "./creation-times": {
+      "types": "./dist/creation-times.d.ts",
+      "import": "./dist/creation-times.js"
+    },
     "./scope": {
       "types": "./dist/scope.d.ts",
       "import": "./dist/scope.js"

@@ -32,6 +32,7 @@ import { actionStatusOf, normalizeActionStatus, storedActionStatuses } from './a
 import { deriveNoun, deriveVerb } from './linguistic.js'
 import { validateData } from './schema-validation.js'
 import { NotFoundError, ValidationError, errorToResponse } from './errors.js'
+import { CreationTimes } from './creation-times.js'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
 import { ZodError } from 'zod'
 import {
@@ -186,6 +187,7 @@ export class NS implements DigitalObjectsProvider {
   private storage: DurableObjectStorage
   private sql: SqlStorage
   private initialized = false
+  private creationTimes = new CreationTimes()
 
   // Caches for noun and verb definitions to reduce database lookups
   private nounCache = new Map<string, Noun>()
@@ -680,7 +682,7 @@ export class NS implements DigitalObjectsProvider {
     }
 
     const thingId = id ?? crypto.randomUUID()
-    const now = Date.now()
+    const now = this.creationTimes.next(thingId)
 
     this.sql.exec(
       `INSERT INTO things (id, noun, data, created_at, updated_at)
@@ -854,8 +856,15 @@ export class NS implements DigitalObjectsProvider {
   async delete(id: string): Promise<boolean> {
     await this.ensureInitialized()
 
-    const result = this.sql.exec('DELETE FROM things WHERE id = ?', id)
-    return result.rowsWritten > 0
+    return this.removeThing(id)
+  }
+
+  /** Synchronous, so that a transaction can call it. */
+  private removeThing(id: string): boolean {
+    const thing = this.readThing(id)
+    if (!thing) return false
+    this.creationTimes.deleted(id, thing.createdAt)
+    return this.sql.exec('DELETE FROM things WHERE id = ?', id).rowsWritten > 0
   }
 
   async search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]> {
@@ -1129,8 +1138,7 @@ export class NS implements DigitalObjectsProvider {
     // All or nothing: a throw inside rolls the batch back
     this.storage.transactionSync(() => {
       for (const id of ids) {
-        const result = this.sql.exec('DELETE FROM things WHERE id = ?', id)
-        results.push(result.rowsWritten > 0)
+        results.push(this.removeThing(id))
       }
     })
 

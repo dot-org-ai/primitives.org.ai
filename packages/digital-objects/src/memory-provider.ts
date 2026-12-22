@@ -31,7 +31,8 @@ import {
 } from './types.js'
 import { deriveNoun, deriveVerb } from './linguistic.js'
 import { validateData } from './schema-validation.js'
-import { NotFoundError, ValidationError, TokenStratumViolation } from './errors.js'
+import { CreationTimes } from './creation-times.js'
+import { ConflictError, NotFoundError, ValidationError, TokenStratumViolation } from './errors.js'
 
 /**
  * Calculate effective limit with safety bounds
@@ -124,6 +125,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
   private verbs = new Map<string, Verb>()
   private things = new Map<string, Thing>()
   private actions = new Map<string, Action>()
+  private creationTimes = new CreationTimes()
 
   // ==================== Nouns ====================
 
@@ -200,12 +202,18 @@ export class MemoryProvider implements DigitalObjectsProvider {
       validateData(data as Record<string, unknown>, nounDef?.schema, options)
     }
 
+    const thingId = id ?? generateId()
+    if (this.things.has(thingId)) {
+      throw new ConflictError(`create ${noun}/${thingId}: Entity already exists`)
+    }
+
+    const now = this.creationTimes.next(thingId)
     const thing: Thing<T> = {
-      id: id ?? generateId(),
+      id: thingId,
       noun,
       data,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: new Date(now),
+      updatedAt: new Date(now),
     }
     this.things.set(thing.id, thing as Thing)
     return thing
@@ -373,6 +381,9 @@ export class MemoryProvider implements DigitalObjectsProvider {
   }
 
   async delete(id: string): Promise<boolean> {
+    const thing = this.things.get(id)
+    if (!thing) return false
+    this.creationTimes.deleted(id, thing.createdAt)
     return this.things.delete(id)
   }
 
