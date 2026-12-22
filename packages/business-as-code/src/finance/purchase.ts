@@ -12,6 +12,7 @@ import {
   bool,
   charge$,
   check,
+  count,
   dictionary,
   fields,
   journalOf,
@@ -48,7 +49,8 @@ export interface DelegatedAct {
 /**
  * Authority for exactly one combination during [from, until), up to a cumulative limit.
  * Accepting commits a purchase limit. Quoting commits a sell or resell limit, because the
- * delegate takes no further act before a buyer can accept.
+ * delegate takes no further act before a buyer can accept. An unaccepted quote keeps its
+ * share of the limit even after it expires. Revoking stops new acts but withdraws no quote.
  */
 export interface Delegation extends Omit<DelegatedAct, 'price'> {
   readonly id: string
@@ -99,6 +101,18 @@ export interface DeliveryResult {
 
 export interface AttestedResult extends DeliveryResult {
   readonly origin: string
+  /** Place among all results the journal accepted for this order, from 1. */
+  readonly position: number
+}
+
+/** One order's complete results, in order, from a source other than the receipt's presenter. */
+export interface ResultRecord {
+  /** Whose statements these are. Null for a trusted host's journal with every origin. */
+  readonly origin: string | null
+  readonly results: readonly (DeliveryResult & {
+    readonly origin?: string
+    readonly position?: number
+  })[]
 }
 
 export type PurchaseEvent = {
@@ -154,7 +168,9 @@ export interface PurchaseReceipt {
   } | null
   /** Independent of payment. */
   readonly delivery: DeliveryStatus
+  /** Every accepted result in journal order, including failed and superseded ones. */
   readonly results: readonly AttestedResult[]
+  readonly resultCount: number
 }
 
 /** The seller's view. Give a buyer its receipt only, since decisions disclose costs. */
@@ -216,7 +232,7 @@ const quote$ = fields({
   pricing: nullable(pricing$),
   until: tick,
 })
-const result$ = fields({
+const resultShape = {
   id: ref,
   order: ref,
   name: ref,
@@ -224,7 +240,7 @@ const result$ = fields({
   input: ref,
   provider: ref,
   passed: bool,
-})
+}
 const shapes = {
   delegate: { delegation: delegation$ },
   revoke: { delegation: ref },
@@ -232,7 +248,7 @@ const shapes = {
   accept: { order: ref, mandate: ref, quote: quote$ },
   acknowledge: { order: ref, sellerOrder: ref },
   pay: { order: ref, reference: ref, price: charge$ },
-  result: { result: result$ },
+  result: { result: fields(resultShape) },
   transfer: { operator: ref },
   ...pricingShapes,
 }
@@ -299,7 +315,11 @@ export function evaluateDelivery(
 }
 
 /** Refuse evidence about another input, definition or provider, or from another origin. */
-function checkResult(order: string, quote: PurchaseQuote, result: AttestedResult): void {
+function checkResult(
+  order: string,
+  quote: PurchaseQuote,
+  result: Omit<AttestedResult, 'position'>
+): void {
   check(result.order === order, 'Evidence for another order')
   for (const key of ['definition', 'input', 'provider'] as const)
     check(result[key] === quote[key], `Evidence for another ${key}`)
@@ -319,16 +339,10 @@ function purchaseOf(quote: PurchaseQuote, delegate: string): DelegatedAct {
   return { delegate, business, seller, definition, input, price, operation: 'purchase' }
 }
 
-const attested$ = fields({
-  id: ref,
-  order: ref,
-  name: ref,
-  definition: ref,
-  input: ref,
-  provider: ref,
-  passed: bool,
-  origin: ref,
-})
+const attestedShape = { ...resultShape, origin: ref, position: count }
+const tally$: Check = (value, path) => {
+  if (value !== 0) count(value, path)
+}
 const seen$ = fields({ id: ref, quote: ref, price: charge$, unit: ref, at: tick })
 const receipt$ = fields({
   order: ref,
@@ -340,20 +354,60 @@ const receipt$ = fields({
   operator: ref,
   payment: nullable(fields({ reference: ref, price: charge$, origin: ref })),
   delivery: oneOf('open', 'met', 'failed'),
-  results: list(attested$),
+  results: list(fields(attestedShape)),
+  resultCount: tally$,
 })
+const record$ = fields({
+  origin: nullable(ref),
+  results: list((value, path) => {
+    const given = Object.keys((value ?? {}) as object)
+    const optional = ['origin', 'position'] as const
+    const extra = optional.filter((key) => given.includes(key))
+    fields({
+      ...resultShape,
+      ...Object.fromEntries(extra.map((key) => [key, attestedShape[key]])),
+    })(value, path)
+  }),
+})
+
+/** The first place where a receipt departs from a separately kept record. */
+function checkRecord(quote: PurchaseQuote, record: ResultRecord, receipt: PurchaseReceipt): void {
+  const { origin } = record
+  check(origin === null || Object.values(quote.delivery.origins).includes(origin), 'Unknown origin')
+  const shown = receipt.results.filter((row) => origin === null || row.origin === origin)
+  const length = Math.max(shown.length, record.results.length)
+  for (let i = 0; i < length; i++) {
+    const [kept, seen] = [record.results[i], shown[i]]
+    const equal =
+      kept &&
+      seen &&
+      // A record may leave out the origin or position, but what it states must match.
+      Object.entries(kept).every(([key, value]) => value === seen[key as keyof AttestedResult])
+    check(equal, `Results differ at entry ${i + 1}`)
+  }
+}
 
 /**
  * Compare a receipt from any interface with the independently kept approval. Returns
  * each difference, so an empty list means the receipt binds the approved purchase.
+ *
+ * A receipt carries no signature. Its positions and count show whether someone dropped or
+ * moved a result after it was written, but its author can renumber them. Whether the seller
+ * hid, reordered or invented a result shows only against `records` the seller did not
+ * supply: a trusted host's journal, or an origin's own complete statements on the order.
  */
 export function compareReceipt(
-  approved: { readonly mandate: Delegation; readonly quote: PurchaseQuote },
+  approved: {
+    readonly mandate: Delegation
+    readonly quote: PurchaseQuote
+    readonly records?: readonly ResultRecord[]
+  },
   presented: PurchaseReceipt
 ): readonly string[] {
   const mandate = parse(approved.mandate, delegation$, 'mandate')
   const quote = parse(approved.quote, quote$, 'quote')
   const receipt = parse(presented, receipt$, 'receipt')
+  const records = parse(approved.records ?? [], list(record$), 'records')
   const found: string[] = []
   const compare = (name: string, expected: object, actual: object) => {
     for (const [key, value] of Object.entries(expected))
@@ -392,7 +446,11 @@ export function compareReceipt(
       check(!evidence.has(result.id), 'Evidence already recorded')
       evidence.add(result.id)
     })
+  if (receipt.results.some((row, i) => row.position !== i + 1)) found.push('results.position')
+  if (receipt.resultCount !== receipt.results.length) found.push('resultCount')
   if (deliveryOf(quote, receipt.results) !== receipt.delivery) found.push('delivery')
+  for (const record of records)
+    attempt(`records.${record.origin ?? 'journal'}`, () => checkRecord(quote, record, receipt))
   return Object.freeze(found)
 }
 
@@ -521,6 +579,7 @@ export function replayPurchases(
           payment: null,
           delivery: 'open',
           results: [],
+          resultCount: 0,
         })
         break
       }
@@ -544,13 +603,15 @@ export function replayPurchases(
       case 'result': {
         const receipt = receiptFor(event.result.order)
         const { quote } = receipt
-        const result = { ...event.result, origin: by }
+        const position = receipt.resultCount + 1
+        const result = { ...event.result, origin: by, position }
         // First the origin and binding. Only then may the predicate read the result.
         checkResult(receipt.order, quote, result)
         const free = { currency: quote.price.currency, amount: '0' }
         requireGrant({ ...purchaseOf(quote, by), operation: 'verify', price: free }, at)
         once('evidence', result.id, 'Evidence already recorded')
         receipt.results = [...receipt.results, result]
+        receipt.resultCount = position
         receipt.delivery = deliveryOf(quote, receipt.results)
         break
       }

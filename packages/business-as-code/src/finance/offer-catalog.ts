@@ -4,6 +4,7 @@ import {
   dictionary,
   fields,
   list,
+  name,
   nullable,
   parse,
   positive,
@@ -94,7 +95,7 @@ export const snapshot$ = fields({
   complete: bool,
   items: list(
     fields({
-      capability: ref,
+      capability: name,
       definition: ref,
       fields: dictionary(scalar$),
       qualified: nullable(ref),

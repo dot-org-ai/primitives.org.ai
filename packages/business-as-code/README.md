@@ -595,22 +595,41 @@ const growth = calculateGrowthRate(current, previous)
 
 `replayPurchases` from `business-as-code/finance` turns an ordered history into one receipt per order. Each receipt binds the buyer's delegation, the quoted terms, both order IDs, payment and delivery evidence. The trusted host supplies the clock and scope and authenticates who sent each event.
 
-- **Authority** — A delegation covers one delegate, buyer, seller, environment, operation, definition and input, up to a cumulative limit until it expires or is revoked. An acceptance uses up a purchase limit, and a quote uses up a sell or resell limit. A grant to verify never permits a sale, a read or a deployment.
+- **Authority** — A delegation covers one delegate, buyer, seller, environment, operation, definition and input, up to a cumulative limit until it expires or is revoked. An acceptance uses up a purchase limit, and a quote uses up a sell or resell limit. This is deliberate: an unaccepted quote keeps its share of the limit even after it expires, because the seller was bound while it stood. Revoking a grant stops new acts but does not withdraw quotes already issued. A grant to verify never permits a sale, a read or a deployment.
 - **Terms** — An acceptance carries the complete quote as that interface showed it. Any difference is refused. `compareReceipt` lists each difference between a presented receipt and the approval you kept.
 - **Evidence** — A result counts only if it comes from the agreed origin and names the same order, definition, input and provider. The predicate then reads the named result. Payment never establishes delivery.
+- **Result history** — A receipt lists every accepted result, including failed and superseded ones, with its position and a total count.
+
+What a receipt proves depends on who wrote it and what you can compare it with:
+
+| You have | You can detect |
+| --- | --- |
+| Only the receipt and your approval | Different terms, and results that someone dropped or moved without renumbering the rest |
+| An origin's own complete statements about the order | Any result from that origin that the receipt hides, adds, changes or reorders |
+| The journal from a host you trust | The same for every origin |
+
+The seller usually produces the receipt and can renumber it, so an empty list from `compareReceipt` does not show that the seller disclosed every result. Nothing in a receipt is signed, so it does not prove that an origin made a statement or that a payment happened. To check, get the statements from the origin or a trusted journal and pass them as `records`. A copy of the journal from the seller adds no proof.
 
 A receipt can also pin how its price was set. `selectCatalog` applies a versioned rule to a snapshot of definitions. A partial read never removes an offer, and an explicit local price survives a new default. Setting one stops the earlier price until you release a decision that matches it. `decidePrice` derives a price from a cost basis in exact minor units and rounds up once. A missing or expired basis holds the price. The same journal records proposals, releases, trial assignments and the terms each buyer saw. A price below the margin floor stops selling at once, while accepted orders keep their terms. Receipts carry references only. `explainPrice` gives the seller the cost and margin behind an order, so never return a whole `Purchases` value to a buyer.
 
-An exact retry returns the original receipt, even after a lost reply or a change of operator. `offersUsing` finds the offers that promise or depend on a definition. Depending on a supplier's work gives no right to resell it.
+An exact retry returns the original receipt, even after a lost reply or a change of operator. `offersUsing` finds the offers that promise or depend on a definition. Depending on a supplier's work gives no right to resell it. It refuses offers that resell each other in a circle, since none of them would deliver.
 
 ### Settlement
 
 `replaySettlement` follows each sale, supplier bill and sponsor credit from the accepted agreement to confirmed money. It records decisions and evidence but never moves funds.
 
-- **One bill, one collection** — An allocation reserves part of a bill from a sale, a sponsor credit or an invoice. Nothing else can claim that part while it is pending or confirmed.
+- **One bill, one collection** — An allocation reserves part of a bill from a sale, a sponsor credit or an invoice. Nothing else can claim that part while it is pending or confirmed. The agreed collector can collect only from sales whose proceeds it holds.
 - **Assigned is not funded** — A credit shows what is assigned, pending, funded and still available. A discount lowers the amount due. Funding pays part of it.
 - **Authorized draws** — A draw starts from gross revenue at the agreed rate, before costs. The unpaid balance, available proceeds and authorization can then lower it. Only an accepted advance with recovery terms and the seller's authorization permits one. A grant or SAFE never does.
 - **Reversals** — Each return names the movement it reverses, and only the collector that recorded a charge can record its refund. Refunding a customer leaves supplier payments and draws in place until their own evidence arrives.
+
+**The host must choose independent observers.** The names in `observers` decide whose payment evidence counts, so an observer must be independent of every party whose movement it reports. The replay refuses what it can see for itself:
+
+- The seller cannot be an observer.
+- Whoever requested a collection, funding, invoice payment or draw cannot confirm, cancel or return it. A sponsor therefore never confirms its own funding or draw.
+- A supplier may confirm that it was paid, but not that it paid money back.
+
+The collector's own record does count for a customer's charge and refund, because the accepted quote names it. The replay cannot see that two names have the same owner. That check stays with the host.
 
 `saleOf` takes the seller, orders and price from a purchase receipt. `settlementBookEvents` turns confirmed movements into postings, so `replayBooks` can close the month against an independent bank statement.
 

@@ -19,7 +19,7 @@ import type {
 
 // Synthetic terms only. An app sells a $10 month and separately owes Database Co $2.
 const app = { tenant: 'app', startup: 'app', company: 'app-co', environment: 'live' } as const
-const host = { scope: app, observers: ['processor'] }
+const host = { scope: app, observers: ['processor', 'bank-co'] }
 const usd = (amount: string) => ({ currency: 'USD', amount })
 
 type Body = SettlementEvent extends infer E
@@ -84,7 +84,7 @@ const collecting = [
       kind: 'collection',
       seller: 'app-co',
       supplier: 'db-co',
-      collector: 'payments-co',
+      collector: 'processor',
       currency: 'USD',
       limitBasisPoints: 10000,
     },
@@ -103,7 +103,7 @@ const collecting = [
   }),
 ]
 const collect = (id: string, from: string, amount = '200', obligation = 'db') =>
-  on('allocate-' + id, 3, 'payments-co', {
+  on('allocate-' + id, 3, 'processor', {
     kind: 'allocate',
     allocation: {
       id,
@@ -113,7 +113,7 @@ const collect = (id: string, from: string, amount = '200', obligation = 'db') =>
     },
   })
 const confirm = (id: string, amount = '200') =>
-  on('confirm-' + id, 4, 'processor', {
+  on('confirm-' + id, 4, 'bank-co', {
     kind: 'confirm',
     attempt: id,
     evidence: 'mv-' + id,
@@ -129,14 +129,20 @@ const invoice = on('allocate-inv', 3, 'app-co', {
   },
 })
 const remit = (amount = '200') =>
-  on('remit', 5, 'processor', {
+  on('remit', 5, 'bank-co', {
     kind: 'remit',
     obligation: 'db',
     evidence: 'po-1',
     price: usd(amount),
   })
 const reverse = (id: string, movement: string, amount: string) =>
-  on(id, 6, 'processor', { kind: 'reverse', movement, evidence: id, price: usd(amount) })
+  // The collector records its own refunds. The bank sees every other return.
+  on(id, 6, movement.startsWith('ch-') ? 'processor' : 'bank-co', {
+    kind: 'reverse',
+    movement,
+    evidence: id,
+    price: usd(amount),
+  })
 
 const recovery = {
   basis: 'gross-revenue',
@@ -292,7 +298,7 @@ describe('a $10 sale and one $2 supplier bill', () => {
       occurrence: 'month-db',
     }
     expect(() => run(...story, change(duplicate, { obligation }))).toThrow(/already billed/)
-    const cancel = on('cancel', 4, 'processor', { kind: 'cancel', attempt: 'c1' })
+    const cancel = on('cancel', 4, 'bank-co', { kind: 'cancel', attempt: 'c1' })
     expect(run(...pending, cancel, invoice, confirm('inv')).obligations[0]).toMatchObject({
       collected: '0',
       invoiced: '200',
@@ -369,6 +375,47 @@ describe('a $10 sale and one $2 supplier bill', () => {
     expect(() => replaySettlement(wider, timed([sell('s1'), charge('s1'), refund]))).toThrow(
       /Untrusted/
     )
+  })
+
+  it('collects only from proceeds that the agreed collector holds', () => {
+    const elsewhere = change(sell('s1'), { sale: { ...sale('s1'), collector: 'bank-co' } })
+    const charged = change(charge('s1'), { by: 'bank-co' })
+    expect(() => run(...collecting, elsewhere, bill(), charged, collect('c1', 's1'))).toThrow(
+      /another collector/
+    )
+  })
+
+  it('never lets a party confirm, cancel or return its own movement', () => {
+    const everyone = ['processor', 'bank-co', 'studio', 'db-co']
+    const attempt =
+      (...events: SettlementEvent[]) =>
+      () =>
+        replaySettlement({ ...host, observers: everyone }, timed(events))
+    const own = /its own movement/
+    const cancel = (id: string, by: string) =>
+      on('cancel-' + id, 4, by, { kind: 'cancel', attempt: id })
+    const by = (event: SettlementEvent, name: string) => change(event, { by: name })
+
+    const funded = [...fund('advance', recovery), assign('advance@1'), bill(), sponsor('f1')]
+    expect(attempt(...funded, by(confirm('f1'), 'studio'))).toThrow(own)
+    expect(attempt(...funded, cancel('f1', 'studio'))).toThrow(own)
+    const paid = [...funded, confirm('f1')]
+    expect(attempt(...paid, by(reverse('re', 'mv-f1', '200'), 'studio'))).toThrow(own)
+    const drawn = [...paid, drawing(), sell('s1'), charge('s1'), draw('d1', 's1', '200')]
+    expect(attempt(...drawn, by(confirm('d1'), 'studio'))).toThrow(own)
+    expect(attempt(...drawn, confirm('d1'))).not.toThrow()
+
+    const collected = [...collecting, sell('s1'), bill(), charge('s1'), collect('c1', 's1')]
+    expect(attempt(...collected, by(confirm('c1'), 'processor'))).toThrow(own)
+    const settled = [...collected, confirm('c1')]
+    // A supplier may acknowledge receipt, but not that it paid the money back.
+    const received = [...settled, by(remit(), 'db-co')]
+    expect(attempt(...received)).not.toThrow()
+    expect(attempt(...received, by(reverse('re', 'po-1', '200'), 'db-co'))).toThrow(own)
+    expect(attempt(...received, reverse('re', 'po-1', '200'))).not.toThrow()
+
+    const observers = ['processor', 'app-co']
+    expect(() => replaySettlement({ ...host, observers }, [])).toThrow(/seller cannot observe/)
   })
 
   it('refuses evidence that would collide with a bill in the books', () => {
@@ -694,7 +741,7 @@ describe('sponsor draws', () => {
     expect(state.advances[0]).toMatchObject({ drawn: '0', outstanding: '10000' })
     expect(state.draws[0]).toMatchObject({ status: 'confirmed', returned: '200' })
     // An earlier cancelled attempt moved nothing, so nothing of it came back.
-    const cancel = on('cancel-d0', 5, 'processor', { kind: 'cancel', attempt: 'd0' })
+    const cancel = on('cancel-d0', 5, 'bank-co', { kind: 'cancel', attempt: 'd0' })
     const retried = [...base, draw('d0', 's1', '200'), cancel, ...drawn.slice(base.length)]
     expect(run(...retried, reverse('dr-re', 'mv-d1', '200')).draws).toMatchObject([
       { id: 'd0', status: 'cancelled', returned: '0' },

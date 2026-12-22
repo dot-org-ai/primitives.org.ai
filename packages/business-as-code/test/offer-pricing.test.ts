@@ -132,6 +132,14 @@ describe('selectCatalog', () => {
     expect(() => selectCatalog(base, rule, { ...first, items: conflicting })).toThrow(/Conflicting/)
     expect(() => selectCatalog(base, rule, { ...first, source: 'other' })).toThrow(/source/)
     expect(() => selectCatalog(base, { ...rule, where: {} }, first)).toThrow(/Empty/)
+    const reserved = { ...first, items: [lookup('__proto__')] }
+    expect(() => selectCatalog(base, rule, reserved)).toThrow(
+      'Reserved name __proto__ at snapshot.items.0.capability'
+    )
+    const exceptions = JSON.parse('{"__proto__":{"kind":"exclude"}}')
+    expect(() => selectCatalog(base, { ...rule, exceptions }, first)).toThrow(
+      'Reserved name __proto__ at rule.exceptions'
+    )
   })
 })
 
@@ -330,6 +338,11 @@ describe('pinned pricing on a receipt', () => {
     expect(() => replay([...setup, quoted(q1, 5), shown(q1, 6, '1'), accepted(q1, 7)])).toThrow(
       /Shown terms differ/
     )
+  })
+
+  it('names a reserved offer reference when refusing it', () => {
+    const reserved = { ...price('odd', 5, basis), offer: '__proto__' } as PurchaseEvent
+    expect(() => replay([...setup, reserved])).toThrow('Reserved name __proto__ at price.offer')
   })
 
   it('blocks quoting on a missing cost basis', () => {

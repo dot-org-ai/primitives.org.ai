@@ -18,7 +18,7 @@ import type {
 
 // Generated histories. Every seed is fixed, so a failure names a history to replay.
 const scope = { tenant: 'app', startup: 'app', company: 'app-co', environment: 'live' } as const
-const host = { scope, observers: ['bank'] }
+const host = { scope, observers: ['processor', 'bank'] }
 const usd = (amount: number | bigint) => ({ currency: 'USD', amount: String(amount) })
 
 /** Mulberry32. Deterministic across platforms. */
@@ -99,7 +99,7 @@ const opening: Draft[] = [
     kind: 'collection',
     seller: 'app-co',
     supplier: 'db-co',
-    collector: 'payments-co',
+    collector: 'processor',
     currency: 'USD',
     limitBasisPoints: 6111,
   }),
@@ -129,6 +129,8 @@ function settle(seed: number, length: number) {
     const sale = id('s')
     const moves = accepted.flatMap((event) => ('evidence' in event ? [event.evidence] : []))
     const movement = pick([...moves, 'none'])
+    const kindOf = (evidence: string) =>
+      accepted.find((event) => 'evidence' in event && event.evidence === evidence)?.kind
     const attempts = accepted.flatMap((event) =>
       event.kind === 'allocate' ? [event.allocation] : event.kind === 'draw' ? [event.draw] : []
     )
@@ -153,12 +155,12 @@ function settle(seed: number, length: number) {
           quote: 'q' + sale,
           seller: scope,
           account: 'acct',
-          collector: 'bank',
+          collector: 'processor',
           price: usd(saleOf(sale)),
         },
       }),
       () => ({
-        ...bank,
+        by: pick(['processor', 'processor', 'processor', 'bank']),
         kind: 'charge',
         sale,
         seller: 'app-co',
@@ -188,7 +190,7 @@ function settle(seed: number, length: number) {
       () => ({ by: 'studio', kind: 'withdraw', credit: id('c'), price: some() }),
       () => allocate('studio', { kind: 'credit', credit: id('c') }),
       () => allocate('app-co', { kind: 'invoice', invoice: 'i' + i }),
-      () => allocate('payments-co', { kind: 'sale', sale, authorization: 'collecting' }),
+      () => allocate('processor', { kind: 'sale', sale, authorization: 'collecting' }),
       () => {
         // Usually the exact share, sometimes a wrong amount.
         const price = usd(Math.floor((saleOf(sale) * 777) / 10000) + pick([0, 0, 0, 1]))
@@ -214,7 +216,13 @@ function settle(seed: number, length: number) {
       }),
       () => ({ ...bank, kind: 'cancel', attempt }),
       () => ({ ...bank, kind: 'remit', obligation: id('o'), evidence, price: some() }),
-      () => ({ ...bank, kind: 'reverse', movement, evidence, price: some() }),
+      () => ({
+        by: movement !== 'none' && kindOf(movement) === 'charge' ? 'processor' : bank.by,
+        kind: 'reverse',
+        movement,
+        evidence,
+        price: some(),
+      }),
     ])()
   }
   return { ...grow(length, draft, replay), r }
@@ -489,7 +497,22 @@ describe('generated purchases', () => {
       for (const [act, amount] of sold) expect(amount <= allowed.get(act)!).toBe(true)
       for (const receipt of receipts) {
         const { mandate, quote } = receipt
-        expect(compareReceipt({ mandate, quote }, receipt)).toEqual([])
+        const records = [
+          { origin: null, results: receipt.results },
+          { origin: 'qa', results: receipt.results },
+        ]
+        expect(compareReceipt({ mandate, quote, records }, receipt)).toEqual([])
+        // Hide any one result and renumber the rest. Only a separate record shows it.
+        for (const hidden of receipt.results) {
+          const results = receipt.results
+            .filter((row) => row !== hidden)
+            .map((row, i) => ({ ...row, position: i + 1 }))
+          const passed = results.at(-1)?.passed
+          const delivery = passed === undefined ? 'open' : passed ? 'met' : 'failed'
+          const forged = { ...receipt, results, resultCount: results.length, delivery } as const
+          expect(compareReceipt({ mandate, quote }, forged)).toEqual([])
+          expect(compareReceipt({ mandate, quote, records }, forged)).toHaveLength(2)
+        }
         expect(receipt.payment?.price ?? quote.price).toEqual(quote.price)
       }
       expect(replay(redeliver(events, r))).toEqual(state)
@@ -594,12 +617,12 @@ describe('long histories', () => {
           quote: 'q' + i,
           seller: scope,
           account: 'acct',
-          collector: 'bank',
+          collector: 'processor',
           price: usd(100),
         },
       },
       {
-        by: 'bank',
+        by: 'processor',
         kind: 'charge',
         sale: 's' + i,
         seller: 'app-co',
@@ -622,7 +645,7 @@ describe('long histories', () => {
         },
       },
       {
-        by: 'payments-co',
+        by: 'processor',
         kind: 'allocate',
         allocation: {
           id: 'a' + i,
