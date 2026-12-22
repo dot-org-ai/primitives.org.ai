@@ -85,7 +85,7 @@ const arr = calculateARR(mrr)
 // Customer Lifetime Value
 // churnRate is a monthly fraction (0.05 is 5%). To pass a percentage, use customerChurnRate.
 const ltv = calculateLTVMetric({ arpu: 99, grossMargin: 80, churnRate: 0.05 }).value
-// Average revenue / churn rate
+// (Average revenue × gross margin) / churn rate
 
 // Customer Acquisition Cost
 const cac = calculateCAC(marketingSpend, newCustomers)

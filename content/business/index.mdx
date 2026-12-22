@@ -17,351 +17,204 @@ Business-as-Code makes these processes:
 - **Executable**: AI and humans execute processes through the same runtime
 
 ```typescript
-import { business, team, process, role } from 'business-as-code'
+import { Business } from 'business-as-code'
 
-const startupCo = business({
+const startupCo = Business({
   name: 'startup-co',
-
+  mission: 'Help small shops sell online',
+  values: ['Speed', 'Honesty'],
   structure: {
-    departments: [engineering, product, operations],
-    hierarchy: 'flat',
-    decisionMaking: 'distributed',
+    departments: [
+      { name: 'Engineering', head: 'Jane Smith', members: ['Alice', 'Bob'], budget: 500_000 },
+      { name: 'Operations', head: 'John Doe', members: ['Carol'], budget: 200_000 },
+    ],
   },
-
-  teams: [
-    team({
-      name: 'engineering',
-      roles: [
-        role('engineer', { type: 'human', count: '5-10' }),
-        role('code-reviewer', { type: 'agent', count: 2 }),
-        role('devops', { type: 'hybrid', ratio: '1:1' }),
-      ],
-    }),
-  ],
-
-  processes: [
-    hiringProcess,
-    onboardingProcess,
-    deploymentProcess,
-    incidentResponseProcess,
-  ],
-
-  policies: [
-    expensePolicy,
-    remoteWorkPolicy,
-    securityPolicy,
-  ],
 })
 ```
 
 ## Defining Teams
 
-Teams mix human and AI roles:
+Teams mix human and AI roles. A role says what its holder may do, whether that is a person or an agent:
 
 ```typescript
-const supportTeam = team({
-  name: 'customer-support',
+import { canApproveRequest, hasPermission, type BusinessRole } from 'business-as-code'
 
-  roles: [
-    role('support-agent', {
-      type: 'agent',
-      count: 10,
-      capabilities: [answerQuestions, createTickets, escalate],
-      availability: '24/7',
-    }),
+const supportAgent: BusinessRole = {
+  id: 'support-agent',
+  name: 'Support agent',
+  type: 'agent',
+  description: 'Answers customer questions',
+  skills: ['Product knowledge'],
+  workerType: 'ai',
+  permissions: { ticket: ['read', 'act:reply'] },
+  canHandle: ['question'],
+}
 
-    role('support-specialist', {
-      type: 'human',
-      count: 3,
-      handles: ['escalations', 'complex-issues', 'vip-customers'],
-      availability: 'business-hours',
-    }),
+const supportManager: BusinessRole = {
+  id: 'support-manager',
+  name: 'Support manager',
+  type: 'manager',
+  description: 'Handles escalations and refunds',
+  skills: ['Coaching'],
+  workerType: 'human',
+  permissions: { ticket: ['manage'] },
+  canHandle: ['question', 'escalation'],
+  canApprove: ['refund'],
+}
 
-    role('support-manager', {
-      type: 'human',
-      count: 1,
-      responsibilities: ['team-performance', 'process-improvement', 'hiring'],
-    }),
-  ],
+hasPermission(supportAgent, 'ticket', 'act:reply') // true
+canApproveRequest(supportAgent, 'refund') // false
+canApproveRequest(supportManager, 'refund') // true
+```
 
-  workflows: {
-    incoming: ticketTriageWorkflow,
-    escalation: escalationWorkflow,
-    resolution: resolutionWorkflow,
-  },
+Route each kind of task to a role with rules:
 
-  metrics: {
-    track: ['response-time', 'resolution-rate', 'satisfaction'],
-    targets: {
-      responseTime: '< 5 minutes',
-      resolutionRate: '> 90%',
-      satisfaction: '> 4.5',
-    },
-  },
-})
+```typescript
+import { findRoleForTask, type TaskRoutingRule } from 'business-as-code'
+
+const routing: TaskRoutingRule[] = [
+  { taskType: 'refund', requiredRole: 'agent', escalateAbove: 100, escalateTo: 'manager' },
+  { taskType: 'refund', requiredRole: 'manager' },
+]
+
+findRoleForTask('refund', routing, { amount: 50 })?.requiredRole // 'agent'
+findRoleForTask('refund', routing, { amount: 500 })?.requiredRole // 'manager'
 ```
 
 ## Business Processes
 
-Define processes as executable workflows:
+Define the parts of the business and the checks that prove each one works. A part can require other parts:
 
 ```typescript
-const hiringProcess = process({
-  name: 'hiring',
+import { defineOperations, evaluateOperations } from 'business-as-code'
 
-  stages: [
-    stage('sourcing', {
-      owner: 'recruiter-agent',
-      tasks: [
-        task('post-job', postJobToBoards),
-        task('source-candidates', sourceCandidates),
-        task('initial-screen', screenResumes),
-      ],
-      output: 'qualified-candidates',
-    }),
-
-    stage('interviewing', {
-      owner: 'hiring-manager',
-      tasks: [
-        task('schedule-interviews', scheduleInterviews),
-        task('conduct-interviews', conductInterviews),
-        task('collect-feedback', collectFeedback),
-      ],
-      output: 'interview-feedback',
-    }),
-
-    stage('decision', {
-      owner: 'hiring-committee',
-      tasks: [
-        task('review-candidates', reviewCandidates),
-        task('make-decision', makeHiringDecision),
-        task('generate-offer', generateOffer),
-      ],
-      output: 'offer-decision',
-    }),
-
-    stage('closing', {
-      owner: 'recruiter-agent',
-      tasks: [
-        task('extend-offer', extendOffer),
-        task('negotiate', handleNegotiation),
-        task('complete-hire', completeHire),
-      ],
-      output: 'hired-employee',
-    }),
-  ],
-
-  sla: {
-    totalDuration: '< 30 days',
-    stageTimeouts: {
-      sourcing: '7 days',
-      interviewing: '14 days',
-      decision: '3 days',
-      closing: '7 days',
-    },
+const hiring = defineOperations({
+  id: 'hiring',
+  version: '1',
+  parts: {
+    sourcing: { kind: 'process', checks: ['candidates-found'] },
+    interviewing: { kind: 'process', checks: ['feedback-collected'], requires: ['sourcing'] },
+    offer: { kind: 'process', checks: ['offer-approved'], requires: ['interviewing'] },
   },
 })
+
+const report = evaluateOperations(hiring, [
+  { id: 'candidates-found', status: 'pass' },
+  { id: 'feedback-collected', status: 'fail' },
+])
+
+report.parts['sourcing']?.status // 'pass'
+report.parts['offer']?.status // 'fail', because interviewing failed
 ```
+
+You run the checks and supply the results. To run the steps themselves, use [`ai-workflows`](/packages/ai-workflows).
 
 ## Policies and Rules
 
-Encode business rules as executable policies:
+Encode approval limits as data, then ask who must approve a request:
 
 ```typescript
-const expensePolicy = policy({
-  name: 'expense-approval',
+import { getApprovalChainForRequest, type Organization } from 'business-as-code'
 
-  rules: [
-    rule('auto-approve-small', {
-      when: 'amount <= 100',
-      then: 'auto-approve',
-    }),
-
-    rule('manager-approval', {
-      when: 'amount > 100 AND amount <= 1000',
-      then: 'require-approval',
-      from: 'direct-manager',
-    }),
-
-    rule('director-approval', {
-      when: 'amount > 1000 AND amount <= 10000',
-      then: 'require-approval',
-      from: 'department-director',
-    }),
-
-    rule('cfo-approval', {
-      when: 'amount > 10000',
-      then: 'require-approval',
-      from: 'cfo',
-    }),
-
-    rule('category-restrictions', {
-      when: 'category = travel',
-      then: 'require-receipt',
-      validate: 'receipt-matches-amount',
-    }),
+const acme: Organization = {
+  id: 'acme',
+  name: 'Acme Corp',
+  approvalChains: [
+    {
+      id: 'expenses',
+      name: 'Expense approval',
+      type: 'expense',
+      levels: [
+        { threshold: 1000, approvers: [{ type: 'direct-manager' }] },
+        { threshold: 10000, approvers: [{ type: 'role', roleId: 'director' }] },
+        { threshold: Infinity, approvers: [{ type: 'role', roleId: 'cfo' }] },
+      ],
+    },
   ],
+}
 
-  exceptions: {
-    allowedBy: ['cfo', 'ceo'],
-    requiresJustification: true,
-    logged: true,
-  },
-})
+getApprovalChainForRequest(acme, 'expense', 400) // the direct manager
+getApprovalChainForRequest(acme, 'expense', 50000) // the CFO
 ```
+
+Each limit includes its own amount. `Infinity` covers everything above the other limits.
 
 ## Organizational Structure
 
-Define how teams relate to each other:
+Define how teams relate to each other. Each position names the position it reports to:
 
 ```typescript
-const orgStructure = organization({
-  name: 'acme-corp',
+import { findManager, resolvePermissions } from 'business-as-code'
 
+const structured: Organization = {
+  ...acme,
+  roles: [supportAgent, supportManager],
   departments: [
-    department({
-      name: 'engineering',
-      head: 'vp-engineering',
-      teams: [platformTeam, productTeam, infraTeam],
-      budget: 'quarterly-allocation',
-    }),
-
-    department({
-      name: 'product',
-      head: 'vp-product',
-      teams: [productManagement, design, research],
-    }),
-
-    department({
-      name: 'operations',
-      head: 'coo',
-      teams: [supportTeam, financeTeam, hrTeam],
-    }),
-  ],
-
-  crossFunctional: [
-    squad({
-      name: 'growth',
-      members: ['product', 'engineering', 'marketing'],
-      mission: 'Increase user acquisition and retention',
-    }),
-  ],
-
-  governance: {
-    decisions: {
-      strategic: { level: 'executive', quorum: 'majority' },
-      tactical: { level: 'department', owner: 'head' },
-      operational: { level: 'team', owner: 'lead' },
+    {
+      id: 'operations',
+      name: 'Operations',
+      teams: [
+        {
+          id: 'support',
+          name: 'Support',
+          positions: [
+            { id: 'lead', title: 'Support manager', roleId: 'support-manager', workerId: 'jo' },
+            {
+              id: 'desk',
+              title: 'Support agent',
+              roleId: 'support-agent',
+              workerId: 'support-bot',
+              reportsTo: 'lead',
+            },
+          ],
+        },
+      ],
     },
-  },
-})
-```
-
-## Composing Micro-Businesses
-
-Build larger organizations from smaller units:
-
-```typescript
-// A micro-business is a self-contained unit
-const contentFactory = microBusiness({
-  name: 'content-factory',
-
-  services: [
-    blogWritingService,
-    socialMediaService,
-    videoScriptService,
   ],
+}
 
-  team: contentTeam,
-
-  economics: {
-    costStructure: 'per-piece',
-    pricing: 'market-rate',
-    margin: '40%',
-  },
-})
-
-// Compose into larger business
-const mediaCompany = business({
-  name: 'media-company',
-
-  units: [
-    contentFactory,
-    distributionUnit,
-    analyticsUnit,
-  ],
-
-  integration: {
-    workflow: contentToDistributionWorkflow,
-    dataFlow: 'analytics-feeds-content',
-  },
-})
+findManager(structured, 'desk')?.workerId // 'jo'
+resolvePermissions(structured, 'desk')?.permissions // { ticket: ['read', 'act:reply'] }
 ```
 
 ## Audit and Compliance
 
-Every action is logged and auditable:
-
-```typescript
-const auditedBusiness = business({
-  name: 'regulated-co',
-
-  compliance: {
-    frameworks: ['SOC2', 'GDPR', 'HIPAA'],
-
-    audit: {
-      logAll: ['decisions', 'approvals', 'data-access'],
-      retention: '7 years',
-      immutable: true,
-    },
-
-    controls: [
-      control('access-review', { frequency: 'quarterly' }),
-      control('separation-of-duties', { enforce: true }),
-      control('data-encryption', { atRest: true, inTransit: true }),
-    ],
-  },
-})
-
-// Query audit log
-const auditLog = await auditedBusiness.audit.query({
-  action: 'expense-approved',
-  amount: { gt: 10000 },
-  period: 'last-quarter',
-})
-```
+Record who proposed a change and who approved it. See [`business-as-code/changes`](/packages/business-as-code) in the package documentation. The [`human-in-the-loop`](/packages/human-in-the-loop) package collects the approvals.
 
 ## Continuous Improvement
 
-Businesses evolve and improve:
+Set [goals](/goal) with measurable results, then compare each period's measurements with them:
 
 ```typescript
-const evolvingBusiness = business({
-  name: 'learning-org',
+import { evaluateObjectives } from 'business-as-code/objectives'
 
-  improvement: {
-    // Track metrics
-    metrics: {
-      operational: ['cycle-time', 'error-rate', 'throughput'],
-      financial: ['revenue', 'margin', 'cac', 'ltv'],
-      people: ['satisfaction', 'retention', 'productivity'],
-    },
-
-    // Review cadence
-    reviews: {
-      weekly: 'team-retrospectives',
-      monthly: 'process-reviews',
-      quarterly: 'strategic-reviews',
-    },
-
-    // Experiment with changes
-    experiments: {
-      enabled: true,
-      scope: ['processes', 'policies', 'team-structure'],
-      governance: 'opt-in-with-rollback',
-    },
+const [satisfaction] = evaluateObjectives(
+  {
+    $type: 'ObjectiveGraph',
+    period: '2026-Q4',
+    objectives: [
+      {
+        id: 'service',
+        level: 'team',
+        owner: 'Support',
+        objective: 'Keep customers happy',
+        keyResults: [{ id: 'csat', metric: 'satisfaction', atLeast: 4.5, minObservations: 50 }],
+      },
+    ],
   },
-})
+  [
+    {
+      owner: 'Support',
+      metric: 'satisfaction',
+      period: '2026-Q4',
+      value: 4.7,
+      observations: 120,
+      source: 'survey://support/2026-Q4',
+    },
+  ]
+)
+
+satisfaction?.status // 'met'
 ```
 
 ## Package

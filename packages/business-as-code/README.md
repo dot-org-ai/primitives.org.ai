@@ -1320,43 +1320,23 @@ Market intelligence entities.
 
 ```typescript
 import {
-  // Entity definitions (Noun pattern)
-  Business, Vision, Value,                    // business
-  Organization, Department, Team,              // organization
-  Goal, OKR, KeyResult, KPI, Metric,          // goals
-  Product, Service, Feature, PricingPlan,      // offerings
-  Process, Workflow, Policy,                   // operations
-  Budget, Revenue, Expense, Investment,        // financials
-  Customer, Account, Contact, Segment,         // customers
-  Deal, Pipeline, Contract, Subscription,      // sales
-  Campaign, Lead, Audience, Content, Funnel,   // marketing
-  Partner, Vendor, Affiliate, Partnership,     // partnerships
-  Agreement, License, Compliance,              // legal
-  Risk, Mitigation, Incident, Control,         // risk
-  Project, Task, Milestone, Sprint, Epic,      // projects
-  Meeting, Decision, ActionItem, Feedback,     // communication
-  Asset, Inventory, Equipment, Facility,       // assets
-  Market, Competitor, Trend, Opportunity,      // market
-
-  // All entities by category
-  AllBusinessEntities,
-  BusinessEntityCategories,
-
-  // Flat entity access
-  Entities,
+  Entities, // every entity, by name
+  AllBusinessEntities, // the same entities, by category
+  BusinessEntityCategories, // the category names
 } from 'business-as-code'
 
 // Access entity definitions
-console.log(Business.properties)  // Property definitions
-console.log(Business.actions)     // Available actions
-console.log(Business.events)      // Possible events
+const { Customer, Deal } = Entities
+console.log(Customer.properties) // Property definitions
+console.log(Customer.actions) // Available actions
+console.log(Deal.events) // Possible events
 
-// All 16 entity categories
+// All 17 entity categories
 console.log(AllBusinessEntities.business)       // Business, Vision, Value
 console.log(AllBusinessEntities.organization)   // Organization, Department, Team, Position, Role, Worker
 console.log(AllBusinessEntities.goals)          // Goal, OKR, KeyResult, KPI, Metric, Initiative
 console.log(AllBusinessEntities.offerings)      // Product, Service, Feature, PricingPlan, RoadmapItem
-console.log(AllBusinessEntities.operations)     // Process, ProcessStep, Workflow, WorkflowAction, WorkflowRun, Policy
+console.log(AllBusinessEntities.operations)     // Process, ProcessStep, Workflow, WorkflowAction, WorkflowRun, Policy, Change, Setting
 console.log(AllBusinessEntities.financials)     // Budget, Revenue, Expense, Investment, FinancialPeriod, Forecast
 console.log(AllBusinessEntities.customers)      // Customer, Account, Contact, Segment, Persona, Interaction
 console.log(AllBusinessEntities.sales)          // Deal, Pipeline, Stage, Contract, Subscription, Quote, Order, Invoice
@@ -1365,6 +1345,7 @@ console.log(AllBusinessEntities.partnerships)   // Partner, Vendor, Affiliate, P
 console.log(AllBusinessEntities.legal)          // Agreement, License, IntellectualProperty, Compliance, LegalPolicy, Trademark
 console.log(AllBusinessEntities.risk)           // Risk, Mitigation, Incident, Control, Assessment, Issue
 console.log(AllBusinessEntities.projects)       // Project, Task, Milestone, Sprint, Deliverable, Epic, Story, Resource
+console.log(AllBusinessEntities.planning)       // WorkItem, WorkItemComment, WorkItemEvent, Comment, Event, Plan
 console.log(AllBusinessEntities.communication)  // Meeting, Decision, ActionItem, Announcement, Feedback, Discussion
 console.log(AllBusinessEntities.assets)         // Asset, Inventory, Equipment, Facility, Software, DataAsset
 console.log(AllBusinessEntities.market)         // Market, Competitor, Trend, Opportunity, SWOT, Industry
