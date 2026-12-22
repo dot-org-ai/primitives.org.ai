@@ -1,9 +1,23 @@
 ---
 "ai-workflows": patch
-"digital-objects": patch
+"digital-objects": minor
 ---
 
-- Workflows: storing an artifact under a key that exists replaces it on every database provider.
-  Providers that reject duplicate ids made it fail.
-- Digital objects: the ai-database adapter rejects `create()` for an id that exists. The memory
-  provider replaced the record.
+- Workflows: storing an artifact under a key that exists replaces it on every database provider,
+  also when several callers store the key for the first time at once. Providers that reject duplicate
+  ids made it fail. The digital-objects adapter does the same, and refuses a key that is the id of
+  another kind of thing, such as a workflow.
+- Digital objects: **behavior change:** `create()` rejects an id that exists, in the memory provider
+  and in the ai-database adapter, as `NS` already did. They replaced the thing. Use `update()` to
+  change a thing, or `put()` to replace it. Ids are unique across nouns, so `create('Page', data, id)`
+  also fails when a `Post` has that id.
+- Digital objects: restoring a snapshot, replaying a write-ahead log and importing JSONL replace
+  things that exist on every provider. They failed on `NS`. If the new thing is not valid or cannot
+  be stored, the old one stays.
+- Digital objects: add `put(noun, data, id)`, which creates a thing or replaces all of it in one
+  step, to `MemoryProvider`, `NS` (`PUT /things/:id`) and `NSClient`. It is optional in
+  `DigitalObjectsProvider`. `putThing()` uses it, and works with providers that do not have it.
+  `NSClient` needs it on the server for restores and imports, so deploy `NS` first.
+- Digital objects: `update()` and `updateMany()` of `NS` never set `updatedAt` before `createdAt`.
+- Digital objects: a thing that is deleted and created again in the same millisecond gets a later
+  `createdAt`, so that undo in `ai-database` cannot mistake one for the other.

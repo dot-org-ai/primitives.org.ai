@@ -10,6 +10,7 @@
  */
 
 import { RpcTarget } from 'cloudflare:workers'
+import { assertTimezone } from '../cron-parser.js'
 import { parseEvent } from '../event-dispatch.js'
 import { setLocalTimeout } from '../local-timer.js'
 import { getLogger } from '../logger.js'
@@ -18,6 +19,7 @@ import { registerTimer, unregisterTimer } from '../timer-registry.js'
 import type {
   DependencyConfig,
   ScheduleInterval,
+  ScheduleRegistration,
   WorkflowContext,
   WorkflowOptions,
   WorkflowState,
@@ -154,7 +156,9 @@ export class WorkflowEntry {
     private readonly setup: Setup,
     private readonly options: WorkflowOptions = {},
     name?: string,
-    private readonly declared: SerializableWorkflowDefinition | undefined = undefined
+    private readonly declared: SerializableWorkflowDefinition | undefined = undefined,
+    /** Schedules that `$.every` cannot express, such as those with a timezone */
+    private readonly schedules: readonly ScheduleRegistration[] = []
   ) {
     // Handlers may mutate nested context, so keep a private copy for restart().
     this.initialContext = options.context && copyValue(options.context)
@@ -233,7 +237,7 @@ export class WorkflowEntry {
       ...this.options,
       ...(this.initialContext && { context: this.initialContext }),
     }
-    const entry = new WorkflowEntry(id, this.setup, options, name, this.declared)
+    const entry = new WorkflowEntry(id, this.setup, options, name, this.declared, this.schedules)
     entry.replaceContext(copyValue(this.instance.state.context))
     return entry
   }
@@ -385,6 +389,8 @@ export class WorkflowEntry {
     }
     const instance = Workflow(this.setup, options, observer)
 
+    instance.definition.schedules.push(...this.schedules)
+
     // A declared event or schedule has no handler to call. Deliveries still
     // reach history and subscribers.
     const handler = () => {}
@@ -469,6 +475,16 @@ export function assertEventName(event: unknown): asserts event is string {
   }
 }
 
+function timezoneProblem(timezone: unknown): string | null {
+  if (timezone === undefined) return null
+  try {
+    assertTimezone(timezone as string)
+    return null
+  } catch {
+    return `has an unknown timezone "${String(timezone)}"`
+  }
+}
+
 function scheduleProblem(schedule: unknown): string | null {
   if (!isRecord(schedule)) return 'must be an object'
   switch (schedule['type']) {
@@ -482,7 +498,8 @@ function scheduleProblem(schedule: unknown): string | null {
       return valid ? null : 'value must be a positive number'
     }
     case 'cron':
-      return typeof schedule['expression'] === 'string' ? null : 'expression must be a string'
+      if (typeof schedule['expression'] !== 'string') return 'expression must be a string'
+      return timezoneProblem(schedule['timezone'])
     case 'natural':
       return typeof schedule['description'] === 'string' ? null : 'description must be a string'
     default:

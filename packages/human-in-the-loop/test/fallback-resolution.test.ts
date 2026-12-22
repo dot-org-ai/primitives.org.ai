@@ -648,6 +648,26 @@ describe('Fallback Resolution Patterns', () => {
     })
 
     describe('Dashboard Data', () => {
+      it('does not count refusals that contain the word approved', () => {
+        const decisions = ['approved', 'disapproved', 'not approved', 'unapproved']
+        decisions.forEach((decision, index) =>
+          logger.logDecision({
+            decisionMaker: 'ann@example.com',
+            decision,
+            context: {
+              requestId: `req_refusal_${index}`,
+              requestType: 'approval',
+              inputData: {},
+              timestamp: new Date(),
+            },
+          })
+        )
+
+        expect(analytics.getDashboardData().approvalRate).toBe(0.25)
+        const { approvalsByDay } = analytics.detectTimePatterns('ann@example.com')
+        expect(Object.values(approvalsByDay).reduce((sum, count) => sum + count)).toBe(1)
+      })
+
       it('should provide summary statistics for dashboard', () => {
         // Log various decisions
         logger.logDecision({

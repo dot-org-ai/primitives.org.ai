@@ -657,6 +657,11 @@ export interface DashboardData {
   topDecisionMakers: Array<{ name: string; count: number }>
 }
 
+/** Whether a logged decision approves. "disapproved" and "not approved" do not. */
+function isApproval(decision: string): boolean {
+  return /^\s*approv/i.test(decision)
+}
+
 /**
  * Decision Analytics for pattern detection
  */
@@ -694,9 +699,7 @@ export class DecisionAnalytics {
     }
 
     // Detect consistent approval pattern
-    const approvals = filteredDecisions.filter(
-      (d) => d.decision.toLowerCase().includes('approv') || d.decision.toLowerCase() === 'approved'
-    )
+    const approvals = filteredDecisions.filter((d) => isApproval(d.decision))
 
     if (approvals.length >= minOccurrences) {
       patterns.push({
@@ -730,10 +733,7 @@ export class DecisionAnalytics {
     const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
     for (const decision of decisions) {
-      if (
-        decision.decision.toLowerCase().includes('approv') ||
-        decision.decision.toLowerCase() === 'approved'
-      ) {
+      if (isApproval(decision.decision)) {
         // Use the context timestamp (when request was made) for time-based patterns
         const dayIndex = decision.context.timestamp.getDay()
         const day = dayNames[dayIndex]
@@ -787,9 +787,7 @@ export class DecisionAnalytics {
   getDashboardData(): DashboardData {
     const decisions = this.logger.getAllDecisions()
 
-    const approvals = decisions.filter(
-      (d) => d.decision.toLowerCase().includes('approv') || d.decision.toLowerCase() === 'approved'
-    )
+    const approvals = decisions.filter((d) => isApproval(d.decision))
 
     const overrides = decisions.filter((d) => d.isOverride)
 

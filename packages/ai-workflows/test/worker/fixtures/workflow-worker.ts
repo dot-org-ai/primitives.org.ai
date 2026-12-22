@@ -139,6 +139,7 @@ const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
 }
 
 export { WorkflowService } from '../../../src/worker.js'
+export { NS } from 'digital-objects/ns'
 
 // Miniflare reports the errored terminal status but drops the exception and its history.
 // Record the actual exception in local test storage and propagate it to the runtime.

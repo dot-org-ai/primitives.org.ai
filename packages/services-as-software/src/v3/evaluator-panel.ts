@@ -47,6 +47,7 @@
 import { generateObject, type LanguageModelV3 } from 'ai-functions'
 import {
   ask as workerAsk,
+  readApprovalDecision,
   type Worker as DigitalWorker,
   type WorkerDispatcher,
   type WorkerAskInput,
@@ -440,17 +441,21 @@ function synthesizeAgentWorker(
  * - Synthesized-agent path: `generateObject({ schema: VerdictSchema })`
  *   returns the parsed object directly.
  * - External-worker path (Person / custom Agent): the dispatcher may
- *   return a string ("approve, looks good") or a `{ verdict, rationale }`
- *   object. We accept either: a string is normalized to
- *   `{ verdict: 'approve', rationale: <string> }` unless it parses as
- *   `'reject'`. This keeps the Person path practical without forcing the
- *   resolver to know the panel's internal schema.
+ *   return a string ("approve, looks good", with any reason on the next line) or a `{ verdict, rationale }`
+ *   object. We accept either: a string approves only when it clearly says so.
+ *   Anything else, including an unclear answer, is a rejection whose rationale
+ *   quotes the answer, so the panel never approves what nobody approved.
  */
 function coerceVerdict(raw: unknown): z.infer<typeof VerdictSchema> {
   if (typeof raw === 'string') {
-    const lowered = raw.trim().toLowerCase()
-    const isReject = lowered.startsWith('reject') || lowered.startsWith('no')
-    return { verdict: isReject ? 'reject' : 'approve', rationale: raw }
+    const { approved } = readApprovalDecision(raw)
+    if (approved === undefined) {
+      return {
+        verdict: 'reject',
+        rationale: `(unclear) no clear decision, defaulting to reject: ${raw}`,
+      }
+    }
+    return { verdict: approved ? 'approve' : 'reject', rationale: raw }
   }
   return VerdictSchema.parse(raw)
 }

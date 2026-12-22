@@ -142,6 +142,109 @@ describe('decisions', () => {
   })
 })
 
+describe('who can decide, and until when', () => {
+  type Service = HumanReviewServiceCore
+  const decisions: [string, (service: Service, id: string) => Promise<unknown>][] = [
+    ['approve', (service, id) => service.approve(id, { decidedBy: 'reviewer' })],
+    ['reject', (service, id) => service.reject(id, { decidedBy: 'reviewer', reason: 'No' })],
+  ]
+
+  it.each(['completed', 'rejected', 'approved', '', undefined])(
+    'does not let updateStatus() set %j, which records no decision',
+    async (status) => {
+      const service = open(base)
+      const { id } = await service.requestReview({ ...params, assignee: 'reviewer' })
+      for (const respondedBy of [undefined, 'reviewer']) {
+        await expect(service.updateStatus(id, status as never, respondedBy)).rejects.toThrow(
+          /Invalid status/
+        )
+      }
+      expect(await service.getRequest(id)).toMatchObject({ status: 'pending' })
+      expect(await service.getDecision(id)).toBeNull()
+    }
+  )
+
+  it.each([[[]], [''], [' '], [['reviewer', '']], [null], [undefined], [7]])(
+    'refuses %j as a reviewer',
+    async (nobody) => {
+      const service = open(base)
+      const { id } = await service.requestReview({ ...params, assignee: 'reviewer' })
+      const message = /at least one reviewer/
+      await expect(service.assign(id, nobody as never)).rejects.toThrow(message)
+      await expect(service.escalate(id, { to: nobody as never })).rejects.toThrow(message)
+      if (nobody !== undefined) {
+        const request = { ...params, assignee: nobody as never }
+        await expect(service.requestReview(request)).rejects.toThrow(message)
+      }
+      await expect(service.approve(id, { decidedBy: 'stranger' })).rejects.toThrow('assigned')
+    }
+  )
+
+  it('lets nobody decide a stored review whose list of reviewers is empty', async () => {
+    const service = open(base)
+    const { id } = await service.requestReview(params)
+    await runInDurableObject(owner(base), async (_, state) => {
+      const record = await state.storage.get<object>(`review:${id}`)
+      await state.storage.put(`review:${id}`, { ...record, holder: [] })
+    })
+    const result = await restarted(base, (state) => state.approve(id, { decidedBy: 'x' }))
+    expect(result).toMatchObject({ denied: expect.stringContaining('assigned') })
+  })
+
+  it.each([undefined, '', ' '])('refuses a decision by %j', async (decidedBy) => {
+    const service = open(base)
+    const { id } = await service.requestReview(params)
+    const message = 'decidedBy is required'
+    const by = { decidedBy: decidedBy as string }
+    await expect(service.approve(id, by)).rejects.toThrow(message)
+    await expect(service.reject(id, { ...by, reason: 'No' })).rejects.toThrow(message)
+  })
+
+  describe.each(decisions)('%s', (_name, decide) => {
+    it.each(['cancelled', 'timeout'] as const)('refuses a %s review', async (status) => {
+      const service = open(base)
+      const { id } = await service.requestReview({ ...params, assignee: 'reviewer' })
+      await service.updateStatus(id, status)
+      await expect(decide(service, id)).rejects.toThrow(`Request already ${status}`)
+      await expect(service.updateStatus(id, 'pending')).rejects.toThrow('already')
+      await expect(service.assign(id, 'reviewer')).rejects.toThrow('already')
+      await expect(service.escalate(id, { to: 'reviewer' })).rejects.toThrow('already')
+      expect(await service.getDecision(id)).toBeNull()
+    })
+
+    it('refuses a review whose timeout has passed', async () => {
+      const service = open(base)
+      const before = await service.getQueueStats()
+      const { id, expiresAt } = await service.requestReview({ ...params, timeout: 20 })
+      expect(expiresAt).toBeInstanceOf(Date)
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      await expect(decide(service, id)).rejects.toThrow('Request already timeout')
+      await expect(service.updateStatus(id, 'in_progress')).rejects.toThrow('already')
+      // Pollers see it too, although nothing ran at the deadline
+      expect(await service.getRequest(id)).toMatchObject({ status: 'timeout' })
+      const pending = await service.getQueue({ filters: { status: ['pending'] } })
+      expect(pending.map((request) => request.id)).not.toContain(id)
+      expect((await service.getQueueStats()).pending).toBe(before.pending)
+    })
+
+    it('accepts a review before its timeout, or without one', async () => {
+      const service = open(base)
+      for (const timeout of [60_000, 0, undefined]) {
+        const { id } = await service.requestReview({
+          ...params,
+          ...(timeout !== undefined && { timeout }),
+        })
+        expect(await decide(service, id)).toMatchObject({ requestId: id })
+      }
+    })
+  })
+
+  it.each([-1, NaN, '5'])('refuses the timeout %j', async (timeout) => {
+    const request = { ...params, timeout: timeout as number }
+    await expect(open(base).requestReview(request)).rejects.toThrow('Invalid timeout')
+  })
+})
+
 describe('trusted scope', () => {
   const host = (scope?: unknown) =>
     new HumanReviewWorker(createExecutionContext(), { ...env, HUMAN_REVIEW_SCOPE: scope } as Env)

@@ -366,8 +366,10 @@ import {
   normalizeActionStatus,
   type ActionStatusType,
 } from 'digital-objects/action-status'
+import { CreationTimes } from 'digital-objects/creation-times'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from 'digital-objects/scope'
 import { MemoryProvider } from './memory-provider.js'
+import { validateEventPattern } from './validation.js'
 import { mergeEntity } from './merge-entity.js'
 import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
@@ -439,14 +441,25 @@ export interface HybridSearchResult extends SemanticSearchResult {
   $semanticRank: number
 }
 
-/** The methods that Workers RPC adds to a function passed as an argument. */
-interface RpcStubLifetime {
-  dup(): DatabaseEventHandler & Partial<RpcStubLifetime>
+/** A function passed over Workers RPC, which adds these methods. */
+interface RemoteHandler extends DatabaseEventHandler {
+  /** The property of the function itself, which the client answers */
+  readonly length: number & PromiseLike<number>
+  dup(): RemoteHandler
   [Symbol.dispose](): void
 }
 
 /** How long emitters wait for one subscriber's access check before that subscriber misses the event. */
 const DELIVERY_CHECK_MS = 5_000
+
+/**
+ * How long emitters wait for a handler passed over RPC, with its access check, before its
+ * subscription ends. All such handlers run at once, so this is also the limit for one event.
+ */
+const REMOTE_HANDLER_MS = 10_000
+
+/** A session that has not marked itself alive for this long has ended. */
+const SESSION_GONE_MS = 10_000
 
 /** The value of a promise, or undefined if it rejects or takes longer than `ms`. */
 async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
@@ -461,12 +474,111 @@ async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | und
   }
 }
 
+const HANDLER_TIMED_OUT = Symbol('handler timed out')
+
+/**
+ * A handler passed over RPC, which works only in the request that passed it.
+ *
+ * Within a Durable Object all callers count as one request. In a plain Worker each session is a
+ * request of its own, and the runtime runs nothing when it ends. A timer that belongs to the
+ * session therefore marks it as alive, so that others can tell that it has ended.
+ */
+class RemoteSubscriber {
+  static readonly #all = new Set<RemoteSubscriber>()
+
+  /** End the subscriptions of sessions that are over */
+  static sweep(): void {
+    for (const subscriber of RemoteSubscriber.#all) {
+      if (!subscriber.#isReachable()) subscriber.#dropIfGone()
+    }
+  }
+
+  readonly #stub: RemoteHandler
+  readonly #drop: () => void
+  #lastAlive = Date.now()
+  readonly #alive = setInterval(() => (this.#lastAlive = Date.now()), 1_000)
+
+  /** `drop` ends the subscription, and calls close() */
+  constructor(handler: RemoteHandler, drop: () => void) {
+    // RPC disposes a handler it passed when that call returns, so keep a duplicate
+    this.#stub = handler.dup()
+    this.#drop = drop
+    RemoteSubscriber.#all.add(this)
+  }
+
+  #isReachable(): boolean {
+    try {
+      this.#stub.dup()[Symbol.dispose]()
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  #dropIfGone(): void {
+    if (Date.now() - this.#lastAlive > SESSION_GONE_MS) this.#drop()
+  }
+
+  /**
+   * Whether the client still answers. The error of a call does not tell: if the client disconnects
+   * during the call, it looks like an error of the handler.
+   */
+  async #isConnected(): Promise<boolean> {
+    try {
+      await this.#stub.length
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Whether the subscription goes on. Rejects only if the handler itself fails. */
+  async #call(event: DeserializedEventRow, isAllowed: () => Promise<boolean>): Promise<boolean> {
+    if (!(await isAllowed())) return true
+    try {
+      await this.#stub(event)
+      return true
+    } catch (error) {
+      if (await this.#isConnected()) throw error
+      return false
+    }
+  }
+
+  /** Rejects only if the handler itself fails. */
+  async deliver(event: DeserializedEventRow, isAllowed: () => Promise<boolean>): Promise<void> {
+    if (!this.#isReachable()) return this.#dropIfGone()
+
+    // The timer belongs to the request that emits, and so does everything that waits here
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<typeof HANDLER_TIMED_OUT>((resolve) => {
+      timer = setTimeout(() => resolve(HANDLER_TIMED_OUT), REMOTE_HANDLER_MS)
+    })
+    try {
+      const goesOn = await Promise.race([this.#call(event, isAllowed), timeout])
+      if (goesOn === true) return
+      if (goesOn === HANDLER_TIMED_OUT)
+        console.warn(`[ai-database] Dropped an event handler that ran for ${REMOTE_HANDLER_MS} ms`)
+    } finally {
+      clearTimeout(timer)
+    }
+    this.#drop()
+  }
+
+  close(): void {
+    RemoteSubscriber.#all.delete(this)
+    // The timer of another request is not ours to clear. It ends with that request.
+    if (this.#isReachable()) clearInterval(this.#alive)
+    this.#stub[Symbol.dispose]()
+  }
+}
+
 /**
  * DatabaseServiceCore - RpcTarget wrapper around MemoryProvider
  *
  * Exposes all required methods as RPC-callable methods.
  * A host instantiates it with a grant, from configuration or an authenticated session.
  * The namespace stays fixed and access is checked on every call.
+ * Return a new instance to each caller, because the subscriptions end when a caller releases it.
  */
 export class DatabaseServiceCore extends RpcTarget {
   readonly #authorize: () => Promise<string>
@@ -673,34 +785,46 @@ export class DatabaseServiceCore extends RpcTarget {
   // ===========================================================================
 
   /**
-   * Subscribe to events matching a pattern
+   * Subscribe to events matching a pattern.
+   *
+   * A handler passed over RPC hears the events caused by calls on this same object, until its
+   * caller releases it or disconnects. Events of other callers reach it only if a Durable Object
+   * hosts this class, not a plain Worker. A handler that fails rejects the emit() or write that
+   * called it, but a lost connection does not, nor does a handler over RPC that takes longer than
+   * 10 seconds. Both end the subscription.
+   *
    * @returns Unsubscribe function ID (use unsubscribe() to remove)
    */
   async on(pattern: string, handler: DatabaseEventHandler): Promise<string> {
-    // Store handler and return ID for later unsubscription
-    type ProviderWithOn = MemoryProvider & {
-      on(pattern: string, handler: DatabaseEventHandler): () => void
-    }
     const provider = await this.#provider()
-    if ('on' in provider) {
-      const providerWithOn = provider as ProviderWithOn
-      // RPC disposes a handler it passed when this call returns, so keep a duplicate
-      const remote = handler as DatabaseEventHandler & Partial<RpcStubLifetime>
-      const kept = remote.dup?.() ?? remote
-      const unsubscribe = providerWithOn.on(pattern, async (event: DeserializedEventRow) => {
-        // A connection whose access was revoked stops hearing events
-        const allowed = await settleWithin(this.#authorize(), DELIVERY_CHECK_MS)
-        if (allowed !== undefined) await kept(event)
-      })
-      // Store unsubscribe function with unique ID
-      const handlerId = crypto.randomUUID()
-      this._eventHandlers.set(handlerId, () => {
-        unsubscribe()
-        if (kept !== remote) kept[Symbol.dispose]?.()
-      })
-      return handlerId
-    }
-    return ''
+    // Before anything is kept
+    validateEventPattern(pattern)
+    RemoteSubscriber.sweep()
+
+    const handlerId = crypto.randomUUID()
+    // Access can be revoked, and the handler removed, while an event is on its way
+    const isAllowed = async () =>
+      (await settleWithin(this.#authorize(), DELIVERY_CHECK_MS)) !== undefined &&
+      this._eventHandlers.has(handlerId)
+
+    const remote =
+      'dup' in handler
+        ? new RemoteSubscriber(handler as RemoteHandler, () => this.unsubscribe(handlerId))
+        : undefined
+    const stop = provider.on(
+      pattern,
+      async (row) => {
+        const event = row as unknown as DeserializedEventRow
+        if (remote) return remote.deliver(event, isAllowed)
+        if (await isAllowed()) await handler(event)
+      },
+      { selfLimiting: remote !== undefined }
+    )
+    this._eventHandlers.set(handlerId, () => {
+      stop()
+      remote?.close()
+    })
+    return handlerId
   }
 
   private _eventHandlers = new Map<string, () => void>()
@@ -710,10 +834,13 @@ export class DatabaseServiceCore extends RpcTarget {
    */
   unsubscribe(handlerId: string): void {
     const unsubscribe = this._eventHandlers.get(handlerId)
-    if (unsubscribe) {
-      unsubscribe()
-      this._eventHandlers.delete(handlerId)
-    }
+    this._eventHandlers.delete(handlerId)
+    unsubscribe?.()
+  }
+
+  /** Workers RPC calls this when the caller releases the service or disconnects. */
+  [Symbol.dispose](): void {
+    for (const handlerId of [...this._eventHandlers.keys()]) this.unsubscribe(handlerId)
   }
 
   /**
@@ -980,6 +1107,7 @@ export class DatabaseDO extends DurableObjectBase {
   private sql!: SqlStorage
   private schemas: SchemaRegistry
   private initialized = false
+  private creationTimes = new CreationTimes()
 
   // Pipeline state for R2 streaming
   private pipelineBuffer: Array<Record<string, unknown>> = []
@@ -1393,7 +1521,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     const record = this.schemas.prepareInsert(type, data ?? {})
-    const now = new Date().toISOString()
+    const now = new Date(this.creationTimes.next(id)).toISOString()
     const dataJson = JSON.stringify(record)
 
     this.sql.exec(
@@ -1496,13 +1624,17 @@ export class DatabaseDO extends DurableObjectBase {
    * and leave relationships alone.
    */
   private async handleUndoCreate(id: string, request: Request): Promise<Response> {
-    const { type, created_at } = (await request.json()) as { type?: string; created_at?: string }
+    const body: unknown = await request.json().catch(() => null)
+    const { type, created_at } = Object(body) as { type?: unknown; created_at?: unknown }
+    if (typeof type !== 'string' || typeof created_at !== 'string') {
+      return Response.json({ error: 'type and created_at are required' }, { status: 400 })
+    }
     const [row] = this.sql
       .exec(
         'SELECT * FROM _data WHERE id = ? AND type = ? AND created_at = ?',
         id,
-        type ?? '',
-        created_at ?? ''
+        type,
+        created_at
       )
       .toArray()
     if (!row) return Response.json({ deleted: false })
@@ -1514,6 +1646,7 @@ export class DatabaseDO extends DurableObjectBase {
   /** Delete a record and its embedding, and emit the event */
   private removeRecord(entity: ReturnType<DatabaseDO['deserializeDataRow']>, request?: Request) {
     const { id, type, data } = entity
+    this.creationTimes.deleted(id, entity.created_at)
     this.sql.exec('DELETE FROM _data WHERE id = ?', id)
     this.sql.exec('DELETE FROM _embeddings WHERE entity_type = ? AND entity_id = ?', type, id)
     this.emitEvent({
@@ -1577,8 +1710,9 @@ export class DatabaseDO extends DurableObjectBase {
       deleted.push(...nested)
 
       // Delete the entity
-      const exists = this.sql.exec('SELECT id FROM _data WHERE id = ?', toId).toArray()
-      if (exists.length > 0) {
+      const [exists] = this.sql.exec('SELECT created_at FROM _data WHERE id = ?', toId).toArray()
+      if (exists) {
+        this.creationTimes.deleted(toId, String((exists as DataRow).created_at))
         this.sql.exec('DELETE FROM _data WHERE id = ?', toId)
         this.sql.exec('DELETE FROM _rels WHERE from_id = ? OR to_id = ?', toId, toId)
         deleted.push(toId)

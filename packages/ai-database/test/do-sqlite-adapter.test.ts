@@ -20,6 +20,7 @@
  * dependency so the adapter remains testable in plain Node.
  */
 
+import { CreationTimes } from 'digital-objects/creation-times'
 import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
@@ -65,6 +66,7 @@ class MockDO {
   readonly entities = new Map<string, MockEntity>()
   readonly rels: MockRel[] = []
   readonly id: string
+  private readonly creationTimes = new CreationTimes()
 
   constructor(id: string) {
     this.id = id
@@ -88,7 +90,7 @@ class MockDO {
         if (this.entities.has(id)) {
           return jsonResponse({ error: 'Record with this id already exists' }, 409)
         }
-        const now = new Date().toISOString()
+        const now = new Date(this.creationTimes.next(id)).toISOString()
         const entity: MockEntity = {
           id,
           type: body.type,
@@ -130,6 +132,7 @@ class MockDO {
         }
         if (method === 'DELETE') {
           if (!entity) return jsonResponse({ deleted: false })
+          this.creationTimes.deleted(id, entity.created_at)
           this.entities.delete(id)
           return jsonResponse({ deleted: true })
         }

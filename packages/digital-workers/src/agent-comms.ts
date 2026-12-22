@@ -273,17 +273,19 @@ export class AgentMessageBus {
     // Setup TTL expiration
     if (message.ttl) {
       setTimeout(() => {
-        if (this.messageStatus.get(message.id) !== 'acknowledged') {
+        if (!this.isSettled(message.id)) {
           this.messageStatus.set(message.id, 'expired')
         }
       }, message.ttl)
     }
 
     // Deliver to matching subscribers
+    this.messageStatus.set(message.id, 'pending')
     try {
       await this.deliverMessage(message, subs)
       envelope.status = 'delivered'
-      this.messageStatus.set(message.id, 'delivered')
+      // A handler may already have acknowledged the message
+      if (!this.isSettled(message.id)) this.messageStatus.set(message.id, 'delivered')
     } catch (error) {
       envelope.status = 'failed'
       envelope.error = error instanceof Error ? error.message : String(error)
@@ -363,15 +365,24 @@ export class AgentMessageBus {
     }
   }
 
+  /** Whether the outcome of a message is known, so that delivery and expiry must not replace it */
+  private isSettled(messageId: string): boolean {
+    const status = this.messageStatus.get(messageId)
+    return status === 'acknowledged' || status === 'failed'
+  }
+
   /**
    * Acknowledge a message
+   *
+   * The recipient has answered, so the message is no longer pending. Its
+   * delivery status becomes `failed` for 'failed', otherwise `acknowledged`.
    */
   async acknowledge(
     messageId: string,
     _agentId: string,
-    _status: 'received' | 'processed' | 'failed'
+    status: 'received' | 'processed' | 'failed'
   ): Promise<void> {
-    this.messageStatus.set(messageId, 'acknowledged')
+    this.messageStatus.set(messageId, status === 'failed' ? 'failed' : 'acknowledged')
 
     // Remove from pending acks
     for (const entry of Array.from(this.pendingAcks.entries())) {
@@ -779,8 +790,9 @@ export function onMessage<T = unknown>(
 export async function acknowledge(
   bus: AgentMessageBus,
   message: AgentMessage,
-  status: 'received' | 'processed',
-  result?: unknown
+  status: 'received' | 'processed' | 'failed',
+  result?: unknown,
+  error?: string
 ): Promise<void> {
   // Send ack message to original sender
   const ackMessage: AgentMessage = {
@@ -794,6 +806,7 @@ export async function acknowledge(
       timestamp: new Date(),
       agentId: message.recipient,
       result,
+      ...(error !== undefined && { error }),
     },
     timestamp: new Date(),
     correlationId: message.id,

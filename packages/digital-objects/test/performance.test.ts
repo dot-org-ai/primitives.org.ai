@@ -7,7 +7,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { MemoryProvider } from '../src/memory-provider.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
-import type { Thing } from '../src/types.js'
+import { DEFAULT_LIMIT, type Thing } from '../src/types.js'
 
 describe('N+1 Query Pattern Prevention', () => {
   let provider: MemoryProvider
@@ -86,44 +86,24 @@ describe('N+1 Query Pattern Prevention', () => {
     })
   })
 
-  describe('related() performance benchmark', () => {
-    it('should be faster with batch query than N+1', async () => {
-      // Create source and many targets
+  describe('related() query count', () => {
+    // Counts, not times: the clock of the Workers runtime stands still while code runs
+    it.each([100, 500])('should make one batch query for %i edges', async (count) => {
       const source = await provider.create('Item', { name: 'source' })
-      for (let i = 0; i < 100; i++) {
+      const ids: string[] = []
+      for (let i = 0; i < count; i++) {
         const target = await provider.create('Item', { name: `target-${i}` })
         await provider.perform('link', source.id, target.id)
+        ids.push(target.id)
       }
 
-      // Benchmark batch query approach
-      const start = performance.now()
+      const get = vi.spyOn(provider, 'get')
+      const getMany = vi.spyOn(provider, 'getMany')
       const related = await provider.related(source.id, 'link', 'out')
-      const batchTime = performance.now() - start
 
-      expect(related).toHaveLength(100)
-
-      // Log performance for visibility
-      console.log(`related() with 100 items: ${batchTime.toFixed(2)}ms`)
-
-      // Should be fast - batch query should complete well under 50ms
-      expect(batchTime).toBeLessThan(50)
-    })
-
-    it('should handle large edge sets efficiently (500 edges)', async () => {
-      const source = await provider.create('Item', { name: 'source' })
-      for (let i = 0; i < 500; i++) {
-        const target = await provider.create('Item', { name: `target-${i}` })
-        await provider.perform('link', source.id, target.id)
-      }
-
-      const start = performance.now()
-      await provider.related(source.id, 'link', 'out')
-      const elapsed = performance.now() - start
-
-      console.log(`related() with 500 items: ${elapsed.toFixed(2)}ms`)
-
-      // With batch query, should still be reasonably fast
-      expect(elapsed).toBeLessThan(200)
+      expect(related.map((item) => item.id)).toEqual(ids.slice(0, DEFAULT_LIMIT))
+      expect(getMany).toHaveBeenCalledTimes(1)
+      expect(get).not.toHaveBeenCalled()
     })
   })
 

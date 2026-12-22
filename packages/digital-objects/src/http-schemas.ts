@@ -25,6 +25,11 @@ export const CreateThingSchema = z.object({
   id: z.string().optional(),
 })
 
+export const PutThingSchema = z.object({
+  noun: z.string().min(1),
+  data: z.record(z.any()),
+})
+
 export const UpdateThingSchema = z.object({
   data: z.record(z.any()),
 })

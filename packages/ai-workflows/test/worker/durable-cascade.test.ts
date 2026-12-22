@@ -408,12 +408,11 @@ describe('DurableStep.cascade()', () => {
       const result = await runWorkflow<{
         cacheHit: boolean
         cachedResponse: string
-        responseTime: number
       }>(instance)
 
       // Second request should hit cache
       expect(result.cacheHit).toBe(true)
-      expect(result.responseTime).toBeLessThan(100) // Cached response should be fast
+      expect(result.cachedResponse).toBe('cached response')
     })
   })
 

@@ -273,6 +273,7 @@ describe('HumanRequestProcessor', () => {
       const result = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Approve deployment to production?',
         transport: 'slack',
         context: { version: '2.1.0' },
@@ -312,6 +313,7 @@ describe('HumanRequestProcessor', () => {
       const result = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Time-sensitive approval',
         transport: 'slack',
         timeout,
@@ -335,6 +337,7 @@ describe('HumanRequestProcessor', () => {
       const result = await processor.submitRequest({
         type: 'approval',
         target: '#nonexistent',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Test',
         transport: 'slack',
       })
@@ -362,6 +365,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Approve deployment?',
         transport: 'slack',
         requestedBy: { id: 'user_1' },
@@ -392,6 +396,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Approve deployment?',
         transport: 'slack',
       })
@@ -425,6 +430,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Test',
         transport: 'slack',
       })
@@ -434,6 +440,7 @@ describe('HumanRequestProcessor', () => {
         type: 'approval_response',
         requestId: submitResult.requestId!,
         approved: true,
+        respondedBy: { id: 'U123456' },
       })
 
       // Try to respond again
@@ -441,6 +448,7 @@ describe('HumanRequestProcessor', () => {
         type: 'approval_response',
         requestId: submitResult.requestId!,
         approved: false,
+        respondedBy: { id: 'U123456' },
       })
 
       expect(duplicateResult.success).toBe(false)
@@ -484,6 +492,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Test',
         transport: 'slack',
       })
@@ -518,6 +527,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Test',
         transport: 'slack',
       })
@@ -526,6 +536,7 @@ describe('HumanRequestProcessor', () => {
         type: 'approval_response',
         requestId: submitResult.requestId!,
         approved: false,
+        respondedBy: { id: 'U123456' },
       })
 
       expect(onComplete).toHaveBeenCalledWith(
@@ -556,6 +567,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Approve deployment?',
         transport: 'slack',
         requestedBy: { id: 'U_REQUESTOR' },
@@ -626,6 +638,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Time-sensitive',
         transport: 'slack',
         timeout,
@@ -652,6 +665,7 @@ describe('HumanRequestProcessor', () => {
       await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Not expired yet',
         transport: 'slack',
         timeout: 60000, // 60 seconds from now
@@ -686,6 +700,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Test content',
         transport: 'slack',
       })
@@ -702,6 +717,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Test',
         transport: 'slack',
       })
@@ -718,6 +734,7 @@ describe('HumanRequestProcessor', () => {
       const submitResult = await processor.submitRequest({
         type: 'approval',
         target: '#approvals',
+        responders: ['U123456', 'U_BOB', 'U_CFO'],
         content: 'Test',
         transport: 'slack',
       })
@@ -727,6 +744,7 @@ describe('HumanRequestProcessor', () => {
         type: 'approval_response',
         requestId: submitResult.requestId!,
         approved: true,
+        respondedBy: { id: 'U123456' },
       })
 
       // Try to cancel
@@ -787,6 +805,7 @@ describe('Runtime Integration', () => {
     const submitResult = await processor.submitRequest({
       type: 'approval',
       target: '#deployments',
+      responders: ['U123456', 'U_BOB', 'U_CFO'],
       content: 'Deploy v2.1.0 to production?',
       transport: 'slack',
       context: {
@@ -854,6 +873,7 @@ describe('Runtime Integration', () => {
     const submitResult = await processor.submitRequest({
       type: 'approval',
       target: '#expenses',
+      responders: ['U123456', 'U_BOB', 'U_CFO'],
       content: 'Approve $10,000 expense?',
       transport: 'slack',
     })

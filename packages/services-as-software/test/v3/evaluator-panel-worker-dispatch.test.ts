@@ -210,6 +210,30 @@ describe('EvaluatorPanel — regression after aip-hhzf (synthesized worker path)
 // ============================================================================
 
 describe('EvaluatorPanel — mixed Agent + Person dispatch (aip-hhzf headline)', () => {
+  it.each([
+    ['approve, looks good', 'all-approved'],
+    ['reject, too vague', 'rejected'],
+    ['I do not approve', 'rejected'],
+    ['not ok', 'rejected'],
+    ['approve?', 'rejected'],
+    ['approve, the first draft', 'rejected'],
+    ['approve\n\nClear and complete.', 'all-approved'],
+    ['approve, but only the first half', 'rejected'],
+    ['I have not read it', 'rejected'],
+    ['', 'rejected'],
+  ] as const)('turns the prose answer %j into %s', async (answer, expected) => {
+    const panel = EvaluatorPanel.define({
+      $id: 'panel:prose-answer',
+      personas: [personPersona('ann', makeHuman('person_ann', 'Ann'), answer, 'must-approve')],
+      signOffPolicy: 'all-approve',
+      iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'auto-fail' },
+      mode: 'parallel-multi-call',
+    })
+    const verdict = await panel.run({ artifact: 'hello' })
+    expect(verdict.verdict).toBe(expected)
+    expect([...verdict.approvals, ...verdict.rejections][0]?.rationale).toContain(answer)
+  })
+
   it('dispatches an Agent persona via generateObject AND a Person persona via the Human lifecycle in the same run', async () => {
     // The Agent persona has NO `worker` — the panel synthesizes one that
     // routes through the injected LanguageModelV3 stub. If the panel
@@ -238,8 +262,8 @@ describe('EvaluatorPanel — mixed Agent + Person dispatch (aip-hhzf headline)',
         store: new LifecycleStoreMemory(),
         resolve: async () => {
           personResolveCalls++
-          // Person returns prose; coerceVerdict normalizes 'approve' prefix.
-          return 'approve — Priya signs off after lifecycle walk'
+          // Person returns prose; coerceVerdict reads the clear decision in it.
+          return 'approve — looks good'
         },
       }),
     }

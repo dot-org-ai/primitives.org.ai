@@ -959,19 +959,21 @@ describe('Semantic Search - embedding cache', () => {
       data: { title: 'Cached', content: 'Content to cache.' },
     })
 
-    // First query - generates embedding
-    const start1 = Date.now()
-    await doRequest(stub, '/embeddings/Article/cached-1')
-    const time1 = Date.now() - start1
+    const read = async () =>
+      (await (await doRequest(stub, '/embeddings/Article/cached-1')).json()) as unknown
+    const cacheHits = async () => {
+      const stats = (await (await doRequest(stub, '/embeddings/stats')).json()) as {
+        cacheHits: number
+      }
+      return stats.cacheHits
+    }
 
-    // Second query - should use cache
-    const start2 = Date.now()
-    await doRequest(stub, '/embeddings/Article/cached-1')
-    const time2 = Date.now() - start2
+    const first = await read()
+    const hits = await cacheHits()
 
-    // Cached query should be faster (this is a soft check)
-    // In real tests, we verify cache hit via metadata
-    expect(time2).toBeLessThanOrEqual(time1 + 100) // Allow some tolerance
+    // The second query returns the stored embedding and counts as a cache hit
+    expect(await read()).toEqual(first)
+    expect(await cacheHits()).toBe(hits + 1)
   })
 
   it('should invalidate cache on entity update', async () => {

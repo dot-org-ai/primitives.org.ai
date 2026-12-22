@@ -333,13 +333,15 @@ describe('notify() - Notification Delivery Primitive', () => {
     })
 
     it('should schedule notification with delay in ms', async () => {
-      const result = await notify.schedule(alice, 'Delayed message', 30000)
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000)
+      try {
+        const result = await notify.schedule(alice, 'Delayed message', 30000)
 
-      expect(result.scheduled).toBe(true)
-      expect(result.scheduledFor).toBeInstanceOf(Date)
-      // Should be approximately 30 seconds from now
-      const expectedTime = Date.now() + 30000
-      expect(result.scheduledFor.getTime()).toBeCloseTo(expectedTime, -2)
+        expect(result.scheduled).toBe(true)
+        expect(result.scheduledFor).toEqual(new Date(1_030_000))
+      } finally {
+        now.mockRestore()
+      }
     })
 
     it('should support options with scheduled notifications', async () => {

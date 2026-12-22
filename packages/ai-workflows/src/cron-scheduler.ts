@@ -12,7 +12,13 @@
  * This is more accurate and efficient than setInterval polling.
  */
 
-import { parseCron, getNextCronDate, type ParsedCron } from './cron-parser.js'
+import {
+  parseCron,
+  getNextCronDate,
+  getNextCronDateInZone,
+  assertTimezone,
+  type ParsedCron,
+} from './cron-parser.js'
 import { MAX_TIMEOUT_MS } from './local-timer.js'
 import { getLogger } from './logger.js'
 
@@ -28,6 +34,8 @@ export interface CronJob {
   cron: ParsedCron
   /** Handler function */
   handler: () => void | Promise<void>
+  /** IANA timezone of the expression. Defaults to the timezone of the host. */
+  timezone?: string
   /** Current timer reference */
   timer: NodeJS.Timeout | null
   /** Allow Node to exit while waiting for this job. */
@@ -84,9 +92,11 @@ export function createCronJob(
     onError?: (error: Error) => void
     startImmediately?: boolean
     unref?: boolean
+    timezone?: string
   } = {}
 ): CronJob {
   const cron = parseCron(expression)
+  if (options.timezone !== undefined) assertTimezone(options.timezone)
   const id = options.id ?? `cron-job-${++jobCounter}`
 
   const job: CronJob = {
@@ -99,6 +109,7 @@ export function createCronJob(
     running: false,
     stopped: false,
     ...(options.unref && { unref: true }),
+    ...(options.timezone !== undefined && { timezone: options.timezone }),
     ...(options.onError !== undefined && { onError: options.onError }),
   }
 
@@ -118,7 +129,10 @@ export function createCronJob(
 function scheduleNext(job: CronJob): void {
   if (job.stopped) return
 
-  const nextRun = getNextCronDate(job.cron)
+  const nextRun =
+    job.timezone === undefined
+      ? getNextCronDate(job.cron)
+      : getNextCronDateInZone(job.cron, job.timezone)
 
   if (!nextRun) {
     getLogger().warn(`[cron] Could not calculate next run for job ${job.id}`)

@@ -3,7 +3,26 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { describe, it, expect, vi, afterAll } from 'vitest'
+import type * as MiniflareModule from 'miniflare'
 import type { EvaluateResult } from '../src/types.js'
+
+/** What each Miniflare host did, in order: a host is started once and then reused */
+const hostEvents = vi.hoisted((): string[] => [])
+
+vi.mock('miniflare', async (importOriginal) => {
+  const original = await importOriginal<typeof MiniflareModule>()
+  class Miniflare extends original.Miniflare {
+    constructor(options: ConstructorParameters<typeof original.Miniflare>[0]) {
+      super(options)
+      hostEvents.push('start')
+      void this.ready.then(
+        () => hostEvents.push('ready'),
+        () => hostEvents.push('failed')
+      )
+    }
+  }
+  return { ...original, Miniflare }
+})
 
 const execFileAsync = promisify(execFile)
 
@@ -209,13 +228,14 @@ describe('ai-evaluate/node', () => {
     it('reuses one host across calls (second call is not a cold start)', async () => {
       const { createLocalRuntime } = await import('../src/node.js')
       const runtime = createLocalRuntime()
+      hostEvents.length = 0
       try {
         const first = await runtime.evaluate({ script: 'return 1' })
         const second = await runtime.evaluate({ script: 'return 2' })
         expect(first.value).toBe(1)
         expect(second.value).toBe(2)
         // The first call pays for bundling + workerd startup; the second must not.
-        expect(second.duration).toBeLessThan(first.duration)
+        expect(hostEvents).toEqual(['start', 'ready'])
       } finally {
         await runtime.dispose()
       }
@@ -310,6 +330,7 @@ describe('ai-evaluate/node', () => {
       it('retires the wedged host once when several CPU-bound loops hit the backstop together', async () => {
         const { createLocalRuntime, WEDGED_HOST_ERROR } = await import('../src/node.js')
         const runtime = createLocalRuntime()
+        hostEvents.length = 0
         try {
           await runtime.evaluate({ script: 'return 0' })
           const results = await Promise.all([
@@ -333,7 +354,8 @@ describe('ai-evaluate/node', () => {
           expect(after.value).toBe('alive')
           const again = await runtime.evaluate({ script: 'return "still alive"' })
           expect(again.value).toBe('still alive')
-          expect(again.duration).toBeLessThan(after.duration)
+          // The first host and one replacement
+          expect(hostEvents).toEqual(['start', 'ready', 'start', 'ready'])
         } finally {
           await runtime.dispose()
         }
@@ -363,15 +385,22 @@ describe('ai-evaluate/node', () => {
       it('does not count host startup against the timeout (cold start is not a timeout)', async () => {
         const { createLocalRuntime } = await import('../src/node.js')
         const runtime = createLocalRuntime()
+        const timeout = AbortSignal.timeout
+        const signals = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+          hostEvents.push('backstop')
+          return timeout.call(AbortSignal, ms)
+        })
+        hostEvents.length = 0
         try {
-          // Host startup (workerd spawn + loader) is well over 100ms; the
-          // backstop and the in-worker AbortSignal.timeout both start after
-          // the host is ready, so a trivial script with a small timeout passes.
-          const result = await runtime.evaluate({ script: 'return "cold"', timeout: 1000 })
+          // The backstop clock starts only when the host is ready. The in-worker
+          // AbortSignal.timeout cannot start before that either.
+          const result = await runtime.evaluate({ script: 'return "cold"', timeout: 10_000 })
           expect(result.error).toBeUndefined()
           expect(result.success).toBe(true)
           expect(result.value).toBe('cold')
+          expect(hostEvents).toEqual(['start', 'ready', 'backstop'])
         } finally {
+          signals.mockRestore()
           await runtime.dispose()
         }
       }, 20000)
@@ -498,20 +527,20 @@ describe('ai-evaluate/node', () => {
       }
     })
 
-    it('runs 20 sequential evaluations in under 2s once the host is warm', async () => {
+    it('runs 20 sequential evaluations on the one warm host', async () => {
       const { evaluate } = await import('../src/node.js')
 
       // Warm-up: pays for host startup (and a fresh host after any dispose())
       const warm = await evaluate({ script: 'return 1' })
       expect(warm.value).toBe(1)
 
-      const start = Date.now()
+      hostEvents.length = 0
       for (let i = 0; i < 20; i++) {
         const result = await evaluate({ script: 'return 1' })
         expect(result.value).toBe(1)
       }
       // Per-call Miniflare instantiation cost ~100ms+ each; one reused host is ~2ms.
-      expect(Date.now() - start).toBeLessThan(2000)
+      expect(hostEvents).toEqual([])
     })
 
     it('returns duration in result', async () => {

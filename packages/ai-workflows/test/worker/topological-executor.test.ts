@@ -12,7 +12,7 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { env } from 'cloudflare:test'
 
 import {
@@ -415,24 +415,12 @@ describe('TopologicalExecutor - parallel root execution', () => {
   })
 
   it('should complete level 0 before starting level 1', async () => {
-    const level0End = { time: 0 }
-    const level1Start = { time: Infinity }
+    const { events, step } = recordEvents()
 
     const builder = WorkflowBuilder.create('level-order')
-      .step('A', async () => {
-        await new Promise((r) => setTimeout(r, 50))
-        level0End.time = Math.max(level0End.time, Date.now())
-        return { a: 1 }
-      })
-      .step('B', async () => {
-        await new Promise((r) => setTimeout(r, 50))
-        level0End.time = Math.max(level0End.time, Date.now())
-        return { b: 2 }
-      })
-      .step('C', async () => {
-        level1Start.time = Math.min(level1Start.time, Date.now())
-        return { c: 3 }
-      })
+      .step('A', step('A', { a: 1 }))
+      .step('B', step('B', { b: 2 }))
+      .step('C', step('C', { c: 3 }, 0))
       .dependsOn('A', 'B')
 
     const graph = DurableGraph.fromBuilder(builder)
@@ -441,7 +429,8 @@ describe('TopologicalExecutor - parallel root execution', () => {
     await executor.run({})
 
     // Level 1 should start after level 0 completes
-    expect(level1Start.time).toBeGreaterThanOrEqual(level0End.time)
+    expect(events.slice(0, 4).sort()).toEqual(['A:end', 'A:start', 'B:end', 'B:start'])
+    expect(events.slice(4)).toEqual(['C:start', 'C:end'])
   })
 
   it('should execute all roots even if some are fast', async () => {
@@ -545,15 +534,15 @@ describe('TopologicalExecutor - parallel level execution', () => {
   })
 
   it('should provide execution metrics per level', async () => {
+    let clock = 1_000
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock)
     const builder = WorkflowBuilder.create('metrics-test')
       .step('A', async () => {
-        // workerd counts a timer from the start of the current event, so it can fire
-        // before Date.now() has advanced by the full delay. Wait longer than we assert.
-        await new Promise((r) => setTimeout(r, 60))
+        clock += 60
         return { a: 1 }
       })
       .step('B', async () => {
-        await new Promise((r) => setTimeout(r, 100))
+        clock += 100
         return { b: 2 }
       })
       .dependsOn('A')
@@ -561,12 +550,10 @@ describe('TopologicalExecutor - parallel level execution', () => {
     const graph = DurableGraph.fromBuilder(builder)
     const executor = new TopologicalExecutor(graph)
 
-    const result = await executor.run({})
+    const result = await executor.run({}).finally(() => now.mockRestore())
 
     expect(result._meta).toBeDefined()
-    expect(result._meta.levels).toHaveLength(2)
-    expect(result._meta.levels[0].duration).toBeGreaterThanOrEqual(30)
-    expect(result._meta.levels[1].duration).toBeGreaterThanOrEqual(50)
+    expect(result._meta.levels.map((level) => level.duration)).toEqual([60, 100])
   })
 })
 
@@ -577,9 +564,6 @@ describe('TopologicalExecutor - parallel level execution', () => {
 describe('TopologicalExecutor - dependency waiting', () => {
   it('should wait for all dependencies before executing a step', async () => {
     const completions: string[] = []
-    let dStartTime = 0
-    let bEndTime = 0
-    let cEndTime = 0
 
     const builder = WorkflowBuilder.create('wait-all')
       .step('A', async () => {
@@ -587,20 +571,17 @@ describe('TopologicalExecutor - dependency waiting', () => {
       })
       .step('B', async () => {
         await new Promise((r) => setTimeout(r, 100))
-        bEndTime = Date.now()
         completions.push('B')
         return { b: 2 }
       })
       .dependsOn('A')
       .step('C', async () => {
         await new Promise((r) => setTimeout(r, 50))
-        cEndTime = Date.now()
         completions.push('C')
         return { c: 3 }
       })
       .dependsOn('A')
       .step('D', async () => {
-        dStartTime = Date.now()
         completions.push('D')
         return { d: 4 }
       })
@@ -612,10 +593,8 @@ describe('TopologicalExecutor - dependency waiting', () => {
     await executor.run({})
 
     // D should start after both B and C complete
-    expect(dStartTime).toBeGreaterThanOrEqual(Math.max(bEndTime, cEndTime))
-    // D should be after B and C in completions
-    expect(completions.indexOf('D')).toBeGreaterThan(completions.indexOf('B'))
-    expect(completions.indexOf('D')).toBeGreaterThan(completions.indexOf('C'))
+    expect(completions.slice(0, 2).sort()).toEqual(['B', 'C'])
+    expect(completions.slice(2)).toEqual(['D'])
   })
 
   it('should have access to all dependency outputs', async () => {

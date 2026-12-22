@@ -156,7 +156,11 @@ describe('BudgetTracker', () => {
 
     it('tracks cost by model', () => {
       tracker.recordUsage({ inputTokens: 1000, outputTokens: 500, model: 'gpt-4o' })
-      tracker.recordUsage({ inputTokens: 1000, outputTokens: 500, model: 'claude-sonnet-4-20250514' })
+      tracker.recordUsage({
+        inputTokens: 1000,
+        outputTokens: 500,
+        model: 'claude-sonnet-4-20250514',
+      })
 
       const costByModel = tracker.getCostByModel()
       expect(costByModel['gpt-4o']).toBeGreaterThan(0)
@@ -188,7 +192,7 @@ describe('BudgetTracker', () => {
 
     it('enforces cost limits', () => {
       const limitedTracker = new BudgetTracker({
-        maxCost: 0.10, // $0.10
+        maxCost: 0.1, // $0.10
       })
 
       // Record some usage that approaches the limit
@@ -304,7 +308,11 @@ describe('BudgetTracker', () => {
 
     it('exports usage data for persistence', () => {
       tracker.recordUsage({ inputTokens: 100, outputTokens: 50, model: 'gpt-4o' })
-      tracker.recordUsage({ inputTokens: 200, outputTokens: 100, model: 'claude-sonnet-4-20250514' })
+      tracker.recordUsage({
+        inputTokens: 200,
+        outputTokens: 100,
+        model: 'claude-sonnet-4-20250514',
+      })
 
       const snapshot = tracker.export()
 
@@ -659,7 +667,11 @@ describe('Cost Tracking by Model', () => {
     const tracker = new BudgetTracker()
 
     tracker.recordUsage({ inputTokens: 500000, outputTokens: 250000, model: 'gpt-4o' })
-    tracker.recordUsage({ inputTokens: 500000, outputTokens: 250000, model: 'claude-sonnet-4-20250514' })
+    tracker.recordUsage({
+      inputTokens: 500000,
+      outputTokens: 250000,
+      model: 'claude-sonnet-4-20250514',
+    })
 
     const costByModel = tracker.getCostByModel()
 
@@ -736,8 +748,8 @@ describe('Request Info', () => {
     const requestInfo: RequestInfo = {
       requestId: 'req-123',
       model: 'gpt-4o',
-      startTime: Date.now() - 500,
-      endTime: Date.now(),
+      startTime: 1_000,
+      endTime: 1_500,
       inputTokens: 100,
       outputTokens: 50,
     }
@@ -747,7 +759,7 @@ describe('Request Info', () => {
     const requests = tracker.getRequests()
     expect(requests).toHaveLength(1)
     expect(requests[0].requestId).toBe('req-123')
-    expect(requests[0].duration).toBeCloseTo(500, -2)
+    expect(requests[0].duration).toBe(500)
   })
 
   it('provides request history for debugging', () => {

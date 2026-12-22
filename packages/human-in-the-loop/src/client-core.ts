@@ -26,6 +26,8 @@ interface ReviewRequest {
   team?: string
   createdAt: Date
   updatedAt: Date
+  /** The review can no longer be decided from this time on */
+  expiresAt?: Date
   completedAt?: Date
   respondedBy?: string
   response?: unknown
@@ -89,6 +91,7 @@ interface RequestReviewParams {
   role?: string
   team?: string
   priority?: ReviewPriority
+  /** Milliseconds in which the review can be decided. 0 or absent means no limit. */
   timeout?: number
   metadata?: Record<string, unknown>
 }

@@ -8,10 +8,14 @@ export default defineWorkersConfig({
     minWorkers: 1,
     fileParallelism: false,
 
+    // The first test of a file also starts its Worker: seconds, not milliseconds
+    testTimeout: 60000,
+    hookTimeout: 30000,
+
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.toml' }
-      }
+        wrangler: { configPath: './wrangler.toml' },
+      },
     },
 
     // Coverage configuration
@@ -27,5 +31,5 @@ export default defineWorkersConfig({
         lines: 65,
       },
     },
-  }
+  },
 })

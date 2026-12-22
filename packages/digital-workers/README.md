@@ -191,13 +191,46 @@ await ask.yesNo(manager, 'Should we proceed?')
 // Approval variants
 await approve('Deploy to production', manager)
 await approve.all('Major change', [cto, vpe, securityLead])  // All must approve
-await approve.any('Urgent fix', oncallTeam)                   // Any one can approve
+await approve.any('Urgent fix', [alice, bob])                // Any one can approve
 
 // Decision variants
 await decide({ options: ['A', 'B', 'C'], criteria: ['cost', 'time'] })
 await decide.yesNo('Should we proceed?', context)
 await decide.prioritize(['Task 1', 'Task 2', 'Task 3'])
 ```
+
+## Who May Decide
+
+`createHumanRequestProcessor()` sends requests to Slack or email and records the answers. A response counts only when it comes from a person who was asked:
+
+| Request sent to | Who may respond |
+|---|---|
+| A Slack user ID or an email address | That person |
+| A Slack channel or a group address, with `responders` | The people in `responders` |
+| A Slack channel, without `responders` | Nobody for an approval, so `submitRequest()` refuses to send it. Anyone in the channel for a question |
+
+```typescript
+await processor.submitRequest({
+  type: 'approval',
+  target: '#deployments',
+  responders: ['U012AB3CD', 'U045EF6GH'], // Slack user IDs, not names
+  content: 'Deploy v2.1.0 to production?',
+  transport: 'slack',
+})
+
+// In the route that receives Slack interactions, with the body exactly as received
+await processor.handleSlackWebhook({ headers, body })
+```
+
+Any other response returns `success: false` with a reason, and the request stays pending. `handleSlackWebhook()` verifies Slack's signature. An email From header can be forged, so verify the sender (SPF, DKIM or DMARC) before you pass a reply to `handleWebhook()`.
+
+An email reply approves only when its first line holds a clear decision, such as "APPROVED", above the first sign of a quoted or forwarded message. The requester wrote the quoted text, so text below that sign can stop an approval but never give one. Ask people who reply below the quote to write their decision at the top.
+
+Show `result.notes` to a person before you act. They hold every other line of the reply that has no quote mark, including the greeting, mail headers and signature. One full copy of the request is left out. A condition with unusual words is not always recognized.
+
+Some text that the approver did not type can stop an approval, and the request then stays pending so that you can ask again. Examples are a banner that the approver's mail system adds, such as "[EXTERNAL] Do not open links", and a word such as "not", "only" or "first" in a signature or in the description of a logo. The name of your own sender can do it too if it holds two such words, as in "First Half Capital". Send approval requests under a simpler name, such as "Half Capital".
+
+Outlook quotes the request without marks. `handleWebhook()` recognizes it because it knows what was sent. If you call `parseApprovalReply()` yourself, pass the email that you sent as `{ sent }`, with its `from`, `to` and `replyTo`. Their names are not read as conditions in quoted mail headers, so take them from your configuration and never from the content of a request. Otherwise a condition or question in the request stops the approval.
 
 ## How It Fits Together
 

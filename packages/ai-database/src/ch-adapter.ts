@@ -122,6 +122,7 @@ import {
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
 import { updateEntity } from './merge-entity.js'
+import { uniqueTimestamp } from './unique-timestamp.js'
 
 // =============================================================================
 // Fetcher shape — driver-agnostic
@@ -347,15 +348,6 @@ function asString(value: unknown): string | undefined {
 const FIRST_CREATE_WINS = 3.4e12
 
 /**
- * An ISO timestamp with six random digits after the milliseconds. It tells apart two creations of
- * one id in the same millisecond, which ClickHouse cannot prevent.
- */
-function uniqueTimestamp(date: Date): string {
-  const [random] = crypto.getRandomValues(new Uint32Array(1))
-  return date.toISOString().replace('Z', `${String(random! % 1e6).padStart(6, '0')}Z`)
-}
-
-/**
  * Format a Date as ClickHouse `DateTime64(3)`-compatible literal:
  * `'2026-05-05 12:34:56.789'`.
  */
@@ -535,12 +527,15 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
    * Create an entity, and reject an id that exists.
    *
    * ClickHouse has no unique constraint, so this looks, inserts, and looks again for the row of a
-   * concurrent create(). The one that finds another row gives up its own, so of two instances that
-   * create one id at the same moment, one or none succeeds.
+   * concurrent create(). The one that finds another row gives up its own. When several instances
+   * create one id at the same moment:
    *
-   * What remains: the later create() can replace the earlier one, which had succeeded, if the two
-   * have the same millisecond or clocks that disagree and ClickHouse merges them before the
-   * later one has removed its row. Replicas that lag can also hide the other row. Use Postgres or a Durable Object where ids must be claimed safely.
+   * - Usually one or none succeeds. Every caller can be rejected although one row stays.
+   * - The id can end up empty although one caller succeeded. The later row can replace the earlier
+   *   one, and then be given up, if both have the same millisecond or the clocks disagree.
+   * - Two can succeed if replicas lag, because that hides the other row.
+   *
+   * Use Postgres or a Durable Object where ids must be claimed safely.
    */
   async create(
     type: string,
