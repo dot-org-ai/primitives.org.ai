@@ -5591,3 +5591,28 @@ by predicate provenance or uses equal final sums with different
 accepted source indices; test a false in the middle, exact compact
 placement and prior/abrupt stop. No sparse/species/Boolean wire
 expansion or authored successor until scope confirmation.
+
+### Sparse diagnostic restoration and dense Filter hold
+
+Initial sparse 20s scoped **1187/1189** (434 files): one prior own
+Array negative still rejected but exact diagnostic changed, plus
+historical authored-mock provenance. Corrected join RPC
+`84423b01697a6a9fd8026253d8b61f690aff1f11` / unchanged P
+`9b37922390b110698756690334a0ff52e9442614`, isolated
+`sparse-join-repair-audit.Im29wu`. Four scoped tests files:
+linked-owned-array, linked-array-map, linked-sparse-array-map,
+array-map-common, prefixed structural-esm and .test.mjs.
+Node/Bun8/8; prior diagnostic source and independent AST conditions
+unchanged, old known phrase restored while retaining sparse name,
+negative test not edited. Shared peer join byte-identical.
+Corrected join prepared broad pending at this audit.
+
+Independent dense Filter source and phase
+`d07bfe1eea5c62fdb537e140ecdecc614c37c77b`: strict TS5.9.3
+and erased originals/native, typed GraphDL. [4,6,5] and [5,6,4]
+produce equal [9]/9, seen15, compact result source orders [4,5]
+and [5,4]. Actual predicate v<6 must be Boolean, middle false
+writes no slot; caller result starts private length0. Middle throw17
+retains seen10/11, no further visit or public result. Static-only
+thisArg is unsupported, never executed. Scoped Node/Bun2/2 each
+on independent tests, no runtime change/no admission verification.
