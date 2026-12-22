@@ -1,0 +1,32 @@
+{
+  "id": "selection@1",
+  "types": {},
+  "operations": {
+    "Record.select": {
+      "input": {
+        "id": "RecordID"
+      },
+      "output": "Selection",
+      "requires": {
+        "validKey": true,
+        "validVersion": true
+      },
+      "guards": {
+        "authorized": true,
+        "sameEdition": true
+      },
+      "ensures": {
+        "sameRecord": true,
+        "oneCommit": true,
+        "originalReceipt": true,
+        "preserveLaterSelection": true
+      },
+      "otherwise": {
+        "deniedNoEffect": true
+      },
+      "defaults": {
+        "provider": "npm"
+      }
+    }
+  }
+}
