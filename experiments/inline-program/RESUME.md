@@ -5534,3 +5534,26 @@ widening. If the existing typed AST and runtime cannot yet enforce
 branch-local narrowing, preserve this as measured blocker; an
 erased-only sparse cut is possible but does not advance typed
 convergence and must be labeled separately.
+
+### Exact sparse prefix evidence and strict sparse original hold
+
+RPC `66da52715a1b18fa4f3484b47ef98bffea0a807d` / unchanged P
+`f899455a0c52ee8a441e56b8d672a275f0218442`, isolated
+`map-prefix-audit.KJ49b7`: only `structural-array-map-prefix-held.test.mjs`,
+`structural-array-map-prefix-proof.test.mjs` and
+`structural-array-map-presence-native.test.mjs` in durable-follow-up,
+DO_NOT_TRACK and local authored fixtures. Node/Bun4/4 each;
+held proof and own test byte-identical. Prepared broad **1184/1185**
+sole historical authored-mock provenance. This exact cut is evidence
+only; no sparse portable source/runtime admission.
+
+Successor independent sparse typed/erased/YAML originals
+`97c91f9fa6c235eb50435938fca118ed62a7362f`: length3 source has
+either absent or own undefined at index1, exact mandatory optional-
+number `if(v===undefined){return 0;}` before numeric callback use.
+Same scalar [11]/seen9; one absent input position skips and leaves
+result absent, own undefined opens private callback and writes0.
+Strict TS5.9.3 and erased originals scoped Node/Bun2/2, malformed
+un-narrowed helper TS18048 never executed. Separate expected phase
+model tags source and destination own presence, no prototype/species,
+host or boundary/payload changes; exact candidate verification later.
