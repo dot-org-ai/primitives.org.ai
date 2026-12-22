@@ -1,5 +1,5 @@
 /** Every provider reads `limit`, `offset` and `status` in the same way. */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createClickHouseProvider } from '../src/ch-adapter.js'
 import { createDOSqliteAdapter } from '../src/do-sqlite-adapter.js'
 import { ClickHouseDurableProvider } from '../src/durable-clickhouse.js'
@@ -102,29 +102,71 @@ it('refuses an unknown status of actions in the memory provider', async () => {
   }
 })
 
-it('looks for the owner of a one-to-one relation page by page', async () => {
+it('refuses an unknown order', async () => {
   const memory = createMemoryProvider()
-  setProvider(memory)
-  try {
+  const rdb = createRDBAdapter(new InMemoryRDB())
+  const options = { orderBy: 'title', order: 'descending' as never }
+  for (const provider of [memory, rdb, postgres, clickhouse]) {
+    await expect(provider.list('Item', options)).rejects.toThrow('Invalid order')
+    await expect(provider.search('Item', 'x', options)).rejects.toThrow('Invalid order')
+  }
+})
+
+describe('the owner of a one-to-one relation', () => {
+  /** A profile that belongs to user `owner` of `count` users, or to nobody */
+  async function profileOf(count: number, owner?: number) {
+    const memory = createMemoryProvider()
+    setProvider(memory)
     const { db } = DB({
       User: { name: 'string', profiles: ['->Profile'] },
       Profile: { bio: 'string', user: '<-User' },
     })
-    const profile = await db.Profile.create({ bio: 'Hello' } as never)
-    for (let n = 0; n < 1200; n++) {
-      const link = n === 1100 ? { profiles: [profile.$id] } : {}
-      await memory.create('User', `u${n}`, { name: `User ${n}`, ...link })
+    const { $id } = await db.Profile.create({ bio: 'Hello' } as never)
+    for (let n = 0; n < count; n++) await memory.create('User', `u${n}`, { name: `User ${n}` })
+    if (owner !== undefined) {
+      await memory.relate('User', `u${owner}`, 'profiles', 'Profile', $id as string)
     }
-    await memory.relate('User', 'u1100', 'profiles', 'Profile', profile.$id as string)
-    const list = vi.spyOn(memory, 'list')
-    const found = await db.Profile.get(profile.$id as string)
-    expect(await found!.user).toMatchObject({ $id: 'u1100' })
-    const pages = list.mock.calls.filter(([type]) => type === 'User')
-    expect(pages.map(([, options]) => options)).toEqual([
+    const profile = (await db.Profile.get($id as string))!
+    const list = memory.list.bind(memory)
+    const spy = vi.spyOn(memory, 'list')
+    const related = vi.spyOn(memory, 'related')
+    const pages = () => spy.mock.calls.flatMap(([type, page]) => (type === 'User' ? [page] : []))
+    return { memory, profile, list, spy, related, pages }
+  }
+  afterEach(() => setProvider(createMemoryProvider()))
+
+  it('is looked for page by page', async () => {
+    const { profile, pages } = await profileOf(1200, 1100)
+    expect(await profile.user).toMatchObject({ $id: 'u1100' })
+    expect(pages()).toEqual([
       { limit: 1000, offset: 0 },
       { limit: 1000, offset: 1000 },
     ])
-  } finally {
-    setProvider(createMemoryProvider())
-  }
+  })
+
+  it('is found when an earlier record is deleted between two pages', async () => {
+    const { memory, profile, list, spy, related } = await profileOf(1200, 1000)
+    spy.mockImplementation(async (type, options) => {
+      if (options?.offset === 1000) await memory.delete('User', 'u5')
+      return list(type, options)
+    })
+    expect(await profile.user).toMatchObject({ $id: 'u1000' })
+    // It tries no record twice
+    expect(related.mock.calls.filter(([type]) => type === 'User')).toHaveLength(1200)
+  })
+
+  it('is looked for once in a type of one page', async () => {
+    const { profile, pages } = await profileOf(3)
+    expect(await profile.user).toBeNull()
+    expect(pages()).toHaveLength(1)
+  })
+
+  it('is looked for in a provider that ignores paging', async () => {
+    const { profile, list, spy, pages } = await profileOf(1000)
+    spy.mockImplementation(async (type) => {
+      if (pages().length > 5) throw new Error('does not end')
+      return list(type)
+    })
+    expect(await profile.user).toBeNull()
+  })
 })

@@ -836,6 +836,12 @@ export function validatePaging({ limit, offset }: { limit?: unknown; offset?: un
   }
 }
 
+/** Validate a direction to sort in. Any other word would sort ascending without saying so. */
+export function validateOrder(order: unknown): void {
+  if (order === undefined || order === 'asc' || order === 'desc') return
+  throw new ValidationError('Invalid order: must be asc or desc', 'Input', 'order', order)
+}
+
 /** Validate the `limit` of a vector search, which always has one */
 export function vectorSearchLimit(limit: unknown = 10): number {
   validatePaging({ limit })
@@ -850,6 +856,7 @@ export function vectorSearchLimit(limit: unknown = 10): number {
  * - limit must be a whole number, zero or more, if provided
  * - offset must be a whole number, zero or more, if provided
  * - orderBy must be a valid field name if provided
+ * - order must be `asc` or `desc` if provided
  *
  * @throws ValidationError if validation fails
  */
@@ -865,6 +872,7 @@ export function validateListOptions(options: unknown): void {
   const opts = options as Record<string, unknown>
 
   validatePaging(opts)
+  validateOrder(opts['order'])
 
   // Validate orderBy
   if (opts['orderBy'] !== undefined) {

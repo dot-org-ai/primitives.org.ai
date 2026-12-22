@@ -138,6 +138,7 @@ function windowed(
 ): Data[] {
   if (![limit, offset].every((v) => Number.isSafeInteger(v) && v >= 0))
     throw Error('invalid_pagination')
+  if (![undefined, 'asc', 'desc'].includes(order)) throw Error('unsupported_order')
   if (orderBy) {
     rows.sort((a, b) => {
       const x = a[orderBy]

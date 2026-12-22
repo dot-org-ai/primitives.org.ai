@@ -65,16 +65,13 @@ describe('wrapEntityOperations Type Safety [RED]', () => {
       expect(Array.isArray(result)).toBe(true)
     })
 
-    it('[CURRENTLY PASSES - SHOULD FAIL] accepts invalid order value due to any', async () => {
+    it('refuses an invalid order value', async () => {
       const { db } = DB({
         User: { name: 'string', email: 'string' },
       })
 
-      // With `any`, TypeScript does NOT catch this invalid enum value
-      // Once properly typed: Type '"sideways"' is not assignable to type '"asc" | "desc"'
-      // Runtime accepts it too (just doesn't sort meaningfully)
-      const result = await db.User.list({ order: 'sideways' } as unknown as ListOptions)
-      expect(Array.isArray(result)).toBe(true)
+      const options = { order: 'sideways' } as unknown as ListOptions
+      await expect(db.User.list(options)).rejects.toThrow('Invalid order')
     })
 
     it('returns DBPromise of correctly typed array', async () => {
