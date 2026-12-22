@@ -71,6 +71,7 @@ import type {
 } from './db-provider-port.js'
 import { VectorSearchUnavailableError } from './errors.js'
 import { rejectPrototypeKeys } from './validation.js'
+import { readCount, readWhere } from './worker/filters.js'
 
 // =============================================================================
 // Cloudflare Workers shape (declared structurally so this module compiles in
@@ -636,56 +637,65 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     return DOSqliteAdapter.normalizeEntity(row)
   }
 
+  /**
+   * List entities, oldest first unless `orderBy` is given. `where` also takes the operators and
+   * nested names of the object, such as `{ 'home.city': { $in: ['Rome'] } }`.
+   */
   async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
-    const body: Record<string, unknown> = { type }
-    if (options?.where !== undefined) body['where'] = options.where
-    if (options?.orderBy !== undefined) body['orderBy'] = options.orderBy
-    if (options?.order !== undefined) body['order'] = options.order
-    if (options?.limit !== undefined) body['limit'] = options.limit
-    if (options?.offset !== undefined) body['offset'] = options.offset
-
     const rows = await this.doFetch<DOEntityRow[]>(
       { type },
       '/query/list',
-      DOSqliteAdapter.jsonInit('POST', body)
+      DOSqliteAdapter.jsonInit('POST', { type, ...DOSqliteAdapter.listBody(options) })
     )
     return rows.map(DOSqliteAdapter.normalizeEntity)
   }
 
+  /** Find entities that contain `query`, best match first, then `orderBy`, then oldest first */
   async search(
     type: string,
     query: string,
     options?: SearchOptions
   ): Promise<Record<string, unknown>[]> {
-    const body: Record<string, unknown> = { type, query }
-    if (options?.fields !== undefined) body['fields'] = options.fields
-    // The object knows neither where nor offset, which come before the limit
-    if (options?.limit !== undefined && !options.where) {
-      body['limit'] = options.limit + (options.offset ?? 0)
-    }
-    if (options?.minScore !== undefined) body['minScore'] = options.minScore
-
-    const rows = await this.doFetch<Array<DOEntityRow & { score?: number }>>(
+    const { fields, minScore } = options ?? {}
+    const rows = await this.doFetch<DOEntityRow[]>(
       { type },
       '/query/search',
-      DOSqliteAdapter.jsonInit('POST', body)
-    )
-    let results = rows.map(DOSqliteAdapter.normalizeEntity)
-
-    // Apply where filter client-side (DO /query/search doesn't support where).
-    if (options?.where && Object.keys(options.where).length > 0) {
-      const where = options.where
-      results = results.filter((entity) => {
-        for (const [key, value] of Object.entries(where)) {
-          if (entity[key] !== value) return false
-        }
-        return true
+      DOSqliteAdapter.jsonInit('POST', {
+        type,
+        query,
+        fields,
+        minScore,
+        ...DOSqliteAdapter.listBody(options),
       })
-    }
+    )
+    return rows.map(DOSqliteAdapter.normalizeEntity)
+  }
 
-    if (options?.offset) results = results.slice(options.offset)
-    if (options?.limit !== undefined) results = results.slice(0, options.limit)
-    return results
+  /**
+   * The options as the object reads them.
+   *
+   * It checks them here too, because JSON drops `undefined` and turns `NaN` into `null`, and the
+   * object would then return more than was asked for.
+   */
+  private static listBody(options: ListOptions = {}): Record<string, unknown> {
+    const { where, orderBy, order, limit, offset } = options
+    readWhere(where)
+    return {
+      where:
+        where &&
+        Object.fromEntries(
+          Object.entries(where).map(([field, value]) => [DOSqliteAdapter.queryField(field), value])
+        ),
+      orderBy: orderBy && DOSqliteAdapter.queryField(orderBy),
+      order,
+      limit: limit === Infinity ? undefined : readCount(limit, 'limit'),
+      offset: readCount(offset, 'offset'),
+    }
+  }
+
+  /** normalizeEntity() takes these two from the columns, so filters must as well */
+  private static queryField(field: string): string {
+    return field === 'createdAt' || field === 'updatedAt' ? `$${field}` : field
   }
 
   async create(

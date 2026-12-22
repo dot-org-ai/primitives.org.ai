@@ -185,6 +185,12 @@ describe('DatabaseServiceCore (RpcTarget)', () => {
       })
     })
 
+    it('refuses a where that semantic and hybrid search would ignore', async () => {
+      const options = { where: { draft: false } } as object
+      await expect(service.semanticSearch('Post', 'x', options)).rejects.toThrow('Invalid where')
+      await expect(service.hybridSearch('Post', 'x', options)).rejects.toThrow('Invalid where')
+    })
+
     describe('hybridSearch()', () => {
       it('returns results with RRF scores', async () => {
         await service.create('Post', { title: 'TypeScript Tutorial', body: 'Learn TypeScript' })

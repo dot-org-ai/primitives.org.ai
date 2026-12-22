@@ -249,7 +249,11 @@ export interface CreateEventBody {
 export interface SearchBody {
   type?: string
   query: string
+  where?: Record<string, unknown>
+  orderBy?: string
+  order?: 'asc' | 'desc'
   limit?: number
+  offset?: number
   fields?: string[]
   minScore?: number
 }
@@ -257,13 +261,19 @@ export interface SearchBody {
 export interface SemanticSearchBody {
   type: string
   query: string
+  where?: Record<string, unknown>
   limit?: number
+  minScore?: number
+  /** Another name of `minScore` */
   threshold?: number
+  since?: string
+  until?: string
 }
 
 export interface HybridSearchBody {
   type: string
   query: string
+  where?: Record<string, unknown>
   limit?: number
   ftsWeight?: number
   semanticWeight?: number
@@ -278,7 +288,9 @@ export interface TraverseFilterBody {
 }
 
 export interface ReplayEventsBody {
-  object: string
+  object?: string
+  event?: string
+  since?: string
   until?: string
 }
 
@@ -370,6 +382,17 @@ import { CreationTimes } from 'digital-objects/creation-times'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from 'digital-objects/scope'
 import { MemoryProvider } from './memory-provider.js'
 import { rejectPrototypeKeys, validateEventPattern, ValidationError } from './validation.js'
+import {
+  eventSql,
+  metadataFilter,
+  orderSql,
+  pageSql,
+  readCount,
+  readFields,
+  readMinScore,
+  readTime,
+  whereSql,
+} from './worker/filters.js'
 import { mergeEntity } from './merge-entity.js'
 import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
@@ -680,6 +703,17 @@ export class DatabaseServiceCore extends RpcTarget {
     return results.map((r) => ({ $type: type, ...r })) as SearchResult[]
   }
 
+  /** These searches take no `where`. Ignoring one would return too much to a caller over RPC. */
+  #refuseWhere(options: object | undefined): void {
+    if (options && 'where' in options && options.where !== undefined) {
+      throw new ValidationError(
+        'Invalid where: semantic and hybrid search do not support it. Use search() or list()',
+        'Input',
+        'where'
+      )
+    }
+  }
+
   /**
    * Semantic search using vector similarity
    */
@@ -696,6 +730,7 @@ export class DatabaseServiceCore extends RpcTarget {
       ) => Promise<Record<string, unknown>[]>
     }
     const provider = (await this.#provider()) as ProviderWithSemantic
+    this.#refuseWhere(options)
     // Check if provider supports semantic search
     if (provider.semanticSearch) {
       const results = await provider.semanticSearch(type, query, options)
@@ -726,6 +761,7 @@ export class DatabaseServiceCore extends RpcTarget {
       ) => Promise<Record<string, unknown>[]>
     }
     const provider = (await this.#provider()) as ProviderWithHybrid
+    this.#refuseWhere(options)
     // Check if provider supports hybrid search
     if (provider.hybridSearch) {
       const results = await provider.hybridSearch(type, query, options)
@@ -1271,7 +1307,7 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /rels/delete (delete relationship)
       if (path === '/rels/delete' && method === 'DELETE') {
-        return this.handleDeleteRel(request)
+        return await this.handleDeleteRel(request)
       }
 
       // Route: /traverse (graph traversal)
@@ -1279,7 +1315,7 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleTraverse(url)
       }
       if (path === '/traverse/filter' && method === 'POST') {
-        return this.handleTraverseFilter(request)
+        return await this.handleTraverseFilter(request)
       }
 
       // Route: /rels with PATCH for updating metadata
@@ -1308,17 +1344,17 @@ export class DatabaseDO extends DurableObjectBase {
         return this.handleQueryList(url)
       }
       if (path === '/query/list' && method === 'POST') {
-        return this.handleQueryListPost(request)
+        return await this.handleQueryListPost(request)
       }
 
       // Route: /query/find (POST)
       if (path === '/query/find' && method === 'POST') {
-        return this.handleQueryFind(request)
+        return await this.handleQueryFind(request)
       }
 
       // Route: /query/search (POST)
       if (path === '/query/search' && method === 'POST') {
-        return this.handleQuerySearch(request)
+        return await this.handleQuerySearch(request)
       }
 
       // Route: /events (list or create custom events)
@@ -1331,17 +1367,17 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /events/replay (replay events)
       if (path === '/events/replay' && method === 'POST') {
-        return this.handleReplayEvents(request)
+        return await this.handleReplayEvents(request)
       }
 
       // Route: /events/rebuild (rebuild entity from events)
       if (path === '/events/rebuild' && method === 'POST') {
-        return this.handleRebuildEntity(request)
+        return await this.handleRebuildEntity(request)
       }
 
       // Route: /events/subscribe (create subscription)
       if (path === '/events/subscribe' && method === 'POST') {
-        return this.handleSubscribe(request)
+        return await this.handleSubscribe(request)
       }
 
       // Route: /events/subscriptions (list subscriptions)
@@ -1380,12 +1416,12 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /pipeline/config (configure pipeline)
       if (path === '/pipeline/config' && method === 'POST') {
-        return this.handlePipelineConfig(request)
+        return await this.handlePipelineConfig(request)
       }
 
       // Route: /pipeline/test-error (test error handling)
       if (path === '/pipeline/test-error' && method === 'POST') {
-        return this.handlePipelineTestError(request)
+        return await this.handlePipelineTestError(request)
       }
 
       // ===========================================================================
@@ -1394,7 +1430,7 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /config/embeddings (configure embedding model)
       if (path === '/config/embeddings' && method === 'POST') {
-        return this.handleConfigureEmbeddings(request)
+        return await this.handleConfigureEmbeddings(request)
       }
 
       // Route: /embeddings (list all embeddings)
@@ -1409,22 +1445,22 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /embeddings/warmup (warm up embedding cache)
       if (path === '/embeddings/warmup' && method === 'POST') {
-        return this.handleEmbeddingsWarmup(request)
+        return await this.handleEmbeddingsWarmup(request)
       }
 
       // Route: /embeddings/generate (generate embeddings for all entities of a type)
       if (path === '/embeddings/generate' && method === 'POST') {
-        return this.handleEmbeddingsGenerate(request)
+        return await this.handleEmbeddingsGenerate(request)
       }
 
       // Route: /embeddings/batch (batch process embeddings)
       if (path === '/embeddings/batch' && method === 'POST') {
-        return this.handleEmbeddingsBatch(request)
+        return await this.handleEmbeddingsBatch(request)
       }
 
       // Route: /embeddings/batch/start (start batch job)
       if (path === '/embeddings/batch/start' && method === 'POST') {
-        return this.handleEmbeddingsBatchStart(request)
+        return await this.handleEmbeddingsBatchStart(request)
       }
 
       // Route: /embeddings/batch/:jobId/status (batch job status)
@@ -1444,12 +1480,12 @@ export class DatabaseDO extends DurableObjectBase {
 
       // Route: /search/semantic (semantic search)
       if (path === '/search/semantic' && method === 'POST') {
-        return this.handleSemanticSearch(request)
+        return await this.handleSemanticSearch(request)
       }
 
       // Route: /search/hybrid (hybrid FTS + semantic search)
       if (path === '/search/hybrid' && method === 'POST') {
-        return this.handleHybridSearch(request)
+        return await this.handleHybridSearch(request)
       }
 
       return Response.json({ error: 'Not found' }, { status: 404 })
@@ -1470,32 +1506,9 @@ export class DatabaseDO extends DurableObjectBase {
   // ===========================================================================
 
   private handleListData(url: URL): Response {
+    this.refuseWhereParam(url)
     const type = url.searchParams.get('type')
-    const limit = url.searchParams.get('limit')
-    const offset = url.searchParams.get('offset')
-
-    let query = 'SELECT * FROM _data'
-    const params: unknown[] = []
-
-    if (type) {
-      query += ' WHERE type = ?'
-      params.push(type)
-    }
-
-    query += ' ORDER BY rowid ASC'
-
-    if (limit) {
-      query += ' LIMIT ?'
-      params.push(parseInt(limit, 10))
-    }
-    if (offset) {
-      query += ' OFFSET ?'
-      params.push(parseInt(offset, 10))
-    }
-
-    const rows = this.sql.exec(query, ...params).toArray()
-    const results = rows.map((row) => this.deserializeDataRow(row))
-    return Response.json(results)
+    return Response.json(this.selectData(type === null ? {} : { type }, url.searchParams))
   }
 
   private async handleInsertData(request: Request): Promise<Response> {
@@ -1697,7 +1710,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     // Check for cascade option
     const cascade = url?.searchParams.get('cascade') === 'true'
-    const cascadeDepth = parseInt(url?.searchParams.get('cascadeDepth') ?? '999', 10)
+    const cascadeDepth = readCount(url?.searchParams.get('cascadeDepth'), 'cascadeDepth') ?? 999
 
     let cascadeDeleted: string[] | undefined
 
@@ -1764,15 +1777,15 @@ export class DatabaseDO extends DurableObjectBase {
     let query = 'SELECT * FROM _rels WHERE 1=1'
     const params: unknown[] = []
 
-    if (from_id) {
+    if (from_id !== null) {
       query += ' AND from_id = ?'
       params.push(from_id)
     }
-    if (to_id) {
+    if (to_id !== null) {
       query += ' AND to_id = ?'
       params.push(to_id)
     }
-    if (relation) {
+    if (relation !== null) {
       query += ' AND relation = ?'
       params.push(relation)
     }
@@ -1927,7 +1940,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     // Support multi-hop traversal via comma-separated relations
     const relations = relationParam ? relationParam.split(',') : []
-    const maxDepth = maxDepthParam ? parseInt(maxDepthParam, 10) : relations.length
+    const maxDepth = readCount(maxDepthParam, 'maxDepth') ?? relations.length
 
     // Bidirectional traversal: id + relation + direction=both
     if (id && relations.length > 0 && direction === 'both') {
@@ -1945,7 +1958,7 @@ export class DatabaseDO extends DurableObjectBase {
     }
 
     // Forward traversal with from_id (no relation means all outgoing)
-    if (from_id && !relationParam) {
+    if (from_id && relationParam === null) {
       const rows = this.sql.exec('SELECT to_id FROM _rels WHERE from_id = ?', from_id).toArray()
       const toIds: string[] = [...new Set(rows.map((r) => (r as RelRow).to_id))]
 
@@ -2142,7 +2155,7 @@ export class DatabaseDO extends DurableObjectBase {
     let query = `SELECT * FROM _data WHERE id IN (${placeholders})`
     const params: unknown[] = [...ids]
 
-    if (typeFilter) {
+    if (typeFilter !== null) {
       query += ' AND type = ?'
       params.push(typeFilter)
     }
@@ -2175,7 +2188,8 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
-    const { from_id, relation, filter: metadataFilter } = body
+    const { from_id, relation, filter } = body
+    const matches = metadataFilter(filter)
 
     if (!from_id || !relation) {
       return Response.json({ error: 'from_id and relation are required' }, { status: 400 })
@@ -2197,11 +2211,6 @@ export class DatabaseDO extends DurableObjectBase {
       const toId = relRow.to_id
       const rawMetadata = relRow.metadata
 
-      if (!metadataFilter) {
-        matchingIds.push(toId)
-        continue
-      }
-
       // Parse metadata
       const metadata = rawMetadata
         ? typeof rawMetadata === 'string'
@@ -2210,7 +2219,7 @@ export class DatabaseDO extends DurableObjectBase {
         : {}
 
       // Apply metadata filter
-      if (this.matchesMetadataFilter(metadata as Record<string, unknown>, metadataFilter)) {
+      if (matches(metadata as Record<string, unknown>)) {
         matchingIds.push(toId)
       }
     }
@@ -2226,49 +2235,6 @@ export class DatabaseDO extends DurableObjectBase {
       .toArray()
 
     return Response.json(entities.map((r) => this.deserializeDataRow(r)))
-  }
-
-  /**
-   * Check if metadata matches a filter with operator support
-   */
-  private matchesMetadataFilter(
-    metadata: Record<string, unknown>,
-    filter: Record<string, unknown>
-  ): boolean {
-    for (const [field, value] of Object.entries(filter)) {
-      const actual = metadata[field]
-
-      if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-        // Handle operators
-        const ops = value as Record<string, unknown>
-        for (const [op, opValue] of Object.entries(ops)) {
-          switch (op) {
-            case '$gt':
-              if (!(typeof actual === 'number' && actual > (opValue as number))) return false
-              break
-            case '$gte':
-              if (!(typeof actual === 'number' && actual >= (opValue as number))) return false
-              break
-            case '$lt':
-              if (!(typeof actual === 'number' && actual < (opValue as number))) return false
-              break
-            case '$lte':
-              if (!(typeof actual === 'number' && actual <= (opValue as number))) return false
-              break
-            case '$ne':
-              if (actual === opValue) return false
-              break
-            case '$in':
-              if (!Array.isArray(opValue) || !opValue.includes(actual)) return false
-              break
-          }
-        }
-      } else {
-        // Simple equality
-        if (actual !== value) return false
-      }
-    }
-    return true
   }
 
   /**
@@ -2413,152 +2379,57 @@ export class DatabaseDO extends DurableObjectBase {
   // Query handlers
   // ===========================================================================
 
-  /**
-   * Validate a field name to prevent SQL injection.
-   * Only allows alphanumeric characters, underscores, and dots for nested fields.
-   */
-  private isValidFieldName(fieldName: string): boolean {
-    return /^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$/.test(fieldName)
+  /** Read records of `_data`. Everything in `options` comes from the caller. */
+  private selectData(
+    { type, where }: { type?: string; where?: unknown },
+    options:
+      | URLSearchParams
+      | { [option in 'orderBy' | 'order' | 'limit' | 'offset']?: unknown } = {}
+  ): DeserializedDataRow[] {
+    const option = (name: 'orderBy' | 'order' | 'limit' | 'offset') =>
+      options instanceof URLSearchParams ? options.get(name) : options[name]
+    const conditions = [
+      ...(type === undefined ? [] : [{ sql: 'type = ?', params: [type] }]),
+      ...whereSql(where),
+    ]
+    const parts = [
+      ...conditions.map(({ sql, params }, n) => ({
+        sql: `${n === 0 ? 'WHERE' : 'AND'} ${sql}`,
+        params,
+      })),
+      orderSql(option('orderBy'), option('order')),
+      pageSql(option('limit'), option('offset')),
+    ]
+    return this.sql
+      .exec(
+        `SELECT * FROM _data ${parts.map(({ sql }) => sql).join(' ')}`,
+        ...parts.flatMap(({ params }) => params)
+      )
+      .toArray()
+      .map((row) => this.deserializeDataRow(row))
   }
 
-  /**
-   * Build SQL WHERE clause from a where object.
-   * Returns [clause, params] tuple where clause includes the WHERE keyword.
-   */
-  /**
-   * Convert a value for SQLite JSON comparison.
-   * Booleans need to be converted to 1/0 because SQLite stores JSON booleans as integers.
-   */
-  private toSqliteValue(value: unknown): unknown {
-    if (typeof value === 'boolean') {
-      return value ? 1 : 0
-    }
-    return value
-  }
-
-  private buildWhereClause(
-    type: string,
-    where?: Record<string, unknown>
-  ): { clause: string; params: unknown[] } {
-    const conditions: string[] = ['type = ?']
-    const params: unknown[] = [type]
-
-    if (where) {
-      for (const [field, value] of Object.entries(where)) {
-        // Validate field name to prevent injection
-        if (!this.isValidFieldName(field)) {
-          continue // Skip invalid field names silently
-        }
-
-        // Handle nested field paths like "profile.location"
-        const jsonPath = field.includes('.') ? `$.${field}` : `$.${field}`
-
-        if (value === null) {
-          conditions.push(`json_extract(data, ?) IS NULL`)
-          params.push(jsonPath)
-        } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-          // Handle operators: $gt, $lt, $gte, $lte, $in, $ne
-          const ops = value as Record<string, unknown>
-          for (const [op, opValue] of Object.entries(ops)) {
-            const sqliteValue = this.toSqliteValue(opValue)
-            switch (op) {
-              case '$gt':
-                conditions.push(`json_extract(data, ?) > ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$lt':
-                conditions.push(`json_extract(data, ?) < ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$gte':
-                conditions.push(`json_extract(data, ?) >= ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$lte':
-                conditions.push(`json_extract(data, ?) <= ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$ne':
-                conditions.push(`json_extract(data, ?) != ?`)
-                params.push(jsonPath, sqliteValue)
-                break
-              case '$in':
-                if (Array.isArray(opValue) && opValue.length > 0) {
-                  const placeholders = opValue.map(() => '?').join(',')
-                  conditions.push(`json_extract(data, ?) IN (${placeholders})`)
-                  params.push(jsonPath, ...opValue.map((v) => this.toSqliteValue(v)))
-                }
-                break
-            }
-          }
-        } else {
-          // Simple equality - convert booleans to 1/0 for SQLite JSON comparison
-          conditions.push(`json_extract(data, ?) = ?`)
-          params.push(jsonPath, this.toSqliteValue(value))
-        }
-      }
-    }
-
-    return {
-      clause: conditions.length > 0 ? ` WHERE ${conditions.join(' AND ')}` : '',
-      params,
-    }
-  }
-
-  /**
-   * Build ORDER BY clause from orderBy and order parameters.
-   */
-  private buildOrderByClause(orderBy?: string | null, order?: string | null): string {
-    if (!orderBy || !this.isValidFieldName(orderBy)) {
-      return ' ORDER BY rowid ASC'
-    }
-
-    const direction = order?.toLowerCase() === 'desc' ? 'DESC' : 'ASC'
-    const jsonPath = `$.${orderBy}`
-    return ` ORDER BY json_extract(data, '${jsonPath}') ${direction}`
+  private refuseWhereParam(url: URL): void {
+    if (!url.searchParams.has('where')) return
+    throw new ValidationError(
+      'Invalid where: send it in the body of POST /query/list',
+      'Input',
+      'where'
+    )
   }
 
   /**
    * Handle GET /query/list - simple query via URL params
    */
   private handleQueryList(url: URL): Response {
+    this.refuseWhereParam(url)
     const type = url.searchParams.get('type')
 
     if (!type) {
       return Response.json({ error: 'type parameter is required' }, { status: 400 })
     }
 
-    const limit = url.searchParams.get('limit')
-    const offset = url.searchParams.get('offset')
-    const orderBy = url.searchParams.get('orderBy')
-    const order = url.searchParams.get('order')
-
-    const { clause, params } = this.buildWhereClause(type)
-    let query = `SELECT * FROM _data${clause}`
-    query += this.buildOrderByClause(orderBy, order)
-
-    const limitNum = limit ? parseInt(limit, 10) : null
-    const offsetNum = offset ? parseInt(offset, 10) : null
-
-    // OFFSET requires LIMIT in SQLite, so add a very large default LIMIT if offset is specified without limit
-    if (offsetNum !== null && offsetNum >= 0) {
-      if (limitNum !== null && limitNum >= 0) {
-        query += ' LIMIT ?'
-        params.push(limitNum)
-      } else {
-        // Use a very large limit when only offset is specified
-        query += ' LIMIT -1'
-      }
-      query += ' OFFSET ?'
-      params.push(offsetNum)
-    } else if (limitNum !== null && limitNum >= 0) {
-      query += ' LIMIT ?'
-      params.push(limitNum)
-    }
-
-    const rows = this.sql.exec(query, ...params).toArray()
-    const results = rows.map((row) => this.deserializeDataRow(row))
-    return Response.json(results)
+    return Response.json(this.selectData({ type }, url.searchParams))
   }
 
   /**
@@ -2572,35 +2443,11 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
-    const { type, where, orderBy, order, limit, offset } = body
-
-    if (!type) {
+    if (!body.type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
     }
 
-    const { clause, params } = this.buildWhereClause(type, where)
-    let query = `SELECT * FROM _data${clause}`
-    query += this.buildOrderByClause(orderBy, order)
-
-    // OFFSET requires LIMIT in SQLite, so add a very large default LIMIT if offset is specified without limit
-    if (typeof offset === 'number' && offset >= 0) {
-      if (typeof limit === 'number' && limit >= 0) {
-        query += ' LIMIT ?'
-        params.push(limit)
-      } else {
-        // Use a very large limit when only offset is specified
-        query += ' LIMIT -1'
-      }
-      query += ' OFFSET ?'
-      params.push(offset)
-    } else if (typeof limit === 'number' && limit >= 0) {
-      query += ' LIMIT ?'
-      params.push(limit)
-    }
-
-    const rows = this.sql.exec(query, ...params).toArray()
-    const results = rows.map((row) => this.deserializeDataRow(row))
-    return Response.json(results)
+    return Response.json(this.selectData(body, body))
   }
 
   /**
@@ -2614,24 +2461,14 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
-    const { type, where, orderBy, order } = body
+    const { type, orderBy, order } = body
 
     if (!type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
     }
 
-    const { clause, params } = this.buildWhereClause(type, where)
-    let query = `SELECT * FROM _data${clause}`
-    query += this.buildOrderByClause(orderBy, order)
-    query += ' LIMIT 1'
-
-    const rows = this.sql.exec(query, ...params).toArray()
-
-    if (rows.length === 0) {
-      return Response.json(null)
-    }
-
-    return Response.json(this.deserializeDataRow(rows[0]))
+    const [found] = this.selectData(body, { orderBy, order, limit: 1 })
+    return Response.json(found ?? null)
   }
 
   /**
@@ -2669,7 +2506,7 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
-    const { type, query: searchQuery, fields, limit, minScore } = body
+    const { type, query: searchQuery, where, orderBy, order } = body
 
     if (!type) {
       return Response.json({ error: 'type field is required' }, { status: 400 })
@@ -2679,23 +2516,21 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'query field is required' }, { status: 400 })
     }
 
-    // Get all records of this type
-    const rows = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
+    const fields = readFields(body.fields)
+    const minScore = readMinScore(body.minScore)
+    const offset = readCount(body.offset, 'offset') ?? 0
+    const limit = readCount(body.limit, 'limit') ?? Infinity
 
     // Filter and score results
     const results: Array<{ row: DeserializedDataRow; score: number }> = []
 
-    for (const row of rows) {
-      const record = this.deserializeDataRow(row)
+    for (const record of this.selectData({ type, where }, { orderBy, order })) {
       const data = record.data
 
       // Determine which fields to search
       const searchFields =
-        Array.isArray(fields) && fields.length > 0
-          ? fields
-          : Object.keys(data).filter(
-              (k) => typeof data[k] === 'string' || typeof data[k] === 'number'
-            )
+        fields ??
+        Object.keys(data).filter((k) => typeof data[k] === 'string' || typeof data[k] === 'number')
 
       // Search across fields
       let maxScore = 0
@@ -2716,19 +2551,17 @@ export class DatabaseDO extends DurableObjectBase {
 
       if (hasMatch) {
         // Apply minScore filter
-        if (typeof minScore === 'number' && maxScore < minScore) {
+        if (minScore !== undefined && maxScore < minScore) {
           continue
         }
         results.push({ row: record, score: maxScore })
       }
     }
 
-    // Sort by score descending
+    // Sort by score descending. Equal scores keep the order of the query.
     results.sort((a, b) => b.score - a.score)
 
-    // Apply limit
-    const limitNum = typeof limit === 'number' && limit > 0 ? limit : results.length
-    const limited = results.slice(0, limitNum)
+    const limited = results.slice(offset, offset + limit)
 
     // Add score to results
     const finalResults = limited.map(({ row, score }) => ({
@@ -2800,10 +2633,9 @@ export class DatabaseDO extends DurableObjectBase {
   private handleListEvents(url: URL): Response {
     const event = url.searchParams.get('event')
     const object = url.searchParams.get('object')
-    const since = url.searchParams.get('since')
-    const until = url.searchParams.get('until')
-    const limit = url.searchParams.get('limit')
-    const offset = url.searchParams.get('offset')
+    const actor = url.searchParams.get('actor')
+    const since = readTime(url.searchParams.get('since'), 'since')
+    const until = readTime(url.searchParams.get('until'), 'until')
     const cursor = url.searchParams.get('cursor')
     const order = url.searchParams.get('order') ?? 'desc'
 
@@ -2811,27 +2643,19 @@ export class DatabaseDO extends DurableObjectBase {
     const params: unknown[] = []
 
     // Filter by event type (with wildcard support)
-    if (event) {
-      if (event.startsWith('*.')) {
-        // Wildcard at start: *.created matches Post.created, User.created, etc.
-        const suffix = event.slice(2) // Remove '*.'
-        query += ' AND event LIKE ?'
-        params.push(`%.${suffix}`)
-      } else if (event.endsWith('.*')) {
-        // Wildcard at end: Post.* matches Post.created, Post.updated, etc.
-        const prefix = event.slice(0, -2) // Remove '.*'
-        query += ' AND event LIKE ?'
-        params.push(`${prefix}.%`)
-      } else {
-        query += ' AND event = ?'
-        params.push(event)
-      }
+    if (event !== null) {
+      const condition = eventSql(event)
+      query += ` AND ${condition.sql}`
+      params.push(...condition.params)
     }
 
-    // Filter by object
-    if (object) {
+    if (object !== null) {
       query += ' AND object = ?'
       params.push(object)
+    }
+    if (actor !== null) {
+      query += ' AND actor = ?'
+      params.push(actor)
     }
 
     // Filter by time range
@@ -2850,34 +2674,28 @@ export class DatabaseDO extends DurableObjectBase {
       const cursorRows = this.sql
         .exec('SELECT timestamp FROM _events WHERE id = ?', cursor)
         .toArray()
-      if (cursorRows.length > 0) {
-        const cursorEvent = cursorRows[0] as EventRow
-        const cursorTs = cursorEvent.timestamp
-        if (order === 'asc') {
-          query += ' AND (timestamp > ? OR (timestamp = ? AND id > ?))'
-          params.push(cursorTs, cursorTs, cursor)
-        } else {
-          query += ' AND (timestamp < ? OR (timestamp = ? AND id < ?))'
-          params.push(cursorTs, cursorTs, cursor)
-        }
+      if (cursorRows.length === 0) {
+        return Response.json({ error: 'Invalid cursor: no such event' }, { status: 400 })
       }
+      const cursorTs = (cursorRows[0] as EventRow).timestamp
+      if (order === 'asc') {
+        query += ' AND (timestamp > ? OR (timestamp = ? AND id > ?))'
+      } else {
+        query += ' AND (timestamp < ? OR (timestamp = ? AND id < ?))'
+      }
+      params.push(cursorTs, cursorTs, cursor)
     }
 
     // Order by timestamp
     query +=
       order === 'asc' ? ' ORDER BY timestamp ASC, id ASC' : ' ORDER BY timestamp DESC, id DESC'
 
-    // Apply limit
-    if (limit) {
-      query += ' LIMIT ?'
-      params.push(parseInt(limit, 10))
-    }
-
-    // Apply offset
-    if (offset && !cursor) {
-      query += ' OFFSET ?'
-      params.push(parseInt(offset, 10))
-    }
+    const page = pageSql(
+      url.searchParams.get('limit'),
+      cursor ? undefined : url.searchParams.get('offset')
+    )
+    query += ` ${page.sql}`
+    params.push(...page.params)
 
     const rows = this.sql.exec(query, ...params).toArray()
     const results = rows.map((row) => this.deserializeEventRow(row))
@@ -2924,24 +2742,31 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
-    const { source, object, event: eventFilter, since } = body
+    const { source, object, event } = body
+    const since = readTime(body['since'], 'since')
+    const until = readTime(body['until'], 'until')
 
     let query = 'SELECT * FROM _events WHERE 1=1'
     const params: unknown[] = []
 
-    if (object) {
+    if (object !== undefined && object !== null) {
       query += ' AND object = ?'
       params.push(object)
     }
 
-    if (eventFilter) {
-      query += ' AND event = ?'
-      params.push(eventFilter)
+    if (event !== undefined && event !== null) {
+      const condition = eventSql(String(event))
+      query += ` AND ${condition.sql}`
+      params.push(...condition.params)
     }
 
     if (since) {
       query += ' AND timestamp > ?'
       params.push(since)
+    }
+    if (until) {
+      query += ' AND timestamp <= ?'
+      params.push(until)
     }
 
     query += ' ORDER BY timestamp ASC'
@@ -3345,7 +3170,7 @@ export class DatabaseDO extends DurableObjectBase {
     let query = 'SELECT * FROM _embeddings'
     const params: unknown[] = []
 
-    if (entityType) {
+    if (entityType !== null) {
       query += ' WHERE entity_type = ?'
       params.push(entityType)
     }
@@ -3662,15 +3487,11 @@ export class DatabaseDO extends DurableObjectBase {
       return Response.json({ error: 'Invalid JSON body' }, { status: 400 })
     }
 
-    const {
-      type: rawType,
-      query: rawQuery,
-      minScore: rawMinScore = 0,
-      limit: rawLimit = 10,
-      where,
-      since,
-      until,
-    } = body
+    const { type: rawType, query: rawQuery, where } = body
+    const minScore = readMinScore(body['minScore'] ?? body['threshold']) ?? 0
+    const limit = readCount(body['limit'], 'limit') ?? 10
+    const since = readTime(body['since'], 'since')
+    const until = readTime(body['until'], 'until')
 
     if (!rawType || typeof rawType !== 'string') {
       return Response.json({ error: 'type field is required' }, { status: 400 })
@@ -3682,18 +3503,18 @@ export class DatabaseDO extends DurableObjectBase {
 
     const type = rawType as string
     const query = rawQuery as string
-    const minScore = rawMinScore as number
-    const limit = rawLimit as number
+
+    // Filters come before the limit
+    const entities = this.selectData({ type, where }).filter(
+      ({ created_at }) => (!since || created_at >= since) && (!until || created_at <= until)
+    )
+    const wanted = new Set(entities.map(({ id }) => id))
 
     // Generate embedding for query
     const queryEmbedding = await this.generateEmbedding(query)
 
-    // Get all entities of this type and ensure they have embeddings
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
-
     // Generate embeddings for entities that don't have them yet (lazy generation)
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
+    for (const entity of entities) {
       const existingEmbedding = this.sql
         .exec(
           'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
@@ -3720,6 +3541,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     for (const row of embeddingRows) {
       const embeddingRow = row as EmbeddingRow
+      if (!wanted.has(embeddingRow.entity_id)) continue
       const vector =
         typeof embeddingRow.vector === 'string'
           ? JSON.parse(embeddingRow.vector)
@@ -3745,23 +3567,6 @@ export class DatabaseDO extends DurableObjectBase {
       if (entityRows.length === 0) continue
 
       const entity = this.deserializeDataRow(entityRows[0])
-
-      // Apply where filters if specified
-      if (where) {
-        const data = entity['data'] as Record<string, unknown>
-        let matches = true
-        for (const [field, value] of Object.entries(where)) {
-          if (data[field] !== value) {
-            matches = false
-            break
-          }
-        }
-        if (!matches) continue
-      }
-
-      // Apply time filters
-      if (since && entity['created_at'] < since) continue
-      if (until && entity['created_at'] > until) continue
 
       finalResults.push({
         id: entity['id'],
@@ -3790,7 +3595,7 @@ export class DatabaseDO extends DurableObjectBase {
     const {
       type: rawType,
       query: rawQuery,
-      limit: rawLimit = 10,
+      where,
       ftsWeight: rawFtsWeight = 0.5,
       semanticWeight: rawSemanticWeight = 0.5,
       rrfK: rawRrfK = 60,
@@ -3806,21 +3611,21 @@ export class DatabaseDO extends DurableObjectBase {
 
     const type = rawType as string
     const query = rawQuery as string
-    const limit = rawLimit as number
+    const limit = readCount(body['limit'], 'limit') ?? 10
     const ftsWeight = rawFtsWeight as number
     const semanticWeight = rawSemanticWeight as number
     const rrfK = rawRrfK as number
 
     // Get FTS results
     const ftsRanks = new Map<string, number>()
-    const entities = this.sql.exec('SELECT * FROM _data WHERE type = ?', type).toArray()
+    const entities = this.selectData({ type, where })
+    const wanted = new Set(entities.map(({ id }) => id))
 
     let ftsRank = 1
     const queryLower = query.toLowerCase()
     const queryTerms = queryLower.split(/\s+/)
 
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
+    for (const entity of entities) {
       const data = entity['data'] as Record<string, unknown>
 
       // Simple FTS: check if any text field contains query terms
@@ -3845,8 +3650,7 @@ export class DatabaseDO extends DurableObjectBase {
     const semanticScores = new Map<string, number>()
 
     // Ensure embeddings exist for all entities (lazy generation)
-    for (const row of entities) {
-      const entity = this.deserializeDataRow(row)
+    for (const entity of entities) {
       const existingEmbedding = this.sql
         .exec(
           'SELECT id FROM _embeddings WHERE entity_type = ? AND entity_id = ?',
@@ -3872,6 +3676,7 @@ export class DatabaseDO extends DurableObjectBase {
 
     for (const row of embeddingRows) {
       const embeddingRow = row as EmbeddingRow
+      if (!wanted.has(embeddingRow.entity_id)) continue
       const vector =
         typeof embeddingRow.vector === 'string'
           ? JSON.parse(embeddingRow.vector)
