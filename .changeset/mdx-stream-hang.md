@@ -1,5 +1,5 @@
 ---
-"ai-props": patch
+'ai-props': patch
 ---
 
 `streamMDXWithProps` from `ai-props/streaming` no longer hangs. With `chunkSize`, `highWaterMark` or

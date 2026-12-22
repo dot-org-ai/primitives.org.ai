@@ -4,7 +4,7 @@
  * RED phase: These tests define the expected behavior for MDX integration
  * in a real Cloudflare Workers environment using @cloudflare/vitest-pool-workers.
  *
- * NO MOCKS - all tests run against real Workers runtime and AI Gateway bindings.
+ * All tests run against the real Workers runtime. Models are answered by the fixture gateway.
  *
  * The MDX integration should:
  * 1. Parse MDX content strings (with frontmatter)
@@ -15,12 +15,6 @@
  * 6. Support streaming MDX rendering
  * 7. Handle errors gracefully
  *
- * RED phase tests:
- * - Some tests PASS because basic mdx.ts implementation exists
- * - AI generation tests FAIL because API keys are not configured in test env
- * - Some parsing tests FAIL because edge cases need implementation
- * - Streaming tests may need implementation refinement
- *
  * Bead: aip-nw0g
  *
  * @packageDocumentation
@@ -29,13 +23,8 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { env } from 'cloudflare:test'
 
-// ============================================================================
-// MDX integration imports
-// Some functions exist, but tests may fail due to:
-// 1. Missing AI Gateway bindings/API keys
-// 2. Edge cases in parsing that need implementation
-// 3. Streaming implementation refinements needed
-// ============================================================================
+import { getDefaultCache } from '../../src/cache.js'
+import { clearFixtureCalls, fixtureCalls } from './support/fixture-calls.js'
 import {
   parseMDX,
   extractComponentSchemas,
@@ -364,7 +353,7 @@ describe('MDX props generation', () => {
       expect(typeof generator.generate).toBe('function')
     })
 
-    it('generates props for components in MDX using real AI', async () => {
+    it('generates props for components in MDX', async () => {
       const generator = createMDXPropsGenerator({
         schemas: {
           Hero: {
@@ -406,14 +395,13 @@ audience: developers
 
 <Hero />`
 
+      await clearFixtureCalls()
       const result = await generator.generate(mdx)
 
-      expect(result.Hero).toBeDefined()
       expect(result.Hero.title).toBeDefined()
-      expect(typeof result.Hero.title).toBe('string')
-      // The generated title should be contextually relevant
-      // (we cannot assert exact content, but it should be non-empty)
-      expect((result.Hero.title as string).length).toBeGreaterThan(0)
+      const [call] = await fixtureCalls()
+      expect(call!.prompt).toContain('"topic": "Machine Learning"')
+      expect(call!.prompt).toContain('Hero component')
     })
 
     it('preserves explicitly provided props', async () => {
@@ -429,7 +417,10 @@ audience: developers
 
       const mdx = `<Card title="My Explicit Title" />`
 
+      await clearFixtureCalls()
       const result = await generator.generate(mdx)
+      const [call] = await fixtureCalls()
+      expect(Object.keys(call!.schema.properties!)).toEqual(['description', 'image'])
 
       // Explicit props should be preserved
       expect(result.Card.title).toBe('My Explicit Title')
@@ -514,7 +505,9 @@ audience: developers
 
       const mdx = `<Hero />`
 
+      await clearFixtureCalls()
       const result = await generator.generate(mdx)
+      expect((await fixtureCalls()).map((call) => call.model)).toEqual(['openai/gpt-4o'])
 
       expect(result.Hero).toBeDefined()
       expect(result.Hero.title).toBeDefined()
@@ -881,7 +874,7 @@ title: [invalid yaml
 })
 
 // ============================================================================
-// 5. MDX with AI Props End-to-End Tests (Real AI Gateway)
+// 5. MDX with AI Props End-to-End Tests
 // ============================================================================
 
 describe('MDX with AI props end-to-end', () => {
@@ -924,7 +917,7 @@ audience: developers
       },
     })
 
-    // Step 3: Generate props using real AI
+    // Step 3: Generate props
     const generatedProps = await generator.generate(mdx)
 
     expect(generatedProps.Hero).toBeDefined()
@@ -1063,38 +1056,10 @@ describe('MDX integration with PropsServiceCore', () => {
 })
 
 // ============================================================================
-// 7. Real AI Gateway Integration Tests
+// 7. Repeated Render Tests
 // ============================================================================
 
-describe('Real AI Gateway integration for MDX', () => {
-  it('generates contextual props from MDX content using AI', async () => {
-    const generator = createMDXPropsGenerator({
-      schemas: {
-        Hero: {
-          headline: 'An engaging headline about the topic',
-          subheadline: 'A supporting subheadline',
-        },
-      },
-    })
-
-    const mdx = `---
-topic: Cloud Computing
-industry: Technology
----
-
-<Hero />`
-
-    const result = await generator.generate(mdx)
-
-    expect(result.Hero).toBeDefined()
-    expect(result.Hero.headline).toBeDefined()
-    expect(typeof result.Hero.headline).toBe('string')
-    expect((result.Hero.headline as string).length).toBeGreaterThan(0)
-    expect(result.Hero.subheadline).toBeDefined()
-    expect(typeof result.Hero.subheadline).toBe('string')
-    expect((result.Hero.subheadline as string).length).toBeGreaterThan(0)
-  })
-
+describe('repeated renders of MDX', () => {
   it('uses cached responses for repeated renders', async () => {
     const generator = createMDXPropsGenerator({
       schemas: {
@@ -1108,7 +1073,9 @@ industry: Technology
 
     const mdx = `<Card />`
 
-    // First call - real AI
+    // First call reaches the model
+    getDefaultCache().clear()
+    await clearFixtureCalls()
     const first = await generator.generate(mdx)
     expect(first.Card.title).toBeDefined()
 
@@ -1116,33 +1083,6 @@ industry: Technology
     const second = await generator.generate(mdx)
     expect(second.Card.title).toBe(first.Card.title)
     expect(second.Card.body).toBe(first.Card.body)
-  })
-
-  it('generates different props for different frontmatter contexts', async () => {
-    const generator = createMDXPropsGenerator({
-      schemas: {
-        Hero: {
-          title: 'A title matching the page topic',
-        },
-      },
-    })
-
-    const mdxTech = `---
-topic: Machine Learning
----
-<Hero />`
-
-    const mdxArt = `---
-topic: Renaissance Art
----
-<Hero />`
-
-    const techResult = await generator.generate(mdxTech)
-    const artResult = await generator.generate(mdxArt)
-
-    expect(techResult.Hero.title).toBeDefined()
-    expect(artResult.Hero.title).toBeDefined()
-    // Different topics should produce different titles
-    // (we cannot guarantee this 100%, but it's the expected behavior)
+    expect(await fixtureCalls()).toHaveLength(1)
   })
 })

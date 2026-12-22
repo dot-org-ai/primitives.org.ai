@@ -68,7 +68,7 @@ pnpm test           # Run all tests via Turbo
 
 ### Offline by Default
 
-The ai-functions and ai-database suites need no credentials. Their Vitest configs remove model
+The ai-functions, ai-database and ai-props suites need no credentials. Their Vitest configs remove model
 credentials from the environment, so a run gives the same result on every machine. Tests of our own
 logic use a fixture model. A test that judges a real model is skipped, and its name says why:
 
@@ -85,6 +85,7 @@ the shell or in a `.env` file at the repository root. The shell wins over the fi
 pnpm --filter ai-functions test:live                           # Whole suite, live tests included
 pnpm --filter ai-functions test:live test/generate.test.ts     # One file
 pnpm --filter ai-database test:live
+pnpm --filter ai-props test:live                               # Only the live tests, in workerd
 ```
 
 Suites whose credentials are missing stay skipped and name the variables they need. Run live tests
@@ -96,9 +97,14 @@ Tests that need workerd and real Durable Objects run separately from `pnpm test`
 
 ```bash
 pnpm --filter ai-database test:workers
+pnpm --filter ai-props test:worker
 ```
 
-This run is offline. It binds no Workers AI, so `DatabaseDO` uses its deterministic embeddings, and
+Both runs are offline. In ai-props a fixture gateway answers the requests that the AI SDK sends, so
+the tests cover the whole path to the model and back. `test/worker/support/fixture-calls.ts` shows a
+test what the model was asked. The live tests are all in `test/worker/live-model.test.ts`.
+
+The ai-database run binds no Workers AI, so `DatabaseDO` uses its deterministic embeddings, and
 it refuses outbound requests. With `AI_LIVE_TESTS=true` it reads `wrangler.jsonc` and binds the
 hosted Workers AI, which needs a Cloudflare login.
 
@@ -362,7 +368,8 @@ poolOptions: {
 
 ### Environment Variables
 
-Live suites read these. Offline runs of ai-functions and ai-database ignore the credentials:
+Live suites read these. Offline runs of ai-functions, ai-database and ai-props
+ignore the credentials:
 
 | Variable | Purpose |
 |----------|---------|

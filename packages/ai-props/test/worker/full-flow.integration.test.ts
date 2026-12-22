@@ -4,7 +4,7 @@
  * RED phase: Comprehensive failing tests for the complete ai-props /worker flow.
  * These tests cover the full pipeline from schema definition through rendering output.
  *
- * Uses @cloudflare/vitest-pool-workers with real bindings (NO MOCKS).
+ * Uses @cloudflare/vitest-pool-workers with real bindings. Models are answered by the fixture gateway.
  *
  * Key flows tested:
  * 1. End-to-End Props Generation via RPC
@@ -25,6 +25,7 @@ import { env, SELF } from 'cloudflare:test'
 import { PropsService, PropsServiceCore } from '../../src/worker.js'
 import { generateProps, prefetchProps, mergeWithGenerated, clearCache } from '../../src/generate.js'
 import { getDefaultCache } from '../../src/cache.js'
+import { clearFixtureCalls, fixtureCalls } from './support/fixture-calls.js'
 
 // Import MDX modules
 import {
@@ -223,7 +224,7 @@ describe('E2E props generation', () => {
     })
   })
 
-  describe('uses AI Gateway with caching', () => {
+  describe('caches generated props', () => {
     it('returns cached result on second request', async () => {
       const schema = { title: 'Cached title test' }
       const context = { testId: `cache-${Date.now()}` }
@@ -1171,26 +1172,18 @@ describe('cross-worker integration', () => {
       console.log(`10 concurrent requests completed in ${duration}ms`)
     })
 
-    it('cache improves performance on repeated requests', async () => {
+    it('answers a repeated request without calling the model', async () => {
       const schema = { title: 'Performance test title' }
       const context = { testId: `perf-${Date.now()}` }
 
-      // First request (uncached)
-      const start1 = Date.now()
-      const result1 = await service.generate({ schema, context })
-      const duration1 = Date.now() - start1
+      await clearFixtureCalls()
 
-      // Second request (cached)
-      const start2 = Date.now()
+      const result1 = await service.generate({ schema, context })
       const result2 = await service.generate({ schema, context })
-      const duration2 = Date.now() - start2
 
       expect(result1.cached).toBe(false)
       expect(result2.cached).toBe(true)
-
-      // Cached request should be faster
-      console.log(`Uncached: ${duration1}ms, Cached: ${duration2}ms`)
-      expect(duration2).toBeLessThan(duration1)
+      expect(await fixtureCalls()).toHaveLength(1)
     })
   })
 })
@@ -1300,10 +1293,11 @@ nested: {incomplete
   })
 
   describe('handles RPC timeouts', () => {
-    it('getSync throws for cache miss', () => {
-      expect(() => {
-        service.getSync({ missing: 'schema' })
-      }).toThrow()
+    it('getSync rejects for a cache miss', async () => {
+      // Every RPC call is asynchronous, so the error arrives as a rejection
+      const call = async () => service.getSync({ missing: 'schema' })
+
+      await expect(call()).rejects.toThrow('Props not in cache')
     })
 
     it('returns undefined for non-existent cache key', async () => {
