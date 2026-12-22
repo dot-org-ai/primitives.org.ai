@@ -52,7 +52,11 @@
  * @packageDocumentation
  */
 
-import { isTerminalActionStatus, normalizeActionStatus } from 'digital-objects/action-status'
+import {
+  actionStatusOf,
+  isTerminalActionStatus,
+  normalizeActionStatus,
+} from 'digital-objects/action-status'
 import type { ActionState } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { ListOptions, SearchOptions } from './schema/types.js'
@@ -70,7 +74,7 @@ import type {
   VectorSimilarityMetric,
 } from './db-provider-port.js'
 import { VectorSearchUnavailableError } from './errors.js'
-import { rejectPrototypeKeys } from './validation.js'
+import { rejectPrototypeKeys, validatePaging, vectorSearchLimit } from './validation.js'
 import { readCount, readWhere } from './worker/filters.js'
 
 // =============================================================================
@@ -876,8 +880,9 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     // List all action records on the resolved shard. Filtering is applied
     // client-side for simplicity (per-DO SVO records remain small relative
     // to entity volume).
-    const where: Record<string, unknown> = {}
-    if (query?.verb !== undefined) where['data.verb'] = query.verb
+    validatePaging(query ?? {})
+    const statuses =
+      query?.status === undefined ? undefined : new Set([query.status].flat().map(actionStatusOf))
 
     const ctx = this.actionRouteContext({
       ...(query?.subject !== undefined && { subject: query.subject }),
@@ -922,6 +927,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
       const role = query.role
       actions = actions.filter((a) => {
         for (const [key, value] of Object.entries(role)) {
+          if (typeof value !== 'string') return false
           if (key === 'subject') {
             if (a.subject !== value) return false
           } else if (key === 'object') {
@@ -934,10 +940,7 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
         return true
       })
     }
-    if (query?.status !== undefined) {
-      const want = Array.isArray(query.status) ? new Set(query.status) : new Set([query.status])
-      actions = actions.filter((a) => want.has(a.status))
-    }
+    if (statuses) actions = actions.filter((a) => statuses.has(a.status))
     if (query?.since !== undefined) {
       actions = actions.filter((a) => a.createdAt >= query.since!)
     }
@@ -1078,7 +1081,8 @@ export class DOSqliteAdapter implements DBProvider, DBProviderSVO, VectorSearchP
     // forward it to the binding.
     void options?.metric
 
-    const limit = Math.max(1, options?.limit ?? 10)
+    const limit = vectorSearchLimit(options?.limit)
+    if (limit === 0) return []
     const queryOptions: {
       topK: number
       returnMetadata: boolean

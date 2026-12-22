@@ -1029,7 +1029,9 @@ export class DatabaseServiceCore extends RpcTarget {
     if ('listActions' in provider) {
       const providerWithListActions = provider as ProviderWithListActions
       return providerWithListActions.listActions(
-        options?.status ? { ...options, status: actionStatusOf(options.status) } : options
+        options?.status !== undefined
+          ? { ...options, status: actionStatusOf(options.status) }
+          : options
       )
     }
     return []

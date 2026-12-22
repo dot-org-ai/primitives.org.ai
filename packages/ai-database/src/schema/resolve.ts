@@ -514,6 +514,18 @@ function edgeType(row: Row, types: readonly string[]) {
   return typeof type === 'string' && types.includes(type) ? type : undefined
 }
 
+const PAGE_SIZE = 1000
+
+/** Every record of a type, without holding all of them at once */
+async function* listInPages(provider: DBProvider, type: string) {
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const page = await provider.list(type, { limit: PAGE_SIZE, offset })
+    yield* page
+    // A provider that ignores the limit has returned everything
+    if (page.length !== PAGE_SIZE) return
+  }
+}
+
 async function inverseRows(
   provider: DBProvider,
   target: ParsedEntity,
@@ -685,7 +697,8 @@ export function hydrateEntity(
           } else {
             for (const [link, forward] of inverse) {
               const targets = forward.unionTypes ?? [entity.name]
-              for (const candidate of await provider.list(type)) {
+              // Providers cannot look up a link from its target, so try each record
+              for await (const candidate of listInPages(provider, type)) {
                 const from = (candidate['$id'] || candidate['id']) as string
                 const rows = await provider.related(type, from, link)
                 const matches = rows.some(

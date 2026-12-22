@@ -27,6 +27,7 @@ import {
 } from '../src/pg-adapter.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import { recordWrites } from '../src/schema/recorded-writes.js'
+import { filtersActions } from './action-filters.js'
 import { createProviderComplianceSuite } from './provider-compliance-suite.js'
 
 const NAME = 'ai_database_test'
@@ -234,6 +235,16 @@ function createQueryParitySuite(
         expect(await provider.queryActions({ role: { [text]: undefined } } as never)).toEqual([])
       }
     }
+  })
+
+  it('filters actions by status and role as every provider does', async () => {
+    const provider = open()
+    await filtersActions(provider)
+    for (const limit of [NaN, 0.5, 1e300]) {
+      await expect(provider.list('Thing', { limit })).rejects.toThrow('Invalid limit')
+      await expect(provider.search('Thing', 'x', { limit })).rejects.toThrow('Invalid limit')
+    }
+    expect(await provider.list('Thing', { limit: Number.MAX_SAFE_INTEGER })).toEqual([])
   })
 
   it('returns every match unless limited', async () => {

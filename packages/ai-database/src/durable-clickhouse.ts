@@ -329,7 +329,7 @@ export class ClickHouseDurableProvider implements BatchScheduler {
   ): Promise<ActionRow[]> {
     const conditions: string[] = [this.scope]
 
-    if (options.status) {
+    if (options.status !== undefined) {
       const statuses = [options.status].flat()
       if (statuses.length === 0) return []
       for (const status of statuses) {
@@ -345,11 +345,11 @@ export class ClickHouseDurableProvider implements BatchScheduler {
       conditions.push(`priority = ${PRIORITY_MAP[options.priority]}`)
     }
 
-    const count = options.limit ?? 0
+    const count = options.limit ?? Infinity
     if (count !== Infinity && (!Number.isSafeInteger(count) || count < 0)) {
       throw invalid('limit', count)
     }
-    const limit = count && count !== Infinity ? `LIMIT ${count}` : ''
+    const limit = count !== Infinity ? `LIMIT ${count}` : ''
 
     return this.executor.query<ActionRow>(
       `SELECT * FROM Actions FINAL WHERE ${conditions.join(
