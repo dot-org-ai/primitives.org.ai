@@ -136,6 +136,7 @@ graph TD
     digital-products --> types
     digital-products --> ai-database
     digital-products --> ai-functions
+    digital-products --> digital-objects
     autonomous-startups --> authority
     autonomous-startups --> types
     autonomous-startups --> business-as-code
@@ -501,7 +502,7 @@ Depends on Layer 0-4.
 | `human-in-the-loop`    | @org.ai/types, ai-functions, business-as-code, digital-objects, digital-tasks, digital-workers                                              | Human oversight primitives  |
 | `business-as-code`     | @org.ai/types, ai-database, ai-functions, ai-workflows, digital-workers                                                                     | Business logic as code      |
 | `services-as-software` | @org.ai/types, ai-database, ai-functions, business-as-code, digital-objects, digital-tools, digital-workers, language-models                | AI-powered services         |
-| `digital-products`     | @org.ai/types, ai-database, ai-functions                                                                                                    | Digital product primitives  |
+| `digital-products`     | @org.ai/types, ai-database, ai-functions, digital-objects                                                                                   | Digital product primitives  |
 | `autonomous-startups`  | @org.ai/authority, @org.ai/types, business-as-code, digital-objects, digital-products, digital-tools, digital-workers, services-as-software | Startup composition         |
 
 **Layer Rule**: Layer 5 packages may import from Layers 0-4.
