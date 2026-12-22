@@ -652,26 +652,24 @@ $.log('event', data)        // Log business event
 
 ### Context Management
 
-Share business context across your application:
+Give each business its own `$`. Its context reaches only the code you pass it to:
 
 ```typescript
-import { updateContext, getContext, resetContext } from 'business-as-code'
+import { createDollar } from 'business-as-code'
 
-// Set context
-updateContext({
-  business: company,
-  goals: goals,
-  kpis: kpiList,
-  financials: metrics,
+const $ = createDollar({
+  context: {
+    business: company,
+    goals: goals,
+    kpis: kpiList,
+    financials: metrics,
+  },
 })
 
-// Access context
-const ctx = getContext()
-console.log(ctx.business?.name)
-
-// Reset context
-resetContext()
+console.log($.context.business?.name)
 ```
+
+`updateContext`, `getContext` and `resetContext` are deprecated. They change one context that every importer shares.
 
 ### Bind `$` to a Workflow
 
@@ -788,6 +786,8 @@ resolveSetting('seats', 'acme.example', {
 A default with `locked: true` beats every namespace.
 
 ## API Reference
+
+Some older helpers are deprecated, and your editor names the replacement for each. The [inventory](../../docs/business-api-inventory.md) lists every export and whether it will stay.
 
 ### Entity Functions
 
