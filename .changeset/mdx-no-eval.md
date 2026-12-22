@@ -13,3 +13,6 @@ code. Cloudflare Workers block `new Function`, and there the metadata was silent
 - A `metadata` export that spans several lines no longer leaves text in the output.
 - `throw new Error` is rejected only inside an MDX expression. Prose, code samples and strings that
   contain those words now compile.
+- The key `__proto__` in frontmatter, in component attributes, or in a schema or props sent over RPC
+  now rejects. It used to replace the prototype of the result, so `frontmatter.admin` could read a
+  value that the page never set. `constructor` and `prototype` stay ordinary keys.

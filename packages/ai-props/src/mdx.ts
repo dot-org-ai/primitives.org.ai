@@ -618,7 +618,7 @@ export function createMDXPropsGenerator(options: MDXPropsGeneratorOptions): MDXP
     // Build schema for missing props only
     const missingPropsSchema: Record<string, string> = {}
     for (const [key, value] of Object.entries(schema)) {
-      if (!(key in explicitProps)) {
+      if (!Object.hasOwn(explicitProps, key)) {
         missingPropsSchema[key] = value
       }
     }

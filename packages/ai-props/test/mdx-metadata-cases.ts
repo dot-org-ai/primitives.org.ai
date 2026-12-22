@@ -6,8 +6,12 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest'
-import { compileMDX } from '../src/mdx.js'
+import { createCacheKey } from '../src/cache.js'
+import { mergeWithGenerated } from '../src/generate.js'
+import { createMDXCacheKey } from '../src/mdx-utils.js'
+import { compileMDX, parseMDX } from '../src/mdx.js'
 import type { MDXParseError } from '../src/mdx.js'
+import { sanitizeProps } from '../src/validate.js'
 
 const MARKER = '__mdxPayloadRan'
 const globals = globalThis as unknown as Record<string, unknown>
@@ -228,6 +232,59 @@ export const metadata = { from: 'page' }`)
         expect(Object.getPrototypeOf(metadata)).toBe(Object.prototype)
         expect(Object.keys(metadata!)).toEqual(['constructor'])
         expect(({} as Record<string, unknown>)['polluted']).toBeUndefined()
+      })
+    })
+
+    describe('prototypes in other parsed text', () => {
+      const frontmatter = {
+        'at the top': '__proto__:\n  admin: true',
+        'in a nested object': 'a:\n  b:\n    __proto__:\n      admin: true',
+        'as an array': '__proto__:\n  - 1',
+        'as a scalar': '__proto__: 1',
+      }
+      for (const [name, yaml] of Object.entries(frontmatter)) {
+        it(`rejects __proto__ in frontmatter ${name}`, () => {
+          expect(() => parseMDX(`---\n${yaml}\n---\n\n# Page`)).toThrow('__proto__')
+        })
+      }
+
+      for (const attribute of ['__proto__={[1]}', '__proto__="x"', 'a="1" __proto__={null}']) {
+        it(`rejects the attribute ${attribute}`, () => {
+          expect(() => parseMDX(`<Card ${attribute} />`)).toThrow('__proto__')
+        })
+      }
+
+      it('keeps constructor and prototype as plain own data', () => {
+        const { frontmatter, componentProps } = parseMDX(
+          '---\nconstructor:\n  prototype:\n    admin: true\n---\n\n<Card prototype="p" constructor />'
+        )
+
+        expect(Object.getPrototypeOf(frontmatter)).toBe(Object.prototype)
+        expect(Object.entries(frontmatter)).toEqual([
+          ['constructor', { prototype: { admin: true } }],
+        ])
+        expect(Object.entries(componentProps['Card']!)).toEqual([
+          ['prototype', 'p'],
+          ['constructor', true],
+        ])
+        expect(({} as Record<string, unknown>)['admin']).toBeUndefined()
+      })
+
+      it('rejects a schema and props parsed from JSON', async () => {
+        const schema = JSON.parse('{ "__proto__": "A name" }')
+
+        expect(() => sanitizeProps(JSON.parse('{ "__proto__": { "a": 1 } }'), schema)).toThrow(
+          '__proto__'
+        )
+        await expect(mergeWithGenerated(schema, {})).rejects.toThrow('__proto__')
+      })
+
+      it('gives contexts that differ only in __proto__ different cache keys', () => {
+        const one = JSON.parse('{ "a": { "__proto__": { "b": 1 } } }')
+        const two = JSON.parse('{ "a": { "__proto__": { "b": 2 } } }')
+
+        expect(createCacheKey('x', one)).not.toBe(createCacheKey('x', two))
+        expect(createMDXCacheKey('X', {}, one)).not.toBe(createMDXCacheKey('X', {}, two))
       })
     })
 
