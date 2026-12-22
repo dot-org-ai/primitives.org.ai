@@ -4922,3 +4922,18 @@ wire value or parameters. Prepared wider footer pending at check.
 Next proposed real compound own Reference separates key/Receiver
 capture and Get from an actual owned RHS call and allows Put only
 upon normal RHS; exact grammar awaiting implementation alignment.
+
+Owned-record prepared scoped full **1122/1123** across 398 files,
+only unchanged authored-mock provenance baseline.
+
+Independent linked own computed compound hold
+`523b861b48e1cbffce01927ff138ffb85038b81f`. Exact strict TS5.9.3,
+erased JS, typed GraphDL originals; two equal owned shapes, retained
+literal key v and readonly alias, distinct private RHS activation
+after Get. RHS owner calls0→1 remains on both paths; throw17
+skips Put/profile publication and both records remain4; success
+writes selected actual receiver to6 and final direct read returns6.
+Native scalar/calls observations and private held Reference phases
+are separate. Scoped Node/Bun `structural-esm-linked-owned-compound-oracle.test.mjs`
+2/2 each; dormant unknown computed key TS7053 never native.
+No host, object inputs, escape, or wire change.
