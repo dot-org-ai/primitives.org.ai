@@ -84,12 +84,22 @@ function fieldPath(field: unknown, name: string): string[] {
   return path
 }
 
-function fieldSql(field: unknown, name: string): SqlPart {
+/** A field of `_data`, and whether it holds a boolean. SQLite reads JSON booleans as 1 and 0. */
+interface FieldSql {
+  value: SqlPart
+  isBoolean: SqlPart
+}
+
+function fieldSql(field: unknown, name: string): FieldSql {
   if (typeof field === 'string' && Object.hasOwn(COLUMNS, field)) {
-    return { sql: COLUMNS[field]!, params: [] }
+    return { value: { sql: COLUMNS[field]!, params: [] }, isBoolean: { sql: '0', params: [] } }
   }
   const labels = fieldPath(field, name).map((part) => `."${part}"`)
-  return { sql: 'json_extract(data, ?)', params: [`$${labels.join('')}`] }
+  const params = [`$${labels.join('')}`]
+  return {
+    value: { sql: 'json_extract(data, ?)', params },
+    isBoolean: { sql: "(json_type(data, ?) IN ('true', 'false'))", params },
+  }
 }
 
 function isScalar(value: unknown): value is Scalar {
@@ -155,48 +165,46 @@ export function readWhere(where: unknown, name = 'where'): Condition[] {
   })
 }
 
-/** SQLite reads JSON booleans as 1 and 0 */
-function sqliteValue(value: Scalar): string | number | null {
-  return typeof value === 'boolean' ? Number(value) : value
-}
-
-/** Whether an expression is in a list. One parameter, as a query of a Durable Object can have 100. */
-export function amongSql(expression: string, list: readonly Scalar[]): SqlPart {
+/** One parameter for a whole list, because a query of a Durable Object can have only 100 */
+export function amongSql(expression: string, list: readonly string[]): SqlPart {
   return {
     sql: `${expression} IN (SELECT value FROM json_each(?))`,
     params: [JSON.stringify(list)],
   }
 }
 
+/** Whether a field equals one of the values. A field that is missing or null equals only null. */
+function equalsSql({ value, isBoolean }: FieldSql, wanted: readonly Scalar[]): SqlPart {
+  const list = JSON.stringify(wanted.filter((one) => one !== null))
+  const sql = `(${value.sql}, ${isBoolean.sql}) IN (SELECT value, type IN ('true', 'false') FROM json_each(?))`
+  const params = [...value.params, ...isBoolean.params, list]
+  return wanted.includes(null)
+    ? { sql: `(${value.sql} IS NULL OR ${sql})`, params: [...value.params, ...params] }
+    : { sql, params }
+}
+
+/** Whether a field has a value that is none of these. A field that is missing or null has none. */
+function differsSql(field: FieldSql, unwanted: readonly Scalar[]): SqlPart {
+  const equals = equalsSql(field, unwanted)
+  return {
+    sql: `(${field.value.sql} IS NOT NULL AND NOT ${equals.sql})`,
+    params: [...field.value.params, ...equals.params],
+  }
+}
+
 /** The conditions of a `where`, for a query on `_data` */
 export function whereSql(where: unknown): SqlPart[] {
   return readWhere(where).map((condition) => {
-    const { sql, params } = fieldSql(condition.field, 'where')
-    if (condition.op === '$in' || condition.op === '$nin') {
-      const {
-        sql: among,
-        params: [list],
-      } = amongSql(
-        sql,
-        condition.value.filter((value) => value !== null)
-      )
-      if (condition.op === '$nin') {
-        // As with $ne, a record without the field does not match
-        return {
-          sql: `(${sql} IS NOT NULL AND NOT ${among})`,
-          params: [...params, ...params, list],
-        }
-      }
-      return condition.value.includes(null)
-        ? { sql: `(${sql} IS NULL OR ${among})`, params: [...params, ...params, list] }
-        : { sql: among, params: [...params, list] }
+    const field = fieldSql(condition.field, 'where')
+    const { value, isBoolean } = field
+    if (condition.op === '$eq') return equalsSql(field, [condition.value])
+    if (condition.op === '$in') return equalsSql(field, condition.value)
+    if (condition.op === '$ne') return differsSql(field, [condition.value])
+    if (condition.op === '$nin') return differsSql(field, condition.value)
+    return {
+      sql: `(${value.sql} ${COMPARISONS[condition.op]} ? AND NOT ${isBoolean.sql})`,
+      params: [...value.params, condition.value, ...isBoolean.params],
     }
-    if (condition.value === null) {
-      return { sql: `${sql} IS ${condition.op === '$ne' ? 'NOT ' : ''}NULL`, params }
-    }
-    const operator =
-      condition.op === '$eq' ? '=' : condition.op === '$ne' ? '!=' : COMPARISONS[condition.op]
-    return { sql: `${sql} ${operator} ?`, params: [...params, sqliteValue(condition.value)] }
   })
 }
 
@@ -216,12 +224,18 @@ export function readDirection(direction: string | null): 'in' | 'out' | 'both' |
   throw invalid('direction', 'must be in, out or both')
 }
 
-/** Sorts by `orderBy`, and records that are equal in it by age */
+/**
+ * Sorts by `orderBy`, and records that are equal in it by age. As in the memory provider, records
+ * without the field come last, or first when descending.
+ */
 export function orderSql(orderBy: unknown, order: unknown): SqlPart {
   const direction = readOrder(order) ?? 'asc'
   if (orderBy === undefined || orderBy === null) return { sql: 'ORDER BY rowid', params: [] }
-  const { sql, params } = fieldSql(orderBy, 'orderBy')
-  return { sql: `ORDER BY ${sql} ${direction}, rowid`, params }
+  const { sql, params } = fieldSql(orderBy, 'orderBy').value
+  return {
+    sql: `ORDER BY ${sql} IS NULL ${direction}, ${sql} ${direction}, rowid`,
+    params: [...params, ...params],
+  }
 }
 
 /** Read a count from a JSON body or the text of a URL. An absent one is undefined, a blank one not. */

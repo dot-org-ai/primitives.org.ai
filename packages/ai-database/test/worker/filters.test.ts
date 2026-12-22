@@ -102,6 +102,45 @@ describe('where', () => {
     expect(await found.json()).toMatchObject({ id: 'bob' })
   })
 
+  it('tells booleans from numbers', async () => {
+    const flags = { one: 1, yes: true, zero: 0, no: false, none: null }
+    for (const [id, flag] of Object.entries(flags)) {
+      await insertData(stub, { id, type: 'Flag', data: { title: 'person', flag } })
+    }
+    await insertData(stub, { id: '1', type: 'Flag', data: { title: 'person' } })
+    const cases: Array<[unknown, string[]]> = [
+      [true, ['yes']],
+      [1, ['one']],
+      [false, ['no']],
+      [0, ['zero']],
+      [{ $eq: true }, ['yes']],
+      [{ $in: [true, 0] }, ['yes', 'zero']],
+      [{ $in: [false, null] }, ['1', 'no', 'none']],
+      [{ $ne: true }, ['no', 'one', 'zero']],
+      [{ $nin: [1, false] }, ['yes', 'zero']],
+      [{ $gte: 0 }, ['one', 'zero']],
+      [{ $lt: 1 }, ['zero']],
+    ]
+    for (const path of routes) {
+      const flagged = (where: unknown) => ask(path, where, { type: 'Flag' })
+      for (const [flag, expected] of cases) {
+        const found = await idsOf(await flagged({ flag }))
+        expect([path, flag, found.sort()]).toEqual([path, flag, expected])
+      }
+      expect(await idsOf(await flagged({ $id: true }))).toEqual([])
+      expect(await idsOf(await flagged({ $id: '1' }))).toEqual(['1'])
+    }
+  })
+
+  it('sorts records without the field last, or first when descending', async () => {
+    const list = async (order?: string) =>
+      idsOf(await doJSON(stub, '/query/list', { type: 'Person', orderBy: 'age', order, limit: 10 }))
+    await insertData(stub, { id: 'eve', type: 'Person', data: {} })
+    expect(await list()).toEqual(['ann', 'bob', 'cat', 'eve'])
+    expect(await list('asc')).toEqual(['ann', 'bob', 'cat', 'eve'])
+    expect(await list('desc')).toEqual(['cat', 'eve', 'bob', 'ann'])
+  })
+
   it('refuses the rest', async () => {
     for (const path of [...routes, '/query/find']) {
       for (const [where, reason] of unreadable) await refused(await ask(path, where), reason)
@@ -125,9 +164,9 @@ describe('where', () => {
       doJSON(stub, '/query/search', { type: 'Person', query: 'person', ...options })
     for (const ask of [list, search]) {
       expect(await idsOf(await ask({ orderBy: 'first-name', order: 'desc' }))).toEqual([
+        'cat',
         'bob',
         'ann',
-        'cat',
       ])
       expect(await idsOf(await ask({ orderBy: '$id', order: 'desc', limit: 1 }))).toEqual(['cat'])
       expect(await idsOf(await ask({ limit: 0 }))).toEqual([])
