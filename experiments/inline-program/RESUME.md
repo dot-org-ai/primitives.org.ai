@@ -5153,3 +5153,23 @@ uses invalid array string key, TS7015 never native. Scoped
 Node/Bun2/2 each. No primitive/source compiler change made by audit;
 existing grammar reuse is reported by implementer, pending exact
 paired pin and independent archive verification.
+
+### Exact mixed branch evidence audit
+
+RPC `15e225857437002e649ddf92af019d24b6d9a8b9` with unchanged primitive
+`d4413f6c8e6c1d8bec418def216d99e6ad40b532`, independently archived
+`mixed-branch-audit.9Y3Fh8`. Local experiment cwd, DO_NOT_TRACK,
+pinned fixtures only. Node/Bun
+`structural-esm-linked-mixed-branch-reference.test.mjs
+structural-esm-linked-mixed-branch-reference-oracle.test.mjs` both 4/4,
+held oracle exactly byte identical. Existing artifact operations, exact
+branch ordinal, only matching owned Receiver written; inactive foreign
+key rejected before effects. Prepared 20s full pending as audited.
+
+Next internal Record helper is an admission/lifetime question, not
+already tested. Require exactly own shape v:number at private,
+synchronous helper and owned physical Record identity borrowed from
+active caller, no alias escape/object return/module binding or wire.
+Typed annotation is not authority; pure erased JS must use a proved
+restricted callsite role or be declared unsupported. No authoring
+until implementation confirms real activation and shared store.
