@@ -130,8 +130,7 @@ class DiskStore implements CacheMiddlewareStore {
     if (this.cache !== null) return this.cache
     this.cache = new Map()
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fs = require('fs') as typeof import('fs')
+      const fs = process.getBuiltinModule('node:fs')
       if (fs.existsSync(this.path)) {
         const raw = fs.readFileSync(this.path, 'utf-8')
         const parsed = JSON.parse(raw) as Record<string, CacheEntry>
@@ -148,10 +147,8 @@ class DiskStore implements CacheMiddlewareStore {
   private flush(): void {
     if (this.cache === null) return
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fs = require('fs') as typeof import('fs')
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const path = require('path') as typeof import('path')
+      const fs = process.getBuiltinModule('node:fs')
+      const path = process.getBuiltinModule('node:path')
       const dir = path.dirname(this.path)
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true })
