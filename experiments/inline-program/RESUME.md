@@ -4593,3 +4593,22 @@ shadow are TS2345/2349, compile only, not natively executed. Scoped
 `structural-esm-provider-logical-guard-oracle.test.mjs` under Node/Bun
 2/2 each. Independent expected phase does not imply portable admission,
 runtime ownership or transport behavior before implementation audit.
+
+### Exact provider guard archive and shared held relation
+
+P `0ec379be5d54dda8db5b098006cfa54047c1d9df` / RPC
+`180667e8eedda06e3965a830df837d650273c406`, isolated
+`provider-guard-audit.sd5lML`: only Node/Bun
+`structural-esm-provider-logical-guard.test.mjs structural-esm-provider-logical-guard-oracle.test.mjs`
+under archived durable-follow-up, local dependencies and DO_NOT_TRACK,
+both 4/4. Prior held oracle copied byte-for-byte. Prepared broader run
+still nonterminal during audit, no duplicate broad.
+
+Independent common phase relation `02142bc8939e83c5d0b7f821c9f36eea97ecc089`
+accepts nine frozen entry/provider witnesses including modeled static
+denials, rejects seven route/owner/lazy/activation/abrupt forgeries.
+Its scoped standalone test passes 1/1 in Node and Bun; no compiler,
+runtime, or peer-hold import in checker. Next meaningful integration
+is guarded helper Completion through existing synchronous finally with
+same outward 17 but distinct preserved or overriding origin, not more
+helper arities; no admission or host change assumed.
