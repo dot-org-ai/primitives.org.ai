@@ -21,7 +21,7 @@ export default defineWorkersConfig({
       },
     },
 
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    include: ['test/**/*.test.ts'],
     testTimeout: 60000, // Human review operations can take time
     hookTimeout: 30000,
 

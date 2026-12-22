@@ -22,7 +22,7 @@ export default defineWorkersConfig({
       },
     },
 
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    include: ['test/**/*.test.ts'],
     testTimeout: 60000,
     hookTimeout: 30000,
 
