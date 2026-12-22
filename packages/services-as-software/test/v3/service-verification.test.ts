@@ -656,6 +656,40 @@ describe('Service.publish', () => {
       expect((await Service.collection({ audience: 'agent' })).items).toEqual([])
     })
 
+    it('finds a listing once under each audience it serves', async () => {
+      const service = await verifiedService()
+      const listing = await publishService({
+        ...service,
+        audience: ['human', 'business', 'human'],
+      })
+      expect(listing).toMatchObject({ audience: 'human', audiences: ['human', 'business'] })
+      const repo = getMarketplaceRepo()
+      for (const audience of ['human', 'business'] as const) {
+        expect((await repo.list({ audience })).map((row) => row.$id)).toEqual([listing.$id])
+        const page = await Service.collection({ audience })
+        expect(page.items.map((row) => row.$id)).toEqual([listing.$id])
+        expect(page.totalEstimate).toBe(1)
+      }
+      expect(await repo.list({ audience: 'agent' })).toEqual([])
+      expect((await Service.collection()).items).toHaveLength(1)
+      expect((await Service.load(service.$id)).audience).toEqual(['human', 'business'])
+    })
+
+    it('reads single-audience records and clears audiences on replacement', async () => {
+      const service = await verifiedService()
+      const listing = await service.publish()
+      expect(listing).not.toHaveProperty('audiences')
+      const repo = getMarketplaceRepo()
+      expect(await repo.list({ audience: 'business' })).toEqual([listing])
+      expect((await Service.load(service.$id)).audience).toBe('business')
+
+      await repo.put({ ...listing, audiences: ['business', 'agent'] })
+      expect(await repo.list({ audience: 'agent' })).toHaveLength(1)
+      await repo.put(listing)
+      expect(await repo.list({ audience: 'agent' })).toEqual([])
+      expect(await repo.get(listing.$id)).toEqual(listing)
+    })
+
     it('searches the published name and promise independently of the rendered hero', async () => {
       const service = await verifiedService()
       const listing = await service.publish()

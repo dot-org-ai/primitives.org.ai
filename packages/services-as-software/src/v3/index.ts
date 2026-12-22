@@ -164,6 +164,7 @@ export {
   configureMarketplaceRepo,
   configureRuntimeUnitRepo,
   __resetMarketplaceReposForTests,
+  listingAudiences,
   // Adapter implementations
   InMemoryMarketplaceRepo,
   InMemoryRuntimeUnitRepo,

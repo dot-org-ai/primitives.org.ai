@@ -110,16 +110,14 @@ function buildRuntimeUnit(
 }
 
 /**
- * Pick the single denormalized {@link Audience} for a listing from a Service's
- * `audience` field (which may be a single value or an array). Per round-14 we
- * keep the listing's `audience` column scalar for filter-shape simplicity;
- * when the Service serves multiple audiences we denormalize the FIRST entry.
- *
- * Round-15+ extends the filter axis to honour all declared audiences (today
- * the `rendered` shapes still encode the full multi-audience surface).
+ * Record the primary audience as a scalar, and the full list only when the
+ * Service serves several. Single-audience listings keep their original shape.
  */
-function pickPrimaryAudience(audience: Audience | Audience[]): Audience {
-  return Array.isArray(audience) ? audience[0] ?? 'human' : audience
+function audienceFields(
+  audience: Audience | Audience[]
+): Pick<MarketplaceListing, 'audience' | 'audiences'> {
+  const audiences = [...new Set(Array.isArray(audience) ? audience : [audience])]
+  return { audience: audiences[0] ?? 'human', ...(audiences.length > 1 && { audiences }) }
 }
 
 /**
@@ -128,8 +126,7 @@ function pickPrimaryAudience(audience: Audience | Audience[]): Audience {
  *
  * Round-14 denormalizes `name` / `promise` / `description` / `audience` from
  * `svc` onto the listing for catalog filter + free-text-search performance
- * (per ADR-0005). Multi-audience Services collapse to the first declared
- * audience for the scalar filter column — see {@link pickPrimaryAudience}.
+ * (per ADR-0005).
  */
 function buildListing(
   svc: ServiceInstance<unknown, unknown>,
@@ -148,7 +145,7 @@ function buildListing(
     name: svc.name,
     promise: svc.promise,
     ...(svc.description !== undefined && { description: svc.description }),
-    audience: pickPrimaryAudience(svc.audience),
+    ...audienceFields(svc.audience),
     archetype: svc.archetype,
     visibility: snapshot(visibility),
     ...(tenantRef !== undefined && { tenantRef }),
