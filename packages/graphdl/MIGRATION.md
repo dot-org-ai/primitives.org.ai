@@ -391,9 +391,9 @@ pnpm typecheck --filter=ai-database
 pnpm test --filter=ai-database -- --run
 
 # Run specific test suites that exercise migrated code
-pnpm test --filter=ai-database -- --run test/linguistic.test.ts
-pnpm test --filter=ai-database -- --run test/schema/parse.test.ts
-pnpm test --filter=ai-database -- --run test/schema/dependency-graph.test.ts
+pnpm --filter @graphdl/core test test/linguistic.test.ts
+pnpm --filter ai-database test test/schema.test.ts
+pnpm --filter ai-database test test/schema/dependency-graph.test.ts
 ```
 
 ### Integration Verification

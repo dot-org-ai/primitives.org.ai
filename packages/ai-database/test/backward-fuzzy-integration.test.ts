@@ -16,9 +16,10 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import type { DatabaseSchema } from '../src/index.js'
+import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
 
 // Check for AI Gateway availability
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 describe('Backward Fuzzy (<~) Reference Grounding', () => {
   beforeEach(() => {
@@ -301,68 +302,71 @@ describe('Backward Fuzzy (<~) Reference Grounding', () => {
  * Real AI Gateway Integration Tests for Backward Fuzzy
  *
  * These tests use actual AI Gateway calls for semantic matching.
- * They are skipped when AI_GATEWAY_URL is not configured.
+ * They run only with AI_LIVE_TESTS=true.
  */
-describe.skipIf(!hasGateway)('Backward Fuzzy (<~) with Real AI Gateway', () => {
-  beforeEach(() => {
-    setProvider(createMemoryProvider({ useAiFunctions: true }))
-  })
-
-  it('should perform real semantic matching against reference data', async () => {
-    const schema = {
-      ICP: {
-        occupation: '<~Occupation',
-      },
-      Occupation: { title: 'string', description: 'string' },
-    } as const satisfies DatabaseSchema
-
-    const { db } = DB(schema)
-
-    // Seed reference data with semantically distinct occupations
-    await db.Occupation.create('occ-dev', {
-      title: 'Software Developer',
-      description: 'Develops computer applications and software systems',
-    })
-    await db.Occupation.create('occ-chef', {
-      title: 'Chef',
-      description: 'Prepares food in restaurants and kitchens',
+describe.skipIf(skipReason)(
+  liveTitle('Backward Fuzzy (<~) with Real AI Gateway', skipReason),
+  () => {
+    beforeEach(() => {
+      setProvider(createMemoryProvider({ useAiFunctions: true }))
     })
 
-    const icp = await db.ICP.create('icp-1', {
-      occupationHint: 'Engineers who write code and build apps',
+    it('should perform real semantic matching against reference data', async () => {
+      const schema = {
+        ICP: {
+          occupation: '<~Occupation',
+        },
+        Occupation: { title: 'string', description: 'string' },
+      } as const satisfies DatabaseSchema
+
+      const { db } = DB(schema)
+
+      // Seed reference data with semantically distinct occupations
+      await db.Occupation.create('occ-dev', {
+        title: 'Software Developer',
+        description: 'Develops computer applications and software systems',
+      })
+      await db.Occupation.create('occ-chef', {
+        title: 'Chef',
+        description: 'Prepares food in restaurants and kitchens',
+      })
+
+      const icp = await db.ICP.create('icp-1', {
+        occupationHint: 'Engineers who write code and build apps',
+      })
+
+      const occupation = await icp.occupation
+      // Should match one of the existing occupations (with real AI, should prefer developer)
+      expect(occupation).toBeDefined()
+      expect(['occ-dev', 'occ-chef']).toContain(occupation.$id)
     })
 
-    const occupation = await icp.occupation
-    // Should match one of the existing occupations (with real AI, should prefer developer)
-    expect(occupation).toBeDefined()
-    expect(['occ-dev', 'occ-chef']).toContain(occupation.$id)
-  })
+    it('should return null when no semantic match found', async () => {
+      const schema = {
+        Lead: {
+          industry: '<~Industry?',
+        },
+        Industry: { name: 'string', description: 'string' },
+      } as const satisfies DatabaseSchema
 
-  it('should return null when no semantic match found', async () => {
-    const schema = {
-      Lead: {
-        industry: '<~Industry?',
-      },
-      Industry: { name: 'string', description: 'string' },
-    } as const satisfies DatabaseSchema
+      const { db } = DB(schema)
 
-    const { db } = DB(schema)
+      // Create industries that won't match
+      await db.Industry.create('ind-1', { name: 'Agriculture', description: 'Farming and crops' })
+      await db.Industry.create('ind-2', { name: 'Mining', description: 'Extraction of minerals' })
 
-    // Create industries that won't match
-    await db.Industry.create('ind-1', { name: 'Agriculture', description: 'Farming and crops' })
-    await db.Industry.create('ind-2', { name: 'Mining', description: 'Extraction of minerals' })
+      const lead = await db.Lead.create('lead-1', {
+        industryHint: 'Quantum computing research laboratories',
+      })
 
-    const lead = await db.Lead.create('lead-1', {
-      industryHint: 'Quantum computing research laboratories',
+      // Should not find a match and return null (not generate)
+      const industry = await lead.industry
+      // Either null or matched to something (depends on threshold)
+      if (industry == null) {
+        // Backward fuzzy correctly returned null
+        const industries = await db.Industry.list()
+        expect(industries).toHaveLength(2) // No new industries generated
+      }
     })
-
-    // Should not find a match and return null (not generate)
-    const industry = await lead.industry
-    // Either null or matched to something (depends on threshold)
-    if (industry == null) {
-      // Backward fuzzy correctly returned null
-      const industries = await db.Industry.list()
-      expect(industries).toHaveLength(2) // No new industries generated
-    }
-  })
-})
+  }
+)

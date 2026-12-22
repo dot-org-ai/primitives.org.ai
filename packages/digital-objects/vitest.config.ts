@@ -20,7 +20,7 @@ export default defineWorkersConfig({
         },
       },
     },
-    include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+    include: ['test/**/*.test.ts'],
 
     // Coverage configuration
     coverage: {

@@ -22,38 +22,42 @@ import { z } from 'zod'
 // Memory adapter for testing - simulates batch processing locally
 // Import from .ts file for proper vite resolution
 import { configureMemoryAdapter, clearBatches } from '../src/batch/memory.ts'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip AI-dependent tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL
+const skipReason = liveSkipReason('AI_GATEWAY_URL')
 
 // ============================================================================
 // Real AI Tests (require gateway)
 // ============================================================================
 
-describe.skipIf(!hasGateway)('Batch Blog Post Generation with Real AI', () => {
-  it('generates blog post titles using real AI', async () => {
-    const result = await generateObject({
-      model: 'haiku',
-      schema: z.object({
-        titles: z.array(z.string()).describe('List of blog post titles'),
-      }),
-      prompt: 'Generate exactly 3 blog post titles about building startups.',
+describe.skipIf(skipReason)(
+  liveTitle('Batch Blog Post Generation with Real AI', skipReason),
+  () => {
+    it('generates blog post titles using real AI', async () => {
+      const result = await generateObject({
+        model: 'haiku',
+        schema: z.object({
+          titles: z.array(z.string()).describe('List of blog post titles'),
+        }),
+        prompt: 'Generate exactly 3 blog post titles about building startups.',
+      })
+
+      expect(result.object.titles).toHaveLength(3)
+      expect(result.object.titles.every((t: string) => typeof t === 'string')).toBe(true)
     })
 
-    expect(result.object.titles).toHaveLength(3)
-    expect(result.object.titles.every((t: string) => typeof t === 'string')).toBe(true)
-  })
+    it('generates a single blog post using real AI', async () => {
+      const result = await generateText({
+        model: 'haiku',
+        prompt: 'Write a very short blog post intro (2-3 sentences) about TypeScript.',
+      })
 
-  it('generates a single blog post using real AI', async () => {
-    const result = await generateText({
-      model: 'haiku',
-      prompt: 'Write a very short blog post intro (2-3 sentences) about TypeScript.',
+      expect(result.text).toBeDefined()
+      expect(result.text.length).toBeGreaterThan(50)
     })
-
-    expect(result.text).toBeDefined()
-    expect(result.text.length).toBeGreaterThan(50)
-  })
-})
+  }
+)
 
 // ============================================================================
 // Batch Queue Mechanics Tests (use memory adapter - no AI needed)

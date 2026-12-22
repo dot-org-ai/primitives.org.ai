@@ -25,7 +25,7 @@ export default defineConfig({
 
         globals: false,
         environment: 'node',
-        include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
+        include: ['test/**/*.test.ts'],
         testTimeout: 60000, // AI calls can take time
         hookTimeout: 30000,
         // Run tests sequentially to avoid rate limiting

@@ -8,15 +8,16 @@
 import { describe, it, expect } from 'vitest'
 import { generateObject, generateText } from '../src/generate.js'
 import { z } from 'zod'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL
+const skipReason = liveSkipReason('AI_GATEWAY_URL')
 
 // ============================================================================
 // generate(type, prompt, opts) signature tests
 // ============================================================================
 
-describe.skipIf(!hasGateway)('generate(type, prompt, opts)', () => {
+describe.skipIf(skipReason)(liveTitle('generate(type, prompt, opts)', skipReason), () => {
   describe('type: json', () => {
     it('generates JSON without explicit schema (AI infers structure)', async () => {
       const result = await generateObject({
@@ -158,7 +159,7 @@ describe.skipIf(!hasGateway)('generate(type, prompt, opts)', () => {
 // Options parameter tests
 // ============================================================================
 
-describe.skipIf(!hasGateway)('generate options', () => {
+describe.skipIf(skipReason)(liveTitle('generate options', skipReason), () => {
   it('respects temperature option (low temperature = more deterministic)', async () => {
     // Low temperature should give consistent results
     const result1 = await generateText({

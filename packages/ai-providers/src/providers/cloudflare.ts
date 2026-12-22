@@ -72,6 +72,8 @@ class CloudflareEmbeddingModel {
     headers?: Record<string, string> | undefined
   }): Promise<{
     embeddings: number[][]
+    /** Required by AI SDK 6, which iterates over it */
+    warnings: []
     usage?: { tokens: number } | undefined
     response?: { headers?: Record<string, string> | undefined; body?: unknown } | undefined
   }> {
@@ -88,6 +90,7 @@ class CloudflareEmbeddingModel {
 
   private async embedWithBinding(values: string[]): Promise<{
     embeddings: number[][]
+    warnings: []
     usage?: { tokens: number } | undefined
   }> {
     const embeddings: number[][] = []
@@ -103,7 +106,7 @@ class CloudflareEmbeddingModel {
       }
     }
 
-    return { embeddings }
+    return { embeddings, warnings: [] }
   }
 
   private async embedWithRest(
@@ -112,6 +115,7 @@ class CloudflareEmbeddingModel {
     headers?: Record<string, string> | undefined
   ): Promise<{
     embeddings: number[][]
+    warnings: []
     usage?: { tokens: number } | undefined
     response?: { headers?: Record<string, string> | undefined; body?: unknown } | undefined
   }> {
@@ -162,7 +166,7 @@ class CloudflareEmbeddingModel {
       embeddings.push(result.result.data[0])
     }
 
-    return { embeddings }
+    return { embeddings, warnings: [] }
   }
 }
 

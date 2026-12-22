@@ -5,7 +5,7 @@
  * Requires Google API key:
  * - GOOGLE_API_KEY or GEMINI_API_KEY
  *
- * Run with: npx vitest run test/e2e-google.test.ts
+ * Run with: pnpm test:live test/e2e-google.test.ts
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
@@ -14,19 +14,20 @@ import { getFlexAdapter, type BatchItem } from '../src/batch-queue.js'
 
 // Import the Google adapter to register it
 import { configureGoogleGenAI, googleFlexAdapter } from '../src/batch/google.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 import '../src/batch/google.js'
 
 // Skip tests if no Google API key or gateway
-const hasApiKey = !!(
-  process.env.GOOGLE_API_KEY ||
-  process.env.GEMINI_API_KEY ||
-  (process.env.AI_GATEWAY_URL && process.env.AI_GATEWAY_TOKEN)
+const skipReason = liveSkipReason(
+  'GOOGLE_API_KEY',
+  'GEMINI_API_KEY',
+  'AI_GATEWAY_URL+AI_GATEWAY_TOKEN'
 )
 
 // Gemini 2.0 Flash model
 const GEMINI_MODEL = 'gemini-2.0-flash'
 
-describe.skipIf(!hasApiKey)('E2E Google GenAI Flex Tier Processing', () => {
+describe.skipIf(skipReason)(liveTitle('E2E Google GenAI Flex Tier Processing', skipReason), () => {
   beforeAll(() => {
     // Configure Google GenAI - can use either direct API key or AI Gateway
     configureGoogleGenAI({
@@ -185,7 +186,7 @@ describe.skipIf(!hasApiKey)('E2E Google GenAI Flex Tier Processing', () => {
 })
 
 // Test with different Gemini models (optional - may not be available via gateway)
-describe.skipIf(!hasApiKey)('E2E Google GenAI with Different Models', () => {
+describe.skipIf(skipReason)(liveTitle('E2E Google GenAI with Different Models', skipReason), () => {
   it.skip('works with gemini-1.5-flash (may not be in gateway)', async () => {
     const items: BatchItem[] = [
       {

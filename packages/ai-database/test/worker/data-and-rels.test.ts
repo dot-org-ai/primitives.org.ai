@@ -1,17 +1,14 @@
 /**
- * Core Schema Tests for ai-database (RED phase)
+ * Tests for the _data and _rels tables of DatabaseDO
  *
- * Tests the foundational DO SQLite layer with two tables:
  * - _data: id TEXT PRIMARY KEY, type TEXT, data TEXT (JSON), created_at TEXT, updated_at TEXT
  * - _rels: from_id TEXT, relation TEXT, to_id TEXT, metadata TEXT (JSON),
  *          PRIMARY KEY(from_id, relation, to_id)
  *
- * Uses @cloudflare/vitest-pool-workers for real Cloudflare Workers execution.
- * NO MOCKS - tests use real Durable Objects with SQLite storage.
+ * Runs in workerd against a real Durable Object with SQLite storage. core-schema.test.ts covers
+ * the same tables with other cases.
  *
- * These tests should FAIL initially because DatabaseDO doesn't exist yet.
- *
- * Bead: aip-tkdq
+ * All files share one workerd process, so a named object needs a name that no other file uses.
  *
  * @packageDocumentation
  */
@@ -19,8 +16,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { env } from 'cloudflare:test'
 
-// This import will FAIL because DatabaseDO doesn't exist in worker.ts yet
-import { DatabaseDO } from '../src/worker.js'
+import { DatabaseDO } from '../../src/worker.js'
 
 /**
  * Helper to get a stub for the DatabaseDO Durable Object.
@@ -938,8 +934,8 @@ describe('Core Schema: Edge Cases', () => {
 
   describe('isolation', () => {
     it('should isolate data between different DO instances', async () => {
-      const stub1 = getStub('namespace-1')
-      const stub2 = getStub('namespace-2')
+      const stub1 = getStub('data-and-rels-namespace-1')
+      const stub2 = getStub('data-and-rels-namespace-2')
 
       await doJSON(stub1, '/data', { id: 'shared-id', type: 'Post', data: { source: 'ns1' } })
       await doJSON(stub2, '/data', { id: 'shared-id', type: 'Post', data: { source: 'ns2' } })
@@ -955,8 +951,8 @@ describe('Core Schema: Edge Cases', () => {
     })
 
     it('should isolate relationships between different DO instances', async () => {
-      const stub1 = getStub('rel-ns-1')
-      const stub2 = getStub('rel-ns-2')
+      const stub1 = getStub('data-and-rels-rel-ns-1')
+      const stub2 = getStub('data-and-rels-rel-ns-2')
 
       await doJSON(stub1, '/data', { id: 'a', type: 'Node', data: {} })
       await doJSON(stub1, '/data', { id: 'b', type: 'Node', data: {} })
@@ -1043,7 +1039,7 @@ describe('Core Schema: Edge Cases', () => {
 
 describe('Core Schema: Persistence', () => {
   it('should persist data across multiple fetch calls to same DO', async () => {
-    const stub = getStub('persistence-test')
+    const stub = getStub('data-and-rels-persistence-test')
 
     // First request: insert data
     await doJSON(stub, '/data', {
@@ -1060,7 +1056,7 @@ describe('Core Schema: Persistence', () => {
   })
 
   it('should persist relationships across multiple fetch calls', async () => {
-    const stub = getStub('rel-persist-test')
+    const stub = getStub('data-and-rels-rel-persist-test')
 
     await doJSON(stub, '/data', { id: 'p1', type: 'Node', data: {} })
     await doJSON(stub, '/data', { id: 'p2', type: 'Node', data: {} })

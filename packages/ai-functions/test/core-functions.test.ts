@@ -8,15 +8,16 @@
 import { describe, it, expect } from 'vitest'
 import { generateText, generateObject } from '../src/generate.js'
 import { z } from 'zod'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip tests if no gateway configured
-const hasGateway = !!process.env.AI_GATEWAY_URL
+const skipReason = liveSkipReason('AI_GATEWAY_URL')
 
 // ============================================================================
 // ai() - Direct text generation
 // ============================================================================
 
-describe.skipIf(!hasGateway)('ai()', () => {
+describe.skipIf(skipReason)(liveTitle('ai()', skipReason), () => {
   it('should generate text from a string prompt', async () => {
     const result = await generateText({
       model: 'haiku',
@@ -52,7 +53,7 @@ describe.skipIf(!hasGateway)('ai()', () => {
 // is() - Boolean classification
 // ============================================================================
 
-describe.skipIf(!hasGateway)('is()', () => {
+describe.skipIf(skipReason)(liveTitle('is()', skipReason), () => {
   it('should return boolean true for valid classification', async () => {
     const result = await generateObject({
       model: 'haiku',
@@ -94,7 +95,7 @@ describe.skipIf(!hasGateway)('is()', () => {
 // list() - Generate a list
 // ============================================================================
 
-describe.skipIf(!hasGateway)('list()', () => {
+describe.skipIf(skipReason)(liveTitle('list()', skipReason), () => {
   it('should return an array of strings', async () => {
     const result = await generateObject({
       model: 'haiku',
@@ -126,7 +127,7 @@ describe.skipIf(!hasGateway)('list()', () => {
 // lists() - Generate multiple named lists
 // ============================================================================
 
-describe.skipIf(!hasGateway)('lists()', () => {
+describe.skipIf(skipReason)(liveTitle('lists()', skipReason), () => {
   it('should return named lists object', async () => {
     const result = await generateObject({
       model: 'haiku',
@@ -148,7 +149,7 @@ describe.skipIf(!hasGateway)('lists()', () => {
 // extract() - Extract from text
 // ============================================================================
 
-describe.skipIf(!hasGateway)('extract()', () => {
+describe.skipIf(skipReason)(liveTitle('extract()', skipReason), () => {
   it('should extract items from text', async () => {
     const result = await generateObject({
       model: 'haiku',
@@ -188,7 +189,7 @@ describe.skipIf(!hasGateway)('extract()', () => {
 // write() - Generate text content
 // ============================================================================
 
-describe.skipIf(!hasGateway)('write()', () => {
+describe.skipIf(skipReason)(liveTitle('write()', skipReason), () => {
   it('should generate text content', async () => {
     const result = await generateText({
       model: 'haiku',
@@ -215,7 +216,7 @@ describe.skipIf(!hasGateway)('write()', () => {
 // code() - Generate code
 // ============================================================================
 
-describe.skipIf(!hasGateway)('code()', () => {
+describe.skipIf(skipReason)(liveTitle('code()', skipReason), () => {
   it('should generate code', async () => {
     const result = await generateText({
       model: 'haiku',
@@ -244,7 +245,7 @@ describe.skipIf(!hasGateway)('code()', () => {
 // diagram() - Generate diagrams
 // ============================================================================
 
-describe.skipIf(!hasGateway)('diagram()', () => {
+describe.skipIf(skipReason)(liveTitle('diagram()', skipReason), () => {
   it('should generate mermaid diagrams', async () => {
     const result = await generateText({
       model: 'haiku',
@@ -263,7 +264,7 @@ describe.skipIf(!hasGateway)('diagram()', () => {
 // Structured object generation
 // ============================================================================
 
-describe.skipIf(!hasGateway)('generateObject()', () => {
+describe.skipIf(skipReason)(liveTitle('generateObject()', skipReason), () => {
   it('should generate a structured recipe', async () => {
     const result = await generateObject({
       model: 'haiku',

@@ -42,9 +42,10 @@ import {
   isBatchMapPromise,
   BATCH_MAP_SYMBOL,
 } from '../src/batch-map.js'
+import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip integration tests that require AI gateway
-const hasGateway = !!process.env.AI_GATEWAY_URL || !!process.env.ANTHROPIC_API_KEY
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
 
 /**
  * Wait for a generation that a test starts only as a side effect. It rejects without
@@ -1023,7 +1024,7 @@ describe('Resolution State Management', () => {
 // Integration Tests (Real AI calls)
 // ============================================================================
 
-describe.skipIf(!hasGateway)('AIPromise Integration Tests', () => {
+describe.skipIf(skipReason)(liveTitle('AIPromise Integration Tests', skipReason), () => {
   describe('Basic Resolution', () => {
     it('resolves a text promise', async () => {
       const promise = createTextPromise('Say hello in exactly 2 words')

@@ -23,18 +23,15 @@
  *    - `is`JavaScript a programming language`` → always true
  *    - `is`banana a programming language`` → always false
  *
- * Run with: pnpm test -- test/evals/deterministic.eval.test.ts
+ * Run with: pnpm test:live test/evals/deterministic.eval.test.ts
  */
 
 import { describe, it, expect, beforeAll } from 'vitest'
 import { list, is, extract } from '../../src/primitives.js'
+import { liveSkipReason, liveTitle } from '../support/model-environment.js'
 
 // Skip if no API access
-const hasAPI = !!(
-  process.env.AI_GATEWAY_URL ||
-  process.env.ANTHROPIC_API_KEY ||
-  process.env.OPENAI_API_KEY
-)
+const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY')
 
 // Test timeout for AI calls
 const AI_TIMEOUT = 30000
@@ -42,7 +39,7 @@ const AI_TIMEOUT = 30000
 // Use a fast, cheap model for deterministic tests (caching makes model choice less important)
 const TEST_MODEL = process.env.TEST_MODEL || 'haiku'
 
-describe.skipIf(!hasAPI)('Deterministic AI Evals', () => {
+describe.skipIf(skipReason)(liveTitle('Deterministic AI Evals', skipReason), () => {
   beforeAll(() => {
     console.log(`\nRunning deterministic evals with model: ${TEST_MODEL}`)
     if (process.env.AI_GATEWAY_URL) {
