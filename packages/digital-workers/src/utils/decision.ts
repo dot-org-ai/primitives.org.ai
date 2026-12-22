@@ -62,6 +62,7 @@ const REVERSAL =
 /** Make different spellings of the same text compare equal */
 function normalize(text: string): string {
   return text
+    .replace(/\u00b4/g, "'") // NFKC makes it a space with an accent
     .normalize('NFKC')
     .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, '')
     .replace(/[\u2018\u2019\u201a\u201b\u02bc\u02b9\u2032\u00b4`]/g, "'")
