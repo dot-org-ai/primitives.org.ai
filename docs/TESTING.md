@@ -119,6 +119,16 @@ or `RDB_SRC` names its `src` directory:
 RDB_SRC=/path/to/rdb/src pnpm --filter ai-database test rdb
 ```
 
+### Postgres and ClickHouse Tests
+
+`test/real-databases.test.ts` in ai-database runs both adapters over real servers when these are
+set. It needs `psql`, and drops and recreates its own `ai_database_test` schema and database:
+
+```bash
+PG_TEST_URL=postgresql://user@localhost/db CLICKHOUSE_TEST_URL=http://localhost:8123 \
+  pnpm --filter ai-database test real-databases
+```
+
 ### With Coverage
 
 ```bash

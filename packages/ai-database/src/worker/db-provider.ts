@@ -54,6 +54,7 @@ import type {
   CreateActionOptions,
   EmbeddingsConfig,
 } from '../schema/types.js'
+import { validateEventPattern } from '../validation.js'
 
 /**
  * Interface for the DatabaseServiceCore methods exposed via RPC.
@@ -72,6 +73,7 @@ export interface DatabaseWorkerService {
   create(type: string, data: Record<string, unknown>, id?: string): Promise<Record<string, unknown>>
   update(type: string, id: string, data: Record<string, unknown>): Promise<Record<string, unknown>>
   delete(type: string, id: string): Promise<boolean>
+  undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void>
 
   // Search Operations
   search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
@@ -166,6 +168,12 @@ export interface WorkerProviderOptions {
    * When provided, operations are scoped to this namespace.
    */
   namespace?: string
+
+  /**
+   * Called when the worker refuses or fails a call whose provider method returns no promise.
+   * For `on`, the handler will never receive events. Defaults to `console.error`.
+   */
+  onError?: (error: unknown, method: 'on' | 'unsubscribe' | 'setEmbeddingsConfig') => void
 }
 
 /**
@@ -203,10 +211,18 @@ export interface WorkerProviderOptions {
  */
 export function createWorkerProvider(
   worker: DatabaseWorkerService,
-  _options: WorkerProviderOptions = {}
+  options: WorkerProviderOptions = {}
 ): DBProviderExtended {
-  // Track event subscriptions for cleanup
-  const subscriptionHandlers = new Map<() => void, string | Promise<string>>()
+  const logError: NonNullable<WorkerProviderOptions['onError']> = (error, method) =>
+    console.error(`[ai-database] ${method}() failed on the worker`, error)
+
+  const report = async (...[error, method]: Parameters<typeof logError>): Promise<void> => {
+    try {
+      await (options.onError ?? logError)(error, method)
+    } catch {
+      logError(error, method)
+    }
+  }
 
   return {
     // ===========================================================================
@@ -214,7 +230,9 @@ export function createWorkerProvider(
     // ===========================================================================
 
     setEmbeddingsConfig(config: EmbeddingsConfig): void {
-      worker.setEmbeddingsConfig(config)
+      void (async () => worker.setEmbeddingsConfig(config))().catch((error) =>
+        report(error, 'setEmbeddingsConfig')
+      )
     },
 
     // ===========================================================================
@@ -261,6 +279,10 @@ export function createWorkerProvider(
 
     async delete(type: string, id: string): Promise<boolean> {
       return worker.delete(type, id)
+    },
+
+    async undoCreate(type, id, created) {
+      return worker.undoCreate(type, id, created)
     },
 
     async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
@@ -313,20 +335,20 @@ export function createWorkerProvider(
     // ===========================================================================
 
     on(pattern: string, handler: (event: DBEvent) => void | Promise<void>): () => void {
-      // Worker returns a handler ID, we need to wrap the handler and store the ID
-      // for later unsubscription
-      const handlerId = worker.on(pattern, (event: unknown) => {
-        handler(event as DBEvent)
+      validateEventPattern(pattern)
+      // Return the handler's promise, so that its failure reaches the emitter
+      const subscribed = (async () =>
+        worker.on(pattern, (event: unknown) => handler(event as DBEvent)))()
+      // Reported once, here. unsubscribe() then has nothing to remove
+      const handlerId = subscribed.catch((error) => {
+        report(error, 'on')
+        return undefined
       })
-
-      // Create unsubscribe function
-      const unsubscribe = () => {
-        void Promise.resolve(handlerId).then((id) => worker.unsubscribe(id))
-        subscriptionHandlers.delete(unsubscribe)
+      return () => {
+        void handlerId
+          .then((id) => (id === undefined ? undefined : worker.unsubscribe(id)))
+          .catch((error) => report(error, 'unsubscribe'))
       }
-
-      subscriptionHandlers.set(unsubscribe, handlerId)
-      return unsubscribe
     },
 
     emit: (async (optionsOrType: CreateEventOptions | string, data?: unknown): Promise<DBEvent> => {
@@ -536,6 +558,7 @@ export function createBasicWorkerProvider(
     create: full.create,
     update: full.update,
     delete: full.delete,
+    ...(full.undoCreate && { undoCreate: full.undoCreate }),
     related: full.related,
     relate: full.relate,
     unrelate: full.unrelate,

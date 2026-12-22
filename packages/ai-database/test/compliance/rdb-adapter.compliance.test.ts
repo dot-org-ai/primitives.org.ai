@@ -16,5 +16,7 @@ for (const { name, create } of rdbBackends) {
     factory: () => new RDBProviderAdapter(create()),
     // RDB has none of the optional features
     capabilities: {},
+    // delete() is the only way to remove a record, and takes its relations with it
+    undo: { removesChosenIds: false },
   })
 }

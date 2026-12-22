@@ -247,7 +247,7 @@ import {
 } from 'business-as-code'
 
 const hourlyRate = calculateHourlyPrice(service, 40)  // hours
-const days = parseDeliveryTimeToDays(service)         // 14
+const days = parseDeliveryTimeToDays(service.deliveryTime) // 14
 const completion = estimateCompletionDate(service)    // Date
 ```
 
@@ -638,7 +638,7 @@ An exact retry returns the original receipt, even after a lost reply or a change
 
 - The seller cannot be an observer.
 - Whoever requested a collection, funding, invoice payment or draw cannot confirm, cancel or return it. A sponsor therefore never confirms its own funding or draw.
-- A supplier may confirm that it was paid, but not that it paid money back.
+- A supplier may confirm that it was paid, but not that it paid money back. It cannot cancel or return a payment of its own bill either, because that would let it collect again.
 
 The collector's own record does count for a customer's charge and refund, because the accepted quote names it. The replay cannot see that two names have the same owner. That check stays with the host.
 

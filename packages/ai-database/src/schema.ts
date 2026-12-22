@@ -185,7 +185,8 @@ import {
   dropFields,
   markPlaceholders,
 } from './schema/cascade.js'
-import { recordWrites } from './schema/recorded-writes.js'
+import { generateId, recordWrites } from './schema/recorded-writes.js'
+import { upsertEntity } from './schema/upsert.js'
 
 // Import entity operation factories for internal use
 import {
@@ -1409,13 +1410,7 @@ export function DB<TSchema extends DatabaseSchema>(
 
           for (const record of records) {
             const { $id, ...data } = record
-            // Upsert: check if exists, then update or create
-            const existing = await provider.get(entityName, $id)
-            if (existing) {
-              await provider.update(entityName, $id, data as Record<string, unknown>)
-            } else {
-              await provider.create(entityName, $id, data as Record<string, unknown>)
-            }
+            await upsertEntity(provider, entityName, $id, data as Record<string, unknown>)
           }
 
           return { count: records.length }
@@ -1521,13 +1516,7 @@ export function DB<TSchema extends DatabaseSchema>(
     },
 
     async set(type: string, id: string, data: Record<string, unknown>) {
-      const provider = await getProvider()
-      const existing = await provider.get(type, id)
-      if (existing) {
-        // Replace entirely (not merge)
-        return provider.update(type, id, data)
-      }
-      return provider.create(type, id, data)
+      return upsertEntity(await getProvider(), type, id, data)
     },
 
     async generate(options: GenerateOptions) {
@@ -2593,7 +2582,7 @@ function createSchemaOperations(
       if (options?.draftOnly) return draft
 
       // Child entities reference this ID during resolution. Cascade owns arrays.
-      const entityId = id || crypto.randomUUID()
+      const entityId = id || generateId(provider)
       draft['$id'] = entityId
       for (const [name, spec] of Object.entries(draft.$refs)) {
         if (Array.isArray(spec)) {

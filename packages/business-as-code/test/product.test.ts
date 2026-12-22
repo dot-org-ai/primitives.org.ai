@@ -92,6 +92,12 @@ describe('Product', () => {
       expect(calculateGrossMargin(product)).toBe(0)
     })
 
+    it('treats a null cost as missing', () => {
+      const product = Product({ name: 'Test', price: 100, cogs: null as unknown as number })
+      expect(calculateGrossMargin(product)).toBe(0)
+      expect(calculateGrossProfit(product, 10)).toBe(0)
+    })
+
     it('treats a cost of 0 as known', () => {
       const product = Product({ name: 'Test', price: 100, cogs: 0 })
       expect(calculateGrossMargin(product)).toBe(100)

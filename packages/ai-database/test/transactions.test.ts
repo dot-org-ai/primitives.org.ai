@@ -92,6 +92,23 @@ describe('Transaction Support', () => {
       }
     })
 
+    it('rejects an id that exists', async () => {
+      await provider.create('User', 'alice', { name: 'Alice' })
+      const txn = await provider.beginTransaction()
+      await expect(txn.create('User', 'alice', {})).rejects.toThrow('already exists')
+    })
+
+    it('takes back its writes when the commit fails halfway', async () => {
+      const txn = await provider.beginTransaction()
+      await txn.create('User', 'alice', { name: 'Alice' })
+      await txn.create('User', 'bob', { name: 'Bob' })
+      await provider.create('User', 'bob', { name: 'Their Bob' })
+
+      await expect(txn.commit()).rejects.toThrow('already exists')
+      expect(await provider.get('User', 'alice')).toBeNull()
+      expect(await provider.get('User', 'bob')).toMatchObject({ name: 'Their Bob' })
+    })
+
     it('applies buffered updates on commit', async () => {
       // Pre-create entity
       await provider.create('User', 'alice', { name: 'Alice', age: 25 })

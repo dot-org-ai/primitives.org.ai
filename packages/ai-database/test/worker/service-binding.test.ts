@@ -1,7 +1,8 @@
 /** Calls DatabaseService through a service binding, so every call crosses real Workers RPC. */
 import { createExecutionContext, SELF } from 'cloudflare:test'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DatabaseService, type DatabaseServiceCore } from '../../src/worker.js'
+import { createWorkerProvider } from '../../src/worker/db-provider.js'
 
 // SELF is a service binding to this package's Worker. RPC makes every method async.
 const binding = SELF as unknown as Pick<DatabaseService, 'open'>
@@ -37,5 +38,32 @@ describe('DatabaseService over a service binding', () => {
       expect(() => worker.open(namespace)).toThrow('Set DATABASE_NAMESPACE')
       expect(() => worker.connect(namespace)).toThrow('Set DATABASE_NAMESPACE')
     }
+  })
+
+  it('reports a refused subscription through createWorkerProvider', async () => {
+    const errors: unknown[][] = []
+    const provider = createWorkerProvider(binding.open('other'), {
+      onError: (error, method) => void errors.push([(error as Error).message, method]),
+    })
+    provider.on('Post.*', () => {})()
+    await vi.waitFor(() =>
+      expect(errors).toEqual([[expect.stringContaining('namespace is denied'), 'on']])
+    )
+  })
+
+  it('delivers events, and handler failures, through createWorkerProvider', async () => {
+    const heard: string[] = []
+    const provider = createWorkerProvider((await binding.open()) as DatabaseServiceCore)
+    const stop = provider.on('Rpc.seen', async ({ event }) => {
+      heard.push(event)
+      throw new Error('handler failed')
+    })
+    await scheduler.wait(20)
+    await expect(provider.emit('Rpc.seen', {})).rejects.toThrow('handler failed')
+    expect(heard).toEqual(['Rpc.seen'])
+    stop()
+    await scheduler.wait(20)
+    await provider.emit('Rpc.seen', {})
+    expect(heard).toEqual(['Rpc.seen'])
   })
 })

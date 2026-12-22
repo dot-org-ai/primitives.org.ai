@@ -25,6 +25,7 @@
  * @packageDocumentation
  */
 
+import { createUndoSuite, type UndoSuiteOptions } from './undo-suite.js'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { DBProvider, DBProviderExtended, Transaction } from '../src/schema/provider.js'
 
@@ -56,6 +57,8 @@ export interface ProviderComplianceSuiteOptions {
   cleanup?: () => void | Promise<void>
   /** Provider capabilities (controls which test suites run) */
   capabilities?: ProviderCapabilities
+  /** Limits of the provider in undoing a failed create() */
+  undo?: Omit<UndoSuiteOptions, 'factory'>
 }
 
 /**
@@ -68,7 +71,9 @@ export function createProviderComplianceSuite(
   name: string,
   options: ProviderComplianceSuiteOptions
 ): void {
-  const { factory, cleanup, capabilities = {} } = options
+  const { factory, cleanup, capabilities = {}, undo } = options
+
+  createUndoSuite(name, { factory, ...undo })
 
   describe(`${name} Compliance Suite`, () => {
     let provider: DBProvider
