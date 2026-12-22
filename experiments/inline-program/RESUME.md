@@ -5296,3 +5296,20 @@ non-authorizing versioned static ownership/effect evidence must
 distinguish may/would operations and branch reach from actual effects,
 maintain exact owner/structural locator, and not widen source runtime
 or convey permissions. Exact witness schema pending.
+
+Finite borrow prepared scoped 20s terminal **1161/1162**, 418 files,
+sole historical authored-mock provenance baseline.
+
+Independent versioned static owned effect summaries
+`ceea837578e9915f4baab5a589dec3d120bd7977`: five exact preexisting
+profiles (Record, Array, mixed branch, typed-only suspended,
+private borrow). Structural function/path and semantic local origin
+role, exact key type, no dynamic claims. Both branch arms listed
+as may, same static summary regardless of chosen guard input;
+borrowed formal remains a role, not minted authority. Explicit
+`mode:may`, `authorizes:false`. Twelve forged examples include
+wrong key/owner/effect path, omitted dormant branch, non-matching
+helper and pulse site, false observed mode or authority. Pure
+Node/Bun1/1 shape tests; checker/actual source lineage pending.
+No runtime change, source widening, permissions, grants, remote
+wire contract, or proof that described effects actually happened.
