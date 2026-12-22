@@ -322,7 +322,8 @@ export function generateContextAwareValue(
 
 /**
  * Build a combined entity object with pre-fetched context data merged in.
- * This replaces UUID references with actual entity objects for template resolution.
+ * This replaces related record IDs with actual entity objects for template resolution.
+ * Every context path starts at a declared relation, so its value is always a reference.
  */
 function buildCombinedEntityWithContext(
   entityData: Record<string, unknown>,
@@ -339,12 +340,8 @@ function buildCombinedEntityWithContext(
     const pathParts = key.split('.')
 
     if (pathParts.length === 1) {
-      // Simple path like 'project' - set at top level if currently a UUID
-      const currentValue = combined[key]
-      const isCurrentUUID = typeof currentValue === 'string' && currentValue.includes('-')
-      if (!combined[key] || isCurrentUUID) {
-        combined[key] = { ...value }
-      }
+      // Simple path like 'project' - replace the ID with a copy of the entity
+      combined[key] = { ...value }
     } else {
       // Nested path like 'project.lead' - traverse and set nested value
       let current = combined
@@ -362,10 +359,11 @@ function buildCombinedEntityWithContext(
       }
     }
 
-    // Add leaf entity at top level for direct access (e.g., {lead.name})
+    // Add leaf entity at top level for direct access (e.g., {lead.name}),
+    // unless the entity already has its own value under that name
     if (pathParts.length > 1 && typeof value === 'object' && value !== null) {
       const leafKey = pathParts[pathParts.length - 1]!
-      if (!combined[leafKey]) {
+      if (combined[leafKey] === undefined || combined[leafKey] === null) {
         combined[leafKey] = value
       }
     }

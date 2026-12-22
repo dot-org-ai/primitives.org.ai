@@ -81,8 +81,6 @@ export {
 
 // Re-export resolve functions
 export {
-  isEntityId,
-  inferTypeFromField,
   resolveContextPath,
   resolveInstructions,
   prefetchContext,

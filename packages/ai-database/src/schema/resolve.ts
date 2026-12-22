@@ -20,44 +20,11 @@ import { findBestMatchAcrossTypes } from './search-utils.js'
 // =============================================================================
 
 /**
- * Check if a string looks like an entity ID (UUID format or type-prefixed)
- */
-export function isEntityId(value: string): boolean {
-  // UUID pattern
-  const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-  if (uuidPattern.test(value)) return true
-  // Type-prefixed ID pattern (e.g., "post-123")
-  if (/^[a-z]+-[a-z0-9-]+$/i.test(value)) return true
-  return false
-}
-
-/**
- * Infer the entity type from a field name using schema relationships
- */
-export function inferTypeFromField(
-  fieldName: string,
-  entity: ParsedEntity,
-  schema: ParsedSchema
-): string | undefined {
-  // First check if field is a relation in the current entity
-  const field = entity.fields.get(fieldName)
-  if (field?.isRelation && field.relatedType) {
-    return field.relatedType
-  }
-
-  // Check for camelCase field name that might match a type (e.g., "occupation" -> "Occupation")
-  const capitalizedName = fieldName.charAt(0).toUpperCase() + fieldName.slice(1)
-  if (schema.entities.has(capitalizedName)) {
-    return capitalizedName
-  }
-
-  return undefined
-}
-
-/**
  * Resolve a context path like "task.occupation.industry.name" against an entity
  *
- * This traverses relationships and fetches related entities as needed.
+ * This traverses relationships and fetches related entities as needed. Only a
+ * field declared as a relation is followed, so any ID format works and a scalar
+ * keeps its value even when it matches a record.
  */
 export async function resolveContextPath(
   path: string,
@@ -66,42 +33,46 @@ export async function resolveContextPath(
   schema: ParsedSchema,
   provider: DBProvider
 ): Promise<unknown> {
-  const parts = path.split('.')
   let current: unknown = entity
   let currentType = schema.entities.get(currentTypeName)
 
-  for (let i = 0; i < parts.length; i++) {
-    const part = parts[i]!
+  for (const part of path.split('.')) {
     if (current == null || typeof current !== 'object') return undefined
 
     const record = current as Record<string, unknown>
-    const value = record[part]
+    const field = currentType?.fields.get(part)
+    const relatedType = field?.isRelation ? field.relatedType : undefined
+    current = record[part]
 
-    // If it's a string that looks like an entity ID, try to fetch the entity
-    if (typeof value === 'string' && isEntityId(value) && currentType) {
-      const typeName = inferTypeFromField(part, currentType, schema)
-      if (typeName) {
-        const fetched = await provider.get(typeName, value)
-        if (fetched) {
-          current = fetched
-          currentType = schema.entities.get(typeName)
-          continue
-        }
+    if (relatedType && typeof current === 'string' && current) {
+      const types = field?.unionTypes?.length ? field.unionTypes : [relatedType]
+      const found = await lookupReference(
+        current,
+        types,
+        matchedType(record, part, types),
+        (type, id) => loadEntity(provider, type, id)
+      )
+      if (found) {
+        current = found.row
+        currentType = schema.entities.get(found.type)
+        continue
       }
     }
 
-    current = value
-
-    // Update currentType for next iteration if we have a valid field reference
-    if (currentType) {
-      const nextTypeName = inferTypeFromField(part, currentType, schema)
-      if (nextTypeName) {
-        currentType = schema.entities.get(nextTypeName)
-      }
-    }
+    // Pre-fetched entities carry their own type, including those merged under a
+    // key that the current entity does not declare.
+    const loadedType = (current as Record<string, unknown> | null | undefined)?.['$type']
+    const nextType = typeof loadedType === 'string' ? loadedType : relatedType
+    currentType = nextType ? schema.entities.get(nextType) : undefined
   }
 
   return current
+}
+
+/** A resolved entity is written as its ID. */
+function templateText(value: unknown): string {
+  if (value !== null && typeof value === 'object' && '$id' in value) return String(value.$id)
+  return String(value ?? '')
 }
 
 /**
@@ -133,7 +104,7 @@ export async function resolveInstructions(
   for (const match of matches) {
     const path = match[1]!
     const value = await resolveContextPath(path, entity, typeName, schema, provider)
-    resolved = resolved.replace(match[0], String(value ?? ''))
+    resolved = resolved.replace(match[0], templateText(value))
   }
 
   return resolved
