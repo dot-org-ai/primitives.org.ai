@@ -622,4 +622,54 @@ describe('ai-database Adapter', () => {
       expect(managed[0].name).toBe('Bob')
     })
   })
+
+  describe('more records than one page of the provider', () => {
+    const COUNT = 1_250
+    const link = ['Hub', 'hub', 'has', 'Part'] as const
+
+    beforeEach(async () => {
+      await memoryProvider.create('Hub', { name: 'hub' }, 'hub')
+      for (let n = 0; n < COUNT; n++) {
+        await memoryProvider.create('Part', { n, text: 'part' }, `part-${n}`)
+        await memoryProvider.perform('has', 'hub', `part-${n}`)
+      }
+    })
+
+    it('are all listed, found and related when there is no limit', async () => {
+      expect(await adapter.list('Part')).toHaveLength(COUNT)
+      expect(await adapter.search('Part', 'part')).toHaveLength(COUNT)
+      const related = await adapter.related('Part', 'hub', 'has')
+      expect(new Set(related.map(({ $id }) => $id)).size).toBe(COUNT)
+    })
+
+    it('are counted from the offset to the limit', async () => {
+      const numbers = async (options: object) =>
+        (await adapter.list('Part', options)).map(({ n }) => n as number)
+      expect(await numbers({ limit: 1_100 })).toHaveLength(1_100)
+      expect(await numbers({ offset: 1_200 })).toEqual(
+        Array.from({ length: 50 }, (_, n) => 1_200 + n)
+      )
+      expect(await numbers({ limit: 0 })).toEqual([])
+      expect(await numbers({ limit: 1, orderBy: 'n', order: 'desc' })).toEqual([COUNT - 1])
+    })
+
+    it('give an error, not an endless loop, when the provider ignores the offset', async () => {
+      const old = new MemoryProvider()
+      let calls = 0
+      old.related = (_id, _verb, _direction, options) =>
+        ++calls > 5
+          ? Promise.resolve([])
+          : memoryProvider.related('hub', 'has', 'both', { limit: options?.limit })
+      await expect(createDBProviderAdapter(old).related('Part', 'hub', 'has')).rejects.toThrow(
+        'Update the NS Worker'
+      )
+    })
+
+    it('leave no relation behind when they are unrelated', async () => {
+      for (let n = 0; n < COUNT; n++) await memoryProvider.perform('has', 'hub', 'part-0')
+      await adapter.unrelate(...link, 'part-0')
+      expect(await adapter.hasRelation!(...link, 'part-0')).toBe(false)
+      expect(await adapter.related('Part', 'hub', 'has')).toHaveLength(COUNT - 1)
+    })
+  })
 })

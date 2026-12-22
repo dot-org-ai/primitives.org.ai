@@ -483,9 +483,7 @@ export class NS implements DigitalObjectsProvider {
         const verb = url.searchParams.get('verb') ?? undefined
         const directionParam = url.searchParams.get('direction') ?? 'out'
         const direction = validateDirection(directionParam)
-        const limit = url.searchParams.get('limit')
-        const options: ListOptions = limit ? { limit: parseInt(limit, 10) } : {}
-        const edges = await this.edges(id, verb, direction, options)
+        const edges = await this.edges(id, verb, direction, listOptionsFromUrl(url))
         return Response.json(edges)
       }
 
@@ -494,9 +492,7 @@ export class NS implements DigitalObjectsProvider {
         const verb = url.searchParams.get('verb') ?? undefined
         const directionParam = url.searchParams.get('direction') ?? 'out'
         const direction = validateDirection(directionParam)
-        const limit = url.searchParams.get('limit')
-        const options: ListOptions = limit ? { limit: parseInt(limit, 10) } : {}
-        const things = await this.related(id, verb, direction, options)
+        const things = await this.related(id, verb, direction, listOptionsFromUrl(url))
         return Response.json(things)
       }
 
@@ -798,35 +794,6 @@ export class NS implements DigitalObjectsProvider {
     }
   }
 
-  /**
-   * Batch fetch multiple things by IDs in one query
-   * More efficient than N individual get() calls (fixes N+1 query pattern)
-   */
-  private async getMany<T>(ids: string[]): Promise<Thing<T>[]> {
-    if (ids.length === 0) return []
-
-    await this.ensureInitialized()
-
-    // One JSON parameter, because Durable Objects accept at most 100 parameters in a query
-    const rows = [
-      ...this.sql.exec(
-        'SELECT * FROM things WHERE id IN (SELECT value FROM json_each(?))',
-        JSON.stringify(ids)
-      ),
-    ]
-
-    return rows.map((row) => {
-      const r = row as Record<string, unknown>
-      return {
-        id: r['id'] as string,
-        noun: r['noun'] as string,
-        data: JSON.parse(r['data'] as string) as T,
-        createdAt: new Date(r['created_at'] as number),
-        updatedAt: new Date(r['updated_at'] as number),
-      }
-    })
-  }
-
   async list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]> {
     await this.ensureInitialized()
     return this.select<T>('noun = ?', [noun], options)
@@ -1045,33 +1012,29 @@ export class NS implements DigitalObjectsProvider {
     options?: ListOptions
   ): Promise<Thing<T>[]> {
     const validDirection = validateDirection(direction)
-    // Several edges can lead to one thing or to a deleted one, so a small limit still reads the default
-    const edgesList = await this.edges(id, verb, validDirection, {
-      limit: Math.max(options?.limit ?? DEFAULT_LIMIT, DEFAULT_LIMIT),
-    })
-    const relatedIds = new Set<string>()
+    await this.ensureInitialized()
 
-    for (const edge of edgesList) {
-      if (direction === 'out' || direction === 'both') {
-        if (edge.subject === id && edge.object) {
-          relatedIds.add(edge.object)
-        }
-      }
-      if (direction === 'in' || direction === 'both') {
-        if (edge.object === id && edge.subject) {
-          relatedIds.add(edge.subject)
-        }
-      }
+    const params: unknown[] = []
+    const ends = (end: string, other: string) => {
+      params.push(id, ...(verb ? [verb] : []))
+      return `SELECT ${end} AS id, rowid AS edge FROM actions WHERE ${other} = ?${
+        verb ? ' AND verb = ?' : ''
+      }`
     }
+    const edges = [
+      ...(validDirection === 'in' ? [] : [ends('object', 'subject')]),
+      ...(validDirection === 'out' ? [] : [ends('subject', 'object')]),
+    ].join(' UNION ALL ')
 
-    // Use batch query instead of N individual get() calls (fixes N+1 pattern)
-    let results = await this.getMany<T>([...relatedIds])
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+    // Each thing once, in the order of its first edge
+    const rows = this.sql.exec(
+      `SELECT things.* FROM (${edges}) AS edges JOIN things ON things.id = edges.id
+       GROUP BY things.id ORDER BY MIN(edges.edge) LIMIT ? OFFSET ?`,
+      ...params,
+      effectiveLimit(options?.limit),
+      options?.offset ?? 0
+    )
+    return [...rows].map(thingFromRow<T>)
   }
 
   async edges<T>(
@@ -1104,8 +1067,8 @@ export class NS implements DigitalObjectsProvider {
 
     // Apply limit with safety bounds
     const limit = effectiveLimit(options?.limit)
-    sql += ' LIMIT ?'
-    params.push(limit)
+    sql += ' ORDER BY rowid LIMIT ? OFFSET ?'
+    params.push(limit, options?.offset ?? 0)
 
     const rows = [...this.sql.exec(sql, ...params)]
     return rows.map(actionFromRow<T>)

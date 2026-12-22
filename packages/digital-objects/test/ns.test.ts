@@ -150,10 +150,23 @@ const createMockSqlStorage = (): MockSqlStorage => {
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
 
-    // Handle SELECT * FROM things WHERE id IN (json_each) - batch query for getMany()
-    if (sql.includes('SELECT * FROM things WHERE id IN (')) {
-      const ids = JSON.parse(params[0] as string) as string[]
-      const results = tables.get('things')!.filter((t) => ids.includes(t.id as string))
+    // Handle the join of related(): one or two sets of edges, then the limit and the offset
+    if (sql.includes('SELECT things.* FROM (')) {
+      const ends = [
+        ...sql.matchAll(/SELECT (\w+) AS id, rowid AS edge FROM actions WHERE (\w+) = \?/g),
+      ]
+      const [limit, offset] = params.slice(-2) as [number, number]
+      const size = (params.length - 2) / ends.length
+      const ids = tables.get('actions')!.flatMap((action) =>
+        ends.flatMap(([, end, other], index) => {
+          const [id, verb] = params.slice(index * size, (index + 1) * size)
+          const matches = action[other!] === id && (size === 1 || action.verb === verb)
+          return matches ? [action[end!]] : []
+        })
+      )
+      const results = [...new Set(ids)]
+        .flatMap((id) => tables.get('things')!.filter((t) => t.id === id))
+        .slice(offset, offset + limit)
       return { rowsWritten: 0, [Symbol.iterator]: () => results[Symbol.iterator]() }
     }
 
@@ -268,7 +281,7 @@ const createMockSqlStorage = (): MockSqlStorage => {
     }
 
     // Handle SELECT * FROM actions WHERE object = ? (edges in)
-    if (sql.includes('SELECT * FROM actions WHERE object = ?') && !sql.includes('OR')) {
+    if (sql.includes('SELECT * FROM actions WHERE object = ?') && !sql.includes('OR subject')) {
       let results = tables.get('actions')!.filter((a) => a.object === params[0])
       if (sql.includes('AND verb = ?') && params.length > 1) {
         results = results.filter((a) => a.verb === params[1])

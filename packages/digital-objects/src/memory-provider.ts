@@ -56,9 +56,15 @@ function matchingWhere<T>(things: Thing<T>[], where?: Record<string, unknown>): 
   )
 }
 
+/** The records from the offset to the limit, with safety bounds */
+function paged<Item>(items: Item[], options?: ListOptions): Item[] {
+  const offset = Math.max(0, options?.offset ?? 0)
+  return items.slice(offset, offset + effectiveLimit(options?.limit))
+}
+
 /** Applies `where`, then the order, the offset and the limit */
 function selected<T>(things: Thing<T>[], options?: ListOptions): Thing<T>[] {
-  let results = matchingWhere(things, options?.where)
+  const results = matchingWhere(things, options?.where)
 
   if (options?.orderBy) {
     const key = options.orderBy
@@ -85,15 +91,7 @@ function selected<T>(things: Thing<T>[], options?: ListOptions): Thing<T>[] {
     })
   }
 
-  if (options?.offset) {
-    results = results.slice(options.offset)
-  }
-
-  // Apply limit with safety bounds
-  const limit = effectiveLimit(options?.limit)
-  results = results.slice(0, limit)
-
-  return results
+  return paged(results, options)
 }
 
 function generateId(): string {
@@ -482,10 +480,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     options?: ListOptions
   ): Promise<Thing<T>[]> {
     const validDirection = validateDirection(direction)
-    // Several edges can lead to one thing or to a deleted one, so a small limit still reads the default
-    const edgesList = await this.edges(id, verb, validDirection, {
-      limit: Math.max(options?.limit ?? DEFAULT_LIMIT, DEFAULT_LIMIT),
-    })
+    const edgesList = this.matchingEdges(id, verb, validDirection)
     const relatedIds = new Set<string>()
 
     for (const edge of edgesList) {
@@ -502,13 +497,16 @@ export class MemoryProvider implements DigitalObjectsProvider {
     }
 
     // Use batch query instead of N individual get() calls (fixes N+1 pattern)
-    let results = await this.getMany<T>([...relatedIds])
+    return paged(await this.getMany<T>([...relatedIds]), options)
+  }
 
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+  private matchingEdges(id: string, verb: string | undefined, direction: Direction): Action[] {
+    return Array.from(this.actions.values()).filter((a) => {
+      if (verb && a.verb !== verb) return false
+      if (direction === 'out') return a.subject === id
+      if (direction === 'in') return a.object === id
+      return a.subject === id || a.object === id
+    })
   }
 
   async edges<T>(
@@ -518,23 +516,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     options?: ListOptions
   ): Promise<Action<T>[]> {
     const validDirection = validateDirection(direction)
-    let results = Array.from(this.actions.values()) as Action<T>[]
-
-    if (verb) {
-      results = results.filter((a) => a.verb === verb)
-    }
-
-    results = results.filter((a) => {
-      if (validDirection === 'out') return a.subject === id
-      if (validDirection === 'in') return a.object === id
-      return a.subject === id || a.object === id
-    })
-
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    results = results.slice(0, limit)
-
-    return results
+    return paged(this.matchingEdges(id, verb, validDirection) as Action<T>[], options)
   }
 
   // ==================== Batch Operations ====================

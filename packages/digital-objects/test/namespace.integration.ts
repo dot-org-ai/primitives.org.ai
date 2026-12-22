@@ -2,6 +2,7 @@
 import { env, SELF } from 'cloudflare:test'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import worker, { fetchNamespace, type Env } from '../src/ns-exports.js'
+import { createDBProviderAdapter } from '../src/ai-database-adapter.js'
 import { NSClient } from '../src/ns-client.js'
 import { sessions } from './owner.fixture.js'
 
@@ -213,6 +214,28 @@ describe('fetchNamespace', () => {
   })
 })
 
+describe('the ai-database adapter over NS', () => {
+  it('relates and unrelates more than one page', async () => {
+    const client = stored(names().mine)
+    const adapter = createDBProviderAdapter(client)
+    const parts = await client.createMany(
+      'Part',
+      Array.from({ length: 1_000 }, (_, n) => ({ n }))
+    )
+    parts.push(...(await client.createMany('Part', [{ n: 1_000 }, { n: 1_001 }])))
+    const link = ({ id }: { id: string }) => ({ verb: 'has', subject: 'hub', object: id })
+    await client.performMany(parts.slice(0, 1_000).map(link))
+    await client.performMany(parts.slice(1_000).map(link))
+    // Several edges to one thing count once
+    await client.performMany(Array.from({ length: 1_000 }, () => link(parts[0]!)))
+    const related = async () => (await adapter.related('Part', 'hub', 'has')).length
+    expect(await adapter.list('Part')).toHaveLength(1_002)
+    expect(await related()).toBe(1_002)
+    await adapter.unrelate('Hub', 'hub', 'has', 'Part', parts[0]!.id)
+    expect(await related()).toBe(1_001)
+  })
+})
+
 describe('the verb of edges() and related()', () => {
   it('applies in every direction', async () => {
     const client = stored(names().mine)
@@ -299,6 +322,13 @@ describe('the limit of related() and edges()', () => {
     expect(await counts()).toEqual([100, 100])
     expect(await counts(500)).toEqual([150, 150])
     expect(await counts(20)).toEqual([20, 20])
+
+    const pages = [0, 100].map((offset) => ({ limit: 100, offset }))
+    for (const read of ['related', 'edges'] as const) {
+      const read100 = (page: object) => client[read]('hub', 'link', 'both', page)
+      const ids = (await Promise.all(pages.map(read100))).flat().map(({ id }) => id)
+      expect([ids.length, new Set(ids).size]).toEqual([150, 150])
+    }
   })
 })
 

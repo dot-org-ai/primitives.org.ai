@@ -114,6 +114,13 @@ describe('DigitalObjectsService relationships', () => {
 
     const related = await service.related(user.id, 'wrote')
     expect(related.length).toBe(0)
+
+    // Relating twice makes two edges, and both must go
+    await service.relate(user.id, 'wrote', post.id)
+    await service.relate(user.id, 'wrote', post.id)
+    expect(await service.unrelate(user.id, 'wrote', post.id)).toBe(true)
+    expect(await service.related(user.id, 'wrote')).toEqual([])
+    expect(await service.unrelate(user.id, 'wrote', post.id)).toBe(false)
   })
 })
 

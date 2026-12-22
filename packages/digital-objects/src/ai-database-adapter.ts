@@ -97,6 +97,27 @@ function entityToData(entity: Record<string, unknown>): Record<string, unknown> 
   return data
 }
 
+/**
+ * Everything from the offset to the limit. Without a limit, a DBProvider returns all records,
+ * but a DigitalObjectsProvider returns 100, and never more than 1,000 in one call.
+ */
+async function everyPage<Item extends { id: string }>(
+  read: (page: { limit: number; offset: number }) => Promise<Item[]>,
+  { limit = Infinity, offset = 0 }: { limit?: number; offset?: number } = {}
+): Promise<Item[]> {
+  const all: Item[] = []
+  let first: string | undefined
+  for (;;) {
+    const size = Math.min(500, limit - all.length)
+    const page = await read({ limit: size, offset: offset + all.length })
+    if (first !== undefined && page[0]?.id === first)
+      throw new Error('The provider ignores the offset. Update the NS Worker, if it is an NS.')
+    first = page[0]?.id
+    for (const item of page) all.push(item)
+    if (page.length < size || all.length >= limit) return all
+  }
+}
+
 function exists(type: string, id: string): Error {
   return new ConflictError(`create ${type}/${id}: Entity already exists`)
 }
@@ -124,7 +145,10 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     },
 
     async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
-      const things = await provider.list(type, options as DOListOptions)
+      const things = await everyPage(
+        (page) => provider.list(type, { ...options, ...page } as DOListOptions),
+        options
+      )
       return things.map(thingToEntity)
     },
 
@@ -134,7 +158,10 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       options?: SearchOptions
     ): Promise<Record<string, unknown>[]> {
       const where = { ...options?.where }
-      const things = await provider.search(query, { ...options, where, noun: type })
+      const things = await everyPage(
+        (page) => provider.search(query, { ...options, ...page, where, noun: type }),
+        options
+      )
       // Not every provider knows the noun option
       return things.filter((t) => t.noun === type).map(thingToEntity)
     },
@@ -185,7 +212,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     async related(type: string, id: string, relation: string): Promise<Record<string, unknown>[]> {
       // ai-database expects related entities of a specific type via a relation
       // digital-objects uses verb as the relation type
-      const things = await provider.related(id, relation, 'both')
+      const things = await everyPage((page) => provider.related(id, relation, 'both', page))
       // Filter by expected type
       return things.filter((t) => t.noun === type).map(thingToEntity)
     },
@@ -220,11 +247,9 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       toId: string
     ): Promise<void> {
       // Find the action(s) matching this relation and delete them
-      const actions = await provider.listActions({
-        verb: relation,
-        subject: fromId,
-        object: toId,
-      })
+      const actions = await everyPage((page) =>
+        provider.listActions({ verb: relation, subject: fromId, object: toId, ...page })
+      )
 
       // Delete all matching actions (for GDPR compliance)
       for (const action of actions) {

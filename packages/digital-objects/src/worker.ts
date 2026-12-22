@@ -155,20 +155,17 @@ export class DigitalObjectsService extends RpcTarget {
 
   /**
    * Remove a relationship between two things
-   * Finds and deletes actions matching the subject/verb/object pattern
+   * Finds and deletes every action matching the subject/verb/object pattern
    */
   async unrelate(subject: string, verb: string, object: string): Promise<boolean> {
     const provider = await this.#provider()
-    const actions = await provider.listActions({
-      verb,
-      subject,
-      object,
-      limit: 1,
-    })
-    const action = actions[0]
-    if (!action) return false
-
-    return provider.deleteAction(action.id)
+    let removed = false
+    for (;;) {
+      const actions = await provider.listActions({ verb, subject, object })
+      if (!actions.length) return removed
+      for (const { id } of actions) await provider.deleteAction(id)
+      removed = true
+    }
   }
 
   /**

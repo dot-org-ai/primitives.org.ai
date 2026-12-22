@@ -314,6 +314,7 @@ export class NSClient implements DigitalObjectsProvider {
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
     if (options?.limit !== undefined) params.set('limit', String(options.limit))
+    if (options?.offset) params.set('offset', String(options.offset))
     return this.request(`/related/${encodeURIComponent(id)}`, undefined, params)
   }
 
@@ -327,6 +328,7 @@ export class NSClient implements DigitalObjectsProvider {
     if (verb) params.set('verb', verb)
     if (direction) params.set('direction', direction)
     if (options?.limit !== undefined) params.set('limit', String(options.limit))
+    if (options?.offset) params.set('offset', String(options.offset))
     const edges = await this.request<ActionJSON<T>[]>(
       `/edges/${encodeURIComponent(id)}`,
       undefined,
