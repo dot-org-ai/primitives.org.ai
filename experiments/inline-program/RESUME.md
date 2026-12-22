@@ -4977,3 +4977,23 @@ prior to observable terminal, exactly one open; normal scalar
 reject17 no Put or publication, different provider/caller resume.
 Node/Bun scoped 2/2 each. No native microtask identity assumption
 or user authority, no external fixture/host.
+
+### Exact linked retained async Reference audit
+
+P `23df3efb120249808b557734ed2bd408773a7f6b` / RPC
+`297ca60e1ec58a2e6b3601b16f645bbfe943a4ee`, archived independently
+as `async-own-ref-audit.9YeKW1`. Only exact pair/oracle tests
+`structural-esm-linked-async-reference.test.mjs structural-esm-linked-async-reference-oracle.test.mjs`
+under durable-follow-up Node/Bun with local TS/YAML/primitive paths
+and DO_NOT_TRACK: 4/4 each, original held model byte-identical.
+Four paired owner/disposition cases; exact child body-pulse-4 and
+caller body-caller-1 separate; stale and cross-owned receipts denied
+by scoped test. Prepared broader nonterminal, no duplicate broad.
+
+Next substantial confined object seam: use existing standalone owned
+Array index/length read/write inside linked scalar activation:
+short literal, fixed own numeric index, readonly alias, distinct
+same-shaped arrays, scalar-only observation and no escape.
+Initial bounded case excludes resize, holes/delete, iterators, and
+object args. Prefer shared indexed property adapter/validation,
+not a new special runner. Await exact existing capability scope.
