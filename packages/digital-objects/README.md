@@ -38,7 +38,7 @@ for live edges and `history` for replay. The version journal retains tombstones.
 
 Owners that enable `maxBatchSize` also support `getMany(route, keys)`. Verify
 read permission and routing for every `{ type, id }` at the gateway. One read
-grant covers up to 64 keys and returns `{ committed, rows }` at one owner head.
+grant covers up to `maxBatchSize` keys, at most 64, and returns `{ committed, rows }` at one owner head.
 Rows preserve order, duplicates, tombstones and `null` for missing records.
 Responses above 1 MiB of UTF-8 JSON fail with `batch_too_large`. Guard a
 dependent write with `expectedHead: committed` and retry the whole decision
