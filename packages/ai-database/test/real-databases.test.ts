@@ -2,7 +2,7 @@
  * PostgresProvider and ClickHouseProvider over real servers. Skipped unless named:
  *
  *   PG_TEST_URL=postgresql://user@localhost/db   (needs psql on the PATH)
- *   CLICKHOUSE_TEST_URL=http://localhost:8123
+ *   CLICKHOUSE_TEST_URL=http://localhost:8123   (or http://user:password@localhost:8123)
  *
  * Every run drops and recreates its own `ai_database_test` schema and databases.
  */
@@ -34,6 +34,16 @@ const NAME = 'ai_database_test'
 const pgUrl = process.env['PG_TEST_URL']
 const chUrl = process.env['CLICKHOUSE_TEST_URL']
 const run = promisify(execFile)
+
+/** fetch() does not take a URL with a name and a password in it */
+function clickHouse(database?: string) {
+  const { origin, username, password } = new URL(chUrl ?? 'http://localhost')
+  return createClickHouseHttpFetcher({
+    url: origin,
+    ...(username && { username, password }),
+    ...(database && { database }),
+  })
+}
 
 function literal(value: unknown): string {
   if (value === null || value === undefined) return 'NULL'
@@ -327,7 +337,7 @@ describe.runIf(pgUrl)('Postgres', () => {
 })
 
 describe.runIf(chUrl)('ClickHouse', () => {
-  const fetcher = createClickHouseHttpFetcher({ url: chUrl ?? '' })
+  const fetcher = clickHouse()
   const open = (namespace = 'test') =>
     createClickHouseProvider({ fetcher, namespace, database: NAME })
 
@@ -390,7 +400,7 @@ describe.runIf(chUrl)('ClickHouse', () => {
     const name = `${NAME}_durable`
     await fetcher(`DROP DATABASE IF EXISTS ${name}`)
     await fetcher(`CREATE DATABASE ${name}`)
-    const database = createClickHouseHttpFetcher({ url: chUrl!, database: name })
+    const database = clickHouse(name)
     await database(`CREATE TABLE Actions (
       id String, ns String, actor String, act String, action String, activity String,
       object String, objectData String, status String, progress UInt32, total UInt32,

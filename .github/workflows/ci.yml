@@ -73,3 +73,52 @@ jobs:
         run: |
           pnpm exec turbo build --filter=ai-database...
           pnpm --filter ai-database test:workers
+
+  real-databases:
+    runs-on: ubuntu-latest
+    # The passwords protect nothing. These servers exist only while this job runs.
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready --username test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      clickhouse:
+        image: clickhouse/clickhouse-server:26.8
+        env:
+          CLICKHOUSE_USER: test
+          CLICKHOUSE_PASSWORD: test
+        ports:
+          - 8123:8123
+        options: >-
+          --ulimit nofile=262144:262144
+          --health-cmd "clickhouse-client --user test --password test --query 'SELECT 1'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: pnpm/action-setup@v2
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec turbo build --filter=ai-database...
+      - name: Run database tests against PostgreSQL and ClickHouse
+        run: pnpm --filter ai-database exec vitest run --testTimeout=120000 test/real-databases.test.ts
+        env:
+          PG_TEST_URL: postgresql://test:test@localhost:5432/test
+          CLICKHOUSE_TEST_URL: http://test:test@localhost:8123
