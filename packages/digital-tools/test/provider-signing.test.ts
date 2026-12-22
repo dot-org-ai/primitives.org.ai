@@ -107,7 +107,7 @@ describe('Jitsi tokens', () => {
 
   it('issues an HS256 token for the room', async () => {
     vi.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') })
-    const provider = await jitsi({ ...config, hostId: 'zoë-主持' })
+    const provider = await jitsi({ ...config, hostId: 'the-host' })
     const { joinUrl } = await provider.createMeeting({ topic: 'Weekly sync', duration: 30 })
     expect(verify(joinUrl)).toEqual({
       iss: 'my-app',
@@ -115,8 +115,38 @@ describe('Jitsi tokens', () => {
       sub: 'meet.example.com',
       room: new URL(joinUrl).pathname.slice(1),
       exp: Date.parse('2026-01-01T01:30:00Z') / 1000,
-      context: { user: { id: 'zoë-主持', moderator: true } },
+      context: { user: { moderator: false } },
     })
+  })
+
+  it.each([{ topic: 'After' }, { startTime: new Date('2090-01-01T10:00:00Z') }])(
+    'gives participants no host identity or moderator rights after updating %j',
+    async (updates) => {
+      const provider = await jitsi({ ...config, hostId: 'the-host' })
+      const created = await provider.createMeeting({ topic: 'Before' })
+      const updated = await provider.updateMeeting!(created.id, updates)
+      const fetched = await provider.getMeeting(created.id)
+      const { items } = await provider.listMeetings()
+
+      for (const { joinUrl } of [created, updated, fetched!, ...items]) {
+        const claims = verify(joinUrl)
+        expect(claims.context).toEqual({ user: { moderator: false } })
+        expect(JSON.stringify(claims)).not.toContain('the-host')
+        expect(claims.room).toBe(new URL(joinUrl).pathname.slice(1))
+      }
+    }
+  )
+
+  it('limits each token to its own room, even for a wildcard topic', async () => {
+    const provider = await jitsi(config)
+    const rooms = []
+    for (const topic of ['*', '*']) {
+      const { joinUrl } = await provider.createMeeting({ topic })
+      expect(verify(joinUrl).room).toBe(new URL(joinUrl).pathname.slice(1))
+      expect(verify(joinUrl).room).toMatch(/^-[a-z0-9]+$/)
+      rooms.push(verify(joinUrl).room)
+    }
+    expect(new Set(rooms).size).toBe(2)
   })
 
   it('uses the configured audience and subject', async () => {

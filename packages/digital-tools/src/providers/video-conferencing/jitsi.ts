@@ -87,7 +87,9 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
   /**
    * Build the join URL for a room, with a signed token if a secret is configured
    *
-   * The token stays valid for an hour after the planned end of the meeting.
+   * This URL is shared with every participant, so its token admits the holder to this
+   * room only, without a host identity or moderator rights. It stays valid for an hour
+   * after the planned end of the meeting.
    *
    * @see https://github.com/jitsi/lib-jitsi-meet/blob/master/doc/tokens.md
    */
@@ -106,7 +108,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
         sub: jwtSubject,
         room: roomName,
         exp: Math.floor(start / 1000) + duration * 60 + 3600,
-        context: { user: { id: hostId, moderator: true } },
+        context: { user: { moderator: false } },
       },
       jwtSecret
     )
