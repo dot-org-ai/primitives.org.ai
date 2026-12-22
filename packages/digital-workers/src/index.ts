@@ -79,8 +79,6 @@ export type * from './types.js'
 // Export workflow integration
 export {
   workers,
-  registerWorkerActions,
-  withWorkers,
   handleNotify,
   handleAsk,
   handleApprove,

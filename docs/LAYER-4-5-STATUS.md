@@ -51,7 +51,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 | SMS Transport | Not implemented | Medium |
 | Web Transport (WebSocket) | Not implemented | Medium |
 | Worker registry/discovery | Not implemented | Medium |
-| Workflow integration (`withWorkers`) | Implemented but basic | Medium |
+| Workflow integration (`$.extend(workers)`) | Implemented but basic | Medium |
 
 ### Technical Debt
 

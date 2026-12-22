@@ -57,7 +57,7 @@ one `$`. Extending never reads or writes the process-wide registry.
 
 | Function | Verdict |
 |---|---|
-| `withWorkers`, `registerWorkerActions` | **Carried** as the `workers` extension. `withWorkers` is deprecated. |
+| `withWorkers`, `registerWorkerActions` | **Killed.** The `workers` extension carries both: its members are the verbs, and its `install` registers the handlers. A second way to extend a `$` is the defect this ADR removes. |
 | `registerNoun` | **Carried** as `nouns([...])`, giving `$.nouns`. `defineNoun` builds a schema without registering it. |
 | `registerProduct` | **Carried** as `products([...])`, giving `$.products`. |
 | `registerTool`, `defineAndRegister`, `registerBuiltinTools` | **Carried** as `tools([...])`, giving `$.tools`. |
@@ -66,8 +66,7 @@ one `$`. Extending never reads or writes the process-wide registry.
 | `registerEventHandler`, `registerScheduleHandler` | **Not extensions.** They back the module-level `on` and `every`. `$.on` and `$.every` are the scoped form. |
 | `registerTimer`, `registerProcessCleanup` | **Not extensions.** Timer lifecycle, no members added to `$`. |
 
-The carried registrars other than the worker functions keep their standalone
-form. Each is a plain registry API that never touched a `$`, and code with no `$`
+The carried registrars keep their standalone form. Each is a plain registry API that never touched a `$`, and code with no `$`
 still reads those registries: `Noun()`, the product builders, `getTool`,
 `createProvider` and the predicate evaluator.
 
@@ -100,6 +99,5 @@ verification gate, that it was never given.
 - With a workflow bound, an untyped misspelling such as `$.fromat(1)` becomes a
   rejected action instead of a `TypeError`. TypeScript still reports it.
 - `$.do` over a remote alone is only as durable as that remote.
-- Issue 47 asks for the old functions to be deleted in the same change. Deleting
-  `withWorkers` and `registerWorkerActions` is a breaking release of
-  `digital-workers`, so they remain until the owner schedules it.
+- Deleting `withWorkers` and `registerWorkerActions` breaks callers of
+  `digital-workers`. A workflow that used them now needs `business-as-code`.

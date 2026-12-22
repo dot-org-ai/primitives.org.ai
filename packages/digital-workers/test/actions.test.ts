@@ -10,8 +10,6 @@ import {
   handleApprove,
   handleDecide,
   handleDo,
-  registerWorkerActions,
-  withWorkers,
   workers,
   notify,
   ask,
@@ -309,19 +307,30 @@ describe('Action Handlers', () => {
   })
 })
 
-describe('registerWorkerActions', () => {
-  it('should register handlers with context', () => {
-    const mockContext = createMockContext()
-
-    registerWorkerActions(mockContext as any)
-
-    // The handlers should be registered (via the proxy)
-    // We can't easily verify this without more introspection
-    expect(mockContext).toBeDefined()
-  })
-})
-
 describe('workers extension', () => {
+  it('registers every handler on a context', () => {
+    const registered: Record<string, unknown> = {}
+    const on = {
+      Worker: new Proxy(
+        {},
+        {
+          get: (_, event: string) => (handler: unknown) => {
+            registered[event] = handler
+          },
+        }
+      ),
+    }
+    workers.install?.({ ...createMockContext(), on } as any)
+
+    expect(registered).toEqual({
+      notify: handleNotify,
+      ask: handleAsk,
+      approve: handleApprove,
+      decide: handleDecide,
+      do: handleDo,
+    })
+  })
+
   it('registers the handlers its verbs dispatch to', async () => {
     const { $, getEventRegistry } = createWorkflowRuntime()
     const members = workers.members($)
@@ -344,17 +353,18 @@ describe('workers extension', () => {
   })
 })
 
-describe('withWorkers', () => {
+describe('workers extension verbs', () => {
   let mockContext: ReturnType<typeof createMockContext>
+  const extend = () => workers.members(mockContext as any)
 
   beforeEach(() => {
     mockContext = createMockContext()
   })
 
   it('should extend context with notify', async () => {
-    const worker$ = withWorkers(mockContext as any)
+    const $ = extend()
 
-    const result = await worker$.notify(alice, 'Test message', { via: 'slack' })
+    const result = await $.notify(alice, 'Test message', { via: 'slack' })
 
     expect(mockContext.do).toHaveBeenCalledWith(
       'Worker.notify',
@@ -367,9 +377,9 @@ describe('withWorkers', () => {
   })
 
   it('should extend context with ask', async () => {
-    const worker$ = withWorkers(mockContext as any)
+    const $ = extend()
 
-    const result = await worker$.ask<string>(alice, 'Question?')
+    const result = await $.ask<string>(alice, 'Question?')
 
     expect(mockContext.do).toHaveBeenCalledWith(
       'Worker.ask',
@@ -382,9 +392,9 @@ describe('withWorkers', () => {
   })
 
   it('should extend context with approve', async () => {
-    const worker$ = withWorkers(mockContext as any)
+    const $ = extend()
 
-    const result = await worker$.approve('Request', alice)
+    const result = await $.approve('Request', alice)
 
     expect(mockContext.do).toHaveBeenCalledWith(
       'Worker.approve',
@@ -397,9 +407,9 @@ describe('withWorkers', () => {
   })
 
   it('should extend context with decide', async () => {
-    const worker$ = withWorkers(mockContext as any)
+    const $ = extend()
 
-    const result = await worker$.decide({
+    const result = await $.decide({
       options: ['A', 'B'],
       criteria: ['speed'],
     })
@@ -414,13 +424,13 @@ describe('withWorkers', () => {
     expect(result.choice).toBeDefined()
   })
 
-  it('should preserve original context methods', () => {
-    const worker$ = withWorkers(mockContext as any)
+  it('should leave the original context members alone', () => {
+    const { send, do: run, state, log } = mockContext
+    const members = extend()
 
-    expect(worker$.send).toBe(mockContext.send)
-    expect(worker$.do).toBe(mockContext.do)
-    expect(worker$.state).toBe(mockContext.state)
-    expect(worker$.log).toBe(mockContext.log)
+    expect(Object.keys(members).filter((key) => key in mockContext)).toEqual([])
+    expect(mockContext).toMatchObject({ send, do: run, state, log })
+    expect('notify' in mockContext).toBe(false)
   })
 })
 
