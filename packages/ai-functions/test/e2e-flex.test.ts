@@ -4,7 +4,7 @@
  * These tests hit real APIs to verify the flex tier actually works.
  * Requires OPENAI_API_KEY environment variable.
  *
- * Run with: npx vitest run test/e2e-flex.test.ts
+ * Run with: pnpm test:live test/e2e-flex.test.ts
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'

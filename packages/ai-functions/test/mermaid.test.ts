@@ -156,19 +156,22 @@ describe('mermaid() — offline retry path (no live model)', () => {
   })
 })
 
-describe.skipIf(skipReason)(liveTitle('mermaid() — live integration (LLM-dependent)', skipReason), () => {
-  it('returns a string that fromMermaid parses into a runnable config', async () => {
-    const source = await mermaid(
-      'a traffic light state machine with red, green, and yellow states that ' +
-        'advance on a TIMER event'
-    )
+describe.skipIf(skipReason)(
+  liveTitle('mermaid() — live integration (LLM-dependent)', skipReason),
+  () => {
+    it('returns a string that fromMermaid parses into a runnable config', async () => {
+      const source = await mermaid(
+        'a traffic light state machine with red, green, and yellow states that ' +
+          'advance on a TIMER event'
+      )
 
-    expect(typeof source).toBe('string')
-    expect(source.length).toBeGreaterThan(0)
+      expect(typeof source).toBe('string')
+      expect(source.length).toBeGreaterThan(0)
 
-    // The returned source is guaranteed to parse into a runnable MachineConfig.
-    const config = fromMermaid(source)
-    expect(config.states).toBeDefined()
-    expect(Object.keys(config.states ?? {}).length).toBeGreaterThan(0)
-  }, 60000)
-})
+      // The returned source is guaranteed to parse into a runnable MachineConfig.
+      const config = fromMermaid(source)
+      expect(config.states).toBeDefined()
+      expect(Object.keys(config.states ?? {}).length).toBeGreaterThan(0)
+    }, 60000)
+  }
+)

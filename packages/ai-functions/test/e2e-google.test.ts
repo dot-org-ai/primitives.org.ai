@@ -5,7 +5,7 @@
  * Requires Google API key:
  * - GOOGLE_API_KEY or GEMINI_API_KEY
  *
- * Run with: npx vitest run test/e2e-google.test.ts
+ * Run with: pnpm test:live test/e2e-google.test.ts
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'

@@ -7,7 +7,7 @@
  * - AWS_SECRET_ACCESS_KEY
  * - AWS_REGION (optional, defaults to us-east-1)
  *
- * Run with: npx vitest run test/e2e-bedrock.test.ts
+ * Run with: pnpm test:live test/e2e-bedrock.test.ts
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'

@@ -213,7 +213,7 @@ describe('ai-functions Embeddings Integration', () => {
  * Real AI Gateway Integration Tests
  *
  * These tests use actual AI Gateway calls for embedding generation.
- * They are skipped when AI_GATEWAY_URL is not configured.
+ * They run only with AI_LIVE_TESTS=true.
  */
 describe.skipIf(skipReason)(liveTitle('Real AI Gateway Embeddings Integration', skipReason), () => {
   beforeEach(() => {

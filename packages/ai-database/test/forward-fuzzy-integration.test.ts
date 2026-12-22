@@ -265,75 +265,78 @@ describe('Forward Fuzzy (~>) Semantic Search', () => {
  * Real AI Gateway Integration Tests for Forward Fuzzy
  *
  * These tests use actual AI Gateway calls for semantic matching.
- * They are skipped when AI_GATEWAY_URL is not configured.
+ * They run only with AI_LIVE_TESTS=true.
  */
-describe.skipIf(skipReason)(liveTitle('Forward Fuzzy (~>) with Real AI Gateway', skipReason), () => {
-  beforeEach(() => {
-    setProvider(createMemoryProvider({ useAiFunctions: true }))
-  })
-
-  it('should perform real semantic matching', async () => {
-    const schema = {
-      Campaign: {
-        name: 'string',
-        audience: '~>Audience',
-      },
-      Audience: {
-        name: 'string',
-        description: 'string',
-      },
-    } as const satisfies DatabaseSchema
-
-    const { db } = DB(schema)
-
-    // Create semantically distinct audiences
-    await db.Audience.create('aud-enterprise', {
-      name: 'Enterprise',
-      description: 'Large corporations with thousands of employees and complex IT infrastructure',
-    })
-    await db.Audience.create('aud-startup', {
-      name: 'Startup',
-      description: 'Small early-stage companies with limited resources',
+describe.skipIf(skipReason)(
+  liveTitle('Forward Fuzzy (~>) with Real AI Gateway', skipReason),
+  () => {
+    beforeEach(() => {
+      setProvider(createMemoryProvider({ useAiFunctions: true }))
     })
 
-    // Create campaign with hint that should match enterprise
-    const campaign = await db.Campaign.create('camp-1', {
-      name: 'Big Business Campaign',
-      audienceHint: 'Large organizations with big IT departments',
+    it('should perform real semantic matching', async () => {
+      const schema = {
+        Campaign: {
+          name: 'string',
+          audience: '~>Audience',
+        },
+        Audience: {
+          name: 'string',
+          description: 'string',
+        },
+      } as const satisfies DatabaseSchema
+
+      const { db } = DB(schema)
+
+      // Create semantically distinct audiences
+      await db.Audience.create('aud-enterprise', {
+        name: 'Enterprise',
+        description: 'Large corporations with thousands of employees and complex IT infrastructure',
+      })
+      await db.Audience.create('aud-startup', {
+        name: 'Startup',
+        description: 'Small early-stage companies with limited resources',
+      })
+
+      // Create campaign with hint that should match enterprise
+      const campaign = await db.Campaign.create('camp-1', {
+        name: 'Big Business Campaign',
+        audienceHint: 'Large organizations with big IT departments',
+      })
+
+      const audience = await campaign.audience
+      // Should match one of the audiences (or generate if no match)
+      expect(audience).toBeDefined()
+      // The match score should be tracked
+      if (campaign['audience$matched']) {
+        expect(campaign['audience$score']).toBeGreaterThan(0)
+      }
     })
 
-    const audience = await campaign.audience
-    // Should match one of the audiences (or generate if no match)
-    expect(audience).toBeDefined()
-    // The match score should be tracked
-    if (campaign['audience$matched']) {
-      expect(campaign['audience$score']).toBeGreaterThan(0)
-    }
-  })
+    it('should generate entities when no semantic match found', async () => {
+      const schema = {
+        Product: {
+          name: 'string',
+          category: '~>Category',
+        },
+        Category: { name: 'string' },
+      } as const satisfies DatabaseSchema
 
-  it('should generate entities when no semantic match found', async () => {
-    const schema = {
-      Product: {
-        name: 'string',
-        category: '~>Category',
-      },
-      Category: { name: 'string' },
-    } as const satisfies DatabaseSchema
+      const { db } = DB(schema)
 
-    const { db } = DB(schema)
+      // Create categories that won't match
+      await db.Category.create('cat-1', { name: 'Electronics' })
+      await db.Category.create('cat-2', { name: 'Clothing' })
 
-    // Create categories that won't match
-    await db.Category.create('cat-1', { name: 'Electronics' })
-    await db.Category.create('cat-2', { name: 'Clothing' })
+      // Create product with completely unrelated hint
+      const product = await db.Product.create('prod-1', {
+        name: 'Quantum Processor',
+        categoryHint: 'Interdimensional computing devices',
+      })
 
-    // Create product with completely unrelated hint
-    const product = await db.Product.create('prod-1', {
-      name: 'Quantum Processor',
-      categoryHint: 'Interdimensional computing devices',
+      const category = await product.category
+      // Should have a category (either matched or generated)
+      expect(category).toBeDefined()
     })
-
-    const category = await product.category
-    // Should have a category (either matched or generated)
-    expect(category).toBeDefined()
-  })
-})
+  }
+)

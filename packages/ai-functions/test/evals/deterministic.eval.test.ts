@@ -23,7 +23,7 @@
  *    - `is`JavaScript a programming language`` → always true
  *    - `is`banana a programming language`` → always false
  *
- * Run with: pnpm test -- test/evals/deterministic.eval.test.ts
+ * Run with: pnpm test:live test/evals/deterministic.eval.test.ts
  */
 
 import { describe, it, expect, beforeAll } from 'vitest'

@@ -81,7 +81,7 @@ describe('findSimilar', () => {
     const results = findSimilar(query, embeddings, items, { minScore: 0.5 })
 
     // Only A and B should have score >= 0.5
-    expect(results.every(r => r.score >= 0.5)).toBe(true)
+    expect(results.every((r) => r.score >= 0.5)).toBe(true)
     expect(results).toHaveLength(2)
   })
 
@@ -165,11 +165,11 @@ describe('clusterBySimilarity', () => {
     expect(clusters).toHaveLength(2)
 
     // Find the cluster with A
-    const clusterA = clusters.find(c => c.includes('A'))
+    const clusterA = clusters.find((c) => c.includes('A'))
     expect(clusterA).toContain('A-like')
 
     // Find the cluster with B
-    const clusterB = clusters.find(c => c.includes('B'))
+    const clusterB = clusters.find((c) => c.includes('B'))
     expect(clusterB).toContain('B-like')
   })
 
@@ -185,7 +185,7 @@ describe('clusterBySimilarity', () => {
 
     // Each item should be in its own cluster
     expect(clusters).toHaveLength(3)
-    expect(clusters.every(c => c.length === 1)).toBe(true)
+    expect(clusters.every((c) => c.length === 1)).toBe(true)
   })
 
   it('puts all items in one cluster at low threshold', () => {
@@ -243,9 +243,7 @@ describe('normalizeEmbedding', () => {
     expect(normalized[2]).toBeCloseTo(0)
 
     // Check magnitude is 1
-    const magnitude = Math.sqrt(
-      normalized.reduce((sum, val) => sum + val * val, 0)
-    )
+    const magnitude = Math.sqrt(normalized.reduce((sum, val) => sum + val * val, 0))
     expect(magnitude).toBeCloseTo(1)
   })
 

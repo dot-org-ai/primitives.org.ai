@@ -4,7 +4,7 @@
  * Tests the defineFunction API with real AI calls across multiple models.
  * Ensures that defined functions work correctly with generative, agentic, and code types.
  *
- * Run with: pnpm test -- test/evals/define-function.eval.test.ts
+ * Run with: pnpm test:live test/evals/define-function.eval.test.ts
  * Run specific model: MODEL=sonnet pnpm test -- test/evals/define-function.eval.test.ts
  */
 

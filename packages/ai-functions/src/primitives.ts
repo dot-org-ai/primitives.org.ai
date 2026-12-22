@@ -831,7 +831,9 @@ Determine:
           args: baseDefinition.args,
           returnType: baseDefinition.returnType,
           language: 'typescript',
-          instructions: `${analysis.instructions ?? ''}\n\nWrite the body of a single function that receives a parameter named \`args\` (an object with the keys above) and \`return\`s the result. Do not include the function signature, imports, or surrounding declarations — only the statements that go inside the function body.`.trim(),
+          instructions: `${
+            analysis.instructions ?? ''
+          }\n\nWrite the body of a single function that receives a parameter named \`args\` (an object with the keys above) and \`return\`s the result. Do not include the function signature, imports, or surrounding declarations — only the statements that go inside the function body.`.trim(),
         },
         args
       )

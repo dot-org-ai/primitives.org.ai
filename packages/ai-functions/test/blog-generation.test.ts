@@ -1,7 +1,7 @@
 /**
  * Blog Post Generation Tests
  *
- * They verify the complete blog generation workflow:
+ * These tests verify the complete blog generation workflow:
  *
  * ```ts
  * const titles = await list`10 blog post titles about ${topic}`
@@ -165,10 +165,10 @@ async function generatePosts(
     })
 
     titles.forEach((title, i) => {
-      batch.add(
-        `Write a blog post starting with "# ${title}"\n\nBe concise.`,
-        { customId: `post-${i}`, metadata: { title } }
-      )
+      batch.add(`Write a blog post starting with "# ${title}"\n\nBe concise.`, {
+        customId: `post-${i}`,
+        metadata: { title },
+      })
     })
 
     const { completion } = await batch.submit()

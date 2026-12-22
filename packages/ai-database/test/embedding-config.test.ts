@@ -192,7 +192,7 @@ describe('configurable embedding dimensions', () => {
  * Real AI Gateway Embedding Dimension Tests
  *
  * These tests verify embedding dimensions with real AI Gateway calls.
- * They are skipped when AI_GATEWAY_URL is not configured.
+ * They run only with AI_LIVE_TESTS=true.
  */
 describe.skipIf(skipReason)(liveTitle('Real AI Gateway Embedding Dimensions', skipReason), () => {
   const schema = {

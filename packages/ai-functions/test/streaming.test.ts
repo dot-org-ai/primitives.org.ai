@@ -10,7 +10,12 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { AIPromise, createTextPromise, createObjectPromise, createListPromise } from '../src/ai-promise.js'
+import {
+  AIPromise,
+  createTextPromise,
+  createObjectPromise,
+  createListPromise,
+} from '../src/ai-promise.js'
 import { ai, list, write } from '../src/primitives.js'
 import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
@@ -82,7 +87,9 @@ describe('AIPromise.stream() - Unit Tests', () => {
 
   describe('Property Access on Streaming Results', () => {
     it('should track property access for schema inference on stream', () => {
-      const promise = new AIPromise<{ summary: string; points: string[] }>('test', { type: 'object' })
+      const promise = new AIPromise<{ summary: string; points: string[] }>('test', {
+        type: 'object',
+      })
 
       // Access properties
       const { summary, points } = promise
@@ -215,7 +222,7 @@ describe.skipIf(skipReason)(liveTitle('AIPromise.stream() - Integration Tests', 
       const chunks: string[] = []
       for await (const chunk of stream.textStream) {
         // Simulate slow consumer
-        await new Promise(resolve => setTimeout(resolve, 5))
+        await new Promise((resolve) => setTimeout(resolve, 5))
         chunks.push(chunk)
       }
 
@@ -256,7 +263,7 @@ describe.skipIf(skipReason)(liveTitle('AIPromise.stream() - Integration Tests', 
       const colors = list`3 colors`
 
       // Map should work on stream results
-      const result = await colors.map(color => ({
+      const result = await colors.map((color) => ({
         color,
         hex: ai`hex code for ${color}`,
       }))

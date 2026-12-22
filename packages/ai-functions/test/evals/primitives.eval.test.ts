@@ -4,7 +4,7 @@
  * Tests the core AI functions (code, ai, list, is, etc.) with real AI calls
  * across multiple models to ensure consistent behavior and quality.
  *
- * Run with: pnpm test -- test/evals/primitives.eval.test.ts
+ * Run with: pnpm test:live test/evals/primitives.eval.test.ts
  * Run specific model: MODEL=sonnet pnpm test -- test/evals/primitives.eval.test.ts
  */
 

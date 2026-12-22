@@ -5,7 +5,13 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { define, defineFunction, functions, createFunctionRegistry, resetGlobalRegistry } from '../src/index.js'
+import {
+  define,
+  defineFunction,
+  functions,
+  createFunctionRegistry,
+  resetGlobalRegistry,
+} from '../src/index.js'
 import { liveSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip tests if no gateway configured
@@ -446,7 +452,10 @@ describe.skipIf(skipReason)(liveTitle('generative function execution', skipReaso
       promptTemplate: 'Analyze the sentiment of: {{text}}',
     })
 
-    const result = await analyze.call({ text: 'I love this!' }) as { sentiment: string; confidence: number }
+    const result = (await analyze.call({ text: 'I love this!' })) as {
+      sentiment: string
+      confidence: number
+    }
     expect(result).toBeDefined()
     expect(['positive', 'negative', 'neutral']).toContain(result.sentiment)
     expect(typeof result.confidence).toBe('number')
