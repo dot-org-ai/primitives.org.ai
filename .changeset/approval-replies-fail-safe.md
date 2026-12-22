@@ -29,7 +29,8 @@ counts**, so ask that person to write it at the top.
 Every line without a quote mark is checked for conditions and kept in `notes`, also one
 that looks like a mail header or a signature, or repeats the request. The one exception
 is a full copy of the request below a quote sign, as Outlook makes. Legal footers are
-kept in `notes` but do not stop an approval.
+kept in `notes` but do not stop an approval. In quoted mail headers, email addresses and
+the names of the sender and recipient do not count as conditions.
 
 `parseApprovalReply(email, { sent })` and `parseReply(email, { sent })` accept the email
 that was sent, so that its words never approve and its full copy is recognized.

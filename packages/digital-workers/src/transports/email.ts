@@ -17,7 +17,7 @@ import type {
 import { registerTransport } from '../transports.js'
 import type { WorkerRef, ApprovalResult, ContactChannel } from '../types.js'
 import { generateRequestId } from '../utils/id.js'
-import { readApprovalDecision } from '../utils/decision.js'
+import { readApprovalDecision, type ApprovalDecision } from '../utils/decision.js'
 import { htmlToText, readSent, splitReply, UNKNOWN, type SentEmail } from './email-reply.js'
 
 // =============================================================================
@@ -593,6 +593,8 @@ Request ID: ${requestData.requestId}`
  */
 const MAX_BODY_LENGTH = 200_000
 
+const DEFAULT_SENDER = 'approvals@example.com'
+
 export type { SentEmail }
 
 export interface ParseReplyOptions {
@@ -660,12 +662,13 @@ export function parseApprovalReply(
     return { isApprovalResponse: false, from, repliedAt: new Date(), rawContent }
   }
 
-  const sent = readSent(requestTemplates(), options.sent)
-  const read = (body: string, hidden = '') => {
-    const { own, rest, harmless } = splitReply(body, sent)
-    const decision = readApprovalDecision(own, joinLines(rest, hidden))
-    const all = joinLines(decision.notes, harmless)
-    return decision.approved !== undefined && all ? { ...decision, notes: all } : decision
+  const sent = readSent(requestTemplates(), options.sent, from)
+  const read = (body: string, hidden = ''): ApprovalDecision => {
+    const { own, rest, check, harmless } = splitReply(body, sent)
+    const { approved } = readApprovalDecision(own, joinLines(check, hidden))
+    if (approved === undefined) return {}
+    const notes = joinLines(readApprovalDecision(own).notes, rest, hidden, harmless)
+    return { approved, ...(notes && { notes }) }
   }
 
   const shown = htmlToText(html)
@@ -842,6 +845,8 @@ export class EmailTransport {
     subject: string
     html: string
     text: string
+    from: string
+    replyTo?: string
     approveUrl?: string
     rejectUrl?: string
   } {
@@ -873,6 +878,8 @@ export class EmailTransport {
 
     return {
       ...generateApprovalEmail(requestData.request, requestData, templateOptions),
+      from: this.config.from || DEFAULT_SENDER,
+      ...(this.config.replyTo && { replyTo: this.config.replyTo }),
       ...(approveUrl && { approveUrl }),
       ...(rejectUrl && { rejectUrl }),
     }
@@ -911,11 +918,12 @@ export class EmailTransport {
       requestData.callbackUrl = options.callbackUrl
     }
 
-    const { subject, html, text, approveUrl, rejectUrl } = this.renderApprovalRequest(requestData)
+    const rendered = this.renderApprovalRequest(requestData)
+    const { subject, html, text, approveUrl, rejectUrl } = rendered
 
     const emailMessage: EmailMessage = {
       to: options.to,
-      from: options.from || this.config.from || 'approvals@example.com',
+      from: options.from || rendered.from,
       subject,
       html,
       text,
@@ -928,7 +936,7 @@ export class EmailTransport {
       ],
     }
 
-    const replyTo = options.replyTo || this.config.replyTo
+    const replyTo = options.replyTo || rendered.replyTo
     if (replyTo) {
       emailMessage.replyTo = replyTo
     }

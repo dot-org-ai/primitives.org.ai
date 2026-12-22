@@ -228,7 +228,9 @@ An email reply approves only when its first line holds a clear decision, such as
 
 Show `result.notes` to a person before you act. They hold every other line of the reply that has no quote mark, including the greeting, mail headers and signature. One full copy of the request is left out. A condition with unusual words is not always recognized.
 
-Outlook quotes the request without marks. `handleWebhook()` recognizes it because it knows what was sent. If you call `parseApprovalReply()` yourself, pass the email that you sent as `{ sent }`. Otherwise a condition or question in the request stops the approval.
+Some text that the approver did not type can stop an approval, and the request then stays pending so that you can ask again. Examples are a banner that the approver's mail system adds, such as "[EXTERNAL] Do not open links", and a word such as "not", "only" or "first" in a signature or in the description of a logo.
+
+Outlook quotes the request without marks. `handleWebhook()` recognizes it because it knows what was sent. If you call `parseApprovalReply()` yourself, pass the email that you sent as `{ sent }`, with its `from`, `to` and `replyTo`. Their names are not read as conditions in quoted mail headers, so take them from your configuration and never from the content of a request. Otherwise a condition or question in the request stops the approval.
 
 ## How It Fits Together
 

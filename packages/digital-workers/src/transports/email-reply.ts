@@ -9,7 +9,8 @@
  *    itself is returned, so that it reaches the notes.
  * 2. Every returned line is checked for conditions, also one that looks like a mail
  *    header, an attribution or a signature. The only exceptions are a legal footer made
- *    of a fixed list of words, and the exact subject of the email that was sent.
+ *    of a fixed list of words, the exact subject of the email that was sent, and, on the
+ *    header and attribution lines, email addresses and the names in `SentEmail`.
  * 3. A line that resembles a quote, or repeats words that were sent, cannot approve.
  *    That never exempts it from rules 1 and 2.
  * 4. One complete copy of the email that was sent is skipped, below a sign of a quote.
@@ -21,7 +22,7 @@
 export interface ReplyText {
   /** The visible text, with quoted lines marked by ">" */
   text: string
-  /** Text that was struck out or hidden, and descriptions of images */
+  /** Text that was struck out or hidden, descriptions of images, and form fields */
   hidden: string
 }
 
@@ -29,8 +30,10 @@ export interface ReplyText {
 export interface ReplyParts {
   /** The lines that may hold the decision, above anything that resembles a quote */
   own: string
-  /** All later lines. They can stop an approval. */
+  /** All later lines */
   rest: string
+  /** The same lines without the names of sender and recipient. They can stop an approval. */
+  check: string
   /** Legal footers and the subject of the request, which do not limit an approval */
   harmless: string
 }
@@ -44,6 +47,14 @@ export interface SentEmail {
   subject?: string
   text?: string
   html?: string
+  /**
+   * The From, To and Reply-To of the email, such as `Acme Bank <no-reply@acme.com>`. Their
+   * names are not read as conditions in quoted mail headers, so take them from your own
+   * configuration and never from the content of a request.
+   */
+  from?: string
+  to?: string | string[]
+  replyTo?: string
 }
 
 const LONG_RUN = 5
@@ -58,6 +69,8 @@ export interface SentWords {
   subject: string
   /** Links in the email, which some mail clients write into the text */
   links: Set<string>
+  /** Finds the names of sender and recipient where a header or attribution has them */
+  names: RegExp | undefined
   /** Runs of words from the email or the template */
   long: Set<string>
   /** Shorter runs from this email only. The template says "approve this request", as a person may. */
@@ -73,6 +86,19 @@ const wordsOf = (text: string): string[] =>
     .toLowerCase()
     .match(/[\p{L}\p{N}]+/gu) ?? []
 
+/**
+ * Words, and the symbols that carry meaning. Mail clients change other punctuation, and
+ * the shapes of bullets.
+ */
+const tokensOf = (text: string): string[] =>
+  text
+    .replace(URL_PATTERN, ' ')
+    .normalize('NFKC')
+    .toLowerCase()
+    .match(
+      /[\p{L}\p{N}]+|[?\u061f\p{Sc}]|(?![\u25a0-\u25ff])[\p{So}\p{Extended_Pictographic}]/gu
+    ) ?? []
+
 const joined = (words: string[]) => ` ${words.join(' ')} `
 
 function runsOf(words: string[], length: number): string[] {
@@ -83,24 +109,31 @@ function runsOf(words: string[], length: number): string[] {
 export const UNKNOWN = 'xunknownx'
 
 /** Index the email that was sent, or else the template that all of them share */
-export function readSent(template: SentEmail[], sent: SentEmail | undefined): SentWords {
+export function readSent(
+  template: SentEmail[],
+  sent: SentEmail | undefined,
+  approver: string
+): SentWords {
   const bodies = ({ text = '', html = '' }: SentEmail) =>
-    [text, htmlToText(html).text].map(wordsOf).filter((words) => words.length > 0)
-  const known = template.flatMap(bodies)
-  const own = sent ? bodies(sent) : []
+    [text, htmlToText(html).text].filter((body) => body.trim())
+  const templates = template.flatMap(bodies)
+  const known = templates.map(wordsOf)
+  const bodiesSent = sent ? bodies(sent) : []
+  const own = bodiesSent.map(wordsOf)
   const subject = wordsOf(sent?.subject ?? '')
   const common = new Set(known.flatMap((words) => runsOf(words, SHORT_RUN)))
   const source = `${sent?.text ?? ''} ${sent?.html ?? ''}`.replace(/&amp;/g, '&')
   return {
     copies: sent
-      ? own.map((words) => [joined(words)])
-      : known.map((words) =>
-          joined(words)
+      ? bodiesSent.map((body) => [joined(tokensOf(body))])
+      : templates.map((body) =>
+          joined(tokensOf(body))
             .split(` ${UNKNOWN} `)
             .filter((part) => part.trim())
             .map((part) => ` ${part.trim()} `)
         ),
-    subject: joined(subject),
+    subject: joined(tokensOf(sent?.subject ?? '')),
+    names: namePattern([approver, sent?.from, sent?.to, sent?.replyTo].flat()),
     links: new Set(source.match(URL_PATTERN) ?? []),
     long: new Set([...known, ...own, subject].flatMap((words) => runsOf(words, LONG_RUN))),
     short: new Set(
@@ -109,6 +142,25 @@ export function readSent(template: SentEmail[], sent: SentEmail | undefined): Se
         .filter((run) => !common.has(run))
     ),
   }
+}
+
+const EMAIL_ADDRESS = /[\w.+'-]+@[\w-]+(?:\.[\w-]+)+/g
+
+/** Matches the display names of addresses, where the address or the end of the entry follows */
+function namePattern(addresses: Array<string | undefined>): RegExp | undefined {
+  const names = addresses.flatMap((address) =>
+    [...(address ?? '').matchAll(/(?:"([^"]+)"|([^"<>,;]+))\s*<[^<>]*>/g)].map((match) =>
+      (match[1] ?? match[2]!).trim()
+    )
+  )
+  const patterns = names
+    .filter((name) => /[\p{L}\p{N}]/u.test(name))
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'))
+  if (patterns.length === 0) return undefined
+  return new RegExp(
+    `(?<![\\p{L}\\p{N}])(?:${patterns.join('|')})(?=["']?\\s*(?:[<(\\[,;:]|\\n|$|${VERBS}))`,
+    'giu'
+  )
 }
 
 /** The words of a reply, with the line of each */
@@ -169,35 +221,37 @@ class ReplyWords {
 // Signs of a quote
 // =============================================================================
 
+const VERBS = 'wrote|schrieb|a écrit|escribió|ha scritto|schreef|escreveu|skrev'
 const ATTRIBUTION_START = /^\s*(?:On|Am|Le|El|Il|Op|Em|Den)\b/i
-const ATTRIBUTION_VERB =
-  /\b(?:wrote|schrieb|a écrit|escribió|ha scritto|schreef|escreveu|skrev)(?![\p{L}])/iu
+const ATTRIBUTION_VERB = new RegExp(`\\b(?:${VERBS})(?![\\p{L}])`, 'iu')
 const MAX_ATTRIBUTION_LINES = 8
 
 const startsAttribution = (line: string) => ATTRIBUTION_START.test(line) && /[\d@]/.test(line)
 
-/** Whether an attribution starts at a line, such as "On Monday, Ann wrote:" */
-function isAttribution(lines: string[], start: number): boolean {
-  if (!startsAttribution(lines[start]!)) return false
+/** The index after the attribution that starts at a line, such as "On Monday, Ann wrote:" */
+function attributionEnd(lines: string[], start: number): number | undefined {
+  if (!startsAttribution(lines[start]!)) return undefined
   let verb = false
   for (let i = start; i < Math.min(lines.length, start + MAX_ATTRIBUTION_LINES); i++) {
     const line = lines[i]!
-    if (!line.trim() || (i > start && startsAttribution(line))) return false
+    if (!line.trim() || (i > start && startsAttribution(line))) return undefined
     verb ||= ATTRIBUTION_VERB.test(line)
-    if (verb && line.trimEnd().endsWith(':')) return true
+    if (verb && line.trimEnd().endsWith(':')) return i + 1
   }
-  return false
+  return undefined
 }
 
 const HEADER_START = /^\s*[*_]*(?:From|Von|De|Da|Van|Från|Fra)\s*:/i
 const HEADER =
-  /^\s*[*_]*(?:From|Von|De|Da|Van|Från|Fra|Sent|Date|To|Cc|Subject|Gesendet|Datum|An|Betreff|Envoyé|À|Objet|Enviado|Fecha|Para|Asunto|Assunto|Inviato|Data|A|Oggetto|Verzonden|Aan|Onderwerp|Skickat|Till|Ämne|Sendt|Til|Emne)\s*:/i
+  /^\s*[*_]*(?:From|Von|De|Da|Van|Från|Fra|Sent|Date|To|Cc|Subject|Reply-To|Gesendet|Datum|An|Betreff|Envoyé|À|Objet|Enviado|Fecha|Para|Asunto|Assunto|Inviato|Data|A|Oggetto|Verzonden|Aan|Onderwerp|Skickat|Till|Ämne|Sendt|Til|Emne)\s*:/i
 
-function startsHeaders(lines: string[], start: number): boolean {
-  return (
-    HEADER_START.test(lines[start]!) &&
-    lines.slice(start + 1, start + 4).some((line) => HEADER.test(line))
-  )
+/** The index after the mail headers that start at a line. A long one may wrap at the address. */
+function headersEnd(lines: string[], start: number): number | undefined {
+  if (!HEADER_START.test(lines[start]!)) return undefined
+  if (!lines.slice(start + 1, start + 4).some((line) => HEADER.test(line))) return undefined
+  let end = start + 1
+  while (end < lines.length && (HEADER.test(lines[end]!) || /^\s*</.test(lines[end]!))) end++
+  return end
 }
 
 /** Lines that open a quoted message. Signs may be broad: at worst a person is asked again. */
@@ -258,6 +312,26 @@ function footerEnd(lines: string[], words: string[][], start: number): number | 
 // Splitting
 // =============================================================================
 
+/** The lines, without addresses and known names in mail headers and attributions */
+function withoutNames(lines: string[], names: RegExp | undefined): string[] {
+  const result: string[] = []
+  while (result.length < lines.length) {
+    const start = result.length
+    const end = attributionEnd(lines, start) ?? headersEnd(lines, start)
+    if (end === undefined) {
+      result.push(lines[start]!)
+      continue
+    }
+    // Keep line breaks, since a long name can wrap
+    const blank = (text: string) => text.replace(/[^\n]+/g, ' ')
+    // Names first: what follows a name shows whether it is one
+    const block = lines.slice(start, end).join('\n')
+    const unnamed = names ? block.replace(names, blank) : block
+    result.push(...unnamed.replace(EMAIL_ADDRESS, blank).split('\n'))
+  }
+  return result
+}
+
 const SUBJECT_LABELS = 'subject betreff objet asunto assunto oggetto onderwerp ämne emne'.split(' ')
 const SUBJECT_PREFIXES = ['', 're ', 'aw ', 'sv ', 'fw ', 'fwd ', 'wg ', 'tr ']
 
@@ -266,35 +340,40 @@ export function splitReply(content: string, sent: SentWords): ReplyParts {
   const lines = content.split('\n')
   const words = lines.map(wordsOf)
   const reply = new ReplyWords(words)
+  const tokens = lines.map(tokensOf)
+  const exact = new ReplyWords(tokens)
 
   const repeated = reply.linesWith(sent.long, LONG_RUN)
   for (const line of reply.linesWith(sent.short, SHORT_RUN)) repeated.add(line)
 
   const sign = lines.findIndex(
     (line, i) =>
-      isAttribution(lines, i) ||
-      startsHeaders(lines, i) ||
+      attributionEnd(lines, i) !== undefined ||
+      headersEnd(lines, i) !== undefined ||
       QUOTE_SIGNS.some((pattern) => pattern.test(line.slice(0, MAX_SIGN_LENGTH)))
   )
   let copy = new Set<number>()
   let subject = new Set<number>()
   if (sign >= 0) {
-    for (const texts of sent.copies) if (!copy.size) copy = reply.copyOf(texts, sign)
+    for (const texts of sent.copies) if (!copy.size) copy = exact.copyOf(texts, sign)
     for (const label of SUBJECT_LABELS) {
       for (const prefix of SUBJECT_PREFIXES) {
         if (!subject.size)
-          subject = reply.copyOf([` ${label} ${prefix}${sent.subject.trim()} `], sign)
+          subject = exact.copyOf([` ${label} ${prefix}${sent.subject.trim()} `], sign)
       }
     }
   }
 
+  const anonymous = withoutNames(lines, sent.names)
+
   const own: string[] = []
   const rest: string[] = []
+  const check: string[] = []
   const harmless: string[] = []
   let deciding = true
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
-    const end = footerEnd(lines, words, i)
+    const end = footerEnd(lines, tokens, i)
     if (i === sign || repeated.has(i) || end !== undefined || SIGNATURE.test(line)) deciding = false
 
     if (end !== undefined) {
@@ -302,17 +381,18 @@ export function splitReply(content: string, sent: SentWords): ReplyParts {
       i = end - 1
     } else if (deciding) {
       own.push(line)
-    } else if (copy.has(i) && !/\p{Extended_Pictographic}/u.test(line)) {
+    } else if (copy.has(i)) {
       // The words were sent, but a link in the line may not have been
       harmless.push(...(line.match(URL_PATTERN) ?? []).filter((link) => !sent.links.has(link)))
     } else if (subject.has(i)) {
       harmless.push(line)
     } else if (!/^\s*>/.test(line) && line.trim()) {
       rest.push(line)
+      check.push(anonymous[i]!)
     }
   }
   const join = (part: string[]) => part.join('\n').trim()
-  return { own: join(own), rest: join(rest), harmless: join(harmless) }
+  return { own: join(own), rest: join(rest), check: join(check), harmless: join(harmless) }
 }
 
 // =============================================================================
@@ -328,6 +408,8 @@ const VOID = new Set('area base br col embed hr img input link meta source track
 /** Elements whose content is never shown */
 const UNSEEN = new Set(['head', 'script', 'style', 'template', 'title'])
 const STRUCK = new Set(['s', 'strike', 'del'])
+/** Form fields. Their content is checked, but it is not where a person writes a reply. */
+const FIELDS = new Set(['textarea', 'select'])
 
 const HIDING_STYLE =
   /(?:^|;)(?:display:none|visibility:(?:hidden|collapse)|text-decoration[a-z-]*:[^;]*line-through|(?:font-size|opacity|max-height):(?:0+(?:\.0*)?|\.0+)[a-z%]*(?:!important)?(?:;|$)|font-size:(?:0*\.\d+|0*1(?:\.\d+)?)(?:px|pt)|font:0|mso-hide:all|color:transparent)/
@@ -349,7 +431,7 @@ function readAttributes(source: string): Map<string, string> {
 }
 
 function isHidden(name: string, attributes: Map<string, string>): boolean {
-  if (STRUCK.has(name) || attributes.has('hidden')) return true
+  if (STRUCK.has(name) || FIELDS.has(name) || attributes.has('hidden')) return true
   const style = attributes.get('style') ?? ''
   if (style.length > MAX_STYLE_LENGTH) return true
   return HIDING_STYLE.test(
@@ -455,6 +537,8 @@ export function htmlToText(html: string): ReplyText {
           const alt = (name === 'img' && attributes.get('alt')?.replace(/\s+/g, ' ').trim()) || ''
           if (!/[\p{L}\p{N}]/u.test(alt)) add(alt)
           else if (!quotes) hidden.push(alt)
+          const value = name === 'input' ? attributes.get('value') : undefined
+          if (value?.trim() && !quotes) hidden.push(value.replace(/\s+/g, ' ').trim())
           if (hiding) {
             if (name === hiding.name) hiding.depth += closes ? -1 : 1
             if (hiding.depth === 0) {

@@ -580,18 +580,18 @@ export class HumanRequestProcessor {
       result = { via: transport, respondedAt: new Date(), respondedBy: { id: payload.from! } }
 
       if (request.type === 'approval') {
-        const sent = {
+        const data = {
           requestId,
           request: request.content,
           ...(request.context !== undefined && { context: request.context }),
         }
+        const sent =
+          this.transports.email?.renderApprovalRequest(data) ??
+          generateApprovalEmail(request.content, data)
         const reply = parseApprovalReply(
-          { from, to: '', subject: '', text: payload.content ?? '' },
-          {
-            sent:
-              this.transports.email?.renderApprovalRequest(sent) ??
-              generateApprovalEmail(request.content, sent),
-          }
+          { from: payload.from!, to: '', subject: '', text: payload.content ?? '' },
+          // The sender is configured, and the target is who the application chose to ask
+          { sent: { ...sent, to: request.target } }
         )
         if (reply.requestId !== undefined && reply.requestId !== requestId) {
           return refuse(`Reply names request '${reply.requestId}', not '${requestId}'`)
