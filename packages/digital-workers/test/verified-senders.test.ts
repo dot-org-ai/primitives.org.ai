@@ -75,18 +75,85 @@ describe('HumanRequestProcessor', () => {
     }
   )
 
-  it('refuses a From header that names two people', async () => {
+  it.each([
+    'eve@attacker.test, Ann <ann@example.com>',
+    'eve@example.com, Ann <ann@example.com>',
+    'Eve <eve@example.com>, Ann <ann@example.com>',
+    'Ann <ann@example.com>, Eve <eve@example.com>',
+    String.raw`"a\"" <eve@attacker.test>, "b" <ann@example.com>`,
+    String.raw`"a\\\"" <eve@attacker.test>, "b" <ann@example.com>`,
+    '(") eve@attacker.test, (") <ann@example.com>',
+    '(") <eve@attacker.test>, (") Ann <ann@example.com>',
+    String.raw`(\) eve@attacker.test, (\) <ann@example.com>`,
+    'eve@attacker.test <ann@example.com>',
+    '"Eve" eve@attacker.test <ann@example.com>',
+    'eve @ attacker.test <ann@example.com>',
+    'eve @ attacker . test <ann@example.com>',
+    'eve @ (x) attacker <ann@example.com>',
+    '<eve@attacker.test> <ann@example.com>',
+    'eve@attacker.test (<ann@example.com>',
+    'eve @ attacker (<ann@example.com>',
+    'eve@[<ann@example.com>',
+    '"eve@attacker.test", <ann@example.com>',
+    String.raw`\"eve@attacker.test" <ann@example.com>`,
+    '"eve@attacker.test") <ann@example.com>',
+    'Staff: eve@attacker.test; <ann@example.com>',
+    'eve@attacker.test\nFrom: Ann <ann@example.com>',
+    'Eve\r\nFrom: Ann <ann@example.com>',
+    '"Eve <ann@example.com>',
+  ])('refuses the From header %j, which may name somebody else', async (from) => {
     const { reply, request } = await ask()
-    for (const from of [
-      'eve@attacker.test, Ann <ann@example.com>',
-      'eve@example.com, Ann <ann@example.com>',
-      'Eve <eve@example.com>, Ann <ann@example.com>',
-    ]) {
-      for (const verifiedDomain of ['attacker.test', 'example.com']) {
-        expect((await reply({ from, verifiedDomain })).success).toBe(false)
-      }
+    for (const verifiedDomain of ['attacker.test', 'example.com']) {
+      expect((await reply({ from, verifiedDomain })).success).toBe(false)
     }
     expect((await request())?.status).toBe('pending')
+  })
+
+  it.each([
+    'ann@example.com',
+    '<ann@example.com>',
+    '"Lee, Ann" <ann@example.com>',
+    'Lee, Ann <ann@example.com>',
+    String.raw`"Ann \"A\" Lee" <ann@example.com>`,
+    'Ann "A" Lee <ann@example.com>',
+    'Ann Lee (Legal) <ann@example.com>',
+    '"Ann (Legal; \'A\')" <ann@example.com>',
+    '"ann@example.com" <ann@example.com>',
+    'ann@example.com <ann@example.com>',
+    '"Lee, Ann @ Acme.com" <ann@example.com>',
+    '"eve@attacker.test" <ann@example.com>',
+    'Ann @ Acme <ann@example.com>',
+    'Ann @ Acme Inc. <ann@example.com>',
+    'Dr. Ann Lee, Ph.D. <ann@example.com>',
+    '=?utf-8?q?Ann_=22A=22_Lee?= <ann@example.com>',
+    'Ann Lee\r\n <ann@example.com>',
+  ])('accepts the ordinary From header %j', async (from) => {
+    const { reply } = await ask()
+    expect(await reply({ from, verifiedDomain: 'example.com' })).toMatchObject({ success: true })
+  })
+
+  it('reads long From headers in linear time', () => {
+    for (const part of [
+      '"',
+      String.raw`\"`,
+      '"\\',
+      '(',
+      '@',
+      '@ ',
+      '. ',
+      ' ',
+      '<',
+      'a@b.',
+      ',',
+      '\n ',
+    ]) {
+      for (const start of ['', '"', '(', '@', '@.']) {
+        const from = `${(start + part.repeat(200_000)).slice(0, 200_000)} <ann@example.com>`
+        const started = Date.now()
+        parseApprovalReply({ from, verifiedDomain: 'example.com', to: '', subject: '', text: '' })
+        expect(Date.now() - started, JSON.stringify(start + part)).toBeLessThan(500)
+      }
+    }
   })
 
   it('refuses a verified person who was not asked, and accepts a named delegate', async () => {

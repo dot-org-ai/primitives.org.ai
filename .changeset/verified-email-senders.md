@@ -15,6 +15,8 @@ Until you set it, email replies stop working, and requests stay pending:
 - `parseApprovalReply()` and `EmailTransport.parseReply()` return no decision, and `senderVerified: false`. Ask a person again only when `senderVerified` is true, because a forged From address may belong to somebody else.
 - `toApprovalResult()` throws, and `isApproved()` and `isRejected()` return false, also for a reply that an earlier release parsed.
 
-A From header that names several people is refused. `eve@example.com, Ann <ann@example.com>` counted as Ann.
+Pass the domain that DMARC checked, often called `header.from`, if your provider reports it, and the whole From header as `from`. Refuse messages with several From headers yourself, because the library sees only the value that you pass. Give a Unicode domain in the same form as in From.
+
+A From value that may name more than one person is refused. `eve@example.com, Ann <ann@example.com>` counted as Ann. The same rule applies to the `target` of an email approval or question without `responders`. Names that are not valid without quotes and hold a full domain, as in `Ann @ Acme.com <ann@example.com>`, are refused too. Quote them.
 
 To let delegates or the members of a group address decide, name each person in `responders`. Slack is unchanged.

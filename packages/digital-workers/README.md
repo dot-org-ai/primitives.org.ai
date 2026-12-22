@@ -230,21 +230,22 @@ Anyone can write any address in a From header. The library sees only the parsed 
 
 ```typescript
 // `mail` comes from your inbound mail provider, `requestId` from the request that was sent
-const fromDomain = mail.from.address.split('@').pop()
-
 await processor.handleWebhook('email', {
   type: 'email_reply',
   requestId,
-  from: mail.from.address,
+  from: mail.headers.from, // The whole From header
   content: mail.text,
-  // Only when your provider reports that DMARC passed for this message
-  ...(mail.dmarcResult === 'pass' && { verifiedDomain: fromDomain }),
+  // Only when DMARC passed: the domain that your provider checked, called header.from
+  ...(mail.dmarc.result === 'pass' && { verifiedDomain: mail.dmarc.headerFrom }),
 })
 ```
 
 Without `verifiedDomain`, or when it is not exactly the domain in `from`, the reply neither approves, refuses nor answers. The request stays pending. `parseApprovalReply()` takes the same field, gives no decision without it and reports `senderVerified`.
 
 - Take the result from your provider's API, or from the mail server that you run. **Do not copy it from an `Authentication-Results` header that the sender could have written.** Such a header counts only if your own server added it, and removes any that arrive under its name.
+- Pass the domain that DMARC checked, if your provider reports it. It is often called `header.from`. Do not cut a domain out of the From header yourself: a header such as `"a\"" <eve@attacker.test>, "b" <ann@example.com>` is easy to misread. If your provider reports only a pass, use the domain of the one From address that the provider itself parsed.
+- Refuse messages with several From headers, or several addresses in From, before you call the library. It refuses a From value that may name more than one person, but it sees only the value that you pass.
+- Give a Unicode domain in the same form as in From. `bücher.example` and `xn--bcher-kva.example` do not match, and the reply is then refused.
 - An SPF or DKIM pass alone is not enough. Both can pass for a domain of the attacker's choice while From shows another one. DMARC also compares that domain with the one in From, so use its result.
 - DMARC proves the domain, not the person. If your provider does not stop one user from sending as another in the same domain, neither does this.
 - Do not reply automatically to an unverified email. Its From address may belong to somebody else.

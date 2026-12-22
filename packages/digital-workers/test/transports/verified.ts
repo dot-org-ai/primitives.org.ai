@@ -4,8 +4,7 @@ import {
   type ParseReplyOptions,
 } from '../../src/transports/email.js'
 
-/** Parse a reply as a host does that has verified the domain in From */
+/** Parse a reply for which the mail provider reported a DMARC pass for example.com */
 export function parseApprovalReply(email: InboundEmail, options?: ParseReplyOptions) {
-  const verifiedDomain = /@([^@\s>]+)>?$/.exec(email.from)?.[1]
-  return parse({ ...email, ...(verifiedDomain && { verifiedDomain }) }, options)
+  return parse({ verifiedDomain: 'example.com', ...email }, options)
 }

@@ -5,10 +5,46 @@ export function emailAddress(value: string | undefined): string | undefined {
   return /^[^\s@,;<>]+@[^\s@,;<>]+$/.test(address.trim()) ? address.trim().toLowerCase() : undefined
 }
 
-/** Whether a value is one address. A name such as `Ann @ Acme` may precede it. */
+/**
+ * Whether a value names one address and nobody else.
+ *
+ * `emailAddress()` reads the last address, so the text before it must be only a name. Mail
+ * software tolerates names that the standard does not allow, such as `Lee, Ann` or
+ * `Ann @ Acme`, and so do we. Everything that may hold a second address is refused.
+ */
 export function isOneAddress(value: string): boolean {
-  const unquoted = value.replace(/"[^"]*"/g, '')
-  return emailAddress(value) !== undefined && !/;|@[^@,]*,/.test(unquoted)
+  const address = emailAddress(value)
+  if (address === undefined) return false
+  // Long headers continue on the next line after a space. Other line breaks end the header.
+  const text = value.trim().replace(/\r?\n[ \t]+/g, ' ')
+  if (/[\r\n\0]/.test(text)) return false
+  if (!text.endsWith('>')) return true
+  const name = text.slice(0, text.lastIndexOf('<')).trim()
+  return name.toLowerCase() === address || isOnlyName(name)
+}
+
+/** Whether the text before an address in angle brackets holds no other address */
+function isOnlyName(name: string): boolean {
+  // Separate quoted strings, where a backslash escapes the next character. A pattern
+  // would take quadratic time on many quotes.
+  let bare = ''
+  let quoted = ''
+  let isQuoted = false
+  for (let i = 0; i < name.length; i++) {
+    const char = name[i]!
+    if (isQuoted && char === '\\') quoted += name[++i] ?? ''
+    else if (char === '"') isQuoted = !isQuoted
+    else if (isQuoted) quoted += char
+    else bare += char
+  }
+  if (isQuoted || /[<>;\\]/.test(bare)) return false
+  // In a comment, a quote is an ordinary character
+  if (bare.includes('(') && name.includes('"')) return false
+  // Software disagrees on `"eve@acme.test", <ann@example.com>`. Alone, the string is a name.
+  if (quoted.includes('@')) return bare.trim() === ''
+  // `Ann @ Acme Inc.` is a name, but `eve @ acme.test` and `eve@acme, Ann` are not
+  const at = bare.indexOf('@')
+  return at < 0 || !/[,([]|\.\s*\S/.test(bare.slice(at))
 }
 
 /**
