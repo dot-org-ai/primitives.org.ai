@@ -33,3 +33,17 @@ Run a bounded set of reads in a named durable step. Use an exact membership view
 Use the existing durable execution port to wait until the returned instant, or wake on an authenticated event and recheck the same job. Apply current authority, spend, concurrency, deadlines and traversal limits before each attempt. A missing receipt requires reconciliation even when the step is eligible for replay. Separate publication rights from acquisition rights.
 
 Declare acquisition complete only after all roots close, with no pending reads, leases, timers, unresolved jobs or holds, and source-specific coverage checks passing. Verification and edition promotion remain independent operations. No particular scheduling backend, provider capability, automatic retry, authorization or exactly-once external effect is implied by the reducer.
+
+## What a completed run covers
+
+`sourceCoverage(scope, evidence, now)` evaluates one pinned search, shard or subtree. A daily refresh has a new run ID. A replacement worker resumes the same run and plan. Specify a deadline for mutable inputs. A long-lived Action can outlast the usefulness of its source cursor. Reserve a null deadline for a pinned immutable source. An expired plan requires a fresh acquisition decision, with the prior spend preserved.
+
+The host seals the required work after recording discovered descendants, residual ranges and unresolved gaps. A connector must check the proposed split actually covers the parent. If a source caps the results or ignores a filter, record that gap even when the scheduler has no remaining tasks. Do not derive required units from the success list.
+
+Supply independently verified references to canonical collections. Use the same encoding and ordering for each pair, preserve multiplicity and bind references to the run, source scope and plan.
+
+- Compare required units against units whose reads and writes completed. A duplicate success cannot replace a missing unit.
+- Compare observation identities before projection with durable sightings. Two sources can see the same entity, and a stronger existing record can suppress a write. Neither case erases the new observation.
+- Set `drained` only once work, leases and late settlements are resolved. The connector supplies `confirmed` only when its own completeness checks pass. An unverified empty response is inconclusive. A proven empty snapshot can be complete.
+
+Only `covered` attests coverage of that scope under those assumptions. A `witness` may contribute positive evidence but cannot establish absence. The reducer compares trusted references. It cannot establish their provenance or infer that the source stayed constant. It never authorizes deletion, retirement or publication.

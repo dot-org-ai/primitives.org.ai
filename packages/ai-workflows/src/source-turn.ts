@@ -82,3 +82,66 @@ export function sourceTurn(
   if (known(result.first)) return { kind: 'hold', reason: 'cycle' }
   return { kind: 'advance', reads: [result.first], part: null }
 }
+
+/** A connector seals the required unit set after discovery, including any gaps. */
+export interface SourceScope {
+  run: string
+  scope: string
+  plan: string
+  requiredUnits: string
+  /** Epoch milliseconds, exclusive. Null requires a pinned, immutable source. */
+  validUntil: number | null
+  mode: 'enumeration' | 'witness'
+}
+
+/** Verified references to canonical sets, scoped to the same run and plan.
+ * Observation IDs distinguish occurrences before projection or deduplication.
+ */
+export interface SourceEvidence {
+  run: string
+  scope: string
+  plan: string
+  drained: boolean
+  answer: 'confirmed' | 'unconfirmed' | 'partial' | 'blocked' | 'capped'
+  completedUnits: string
+  observed: string
+  persisted: string
+}
+
+/**
+ * Assess one scope using trusted host evidence. This does not validate the
+ * connector's partitioning, authenticate receipts or grant deletion rights.
+ */
+export function sourceCoverage(
+  scope: SourceScope,
+  evidence: SourceEvidence,
+  now: number
+):
+  | 'mismatch'
+  | 'expired'
+  | 'pending'
+  | 'unconfirmed'
+  | 'unit-mismatch'
+  | 'observation-mismatch'
+  | 'witness'
+  | 'covered' {
+  for (const key of ['run', 'scope', 'plan'] as const) {
+    checkRef(scope[key])
+    if (scope[key] !== evidence[key]) return 'mismatch'
+  }
+  if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid source clock')
+  if (
+    scope.validUntil !== null &&
+    (!Number.isSafeInteger(scope.validUntil) || now >= scope.validUntil)
+  )
+    return 'expired'
+  if (evidence.drained !== true) return 'pending'
+  if (evidence.answer !== 'confirmed') return 'unconfirmed'
+  checkRef(scope.requiredUnits)
+  if (evidence.completedUnits !== scope.requiredUnits) return 'unit-mismatch'
+  checkRef(evidence.observed)
+  if (evidence.persisted !== evidence.observed) return 'observation-mismatch'
+  if (scope.mode === 'witness') return 'witness'
+  if (scope.mode !== 'enumeration') throw new Error('Invalid source mode')
+  return 'covered'
+}
