@@ -3,12 +3,13 @@
  */
 
 import type {
+  AnswerOptions,
   HumanStore,
   HumanRequest,
   HumanRequestStatus,
   ReviewQueue,
 } from './types.js'
-import { assertDecidable } from './decidable.js'
+import { assertDecidable, assertEscalatable } from './decidable.js'
 
 /**
  * Simple in-memory implementation of HumanStore
@@ -125,17 +126,19 @@ export class InMemoryHumanStore implements HumanStore {
    */
   async complete<T extends HumanRequest>(
     id: string,
-    response: T['response']
+    response: T['response'],
+    answer?: AnswerOptions
   ): Promise<T> {
     const request = await this.get<T>(id)
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
-    assertDecidable(request)
+    assertDecidable(request, answer)
 
     return this.update<T>(id, {
       status: 'completed' as HumanRequestStatus,
       response,
+      ...(answer && { respondedBy: answer.respondedBy }),
       completedAt: new Date(),
     } as Partial<T>)
   }
@@ -143,16 +146,17 @@ export class InMemoryHumanStore implements HumanStore {
   /**
    * Reject a request
    */
-  async reject(id: string, reason: string): Promise<HumanRequest> {
+  async reject(id: string, reason: string, answer?: AnswerOptions): Promise<HumanRequest> {
     const request = await this.get(id)
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
-    assertDecidable(request)
+    assertDecidable(request, answer)
 
     return this.update(id, {
       status: 'rejected' as HumanRequestStatus,
       rejectionReason: reason,
+      ...(answer && { respondedBy: answer.respondedBy }),
       completedAt: new Date(),
     })
   }
@@ -165,6 +169,7 @@ export class InMemoryHumanStore implements HumanStore {
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
+    assertEscalatable(request)
 
     return this.update(id, {
       status: 'escalated' as HumanRequestStatus,

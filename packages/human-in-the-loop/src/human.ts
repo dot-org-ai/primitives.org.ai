@@ -4,6 +4,7 @@
 
 import type { Role, Team, Goal, KPI, OKR } from 'org.ai'
 import type {
+  AnswerOptions,
   Human as HumanType,
   HumanOptions,
   HumanStore,
@@ -24,7 +25,7 @@ import type {
   CircuitBreakerOptions,
   SLAOptions,
 } from './types.js'
-import { assertDecidable } from './decidable.js'
+import { assertDecidable, assertEscalatable } from './decidable.js'
 import { InMemoryHumanStore } from './store.js'
 import { HumanRetryPolicy, HumanCircuitBreaker, SLATracker } from './timeout-retry.js'
 
@@ -538,32 +539,58 @@ export class HumanManager {
   /**
    * Complete a request with a response
    *
-   * @throws If the request is closed or its timeout has passed
+   * Pass `respondedBy` to accept the answer only from the current assignee. Without it,
+   * anyone who can call this can answer, also the person asked before an escalation.
+   *
+   * @throws If the request is closed, its timeout has passed, or it is assigned to
+   * someone else than `respondedBy`
    */
   async completeRequest<T extends HumanRequest = HumanRequest>(
     id: string,
-    response: T['response']
+    response: T['response'],
+    answer?: AnswerOptions
   ): Promise<T> {
-    await this.assertDecidable(id)
-    return this.store.complete<T>(id, response)
+    assertDecidable(await this.find(id), answer)
+    return this.store.complete<T>(id, response, answer)
   }
 
   /**
    * Reject a request
    *
-   * @throws If the request is closed or its timeout has passed
+   * Pass `respondedBy` to accept the refusal only from the current assignee.
+   *
+   * @throws If the request is closed, its timeout has passed, or it is assigned to
+   * someone else than `respondedBy`
    */
-  async rejectRequest(id: string, reason: string): Promise<HumanRequest> {
-    await this.assertDecidable(id)
-    return this.store.reject(id, reason)
+  async rejectRequest(id: string, reason: string, answer?: AnswerOptions): Promise<HumanRequest> {
+    assertDecidable(await this.find(id), answer)
+    return this.store.reject(id, reason, answer)
   }
 
   /**
    * Escalate a request, which starts its timeout again for the new assignee
+   *
+   * A request that has only timed out can be escalated.
+   *
+   * @throws If the request is completed, rejected or cancelled
    */
   async escalateRequest(id: string, to: string): Promise<HumanRequest> {
-    await this.store.escalate(id, to)
-    // A store from the host may not record the time, or may keep that of the first escalation
+    const found = await this.find(id)
+    assertEscalatable(found)
+    // Copied, because a store may change the object that it returned
+    const before = { ...found }
+    const escalated = await this.store.escalate(id, to)
+
+    // A store from the host may not check the status, and overwrite a decision made since
+    if (escalated.completedAt && !sameTime(escalated.completedAt, before.completedAt)) {
+      const status = decisionIn(escalated)
+      if (status) {
+        const { assignee, escalatedAt } = before
+        await this.store.update(id, { status, assignee, escalatedAt } as Partial<HumanRequest>)
+        throw new Error(`Request ${id} is already ${status}`)
+      }
+    }
+    // It may also not record the time, or keep that of the first escalation
     return this.store.update(id, { escalatedAt: new Date() })
   }
 
@@ -613,96 +640,78 @@ export class HumanManager {
     return this.workflows.get(id)
   }
 
-  private async assertDecidable(id: string): Promise<void> {
+  private async find(id: string): Promise<HumanRequest> {
     const request = await this.store.get(id)
     if (!request) throw new Error(`Request not found: ${id}`)
-    assertDecidable(request)
+    return request
   }
 
   /**
-   * Wait for a human response
+   * Wait for a human response by polling the store
    *
-   * In a real implementation, this would:
-   * 1. Poll the store for updates
-   * 2. Listen for webhooks/events
-   * 3. Handle timeouts and escalations
-   * 4. Return the response when available
-   *
-   * For now, this throws an error to indicate manual completion is needed
+   * A real implementation would use webhooks, WebSockets or events. The last look at the
+   * store comes after the timeout, so that an answer since the previous one still counts.
    */
-  private async waitForResponse<TRequest extends HumanRequest, TResponse>(
-    request: TRequest
-  ): Promise<TResponse> {
-    // Check if there's a timeout
-    if (request.timeout && request.timeout > 0) {
-      // Set up timeout handler
-      const timeoutPromise = new Promise<never>((_, reject) => {
-        setTimeout(() => {
-          reject(new Error(`Request ${request.id} timed out after ${request.timeout}ms`))
-        }, request.timeout)
-      })
-
-      // Poll for completion
-      const pollPromise = this.pollForCompletion<TRequest, TResponse>(request.id)
-
-      // Race between timeout and completion
-      try {
-        return await Promise.race([pollPromise, timeoutPromise])
-      } catch (error) {
-        // On timeout, escalate if configured
-        if (this.options.autoEscalate && request.escalatesTo) {
-          const escalateTo = Array.isArray(request.escalatesTo)
-            ? request.escalatesTo[0]
-            : request.escalatesTo
-          if (escalateTo) {
-            await this.escalateRequest(request.id, escalateTo)
-          } else {
-            await this.store.update(request.id, { status: 'timeout' })
-          }
-        } else {
-          await this.store.update(request.id, { status: 'timeout' })
-        }
-        throw error
-      }
-    }
-
-    // No timeout, just poll indefinitely
-    return this.pollForCompletion<TRequest, TResponse>(request.id)
-  }
-
-  /**
-   * Poll for request completion
-   */
-  private async pollForCompletion<TRequest extends HumanRequest, TResponse>(
-    requestId: string
-  ): Promise<TResponse> {
-    // In a real implementation, use webhooks, WebSockets, or event emitters
-    // This is a simplified polling implementation
+  private async waitForResponse<TRequest extends HumanRequest, TResponse>({
+    id,
+    timeout,
+  }: TRequest): Promise<TResponse> {
     const pollInterval = 1000 // 1 second
+    const deadline = timeout && timeout > 0 ? Date.now() + timeout : Infinity
 
     while (true) {
-      const request = await this.store.get<TRequest>(requestId)
+      const isLast = Date.now() >= deadline
+      const request = await this.store.get<TRequest>(id)
 
       if (!request) {
-        throw new Error(`Request ${requestId} not found`)
+        throw new Error(`Request ${id} not found`)
       }
 
-      if (request.status === 'completed' && request.response) {
+      if (request.status === 'completed') {
         return request.response as TResponse
       }
 
       if (request.status === 'rejected') {
-        throw new Error(`Request ${requestId} was rejected: ${request.rejectionReason}`)
+        throw new Error(`Request ${id} was rejected: ${request.rejectionReason}`)
       }
 
       if (request.status === 'cancelled') {
-        throw new Error(`Request ${requestId} was cancelled`)
+        throw new Error(`Request ${id} was cancelled`)
+      }
+
+      if (isLast) {
+        await this.expire(request)
+        throw new Error(`Request ${id} timed out after ${timeout}ms`)
       }
 
       // Wait before polling again
-      await new Promise((resolve) => setTimeout(resolve, pollInterval))
+      const wait = Math.max(0, Math.min(pollInterval, deadline - Date.now()))
+      await new Promise((resolve) => setTimeout(resolve, wait))
     }
   }
+
+  /** Escalate a request that nobody answered in time, or mark it as timed out */
+  private async expire({ id, status, escalatesTo }: HumanRequest): Promise<void> {
+    // Escalated while we waited. The new assignee still has time to answer.
+    if (status === 'escalated') return
+
+    const to = Array.isArray(escalatesTo) ? escalatesTo[0] : escalatesTo
+    if (this.options.autoEscalate && to) {
+      await this.escalateRequest(id, to)
+    } else {
+      await this.store.update(id, { status: 'timeout' })
+    }
+  }
+}
+
+function sameTime(a: Date, b: Date | undefined): boolean {
+  return b !== undefined && new Date(a).getTime() === new Date(b).getTime()
+}
+
+/** The decision that a request still holds after its status was overwritten */
+function decisionIn(request: HumanRequest): 'completed' | 'rejected' | undefined {
+  if (request.rejectionReason != null) return 'rejected'
+  return request.response != null ? 'completed' : undefined
 }
 
 /**
