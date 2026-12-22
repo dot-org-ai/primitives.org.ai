@@ -492,5 +492,6 @@ pnpm --filter ai-functions exec vitest run --coverage
 1. `pnpm build`, `pnpm typecheck` and `pnpm test`, without model credentials
 2. Primitive contract checks
 3. ai-workflows Worker tests
+4. ai-database Worker tests (`pnpm --filter ai-database test:workers`)
 
-CI does not run `pnpm --filter ai-database test:workers` or any live suite.
+CI runs no live suite.
