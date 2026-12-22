@@ -112,6 +112,10 @@ export class NSClient implements DigitalObjectsProvider {
 
       // 404 - Not Found
       if (res.status === 404) {
+        // NS answers so only if it does not know the route. Putting a thing never misses one.
+        if (init?.method === 'PUT' && text.includes('Endpoint not found')) {
+          throw new ServerError('This NS has no PUT /things/:id. Update the NS Worker.', 404)
+        }
         throw new NotFoundError('Resource', path)
       }
 

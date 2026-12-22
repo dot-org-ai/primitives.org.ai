@@ -117,6 +117,10 @@ export class DigitalObjectsService extends RpcTarget {
     return (await this.#provider()).update(id, data)
   }
 
+  async put<T>(noun: string, data: T, id: string): Promise<Thing<T>> {
+    return (await this.#provider()).put(noun, data, id)
+  }
+
   async delete(id: string): Promise<boolean> {
     return (await this.#provider()).delete(id)
   }

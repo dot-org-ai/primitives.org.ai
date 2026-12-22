@@ -40,7 +40,8 @@ export async function putThing<T>(
     } catch (restoreError) {
       throw new AggregateError(
         [error, restoreError],
-        `Thing ${id} was not replaced, and the old one could not be put back`
+        `Replacing thing ${id} failed, and so did putting the old one back. ` +
+          'It may be missing, or hold either the old or the new data'
       )
     }
     throw error

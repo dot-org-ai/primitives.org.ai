@@ -201,6 +201,16 @@ describe('NSClient', () => {
   // ==================== Error Handling ====================
 
   describe('Error handling', () => {
+    it('says that NS must be updated if it has no PUT route', async () => {
+      const body = JSON.stringify({ error: 'NOT_FOUND', message: 'Endpoint not found' })
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: async () => body })
+      await expect(client.put('Post', {}, 'a')).rejects.toThrow('Update the NS Worker')
+
+      // Any other 404, such as one from a host in front of NS, tells nothing about its version
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: async () => 'Not found' })
+      await expect(client.put('Post', {}, 'a')).rejects.toThrow('Resource not found')
+    })
+
     it('should return null for 404 responses on getNoun', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
