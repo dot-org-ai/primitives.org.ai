@@ -24,6 +24,11 @@
 - **Action required:** deploy `NS` and `DigitalObjectsWorker` before their clients. Over `NSClient`
   or RPC, restores, imports and `storeArtifact()` of `ai-workflows` need the new `put()` on the
   server, also for ids and keys that do not exist yet.
+  Then update the clients soon: with the new `DigitalObjectsWorker`, an old client gets a
+  `ConflictError` when it calls `create()` with an id that exists, stores an artifact again or
+  imports over things that exist. These calls replaced the thing before. `NS` already rejected them.
+- **Action required:** `DigitalObjectsAPI` has a new required method `put(noun, data, id)`. Custom
+  transports and mocks that implement the interface need it to compile.
 - Digital objects: `update()` and `updateMany()` of `NS` never set `updatedAt` before `createdAt`.
 - Digital objects: a thing that is deleted and created again in the same millisecond gets a later
   `createdAt`, so that undo in `ai-database` cannot mistake one for the other.
