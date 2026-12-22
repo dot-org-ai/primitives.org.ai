@@ -193,6 +193,35 @@ describe('a question with choices', () => {
     }
   )
 
+  it.each([
+    ['a choice', 'Ship it now', 'Your question "When?" was answered: Ship it now'],
+    ['a mention', '<!channel> R&D', 'Your question "When?" was answered: &lt;!channel&gt; R&amp;D'],
+    ['a long text', 'x'.repeat(5000), `Your question "When?" was answered: ${'x'.repeat(2000)}…`],
+    ['false', false, 'Your question "When?" was answered: false'],
+    ['an object', { day: 1 }, 'Your question "When?" was answered'],
+    ['nothing', undefined, 'Your question "When?" was answered'],
+  ])('tells the requestor that it was answered with %s', async (_name, answer, message) => {
+    const { store, slack } = setup()
+    const processor = createHumanRequestProcessor({
+      store,
+      transports: { slack },
+      notifyRequestor: true,
+    })
+    const { requestId } = await processor.submitRequest({
+      ...question,
+      transport: 'slack',
+      notifyChannel: '#log',
+    })
+    await processor.handleWebhook('slack', {
+      type: 'question_response',
+      requestId: requestId!,
+      answer,
+      respondedBy: { id: 'UANN' },
+    })
+    const [, init] = vi.mocked(fetch).mock.calls.at(-1)!
+    expect(JSON.parse(String(init!.body)).text).toBe(message)
+  })
+
   it('shows the buttons when the store does not keep the choices', async () => {
     const { store, submit } = setup()
     const { create } = store

@@ -924,12 +924,7 @@ export class HumanRequestProcessor {
     // Use Slack if available
     const slackTransport = this.transports.slack
     if (slackTransport) {
-      const status = result.approved ? 'approved' : 'rejected'
-      const message = `Your request "${request.content}" was ${status}${
-        result.notes ? `: ${result.notes}` : ''
-      }`
-
-      await slackTransport.sendNotification(request.notifyChannel, message)
+      await slackTransport.sendNotification(request.notifyChannel, resultMessage(request, result))
     }
   }
 
@@ -968,6 +963,27 @@ export class HumanRequestProcessor {
       }
     }, this.checkIntervalMs)
   }
+}
+
+/** Slack refuses a longer text block than 3000 characters */
+const MAX_ANSWER_LENGTH = 2000
+
+/** What the person who made a request is told about its result */
+function resultMessage(
+  { type, content }: HumanRequest,
+  { approved, answer, notes }: RequestResult
+) {
+  if (type === 'approval') {
+    return `Your request "${content}" was ${approved ? 'approved' : 'rejected'}${
+      notes ? `: ${notes}` : ''
+    }`
+  }
+  const message = `Your ${type === 'question' ? 'question' : 'request'} "${content}" was answered`
+  if (!['string', 'number', 'boolean'].includes(typeof answer) || answer === '') return message
+  const text = String(answer)
+  const short = text.length > MAX_ANSWER_LENGTH ? `${text.slice(0, MAX_ANSWER_LENGTH)}…` : text
+  // Escaped, because an answer such as `<!channel>` would notify everyone
+  return `${message}: ${short.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`
 }
 
 /** Whether the deadline has passed. A deadline that cannot be read counts as passed. */
