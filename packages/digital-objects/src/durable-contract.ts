@@ -1,15 +1,10 @@
 /// <reference types="node" />
 import { createHash } from 'node:crypto'
 import { headAt, validDeltas, validDocument, validKey, validLabel, validSequence, validText } from './durable-values.js'
+import { scopeKey, validateScope, type Scope } from './scope.js'
 import { versionReader } from './version-schema.js'
 
-export interface Scope {
-  tenant: string
-  env: string
-  ns: string
-  branch: string
-  variant: string
-}
+export { scopeKey, validateScope, type Scope }
 export interface Route extends Scope {
   owner: string
   obj: string
@@ -96,18 +91,12 @@ export function canonical(value: unknown): string {
   throw Error('invalid_json')
 }
 
-export function scopeKey({tenant,env,ns,branch,variant}: Scope): string {
-  return JSON.stringify([tenant,env,ns,branch,variant])
-}
 export function routeKey(r: Route): string {
   return JSON.stringify([scopeKey(r),r.owner,r.gen,r.epoch,r.obj])
 }
 
 function uint(n: number, max: number) {
   return Number.isSafeInteger(n) && n >= 0 && n <= max
-}
-export function validateScope(s: Scope): void {
-  if (![s.tenant,s.env,s.ns,s.branch,s.variant].every(validLabel) || /[\s\\?#@]/u.test(s.ns)) throw Error('invalid_scope')
 }
 export function validateRoute(r: Route): void {
   validateScope(r)

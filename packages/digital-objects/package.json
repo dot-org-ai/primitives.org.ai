@@ -18,6 +18,10 @@
       "types": "./dist/worker-exports.d.ts",
       "import": "./dist/worker-exports.js"
     },
+    "./scope": {
+      "types": "./dist/scope.d.ts",
+      "import": "./dist/scope.js"
+    },
     "./durable-contract": {
       "types": "./dist/durable-contract.d.ts",
       "import": "./dist/durable-contract.js"
