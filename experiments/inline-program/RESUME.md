@@ -5329,3 +5329,18 @@ Prepared 20s broad nonterminal at audit. No source/runtime changes.
 
 Next one readonly alias prefix before sole terminal borrow still
 awaits full/shape confirmation; no authoring before gate.
+
+Static owned may-effect summary prepared 20s scoped terminal
+**1164/1165** across 420 files, sole unchanged historical authored
+mock provenance. Report non-authorizing; no runtime semantics change.
+
+Independent readonly-alias-before-private-borrow exact held
+`e517b4790bb6a68adb66e01b48951119ed43832c`: strict TS5.9.3, true
+erasure, typed GraphDL envelope and two exact originals same scalar
+[6]/6, opposite one of two definite allocations through a single
+const alias. Original allocation [caller frame,allocation role]
+retained through prepare / readonly callee bind / own Get+Put and
+scalar terminal. Four malformed sources unexecuted (let/rebind,
+second alias, wrong shape, unused alias/direct borrow). Scoped
+Node/Bun 2/2 each. No asserted source admission/authority until
+paired actual candidate, and no runtime semantics edits by auditor.
