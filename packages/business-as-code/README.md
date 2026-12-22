@@ -591,6 +591,29 @@ const runway = calculateRunway(cash, burnRate)
 const growth = calculateGrowthRate(current, previous)
 ```
 
+### Purchase receipts
+
+`replayPurchases` from `business-as-code/finance` turns an ordered history into one receipt per order. Each receipt binds the buyer's delegation, the quoted terms, both order IDs, payment and delivery evidence. The trusted host supplies the clock and scope and authenticates who sent each event.
+
+- **Authority** — A delegation covers one delegate, buyer, seller, environment, operation, definition and input, up to a cumulative limit until it expires or is revoked. A grant to verify never permits a sale, a read or a deployment.
+- **Terms** — An acceptance carries the complete quote as that interface showed it. Any difference is refused. `compareReceipt` lists each difference between a presented receipt and the approval you kept.
+- **Evidence** — A result counts only if it comes from the agreed origin and names the same order, definition, input and provider. The predicate then reads the named result. Payment never establishes delivery.
+
+A receipt can also pin how its price was set. `selectCatalog` applies a versioned rule to a snapshot of definitions. A partial read never removes an offer, and an explicit local price survives a new default. `decidePrice` derives a price from a cost basis in exact minor units and rounds up once. A missing or expired basis holds the price. The same journal records proposals, releases, trial assignments and the terms each buyer saw. A price below the margin floor stops selling at once, while accepted orders keep their terms. Receipts carry references only. `explainPrice` gives the seller the cost and margin behind an order, so never return a whole `Purchases` value to a buyer.
+
+An exact retry returns the original receipt, even after a lost reply or a change of operator. `offersUsing` finds the offers that promise or depend on a definition. Depending on a supplier's work gives no right to resell it.
+
+### Settlement
+
+`replaySettlement` follows each sale, supplier bill and sponsor credit from the accepted agreement to confirmed money. It records decisions and evidence but never moves funds.
+
+- **One bill, one collection** — An allocation reserves part of a bill from a sale, a sponsor credit or an invoice. Nothing else can claim that part while it is pending or confirmed.
+- **Assigned is not funded** — A credit shows what is assigned, pending, funded and still available. A discount lowers the amount due. Funding pays part of it.
+- **Authorized draws** — A draw starts from gross revenue at the agreed rate, before costs. The unpaid balance, available proceeds and authorization can then lower it. Only an accepted advance with recovery terms and the seller's authorization permits one. A grant or SAFE never does.
+- **Reversals** — Each return names the movement it reverses. Refunding a customer leaves supplier payments and draws in place until their own evidence arrives.
+
+`saleOf` takes the seller, orders and price from a purchase receipt. `settlementBookEvents` turns confirmed movements into postings, so `replayBooks` can close the month against an independent bank statement.
+
 ### $ Helper
 
 Convenient helper for common business calculations:
