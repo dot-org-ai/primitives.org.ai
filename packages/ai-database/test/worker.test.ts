@@ -7,7 +7,7 @@
  * Uses in-memory provider for testing without requiring Cloudflare Workers runtime.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { DatabaseService, DatabaseServiceCore } from '../src/worker.js'
 import { createWorkerProvider } from '../src/worker/index.js'
 import type {
@@ -513,6 +513,105 @@ describe('Namespace grants', () => {
 })
 
 describe('createWorkerProvider', () => {
+  const denied = 'Access to this namespace is denied'
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
+
+  // Vitest fails the run on any unhandled rejection. These tests also count them.
+  const unhandled: unknown[] = []
+  const count = (error: unknown) => void unhandled.push(error)
+  beforeEach(() => {
+    unhandled.length = 0
+    process.on('unhandledRejection', count)
+  })
+  afterEach(() => {
+    process.off('unhandledRejection', count)
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  })
+
+  it('reports a refused subscription once and leaves no rejection unhandled', async () => {
+    const service = new DatabaseServiceCore({ namespace: 'refused', authorize: () => false })
+    const onError = vi.fn()
+    const provider = createWorkerProvider(service, { onError })
+    const stop = provider.on('Post.*', () => {})
+    await settle()
+    stop()
+    await settle()
+    expect(onError.mock.calls).toEqual([[expect.objectContaining({ message: denied }), 'on']])
+    provider.setEmbeddingsConfig({})
+    await settle()
+    expect(onError).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: denied }),
+      'setEmbeddingsConfig'
+    )
+    expect(unhandled).toEqual([])
+  })
+
+  it('reports a failed unsubscribe', async () => {
+    const service = new DatabaseServiceCore({ namespace: 'unsubscribe' })
+    vi.spyOn(service, 'unsubscribe').mockImplementation(() => {
+      throw new Error('connection lost')
+    })
+    const onError = vi.fn()
+    createWorkerProvider(service, { onError }).on('*', () => {})()
+    await settle()
+    expect(onError.mock.calls).toEqual([[new Error('connection lost'), 'unsubscribe']])
+    expect(unhandled).toEqual([])
+  })
+
+  it('writes to the console without onError, or when onError fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const service = new DatabaseServiceCore({ namespace: 'refused', authorize: () => false })
+    createWorkerProvider(service).on('*', () => {})
+    await settle()
+    expect(log).toHaveBeenCalledTimes(1)
+    const onError = () => {
+      throw new Error('reporter failed')
+    }
+    createWorkerProvider(service, { onError }).on('*', () => {})
+    await settle()
+    expect(log).toHaveBeenCalledTimes(2)
+    createWorkerProvider(service, { onError: async () => onError() }).on('*', () => {})
+    await settle()
+    expect(log).toHaveBeenCalledTimes(3)
+    expect(unhandled).toEqual([])
+  })
+
+  it('throws for an invalid pattern, as every other provider does', () => {
+    const provider = createWorkerProvider(new DatabaseServiceCore({ namespace: 'pattern' }))
+    for (const pattern of [7, 'a; DROP TABLE x'])
+      expect(() => provider.on(pattern as string, () => {})).toThrow('Invalid pattern')
+  })
+
+  it('passes a handler failure to the emitter, as MemoryProvider does', async () => {
+    const provider = createWorkerProvider(new DatabaseServiceCore({ namespace: 'handler' }))
+    provider.on('Post.seen', async () => {
+      await settle()
+      throw new Error('handler failed')
+    })
+    await expect(provider.emit('Post.seen', {})).rejects.toThrow('handler failed')
+    expect(unhandled).toEqual([])
+  })
+
+  it('does not let one hung access check stall every emitter', async () => {
+    vi.useFakeTimers()
+    let hung = false
+    const heard: string[] = []
+    const slow = new DatabaseServiceCore({
+      namespace: 'hung',
+      authorize: () => (hung ? new Promise<boolean>(() => {}) : true),
+    })
+    await slow.on('*', () => void heard.push('slow'))
+    const other = new DatabaseServiceCore({ namespace: 'hung' })
+    await other.on('*', () => void heard.push('other'))
+    hung = true
+    const emitted = other.emit('Post.seen', {})
+    await vi.advanceTimersByTimeAsync(5_000)
+    await emitted
+    expect(heard).toEqual(['other'])
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('subscribes and unsubscribes through the service', async () => {
     const provider = createWorkerProvider(new DatabaseServiceCore({ namespace: 'provider' }))
     const heard: string[] = []

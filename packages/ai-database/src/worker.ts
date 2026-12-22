@@ -439,6 +439,22 @@ export interface HybridSearchResult extends SemanticSearchResult {
   $semanticRank: number
 }
 
+/** How long emitters wait for one subscriber's access check before that subscriber misses the event. */
+const DELIVERY_CHECK_MS = 5_000
+
+/** The value of a promise, or undefined if it rejects or takes longer than `ms`. */
+async function settleWithin<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms)
+  })
+  try {
+    return await Promise.race([promise.catch(() => undefined), expired])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /**
  * DatabaseServiceCore - RpcTarget wrapper around MemoryProvider
  *
@@ -659,7 +675,7 @@ export class DatabaseServiceCore extends RpcTarget {
       const providerWithOn = provider as ProviderWithOn
       const unsubscribe = providerWithOn.on(pattern, async (event: DeserializedEventRow) => {
         // A connection whose access was revoked stops hearing events
-        const allowed = await this.#authorize().catch(() => undefined)
+        const allowed = await settleWithin(this.#authorize(), DELIVERY_CHECK_MS)
         if (allowed !== undefined) await handler(event)
       })
       // Store unsubscribe function with unique ID
