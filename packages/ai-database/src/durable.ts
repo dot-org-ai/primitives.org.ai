@@ -11,6 +11,7 @@ import {
   type Version,
 } from 'digital-objects/durable-contract'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
+import { updateEntity } from './merge-entity.js'
 import { rejectPrototypeKeys } from './validation.js'
 import type { DBProvider, ListOptions, SearchOptions } from './schema/provider-contract.js'
 
@@ -409,7 +410,8 @@ export class DurableProvider implements DBProvider {
   async create(type: string, id: string | undefined, values: Data) {
     rejectPrototypeKeys(values)
     id ??= crypto.randomUUID()
-    const data = payload(values)
+    const now = new Date().toISOString()
+    const data = payload({ ...values, createdAt: now, updatedAt: now })
     try {
       await this.mutate({ type, id, event: 'create', expected: '0', data, ...action() })
     } catch (error) {
@@ -426,7 +428,7 @@ export class DurableProvider implements DBProvider {
     const changes = structuredClone(patch)
     const prior = await this.#current(type, id, true)
     if (!prior) throw new EntityNotFoundError(type, id, 'update')
-    const data = payload({ ...entity(prior), ...changes })
+    const data = payload(updateEntity(entity(prior), changes))
     await this.mutate({ type, id, event: 'update', expected: prior.seq, data, ...action() })
     return entity({ type, id, data })
   }

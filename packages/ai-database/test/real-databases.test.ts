@@ -73,6 +73,23 @@ function createQueryParitySuite(
     await expect(provider.update('Part', 'p', { old })).rejects.toThrow('cannot hold')
   })
 
+  it('says when a record of a batch was created', async () => {
+    const provider = open()
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const before = Date.now()
+    await provider.commitBatch({
+      things: [
+        { id: 'new', type: 'Part', data: { n: 1 } },
+        { id: 'old', type: 'Part', data: { n: 2, createdAt } },
+      ],
+    })
+    const [fresh, imported] = await provider.list('Part', { orderBy: 'n' })
+    expect(Date.parse(fresh!['createdAt'] as string)).toBeGreaterThanOrEqual(before)
+    expect(fresh!['updatedAt']).toBe(fresh!['createdAt'])
+    expect(imported).toMatchObject({ createdAt })
+    expect(imported!['updatedAt']).toBe(fresh!['updatedAt'])
+  })
+
   const values = [
     1,
     2,

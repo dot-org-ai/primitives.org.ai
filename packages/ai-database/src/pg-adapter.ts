@@ -140,7 +140,7 @@ import {
   validateVectorDimensions,
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
-import { updateEntity } from './merge-entity.js'
+import { stampEntity, updateEntity } from './merge-entity.js'
 import { uniqueTimestamp } from './unique-timestamp.js'
 
 // =============================================================================
@@ -1002,7 +1002,8 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const now = new Date()
     const params: unknown[] = []
     for (const t of things) {
-      params.push(this.namespace, t.id, t.type, JSON.stringify(t.data))
+      const data = stampEntity(t.data, now.toISOString())
+      params.push(this.namespace, t.id, t.type, JSON.stringify(data))
     }
     for (const a of actions) {
       const status = a.status ?? 'pending'

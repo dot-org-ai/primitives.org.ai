@@ -247,12 +247,13 @@ describe('buildPgCommitBatchSql', () => {
     // Things take 4 cols, actions take 10 cols. 2 things + 1 action = 18 params.
     expect(params).toHaveLength(2 * 4 + 1 * 10)
     // First thing: ns, id, type, data
-    expect(params.slice(0, 4)).toEqual([
-      'tenant-9',
-      't1',
-      'Customer',
-      JSON.stringify({ name: 'Acme' }),
-    ])
+    expect(params.slice(0, 4)).toEqual(['tenant-9', 't1', 'Customer', expect.any(String)])
+    const now = '2026-05-05T00:00:00.000Z'
+    expect(JSON.parse(params[3] as string)).toEqual({
+      name: 'Acme',
+      createdAt: now,
+      updatedAt: now,
+    })
   })
 
   it('emits things-only CTE when no actions', () => {
