@@ -5,6 +5,9 @@ export function emailAddress(value: string | undefined): string | undefined {
   return /^[^\s@,;<>]+@[^\s@,;<>]+$/.test(address.trim()) ? address.trim().toLowerCase() : undefined
 }
 
+/** The blocks with every character whose NFKC form holds ASCII punctuation */
+const LIKE_ASCII_SIGN = /[\u037e\u2000-\u33ff\ufe10-\uffef\u{1f100}-\u{1f12f}]/gu
+
 /**
  * Whether a value names one address and nobody else.
  *
@@ -20,7 +23,12 @@ export function isOneAddress(value: string): boolean {
   if (/[\r\n\0]/.test(text)) return false
   if (!text.endsWith('>')) return true
   const name = text.slice(0, text.lastIndexOf('<')).trim()
-  return name.toLowerCase() === address || isOnlyName(name)
+  if (name.toLowerCase() === address) return true
+  // Other software may read a full-width sign, or an ideographic full stop, as the ASCII one.
+  // Both forms must pass, because full-width quotes would hide what is between them. One
+  // character at a time, because normalizing many accents at once takes quadratic time.
+  const plain = name.replace(LIKE_ASCII_SIGN, (char) => char.normalize('NFKC'))
+  return isOnlyName(name) && isOnlyName(plain.replace(/\u3002/g, '.'))
 }
 
 /** Whether the text before an address in angle brackets holds no other address */
@@ -40,11 +48,28 @@ function isOnlyName(name: string): boolean {
   if (isQuoted || /[<>;\\]/.test(bare)) return false
   // In a comment, a quote is an ordinary character
   if (bare.includes('(') && name.includes('"')) return false
+  // Software disagrees on where a name with an unmatched bracket ends. That is harmless when
+  // there is no `@` and no encoded word, which can hold one, as in `Ann :)`.
+  if (/@|=\?/.test(name) && !isBalanced(bare)) return false
+  // An encoded word may stand for `eve@acme.test`, and some software takes that for a sender
+  // when a sign follows that the standard does not allow in a name
+  if (name.includes('=?') && /[,:@[\]]/.test(bare)) return false
   // Software disagrees on `"eve@acme.test", <ann@example.com>`. Alone, the string is a name.
   if (quoted.includes('@')) return bare.trim() === ''
   // `Ann @ Acme Inc.` is a name, but `eve @ acme.test` and `eve@acme, Ann` are not
   const at = bare.indexOf('@')
   return at < 0 || !/[,([]|\.\s*\S/.test(bare.slice(at))
+}
+
+/** Whether every bracket in a text is closed, in the right order */
+function isBalanced(text: string): boolean {
+  const open: string[] = []
+  for (const char of text) {
+    if (char === '(' || char === '[') open.push(char)
+    else if (char === ')' && open.pop() !== '(') return false
+    else if (char === ']' && open.pop() !== '[') return false
+  }
+  return open.length === 0
 }
 
 /**
