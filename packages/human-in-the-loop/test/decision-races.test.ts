@@ -40,12 +40,15 @@ class RemoteStore extends InMemoryHumanStore {
     return this.remote(async () => {
       const request = (await super.get<T>(id))!
       if (!['pending', 'escalated'].includes(request.status)) throw new Error('closed')
+      const { timeout, escalatedAt, createdAt } = request
+      const isLate = Date.now() >= (escalatedAt ?? createdAt).getTime() + timeout!
+      if (isLate) throw new Error('timed out')
       return super.update<T>(id, {
         status: 'completed',
         response,
         completedAt: new Date(),
       } as Partial<T>)
-    }, 20) // so that some answers are written after the last look of the caller
+    }, 20) // so that some answers reach the store when their time has passed
   }
   override escalate(id: string, assignee: string): Promise<HumanRequest> {
     return this.remote(() => super.update(id, { status: 'escalated', assignee }))
@@ -61,7 +64,7 @@ const stores: Array<[string, () => HumanStore]> = [
 describe.each(stores)('an answer near the deadline with %s', (_name, create) => {
   it.each([false, true])('reaches the caller, with autoEscalate %s', async (autoEscalate) => {
     let accepted = 0
-    for (let offset = -40; offset <= 20; offset++) {
+    for (let offset = -80; offset <= 20; offset++) {
       const store = create()
       const human = Human({ store, autoEscalate })
       const caller = human
@@ -183,6 +186,29 @@ describe('a store that checks nothing', () => {
     expect((await store.get(id))?.status).toBe('cancelled')
   })
 
+  it('does not take a draft for a decision when the store times the request out', async () => {
+    const store = new RacingStore()
+    const { id } = await store.create({ ...input, timeout: 1000 })
+    await vi.advanceTimersByTimeAsync(1000)
+    // Both writes come between the read and the write of the manager
+    store.meanwhile = async (id) => {
+      await store.update(id, { response: { approved: true } })
+      await close(store, { status: 'escalated' })(id)
+    }
+    expect((await Human({ store }).escalateRequest(id, 'lead')).status).toBe('escalated')
+
+    const caller = Human({ store })
+      .approve({ ...input, subject: 'S', timeout: 1500 })
+      .catch((error: Error) => error.message)
+    store.meanwhile = async (id) => {
+      await store.update(id, { response: { approved: true } })
+      await store.update(id, { completedAt: new Date() })
+    }
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(await caller).toMatch(/timed out/)
+    expect((await store.list({ status: ['timeout'] })).length).toBe(1)
+  })
+
   it('escalates a request that the store expired meanwhile', async () => {
     const store = new RacingStore()
     const { id } = await store.create({ ...input, timeout: 1000 })
@@ -259,6 +285,50 @@ describe('a store that stops answering', () => {
     await vi.advanceTimersByTimeAsync(1001)
     expect(settled).toHaveBeenCalledWith(expect.stringMatching(/timed out after 1500ms/))
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it.each([
+    ['update', false],
+    ['escalate', true],
+    ['the update after escalate', true],
+  ])('does not keep the caller waiting when %s hangs', async (method, autoEscalate) => {
+    const never = () => new Promise<never>(() => {})
+    class Hanging extends InMemoryHumanStore {
+      override update<T extends HumanRequest>(id: string, updates: Partial<T>): Promise<T> {
+        // The store writes an escalation with update() too
+        const hangs = method !== 'escalate' && !('assignee' in updates)
+        return hangs ? never() : super.update<T>(id, updates)
+      }
+      override escalate(id: string, to: string): Promise<HumanRequest> {
+        return method === 'escalate' ? never() : super.escalate(id, to)
+      }
+    }
+    const settled = vi.fn()
+    Human({ store: new Hanging(), autoEscalate })
+      .approve({ ...input, subject: 'T', escalatesTo: 'lead', timeout: 1500 })
+      .catch((error: Error) => settled(error.message))
+    await vi.advanceTimersByTimeAsync(1499)
+    expect(settled).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1001)
+    expect(settled).toHaveBeenCalledWith(expect.stringMatching(/timed out after 1500ms/))
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('returns an answer that is there when a write hangs', async () => {
+    class Hanging extends InMemoryHumanStore {
+      override async update<T extends HumanRequest>(id: string, updates: Partial<T>): Promise<T> {
+        if (updates.status !== 'timeout') return super.update<T>(id, updates)
+        await super.update(id, { status: 'completed', response: 'yes', completedAt: new Date() })
+        return new Promise<never>(() => {})
+      }
+    }
+    const caller = Human({ store: new Hanging() }).ask({
+      title: 'T',
+      question: 'T?',
+      timeout: 1500,
+    })
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(await caller).toBe('yes')
   })
 
   it('waits for a timeout that is longer than one timer can run', async () => {
