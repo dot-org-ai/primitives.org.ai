@@ -5173,3 +5173,20 @@ active caller, no alias escape/object return/module binding or wire.
 Typed annotation is not authority; pure erased JS must use a proved
 restricted callsite role or be declared unsupported. No authoring
 until implementation confirms real activation and shared store.
+
+Mixed scalar branch prepared scoped 20s full **1148/1149** across
+411 files; sole unchanged authored-mock provenance baseline.
+
+Exact independent typed-only private Record borrow originals
+`e620769838fb8ed880f2e8c1b12fd2f78216b41f`: strict TS5.9.3
+and typed GraphDL authored maps; exported choose has two own records
+and only passes one by readonly parameter binding to private
+synchronous adjust. Callee retains caller allocation identity,
+updates actual own v via confined Reference, returns scalar6.
+Foil equal [6]/6 with other actual owned allocation. Held model
+distinguishes helper-owned activation ordinal vs caller-minted
+physical Record and denies copied receiver/object return. Dormant
+wrong shape TS2353 compile only, no malformed native execution.
+Scoped Node/Bun2/2 on pinned authored TS/native emitted files.
+No claim for erased JS source admission, module/transport object
+args, async escape or general borrowing.
