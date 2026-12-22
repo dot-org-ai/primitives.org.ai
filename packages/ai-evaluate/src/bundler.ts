@@ -24,8 +24,9 @@
  * - installed `node_modules`, keyed by the dependencies alone, so a new entry
  *   over the same packages bundles without touching the registry.
  * Every caller of the host shares them, so the keys are whole inputs rather than
- * hashes, and an install that a caller's own `node_modules/` files could have
- * changed is not kept.
+ * hashes. An install that a caller's own `node_modules/` files could have
+ * changed is not kept, and neither is anything that came with a warning: a
+ * download that failed once would otherwise fail for every later caller.
  *
  * Known bundler limits (0.2.x, experimental): flat `node_modules` (one
  * version per package), text-only tarball extraction (no `.wasm` / `.node`),
@@ -296,16 +297,17 @@ export async function resolveImports(options: ResolveImportsOptions): Promise<Re
   // node_modules, never this build's entry, package.json or `files` - as the
   // base for the next one, which writes its own sources on top.
   const suppliesPackages = Object.keys(files).some((path) => path.startsWith('node_modules/'))
-  if (!installed && !suppliesPackages && fs.hasOwn('node_modules/')) {
+  const warnings = result.warnings ?? []
+  if (!installed && !suppliesPackages && warnings.length === 0 && fs.hasOwn('node_modules/')) {
     installedCache.set(depsKey, fs.layer('node_modules/'))
   }
 
   const resolved: ResolvedImports = {
     mainModule: result.mainModule,
     modules: result.modules,
-    warnings: result.warnings ?? [],
+    warnings,
     cached: false,
   }
-  resolvedCache.set(resolvedKey, resolved)
+  if (warnings.length === 0) resolvedCache.set(resolvedKey, resolved)
   return resolved
 }

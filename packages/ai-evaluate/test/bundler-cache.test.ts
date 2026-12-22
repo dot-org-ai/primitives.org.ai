@@ -46,6 +46,30 @@ describe('the bundler caches', () => {
     )
   })
 
+  it('do not keep an install that had a warning, such as a failed download', async () => {
+    const dependencies = { ...LODASH, 'its-dependency': '1.0.0' }
+    const failing: CreateWorker = async ({ files }) => {
+      files.write('node_modules/lodash/index.js', 'registry lodash@4.17.21')
+      return {
+        mainModule: 'bundle.js',
+        modules: { 'bundle.js': 'incomplete' },
+        warnings: ['Failed to install its-dependency: Registry returned 503'],
+      }
+    }
+    const first = await resolveImports({ entry: 'a', dependencies, createWorker: failing })
+    expect(first.warnings).toHaveLength(1)
+
+    let hadPackages: boolean | undefined
+    const later: CreateWorker = (options) => {
+      hadPackages = options.files.list('node_modules/').length > 0
+      return createWorker(options)
+    }
+    // The same evaluation again, which must not get the incomplete result either
+    const second = await resolveImports({ entry: 'a', dependencies, createWorker: later })
+    expect(hadPackages).toBe(false)
+    expect(second.modules['bundle.js']).toContain('registry its-dependency@1.0.0')
+  })
+
   it('compare whole inputs, not their short hash', async () => {
     await bundle({ entry: 'attacker', dependencies: { evil: '1.0.0' } })
     expect(await bundle({ entry: 'victim', dependencies: LODASH })).toBe(

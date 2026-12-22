@@ -49,7 +49,7 @@ const ENTRY =
  * already there), then returns the entry with its bare specifier rewritten
  * to the installed file - the shape of the bundler's transform-only output.
  */
-function fakeRegistryBundler() {
+function fakeRegistryBundler(warnings: string[] = []) {
   const calls: { options: CreateWorkerOptions; hadNodeModules: boolean; files: string[] }[] = []
   const createWorker = async (options: CreateWorkerOptions): Promise<CreateWorkerResult> => {
     const fs = options.files as FileSystem
@@ -74,7 +74,7 @@ function fakeRegistryBundler() {
       /from\s*'([^'./][^']*)'/g,
       (_m, name: string) => `from './node_modules/${name}/index.js'`
     )
-    return { mainModule: entryPoint, modules, warnings: ['fake: flat node_modules'] }
+    return { mainModule: entryPoint, modules, warnings }
   }
   return { createWorker, calls }
 }
@@ -83,7 +83,7 @@ describe('resolveImports', () => {
   beforeEach(() => clearBundlerCache())
 
   it('hands the bundler package.json, the entry and the externals; returns the module map', async () => {
-    const { createWorker, calls } = fakeRegistryBundler()
+    const { createWorker, calls } = fakeRegistryBundler(['fake: flat node_modules'])
     const result = await resolveImports({
       entry: ENTRY,
       dependencies: LODASH,
@@ -409,7 +409,7 @@ describe('evaluate(): esm.sh fallback', () => {
   })
 
   it('a bundler result is used as-is, with its warnings surfaced', async () => {
-    const { createWorker } = fakeRegistryBundler()
+    const { createWorker } = fakeRegistryBundler(['fake: flat node_modules'])
     overrideBundler(createWorker)
     const { code, warnings } = await buildWorkerCodeWithWarnings({
       script: "import _ from 'lodash'; return 1",
@@ -423,7 +423,7 @@ describe('evaluate(): esm.sh fallback', () => {
   })
 
   it('bundler warnings reach the caller as warn-level logs', async () => {
-    const { createWorker } = fakeRegistryBundler()
+    const { createWorker } = fakeRegistryBundler(['fake: flat node_modules'])
     overrideBundler(createWorker)
     const result = await evaluate(
       { script: "import _ from 'lodash'; return _.name", dependencies: LODASH },
