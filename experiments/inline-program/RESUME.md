@@ -4548,3 +4548,15 @@ neither malformed original is natively executed. Only
 and Bun, 2/2 each, with both engines executing each admitted authored
 strict-emitted and erased original. These are source/held phase facts;
 portable source/decoder and linked socketless behavior await integration.
+
+### Exact linked entry guard audit
+
+Primitive `c08c743359bdc0b1654007bbbaa9dac875712c81` / RPC
+`b32a44da54d10bb309d4afc5c7fa4f3fc823e832`, isolated archive
+`entry-logical-audit.QLhEBH`. Scoped experiment cwd, local fixture
+dependencies, DO_NOT_TRACK=1: ran only
+`node --test structural-esm-entry-logical-guard.test.mjs structural-esm-entry-logical-guard-oracle.test.mjs`
+and matched `bun test`, both 4/4. Independent oracle byte-identical;
+three held outcomes all actual, with JS/TS/GraphDL byte equality and
+socketless evidence. Prepared broad nonterminal at audit; no duplicate
+broad. Next independent provider-local helper originals await shape agreement.
