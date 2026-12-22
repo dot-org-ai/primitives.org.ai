@@ -18,6 +18,7 @@ import type {
 import { registerTransport } from '../transports.js'
 import type { WorkerRef, ApprovalResult, ContactChannel } from '../types.js'
 import { generateRequestId } from '../utils/id.js'
+import { readApprovalDecision } from '../utils/decision.js'
 
 // =============================================================================
 // Email Provider Interface (Provider-Agnostic)
@@ -164,15 +165,15 @@ export interface ApprovalRequestData {
  * Parsed email reply for approval
  */
 export interface ParsedEmailReply {
-  /** Whether this is an approval response */
+  /** Whether the reply contains a clear decision. If not, ask the person again. */
   isApprovalResponse: boolean
-  /** The decision */
+  /** The decision, absent when the reply contains none */
   approved?: boolean
-  /** The approval request ID */
+  /** The approval request ID, absent when the email has none or names several */
   requestId?: string
   /** Any notes/comments from the approver */
   notes?: string
-  /** Who replied */
+  /** The unverified From header. Check it against whoever was asked. */
   from?: string
   /** When they replied */
   repliedAt?: Date
@@ -582,82 +583,90 @@ Request ID: ${requestData.requestId}`
 // Email Reply Parser
 // =============================================================================
 
+/** The line that mail clients put above a quoted message. It can wrap over several lines. */
+const ATTRIBUTION =
+  /^[ \t]*(?:On|Am|Le|El|Il|Op|Em|Den)\b(?=[^\n]*[\d@])[^\n]*(?:\n(?![ \t]*(?:On|Am|Le|El|Il|Op|Em|Den)\b)[^\n]+){0,3}?(?:wrote|schrieb|a écrit|escribió|ha scritto|schreef|escreveu|skrev)[^\n]*:[ \t]*$/im
+
+/** Lines after which nothing was written by the person replying */
+const QUOTE_START = [
+  /^[ \t]*-{2,}\s*(?:Original Message|Original Appointment|Forwarded message|Ursprüngliche Nachricht|Message d'origine|Mensaje original)\s*-{2,}/im,
+  /^[ \t]*Begin forwarded message:/im,
+  /^[ \t]*_{10,}[ \t]*$/m,
+  /^[ \t]*[*_]*(?:From|Von|De|Da|Van|Från|Fra)\s*:[^\n]*\n(?:[^\n]*\n)?[ \t]*[*_]*(?:Sent|Date|To|Gesendet|Datum|An|Envoyé|À|Enviado|Fecha|Para|Inviato|Data|Verzonden|Aan|Skickat|Sendt)\s*:/im,
+  // The request that this transport sent, quoted without any marker
+  /^[^\n]*- Approval Required[ \t]*$/im,
+  /^[ \t]*Approval Required[ \t]*$/im,
+  /^[^\n]*\b(?:APPROVED|REJECTED) - to (?:approve|reject) this request/im,
+  /^[ \t]*Request ID:/im,
+]
+
+const SIGNATURE_START =
+  /^(?:--[ \t]*|[ \t]*Sent from (?:my|Mail|Outlook|Yahoo)\b[^\n]*|[ \t]*Get Outlook for\b[^\n]*)$/im
+
+/** Remove quoted messages and the signature, leaving what the person wrote in this reply */
+function readOwnWords(content: string): string {
+  let own = content
+  const attribution = ATTRIBUTION.exec(own)
+  if (attribution) {
+    const before = own.slice(0, attribution.index)
+    const after = own.slice(attribution.index + attribution[0].length)
+    // Text may follow a quote that is marked with ">". Without marks, all of it may be quoted.
+    own = /^\s*>/.test(after) ? before + after : before
+  }
+  own = own.replace(/^[ \t]*>.*$/gm, '')
+  for (const start of [...QUOTE_START, SIGNATURE_START]) {
+    const index = own.search(start)
+    if (index >= 0) own = own.slice(0, index)
+  }
+  return own.trim()
+}
+
+/**
+ * Find the one request that an email is about.
+ *
+ * The request text is quoted in the email and may itself mention a request ID,
+ * so an email that names two different IDs identifies neither.
+ */
+function findRequestId(subject: string, content: string): string | undefined {
+  const read = (text: string) =>
+    [...text.matchAll(/Request ID:\s*([^\s<>"']+)/gi)].map((match) =>
+      match[1]!.replace(/[^\w-]+$/, '')
+    )
+  const ids = new Set([
+    // Long subjects are shortened, which can cut an ID in half
+    ...(subject.trimEnd().endsWith('...') ? [] : read(subject)),
+    ...read(content),
+  ])
+  ids.delete('')
+  return ids.size === 1 ? [...ids][0] : undefined
+}
+
 /**
  * Parse an email reply for approval response
+ *
+ * Only a clear decision at the start of the person's own words counts. When
+ * `isApprovalResponse` is false, record nothing and ask the person again.
+ *
+ * This does not know who was asked. Before acting on the result, check that
+ * the email passed sender authentication (SPF, DKIM or DMARC), that `from` is
+ * the person who was asked, and that `requestId` is the request in question.
  */
 export function parseApprovalReply(email: InboundEmail): ParsedEmailReply {
-  const content = email.text || stripHtml(email.html || '')
-  const contentLower = content.toLowerCase().trim()
-
-  // Extract request ID from subject or references
-  const requestIdMatch =
-    email.subject?.match(/Request ID:\s*([a-zA-Z0-9_-]+)/i) ||
-    content.match(/Request ID:\s*([a-zA-Z0-9_-]+)/i)
-
-  // Check for approval/rejection keywords
-  const approvedPatterns = [/^approved\b/i, /\bapprove\b/i, /\byes\b/i, /\blgtm\b/i, /\bok\b/i]
-  const rejectedPatterns = [/^rejected\b/i, /\breject\b/i, /\bno\b/i, /\bdeny\b/i, /\bdecline\b/i]
-
-  // Get the first meaningful line (skip quoted content)
-  const lines = content.split('\n').filter((line) => !line.startsWith('>') && line.trim())
-  const firstLine = lines[0] || ''
-  const firstLineLower = firstLine.toLowerCase().trim()
-
-  let isApprovalResponse = false
-  let approved: boolean | undefined
-
-  // Check first line for explicit approval/rejection
-  for (const pattern of approvedPatterns) {
-    if (pattern.test(firstLineLower)) {
-      isApprovalResponse = true
-      approved = true
-      break
-    }
-  }
-
-  if (!isApprovalResponse) {
-    for (const pattern of rejectedPatterns) {
-      if (pattern.test(firstLineLower)) {
-        isApprovalResponse = true
-        approved = false
-        break
-      }
-    }
-  }
-
-  // Extract notes (everything after the decision keyword)
-  let notes: string | undefined
-  if (isApprovalResponse && lines.length > 1) {
-    notes = lines.slice(1).join('\n').trim()
-  } else if (isApprovalResponse) {
-    // Notes might be on the same line after the keyword
-    const keywordMatch = firstLine.match(
-      /^(approved|rejected|approve|reject|yes|no|lgtm|ok)\b[:\s]*(.*)/i
-    )
-    if (keywordMatch && keywordMatch[2]) {
-      notes = keywordMatch[2].trim()
-    }
-  }
+  const text = email.text?.trim() ? email.text : stripHtml(email.html || '')
+  const content = text.replace(/\r\n?/g, '\n')
+  const { approved, notes } = readApprovalDecision(readOwnWords(content))
+  const requestId = findRequestId(email.subject || '', content)
 
   // Build result with only defined properties
-  const result: ParsedEmailReply = {
-    isApprovalResponse,
+  return {
+    isApprovalResponse: approved !== undefined,
     from: email.from,
     repliedAt: new Date(),
     rawContent: content,
+    ...(approved !== undefined && { approved }),
+    ...(requestId !== undefined && { requestId }),
+    ...(notes !== undefined && { notes }),
   }
-
-  if (approved !== undefined) {
-    result.approved = approved
-  }
-  if (requestIdMatch?.[1]) {
-    result.requestId = requestIdMatch[1]
-  }
-  if (notes) {
-    result.notes = notes
-  }
-
-  return result
 }
 
 // =============================================================================
@@ -923,10 +932,16 @@ export class EmailTransport {
 
   /**
    * Convert parsed reply to ApprovalResult
+   *
+   * @throws If the reply contains no clear decision, because recording either
+   * outcome would be wrong. Check `isApprovalResponse` first.
    */
   toApprovalResult(reply: ParsedEmailReply, approver?: WorkerRef): ApprovalResult {
+    if (!reply.isApprovalResponse || typeof reply.approved !== 'boolean') {
+      throw new Error('The reply contains no clear decision. Ask the approver again.')
+    }
     const result: ApprovalResult = {
-      approved: reply.approved ?? false,
+      approved: reply.approved,
       via: 'email' as ContactChannel,
     }
 
@@ -1100,26 +1115,45 @@ function escapeHtml(text: string): string {
 }
 
 /**
- * Strip HTML tags from content
+ * Convert HTML to the text a reader sees, with quoted messages marked by ">"
  */
 function stripHtml(html: string): string {
-  return (
-    html
-      // Add newlines before block elements
-      .replace(/<(p|div|br|li|h[1-6]|tr)[^>]*>/gi, '\n')
-      // Remove all HTML tags
-      .replace(/<[^>]*>/g, '')
-      // Decode HTML entities
-      .replace(/&nbsp;/g, ' ')
-      .replace(/&amp;/g, '&')
-      .replace(/&lt;/g, '<')
-      .replace(/&gt;/g, '>')
-      .replace(/&quot;/g, '"')
-      .replace(/&#039;/g, "'")
-      // Normalize whitespace
-      .replace(/\n\s*\n/g, '\n')
-      .trim()
-  )
+  const text = html
+    .replace(/<!--[\s\S]*?-->/g, '')
+    // Not shown to the reader, or struck out by the writer
+    .replace(/<(head|style|script|title|s|strike|del)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
+    .replace(/\s+/g, ' ')
+    // Outlook puts the quoted message after this element, without a blockquote
+    .replace(
+      /<[^>]*\bid\s*=\s*["']?(?:x_)*(?:divRplyFwdMsg|appendonsend)\b[^>]*>/gi,
+      '\n__________\n'
+    )
+    .replace(/<blockquote\b[^>]*>/gi, '\n\u0001\n')
+    .replace(/<\/blockquote\s*>/gi, '\n\u0002\n')
+    // Add newlines around block elements
+    .replace(/<\/?(p|div|br|li|ul|ol|h[1-6]|tr|td|table|hr)\b[^>]*>/gi, '\n')
+    // Remove all HTML tags
+    .replace(/<[^>]*>/g, '')
+    // Decode HTML entities
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&[lr]squo;|&apos;/gi, "'")
+    .replace(/&#(?:x([0-9a-f]{1,6})|(\d{1,7}));/gi, (entity, hex: string, decimal: string) => {
+      const code = hex ? parseInt(hex, 16) : parseInt(decimal, 10)
+      return code > 2 && code <= 0x10ffff ? String.fromCodePoint(code) : entity
+    })
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, '&')
+
+  let depth = 0
+  const lines: string[] = []
+  for (const line of text.split('\n').map((line) => line.trim())) {
+    if (line === '\u0001') depth++
+    else if (line === '\u0002') depth = Math.max(0, depth - 1)
+    else if (line) lines.push(depth > 0 ? `> ${line}` : line)
+  }
+  return lines.join('\n')
 }
 
 /**

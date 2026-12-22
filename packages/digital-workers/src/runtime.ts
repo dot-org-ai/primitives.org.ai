@@ -17,6 +17,7 @@ import type { Transport, DeliveryResult } from './transports.js'
 import type { WorkerRef } from './types.js'
 import type { SlackTransport } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
+import { parseApprovalReply } from './transports/email.js'
 
 // =============================================================================
 // Request Types
@@ -497,6 +498,14 @@ export class HumanRequestProcessor {
 
   /**
    * Handle a webhook callback from a transport
+   *
+   * An approval completes only on a clear decision. Otherwise the request stays
+   * pending and the result says why, so that the approver can be asked again.
+   *
+   * An email reply must come from the address that was asked. The From header can
+   * be forged, so the inbound mail handler must verify the sender (SPF, DKIM or
+   * DMARC) first. For a group address or a delegate, check who may decide and
+   * pass an `approval_response` instead.
    */
   async handleWebhook(transport: Transport, payload: WebhookPayload): Promise<WebhookResult> {
     const { requestId } = payload
@@ -524,15 +533,36 @@ export class HumanRequestProcessor {
     let result: RequestResult
 
     if (payload.type === 'email_reply') {
-      // Parse email content for approval/rejection
-      const approved = this.parseEmailApproval(payload.content ?? '')
-      result = {
-        approved,
-        via: transport,
-        respondedAt: new Date(),
+      const refuse = (error: string): WebhookResult => ({ success: false, requestId, error })
+      const from = emailAddress(payload.from)
+      if (request.transport !== 'email' || !from || from !== emailAddress(request.target)) {
+        return refuse(`Reply to request '${requestId}' is not from the person who was asked`)
       }
-      if (payload.from) {
-        result.respondedBy = { id: payload.from }
+      result = { via: transport, respondedAt: new Date(), respondedBy: { id: payload.from! } }
+
+      if (request.type === 'approval') {
+        const reply = parseApprovalReply({
+          from,
+          to: '',
+          subject: '',
+          text: payload.content ?? '',
+        })
+        if (reply.requestId !== undefined && reply.requestId !== requestId) {
+          return refuse(`Reply names request '${reply.requestId}', not '${requestId}'`)
+        }
+        if (reply.approved === undefined) {
+          return refuse(`Reply to request '${requestId}' has no clear decision. Ask again.`)
+        }
+        result.approved = reply.approved
+        if (reply.notes !== undefined) result.notes = reply.notes
+      } else {
+        result.answer = payload.content ?? ''
+      }
+    } else if (request.type === 'approval' && typeof payload.approved !== 'boolean') {
+      return {
+        success: false,
+        requestId,
+        error: `Response to request '${requestId}' has no clear decision. Ask again.`,
       }
     } else {
       result = {
@@ -704,19 +734,6 @@ export class HumanRequestProcessor {
     }
   }
 
-  private parseEmailApproval(content: string): boolean {
-    const lower = content.toLowerCase().trim()
-    const approvePatterns = [/^approved/i, /^yes/i, /^lgtm/i, /^ok\b/i]
-
-    for (const pattern of approvePatterns) {
-      if (pattern.test(lower)) {
-        return true
-      }
-    }
-
-    return false
-  }
-
   private async notifyRequestorOfResult(
     request: HumanRequest,
     result: RequestResult
@@ -770,6 +787,13 @@ export class HumanRequestProcessor {
       }
     }, this.checkIntervalMs)
   }
+}
+
+/** The bare address in a From header such as `Ann Lee <ann@example.com>`, in lower case */
+function emailAddress(value: string | undefined): string | undefined {
+  const text = value?.trim() ?? ''
+  const address = /<([^<>]*)>$/.exec(text)?.[1] ?? text
+  return /^[^\s@,;<>]+@[^\s@,;<>]+$/.test(address.trim()) ? address.trim().toLowerCase() : undefined
 }
 
 // =============================================================================

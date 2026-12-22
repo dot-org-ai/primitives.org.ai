@@ -432,6 +432,8 @@ async function sendApprovalRequest(
         ...options.context,
         approver: options.approver,
         escalate: options.escalate,
+        // Last, so that a requestId in the context cannot replace this request's own ID
+        requestId,
       },
       ...(options.timeout !== undefined && { timeout: options.timeout }),
     }

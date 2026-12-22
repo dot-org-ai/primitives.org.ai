@@ -69,7 +69,7 @@
  *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
  *       messages: [{ role: 'user', content: 'Approve refund?' }]
  *     })
- *     return { approved: result.response.includes('yes') }
+ *     return { approved: result.response.trim().toLowerCase() === 'yes' }
  *   },
  *   human: async (input, ctx) => {
  *     return ctx.requestHumanReview({ type: 'refund', data: input })
@@ -332,7 +332,7 @@ export class DurableStep<TInput = void, TOutput = void> {
    *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
    *       messages: [{ role: 'user', content: 'Approve refund?' }]
    *     })
-   *     return { approved: result.response.includes('yes') }
+   *     return { approved: result.response.trim().toLowerCase() === 'yes' }
    *   },
    *   human: async (input, ctx) => {
    *     return ctx.requestHumanReview({ type: 'refund', data: input })

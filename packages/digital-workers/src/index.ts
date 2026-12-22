@@ -416,6 +416,7 @@ export {
   isApproved,
   isRejected,
 } from './transports/email.js'
+export { readApprovalDecision, type ApprovalDecision } from './utils/decision.js'
 
 export type {
   // Provider types

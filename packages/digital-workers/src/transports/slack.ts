@@ -765,8 +765,10 @@ export class SlackTransport {
 
       if (payload.type === 'approval') {
         const context = payload.metadata
+        const requestId = context?.['requestId']
         return this.sendApprovalRequest(target, payload.body, {
           ...(context !== undefined && { context }),
+          ...(typeof requestId === 'string' && requestId && { requestId }),
         })
       }
 
