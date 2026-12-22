@@ -5262,3 +5262,20 @@ inference gates actual private borrow with dormant structural negatives.
 Prepared erased broad nonterminal at audit. Next finite independently
 authored generator waits fixed exact numerical domain (not grammar
 widening or arbitrary generated source).
+
+Erased Record borrow prepared scoped 20s terminal **1158/1159**
+across 416 files, sole unchanged authored-mock provenance.
+
+Independent finite authored private borrow hold
+`0614932589f05e395ca5ff1a864a45ccd91c4178`. Fixed 48 cases:
+v/w × definite initializer pairs [4,4], [4,5], [5,4] × left/right
+× numeric args 0/1/2/6. Generates exact closed typed source, erased
+equivalent, typed GraphDL YAML and prior reference/activation witness
+with original caller allocation and updated selected value. 48
+distinct typed source-map shapes, scoped Node/Bun pure holds 1/1;
+no native, parser/compiler, decoder or transport invoked by generator
+test. Five explicit static-only counterexamples: extra prefix alias,
+protected helper, Array mismatch, return escape, additional call.
+Unsupported arbitrary source, lifetime escape, async, wire objects.
+Actual same-byte compiler/neutral/socketless sampling remains
+separate, not extrapolated from the independent enumeration.
