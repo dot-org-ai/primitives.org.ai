@@ -2,7 +2,9 @@
  * PostgresProvider and ClickHouseProvider over real servers. Skipped unless named:
  *
  *   PG_TEST_URL=postgresql://user@localhost/db   (needs psql on the PATH)
- *   CLICKHOUSE_TEST_URL=http://localhost:8123
+ *   CLICKHOUSE_TEST_URL=http://localhost:8123   (or http://user:password@localhost:8123)
+ *
+ * With REQUIRE_DATABASES, as in CI, a missing name is an error.
  *
  * Every run drops and recreates its own `ai_database_test` schema and databases.
  */
@@ -35,9 +37,32 @@ const pgUrl = process.env['PG_TEST_URL']
 const chUrl = process.env['CLICKHOUSE_TEST_URL']
 const run = promisify(execFile)
 
+if (process.env['REQUIRE_DATABASES'] && !(pgUrl && chUrl)) {
+  throw new Error('Set PG_TEST_URL and CLICKHOUSE_TEST_URL, or these tests are skipped')
+}
+
+/** fetch() does not take a URL with a name and a password in it */
+function clickHouse(database?: string) {
+  const { origin, username, password } = new URL(chUrl ?? 'http://localhost')
+  return createClickHouseHttpFetcher({
+    url: origin,
+    ...(username && { username, password }),
+    ...(database && { database }),
+  })
+}
+
 function literal(value: unknown): string {
   if (value === null || value === undefined) return 'NULL'
   return typeof value === 'number' ? String(value) : `'${String(value).replace(/'/g, "''")}'`
+}
+
+/** Runs SQL from stdin, because Linux refuses an argument of 128 KB or more */
+async function psqlOutput(sql: string, url = pgUrl!): Promise<string> {
+  const running = run('psql', [url, '-XqAt', '-v', 'ON_ERROR_STOP=1'], { maxBuffer: 2 ** 26 })
+  // psql can exit before it has read everything. Its exit code and message say why, not EPIPE.
+  running.child.stdin!.on('error', () => {})
+  running.child.stdin!.end(`${sql}\n;\n`)
+  return (await running).stdout
 }
 
 /** Saves a driver dependency. PREPARE keeps the parameters apart from the SQL, as a driver does. */
@@ -48,9 +73,7 @@ const psql: PgExecutor = async (sql, params = []) => {
   const command = params.length
     ? `PREPARE query AS ${query}; EXECUTE query(${params.map(literal).join(', ')})`
     : query
-  const { stdout } = await run('psql', [pgUrl!, '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', command], {
-    maxBuffer: 2 ** 26,
-  })
+  const stdout = await psqlOutput(command)
   return rows ? JSON.parse(stdout) : []
 }
 
@@ -71,6 +94,23 @@ function createQueryParitySuite(
     expect((await undo(new Error('disk full'))).message).toBe('disk full')
     expect(await provider.get('Part', 'p')).toMatchObject({ old, count: 1 })
     await expect(provider.update('Part', 'p', { old })).rejects.toThrow('cannot hold')
+  })
+
+  it('says when a record of a batch was created', async () => {
+    const provider = open()
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    const before = Date.now()
+    await provider.commitBatch({
+      things: [
+        { id: 'new', type: 'Part', data: { n: 1 } },
+        { id: 'old', type: 'Part', data: { n: 2, createdAt } },
+      ],
+    })
+    const [fresh, imported] = await provider.list('Part', { orderBy: 'n' })
+    expect(Date.parse(fresh!['createdAt'] as string)).toBeGreaterThanOrEqual(before)
+    expect(fresh!['updatedAt']).toBe(fresh!['createdAt'])
+    expect(imported).toMatchObject({ createdAt })
+    expect(imported!['updatedAt']).toBe(fresh!['updatedAt'])
   })
 
   const values = [
@@ -293,6 +333,16 @@ describe.runIf(pgUrl)('Postgres', () => {
   })
 
   createProviderComplianceSuite('PostgresProvider', { factory: open })
+  it('is asked by a helper that takes long queries and reports errors', async () => {
+    const long = 'é'.repeat(2 ** 20)
+    expect(await psql('SELECT length($1::text) AS length', [long])).toEqual([{ length: 2 ** 20 }])
+    await expect(psql('SELECT missing')).rejects.toThrow('column "missing" does not exist')
+    await expect(psqlOutput(`SELECT missing;\nSELECT 1`)).rejects.toMatchObject({ stdout: '' })
+    // Nothing listens on port 1, so psql exits without reading its input
+    const nowhere = 'postgresql://test@127.0.0.1:1/test'
+    await expect(psqlOutput(`SELECT '${long}'`, nowhere)).rejects.toThrow('connection to server')
+  })
+
   createQueryParitySuite(open, (json) => psql(`UPDATE ${NAME}.things SET data = $1::jsonb`, [json]))
 
   it('lets one of several concurrent creates win', async () => {
@@ -310,7 +360,7 @@ describe.runIf(pgUrl)('Postgres', () => {
 })
 
 describe.runIf(chUrl)('ClickHouse', () => {
-  const fetcher = createClickHouseHttpFetcher({ url: chUrl ?? '' })
+  const fetcher = clickHouse()
   const open = (namespace = 'test') =>
     createClickHouseProvider({ fetcher, namespace, database: NAME })
 
@@ -373,7 +423,7 @@ describe.runIf(chUrl)('ClickHouse', () => {
     const name = `${NAME}_durable`
     await fetcher(`DROP DATABASE IF EXISTS ${name}`)
     await fetcher(`CREATE DATABASE ${name}`)
-    const database = createClickHouseHttpFetcher({ url: chUrl!, database: name })
+    const database = clickHouse(name)
     await database(`CREATE TABLE Actions (
       id String, ns String, actor String, act String, action String, activity String,
       object String, objectData String, status String, progress UInt32, total UInt32,

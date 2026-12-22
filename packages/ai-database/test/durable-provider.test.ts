@@ -1098,6 +1098,42 @@ function journal() {
   return { client, links }
 }
 
+describe('timestamps', () => {
+  const open = () => {
+    const { client } = journal()
+    return { client, provider: createDurableProvider({ client, scope, route: () => 'one' }) }
+  }
+
+  test('records say when they were created and changed', async () => {
+    const { provider } = open()
+    const supplied = '2001-01-01T00:00:00.000Z'
+    const before = Date.now()
+    const created = await provider.create('Edition', 'a', { n: 1, createdAt: supplied })
+    expect(Date.parse(created['createdAt'] as string)).toBeGreaterThanOrEqual(before)
+    expect(created['updatedAt']).toBe(created['createdAt'])
+    expect(await provider.get('Edition', 'a')).toEqual(created)
+
+    await new Promise((resolve) => setTimeout(resolve, 3))
+    const updated = await provider.update('Edition', 'a', { n: 2, createdAt: supplied })
+    expect(updated).toMatchObject({ n: 2, createdAt: created['createdAt'] })
+    expect(Date.parse(updated['updatedAt'] as string)).toBeGreaterThan(
+      Date.parse(created['updatedAt'] as string)
+    )
+    expect(await provider.get('Edition', 'a')).toEqual(updated)
+  })
+
+  test('an update can add the creation time that an older record lacks', async () => {
+    const { client, provider } = open()
+    const action = { act: 'import', step: 0, key: 'import' }
+    const old = { type: 'Edition', id: 'old', event: 'create', expected: '0', data: '{"n":1}' }
+    await client.owner(scope, 'one').mutate({ ...old, ...action })
+    expect(await provider.update('Edition', 'old', { n: 2 })).not.toHaveProperty('createdAt')
+    const createdAt = '2001-01-01T00:00:00.000Z'
+    await provider.update('Edition', 'old', { createdAt })
+    expect(await provider.get('Edition', 'old')).toMatchObject({ n: 2, createdAt })
+  })
+})
+
 let current: ReturnType<typeof journal>
 createUndoSuite('DurableProvider', {
   factory() {

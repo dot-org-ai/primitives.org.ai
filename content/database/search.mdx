@@ -109,11 +109,9 @@ const similar = await db.Post.similar(post.$id, { limit: 5 })
 
 ```typescript
 // Content discovery
-const related = await db.Post.search({
-  query: currentPost.title,
-  where: { $id: { $ne: currentPost.$id } },
-  limit: 5,
-})
+const related = await db.Post.search(currentPost.title).filter(
+  (post) => post.$id !== currentPost.$id
+)
 
 // Recommendations
 const forUser = await db.Post.search({

@@ -55,6 +55,7 @@ import { isTerminalActionStatus } from 'digital-objects/action-status'
 import type { DBProvider } from './schema/provider.js'
 import type { DBProviderPort, ShardingModel, SVOAction } from './db-provider-port.js'
 import { getProviderCapabilities } from './db-provider-port.js'
+import { stampEntity } from './merge-entity.js'
 import { validateBatch, validateSqlIdentifier } from './validation.js'
 
 // =============================================================================
@@ -753,7 +754,7 @@ export function buildPgCommitBatchSql(input: {
 
   const params: unknown[] = []
   for (const t of things) {
-    params.push(namespace, t.id, t.type, JSON.stringify(t.data))
+    params.push(namespace, t.id, t.type, JSON.stringify(stampEntity(t.data, now)))
   }
   for (const a of actions) {
     const status = a.status ?? 'pending'
