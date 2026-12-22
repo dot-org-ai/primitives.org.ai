@@ -760,7 +760,7 @@ describe('Events - replay for rebuilding state', () => {
   it('should leave out fields that an update removed', async () => {
     await doJSON(stub, '/data/post-1', { data: { title: 'v4' }, remove: ['count'] }, 'PATCH')
     const res = await doJSON(stub, '/events/rebuild', { object: 'Post/post-1' })
-    expect(((await res.json()) as Record<string, unknown>).data).toEqual({ title: 'v4' })
+    expect(((await res.json()) as Record<string, unknown>)['data']).toEqual({ title: 'v4' })
   })
 
   it('should rebuild a record that breaks the current schema, and say so', async () => {

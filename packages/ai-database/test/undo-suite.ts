@@ -16,6 +16,7 @@ import {
 import { isEntityExistsError } from '../src/errors.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import { recordWrites } from '../src/schema/recorded-writes.js'
+import { dynamicDB } from './utils/dynamic-db.js'
 
 const schema = {
   Company: { name: 'string', teams: ['->Team'] },
@@ -74,7 +75,7 @@ export function createUndoSuite(
     }
 
     function companies(provider: DBProvider) {
-      const { db } = DB(schema, { provider, aiGeneration: { enabled: false } })
+      const { db } = dynamicDB(schema, { provider, aiGeneration: { enabled: false } })
       return db.Company as unknown as {
         create(id: string, data: Entity, options?: { cascade: boolean }): Promise<Entity>
       }

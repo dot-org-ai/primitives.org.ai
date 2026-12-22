@@ -13,6 +13,9 @@ interface DurableObjectId {
   toString(): string
 }
 
+/** A global of the Workers runtime */
+declare const scheduler: { wait(milliseconds: number): Promise<void> }
+
 declare module 'cloudflare:test' {
   export function createExecutionContext(): ExecutionContext
   export const env: {
