@@ -14,6 +14,12 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'fs'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import { CAPNWEB_SOURCE } from '../src/capnweb-bundle.js'
+import { generateShouldCode } from '../src/worker-template/sdk-generator.js'
+import {
+  generateTestFrameworkCode,
+  generateTestRunnerCode,
+} from '../src/worker-template/test-generator.js'
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -29,43 +35,11 @@ console.log(`Building static assets for ai-evaluate v${version}...`)
 // Ensure public directory exists
 mkdirSync(publicDir, { recursive: true })
 
-// Read the capnweb bundle source
-const capnwebBundlePath = join(rootDir, 'src', 'capnweb-bundle.ts')
-const capnwebSource = readFileSync(capnwebBundlePath, 'utf-8')
-
-// Extract the CAPNWEB_SOURCE string content
-const match = capnwebSource.match(/export const CAPNWEB_SOURCE = `([\s\S]*?)`/)
-if (!match) {
-  console.error('Failed to extract CAPNWEB_SOURCE from capnweb-bundle.ts')
-  process.exit(1)
-}
-const capnwebBundle = match[1]
-
-// Read the test generator for the test framework code
-const testGeneratorPath = join(rootDir, 'src', 'worker-template', 'test-generator.ts')
-const testGeneratorSource = readFileSync(testGeneratorPath, 'utf-8')
-
-// Extract the test framework code
-const testFrameworkMatch = testGeneratorSource.match(
-  /export function generateTestFrameworkCode\(\): string \{[\s\S]*?return `([\s\S]*?)`[\s\S]*?^\}/m
-)
-const testFrameworkCode = testFrameworkMatch ? testFrameworkMatch[1] : ''
-
-// Extract the test runner code
-const testRunnerMatch = testGeneratorSource.match(
-  /export function generateTestRunnerCode\(\): string \{[\s\S]*?return `([\s\S]*?)`[\s\S]*?^\}/m
-)
-const testRunnerCode = testRunnerMatch ? testRunnerMatch[1] : ''
-
-// Read the sdk generator for the should code
-const sdkGeneratorPath = join(rootDir, 'src', 'worker-template', 'sdk-generator.ts')
-const sdkGeneratorSource = readFileSync(sdkGeneratorPath, 'utf-8')
-
-// Extract the should code
-const shouldMatch = sdkGeneratorSource.match(
-  /export function generateShouldCode\(\): string \{[\s\S]*?return `([\s\S]*?)`[\s\S]*?^\}/m
-)
-const shouldCode = shouldMatch ? shouldMatch[1] : ''
+// Call the generators rather than scraping their source: a scraped template literal is cut at its first
+// escaped backtick, and keeps the escapes.
+const testFrameworkCode = generateTestFrameworkCode()
+const testRunnerCode = generateTestRunnerCode()
+const shouldCode = generateShouldCode()
 
 // Version header
 const versionHeader = `/**
@@ -80,7 +54,7 @@ const versionHeader = `/**
 // Build capnweb.mjs - standalone capnweb bundle
 const capnwebMjs = `${versionHeader}
 // Bundled capnweb RPC library for Cloudflare Workers
-${capnwebBundle}
+${CAPNWEB_SOURCE}
 `
 writeFileSync(join(publicDir, 'capnweb.mjs'), capnwebMjs)
 console.log('  -> public/capnweb.mjs')

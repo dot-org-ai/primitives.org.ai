@@ -8,8 +8,10 @@
  * after it; this suite is what fails when the two drift.
  */
 import { describe, it, expect } from 'vitest'
+import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { VERSION as ROOT_VERSION } from '../src/index.js'
 import {
   VERSION,
@@ -75,5 +77,22 @@ describe('buildWorkerTemplate', () => {
     const embedded = buildWorkerTemplate({ tests: 'it("t", () => {})', dev: true })
     expect(rpc).toContain('__env__.TEST')
     expect(embedded).not.toContain('__env__.TEST')
+  })
+})
+
+describe('public/*.mjs (the ./static/*.mjs subpath exports)', () => {
+  // `scripts/build-static.ts` used to cut every template at its first escaped backtick, so all
+  // three published files were syntax errors.
+  it.each(['index', 'capnweb', 'scaffold'])('%s.mjs parses', async (name) => {
+    const file = resolve(packageDir, 'public', `${name}.mjs`)
+    await expect(promisify(execFile)(process.execPath, ['--check', file])).resolves.toBeDefined()
+  })
+
+  it('capnweb.mjs exports what index.mjs imports from it', async () => {
+    const index = await readFile(resolve(packageDir, 'public', 'index.mjs'), 'utf8')
+    const capnweb = await readFile(resolve(packageDir, 'public', 'capnweb.mjs'), 'utf8')
+    const exported = capnweb.slice(capnweb.lastIndexOf('export {'))
+    const imported = index.match(/import \{([^}]+)\} from 'capnweb\.js'/)![1]!.split(',')
+    for (const name of imported) expect(exported).toMatch(new RegExp(`\\b${name.trim()}\\b`))
   })
 })
