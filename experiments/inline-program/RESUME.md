@@ -5383,3 +5383,37 @@ negative (not a TypeScript type error claim); never natively run.
 Original scoped native/control Node/Bun2/2 each, updated pure
 phase test1/1. Candidate exact planner/decoder/paired run not
 verified at peer hold. No host or runtime semantics authority.
+
+### Exact protected private caller borrow and common custody
+
+P `dad4fedce7c8bbbe654697a4b23b559be639a0c2` / RPC
+`81c20c455bd48a96c97ff19a734db6583d311c6e`, independent
+`protected-borrow-audit.IG8sUk`: scoped Node/Bun
+`structural-esm-linked-protected-record-borrow.test.mjs
+structural-esm-linked-protected-record-borrow-oracle.test.mjs`
+4/4 each, local experiment paths, hold byte exact. Primitive diff
+retains existing execution path and adds decoder/slot admissibility
+for one terminal protected call. Helper ends before caller cleanup;
+private Record does not become a module/export/transport value.
+Prepared 20s broad still pending at audit.
+
+Independent common custody `5784368d8ce7e3db7a1570ef77c891c5c7c0aa95`,
+14 old normalized witnesses incl static profiles, 7 forged owner/
+lifetime/cleanup controls; Node/Bun1/1. Common phase constrains
+one physical-caller allocation consumption, readonly borrowed binding,
+scalar Completion across helper/caller, actual helper end before
+caller protected cleanup and selection. Conjunctively preserves
+exact separate peer profile validators; no authorization claim.
+
+Suggested next structural milestone rather than more borrow variants:
+one versioned, non-authorizing closed Program route/admission
+projection covering existing module edges (named re-export, star
+ambiguity, static/dynamic namespace cache) and closed construct,
+call, borrow, async scalar role usage before any execution. Verify
+independent original graph/AST vs exact artifact decoder admission
+and exact route to defining slot/role, plus local parsed-source route
+ownership without claiming all grammar or granting authority. Finite
+matrix of valid profiles plus dormant wrong-kind, same output wrong
+import owner, path/namespace incidence tampering. No runtime AST
+changes; add integrated design only where checks independently
+re-derive actual evidence, not a generic index of passing tests.
