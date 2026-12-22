@@ -26,6 +26,7 @@ import {
   type PostgresProvider,
 } from '../src/pg-adapter.js'
 import type { DBProvider } from '../src/schema/provider.js'
+import { recordWrites } from '../src/schema/recorded-writes.js'
 import { createProviderComplianceSuite } from './provider-compliance-suite.js'
 
 const NAME = 'ai_database_test'
@@ -54,8 +55,23 @@ const psql: PgExecutor = async (sql, params = []) => {
 
 /** The memory provider is the reference for filters, order and paging */
 function createQueryParitySuite(
-  open: (namespace?: string) => PostgresProvider | ClickHouseProvider
+  open: (namespace?: string) => PostgresProvider | ClickHouseProvider,
+  /** Replaces the data of every thing without the checks of the provider */
+  setData: (json: string) => Promise<unknown>
 ) {
+  it('undoes an update of a value that is not accepted any more', async () => {
+    const provider = open()
+    await provider.create('Part', 'p', {})
+    const old = { constructor: { by: 'Ann' } }
+    await setData(JSON.stringify({ old, count: 1, createdAt: '2026-01-01T00:00:00.000Z' }))
+    const { provider: recorded, undo } = recordWrites(provider)
+    await recorded.update('Part', 'p', { old: null, count: 2 })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect((await undo(new Error('disk full'))).message).toBe('disk full')
+    expect(await provider.get('Part', 'p')).toMatchObject({ old, count: 1 })
+    await expect(provider.update('Part', 'p', { old })).rejects.toThrow('cannot hold')
+  })
+
   const values = [
     1,
     2,
@@ -266,7 +282,7 @@ describe.runIf(pgUrl)('Postgres', () => {
   })
 
   createProviderComplianceSuite('PostgresProvider', { factory: open })
-  createQueryParitySuite(open)
+  createQueryParitySuite(open, (json) => psql(`UPDATE ${NAME}.things SET data = $1::jsonb`, [json]))
 
   it('lets one of several concurrent creates win', async () => {
     const attempts = Array.from({ length: 8 }, (_, n) => open().create('User', 'u', { n }))
@@ -299,7 +315,15 @@ describe.runIf(chUrl)('ClickHouse', () => {
   })
 
   createProviderComplianceSuite('ClickHouseProvider', { factory: open })
-  createQueryParitySuite(open)
+  createQueryParitySuite(open, async (json) => {
+    await fetcher(
+      `INSERT INTO ${NAME}.things (ns, id, type, data, version)
+       SELECT ns, id, type, {json:String}, toUnixTimestamp64Milli(now64(3)) - 60000
+       FROM ${NAME}.things FINAL`,
+      undefined,
+      { json }
+    )
+  })
 
   it('reads related entities at their latest version', async () => {
     const provider = open()

@@ -1567,6 +1567,30 @@ export class DatabaseDO extends DurableObjectBase {
     return Response.json(this.deserializeDataRow(rows[0]))
   }
 
+  /**
+   * As rejectPrototypeKeys(), but a field may go back to a value that it had before. A caller that
+   * undoes an update needs that for values stored before the check existed.
+   */
+  private rejectNewPrototypeKeys(object: string, data: unknown): void {
+    try {
+      rejectPrototypeKeys(data)
+    } catch (error) {
+      const held = this.sql.exec('SELECT previous_data FROM _events WHERE object = ?', object)
+      const past = held.toArray().map((row) => {
+        const { previous_data } = row as Pick<EventRow, 'previous_data'>
+        return JSON.parse(previous_data ?? 'null') as Record<string, unknown> | null
+      })
+      for (const [field, value] of Object.entries(data as Record<string, unknown>)) {
+        const json = JSON.stringify(value)
+        const isPast = past.some(
+          (record) =>
+            record && Object.hasOwn(record, field) && JSON.stringify(record[field]) === json
+        )
+        if (!isPast) rejectPrototypeKeys(Object.fromEntries([[field, value]]))
+      }
+    }
+  }
+
   private async handleUpdateData(id: string, request: Request): Promise<Response> {
     const rows = this.sql.exec('SELECT * FROM _data WHERE id = ?', id).toArray()
     if (rows.length === 0) {
@@ -1576,7 +1600,7 @@ export class DatabaseDO extends DurableObjectBase {
     const existing = this.deserializeDataRow(rows[0])
     const body = (await request.json()) as UpdateDataBody
 
-    rejectPrototypeKeys(body.data)
+    this.rejectNewPrototypeKeys(`${existing.type}/${id}`, body.data)
 
     const { remove = [] } = body
     if (!Array.isArray(remove) || remove.some((field) => typeof field !== 'string')) {

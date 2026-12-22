@@ -6,7 +6,7 @@ import { doJSON, doRequest, getStub } from './test-helpers.js'
 
 const hostile = ['__proto__', 'constructor', 'prototype'].flatMap((key) => [
   `{"${key}":{"admin":true}}`,
-  `{"a":[{"b":{"${key}":1}}]}`,
+  `{"a":[{"b":{"${key}":{}}}]}`,
 ])
 
 describe('DatabaseDO', () => {
@@ -37,7 +37,7 @@ describe('DatabaseDO', () => {
         const response = await send(method, path, body)
         expect(response.status, `${method} ${path} ${body}`).toBe(400)
         expect(await response.json()).toEqual({
-          error: expect.stringMatching(/key "\w+" is not allowed/),
+          error: expect.stringMatching(/key "\w+" (is not allowed|cannot hold)/),
         })
       }
     }
@@ -46,7 +46,7 @@ describe('DatabaseDO', () => {
 
   it('stores the words as values, and removes a field with such a name', async () => {
     const stub = getStub()
-    const data = { role: 'constructor', keys: ['__proto__', 'prototype'] }
+    const data = { role: 'constructor', keys: ['__proto__', 'prototype'], prototype: 'v2' }
     expect((await doJSON(stub, '/data', { id: 'a', type: 'constructor', data })).status).toBe(200)
     const patch = await doJSON(stub, '/data/a', { data: {}, remove: ['constructor'] }, 'PATCH')
     expect(await patch.json()).toMatchObject({ data })
@@ -57,8 +57,8 @@ describe('DatabaseService over RPC', () => {
   it('rejects prototype keys that RPC delivers', async () => {
     const service = (SELF as unknown as Pick<DatabaseService, 'open'>).open()
     for (const key of ['constructor', 'prototype']) {
-      const data = JSON.parse(`{"a":[{"${key}":1}]}`)
-      await expect((async () => service.create('User', data))()).rejects.toThrow('is not allowed')
+      const data = JSON.parse(`{"a":[{"${key}":{}}]}`)
+      await expect((async () => service.create('User', data))()).rejects.toThrow('cannot hold')
     }
   })
 })

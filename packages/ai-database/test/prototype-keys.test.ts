@@ -16,25 +16,29 @@ import { createRDBAdapter } from '../src/rdb-provider-adapter.js'
 import { createEventBridge } from '../src/eventbridge.js'
 import { mapSeedDataToRecords, parseDelimitedData } from '../src/schema/seed.js'
 import { DB, setProvider } from '../src/schema.js'
+import { recordWrites } from '../src/schema/recorded-writes.js'
 import type { DBProvider } from '../src/schema/provider.js'
 import { validateEntityData } from '../src/validation.js'
 
 type Data = Record<string, unknown>
-const denied = /key "(__proto__|constructor|prototype)" is not allowed/
+const denied = /key "(__proto__|constructor|prototype)" (is not allowed|cannot hold)/
 
 /** JSON.parse creates `__proto__` as a key of its own, as a request body does */
-const hostile = ['__proto__', 'constructor', 'prototype'].flatMap((key) =>
-  [
+const hostile = [
+  '{"__proto__":"text"}',
+  '{"a":[{"__proto__":null}]}',
+  ...['__proto__', 'constructor', 'prototype'].flatMap((key) => [
     `{"${key}":{"admin":true}}`,
-    `{"${key}":"text"}`,
-    `{"a":{"b":{"${key}":1}}}`,
-    `{"a":[1,[{"${key}":null}]]}`,
-  ].map((json) => JSON.parse(json) as Data)
-)
+    `{"${key}":[]}`,
+    `{"a":{"b":{"${key}":{}}}}`,
+    `{"a":[1,[{"${key}":{"a":1}}]]}`,
+  ]),
+].map((json) => JSON.parse(json) as Data)
 
 /** Legitimate, and stays so */
 const harmless: Data[] = [
   { role: 'constructor', keys: ['__proto__', 'prototype'], constructors: 1, proto: {} },
+  { constructor: 'Ferrari', prototype: 3, races: [{ constructor: null, prototype: false }] },
   { when: new Date(0), nested: { list: [{ name: 'prototype' }] } },
 ]
 
@@ -277,9 +281,8 @@ describe('Prototype keys are rejected', () => {
         idColumn: 'id',
         fieldMappings: new Map([[field, column]]),
       })
-    for (const field of ['__proto__', 'constructor', 'prototype']) {
-      expect(() => validateEntityData(seed(field, 'constructor')[0])).toThrow(denied)
-    }
+    expect(() => validateEntityData(seed('__proto__', 'constructor')[0])).toThrow(denied)
+    expect(seed('constructor', 'constructor')).toEqual([{ $id: '1', constructor: 'Ferrari' }])
     // A column may have such a name, and one that is absent is not an inherited member
     expect(seed('team', 'constructor')).toEqual([{ $id: '1', team: 'Ferrari' }])
     expect(seed('team', '__proto__')).toEqual([{ $id: '1', team: 'a' }])
@@ -295,5 +298,50 @@ describe('Prototype keys are rejected', () => {
     await rejectsHostile((data) => db.User.update('known', data as never))
     await rejectsHostile((data) => db.User.upsert('known', data as never))
     await rejectsHostile((data) => db.set('User', 'known', data))
+  })
+})
+
+describe('A value with such a key that was stored earlier', () => {
+  for (const [name, open] of Object.entries({
+    memory: createMemoryProvider,
+    'digital-objects': createDigitalObjectsProvider,
+  })) {
+    /** Changes the stored object after it was checked, as if it were stored before the check */
+    async function openWithOldValue() {
+      const provider = open()
+      const old: Data = { version: 1 }
+      await provider.create('Part', 'p', { old, count: 1 })
+      Object.assign(old, { constructor: { by: 'Ann' } })
+      expect(await provider.get('Part', 'p')).toMatchObject({ old: { constructor: { by: 'Ann' } } })
+      return provider
+    }
+
+    it(`does not stop an update of another field in the ${name} provider`, async () => {
+      const provider = await openWithOldValue()
+      expect(await provider.update('Part', 'p', { count: 2 })).toMatchObject({ count: 2 })
+    })
+
+    it(`comes back when a write to the ${name} provider is undone`, async () => {
+      const provider = await openWithOldValue()
+      const { provider: recorded, undo } = recordWrites(provider)
+      await recorded.update('Part', 'p', { old: null, count: 2 })
+      expect((await undo(new Error('disk full'))).message).toBe('disk full')
+      const part = await provider.get('Part', 'p')
+      expect(part).toMatchObject({ old: { version: 1, constructor: { by: 'Ann' } }, count: 1 })
+      await expect(provider.update('Part', 'p', { old: part!['old'] })).rejects.toThrow(denied)
+    })
+  }
+
+  it('comes back when one undo is inside another', async () => {
+    const provider = createMemoryProvider()
+    const old: Data = {}
+    await provider.create('Part', 'p', { old })
+    Object.assign(old, { constructor: {} })
+    const { provider: outer, undo } = recordWrites(provider)
+    const { provider: inner, undo: undoInner } = recordWrites(outer)
+    await inner.update('Part', 'p', { old: 1 })
+    expect((await undoInner(new Error('inner'))).message).toBe('inner')
+    expect((await undo(new Error('outer'))).message).toBe('outer')
+    expect((await provider.get('Part', 'p'))!['old']).toBe(old)
   })
 })

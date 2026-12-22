@@ -31,6 +31,7 @@ import {
   validateEntityId,
   validateSearchQuery,
   validateEntityData,
+  acceptStored,
   rejectPrototypeKeys,
   validateRelationName,
   validateEventPattern,
@@ -1284,7 +1285,7 @@ export class MemoryProvider implements DBProvider {
     await this.invalidateArtifacts(`${type}/${id}`)
 
     // Emit type-specific and global events
-    const eventData = { $id: id, $type: type, ...updated }
+    const eventData = acceptStored({ $id: id, $type: type, ...updated })
     await this.emit({
       event: `${type}.updated`,
       object: `${type}/${id}`,

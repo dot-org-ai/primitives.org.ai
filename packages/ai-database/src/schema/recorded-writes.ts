@@ -15,6 +15,7 @@
  */
 
 import { EntityAlreadyExistsError } from '../errors.js'
+import { acceptStored } from '../validation.js'
 import type { DBProvider } from './provider.js'
 
 const NOT_UNDONE = '. Could not undo: '
@@ -126,7 +127,9 @@ export function recordWrites(target: DBProvider): RecordedWrites {
       const before = await target.get(type, id)
       const row = await target.update(type, id, data)
       // undefined removes a field, so one that did not exist before is removed again
-      const previous = Object.fromEntries(Object.keys(data).map((key) => [key, before?.[key]]))
+      const previous = acceptStored(
+        Object.fromEntries(Object.keys(data).map((key) => [key, before?.[key]]))
+      )
       writes.push({
         label: `the previous values of ${type}/${id}`,
         undo: () => restore(target, type, id, previous, before?.['createdAt']),

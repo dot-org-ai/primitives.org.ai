@@ -490,12 +490,27 @@ function isTooDeep(data: object): boolean {
   return heightOf(data, 0) === Infinity
 }
 
+/** Objects that hold values read from the store */
+const stored = new WeakSet<object>()
+
 /**
- * Reject the keys `__proto__`, `constructor` and `prototype` at any level of a value to be stored.
+ * Let `data`, which must be a new object of values read from the store, be written back whatever it
+ * holds. Undoing a write, or reporting one, must not fail because of a value stored before
+ * rejectPrototypeKeys() existed.
+ */
+export function acceptStored<T extends object>(data: T): T {
+  stored.add(data)
+  return data
+}
+
+/**
+ * Reject the key `__proto__`, and `constructor` or `prototype` when it holds an object, at any level
+ * of a value to be stored.
  *
- * Code that later copies or merges the stored value could change the prototype of its objects. The
- * same words are fine as values, and so are members that an object inherits. A key set to
- * `undefined` stores nothing, so update() can use it to remove one that was stored earlier.
+ * Code that later copies or merges the stored value could change the prototype of its objects. A
+ * field such as `constructor: 'Ferrari'` cannot do that. The same words are fine as values, and so
+ * are members that an object inherits. A key set to `undefined` stores nothing, so update() can use
+ * it to remove one that was stored earlier.
  *
  * Every method that stores data from a caller must call this, or validateEntityData(). It accepts
  * cyclic values and any depth.
@@ -507,17 +522,20 @@ export function rejectPrototypeKeys(value: unknown, name = 'data'): void {
   const pending: unknown[] = [value]
   while (pending.length > 0) {
     const next = pending.pop()
-    if (next === null || typeof next !== 'object' || seen.has(next)) continue
+    if (next === null || typeof next !== 'object' || seen.has(next) || stored.has(next)) continue
     seen.add(next)
     for (const key of DANGEROUS_PROPERTIES) {
       const property = Object.getOwnPropertyDescriptor(next, key)
-      if (property?.enumerable && (property.get || property.value !== undefined)) {
-        throw new ValidationError(
-          `Invalid ${name}: the key "${key}" is not allowed at any level. Rename it`,
-          'Input',
-          name
-        )
-      }
+      if (!property?.enumerable || (!property.get && property.value === undefined)) continue
+      const isProto = key === '__proto__'
+      // Object() returns the same value only for objects and functions
+      if (!isProto && !property.get && Object(property.value) !== property.value) continue
+      const reason = isProto ? 'is not allowed' : 'cannot hold an object'
+      throw new ValidationError(
+        `Invalid ${name}: the key "${key}" ${reason} at any level. Rename it`,
+        'Input',
+        name
+      )
     }
     for (const nested of nestedValues(next)) pending.push(nested)
   }
@@ -529,7 +547,7 @@ export function rejectPrototypeKeys(value: unknown, name = 'data'): void {
  * Requirements:
  * - Must be an object
  * - Must not exceed max nesting depth
- * - Must not have a prototype key at any level, see {@link rejectPrototypeKeys}
+ * - Must pass {@link rejectPrototypeKeys}
  *
  * @throws ValidationError if validation fails
  */
