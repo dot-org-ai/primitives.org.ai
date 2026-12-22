@@ -4997,3 +4997,13 @@ same-shaped arrays, scalar-only observation and no escape.
 Initial bounded case excludes resize, holes/delete, iterators, and
 object args. Prefer shared indexed property adapter/validation,
 not a new special runner. Await exact existing capability scope.
+
+Prepared scoped owned-Reference consolidation full **1127/1128**
+across 401 files; retained async Reference full **1131/1132** across
+403 files. Sole unchanged authored-mock provenance baseline in each.
+The frozen trial's local driver refuses caller ticket, foreign same-
+artifact run ticket, mismatched site, and repeated old receipt. The
+first three attempts separately compare the unchanged held snapshot;
+duplicate after settlement is refused, with physical state stability
+not measured by that existing driver. New independent phase can add
+that explicit terminal-frame comparison. No network endpoint.
