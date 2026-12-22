@@ -58,7 +58,7 @@ The open P0 and P1 bugs. `bd show <id>` has the details.
 
 - **aip-v9fb** (P0): `digital-workers`, `human-in-the-loop`, `business-as-code`, `autonomous-agents` and `services-as-software` 2.4.0 cannot be installed from npm, because the published `org.ai` 0.0.1 is broken.
 - **aip-43bj**: `ai-evaluate` is at 3.0.0 here and 2.4.0 on npm. Its next version is not decided.
-- **aip-u0rx**: `HumanManager` can accept a late answer from the wrong person after an escalation.
+- **aip-u0rx**: `HumanManager` can escalate a request that is already decided, and can accept a late answer from the wrong person.
 - **aip-rfu1**: an email can decide an approval without proof of who sent it.
 - **aip-j6ew**: Postgres and ClickHouse search ignores filters and offsets, and lists stop at 1,000 rows by default.
 - **aip-ikyk**: `createWorkerProvider` in `ai-database` ignores its namespace option, so it gives no isolation.
