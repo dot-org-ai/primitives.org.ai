@@ -1,14 +1,11 @@
 /**
- * TopologicalExecutor Tests (RED Phase)
+ * TopologicalExecutor Tests
  *
  * Tests for TopologicalExecutor - executes workflow steps in topological order
  * with parallel execution for steps at the same dependency level.
  *
- * These tests define the expected behavior for TopologicalExecutor before implementation.
- * All tests SHOULD FAIL because TopologicalExecutor does not exist yet.
- *
  * Uses @cloudflare/vitest-pool-workers - NO MOCKS.
- * Tests run against real Cloudflare Workflows bindings.
+ * Tests that use the WORKFLOW binding run the scenarios in fixtures/workflow-worker.ts.
  *
  * Bead: aip-erlm
  *
@@ -18,10 +15,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 
-// ============================================================================
-// These imports will FAIL because TopologicalExecutor does not exist yet.
-// This is the RED phase of TDD.
-// ============================================================================
 import {
   TopologicalExecutor,
   DurableGraph,
@@ -102,6 +95,23 @@ async function runWorkflow<T>(instance: WorkflowInstance, params?: unknown): Pro
     return current.output as T
   }
   return status.output as T
+}
+
+/**
+ * Record when steps start and end. Steps that overlap all start before any of them
+ * ends, however slow the machine is. Steps that run one by one alternate.
+ */
+function recordEvents() {
+  const events: string[] = []
+  const step =
+    <T>(id: string, result: T, delay = 50) =>
+    async () => {
+      events.push(`${id}:start`)
+      await new Promise((r) => setTimeout(r, delay))
+      events.push(`${id}:end`)
+      return result
+    }
+  return { events, step }
 }
 
 // ============================================================================
@@ -398,34 +408,21 @@ describe('TopologicalExecutor.run()', () => {
 
 describe('TopologicalExecutor - parallel root execution', () => {
   it('should run steps with no dependencies in parallel', async () => {
-    const startTimes: Record<string, number> = {}
+    const { events, step } = recordEvents()
 
     const builder = WorkflowBuilder.create('parallel-roots')
-      .step('A', async () => {
-        startTimes.A = Date.now()
-        await new Promise((r) => setTimeout(r, 50))
-        return { a: 1 }
-      })
-      .step('B', async () => {
-        startTimes.B = Date.now()
-        await new Promise((r) => setTimeout(r, 50))
-        return { b: 2 }
-      })
-      .step('C', async () => {
-        startTimes.C = Date.now()
-        await new Promise((r) => setTimeout(r, 50))
-        return { c: 3 }
-      })
+      .step('A', step('A', { a: 1 }))
+      .step('B', step('B', { b: 2 }))
+      .step('C', step('C', { c: 3 }))
 
     const graph = DurableGraph.fromBuilder(builder)
     const executor = new TopologicalExecutor(graph)
 
     await executor.run({})
 
-    // All should start within 20ms of each other (running in parallel)
-    const times = Object.values(startTimes)
-    const maxDiff = Math.max(...times) - Math.min(...times)
-    expect(maxDiff).toBeLessThan(20)
+    // All start before any ends (running in parallel)
+    expect(events).toHaveLength(6)
+    expect(events.slice(0, 3).sort()).toEqual(['A:start', 'B:start', 'C:start'])
   })
 
   it('should complete level 0 before starting level 1', async () => {
@@ -494,29 +491,15 @@ describe('TopologicalExecutor - parallel root execution', () => {
 
 describe('TopologicalExecutor - parallel level execution', () => {
   it('should run steps at the same level in parallel', async () => {
-    const startTimes: Record<string, number> = {}
+    const { events, step } = recordEvents()
 
     const builder = WorkflowBuilder.create('parallel-level')
-      .step('root', async () => {
-        return { root: true }
-      })
-      .step('A', async () => {
-        startTimes.A = Date.now()
-        await new Promise((r) => setTimeout(r, 50))
-        return { a: 1 }
-      })
+      .step('root', step('root', { root: true }))
+      .step('A', step('A', { a: 1 }))
       .dependsOn('root')
-      .step('B', async () => {
-        startTimes.B = Date.now()
-        await new Promise((r) => setTimeout(r, 50))
-        return { b: 2 }
-      })
+      .step('B', step('B', { b: 2 }))
       .dependsOn('root')
-      .step('C', async () => {
-        startTimes.C = Date.now()
-        await new Promise((r) => setTimeout(r, 50))
-        return { c: 3 }
-      })
+      .step('C', step('C', { c: 3 }))
       .dependsOn('root')
 
     const graph = DurableGraph.fromBuilder(builder)
@@ -524,11 +507,10 @@ describe('TopologicalExecutor - parallel level execution', () => {
 
     await executor.run({})
 
-    // A, B, C should all start at approximately the same time
-    const maxDiff =
-      Math.max(startTimes.A, startTimes.B, startTimes.C) -
-      Math.min(startTimes.A, startTimes.B, startTimes.C)
-    expect(maxDiff).toBeLessThan(20)
+    // Once root is done, A, B and C all start before any of them ends
+    expect(events).toHaveLength(8)
+    expect(events.slice(0, 2)).toEqual(['root:start', 'root:end'])
+    expect(events.slice(2, 5).sort()).toEqual(['A:start', 'B:start', 'C:start'])
   })
 
   it('should handle diamond dependency pattern correctly', async () => {
@@ -576,11 +558,13 @@ describe('TopologicalExecutor - parallel level execution', () => {
   it('should provide execution metrics per level', async () => {
     const builder = WorkflowBuilder.create('metrics-test')
       .step('A', async () => {
-        await new Promise((r) => setTimeout(r, 30))
+        // workerd counts a timer from the start of the current event, so it can fire
+        // before Date.now() has advanced by the full delay. Wait longer than we assert.
+        await new Promise((r) => setTimeout(r, 60))
         return { a: 1 }
       })
       .step('B', async () => {
-        await new Promise((r) => setTimeout(r, 50))
+        await new Promise((r) => setTimeout(r, 100))
         return { b: 2 }
       })
       .dependsOn('A')
@@ -669,22 +653,12 @@ describe('TopologicalExecutor - dependency waiting', () => {
   })
 
   it('should handle partial dependency completion gracefully', async () => {
-    const stepStartTimes: Record<string, number> = {}
+    const { events, step } = recordEvents()
 
     const builder = WorkflowBuilder.create('partial-deps')
-      .step('fast', async () => {
-        stepStartTimes.fast = Date.now()
-        return { fast: true }
-      })
-      .step('slow', async () => {
-        stepStartTimes.slow = Date.now()
-        await new Promise((r) => setTimeout(r, 100))
-        return { slow: true }
-      })
-      .step('waiter', async () => {
-        stepStartTimes.waiter = Date.now()
-        return { waiting: true }
-      })
+      .step('fast', step('fast', { fast: true }, 0))
+      .step('slow', step('slow', { slow: true }, 100))
+      .step('waiter', step('waiter', { waiting: true }, 0))
       .dependsOn('fast', 'slow')
 
     const graph = DurableGraph.fromBuilder(builder)
@@ -692,8 +666,9 @@ describe('TopologicalExecutor - dependency waiting', () => {
 
     await executor.run({})
 
-    // waiter should not start until slow completes (~100ms after start)
-    expect(stepStartTimes.waiter - stepStartTimes.fast).toBeGreaterThanOrEqual(90)
+    // waiter should not start when fast completes, only once slow does too
+    expect(events.indexOf('fast:end')).toBeLessThan(events.indexOf('slow:end'))
+    expect(events.slice(-3)).toEqual(['slow:end', 'waiter:start', 'waiter:end'])
   })
 })
 
@@ -802,39 +777,23 @@ describe('TopologicalExecutor - failure handling', () => {
 
 describe('TopologicalExecutor - Promise.all for concurrent steps', () => {
   it('should execute same-level steps with Promise.all semantics', async () => {
-    const timings: { start: number; end: number }[] = []
-    const stepDuration = 50
+    const { events, step } = recordEvents()
 
     const builder = WorkflowBuilder.create('promise-all-test')
-      .step('A', async () => {
-        const start = Date.now()
-        await new Promise((r) => setTimeout(r, stepDuration))
-        timings.push({ start, end: Date.now() })
-        return { a: 1 }
-      })
-      .step('B', async () => {
-        const start = Date.now()
-        await new Promise((r) => setTimeout(r, stepDuration))
-        timings.push({ start, end: Date.now() })
-        return { b: 2 }
-      })
-      .step('C', async () => {
-        const start = Date.now()
-        await new Promise((r) => setTimeout(r, stepDuration))
-        timings.push({ start, end: Date.now() })
-        return { c: 3 }
-      })
+      .step('A', step('A', { a: 1 }, 10))
+      .step('B', step('B', { b: 2 }, 50))
+      .step('C', step('C', { c: 3 }, 30))
 
     const graph = DurableGraph.fromBuilder(builder)
     const executor = new TopologicalExecutor(graph)
 
-    const startTime = Date.now()
     await executor.run({})
-    const totalTime = Date.now() - startTime
+    events.push('run:end')
 
-    // If running sequentially, would take ~150ms
-    // With Promise.all, should take ~50ms (plus overhead)
-    expect(totalTime).toBeLessThan(100)
+    // With Promise.all, every step starts before any ends, and run() waits for them all
+    expect(events.slice(0, 3).sort()).toEqual(['A:start', 'B:start', 'C:start'])
+    expect(events.slice(3, 6).sort()).toEqual(['A:end', 'B:end', 'C:end'])
+    expect(events[6]).toBe('run:end')
   })
 
   it('should fail fast when any step in Promise.all fails', async () => {
@@ -897,7 +856,8 @@ describe('TopologicalExecutor - state persistence', () => {
   })
 
   it('should resume from last completed step on restart', async () => {
-    const instance = await getWorkflowInstance('resume-test-1')
+    // Instance IDs are unique per Workflow, and durable-step.test.ts owns 'resume-test-1'
+    const instance = await getWorkflowInstance('topo-resume-test-1')
 
     const result = await runWorkflow<{
       resumedFromStep: string
@@ -1003,8 +963,8 @@ describe('TopologicalExecutor - partial failure handling', () => {
     expect(executed).toContain('right-child')
 
     expect(result.partialResults).toBeDefined()
-    expect(result.partialResults.right_success).toBeDefined()
-    expect(result.partialResults.right_child).toBeDefined()
+    expect(result.partialResults['right-success']).toBeDefined()
+    expect(result.partialResults['right-child']).toBeDefined()
   })
 
   it('should report partial success with failed branches', async () => {
@@ -1163,7 +1123,8 @@ describe('TopologicalExecutor with Real Cloudflare Workflows', () => {
   })
 
   it('should maintain durability guarantees across restarts', async () => {
-    const instance = await getWorkflowInstance('durability-test-1')
+    // Instance IDs are unique per Workflow, and durable-step.test.ts owns 'durability-test-1'
+    const instance = await getWorkflowInstance('topo-durability-test-1')
 
     const result = await runWorkflow<{
       checkpoints: number
@@ -1184,6 +1145,30 @@ describe('TopologicalExecutor with Real Cloudflare Workflows', () => {
 
     expect(result.stepsDurable).toBe(true)
     expect(result.allStepsCheckpointed).toBe(true)
+  })
+})
+
+// ============================================================================
+// Scheduling Limits with Real Cloudflare Workflows
+// ============================================================================
+
+describe('TopologicalExecutor scheduling with Real Cloudflare Workflows', () => {
+  it('should limit concurrent steps to maxConcurrency', async () => {
+    const instance = await getWorkflowInstance('topo-concurrency-test-1')
+
+    const result = await runWorkflow<{ peak: number; succeeded: string[] }>(instance)
+
+    expect(result.peak).toBe(2)
+    expect(result.succeeded.sort()).toEqual(['A', 'B', 'C', 'D', 'E'])
+  })
+
+  it('should stop waiting for a soft dependency after its timeout', async () => {
+    const instance = await getWorkflowInstance('topo-dependency-timeout-test-1')
+
+    const result = await runWorkflow<{ results: Record<string, unknown> }>(instance)
+
+    // slow finishes only after dependent has run without it
+    expect(result.results).toEqual({ dependent: { saw: [] }, slow: { late: true } })
   })
 })
 

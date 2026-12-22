@@ -187,8 +187,17 @@ export {
   type ExecutionContext as GraphExecutionContext,
   type ProgressCallback,
   type ExecutionResult,
+  type ExecutionReport,
+  type ExecutionMeta,
+  type ExecutionStatus,
+  type ExecutionPlan,
+  type ExecutionSnapshot,
+  type GraphRunResult,
+  type StepExecutionResult,
   type ExecutorConfig,
 } from './topological-executor.js'
+
+export { DependencyTimeoutError } from './step-scheduler.js'
 
 // =============================================================================
 // Graph Utilities - Re-export from main package for convenience
