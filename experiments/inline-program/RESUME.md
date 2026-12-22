@@ -5050,3 +5050,34 @@ compatibility for erased synchronous counterparts, plus typed-only
 held suspension as a separate case. Demonstrate owner-correspondence,
 current-state Put and rejection under same scalar outputs; do not
 claim typed/erased async parity or general heap equivalence.
+
+### Exact confined indexed Array audit; cross-profile projection
+
+P `76cb319454d60783d2217d985606a3282fa86d1b` / RPC
+`7ea235a08a48216be0ccb3f90f041bfc5c5d94a2`, isolated archive
+`linked-array-audit.9P4L7J`, scoped Node/Bun exact
+`structural-esm-linked-owned-array.test.mjs structural-esm-linked-owned-array-oracle.test.mjs`
+5/5 each; exact held file byte-identical. Existing lexical and
+linked paths use same indexed data helper, linked existing-only,
+no length, new indices, holes, delete or escape. Prepared full
+nonterminal during audit.
+
+Independent cross-profile held `a72e963bc872925c29316ad54d8de043995d973a`,
+10 frozen positive/static cases, 6 forgeries, scoped Node/Bun1/1.
+Record string key v and Array numeric index0 unifiable only by
+explicit model projection; exact observed key type is retained.
+Typed-only suspension a separate case with one accepted provider
+resume before caller and actual same-value Put4→4; rejected resume
+has no Put. Existing exact profile checks remain conjuncts.
+
+Next actual mixed-activation candidate without source widening:
+one ordinary Record and one dense Array declared in the *same*
+linked function, use existing own-field and indexed exact writes
+and final scalar sum, no compatibility type of object crossing.
+An exact source should evaluate their writes in authored order,
+then read scalar values from both. A same-output foil swaps two
+equal initialization/write routes, requiring kind-indexed receiver
+evidence and no unification of index0 with string v. Check each
+existing execution artifact unchanged alongside one novel admitted
+composition; if actual parser rejects composition, identify the
+single closed admission gap, do not claim supported from separate tests.
