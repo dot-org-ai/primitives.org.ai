@@ -25,13 +25,7 @@ import type {
   SLAOptions,
 } from './types.js'
 import { InMemoryHumanStore } from './store.js'
-import {
-  HumanRetryPolicy,
-  HumanCircuitBreaker,
-  SLATracker,
-  withRetry,
-  type BackoffConfig,
-} from './timeout-retry.js'
+import { HumanRetryPolicy, HumanCircuitBreaker, SLATracker } from './timeout-retry.js'
 
 /**
  * Human-in-the-loop manager
@@ -139,7 +133,7 @@ export class HumanManager {
           // Could be extended to emit events or call callbacks
           console.warn(`SLA warning for request ${requestId}: ${ctx.remainingMs}ms remaining`)
         },
-        onViolation: (requestId, ctx) => {
+        onViolation: (requestId) => {
           console.error(`SLA violated for request ${requestId}`)
         },
       })

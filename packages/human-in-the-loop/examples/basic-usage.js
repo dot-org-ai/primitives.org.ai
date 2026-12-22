@@ -8,14 +8,14 @@ import { Human, Role, Team, Goals, approve, ask, decide, notify, kpis, okrs, reg
 // Setup: Define roles, teams, and humans
 // ============================================================================
 // Define roles
-const techLead = Role({
+Role({
     id: 'tech-lead',
     name: 'Tech Lead',
     description: 'Technical leadership and architecture decisions',
     capabilities: ['approve-prs', 'deploy-prod', 'review-code'],
     escalatesTo: 'engineering-manager',
 });
-const engineer = Role({
+Role({
     id: 'engineer',
     name: 'Software Engineer',
     description: 'Software development',
