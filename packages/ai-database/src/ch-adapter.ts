@@ -127,7 +127,7 @@ import {
   validateSqlIdentifier,
 } from './validation.js'
 import { EntityAlreadyExistsError, EntityNotFoundError } from './errors.js'
-import { updateEntity } from './merge-entity.js'
+import { stampEntity, updateEntity } from './merge-entity.js'
 import { uniqueTimestamp } from './unique-timestamp.js'
 
 // =============================================================================
@@ -1104,7 +1104,7 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
             ns: this.namespace,
             id: t.id,
             type: t.type,
-            data: JSON.stringify(t.data),
+            data: JSON.stringify(stampEntity(t.data, now.toISOString())),
             created_at: nowStr,
             updated_at: nowStr,
             version,

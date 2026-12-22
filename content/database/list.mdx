@@ -68,6 +68,8 @@ const posts = await db.Post.list({
 })
 ```
 
+Operators such as `$gte` need `createDOSqliteAdapter`. See [which provider supports what](/database/find#operators).
+
 ## Pagination
 
 ```typescript
