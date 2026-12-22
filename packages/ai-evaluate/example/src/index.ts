@@ -5,27 +5,31 @@
  * Domain: eval.workers.do
  *
  * Endpoints:
- * - POST / - Execute code: an EvaluateOptions JSON body (script / module /
- *   tests, dependencies, limits, compatibilityFlags, isolation, jsx, ...) -
- *   see `POST_OPTIONS` for what is forwarded
+ * - POST / - Execute code: a JSON body with the EvaluateOptions listed in
+ *   `POST_OPTIONS`; any other option is refused
  * - GET /?script=... - Execute code via query params
  * - GET /health - Health check
  *
- * ai-evaluate 3.0: the host env carries exactly `loader` (worker_loaders);
- * fetch allowlists go through the exported OutboundGateway, and every
- * evaluation's trace events reach the TailLogger tail worker bound as
+ * ai-evaluate 3.0: the host env carries exactly `loader` (worker_loaders), and
+ * every evaluation's trace events reach the TailLogger tail worker bound as
  * `env.TAIL`.
  *
- * Anyone can call this API, so it keeps no state between calls: `sandboxId`
- * selects the stored state of a sandbox, and whoever may choose it can read
- * and change the state of others. To offer `facet`, first authenticate the
- * caller, then set `sandboxId` yourself from the identity you verified, never
- * from the request.
+ * Anyone can call this API, so every evaluation gets a new isolate without
+ * network access, and nothing one caller sends reaches another. Before you
+ * offer more, authenticate the caller:
+ * - `facet` / `sandboxId` select stored state: set `sandboxId` yourself from the
+ *   identity you verified, never from the request.
+ * - `isolation: 'cached'` shares an isolate, with its `env` and module state,
+ *   between all callers that send the same code.
+ * - `fetch` lets callers send requests from your account, and `imports` with a
+ *   URL makes this worker itself fetch it.
  */
 
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import {
+  DEFAULT_TIMEOUT,
   evaluate,
+  parseImportSpecifier,
   VERSION,
   type SandboxEnv,
   type EvaluateOptions,
@@ -36,8 +40,8 @@ import {
 // The host worker's own entrypoints, which evaluate() reaches through
 // ctx.exports: OutboundGateway serves fetch allowlists / outboundRpc as the
 // sandbox's globalOutbound; SandboxHost is the Durable Object (declared in
-// wrangler.jsonc) that owns the facets of { facet, sandboxId }. This API does
-// not use it yet: see the top of this file for what to add first.
+// wrangler.jsonc) that owns the facets of { facet, sandboxId }. This API uses
+// neither yet: see the top of this file for what to add first.
 export { OutboundGateway, SandboxHost } from 'ai-evaluate/worker'
 
 /**
@@ -71,56 +75,63 @@ interface Env extends SandboxEnv {
   TAIL?: unknown
 }
 
+type Check = (value: unknown) => boolean
+
+const anyValue: Check = () => true
+/** Callers may ask for less time than the default, not for more */
+const upToDefaultTimeout: Check = (value) =>
+  value === undefined || (typeof value === 'number' && value <= DEFAULT_TIMEOUT)
+
 /**
- * The EvaluateOptions a POST body may set. Everything else on EvaluateOptions
- * cannot cross JSON (`bindings` and `tails` are stubs, `outboundRpc` is a
- * function) or is not for callers to choose (`bundler`).
+ * The EvaluateOptions a POST body may set, each with the values that are safe
+ * from a caller nobody identified: they shape only the caller's own isolate.
+ * `evaluate()` still validates their types.
  */
-const POST_OPTIONS = [
-  'module',
-  'tests',
-  'script',
-  'jsx',
-  'timeout',
-  'limits',
-  'compatibilityFlags',
-  'compatibilityDate',
-  'env',
-  'sdk',
-  'fetch',
-  'dependencies',
-  'imports',
-  'modules',
-  'isolation',
-] as const satisfies readonly (keyof EvaluateOptions)[]
+const POST_OPTIONS: { [K in keyof EvaluateOptions]?: Check } = {
+  script: anyValue,
+  module: anyValue,
+  tests: anyValue,
+  modules: anyValue,
+  dependencies: anyValue, // from npm only
+  jsx: anyValue,
+  env: anyValue, // the caller's own strings
+  timeout: upToDefaultTimeout,
+  limits: (value) => {
+    if (typeof value !== 'object' || value === null) return false
+    const { cpuMs, ...others } = value as { cpuMs?: unknown }
+    return Object.keys(others).length === 0 && upToDefaultTimeout(cpuMs)
+  },
+  compatibilityDate: anyValue,
+  compatibilityFlags: (value) =>
+    Array.isArray(value) && value.every((flag) => flag === 'nodejs_compat'),
+}
 
-/** Options for stored state, which need a caller whose identity is known */
-const NEEDS_IDENTITY = ['facet', 'sandboxId'] as const
-
-type PostOption = (typeof POST_OPTIONS)[number]
-
-/** Pick the forwardable options out of a POST body (`code` is an alias of `script`) */
-function optionsFromBody(body: Partial<EvaluateOptions> & { code?: string }): EvaluateOptions {
-  for (const key of NEEDS_IDENTITY) {
-    if (body[key] !== undefined) {
+/** The evaluation a POST body asks for (`code` is an alias of `script`) */
+function optionsFromBody(body: unknown): EvaluateOptions {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    throw new Error('The body must be a JSON object')
+  }
+  const { code, ...options } = body as EvaluateOptions & { code?: string }
+  if (options.script === undefined && code !== undefined) options.script = code
+  for (const [key, value] of Object.entries(options)) {
+    const check = Object.hasOwn(POST_OPTIONS, key)
+      ? POST_OPTIONS[key as keyof EvaluateOptions]
+      : undefined
+    if (!check) {
       throw new Error(
-        `${key} is not available here, because this API does not identify its callers`
+        `${key} is not available here. Available: ${Object.keys(POST_OPTIONS).join(', ')}`
       )
     }
-  }
-  const options: EvaluateOptions = {}
-  for (const key of POST_OPTIONS) {
-    if (body[key] !== undefined) {
-      ;(options as Record<PostOption, unknown>)[key] = body[key]
+    if (!check(value)) {
+      throw new Error(`This value of ${key} is not available here: ${JSON.stringify(value)}`)
     }
   }
-  if (options.script === undefined && body.code !== undefined) options.script = body.code
   return options
 }
 
-/** Run one evaluation on this host, with the tail worker attached when bound */
+/** Run one evaluation without network access, with the tail worker attached when bound */
 function run(options: EvaluateOptions, env: Env): Promise<EvaluateResult> {
-  return evaluate(env.TAIL ? { ...options, tails: [env.TAIL] } : options, env)
+  return evaluate({ ...options, fetch: false, ...(env.TAIL ? { tails: [env.TAIL] } : {}) }, env)
 }
 
 // CORS headers for cross-origin requests
@@ -187,6 +198,10 @@ export default {
               ? importsParam.split(',').map((s) => s.trim())
               : [importsParam]
           }
+          const notPackage = imports?.find((name) => !parseImportSpecifier(name))
+          if (notPackage !== undefined) {
+            return errorResponse(request, url, `imports takes npm packages only, not ${notPackage}`)
+          }
 
           const options: EvaluateOptions = {
             script: script || undefined,
@@ -225,7 +240,7 @@ export default {
           description: 'Secure code execution in sandboxed Cloudflare Workers',
           endpoints: {
             'GET /?script=...': 'Execute code via query params',
-            'POST /': 'Execute code via JSON body (EvaluateOptions)',
+            'POST /': `Execute code via JSON body: ${Object.keys(POST_OPTIONS).join(', ')}`,
             'GET /health': 'Health check',
           },
           tryIt: {
@@ -254,10 +269,8 @@ export default {
             post: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"script":"return 1 + 1"}'`,
             dependencies: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"script":"import { chunk } from \\"lodash\\"; return chunk([1,2,3,4,5,6],2)","dependencies":{"lodash":"4.17.21"}}'`,
             moduleAndScript: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"module":"import dayjs from \\"dayjs\\"; export const today = () => dayjs().format(\\"YYYY-MM-DD\\")","script":"return today()","dependencies":{"dayjs":"1.11.10"}}'`,
-            limits: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"script":"return Buffer.from(\\"hi\\").toString(\\"base64\\")","compatibilityFlags":["nodejs_compat"],"limits":{"cpuMs":50,"subRequests":2}}'`,
-            allowlist: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"script":"return (await fetch(\\"https://example.com\\")).status","fetch":["example.com"]}'`,
+            limits: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"script":"return Buffer.from(\\"hi\\").toString(\\"base64\\")","compatibilityFlags":["nodejs_compat"],"limits":{"cpuMs":50}}'`,
             jsx: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"script":"const h = (t, p, ...c) => ({ t, p, c }); return <div id=\\"x\\">hi</div>"}'`,
-            cached: `curl -X POST ${baseUrl} -H 'Content-Type: application/json' -d '{"module":"let n = 0; export const inc = () => ++n","script":"return inc()","isolation":"cached"}'`,
           },
         },
         { headers: corsHeaders }
@@ -267,8 +280,7 @@ export default {
     // Execute code endpoint (POST)
     if (request.method === 'POST') {
       try {
-        const body = (await request.json()) as Partial<EvaluateOptions> & { code?: string }
-        const options = optionsFromBody(body)
+        const options = optionsFromBody(await request.json())
 
         // Validate that at least one of script/module/tests is provided
         if (!options.script && !options.module && !options.tests) {

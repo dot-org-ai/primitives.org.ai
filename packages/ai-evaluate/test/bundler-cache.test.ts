@@ -1,15 +1,15 @@
 /** The bundler's caches serve every caller of a host, so no caller may decide what another receives. */
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { CreateWorker } from '../src/bundler.js'
 
 // Stands in for two inputs that someone made to have the same short hash
 vi.mock('../src/shared.js', async (original) => ({
-  ...(await original<typeof import('../src/shared.js')>()),
+  ...(await original<object>()),
   cyrb53: () => 'same',
 }))
 
 const { BUNDLER_ENTRY, clearBundlerCache, resolveImports } = await import('../src/bundler.js')
-type CreateWorker = import('../src/bundler.js').CreateWorker
 
 const LODASH = { lodash: '4.17.21' }
 

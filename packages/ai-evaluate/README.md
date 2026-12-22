@@ -81,6 +81,11 @@ curl -X POST https://eval.workers.do \
 # {"success":true,"value":"2026-01-25","logs":[],"duration":35}
 ```
 
+This API does not identify its callers, so scripts there have no network access,
+and options such as `isolation`, `facet` and `fetch` are refused. They work in a
+Worker of your own; read the notes at the top of
+[`example/src/index.ts`](./example/src/index.ts) before you offer them to others.
+
 ### Deploy Your Own
 
 ```bash

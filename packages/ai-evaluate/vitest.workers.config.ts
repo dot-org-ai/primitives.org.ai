@@ -10,7 +10,10 @@
  * The Node pool (`vitest.config.ts`) excludes this directory.
  */
 import { cloudflareTest } from '@cloudflare/vitest-pool-workers'
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+
+const source = (file: string) => fileURLToPath(new URL(`./src/${file}`, import.meta.url))
 
 /** Wrangler config for the workers pool, relative to this file */
 export const WRANGLER_TEST_CONFIG_PATH = './test/workers/wrangler.test.jsonc'
@@ -20,6 +23,13 @@ export const WORKERS_TEST_INCLUDE = ['test/workers/**/*.test.ts']
 
 export default defineConfig({
   plugins: [cloudflareTest({ wrangler: { configPath: WRANGLER_TEST_CONFIG_PATH } })],
+  resolve: {
+    // The example imports this package by name
+    alias: [
+      { find: /^ai-evaluate$/, replacement: source('index.ts') },
+      { find: /^ai-evaluate\/worker$/, replacement: source('worker.ts') },
+    ],
+  },
   test: {
     // CRITICAL: Limit concurrency to prevent resource exhaustion (one workerd)
     maxConcurrency: 1,
