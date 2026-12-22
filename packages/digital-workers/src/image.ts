@@ -17,6 +17,8 @@
  * @module
  */
 
+import { getEnv } from './env.js'
+
 /**
  * Available image style presets
  */
@@ -63,6 +65,8 @@ export interface ImageOptions {
   seed?: number
   /** Additional model-specific parameters */
   parameters?: Record<string, unknown>
+  /** Image gateway base URL (falls back to the AI_GATEWAY_URL, then IMAGE_GATEWAY_URL env) */
+  gatewayUrl?: string
 }
 
 /**
@@ -108,6 +112,8 @@ export interface VariationOptions {
   model?: string
   /** Output format */
   format?: ImageFormat
+  /** Image gateway base URL (falls back to the AI_GATEWAY_URL, then IMAGE_GATEWAY_URL env) */
+  gatewayUrl?: string
 }
 
 /**
@@ -126,6 +132,8 @@ export interface EditOptions {
   n?: number
   /** Output format */
   format?: ImageFormat
+  /** Image gateway base URL (falls back to the AI_GATEWAY_URL, then IMAGE_GATEWAY_URL env) */
+  gatewayUrl?: string
 }
 
 /**
@@ -140,6 +148,8 @@ export interface UpscaleOptions {
   format?: ImageFormat
   /** Denoise level (0-1) */
   denoise?: number
+  /** Image gateway base URL (falls back to the AI_GATEWAY_URL, then IMAGE_GATEWAY_URL env) */
+  gatewayUrl?: string
 }
 
 /**
@@ -184,26 +194,38 @@ const DEFAULTS = {
   n: 1,
 }
 
-// Declare process for environments where it exists (Node.js)
-declare const process: { env?: Record<string, string | undefined> } | undefined
+/**
+ * Resolve the image gateway base URL from options or environment
+ */
+function resolveGatewayUrl(gatewayUrl?: string): string {
+  const baseUrl = (gatewayUrl || getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL'))?.replace(
+    /\/+$/,
+    ''
+  )
+  if (!baseUrl) {
+    throw new Error(
+      'No image gateway URL configured. ' +
+        'Pass options.gatewayUrl or set AI_GATEWAY_URL or IMAGE_GATEWAY_URL.'
+    )
+  }
+  return baseUrl
+}
 
 /**
- * Get environment variable safely (works in both Node.js and Workers)
+ * Reject source images that are neither HTTP nor data URLs
  */
-function getEnv(key: string): string | undefined {
-  if (typeof process !== 'undefined' && process?.env) {
-    return process.env[key]
+function assertImageUrl(imageUrl: string): void {
+  if (!imageUrl.startsWith('http') && !imageUrl.startsWith('data:')) {
+    throw new Error('Invalid image URL format. Must be an HTTP URL or data URL.')
   }
-  return undefined
 }
 
 /**
  * Get the image generation endpoint based on model
  */
-function getImageEndpoint(model: string): string {
+function getImageEndpoint(model: string, gatewayUrl?: string): string {
   // Route to appropriate worker based on model
-  const baseUrl =
-    getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL') || 'https://image.workers.do'
+  const baseUrl = resolveGatewayUrl(gatewayUrl)
 
   if (model.startsWith('dall-e') || model.startsWith('openai/')) {
     return `${baseUrl}/openai/images/generations`
@@ -320,10 +342,11 @@ export async function image(
     negativePrompt,
     seed,
     parameters = {},
+    gatewayUrl,
   } = options
 
   const enhancedPrompt = enhancePrompt(prompt, style)
-  const endpoint = getImageEndpoint(model)
+  const endpoint = getImageEndpoint(model, gatewayUrl)
 
   // Build the request payload
   const payload: Record<string, unknown> = {
@@ -449,11 +472,12 @@ image.variations = async function variations(
     size = DEFAULTS.size,
     model = 'dall-e-2', // DALL-E 2 supports variations
     format = DEFAULTS.format,
+    gatewayUrl,
   } = options
 
-  const baseUrl =
-    getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL') || 'https://image.workers.do'
-  const endpoint = `${baseUrl}/openai/images/variations`
+  // Fail on bad input or missing configuration before any request
+  assertImageUrl(imageUrl)
+  const endpoint = `${resolveGatewayUrl(gatewayUrl)}/openai/images/variations`
 
   // Build form data for image upload
   const formData = new FormData()
@@ -463,12 +487,10 @@ image.variations = async function variations(
     const imageResponse = await fetch(imageUrl)
     const imageBlob = await imageResponse.blob()
     formData.append('image', imageBlob, 'image.png')
-  } else if (imageUrl.startsWith('data:')) {
+  } else {
     // Handle base64 data URL
     const blob = base64ToBlob(imageUrl)
     formData.append('image', blob, 'image.png')
-  } else {
-    throw new Error('Invalid image URL format. Must be an HTTP URL or data URL.')
   }
 
   formData.append('n', String(count))
@@ -549,11 +571,12 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
     model = 'dall-e-2', // DALL-E 2 supports edits
     n = 1,
     format = DEFAULTS.format,
+    gatewayUrl,
   } = options
 
-  const baseUrl =
-    getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL') || 'https://image.workers.do'
-  const endpoint = `${baseUrl}/openai/images/edits`
+  // Fail on bad input or missing configuration before any request
+  assertImageUrl(imageUrl)
+  const endpoint = `${resolveGatewayUrl(gatewayUrl)}/openai/images/edits`
 
   const formData = new FormData()
 
@@ -562,11 +585,9 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
     const imageResponse = await fetch(imageUrl)
     const imageBlob = await imageResponse.blob()
     formData.append('image', imageBlob, 'image.png')
-  } else if (imageUrl.startsWith('data:')) {
+  } else {
     const blob = base64ToBlob(imageUrl)
     formData.append('image', blob, 'image.png')
-  } else {
-    throw new Error('Invalid image URL format. Must be an HTTP URL or data URL.')
   }
 
   // Add mask if provided
@@ -651,10 +672,15 @@ image.upscale = async function upscale(
 ): Promise<UpscaleResult> {
   const startTime = Date.now()
 
-  const { scale = 2, model = 'real-esrgan', format = DEFAULTS.format, denoise } = options
+  const {
+    scale = 2,
+    model = 'real-esrgan',
+    format = DEFAULTS.format,
+    denoise,
+    gatewayUrl,
+  } = options
 
-  const baseUrl =
-    getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL') || 'https://image.workers.do'
+  const baseUrl = resolveGatewayUrl(gatewayUrl)
   const endpoint = `${baseUrl}/upscale`
 
   const payload: Record<string, unknown> = {

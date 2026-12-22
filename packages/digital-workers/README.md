@@ -263,6 +263,21 @@ const policy = createEscalationPolicy({
 const engine = createEscalationEngine(policy)
 ```
 
+### Image and Video Gateways
+
+`image()` and `video()` send requests to a gateway you configure. There is no default host.
+
+```typescript
+await image('A quiet harbor', { gatewayUrl: 'https://images.example.com' })
+```
+
+| Primitive | Settings, in order of precedence |
+| --- | --- |
+| `image()` | `gatewayUrl`, `AI_GATEWAY_URL`, `IMAGE_GATEWAY_URL` |
+| `video()` | `gatewayUrl`, `VIDEO_WORKER_URL` (complete endpoint), `VIDEO_GATEWAY_URL` |
+
+Without a gateway, image calls reject and video calls return a result with `status: 'failed'`.
+
 ### Agent Communication
 
 Direct agent-to-agent messaging:
