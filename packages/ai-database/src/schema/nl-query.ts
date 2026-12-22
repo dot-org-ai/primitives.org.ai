@@ -159,7 +159,7 @@ export async function executeNLQuery<T>(
 
   const provider = await resolveProvider()
   const results: T[] = []
-  const { applyFilters } = await import('./nl-query-generator.js')
+  const { applyFilters, applyTimeRange } = await import('./nl-query-generator.js')
 
   for (const typeName of plan.types) {
     let typeResults = plan.search
@@ -169,6 +169,9 @@ export async function executeNLQuery<T>(
     if (plan.filters && Object.keys(plan.filters).length > 0) {
       typeResults = applyFilters(typeResults, plan.filters)
     }
+    if (plan.timeRange) {
+      typeResults = applyTimeRange(typeName, typeResults, plan.timeRange)
+    }
 
     results.push(...(typeResults as T[]))
   }
@@ -177,7 +180,12 @@ export async function executeNLQuery<T>(
     interpretation: plan.interpretation,
     confidence: plan.confidence,
     results,
-    query: JSON.stringify({ types: plan.types, filters: plan.filters, search: plan.search }),
+    query: JSON.stringify({
+      types: plan.types,
+      filters: plan.filters,
+      search: plan.search,
+      timeRange: plan.timeRange,
+    }),
   }
 }
 

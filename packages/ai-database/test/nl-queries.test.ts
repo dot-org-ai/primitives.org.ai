@@ -518,7 +518,7 @@ describe('Natural Language Query Execution', () => {
       const mockGenerator: NLQueryGenerator = vi.fn(
         async (): Promise<NLQueryPlan> => ({
           types: ['Lead'],
-          timeRange: { since: lastMonth, until: now },
+          timeRange: { since: lastMonth },
           interpretation: 'Find leads closed this month',
           confidence: 0.9,
         })
@@ -538,7 +538,7 @@ describe('Natural Language Query Execution', () => {
 
       const result = await db.Lead`who closed deals this month?`
 
-      expect(result).toBeDefined()
+      expect(result.results).toHaveLength(1)
       expect(result.interpretation).toContain('this month')
     })
 
