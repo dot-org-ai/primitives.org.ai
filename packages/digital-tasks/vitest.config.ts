@@ -18,6 +18,16 @@ export default defineWorkersConfig({
           durableObjects: {
             TASK_STATE: 'TaskStateDO',
           },
+          // The one scope that open() serves
+          bindings: {
+            TASK_SCOPE: {
+              tenant: 'test-tenant',
+              env: 'test',
+              ns: 'shop',
+              branch: 'main',
+              variant: 'control',
+            },
+          },
         },
       },
     },

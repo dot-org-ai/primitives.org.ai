@@ -17,6 +17,16 @@ export default defineWorkersConfig({
           durableObjects: {
             HUMAN_REVIEW_STATE: 'HumanReviewStateDO',
           },
+          // The one scope that open() serves
+          bindings: {
+            HUMAN_REVIEW_SCOPE: {
+              tenant: 'test-tenant',
+              env: 'test',
+              ns: 'shop',
+              branch: 'main',
+              variant: 'control',
+            },
+          },
         },
       },
     },

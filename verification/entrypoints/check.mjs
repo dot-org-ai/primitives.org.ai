@@ -37,6 +37,7 @@ ${services
   .map(({ name, module }) => `export { ${name} } from ${JSON.stringify(module)}`)
   .join('\n')}
 export { TaskStateDO } from ${JSON.stringify(root + 'digital-tasks/dist/worker.js')}
+export { HumanReviewStateDO } from ${JSON.stringify(root + 'human-in-the-loop/dist/worker.js')}
 
 const attempt = async (call) => {
   try {
@@ -65,12 +66,26 @@ export default {
   },
 }
 `
+// Tasks and reviews refuse to open without a tenant scope
+const scope = {
+  tenant: 'test-tenant',
+  env: 'test',
+  ns: 'shop',
+  branch: 'main',
+  variant: 'control',
+}
 const config = {
   name: 'entrypoints-test',
   main: 'worker.mjs',
   compatibility_date: '2026-12-03',
-  durable_objects: { bindings: [{ name: 'TASK_STATE', class_name: 'TaskStateDO' }] },
-  migrations: [{ tag: 'v1', new_sqlite_classes: ['TaskStateDO'] }],
+  vars: { TASK_SCOPE: scope, HUMAN_REVIEW_SCOPE: scope },
+  durable_objects: {
+    bindings: [
+      { name: 'TASK_STATE', class_name: 'TaskStateDO' },
+      { name: 'HUMAN_REVIEW_STATE', class_name: 'HumanReviewStateDO' },
+    ],
+  },
+  migrations: [{ tag: 'v1', new_sqlite_classes: ['TaskStateDO', 'HumanReviewStateDO'] }],
 }
 
 // Inside the workspace, so that workerd finds esbuild
