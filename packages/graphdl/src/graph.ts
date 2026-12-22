@@ -402,7 +402,7 @@ function parseField(name: string, definition: string | [string], noun?: NounCont
   }
 
   // Resolve type aliases (e.g., bool -> boolean)
-  if (type in TYPE_ALIASES) {
+  if (Object.hasOwn(TYPE_ALIASES, type)) {
     type = TYPE_ALIASES[type]!
   }
 
