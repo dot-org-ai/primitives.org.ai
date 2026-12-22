@@ -28,7 +28,6 @@ const notForNode = new Map([
   ['ai-evaluate/static/index.mjs', /'capnweb\.js'/],
   // Only runs inside Vitest
   ['ai-database/tests', /^Vitest failed to access its internal state/],
-  ['ai-props/client', worker],
   ['ai-props/rpc', worker],
   ['ai-props/worker', worker],
   ['ai-providers/worker', worker],
