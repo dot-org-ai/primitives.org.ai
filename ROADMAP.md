@@ -56,7 +56,7 @@ This repository holds no evidence of production use, so nothing below is called 
 
 Open P0 and P1 bugs on 22 December 2026. `bd show <id>` has the details.
 
-- **aip-v9fb**: nine packages cannot be installed from npm, because the old versions there need types that the published `org.ai` lacks. This is fixed here and reaches npm with the next release.
+- **aip-v9fb**: nine packages cannot be installed from npm, because they need `org.ai` 0.0.1, which was published with `workspace:` ranges that npm cannot install. This is fixed here and reaches npm with the next release.
 - **aip-43bj**: `ai-evaluate` is at 3.0.0 here and 2.4.0 on npm. Its next version is not decided.
 
 ## Done from the earlier roadmap

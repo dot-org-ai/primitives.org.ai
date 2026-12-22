@@ -7,4 +7,4 @@ store, the tasks written before it stayed changed. The Durable Object could then
 again, which made every task in its scope unreachable.
 
 This does not repair an object that is already in that state. It still fails to start, with
-`SQLITE_TOOBIG`.
+`SQLITE_TOOBIG`, so every task in that scope stays unreachable after you upgrade.
