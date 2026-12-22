@@ -170,7 +170,12 @@ async function listWAL(r2: SnapshotBucket, namespace: string, from?: number): Pr
     }
     cursor = page.truncated ? page.cursor : undefined
   } while (cursor)
-  return objects.sort((a, b) => comparePositions(a, b) || (a.key < b.key ? -1 : 1))
+  return objects.sort(
+    (a, b) =>
+      comparePositions(a, b) ||
+      Number(a.compacted) - Number(b.compacted) ||
+      (a.key < b.key ? -1 : 1)
+  )
 }
 
 /** Which entries a stored snapshot covers. Undefined if there is none, or if it does not say. */
@@ -435,13 +440,15 @@ export async function compactWAL(
   )
   const last = old.at(-1)
   if (!last) return 0
-  if (last === objects.at(-1)) {
-    // Something must stay to tell a writer whose clock is behind where the WAL ended
+  if (old.length === objects.length) {
+    // Something must stay to tell a writer whose clock is behind where the WAL ended. A marker comes
+    // after the entries of its position, so one that is not last has a later object to replace it.
     if (last.compacted) {
       old.pop()
     } else {
+      // z: after every writer, so that a list that is under way finds the marker or the entry
       await r2.put(
-        `wal/${namespace}/${formatPosition(last)}_compacted.json`,
+        `wal/${namespace}/${formatPosition(last)}_z_compacted.json`,
         JSON.stringify({ type: 'compacted' })
       )
     }

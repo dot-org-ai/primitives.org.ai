@@ -152,6 +152,42 @@ describe('snapshots and the WAL', () => {
     expect(await keys()).toHaveLength(1)
   })
 
+  for (const fault of ['a delete failed', 'another compaction ran before the delete'])
+    it(`keep their marker when ${fault}`, async () => {
+      // A writer whose id sorts after the name of the marker
+      vi.resetModules()
+      const id = vi.spyOn(crypto, 'randomUUID')
+      id.mockReturnValueOnce('ffffffff-ffff-4fff-bfff-ffffffffffff')
+      const late = (await import('../src/r2-persistence.js')).appendWAL
+      await late(r2(), ns, set(1))
+      id.mockRestore()
+      const first = await snapshot(T + 10)
+
+      let failed = false
+      const bucket = {
+        get: (key: string, options?: R2GetOptions) => r2().get(key, options),
+        put: (key: string, value: string) => r2().put(key, value),
+        list: (options: R2ListOptions) => r2().list(options),
+        delete: async (batch: string[]) => {
+          if (!failed) {
+            failed = true
+            if (fault === 'a delete failed') throw new Error('R2 is down')
+            await compactWAL(r2(), ns)
+          }
+          await r2().delete(batch)
+        },
+      } as unknown as R2Bucket
+      await compactWAL(bucket, ns).catch(() => {})
+      expect(failed).toBe(true)
+      await compactWAL(r2(), ns)
+      expect(await keys()).toEqual([expect.stringContaining('compacted')])
+
+      await append(2, T - 5_000)
+      expect(await replayed(first)).toEqual([2])
+      expect(await compactWAL(r2(), ns)).toBe(0)
+      expect(await replayed()).toEqual([2])
+    })
+
   it('delete nothing without a snapshot that covers it', async () => {
     for (const n of [1, 2, 3]) await append(n, T + n)
     expect(await compactWAL(r2(), ns)).toBe(0)
