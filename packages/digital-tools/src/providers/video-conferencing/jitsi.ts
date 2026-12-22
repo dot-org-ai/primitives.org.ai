@@ -18,6 +18,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
+import { signJwt } from '../signing.js'
 
 const DEFAULT_JITSI_SERVER = 'https://meet.jit.si'
 
@@ -32,7 +33,7 @@ export const jitsiInfo: ProviderInfo = {
   website: 'https://jitsi.org',
   docsUrl: 'https://jitsi.github.io/handbook/docs/devops-guide/devops-guide-docker',
   requiredConfig: [],
-  optionalConfig: ['serverUrl', 'jwtSecret'],
+  optionalConfig: ['serverUrl', 'hostId', 'jwtSecret', 'jwtAppId', 'jwtAudience', 'jwtSubject'],
 }
 
 /**
@@ -59,6 +60,9 @@ interface StoredMeeting {
 export function createJitsiProvider(config: ProviderConfig): VideoConferencingProvider {
   let serverUrl: string
   let jwtSecret: string | undefined
+  let jwtAppId: string | undefined
+  let jwtAudience: string | undefined
+  let jwtSubject: string
   let hostId: string
 
   // In-memory storage for meetings
@@ -81,50 +85,32 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
   }
 
   /**
-   * Generate JWT token for secure Jitsi meeting (if JWT is enabled)
+   * Build the join URL for a room, with a signed token if a secret is configured
+   *
+   * The token stays valid for an hour after the planned end of the meeting.
+   *
+   * @see https://github.com/jitsi/lib-jitsi-meet/blob/master/doc/tokens.md
    */
-  function generateJWT(roomName: string, moderator: boolean = true): string | undefined {
-    if (!jwtSecret) {
-      return undefined
-    }
+  async function buildJoinUrl(
+    roomName: string,
+    { startTime, duration = 60 }: Pick<CreateMeetingOptions, 'startTime' | 'duration'>
+  ): Promise<string> {
+    const url = `${serverUrl}/${roomName}`
+    if (!jwtSecret) return url
 
-    // Note: In production, you would use a proper JWT library
-    // This is a simplified placeholder
-    // In real implementation, use jsonwebtoken package
-    const header = {
-      alg: 'HS256',
-      typ: 'JWT',
-    }
-
-    const payload = {
-      context: {
-        user: {
-          moderator,
-          id: hostId,
-        },
+    const start = Math.max(Date.now(), startTime?.getTime() ?? 0)
+    const token = await signJwt(
+      {
+        iss: jwtAppId,
+        aud: jwtAudience,
+        sub: jwtSubject,
+        room: roomName,
+        exp: Math.floor(start / 1000) + duration * 60 + 3600,
+        context: { user: { id: hostId, moderator: true } },
       },
-      aud: 'jitsi',
-      iss: 'jitsi',
-      sub: serverUrl.replace(/^https?:\/\//, ''),
-      room: roomName,
-      exp: Math.floor(Date.now() / 1000) + 3600, // 1 hour expiry
-    }
-
-    // This is a placeholder - in real implementation use proper JWT signing
-    return `${btoa(JSON.stringify(header))}.${btoa(JSON.stringify(payload))}.signature`
-  }
-
-  /**
-   * Build join URL for a Jitsi room
-   */
-  function buildJoinUrl(roomName: string, jwt?: string): string {
-    let url = `${serverUrl}/${roomName}`
-
-    if (jwt) {
-      url += `?jwt=${jwt}`
-    }
-
-    return url
+      jwtSecret
+    )
+    return `${url}?jwt=${token}`
   }
 
   /**
@@ -158,6 +144,15 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
 
       // Remove trailing slash from server URL
       serverUrl = serverUrl.replace(/\/$/, '')
+
+      if (jwtSecret === undefined) return
+      if (!jwtSecret) throw new Error('Jitsi jwtSecret must not be empty')
+
+      // The server rejects a token unless its issuer is the configured app ID
+      jwtAppId = cfg['jwtAppId'] as string | undefined
+      if (!jwtAppId) throw new Error('Jitsi jwtAppId is required when jwtSecret is set')
+      jwtAudience = (cfg['jwtAudience'] as string) || jwtAppId
+      jwtSubject = (cfg['jwtSubject'] as string) || new URL(serverUrl).hostname
     },
 
     async healthCheck(): Promise<ProviderHealth> {
@@ -196,8 +191,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
     async createMeeting(meeting: CreateMeetingOptions): Promise<MeetingData> {
       const id = `jitsi-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
       const roomName = generateRoomName(meeting.topic)
-      const jwt = generateJWT(roomName, true)
-      const joinUrl = buildJoinUrl(roomName, jwt)
+      const joinUrl = await buildJoinUrl(roomName, meeting)
 
       const storedMeeting: StoredMeeting = {
         id,
@@ -241,12 +235,9 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
       if (updates.agenda !== undefined) meeting.agenda = updates.agenda
       if (updates.password !== undefined) meeting.password = updates.password
 
-      // If topic changed, regenerate room name and URL
-      if (updates.topic) {
-        meeting.roomName = generateRoomName(updates.topic)
-        const jwt = generateJWT(meeting.roomName, true)
-        meeting.joinUrl = buildJoinUrl(meeting.roomName, jwt)
-      }
+      // A new topic changes the room, and a new time changes the token expiry
+      if (updates.topic) meeting.roomName = generateRoomName(updates.topic)
+      meeting.joinUrl = await buildJoinUrl(meeting.roomName, meeting)
 
       meetings.set(meetingId, meeting)
 
