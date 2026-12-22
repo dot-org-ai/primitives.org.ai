@@ -48,6 +48,7 @@ const routes: [method: string, path: string, body?: string][] = [
   ['GET', '/things?noun=Post'],
   ['GET', '/things/one'],
   ['PATCH', '/things/one', json({ data: { title: 'Changed' } })],
+  ['PUT', '/things/one', json({ noun: 'Post', data: { title: 'Replaced' } })],
   ['GET', '/search?q=Secret'],
   ['POST', '/actions', json({ verb: 'write', subject: 'one', object: 'two' })],
   ['GET', '/actions'],
@@ -61,7 +62,7 @@ const routes: [method: string, path: string, body?: string][] = [
   ['POST', '/batch/actions', json({ actions: [{ verb: 'write' }] })],
   ['DELETE', '/things/one'],
   // Not routes. They must be refused in the same way, before the object sees them.
-  ['PUT', '/things/one', json({ data: {} })],
+  ['PUT', '/nouns/Post', json({ name: 'Post' })],
   ['OPTIONS', '/things'],
   ['HEAD', '/things/one'],
   ['GET', '/'],

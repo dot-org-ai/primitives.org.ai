@@ -328,12 +328,17 @@ export interface DigitalObjectsProvider {
   listVerbs(): Promise<Verb[]>
 
   // Things
-  /** Rejects an id that exists, whatever its noun. Use update() to change a thing. */
+  /** Rejects an id that exists, whatever its noun. Use update() or put() to change a thing. */
   create<T>(noun: string, data: T, id?: string, options?: ValidationOptions): Promise<Thing<T>>
   get<T>(id: string): Promise<Thing<T> | null>
   list<T>(noun: string, options?: ListOptions): Promise<Thing<T>[]>
   find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]>
   update<T>(id: string, data: Partial<T>, options?: ValidationOptions): Promise<Thing<T>>
+  /**
+   * Creates the thing with this id, or replaces all of it, including its noun and creation time.
+   * Must be atomic: if it fails, the old thing stays. `putThing()` also works without this method.
+   */
+  put?<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>>
   delete(id: string): Promise<boolean>
   search<T>(query: string, options?: ListOptions): Promise<Thing<T>[]>
 

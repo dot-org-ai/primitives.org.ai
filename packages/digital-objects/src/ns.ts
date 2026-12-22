@@ -39,6 +39,7 @@ import {
   NounDefinitionSchema,
   VerbDefinitionSchema,
   CreateThingSchema,
+  PutThingSchema,
   UpdateThingSchema,
   PerformActionSchema,
   BatchCreateThingsSchema,
@@ -80,6 +81,11 @@ function actionFromRow<T>(row: Record<string, unknown>): Action<T> {
     createdAt: new Date(row['created_at'] as number),
     completedAt: row['completed_at'] == null ? undefined : new Date(row['completed_at'] as number),
   }
+}
+
+/** Now, but not before the thing was created: see CreationTimes */
+function updateTime({ createdAt }: Thing<unknown>): number {
+  return Math.max(Date.now(), createdAt.getTime())
 }
 
 /**
@@ -319,6 +325,14 @@ export class NS implements DigitalObjectsProvider {
         const rawBody = await request.json()
         const { data } = UpdateThingSchema.parse(rawBody)
         const thing = await this.update(id, data)
+        return Response.json(thing)
+      }
+
+      if (path.startsWith('/things/') && method === 'PUT') {
+        const id = decodeURIComponent(path.slice('/things/'.length))
+        const rawBody = await request.json()
+        const { noun, data } = PutThingSchema.parse(rawBody)
+        const thing = await this.put(noun, data, id)
         return Response.json(thing)
       }
 
@@ -837,7 +851,7 @@ export class NS implements DigitalObjectsProvider {
       validateData(updated as Record<string, unknown>, nounDef?.schema, options)
     }
 
-    const now = Date.now()
+    const now = updateTime(existing)
 
     this.sql.exec(
       `UPDATE things SET data = ?, updated_at = ? WHERE id = ?`,
@@ -851,6 +865,33 @@ export class NS implements DigitalObjectsProvider {
       data: updated,
       updatedAt: new Date(now),
     }
+  }
+
+  async put<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>> {
+    await this.ensureInitialized()
+
+    if (options?.validate) {
+      const nounDef = await this.getNoun(noun)
+      validateData(data as Record<string, unknown>, nounDef?.schema, options)
+    }
+
+    // One statement, so a failure leaves the old thing
+    const existing = this.readThing(id)
+    if (existing) this.creationTimes.deleted(id, existing.createdAt)
+    const now = this.creationTimes.next(id)
+    this.sql.exec(
+      `INSERT INTO things (id, noun, data, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET noun = excluded.noun, data = excluded.data,
+         created_at = excluded.created_at, updated_at = excluded.updated_at`,
+      id,
+      noun,
+      JSON.stringify(data),
+      now,
+      now
+    )
+
+    return { id, noun, data, createdAt: new Date(now), updatedAt: new Date(now) }
   }
 
   async delete(id: string): Promise<boolean> {
@@ -1097,7 +1138,6 @@ export class NS implements DigitalObjectsProvider {
 
     await this.ensureInitialized()
 
-    const now = Date.now()
     const results: Thing<T>[] = []
 
     // All or nothing: a throw inside rolls the batch back
@@ -1105,6 +1145,7 @@ export class NS implements DigitalObjectsProvider {
       for (const { id, data } of updates) {
         const existing = this.readThing<T>(id)
         if (!existing) throw new NotFoundError('Thing', id)
+        const now = updateTime(existing)
 
         const updated = { ...existing.data, ...data } as T
         this.sql.exec(

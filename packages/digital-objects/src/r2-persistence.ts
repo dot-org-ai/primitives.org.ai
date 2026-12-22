@@ -5,6 +5,7 @@
  * using Cloudflare R2 object storage.
  */
 
+import { putThing } from './put-thing.js'
 import type { DigitalObjectsProvider, Noun, Verb, Thing, Action } from './types.js'
 
 // The root entry point also serves ordinary Node consumers. Expose only
@@ -27,17 +28,6 @@ export interface Snapshot {
   verbs: Verb[]
   things: Thing<unknown>[]
   actions: Action<unknown>[]
-}
-
-/** Create a thing, or replace the one with this id: create() rejects an id that exists. */
-async function putThing(
-  provider: DigitalObjectsProvider,
-  noun: string,
-  data: unknown,
-  id: string
-): Promise<void> {
-  await provider.delete(id)
-  await provider.create(noun, data, id)
 }
 
 /**

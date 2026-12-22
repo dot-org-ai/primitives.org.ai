@@ -207,15 +207,29 @@ export class MemoryProvider implements DigitalObjectsProvider {
       throw new ConflictError(`create ${noun}/${thingId}: Entity already exists`)
     }
 
-    const now = this.creationTimes.next(thingId)
+    return this.insert(noun, data, thingId)
+  }
+
+  async put<T>(noun: string, data: T, id: string, options?: ValidationOptions): Promise<Thing<T>> {
+    if (options?.validate) {
+      validateData(data as Record<string, unknown>, this.nouns.get(noun)?.schema, options)
+    }
+
+    const existing = this.things.get(id)
+    if (existing) this.creationTimes.deleted(id, existing.createdAt)
+    return this.insert(noun, data, id)
+  }
+
+  private insert<T>(noun: string, data: T, id: string): Thing<T> {
+    const now = this.creationTimes.next(id)
     const thing: Thing<T> = {
-      id: thingId,
+      id,
       noun,
       data,
       createdAt: new Date(now),
       updatedAt: new Date(now),
     }
-    this.things.set(thing.id, thing as Thing)
+    this.things.set(id, thing as Thing)
     return thing
   }
 
