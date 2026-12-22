@@ -5417,3 +5417,13 @@ matrix of valid profiles plus dormant wrong-kind, same output wrong
 import owner, path/namespace incidence tampering. No runtime AST
 changes; add integrated design only where checks independently
 re-derive actual evidence, not a generic index of passing tests.
+
+Protected caller borrow prepared scoped 20s terminal **1172/1173**
+across 424 files; sole unchanged historical authored-mock provenance
+baseline. No duplicate audit full run. Next approved read-only
+Program admission/route projection limited to selected existing
+named/reexport/star/namespace and call/construct/borrow/async roles.
+Membership/use are descriptive static facts, not authority; exact
+original AST vs artifact must be checked independently.
+Independent held corpus awaits implementation schema; no source or
+runtime widening and no duplicate extractor.
