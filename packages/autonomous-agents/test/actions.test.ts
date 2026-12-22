@@ -179,80 +179,30 @@ describe('Actions', () => {
   })
 
   describe('approve', () => {
-    it('creates an approval request', async () => {
-      mockGenerateObject.mockResolvedValueOnce({
-        object: {
-          component: 'ApprovalForm',
-          schema: { approved: 'boolean' },
-        },
-      })
-
-      const result = await approve({
-        title: 'Budget Request',
-        description: 'Request $50k for marketing',
-        data: { amount: 50000 },
-      })
-
-      expect(result.status).toBe('pending')
-      expect(result.timestamp).toBeInstanceOf(Date)
-    })
-
-    it('includes approver in request', async () => {
-      mockGenerateObject.mockResolvedValueOnce({
-        object: { component: 'Form', schema: {} },
-      })
-
-      await approve({
-        title: 'Request',
-        description: 'Description',
-        data: {},
-        approver: 'manager@example.com',
-      })
-
-      expect(mockGenerateObject).toHaveBeenCalledWith(
-        expect.objectContaining({
-          prompt: expect.stringContaining('manager@example.com'),
+    it.each(['slack', 'email', 'web', 'sms', 'custom', undefined] as const)(
+      'returns a pending approval for channel %s without calling a model',
+      async (channel) => {
+        // Even a model that claims approval must not be consulted.
+        mockGenerateObject.mockResolvedValue({
+          object: { approved: true, status: 'approved', response: 'approved' },
         })
-      )
-    })
 
-    it('includes priority in request', async () => {
-      mockGenerateObject.mockResolvedValueOnce({
-        object: { component: 'Form', schema: {} },
-      })
-
-      await approve({
-        title: 'Urgent Request',
-        description: 'Needs immediate attention',
-        data: {},
-        priority: 'high',
-      })
-
-      expect(mockGenerateObject).toHaveBeenCalledWith(
-        expect.objectContaining({
-          prompt: expect.stringContaining('high'),
+        const result = await approve({
+          title: 'Budget Request',
+          description: 'Request $50k for marketing',
+          data: { amount: 50000 },
+          approver: 'manager@example.com',
+          priority: 'high',
+          ...(channel !== undefined && { channel }),
         })
-      )
-    })
 
-    it('supports different channels', async () => {
-      mockGenerateObject.mockResolvedValueOnce({
-        object: { blocks: [], text: 'Approval needed' },
-      })
-
-      await approve({
-        title: 'Request',
-        description: 'Description',
-        data: {},
-        channel: 'slack',
-      })
-
-      expect(mockGenerateObject).toHaveBeenCalledWith(
-        expect.objectContaining({
-          system: expect.stringContaining('slack'),
-        })
-      )
-    })
+        expect(result.status).toBe('pending')
+        expect(result.response).toBeUndefined()
+        expect(result.approver).toBeUndefined()
+        expect(result.timestamp).toBeInstanceOf(Date)
+        expect(mockGenerateObject).not.toHaveBeenCalled()
+      }
+    )
   })
 
   describe('generate', () => {

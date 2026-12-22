@@ -16,12 +16,7 @@ import {
 import { ask as askWorker } from 'digital-workers'
 import type { Worker, WorkerDispatcher, WorkerAskInput, WorkerAskOutput } from 'digital-workers'
 import { warnDeprecatedOnce, resetDeprecationTelemetry } from 'digital-workers/deprecation'
-import type {
-  ApprovalRequest,
-  ApprovalResult,
-  ApprovalStatus,
-  NotificationOptions,
-} from './types.js'
+import type { ApprovalRequest, ApprovalResult, NotificationOptions } from './types.js'
 import { runAsk, runDo, runDecide, runGenerate, runIs } from './ask-dispatch.js'
 
 // Re-export the shared telemetry surface so existing callers
@@ -207,79 +202,17 @@ export async function approve<TResult = unknown>(
 }
 
 /**
- * Execute approval request (internal implementation)
+ * Open an approval request (internal implementation).
+ *
+ * The result is always `pending`: nothing is delivered and nobody has decided.
+ * Only a person, or an agent acting under an explicit `approvePolicy`, may
+ * decide, so this never asks a model. To deliver the request and collect the
+ * decision, use `approve` from `digital-workers`.
  */
 export async function executeApproval<TResult = unknown>(
-  request: ApprovalRequest
+  _request: ApprovalRequest
 ): Promise<ApprovalResult<TResult>> {
-  // Generate approval UI based on channel
-  const uiSchema = getApprovalUISchema(request.channel || 'web')
-
-  const result = await generateObject({
-    model: 'sonnet',
-    schema: uiSchema,
-    system: `Generate ${request.channel || 'web'} UI/content for an approval request.`,
-    prompt: `Approval Request: ${request.title}
-
-Description: ${request.description}
-
-Data to be approved:
-${JSON.stringify(request.data, null, 2)}
-
-Priority: ${request.priority || 'medium'}
-Approver: ${request.approver || 'any authorized approver'}
-
-${
-  request.responseSchema
-    ? `Expected response format:\n${JSON.stringify(request.responseSchema)}`
-    : ''
-}
-
-Generate the appropriate UI/content to collect approval or rejection with optional notes.`,
-  })
-
-  // In a real implementation, this would:
-  // 1. Send the generated UI to the specified channel
-  // 2. Wait for human response (with timeout)
-  // 3. Return the validated response
-
-  // For now, return a pending approval with generated artifacts
-  return {
-    status: 'pending' as ApprovalStatus,
-    response: undefined,
-    timestamp: new Date(),
-  } as ApprovalResult<TResult>
-}
-
-/**
- * Get approval UI schema based on channel
- */
-function getApprovalUISchema(channel: string): SimpleSchema {
-  const schemas: Record<string, SimpleSchema> = {
-    slack: {
-      blocks: ['Slack BlockKit blocks as JSON array'],
-      text: 'Plain text fallback',
-    },
-    email: {
-      subject: 'Email subject line',
-      html: 'Email HTML body with approval buttons',
-      text: 'Plain text fallback',
-    },
-    web: {
-      component: 'React component code for approval form',
-      schema: 'JSON schema for the form fields',
-    },
-    sms: {
-      text: 'SMS message text (max 160 chars)',
-      responseFormat: 'Expected response format',
-    },
-    custom: {
-      data: 'Structured data for custom implementation',
-      instructions: 'Instructions for the approver',
-    },
-  }
-
-  return schemas[channel] || schemas['custom']!
+  return { status: 'pending', timestamp: new Date() }
 }
 
 /**

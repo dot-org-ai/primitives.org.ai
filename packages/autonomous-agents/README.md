@@ -116,7 +116,8 @@ const supervisedAgent = Agent({
   },
 })
 
-// This will request approval before executing
+// This opens a request and returns `pending`. It does not contact the supervisor.
+// To collect a decision, use `approve` from `digital-workers`.
 const approval = await supervisedAgent.approve({
   title: 'Production Deployment',
   description: 'Deploy v2.0.0 to production',
