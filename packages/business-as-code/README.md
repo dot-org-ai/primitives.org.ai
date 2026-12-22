@@ -747,7 +747,7 @@ my$.markup(100, 25) // "$125"
 - The second type parameter of `DollarExtension` states what the extension needs `$` to have. Extending a `$` without it is a type error.
 - The new `$` starts from a shallow copy of the business context. Later calls to `updateContext()` affect only the default `$`.
 
-Packages below this one can import the `DollarExtension` type from `org.ai`.
+Packages below this one can import the `DollarExtension` type from `@org.ai/types`.
 
 ### Use a Remote Client
 

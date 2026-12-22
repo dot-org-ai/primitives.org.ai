@@ -4,7 +4,7 @@
 
 import type { WorkerTeam } from './types.js'
 
-// Note: Team type is re-exported from types.ts which imports from org.ai
+// Note: Team type is re-exported from types.ts which imports from @org.ai/types
 
 /**
  * Define a team of workers

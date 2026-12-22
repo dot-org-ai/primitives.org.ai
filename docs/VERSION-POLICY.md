@@ -172,7 +172,7 @@ ai-primitives (meta)
      -> digital-objects
   -> digital-workers
      -> ai-workflows
-     -> org.ai
+     -> @org.ai/types
   -> autonomous-agents
      -> digital-workers
   -> human-in-the-loop

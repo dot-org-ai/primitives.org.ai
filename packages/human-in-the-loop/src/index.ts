@@ -80,7 +80,7 @@ export type {
   PersonNotifyHandler,
 } from './person-worker.js'
 
-// Re-export organizational types from org.ai for convenience
+// Re-export organizational types from @org.ai/types for convenience
 export type {
   // Organizational types
   Role,
@@ -90,7 +90,7 @@ export type {
   KPI,
   OKR,
   KeyResult,
-} from 'org.ai'
+} from '@org.ai/types'
 
 // Re-export business entity types from business-as-code
 export type {
@@ -162,7 +162,7 @@ export type {
   ToolsType,
   ToolboxType,
   ToolId,
-} from 'org.ai'
+} from '@org.ai/types'
 
 export {
   // Tool constants
@@ -191,7 +191,7 @@ export {
   isToolParameter,
   isToolExecutionResult,
   isToolValidationError,
-} from 'org.ai'
+} from '@org.ai/types'
 
 // Re-export Integration types and utilities
 export type {
@@ -200,7 +200,7 @@ export type {
   IntegrationStatusType,
   IntegrationCategoryType,
   IntegrationId,
-} from 'org.ai'
+} from '@org.ai/types'
 
 export {
   // Integration constants
@@ -217,7 +217,7 @@ export {
   isIntegration,
   isIntegrationId,
   createIntegration,
-} from 'org.ai'
+} from '@org.ai/types'
 
 // Re-export Capability types and utilities
 export type {
@@ -226,7 +226,7 @@ export type {
   CapabilityCategoryType,
   CapabilityLevelType,
   CapabilityId,
-} from 'org.ai'
+} from '@org.ai/types'
 
 export {
   // Capability constants
@@ -244,7 +244,7 @@ export {
   isCapabilityId,
   createCapability,
   hasCapability,
-} from 'org.ai'
+} from '@org.ai/types'
 
 // Export store implementations
 export { InMemoryHumanStore } from './store.js'
@@ -478,7 +478,7 @@ export type {
   // Human-specific type (with contact channels)
   Human as HumanType,
 
-  // Legacy aliases (deprecated - use org.ai types directly)
+  // Legacy aliases (deprecated - use @org.ai/types types directly)
   KPIs,
   OKRs,
 

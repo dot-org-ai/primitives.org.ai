@@ -40,10 +40,10 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@org.ai/types": "workspace:*",
     "ai-functions": "workspace:*",
     "digital-objects": "workspace:*",
     "digital-workers": "workspace:*",
-    "org.ai": "workspace:*",
     "rpc.do": "*",
     "zod": "^3.23.0"
   },

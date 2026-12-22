@@ -7,22 +7,22 @@
  * ## Type Migration Notes
  *
  * This package uses agent-specific types that are specialized versions of the
- * consolidated types from org.ai/types. The key differences are:
+ * consolidated types from @org.ai/types. The key differences are:
  *
  * - **Role**: Local type uses `tools?: AIFunctionDefinition[]` for executable tools,
- *   while org.ai uses `tools?: string[]` for tool name references.
+ *   while @org.ai/types uses `tools?: string[]` for tool name references.
  * - **TeamMember**: Local type uses `role: Role` (required Role object),
- *   while org.ai uses `role?: string` (optional role ID reference).
+ *   while @org.ai/types uses `role?: string` (optional role ID reference).
  * - **Goal**: Local type uses different status values ('active' | 'completed' | 'blocked' | 'cancelled')
  *   optimized for agent workflows.
  *
- * For new projects that need the canonical, interoperable types, import from 'org.ai/types'.
- * The org.ai types are re-exported with 'Org' prefix for interoperability.
+ * For new projects that need the canonical, interoperable types, import from '@org.ai/types'.
+ * The @org.ai/types types are re-exported with 'Org' prefix for interoperability.
  */
 
 import type { AIFunctionDefinition, AIGenerateOptions, SimpleSchema } from 'ai-functions'
 
-// Re-export consolidated types from org.ai/types for interoperability
+// Re-export consolidated types from @org.ai/types for interoperability
 // Use these Org-prefixed types when you need compatibility with other packages
 export type {
   Role as OrgRole,
@@ -36,7 +36,7 @@ export type {
   KPI as OrgKPI,
   OKR as OrgOKR,
   KeyResult as OrgKeyResult,
-} from 'org.ai/types'
+} from '@org.ai/types'
 
 // Re-export for use in other files
 export type { AIFunctionDefinition }
@@ -67,7 +67,7 @@ export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired'
  * This is an agent-specific role type that supports executable tool definitions.
  * For interoperability with other packages, see `OrgRole` which uses string-based tool references.
  *
- * @see OrgRole - The canonical org.ai role type with string-based tools
+ * @see OrgRole - The canonical @org.ai/types role type with string-based tools
  */
 export interface Role {
   /** Unique role identifier */
@@ -92,7 +92,7 @@ export interface Role {
  * This is an agent-specific team type where members have full Role objects.
  * For interoperability with other packages, see `OrgTeam` which uses string-based role references.
  *
- * @see OrgTeam - The canonical org.ai team type with string-based roles
+ * @see OrgTeam - The canonical @org.ai/types team type with string-based roles
  */
 export interface Team {
   /** Unique team identifier */
@@ -117,7 +117,7 @@ export interface Team {
  * This is an agent-specific team member type where role is a full Role object.
  * For interoperability with other packages, see `OrgTeamMember` which uses string-based role references.
  *
- * @see OrgTeamMember - The canonical org.ai team member type with string-based roles
+ * @see OrgTeamMember - The canonical @org.ai/types team member type with string-based roles
  */
 export interface TeamMember {
   /** Member ID (agent or human) */
@@ -152,7 +152,7 @@ export interface CommunicationChannel {
  * This is an agent-specific goal type optimized for agent workflows.
  * For interoperability with other packages, see `OrgGoal` which has a richer status model.
  *
- * @see OrgGoal - The canonical org.ai goal type with comprehensive status tracking
+ * @see OrgGoal - The canonical @org.ai/types goal type with comprehensive status tracking
  */
 export interface Goal {
   /** Unique goal identifier */
@@ -318,7 +318,7 @@ export interface AgentHistoryEntry {
  * This is an agent-specific KPI type with optional fields.
  * For interoperability with other packages, see `OrgKPI` which has required unit and target fields.
  *
- * @see OrgKPI - The canonical org.ai KPI type with stricter requirements
+ * @see OrgKPI - The canonical @org.ai/types KPI type with stricter requirements
  */
 export interface KPI {
   /** KPI identifier */
@@ -347,7 +347,7 @@ export interface KPI {
  * This is an agent-specific OKR type with required id field.
  * For interoperability with other packages, see `OrgOKR` which has optional id.
  *
- * @see OrgOKR - The canonical org.ai OKR type
+ * @see OrgOKR - The canonical @org.ai/types OKR type
  */
 export interface OKR {
   /** OKR identifier */
@@ -374,7 +374,7 @@ export interface OKR {
  * This is an agent-specific KeyResult type with required id and simplified value fields.
  * For interoperability with other packages, see `OrgKeyResult` which has more flexible value handling.
  *
- * @see OrgKeyResult - The canonical org.ai KeyResult type with startValue/targetValue/currentValue
+ * @see OrgKeyResult - The canonical @org.ai/types KeyResult type with startValue/targetValue/currentValue
  */
 export interface KeyResult {
   /** Key result identifier */

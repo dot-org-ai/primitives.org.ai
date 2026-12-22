@@ -9,10 +9,10 @@ import type {
   OnProxy,
   WorkflowContext,
 } from 'ai-workflows'
-import type { DollarExtension } from 'org.ai'
+import type { DollarExtension } from '@org.ai/types'
 import type { BusinessContext, BusinessOperations } from './types.js'
 
-export type { DollarExtension } from 'org.ai'
+export type { DollarExtension } from '@org.ai/types'
 
 /** Event registration where handlers receive the same `$` they were registered on. */
 export type DollarOn<Self> = {

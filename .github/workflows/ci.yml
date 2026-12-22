@@ -26,6 +26,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm verify:entrypoints
+      - run: pnpm verify:installable
 
   verification:
     runs-on: ubuntu-latest

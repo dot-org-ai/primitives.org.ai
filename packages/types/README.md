@@ -2,38 +2,15 @@
 
 ![Stability: Experimental](https://img.shields.io/badge/stability-experimental-red)
 
-**Foundation type definitions for the AI primitives ecosystem.**
+**Shared types for the AI primitives packages, with their type guards, factories and schemas.**
 
-> **Note for Consumers**: This is an internal foundation package. For application development, use [`org.ai`](../org.ai) instead, which re-exports all types from this package plus additional organizational types (Role, Team, Goal, KPI, OKR).
+## Installation
 
-## Package Relationship
-
-```
-@org.ai/types (foundation - internal)
-└── Provides base types used by all packages
-
-org.ai (consumer-facing)
-├── Re-exports ALL of @org.ai/types
-└── Adds organizational types (Role, Team, Goal, KPI, OKR)
-
-Consumers should:
-  import { Thing, Agent, Role, Team } from 'org.ai'  // Correct
-
-NOT:
-  import { Thing, Agent } from '@org.ai/types'       // Internal use only
+```bash
+npm install @org.ai/types
 ```
 
-## When to Use This Package
-
-- **Internal packages** in the monorepo that need foundation types
-- **Building new packages** that extend the type system
-
-For **application development**, always use `org.ai`:
-
-```typescript
-// Recommended for applications
-import type { Thing, Agent, Human, Role, Team, Goal } from 'org.ai'
-```
+Do not install `org.ai` for these types: on npm it is a different package.
 
 ## Foundation Types
 
@@ -66,6 +43,10 @@ This package provides the core type definitions:
 - `StartupType` - Startup with lifecycle stages
 - `ICPType` - Ideal Customer Profile
 
+### Organizational Types
+- `Role`, `Team`, `TeamMember`, `Goal`, `KPI`, `OKR`, `KeyResult` - Plain records with an `id`
+- `RoleType`, `TeamType`, `GoalEntityType` - schema.org.ai entities with a `$id`
+
 ### Utility Types
 - `AIFunctionType<TOutput, TInput, TConfig>` - Generic AI function
 - `EventHandlerType<TOutput, TInput>` - Workflow event handlers
@@ -79,18 +60,20 @@ This package provides the core type definitions:
 - `isTool`, `isToolParameter`, `isToolExecutionResult`
 - `isStartup`, `isICP`
 - `isLeanCanvas`, `isStoryBrand`, `isFounder`
+- `isRole`, `isTeam`, `isGoal`, `isKPI`, `isOKR`
 
 ### Factory Functions
 - `createAgent(opts)` - Create an AI agent
 - `createHuman(opts)` - Create a human worker
+- `createRole(opts)`, `createTeam(opts)` - Create a role or a team
 
-## Installation (for internal packages)
+### Progress Helpers
+- `calculateProgress({ current, target })` - Progress from 0 to 1
+- `calculateProgressPercent({ current, target })` - Progress from 0 to 100
+- `isOnTrack({ current, target }, threshold?)` - Whether progress reaches the threshold, 0.8 by default
+- `calculateGap({ current, target })` - `target - current`
 
-```bash
-pnpm add @org.ai/types
-```
-
-## Usage (for internal packages)
+## Usage
 
 ```typescript
 import type {

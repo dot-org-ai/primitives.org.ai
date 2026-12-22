@@ -166,12 +166,12 @@ export {
   hasCircularDependencies,
   sortByDependencies,
   validateGoals,
-  // org.ai conversions
+  // @org.ai/types conversions
   toOrgGoal,
   fromOrgGoal,
 } from './goals.js'
 
-// Re-export org.ai goal types
+// Re-export @org.ai/types goal types
 export type {
   OrgGoal,
   OrgGoals,
@@ -264,12 +264,12 @@ export {
   formatValue,
   comparePerformance,
   validateKPIs,
-  // org.ai conversions
+  // @org.ai/types conversions
   toOrgKPI,
   fromOrgKPI,
 } from './kpis.js'
 
-// Re-export org.ai KPI types
+// Re-export @org.ai/types KPI types
 export type { OrgKPI, KPICategory, KPITrend, KPIFrequency, KPIHistoryEntry } from './kpis.js'
 
 // Export OKR functions
@@ -291,14 +291,14 @@ export {
   formatKeyResult,
   compareOKRPerformance,
   validateOKRs,
-  // org.ai conversions
+  // @org.ai/types conversions
   toOrgOKR,
   fromOrgOKR,
   toOrgKeyResult,
   fromOrgKeyResult,
 } from './okrs.js'
 
-// Re-export org.ai OKR types
+// Re-export @org.ai/types OKR types
 export type { OrgOKR, OrgKeyResult, OKRStatus, KeyResultStatus } from './okrs.js'
 
 // Export financial functions
@@ -491,7 +491,7 @@ export type {
   AssigneeRef,
   TaskRoutingRule,
   WorkflowRole,
-  // Re-exported from org.ai and digital-workers
+  // Re-exported from @org.ai/types and digital-workers
   OrgRole,
   OrgRoleType,
   RoleWorkerType,

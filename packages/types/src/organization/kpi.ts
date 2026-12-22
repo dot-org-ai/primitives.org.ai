@@ -1,5 +1,5 @@
 /**
- * Consolidated KPI type for org.ai
+ * Consolidated KPI type
  *
  * Combines the best features from:
  * - digital-workers KPI (name, description, current, target, unit, trend, period)

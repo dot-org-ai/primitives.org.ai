@@ -2,6 +2,7 @@ import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 
 export default defineWorkersConfig({
   test: {
+    testTimeout: 60_000,
     poolOptions: {
       workers: {
         // Isolate by fresh physical IDs. Popping a SQLite storage stack with

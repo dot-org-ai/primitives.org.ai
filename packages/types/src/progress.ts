@@ -26,7 +26,7 @@ export interface ProgressInput {
  *
  * @example
  * ```ts
- * import { calculateProgress } from 'org.ai'
+ * import { calculateProgress } from '@org.ai/types'
  *
  * const progress = calculateProgress({ current: 75, target: 100 }) // 0.75
  * const clamped = calculateProgress({ current: 150, target: 100 }) // 1 (clamped)
@@ -48,7 +48,7 @@ export function calculateProgress(input: Pick<ProgressInput, 'current' | 'target
  *
  * @example
  * ```ts
- * import { calculateProgressPercent } from 'org.ai'
+ * import { calculateProgressPercent } from '@org.ai/types'
  *
  * const progress = calculateProgressPercent({ current: 75, target: 100 }) // 75
  * const clamped = calculateProgressPercent({ current: 150, target: 100 }) // 100 (clamped)
@@ -67,7 +67,7 @@ export function calculateProgressPercent(input: Pick<ProgressInput, 'current' | 
  *
  * @example
  * ```ts
- * import { isOnTrack } from 'org.ai'
+ * import { isOnTrack } from '@org.ai/types'
  *
  * const onTrack = isOnTrack({ current: 85, target: 100 }) // true (85% >= 80%)
  * const atRisk = isOnTrack({ current: 50, target: 100 }) // false (50% < 80%)
@@ -89,7 +89,7 @@ export function isOnTrack(
  *
  * @example
  * ```ts
- * import { calculateGap } from 'org.ai'
+ * import { calculateGap } from '@org.ai/types'
  *
  * const gap = calculateGap({ current: 75, target: 100 }) // 25
  * const exceeded = calculateGap({ current: 120, target: 100 }) // -20
