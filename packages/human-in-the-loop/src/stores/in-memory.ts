@@ -16,6 +16,7 @@ import type {
   Priority,
   ReviewQueue,
 } from '../types.js'
+import { assertDecidable } from '../decidable.js'
 
 /**
  * Priority weights for ordering (higher = more important)
@@ -109,7 +110,7 @@ export class InMemoryHumanStore implements HumanStore {
     }
 
     const expirationTime = request.createdAt.getTime() + request.timeout
-    return now > expirationTime
+    return now >= expirationTime
   }
 
   /**
@@ -281,6 +282,7 @@ export class InMemoryHumanStore implements HumanStore {
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
+    assertDecidable(request)
 
     return this.update<T>(id, {
       status: 'completed' as HumanRequestStatus,
@@ -297,6 +299,7 @@ export class InMemoryHumanStore implements HumanStore {
     if (!request) {
       throw new Error(`Request not found: ${id}`)
     }
+    assertDecidable(request)
 
     return this.update(id, {
       status: 'rejected' as HumanRequestStatus,
@@ -317,6 +320,7 @@ export class InMemoryHumanStore implements HumanStore {
     return this.update(id, {
       status: 'escalated' as HumanRequestStatus,
       assignee: to,
+      escalatedAt: new Date(),
     })
   }
 

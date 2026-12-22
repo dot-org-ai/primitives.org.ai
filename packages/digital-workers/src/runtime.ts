@@ -525,6 +525,9 @@ export class HumanRequestProcessor {
    * request pending. A question sent to a Slack channel without `responders` may be
    * answered by anyone.
    *
+   * A response at or after `expiresAt` decides nothing. It expires the request, if
+   * the timeout checker has not done so yet.
+   *
    * This method trusts `respondedBy` and `from`. For Slack, call
    * `handleSlackWebhook()`, which verifies the click. An email From header can be
    * forged, so the inbound mail handler must verify the sender (SPF, DKIM or DMARC)
@@ -550,6 +553,17 @@ export class HumanRequestProcessor {
         success: false,
         requestId,
         error: `Request '${requestId}' already completed with status '${request.status}'`,
+      }
+    }
+
+    if (hasExpired(request)) {
+      await this.expire(request)
+      return {
+        success: false,
+        requestId,
+        error: `Request '${requestId}' expired at ${
+          new Date(request.expiresAt!).toJSON() ?? 'an unknown time'
+        }`,
       }
     }
 
@@ -823,6 +837,24 @@ export class HumanRequestProcessor {
     }
   }
 
+  private async expire(request: HumanRequest): Promise<void> {
+    await this.store.update(request.id, {
+      status: 'expired',
+      completedAt: new Date(),
+    })
+
+    if (this.onTimeoutCallback) {
+      try {
+        await this.onTimeoutCallback({
+          requestId: request.id,
+          request,
+        })
+      } catch {
+        // Swallow callback errors
+      }
+    }
+  }
+
   private startTimeoutChecker(): void {
     this.timeoutChecker = setInterval(async () => {
       if (this.destroyed) {
@@ -833,29 +865,19 @@ export class HumanRequestProcessor {
         const expiredRequests = await this.store.listExpired()
 
         for (const request of expiredRequests) {
-          // Update status to expired
-          await this.store.update(request.id, {
-            status: 'expired',
-            completedAt: new Date(),
-          })
-
-          // Call onTimeout callback
-          if (this.onTimeoutCallback) {
-            try {
-              await this.onTimeoutCallback({
-                requestId: request.id,
-                request,
-              })
-            } catch {
-              // Swallow callback errors
-            }
-          }
+          await this.expire(request)
         }
       } catch {
         // Swallow errors in timeout checker
       }
     }, this.checkIntervalMs)
   }
+}
+
+/** Whether the deadline has passed. A deadline that cannot be read counts as passed. */
+function hasExpired({ expiresAt }: HumanRequest): boolean {
+  // A store may return the date as it was serialized
+  return expiresAt != null && !(Date.now() < new Date(expiresAt).getTime())
 }
 
 type Addressed = Pick<HumanRequest, 'type' | 'target' | 'transport' | 'responders'>

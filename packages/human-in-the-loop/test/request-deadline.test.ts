@@ -1,0 +1,154 @@
+/** A response at or after the deadline must not decide a request. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Human, InMemoryHumanStore, EnhancedInMemoryStore } from '../src/index.js'
+import { LifecycleStoreMemory } from '../src/lifecycle-store-memory.js'
+import { personAsWorker } from '../src/person-worker.js'
+import type { HumanRequest, HumanStore } from '../src/types.js'
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+const input = {
+  type: 'approval',
+  status: 'pending',
+  title: 'Pay',
+  description: 'Pay invoice 7',
+  input: {},
+  priority: 'normal',
+  timeout: 1000,
+} as const
+
+/** A store from a host, which checks nothing itself */
+class PlainStore extends InMemoryHumanStore {
+  override complete<T extends HumanRequest>(id: string, response: T['response']): Promise<T> {
+    return this.update<T>(id, { status: 'completed', response } as Partial<T>)
+  }
+}
+
+const stores: Array<[string, () => HumanStore]> = [
+  ['InMemoryHumanStore', () => new InMemoryHumanStore()],
+  ['the enhanced store', () => new EnhancedInMemoryStore({ checkExpirationInterval: 0 })],
+  ['a store that checks nothing', () => new PlainStore()],
+]
+
+describe.each(stores)('HumanManager with %s', (_name, create) => {
+  it('refuses a decision at the deadline', async () => {
+    const store = create()
+    const human = Human({ store })
+    const { id } = await store.create(input)
+    vi.setSystemTime(Date.now() + 1000)
+    await expect(human.completeRequest(id, { approved: true })).rejects.toThrow(/timed out/)
+    await expect(human.rejectRequest(id, 'No')).rejects.toThrow(/timed out/)
+    expect((await store.get(id))?.status).not.toBe('completed')
+    expect(await store.get(id)).not.toHaveProperty('response')
+  })
+
+  it('accepts a decision before the deadline, or without one', async () => {
+    const store = create()
+    const human = Human({ store })
+    const timed = await store.create(input)
+    const { timeout: _timeout, ...untimed } = input
+    const open = await store.create({ ...untimed, timeout: 0 })
+    vi.setSystemTime(Date.now() + 999)
+    expect((await human.completeRequest(timed.id, { approved: true })).status).toBe('completed')
+    vi.setSystemTime(Date.now() + 1e9)
+    expect((await human.completeRequest(open.id, { approved: true })).status).toBe('completed')
+  })
+
+  it.each(['completed', 'rejected', 'cancelled', 'timeout'] as const)(
+    'refuses a decision on a %s request',
+    async (status) => {
+      const store = create()
+      const human = Human({ store })
+      const { id } = await store.create({ ...input, status })
+      await expect(human.completeRequest(id, { approved: true })).rejects.toThrow(
+        `Request ${id} is already ${status}`
+      )
+    }
+  )
+
+  it('gives the person it escalates to the same time again', async () => {
+    const store = create()
+    const human = Human({ store })
+    const { id } = await store.create(input)
+    vi.setSystemTime(Date.now() + 1000)
+    await human.escalateRequest(id, 'lead')
+    vi.setSystemTime(Date.now() + 999)
+    expect((await human.completeRequest(id, { approved: true })).status).toBe('completed')
+
+    const late = await store.create(input)
+    await human.escalateRequest(late.id, 'lead')
+    vi.setSystemTime(Date.now() + 1000)
+    await expect(human.completeRequest(late.id, { approved: true })).rejects.toThrow(/timed out/)
+  })
+})
+
+describe.each(stores.slice(0, 2))('%s on its own', (_name, create) => {
+  it('refuses a decision at the deadline', async () => {
+    const store = create()
+    const { id } = await store.create(input)
+    vi.setSystemTime(Date.now() + 1000)
+    await expect(store.complete(id, { approved: true })).rejects.toThrow(/timed out/)
+    await expect(store.reject(id, 'No')).rejects.toThrow(/timed out/)
+  })
+})
+
+describe('personAsWorker', () => {
+  const setup = (answerAfter: number) => {
+    const store = new LifecycleStoreMemory()
+    const wait = () => vi.setSystemTime(Date.now() + answerAfter)
+    const worker = personAsWorker(
+      { id: 'ann', name: 'Ann' },
+      {
+        store,
+        slaMs: 500,
+        resolve: async () => (wait(), 'yes'),
+        approveResolver: async () => (wait(), { approved: true }),
+      }
+    )
+    return { store, worker: worker.dispatch! }
+  }
+
+  it('refuses an answer at the timeout of the call', async () => {
+    const { store, worker } = setup(1000)
+    await expect(worker.approve!({ request: 'Pay', timeout: 1000 })).rejects.toThrow(/expired/)
+    await expect(worker.ask({ question: 'Pay?', timeout: 1000 })).rejects.toThrow(/expired/)
+    for (const item of await store.list()) {
+      expect(item.status).toBe('timeout')
+      expect(item).not.toHaveProperty('resolution')
+    }
+  })
+
+  it('accepts an answer before the timeout, or after a missed SLA', async () => {
+    const { worker } = setup(999)
+    expect((await worker.approve!({ request: 'Pay', timeout: 1000 })).approved).toBe(true)
+    // slaMs is a target for the queue, not a deadline
+    expect((await worker.approve!({ request: 'Pay' })).approved).toBe(true)
+  })
+
+  it('refuses a late channel response with an earlier date', async () => {
+    const store = new LifecycleStoreMemory()
+    const now = new Date()
+    await store.create({
+      id: 'hf_1',
+      kind: 'approve',
+      status: 'claimed',
+      priority: 'normal',
+      title: 'Pay',
+      artifact: { kind: 'Invoice', id: '7' },
+      assignee: 'ann',
+      createdAt: now,
+      updatedAt: now,
+      slaDeadline: new Date(now.getTime() + 1000),
+      expiresAt: new Date(now.getTime() + 1000),
+    })
+    vi.setSystemTime(now.getTime() + 1000)
+    await expect(
+      store.complete('hf_1', { verb: 'approve', resolvedBy: 'ann', resolvedAt: now })
+    ).rejects.toThrow(/expired/)
+  })
+})

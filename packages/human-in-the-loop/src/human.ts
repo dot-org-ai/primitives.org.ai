@@ -24,6 +24,7 @@ import type {
   CircuitBreakerOptions,
   SLAOptions,
 } from './types.js'
+import { assertDecidable } from './decidable.js'
 import { InMemoryHumanStore } from './store.js'
 import {
   HumanRetryPolicy,
@@ -542,26 +543,34 @@ export class HumanManager {
 
   /**
    * Complete a request with a response
+   *
+   * @throws If the request is closed or its timeout has passed
    */
   async completeRequest<T extends HumanRequest = HumanRequest>(
     id: string,
     response: T['response']
   ): Promise<T> {
+    await this.assertDecidable(id)
     return this.store.complete<T>(id, response)
   }
 
   /**
    * Reject a request
+   *
+   * @throws If the request is closed or its timeout has passed
    */
   async rejectRequest(id: string, reason: string): Promise<HumanRequest> {
+    await this.assertDecidable(id)
     return this.store.reject(id, reason)
   }
 
   /**
-   * Escalate a request
+   * Escalate a request, which starts its timeout again for the new assignee
    */
   async escalateRequest(id: string, to: string): Promise<HumanRequest> {
-    return this.store.escalate(id, to)
+    const request = await this.store.escalate(id, to)
+    // A store from the host may not record the time
+    return request.escalatedAt ? request : this.store.update(id, { escalatedAt: new Date() })
   }
 
   /**
@@ -610,6 +619,12 @@ export class HumanManager {
     return this.workflows.get(id)
   }
 
+  private async assertDecidable(id: string): Promise<void> {
+    const request = await this.store.get(id)
+    if (!request) throw new Error(`Request not found: ${id}`)
+    assertDecidable(request)
+  }
+
   /**
    * Wait for a human response
    *
@@ -646,7 +661,7 @@ export class HumanManager {
             ? request.escalatesTo[0]
             : request.escalatesTo
           if (escalateTo) {
-            await this.store.escalate(request.id, escalateTo)
+            await this.escalateRequest(request.id, escalateTo)
           } else {
             await this.store.update(request.id, { status: 'timeout' })
           }
