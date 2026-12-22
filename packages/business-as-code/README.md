@@ -366,7 +366,17 @@ import {
 
 const sendActions = getActionsByType(workflow.actions!, 'send')
 const conditional = getConditionalActions(workflow.actions!)
+
+evaluateCondition('{{customer.plan}} == "enterprise"', { customer: { plan: 'enterprise' } }) // true
 ```
+
+`evaluateCondition` never runs code from the condition. A condition may contain:
+
+- field paths, such as `customer.plan` or `{{customer.plan}}`, which read own properties only
+- numbers, quoted strings, `true`, `false`, `null` and `undefined`
+- `===`, `!==`, `==`, `!=`, `>`, `>=`, `<`, `<=`, `&&`, `||`, `!` and parentheses
+
+Anything else throws a `SyntaxError`, including calls, assignments, arithmetic and brackets.
 
 ### KPIs (Key Performance Indicators)
 

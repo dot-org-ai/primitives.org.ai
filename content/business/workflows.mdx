@@ -227,8 +227,8 @@ import { fillTemplate } from 'business-as-code'
 
 const template = 'Hello {{customer.name}}, welcome to {{company}}!'
 const filled = fillTemplate(template, {
-  'customer.name': 'John',
-  'company': 'Acme Corp',
+  customer: { name: 'John' },
+  company: 'Acme Corp',
 })
 // "Hello John, welcome to Acme Corp!"
 ```
@@ -240,10 +240,12 @@ import { evaluateCondition } from 'business-as-code'
 
 const condition = '{{customer.plan}} == "enterprise"'
 const shouldRun = evaluateCondition(condition, {
-  'customer.plan': 'enterprise',
+  customer: { plan: 'enterprise' },
 })
 // true
 ```
+
+A condition may use field paths, numbers, quoted strings, `true`, `false`, `null`, `undefined`, `===`, `!==`, `==`, `!=`, `>`, `>=`, `<`, `<=`, `&&`, `||`, `!` and parentheses. Anything else throws a `SyntaxError`. No code in a condition is ever run.
 
 ## Validation
 
