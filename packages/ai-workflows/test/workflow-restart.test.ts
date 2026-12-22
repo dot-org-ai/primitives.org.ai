@@ -22,7 +22,15 @@ const esbuild = require('esbuild') as {
 
 /** Runs the calls of one request on one session. '$0' is the ID that the first call returned. */
 const CLIENT = `
-export { WorkflowService, WorkflowStateDO } from './src/worker.js'
+import { WorkflowStateDO as Base } from './src/worker.js'
+export { WorkflowService } from './src/worker.js'
+export class WorkflowStateDO extends Base {
+  // Looks at storage without \`rearm()\`, so that asking cannot send the event
+  call(name, args) {
+    if (args[0] !== 'sent?') return super.call(name, args)
+    return { value: [...this.ctx.storage.kv.list({ prefix: 'history:' })].some(([, entry]) => entry.type === 'event') }
+  }
+}
 export default {
   async fetch(request, env, ctx) {
     const calls = await request.json()
@@ -33,11 +41,8 @@ export default {
         results.push(await scheduler.wait(args[0]))
       } else if (method === 'waitForEvent') {
         // A slow machine runs alarms late. A lost event still ends in an empty history.
-        let history = []
-        for (let i = 0; i < 80 && history.length === 0; i++) {
-          await scheduler.wait(250)
-          history = await service.getEventHistory(args[0] === '$0' ? results[0].id : args[0])
-        }
+        for (let i = 0; i < 80 && !(await service.has('sent?')) ; i++) await scheduler.wait(250)
+        const history = await service.getEventHistory(args[0] === '$0' ? results[0].id : args[0])
         results.push(history)
       } else if (method === 'listen') {
         const events = []
@@ -219,7 +224,7 @@ describe('after a restart', () => {
     await new Promise((resolve) => setTimeout(resolve, 4000))
     // Local workerd loses alarms when it stops. The first call sets the alarm again.
     const [, , state] = await using('down', (run) =>
-      run(['has', id], ['waitForEvent', id], ['getState', id])
+      run(['has', id], ['wait', 1000], ['getState', id])
     )
     const names = state.history.map((entry: { name: string }) => entry.name)
     expect(names.filter((name: string) => name === 'Order.placed')).toHaveLength(1)
