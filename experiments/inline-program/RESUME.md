@@ -5718,3 +5718,16 @@ Bound leaf values preserve exact scalar policy; no general length/
 branch/sparse/wire new authority. Exact foil compare preexisting
 same-mapped-value separate owner substitution or same total with
 reversed source order. No source candidate authored yet.
+
+Independent confined Map→Reduce pipeline hold
+`3822a1d01e5be95cff2bceb36633c628ff5fcc67`, exact strict TS5.9.3,
+true erasure and typed YAML. Two dense source elements; private lift
+opens fresh mapped owner2, same mapped identity becomes the sole
+Reduce receiver immediately after completion with explicit scalar
+seed2. Global callback frames 2–3 and 4–5. Normal reversed sources
+both [13]/seen20, distinct mapped order/accumulator. Map early/late
+throw17 suppress all Reduce; Reduce early/late throw17 retain mapped
+effects and prior accepted scalar, no publication. Static source
+substitution TS-valid but out-of-profile and never native. Scoped
+Node/Bun oracle2/2; no runtime or role changes by auditor. Exact
+Reduce broader not terminal as last checked, no duplicate wide run.
