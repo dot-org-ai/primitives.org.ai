@@ -51,6 +51,7 @@ import {
   type SnapshotInfo,
 } from './worker/state-adapter.js'
 import {
+  MemoryWorkflows,
   WORKFLOW_EXPORT_VERSION,
   WorkflowEntry,
   assertDefinition,
@@ -71,6 +72,7 @@ import {
   type WorkflowRetryResult,
   type WorkflowRunStatus,
   type WorkflowStatusInfo,
+  type WorkflowSummary,
 } from './worker/workflow-entry.js'
 import {
   WorkflowServiceSession,
@@ -134,6 +136,8 @@ const RPC_VERSION = '1.0.0'
 function generateWorkflowId(): string {
   return `wf-${crypto.randomUUID()}`
 }
+
+const notFound = (workflowId: string) => new Error(`Workflow "${workflowId}" not found`)
 
 function describeEntry({ id, name, instance, started }: WorkflowEntry): WorkflowInstanceInfo {
   return {
@@ -213,7 +217,7 @@ export class WorkflowServiceCore extends RpcTarget {
 
   #entry(workflowId: string): WorkflowEntry {
     const entry = this.#workflows.get(workflowId)
-    if (!entry) throw new Error(`Workflow "${workflowId}" not found`)
+    if (!entry) throw notFound(workflowId)
     return entry
   }
 
@@ -230,7 +234,7 @@ export class WorkflowServiceCore extends RpcTarget {
    */
   constructor(database?: DatabaseConnection, host?: WorkflowHost) {
     super()
-    this.#workflows = host?.workflows ?? new Map<string, WorkflowEntry>()
+    this.#workflows = host?.workflows ?? new MemoryWorkflows()
     this.#Entry = host?.Entry ?? WorkflowEntry
     if (database) {
       this.stateAdapter = new WorkflowStateAdapter(database)
@@ -682,9 +686,7 @@ export class WorkflowServiceCore extends RpcTarget {
    * @param workflowId - The workflow ID to destroy
    */
   async destroy(workflowId: string): Promise<void> {
-    const entry = this.#entry(workflowId)
-    this.#workflows.delete(workflowId)
-    await entry.destroy()
+    if (!(await this.#workflows.destroy(workflowId))) throw notFound(workflowId)
   }
 
   // ==================== Event Emission ====================
@@ -904,12 +906,18 @@ export class WorkflowServiceCore extends RpcTarget {
       .map((part) => part.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))
       .join('.*')
     const matcher = new RegExp(`^${source}$`, 's')
-    return this.list().filter((id) => matcher.test(this.#entry(id).name))
+    return this.#listWhere(({ name }) => matcher.test(name))
+  }
+
+  #listWhere(matches: (workflow: WorkflowSummary) => boolean): string[] {
+    const ids: string[] = []
+    for (const workflow of this.#workflows.summaries()) if (matches(workflow)) ids.push(workflow.id)
+    return ids
   }
 
   /** List IDs of workflows with a run status */
   listByStatus(status: WorkflowRunStatus): string[] {
-    return this.list().filter((id) => this.#entry(id).status === status)
+    return this.#listWhere((workflow) => workflow.status === status)
   }
 
   /** Count all workflows */
@@ -1022,7 +1030,7 @@ export class WorkflowServiceCore extends RpcTarget {
       totalEventsEmitted: 0,
       totalErrors: 0,
     }
-    for (const entry of this.#workflows.values()) {
+    for (const entry of this.#workflows.summaries()) {
       const metrics = entry.metrics()
       if (entry.started) totals.runningWorkflows++
       totals.totalEventsProcessed += metrics.eventsProcessed
@@ -1112,10 +1120,9 @@ export class WorkflowServiceCore extends RpcTarget {
    * Destroy all workflows of this service
    */
   clear(): void {
-    for (const entry of this.#workflows.values()) {
-      entry.destroy().catch(() => {})
+    for (const id of [...this.#workflows.keys()]) {
+      this.#workflows.destroy(id).catch(() => {})
     }
-    this.#workflows.clear()
   }
 
   // ==================== WorkflowBuilder Integration ====================

@@ -245,6 +245,20 @@ describe('who can decide, and until when', () => {
   })
 })
 
+describe('a session', () => {
+  it('works again after its object resets, and repeats no call', async () => {
+    const service = open(base)
+    const { id } = await service.requestReview({ ...params, assignee: 'reviewer' })
+    await runInDurableObject(owner(base), (_, state) => state.abort('deployed')).catch(() => {})
+
+    const comment = (comments: string) =>
+      service.addFeedback({ requestId: id, feedbackBy: 'reviewer', comments })
+    await expect(comment('lost')).rejects.toThrow()
+    await comment('kept')
+    expect((await service.listFeedback(id)).map(({ comments }) => comments)).toEqual(['kept'])
+  })
+})
+
 describe('trusted scope', () => {
   const host = (scope?: unknown) =>
     new HumanReviewWorker(createExecutionContext(), { ...env, HUMAN_REVIEW_SCOPE: scope } as Env)

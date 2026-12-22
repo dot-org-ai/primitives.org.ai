@@ -23,7 +23,14 @@ import {
   validScheduledTime,
 } from './eligibility.js'
 import { pageTasks } from './query.js'
-import { bindScope, scopeName, type Scope, type ScopeGrant } from 'digital-objects/scope'
+import {
+  bindOwner,
+  putAll,
+  scopeName,
+  type Scope,
+  type ScopeGrant,
+  type ScopeOwners,
+} from 'digital-objects/scope'
 import { WorkerEntrypoint, RpcTarget, DurableObject } from 'cloudflare:workers'
 import type {
   AttemptOptions,
@@ -302,16 +309,7 @@ export class TaskStateDO extends DurableObject<Env> {
 
     // Storage operations hold the input gate. Publish the cache only once
     // the outcome, dependants and queue have all been accepted together.
-    const limit = 128
-    if (entries.length <= limit) {
-      await this.ctx.storage.put(Object.fromEntries(entries))
-    } else {
-      await this.ctx.storage.transaction(async (tx) => {
-        for (let i = 0; i < entries.length; i += limit) {
-          await tx.put(Object.fromEntries(entries.slice(i, i + limit)))
-        }
-      })
-    }
+    await putAll(this.ctx.storage, entries)
     for (const task of changes.values()) this.#remember(task)
     if (queue) this.queue = queue
     return changes
@@ -514,18 +512,23 @@ export class TaskStateDO extends DurableObject<Env> {
 // Bindings whose unscoped object is known to hold no tasks.
 const vacant = new WeakSet<Env['TASK_STATE']>()
 
-async function openOwner(env: Env, name: string): Promise<TaskStateStub> {
-  const owners = env.TASK_STATE
-  const unscoped = owners.get(owners.idFromName('global'))
-  if (env.TASK_GLOBAL_SCOPE !== undefined) {
-    if (scopeName(env.TASK_GLOBAL_SCOPE) === name) return unscoped
-  } else if (!vacant.has(owners)) {
-    // Starting empty beside existing tasks would hide them, so stop until they are assigned.
-    if ((await unscoped.getStats()).total > 0)
-      throw new Error('Tasks stored before scopes have no owner. Set TASK_GLOBAL_SCOPE')
-    vacant.add(owners)
+/** Starting empty beside existing tasks would hide them, so stop until they are assigned. */
+async function checkUnscoped({ TASK_STATE: owners, TASK_GLOBAL_SCOPE }: Env): Promise<void> {
+  if (TASK_GLOBAL_SCOPE !== undefined || vacant.has(owners)) return
+  if ((await owners.get(owners.idFromName('global')).getStats()).total > 0)
+    throw new Error('Tasks stored before scopes have no owner. Set TASK_GLOBAL_SCOPE')
+  vacant.add(owners)
+}
+
+/** The object of each scope. One scope can be configured to own the unscoped object. */
+function taskOwners({ TASK_STATE: owners, TASK_GLOBAL_SCOPE }: Env): ScopeOwners<TaskStateStub> {
+  return {
+    idFromName: (name) => {
+      const unscoped = TASK_GLOBAL_SCOPE !== undefined && scopeName(TASK_GLOBAL_SCOPE) === name
+      return owners.idFromName(unscoped ? 'global' : name)
+    },
+    get: (id) => owners.get(id),
   }
-  return owners.get(owners.idFromName(name))
 }
 
 /**
@@ -538,19 +541,20 @@ async function openOwner(env: Env, name: string): Promise<TaskStateStub> {
  */
 export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
   readonly #env: Env
-  readonly #authorize: () => Promise<string>
+  readonly #bound: () => Promise<TaskStateStub>
   readonly #claims = new Map<string, number | null>()
-  #stub: TaskStateStub | undefined
 
   constructor(env: Env, grant: ScopeGrant) {
     super()
     this.#env = env
-    this.#authorize = bindScope(grant)
+    const owners = env.TASK_STATE && taskOwners(env)
+    this.#bound = bindOwner(owners, grant, 'TASK_STATE to TaskStateDO')
   }
 
   async #owner(): Promise<TaskStateStub> {
-    const name = await this.#authorize()
-    return (this.#stub ??= await openOwner(this.#env, name))
+    const owner = await this.#bound()
+    await checkUnscoped(this.#env)
+    return owner
   }
 
   /** Remember the attempt this connection started, so that a later one cannot be mistaken for it. */
