@@ -190,6 +190,7 @@ export interface StepChain {
   /** Declare dependencies for this step */
   dependsOn(step: string, options?: DependencyOptions): StepChain
   dependsOn(steps: string[]): StepChain
+  dependsOn(...steps: string[]): StepChain
   /** Set timeout for this step */
   timeout(duration: string | number): StepChain
   /** Set retry configuration */
@@ -349,6 +350,7 @@ class WorkflowBuilderImpl
   }
 
   dependsOn(stepOrSteps: string | string[], options?: DependencyOptions): StepChain
+  dependsOn(...steps: string[]): StepChain
   dependsOn(...steps: (string | string[] | DependencyOptions | undefined)[]): StepChain {
     if (!this._currentStep) {
       throw new Error('No current step to add dependencies to')
@@ -854,8 +856,9 @@ export class WorkflowBuilder {
    */
   dependsOn(step: string, options?: DependencyOptions): WorkflowBuilder
   dependsOn(steps: string[]): WorkflowBuilder
-  dependsOn(stepOrSteps: string | string[], options?: DependencyOptions): WorkflowBuilder {
-    this.impl.dependsOn(stepOrSteps, options)
+  dependsOn(...steps: string[]): WorkflowBuilder
+  dependsOn(...args: (string | string[] | DependencyOptions | undefined)[]): WorkflowBuilder {
+    this.impl.dependsOn(...(args as string[]))
     return this
   }
 

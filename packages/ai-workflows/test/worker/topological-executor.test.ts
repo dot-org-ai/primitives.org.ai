@@ -1,14 +1,11 @@
 /**
- * TopologicalExecutor Tests (RED Phase)
+ * TopologicalExecutor Tests
  *
  * Tests for TopologicalExecutor - executes workflow steps in topological order
  * with parallel execution for steps at the same dependency level.
  *
- * These tests define the expected behavior for TopologicalExecutor before implementation.
- * All tests SHOULD FAIL because TopologicalExecutor does not exist yet.
- *
  * Uses @cloudflare/vitest-pool-workers - NO MOCKS.
- * Tests run against real Cloudflare Workflows bindings.
+ * Tests that use the WORKFLOW binding run the scenarios in fixtures/workflow-worker.ts.
  *
  * Bead: aip-erlm
  *
@@ -18,10 +15,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
 
-// ============================================================================
-// These imports will FAIL because TopologicalExecutor does not exist yet.
-// This is the RED phase of TDD.
-// ============================================================================
 import {
   TopologicalExecutor,
   DurableGraph,
@@ -576,11 +569,13 @@ describe('TopologicalExecutor - parallel level execution', () => {
   it('should provide execution metrics per level', async () => {
     const builder = WorkflowBuilder.create('metrics-test')
       .step('A', async () => {
-        await new Promise((r) => setTimeout(r, 30))
+        // workerd counts a timer from the start of the current event, so it can fire
+        // before Date.now() has advanced by the full delay. Wait longer than we assert.
+        await new Promise((r) => setTimeout(r, 60))
         return { a: 1 }
       })
       .step('B', async () => {
-        await new Promise((r) => setTimeout(r, 50))
+        await new Promise((r) => setTimeout(r, 100))
         return { b: 2 }
       })
       .dependsOn('A')
@@ -897,7 +892,8 @@ describe('TopologicalExecutor - state persistence', () => {
   })
 
   it('should resume from last completed step on restart', async () => {
-    const instance = await getWorkflowInstance('resume-test-1')
+    // Instance IDs are unique per Workflow, and durable-step.test.ts owns 'resume-test-1'
+    const instance = await getWorkflowInstance('topo-resume-test-1')
 
     const result = await runWorkflow<{
       resumedFromStep: string
@@ -1003,8 +999,8 @@ describe('TopologicalExecutor - partial failure handling', () => {
     expect(executed).toContain('right-child')
 
     expect(result.partialResults).toBeDefined()
-    expect(result.partialResults.right_success).toBeDefined()
-    expect(result.partialResults.right_child).toBeDefined()
+    expect(result.partialResults['right-success']).toBeDefined()
+    expect(result.partialResults['right-child']).toBeDefined()
   })
 
   it('should report partial success with failed branches', async () => {
@@ -1163,7 +1159,8 @@ describe('TopologicalExecutor with Real Cloudflare Workflows', () => {
   })
 
   it('should maintain durability guarantees across restarts', async () => {
-    const instance = await getWorkflowInstance('durability-test-1')
+    // Instance IDs are unique per Workflow, and durable-step.test.ts owns 'durability-test-1'
+    const instance = await getWorkflowInstance('topo-durability-test-1')
 
     const result = await runWorkflow<{
       checkpoints: number
