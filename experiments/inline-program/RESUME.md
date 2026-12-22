@@ -3776,3 +3776,33 @@ TLA source/runner addition. Earlier unpatched default rerun **419/419**
 also demonstrates intermittence. The patch avoids one dispatch
 iteration path; paired greens do not establish a Bun/JSC root cause
 or universal stability. No audit runtime, admission, or API edit.
+
+### Exact structural closure and independent factory-activation controls
+
+Pinned neutral `65603446faa951f13c6737a50fb5847988b3378c` /
+RPC `f15888fd0f2c9d08ef52a627257120bce295f153`: clean archive
+focus **6/6**, prepared broad **425/425** across 96 files. Vendored
+independent closure oracle and four fixtures byte-match 56bcc825.
+Typed/AST structural lowering and neutral local Cap’n test distinguish
+same public result with different captures, pre-effect unowned dormant
+call denial, and actual retained capture mutation. Independent raw
+control: unknown closure slot in dormant conditional rejects reader;
+self-recursive call and invocation before declaration reject
+restricted frontend profile, not claims about native ECMAScript hoisting.
+Logs `~/esm-v5-recovered.xEu01C/local-closure-audit.uHJzSJ/{focus,independent-negative}.log`.
+No generalized recursion/escape, registry or API change.
+
+Next independent local branch `codex/factory-closure-independent`,
+`725c6601b6571c0b1142dbe864b0be986f2b5c5b` at
+`~/esm-v5-recovered.xEu01C/factory-closure-oracle.c1QR6q/prim`.
+Test-first module-missing red; Node/Bun **2/2** each, three fixtures with
+two native invocations each. One local factory returns literal methods
+inc/read sharing one invocation's mutable cell. Two separate factory
+calls with same seed 4 leave independently owned cells A=6 and B=4.
+All public outputs [6,6,6]/return6; substituted B.read(2) can match
+A.read(0) but its receiver and activation/slot evidence differ.
+Independent private checker rejects forged identity/alias/foreign read
+and leaked write despite same public. Role-level comparison tolerates
+alpha rename, but native output alone does not prove allocation identity.
+Pin handed to candidate worker. No runtime, host, ambient recursion,
+wire or registration edits by audit.
