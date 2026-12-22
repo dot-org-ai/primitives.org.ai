@@ -175,6 +175,29 @@ describe('objective graph', () => {
     }
   })
 
+  it('rejects unknown restrictions on the graph itself', () => {
+    expect(() => validateObjectives({ ...graph, minObservations: 100 })).toThrow(
+      /Unknown objective field: minObservations/
+    )
+    validateObjectives({ ...graph, $id: 'https://example.test/okrs' })
+  })
+
+  it('refuses to share evidence between a human and an agent with the same name', () => {
+    const roles = (['human', 'agent'] as const).map((actor) => ({
+      id: actor,
+      level: 'role',
+      owner: 'Jo',
+      actor,
+      objective: 'Review escalations',
+      keyResults: [{ id: actor + '-kr', metric: 'reviewed', atLeast: 1 }],
+    }))
+    expect(() => validateObjectives({ ...graph, objectives: roles })).toThrow(
+      'Owner Jo is both human and agent'
+    )
+    const second = { ...roles[0], id: 'other', keyResults: [{ ...roles[1]!.keyResults[0] }] }
+    validateObjectives({ ...graph, objectives: [roles[0], second] })
+  })
+
   it('rejects ambiguous or untraceable snapshots', () => {
     const sample = reading('Partner', 'lateReplies', 0)
     expect(() => evaluateObjectives(graph, [sample, sample])).toThrow(/Duplicate snapshot/)

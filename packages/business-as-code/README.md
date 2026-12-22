@@ -504,7 +504,7 @@ Objective response: Keep the inbox responsive
 
 Give each objective and key result a stable ID. Separate links with commas. Use `Owner: agent Sam` or `Owner: human Jo` to identify individual contributors. Percentages become fractions (80% becomes 0.8) and retain `unit: 'percent'` for display. The observation count is a minimum. The metric name, including any units, must match the snapshot exactly. The caller defines the metric, supplies the cohort and collects evidence.
 
-Use `business-as-code/objectives` for a portable graph of commitments. Each key result inherits the objective's owner and the graph's period. `contributesTo` records alignment. `dependsOn` requires every key result of each named objective to be met. Each owner needs its own evidence.
+Use `business-as-code/objectives` for a portable graph of commitments. Each key result inherits the objective's owner and the graph's period. `contributesTo` records alignment. `dependsOn` requires every key result of each named objective to be met. Each owner needs its own evidence. Evidence is matched by owner name, so give every owner a distinct name.
 
 ```ts
 import { evaluateObjectives, type ObjectiveGraph } from 'business-as-code/objectives'

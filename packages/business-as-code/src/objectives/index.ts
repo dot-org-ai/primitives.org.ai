@@ -76,11 +76,13 @@ function checkFields(record: object, fields: readonly string[]): void {
 function orderedObjectives(graph: ObjectiveGraph): Objective[] {
   if (graph?.$type !== 'ObjectiveGraph' || !named(graph.period))
     throw new Error('Expected an ObjectiveGraph with a period')
+  checkFields(graph, ['period', 'objectives'])
   if (!Array.isArray(graph.objectives) || !graph.objectives.length)
     throw new Error('Expected at least one objective')
 
   const nodes = new Map<string, Objective>()
   const results = new Set<string>()
+  const actors = new Map<string, Objective['actor']>()
   for (const node of graph.objectives) {
     if (!named(node?.id) || !named(node.owner) || !named(node.objective))
       throw new Error('Each objective needs an id, owner and objective')
@@ -102,6 +104,10 @@ function orderedObjectives(graph: ObjectiveGraph): Objective[] {
       (node.level !== 'role' || !['human', 'agent'].includes(node.actor))
     )
       throw new Error(`Invalid role actor for ${node.id}`)
+    // Evidence is keyed by owner name, so one reading would satisfy both actors.
+    if (node.actor && (actors.get(node.owner) ?? node.actor) !== node.actor)
+      throw new Error(`Owner ${node.owner} is both human and agent`)
+    if (node.actor) actors.set(node.owner, node.actor)
     for (const refs of [node.contributesTo, node.dependsOn]) {
       if (refs === undefined) continue
       if (!Array.isArray(refs) || !refs.every(named) || new Set(refs).size !== refs.length)
@@ -113,7 +119,8 @@ function orderedObjectives(graph: ObjectiveGraph): Objective[] {
       if (!named(kr?.id) || !named(kr.metric))
         throw new Error('Each key result needs an id and metric')
       checkFields(kr, ['id', 'metric', 'unit', 'atLeast', 'atMost', 'minObservations'])
-      if (kr.unit !== undefined && kr.unit !== 'percent') throw new Error(`Unknown unit for ${kr.id}`)
+      if (kr.unit !== undefined && kr.unit !== 'percent')
+        throw new Error(`Unknown unit for ${kr.id}`)
       if (results.has(kr.id)) throw new Error(`Duplicate key result: ${kr.id}`)
       results.add(kr.id)
       if (
