@@ -5779,3 +5779,26 @@ Next independent cyclic route proof corpus awaiting exact schema:
 frozen supported graph and query results including missing and
 ambiguity refusal vs namespace omission. No source/runtime changes
 or extractor duplication.
+
+Map→Reduce scoped 20s prepared **1203/1204** across 443 files,
+historical authored-mock provenance sole. No duplicate broad.
+
+Independent cyclic Program route derivation hold
+`8c41d2f0cfadbc1353ec4358aa9ba13635e88b42`: ten exact fixed
+preexisting graph/query cases (/4 3, /5 5, namespace 2) and 14
+forgeries, pure Node/Bun1/1. Exact ordered visit/star/indirect/
+cycle-cut/defining/ambiguity events, requested module+name and
+defining slot. Shared repeat query guard isn't confused with a
+second distinct cell; explicit override bypasses star traces;
+missing/ambiguous named denied vs realized/omitted namespace
+member. Report non-authorizing and pre-execution, no full
+arbitrary resolver or authority. Implementation full pending.
+
+Optional independent pipeline phase hold
+`96128ebe697916c095a57f59061944bf7b330316`, seven old shapes
+including static, four malformed/cutoff controls, Node/Bun1/1.
+Map completion and exact fresh allocation consumed by Reduce,
+same slots/visited values and distinct callback frames, no extra
+result allocation or terminal publication on abrupt. Implementer
+has separate exact raw connector already; no need duplicate
+production/evidence code. Neither hold changed source/runtime.
