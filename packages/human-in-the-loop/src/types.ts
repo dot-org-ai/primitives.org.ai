@@ -346,7 +346,8 @@ export interface AnswerOptions {
  * - an escalation of a request that is completed, rejected or cancelled.
  *
  * Set `completedAt` with every decision. The manager uses it to notice that an
- * escalation overwrote one.
+ * escalation or a timeout overwrote one. One that is not before the deadline counts as a
+ * timeout, and a response that is saved then as a draft.
  */
 export interface HumanStore {
   /** Create a new request */

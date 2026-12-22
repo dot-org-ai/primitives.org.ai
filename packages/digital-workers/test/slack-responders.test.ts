@@ -18,7 +18,8 @@ async function signed(
   payload: unknown,
   { key = secret, timestamp = String(Math.floor(Date.now() / 1000)) } = {}
 ): Promise<SlackWebhookRequest> {
-  const body = `payload=${encodeURIComponent(JSON.stringify(payload))}`
+  // As Slack encodes it: a space becomes `+`, and a plus sign `%2B`
+  const body = new URLSearchParams({ payload: JSON.stringify(payload) }).toString()
   return {
     headers: {
       'x-slack-signature': `v0=${await computeHmacSha256Hex(`v0:${timestamp}:${body}`, key)}`,
@@ -160,6 +161,94 @@ describe('who may decide a Slack request', () => {
     expect((await store.get(open.requestId!))?.result?.answer).toBe('Blue')
     const named = await submit({ type: 'question', responders: ['UANN'] })
     expect((await answer(named.requestId!, 'UEVE')).success).toBe(false)
+  })
+})
+
+describe('a question with choices', () => {
+  const choices = ['Ship it now', 'Wait + see', '100% sure & "done"', 'Später 🎉', 'C++']
+  const buttons = () => {
+    const [, init] = vi.mocked(fetch).mock.calls.at(-1)!
+    const { blocks } = JSON.parse(String(init!.body)) as {
+      blocks: Array<{ type: string; elements?: Array<{ value: string; text: { text: string } }> }>
+    }
+    return blocks.find(({ type }) => type === 'actions')?.elements
+  }
+  const question = { type: 'question', target: 'UANN', content: 'When?' } as const
+
+  it.each(choices.map((choice, index) => [choice, index] as const))(
+    'records %j exactly as it was offered',
+    async (choice, index) => {
+      const { store, processor, submit } = setup()
+      const { requestId } = await submit({ ...question, choices })
+      expect(buttons()?.map(({ text }) => text.text)).toEqual(choices)
+      const click = {
+        type: 'block_actions',
+        user: { id: 'UANN' },
+        actions: [{ type: 'button', action_id: 'choice', value: buttons()![index]!.value }],
+      }
+      expect(await processor.handleSlackWebhook(await signed(click))).toMatchObject({
+        success: true,
+      })
+      expect(await store.get(requestId!)).toMatchObject({ choices, result: { answer: choice } })
+    }
+  )
+
+  it.each([
+    ['a choice', 'Ship it now', 'Your question "When?" was answered: Ship it now'],
+    ['a mention', '<!channel> R&D', 'Your question "When?" was answered: &lt;!channel&gt; R&amp;D'],
+    ['a long text', 'x'.repeat(5000), `Your question "When?" was answered: ${'x'.repeat(2000)}…`],
+    ['false', false, 'Your question "When?" was answered: false'],
+    ['an object', { day: 1 }, 'Your question "When?" was answered'],
+    ['nothing', undefined, 'Your question "When?" was answered'],
+  ])('tells the requestor that it was answered with %s', async (_name, answer, message) => {
+    const { store, slack } = setup()
+    const processor = createHumanRequestProcessor({
+      store,
+      transports: { slack },
+      notifyRequestor: true,
+    })
+    const { requestId } = await processor.submitRequest({
+      ...question,
+      transport: 'slack',
+      notifyChannel: '#log',
+    })
+    await processor.handleWebhook('slack', {
+      type: 'question_response',
+      requestId: requestId!,
+      answer,
+      respondedBy: { id: 'UANN' },
+    })
+    const [, init] = vi.mocked(fetch).mock.calls.at(-1)!
+    expect(JSON.parse(String(init!.body)).text).toBe(message)
+  })
+
+  it('shows the buttons when the store does not keep the choices', async () => {
+    const { store, submit } = setup()
+    const { create } = store
+    store.create = ({ choices: _, ...data }) => create.call(store, data)
+    await submit({ ...question, choices })
+    expect(buttons()).toHaveLength(5)
+  })
+
+  it('sends no buttons without choices', async () => {
+    const { submit } = setup()
+    for (const none of [{}, { choices: [] }]) {
+      expect((await submit({ ...question, ...none })).success).toBe(true)
+      expect(buttons()).toBeUndefined()
+    }
+  })
+
+  it.each([
+    ['more than Slack shows', { choices: [...choices, 'Never'] }, /at most 5 choices/],
+    ['an approval', { type: 'approval', choices }, /Only a question sent to Slack/],
+    ['an email', { transport: 'email', target: 'ann@example.com', choices }, /Only a question/],
+  ] as const)('does not send %s', async (_name, data, error) => {
+    const { store, submit } = setup()
+    const { choices: offered, ...rest } = data
+    const result = await submit({ ...question, ...rest, choices: [...offered] })
+    expect(result).toEqual({ success: false, error: expect.stringMatching(error) })
+    expect(fetch).not.toHaveBeenCalled()
+    expect(await store.listPending()).toEqual([])
   })
 })
 

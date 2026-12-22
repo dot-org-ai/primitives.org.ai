@@ -687,8 +687,10 @@ export class HumanManager {
     // If it was escalated while we waited, the new assignee still has time to answer
     if (status !== 'escalated') {
       try {
-        if (this.options.autoEscalate && to) await this.escalate(request, to)
-        else await this.markTimedOut(request)
+        const write: Promise<unknown> =
+          this.options.autoEscalate && to ? this.escalate(request, to) : this.markTimedOut(request)
+        // A slow write goes on, but the caller does not wait for it
+        await noLaterThan(Date.now() + LAST_LOOK_MS, write, timedOut)
       } catch (cause) {
         error = cause as Error
       }
@@ -712,7 +714,7 @@ export class HumanManager {
 
 const POLL_INTERVAL_MS = 1000
 
-/** How long a look at the store may take after the timeout, before the caller hears of it */
+/** How long each use of the store may take after the timeout, before the caller hears of it */
 const LAST_LOOK_MS = 1000
 
 /** The longest delay that setTimeout accepts */
