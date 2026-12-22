@@ -1,39 +1,19 @@
 /**
  * RDBProviderAdapter Compliance Tests
  *
- * Verifies that RDBProviderAdapter correctly adapts an RDB instance
- * to the DBProvider interface.
- *
- * Runs over InMemoryRDB, not the real RDB class.
+ * Runs over the in-memory RDB. See rdb-backends.ts.
  *
  * @packageDocumentation
  */
 
 import { createProviderComplianceSuite } from '../provider-compliance-suite.js'
 import { RDBProviderAdapter } from '../../src/rdb-provider-adapter.js'
-import { InMemoryRDB } from '../utils/in-memory-rdb.js'
+import { rdbBackends } from '../utils/rdb-backends.js'
 
-// Store the mock RDB instance for cleanup
-let mockRdb: InMemoryRDB | null = null
-
-createProviderComplianceSuite('RDBProviderAdapter', {
-  factory: () => {
-    mockRdb = new InMemoryRDB()
-    return new RDBProviderAdapter(mockRdb)
-  },
-  cleanup: () => {
-    if (mockRdb) {
-      mockRdb.clear()
-      mockRdb = null
-    }
-  },
-  capabilities: {
-    // RDB adapter only implements core DBProvider, not extended features
-    extended: false,
-    transactions: false,
-    semanticSearch: false,
-    events: false,
-    actions: false,
-    artifacts: false,
-  },
-})
+for (const { name, create } of rdbBackends.slice(0, 1)) {
+  createProviderComplianceSuite(`RDBProviderAdapter (${name})`, {
+    factory: () => new RDBProviderAdapter(create()),
+    // RDB has none of the optional features
+    capabilities: {},
+  })
+}

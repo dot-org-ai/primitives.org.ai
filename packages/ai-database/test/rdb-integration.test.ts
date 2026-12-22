@@ -21,12 +21,7 @@ import { RDBProviderAdapter } from '../src/rdb-provider-adapter.js'
 import type { DatabaseSchema } from '../src/schema.js'
 import { rdbBackends } from './utils/rdb-backends.js'
 
-describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create, regex }) => {
-  // RDB compiles $regex to the REGEXP operator, which SQLite has no function for. The adapter
-  // swallows that error, so search() finds nothing in a real RDB. These tests fail there until
-  // that is fixed.
-  const itSearches = regex ? it : it.fails
-
+describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create }) => {
   let rdbProvider: RDBProviderAdapter
 
   beforeEach(() => {
@@ -243,7 +238,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create, r
         expect(tags.map((t) => t.name)).toContain('rust')
       })
 
-      itSearches('searches entities through ai-database using RDB text search', async () => {
+      it('searches entities through ai-database using RDB text search', async () => {
         const schema: DatabaseSchema = {
           Article: {
             title: 'string',
@@ -444,7 +439,7 @@ describe.each(rdbBackends)('RDB + ai-database Integration ($name)', ({ create, r
         // Users should store exact IDs and use exact operators
       })
 
-      itSearches('documents that semantic search is not available with RDB backend', async () => {
+      it('documents that semantic search is not available with RDB backend', async () => {
         const schema: DatabaseSchema = {
           Document: {
             title: 'string',

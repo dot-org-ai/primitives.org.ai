@@ -16,8 +16,8 @@ type Filter = Record<string, unknown>
  * An in-memory stand-in for the `RDB` class of the separate rdb repository.
  *
  * It follows the interface that RDBProviderAdapter declares, which is more than the real class
- * delivers on SQLite: `$regex` filters work here, `orderBy` takes any field, entities carry
- * `createdAt`/`updatedAt`, and `list()` has no default limit. Set RDB_SRC to test the real one.
+ * delivers on SQLite: `orderBy` takes any field, entities carry `createdAt`/`updatedAt`, and
+ * `list()` has no default limit. Set RDB_SRC to test the real one.
  */
 export class InMemoryRDB {
   private entities = new Map<string, Map<string, RDBEntity>>()
@@ -86,14 +86,9 @@ export class InMemoryRDB {
     // Apply filter
     for (const [field, condition] of Object.entries(filter)) {
       if (condition && typeof condition === 'object' && '$regex' in condition) {
-        const regex = new RegExp((condition as { $regex: string }).$regex, 'i')
-        results = results.filter((entity) => {
-          const value = entity[field]
-          return typeof value === 'string' && regex.test(value)
-        })
-      } else {
-        results = results.filter((entity) => entity[field] === condition)
+        throw new Error('no such function: REGEXP')
       }
+      results = results.filter((entity) => entity[field] === condition)
     }
 
     // Paginate

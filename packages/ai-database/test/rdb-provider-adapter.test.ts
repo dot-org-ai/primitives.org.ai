@@ -6,9 +6,7 @@
  * - ai-database search() expects: (type: string, query: string, options?: SearchOptions)
  * - RDB search() expects: (type: string, filter: Filter, options?: SearchOptions)
  *
- * This adapter bridges the gap by:
- * 1. Converting string queries to Filter objects (text search across all fields)
- * 2. Maintaining type compatibility with ai-database's DBProvider interface
+ * The adapter bridges the gap by reading the rows and matching the text itself.
  *
  * @packageDocumentation
  */
@@ -16,175 +14,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { RDBProviderAdapter } from '../src/rdb-provider-adapter.js'
 import type { DBProvider } from '../src/schema/provider.js'
-import type { DBProvider as RDBProvider, Filter, Entity } from '@dotdo/rdb'
-
-// =============================================================================
-// Mock RDB Provider for Testing
-// =============================================================================
-
-/**
- * Creates a mock RDB provider for testing the adapter
- */
-function createMockRDBProvider(): RDBProvider & { _entities: Map<string, Map<string, Entity>> } {
-  const entities = new Map<string, Map<string, Entity>>()
-  const relations = new Map<string, Set<string>>()
-
-  const getStore = (type: string): Map<string, Entity> => {
-    if (!entities.has(type)) {
-      entities.set(type, new Map())
-    }
-    return entities.get(type)!
-  }
-
-  const relationKey = (fromType: string, fromId: string, relation: string) =>
-    `${fromType}:${fromId}:${relation}`
-
-  return {
-    _entities: entities,
-
-    async get(type: string, id: string): Promise<Entity | null> {
-      const store = getStore(type)
-      const entity = store.get(id)
-      return entity ? { ...entity, id, type } : null
-    },
-
-    async list(type: string, options?: { limit?: number; offset?: number }): Promise<Entity[]> {
-      const store = getStore(type)
-      let results = Array.from(store.entries()).map(([id, data]) => ({
-        ...data,
-        id,
-        type,
-      }))
-
-      if (options?.offset) {
-        results = results.slice(options.offset)
-      }
-      if (options?.limit) {
-        results = results.slice(0, options.limit)
-      }
-
-      return results
-    },
-
-    async search(type: string, filter: Filter, options?: { limit?: number }): Promise<Entity[]> {
-      const store = getStore(type)
-      const results: Entity[] = []
-
-      for (const [id, data] of store) {
-        let matches = true
-
-        for (const [key, value] of Object.entries(filter)) {
-          const fieldValue = data[key]
-
-          // Handle operator objects
-          if (value && typeof value === 'object') {
-            if ('$eq' in value) {
-              matches = fieldValue === value.$eq
-            } else if ('$ne' in value) {
-              matches = fieldValue !== value.$ne
-            } else if ('$regex' in value) {
-              const regex = new RegExp(value.$regex as string, 'i')
-              matches = regex.test(String(fieldValue ?? ''))
-            } else if ('$in' in value) {
-              matches = (value.$in as unknown[]).includes(fieldValue)
-            }
-          } else {
-            // Direct value comparison
-            matches = fieldValue === value
-          }
-
-          if (!matches) break
-        }
-
-        if (matches) {
-          results.push({ ...data, id, type })
-        }
-      }
-
-      if (options?.limit) {
-        return results.slice(0, options.limit)
-      }
-
-      return results
-    },
-
-    async create(type: string, data: Record<string, unknown>, id?: string): Promise<Entity> {
-      const store = getStore(type)
-      const entityId = id ?? crypto.randomUUID()
-      const entity = { ...data, id: entityId, type }
-      store.set(entityId, entity)
-      return entity
-    },
-
-    async update(type: string, id: string, data: Record<string, unknown>): Promise<Entity> {
-      const store = getStore(type)
-      const existing = store.get(id)
-      if (!existing) {
-        throw new Error(`Entity ${type}/${id} not found`)
-      }
-      const updated = { ...existing, ...data, id, type }
-      store.set(id, updated)
-      return updated
-    },
-
-    async delete(type: string, id: string): Promise<void> {
-      const store = getStore(type)
-      store.delete(id)
-    },
-
-    async relate(
-      fromType: string,
-      fromId: string,
-      relation: string,
-      toType: string,
-      toId: string,
-      _metadata?: Record<string, unknown>
-    ): Promise<void> {
-      const key = relationKey(fromType, fromId, relation)
-      if (!relations.has(key)) {
-        relations.set(key, new Set())
-      }
-      relations.get(key)!.add(`${toType}:${toId}`)
-    },
-
-    async unrelate(
-      fromType: string,
-      fromId: string,
-      relation: string,
-      toType: string,
-      toId: string
-    ): Promise<void> {
-      const key = relationKey(fromType, fromId, relation)
-      const targets = relations.get(key)
-      if (targets) {
-        targets.delete(`${toType}:${toId}`)
-      }
-    },
-
-    async related(
-      type: string,
-      id: string,
-      relation: string,
-      _options?: { direction?: 'outgoing' | 'incoming' | 'both' }
-    ): Promise<Entity[]> {
-      const key = relationKey(type, id, relation)
-      const targets = relations.get(key)
-
-      if (!targets) return []
-
-      const results: Entity[] = []
-      for (const target of targets) {
-        const [targetType, targetId] = target.split(':')
-        const entity = await this.get(targetType!, targetId!)
-        if (entity) {
-          results.push(entity)
-        }
-      }
-
-      return results
-    },
-  }
-}
+import { InMemoryRDB } from './utils/in-memory-rdb.js'
 
 // =============================================================================
 // Interface Compatibility Tests
@@ -193,7 +23,7 @@ function createMockRDBProvider(): RDBProvider & { _entities: Map<string, Map<str
 describe('RDBProviderAdapter', () => {
   describe('interface compatibility', () => {
     it('implements ai-database DBProvider interface', () => {
-      const mockRDB = createMockRDBProvider()
+      const mockRDB = new InMemoryRDB()
       const adapter = new RDBProviderAdapter(mockRDB)
 
       // Type check: adapter should satisfy DBProvider interface
@@ -212,7 +42,7 @@ describe('RDBProviderAdapter', () => {
     })
 
     it('search() accepts string query (ai-database style)', async () => {
-      const mockRDB = createMockRDBProvider()
+      const mockRDB = new InMemoryRDB()
       const adapter = new RDBProviderAdapter(mockRDB)
 
       // Create test data
@@ -231,10 +61,10 @@ describe('RDBProviderAdapter', () => {
 
   describe('CRUD operations', () => {
     let adapter: RDBProviderAdapter
-    let mockRDB: ReturnType<typeof createMockRDBProvider>
+    let mockRDB: InMemoryRDB
 
     beforeEach(() => {
-      mockRDB = createMockRDBProvider()
+      mockRDB = new InMemoryRDB()
       adapter = new RDBProviderAdapter(mockRDB)
     })
 
@@ -331,11 +161,11 @@ describe('RDBProviderAdapter', () => {
     })
   })
 
-  describe('search() - string to Filter conversion', () => {
+  describe('search()', () => {
     let adapter: RDBProviderAdapter
 
     beforeEach(async () => {
-      const mockRDB = createMockRDBProvider()
+      const mockRDB = new InMemoryRDB()
       adapter = new RDBProviderAdapter(mockRDB)
 
       // Create test data
@@ -356,7 +186,7 @@ describe('RDBProviderAdapter', () => {
       })
     })
 
-    it('converts string query to regex Filter for text search', async () => {
+    it('finds the text', async () => {
       const results = await adapter.search('Post', 'TypeScript')
 
       expect(results).toHaveLength(1)
@@ -395,6 +225,17 @@ describe('RDBProviderAdapter', () => {
       expect(results[0]?.title).toBe('Advanced JavaScript Patterns')
     })
 
+    it('surfaces errors from RDB', async () => {
+      const rdb = new InMemoryRDB()
+      rdb.list = () => Promise.reject(new Error('disk full'))
+      rdb.delete = () => Promise.reject(new Error('read only'))
+      await rdb.create('Post', { title: 'Hello' }, 'post1')
+      const failing = new RDBProviderAdapter(rdb)
+
+      await expect(failing.search('Post', 'Hello')).rejects.toThrow('disk full')
+      await expect(failing.delete('Post', 'post1')).rejects.toThrow('read only')
+    })
+
     it('returns empty array for no matches', async () => {
       const results = await adapter.search('Post', 'nonexistent')
       expect(results).toEqual([])
@@ -405,7 +246,7 @@ describe('RDBProviderAdapter', () => {
     let adapter: RDBProviderAdapter
 
     beforeEach(async () => {
-      const mockRDB = createMockRDBProvider()
+      const mockRDB = new InMemoryRDB()
       adapter = new RDBProviderAdapter(mockRDB)
 
       await adapter.create('User', 'john', { name: 'John' })
@@ -457,7 +298,7 @@ describe('RDBProviderAdapter', () => {
     let adapter: RDBProviderAdapter
 
     beforeEach(() => {
-      const mockRDB = createMockRDBProvider()
+      const mockRDB = new InMemoryRDB()
       adapter = new RDBProviderAdapter(mockRDB)
     })
 
@@ -512,7 +353,7 @@ describe('Type-level interface compatibility', () => {
     // This test verifies compile-time type compatibility
     // If it compiles, the types are compatible
 
-    const mockRDB = createMockRDBProvider()
+    const mockRDB = new InMemoryRDB()
     const adapter = new RDBProviderAdapter(mockRDB)
 
     // Explicit type annotation - this line would fail to compile
