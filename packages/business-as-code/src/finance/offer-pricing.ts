@@ -3,6 +3,7 @@ import { rule$, selectCatalog, snapshot$ } from './offer-catalog.js'
 import type {
   CatalogChange,
   CatalogEntries,
+  CatalogEntry,
   CatalogRule,
   CatalogSnapshot,
 } from './offer-catalog.js'
@@ -125,6 +126,7 @@ export function pricingBook(scope: BookScope) {
   let entries: CatalogEntries = {}
   let changes: readonly CatalogChange[] = []
   const rules = new Map<string, CatalogRule>()
+  const snapshots = new Map<string, CatalogSnapshot>()
   const policies = new Map<string, PricePolicy>()
   const bases = new Map<string, CostBasis>()
   const decisions = new Map<string, RecordedDecision>()
@@ -132,6 +134,7 @@ export function pricingBook(scope: BookScope) {
   const released = new Map<string, string>()
   const trials = new Map<string, Trial>()
   const exposures = new Map<string, Exposure & { readonly at: number }>()
+  const shown = new Map<string, Exposure>()
 
   /** One reference always means the same content. */
   function pin<T extends { readonly id: string }>(known: Map<string, T>, value: T, name: string) {
@@ -151,17 +154,31 @@ export function pricingBook(scope: BookScope) {
     check(trial.active, 'Trial stopped')
     return trial
   }
-  /** Current eligibility and costs, regardless of when the price was decided. */
-  function checkSellable(decision: RecordedDecision, at: number) {
+  /** Current eligibility, regardless of when the price was decided. */
+  function eligible(decision: RecordedDecision): CatalogEntry {
     const { capability } = decision.pricing
     const entry = Object.hasOwn(entries, capability) ? entries[capability]! : undefined
     // A new revision needs its own eligibility evidence and price.
     check(entry?.definition === decision.definition, 'Offer withdrawn')
+    return entry
+  }
+  /** Why current costs stop a sale. For the seller only, since it reveals the margin. */
+  function costProblem(decision: RecordedDecision, at: number): string | null {
     const { policy, basis } = latest.get(decision.offer)!
-    check(basis && at >= basis.from && at < basis.until, 'No current cost basis')
-    check(basis.currency === decision.policy.currency, 'Currency mismatch')
-    check(basis.unit === decision.policy.unit, 'Unit mismatch')
-    check(meetsFloor(decision.amount!, policy, basis), 'Price below the margin floor')
+    if (!basis || at < basis.from || at >= basis.until) return 'No current cost basis'
+    if (basis.currency !== decision.policy.currency) return 'Currency mismatch'
+    if (basis.unit !== decision.policy.unit) return 'Unit mismatch'
+    // A proposal can raise the floor under a price on sale. Lowering it takes a release.
+    for (const floor of [decision.policy, policy])
+      if (!meetsFloor(decision.amount!, floor, basis)) return 'Price below the margin floor'
+    return null
+  }
+  /** Whether the seller may offer this price now. */
+  function checkSellable(decision: RecordedDecision, at: number) {
+    const { price } = eligible(decision)
+    check(price === null || price === decision.amount, 'Price differs from the local price')
+    const problem = costProblem(decision, at)
+    check(problem === null, problem ?? '')
   }
   /** The single decision a buyer may be quoted now. */
   function effective(offer: string, business: string): string | undefined {
@@ -181,6 +198,7 @@ export function pricingBook(scope: BookScope) {
       switch (event.kind) {
         case 'select': {
           pin(rules, event.rule, 'rule')
+          pin(snapshots, event.snapshot, 'snapshot')
           const selection = selectCatalog(entries, event.rule, event.snapshot)
           entries = selection.entries
           changes = selection.changes
@@ -252,6 +270,7 @@ export function pricingBook(scope: BookScope) {
           trialFor(event.trial).active = false
           return
         case 'expose':
+          pin(shown, event.exposure, 'exposure')
           exposures.set(event.exposure.quote, { ...event.exposure, at })
           return
       }
@@ -280,7 +299,9 @@ export function pricingBook(scope: BookScope) {
       if (seen) check(same(seen.price, quote.price), 'Shown terms differ from the quote')
       if (!pricing) return seen
       const decision = quotable(pricing.decision, offer)
-      checkSellable(decision, at)
+      eligible(decision)
+      // The buyer reads this refusal, so it must not mention costs or margins.
+      check(costProblem(decision, at) === null, 'Price no longer offered')
       if (pricing.onReprice === 'refuse')
         check(effective(offer, quote.business) === pricing.decision, 'Price no longer offered')
       check(seen, 'Quote was never shown')

@@ -439,8 +439,14 @@ type Attempt = {
   readonly agreement: string | null
   readonly authorization: string | null
   status: 'pending' | 'confirmed' | 'cancelled'
+  /** The movement that confirmed it. */
+  evidence?: string
 }
-type Ref = 'sale' | 'obligation' | 'credit' | 'agreement'
+const links = ['sale', 'obligation', 'credit', 'agreement'] as const
+type Ref = (typeof links)[number]
+
+/** Names a bill's posting. No movement may use it, since evidence names the others. */
+const BILL = 'obligation:'
 
 /**
  * Replay a seller's ordered, append-only settlement history. The host supplies the
@@ -458,6 +464,7 @@ export function replaySettlement(
   const authorizations = new Map<string, SettlementAuthorization>()
   const revoked = new Set<string>()
   const sales = new Map<string, SettlementSale>()
+  const sold = new Set<string>()
   const obligations = new Map<string, SupplierObligation>()
   const occurrences = new Set<string>()
   const credits = new Map<
@@ -467,6 +474,12 @@ export function replaySettlement(
   const attempts = new Map<string, Attempt>()
   const draws = new Map<string, Omit<DrawSettlement, 'status' | 'returned'>>()
   const movements = new Map<string, SettlementMovement>()
+  const charges = new Map<string, SettlementMovement>()
+  /** Running sums, so no event rescans the history. References contain no spaces. */
+  const sums = new Map<string, bigint>()
+  const sum = (...key: readonly string[]) => sums.get(key.join(' ')) ?? 0n
+  const tally = (amount: bigint, ...key: readonly string[]) =>
+    sums.set(key.join(' '), sum(...key) + amount)
 
   function find<T>(map: ReadonlyMap<string, T>, id: string, name: string): T {
     const value = map.get(id)
@@ -479,31 +492,43 @@ export function replaySettlement(
   }
 
   /** Confirmed movements of one kind. Returns are netted unless `gross` is set. */
-  function moved(kind: MovementKind, key: Ref, id: string, gross = false): bigint {
-    let total = 0n
-    for (const row of movements.values()) {
-      if (row.kind !== kind || row[key] !== id) continue
-      if (!row.reverses) total += BigInt(row.amount)
-      else if (!gross) total -= BigInt(row.amount)
-    }
-    return total
-  }
-  function returned(evidence: string): bigint {
-    let total = 0n
-    for (const row of movements.values()) if (row.reverses === evidence) total += BigInt(row.amount)
-    return total
-  }
+  const moved = (kind: MovementKind, key: Ref, id: string, gross = false) =>
+    sum(gross ? 'gross' : 'net', kind, key, id)
+  const returned = (evidence: string) => sum('returned', evidence)
   /** Pending attempts, which block the same money from being used twice. */
-  function reserved(match: (attempt: Attempt) => boolean): bigint {
-    let total = 0n
-    for (const row of attempts.values())
-      if (row.status === 'pending' && match(row)) total += row.amount
-    return total
+  const reserved = (key: Ref, id: string) => sum('pending', key, id)
+
+  function move(row: SettlementMovement) {
+    movements.set(row.evidence, row)
+    if (row.kind === 'charge' && !row.reverses) charges.set(row.sale!, row)
+    const amount = BigInt(row.amount)
+    if (row.reverses) tally(amount, 'returned', row.reverses)
+    for (const key of links) {
+      const id = row[key]
+      if (id === null) continue
+      tally(row.reverses ? -amount : amount, 'net', row.kind, key, id)
+      if (!row.reverses) tally(amount, 'gross', row.kind, key, id)
+    }
   }
-  const chargeFor = (sale: string) =>
-    [...movements.values()].find(
-      (row) => row.kind === 'charge' && !row.reverses && row.sale === sale
-    )
+  function reserve(attempt: Attempt, amount: bigint) {
+    for (const key of links) {
+      const id = attempt[key]
+      // Only a draw counts against its agreement. Funding counts against its credit.
+      if (id !== null && (key !== 'agreement' || attempt.kind === 'draw'))
+        tally(amount, 'pending', key, id)
+    }
+  }
+  /** Pending and confirmed uses. A returned amount does not restore the authorization. */
+  function use({ sale, agreement, authorization }: Attempt, amount: bigint) {
+    if (authorization === null) return
+    tally(amount, 'authorized', authorization)
+    tally(amount, 'taken', sale!, agreement!)
+  }
+  function open(attempt: Attempt) {
+    add(attempts, attempt.id, attempt, 'attempt')
+    reserve(attempt, attempt.amount)
+    use(attempt, attempt.amount)
+  }
 
   function saleView(
     id: string
@@ -511,13 +536,13 @@ export function replaySettlement(
     'charged' | 'fee' | 'refunded' | 'collected' | 'drawn' | 'pending' | 'proceeds',
     bigint
   > {
-    const charge = chargeFor(id)
+    const charge = charges.get(id)
     const charged = BigInt(charge?.amount ?? 0)
     const fee = BigInt(charge?.fee ?? 0)
     const refunded = charge ? returned(charge.evidence) : 0n
     const collected = moved('collection', 'sale', id)
     const drawn = moved('draw', 'sale', id)
-    const pending = reserved((row) => row.sale === id)
+    const pending = reserved('sale', id)
     const proceeds = charged - fee - refunded - collected - drawn
     return { charged, fee, refunded, collected, drawn, pending, proceeds }
   }
@@ -531,7 +556,7 @@ export function replaySettlement(
     const sponsored = moved('funding', 'obligation', id)
     const collected = moved('collection', 'obligation', id)
     const invoiced = moved('invoice', 'obligation', id)
-    const pending = reserved((row) => row.obligation === id)
+    const pending = reserved('obligation', id)
     const covered = sponsored + collected + invoiced
     const remitted = moved('remittance', 'obligation', id)
     return {
@@ -552,7 +577,7 @@ export function replaySettlement(
     const credit = find(credits, id, 'credit')
     const assigned = BigInt(credit.price.amount)
     const { withdrawn } = credit
-    const pending = reserved((row) => row.credit === id)
+    const pending = reserved('credit', id)
     // Returned funding stays used. Making it available again needs a new assignment.
     const available = assigned - withdrawn - pending - moved('funding', 'credit', id, true)
     return { assigned, withdrawn, pending, funded: moved('funding', 'credit', id), available }
@@ -560,7 +585,7 @@ export function replaySettlement(
   function advanceView(terms: FundingAgreement) {
     const funded = moved('funding', 'agreement', terms.id)
     const drawn = moved('draw', 'agreement', terms.id)
-    const pending = reserved((row) => row.kind === 'draw' && row.agreement === terms.id)
+    const pending = reserved('agreement', terms.id)
     const ceiling = BigInt(terms.recovery?.ceiling ?? 0)
     const outstanding = (funded < ceiling ? funded : ceiling) - drawn
     return { funded, drawn, pending, outstanding }
@@ -588,11 +613,7 @@ export function replaySettlement(
     const grant = find(authorizations, id, 'authorization')
     check(!revoked.has(id), 'Authorization revoked')
     check(at >= grant.from && at < grant.until, 'Authorization inactive')
-    let used = reserved((row) => row.authorization === id)
-    // A returned amount does not restore the authorization.
-    for (const row of attempts.values())
-      if (row.status === 'confirmed' && row.authorization === id) used += row.amount
-    return { grant, remaining: BigInt(grant.limit.amount) - used }
+    return { grant, remaining: BigInt(grant.limit.amount) - sum('authorized', id) }
   }
   function availableFrom(sale: string, grant: SettlementAuthorization): bigint {
     const { proceeds, pending } = saleView(sale)
@@ -601,6 +622,7 @@ export function replaySettlement(
   function observed(by: string, evidence: string) {
     check(observers.includes(by), 'Untrusted payment evidence')
     check(!movements.has(evidence), 'Evidence already recorded')
+    check(!evidence.startsWith(BILL), 'Reserved evidence reference')
   }
 
   check(Array.isArray(events), 'Expected a list of events')
@@ -647,6 +669,11 @@ export function replaySettlement(
         owner()
         check(same(event.sale.seller, scope), 'Seller mismatch')
         add(sales, event.sale.id, event.sale, 'sale')
+        for (const key of ['quote', 'sellerOrder'] as const) {
+          const id = `${key} ${event.sale[key]}`
+          check(!sold.has(id), 'Order already recorded under another sale')
+          sold.add(id)
+        }
         break
       }
       case 'charge': {
@@ -655,10 +682,10 @@ export function replaySettlement(
         check(by === sale.collector, 'Untrusted payment evidence')
         check(event.seller === sale.seller.company, 'Seller mismatch')
         check(event.account === sale.account, 'Wrong charge account')
-        check(!chargeFor(sale.id), 'Sale already charged')
+        check(!charges.get(sale.id), 'Sale already charged')
         check(same(event.price, sale.price), 'Charge differs from the accepted price')
         check(BigInt(event.fee) < BigInt(event.price.amount), 'Fee consumes the charge')
-        movements.set(event.evidence, {
+        move({
           evidence: event.evidence,
           kind: 'charge',
           reverses: null,
@@ -696,11 +723,11 @@ export function replaySettlement(
         const { credit } = event
         const terms = funding(credit.agreement)
         check(by === terms.sponsor, 'Only the sponsor can assign or fund')
-        let committed = minorUnits(credit.price, terms.currency)
-        for (const row of credits.values())
-          if (row.agreement === terms.id) committed += BigInt(row.price.amount) - row.withdrawn
+        const amount = minorUnits(credit.price, terms.currency)
+        const committed = sum('assigned', terms.id) + amount
         check(committed <= BigInt(terms.limit), 'Exceeds the agreement limit')
         add(credits, credit.id, { ...credit, withdrawn: 0n }, 'credit')
+        tally(amount, 'assigned', terms.id)
         break
       }
       case 'withdraw': {
@@ -709,6 +736,7 @@ export function replaySettlement(
         const amount = minorUnits(event.price, credit.price.currency)
         check(amount <= creditView(credit.id).available, 'Exceeds the unused credit')
         credit.withdrawn += amount
+        tally(-amount, 'assigned', credit.agreement)
         break
       }
       case 'allocate': {
@@ -745,12 +773,9 @@ export function replaySettlement(
           const sale = find(sales, source.sale, 'sale')
           minorUnits(price, terms.currency)
           const gross = minorUnits(sale.price, terms.currency)
-          check(chargeFor(sale.id), 'Sale not charged')
+          check(charges.get(sale.id), 'Sale not charged')
           // The limit covers every bill collected from this sale under the agreement.
-          let taken = amount
-          for (const row of attempts.values())
-            if (row.status !== 'cancelled' && row.sale === sale.id && row.agreement === terms.id)
-              taken += row.amount
+          const taken = sum('taken', sale.id, terms.id) + amount
           check(
             taken <= (gross * BigInt(terms.limitBasisPoints)) / 10000n,
             'Exceeds the limit per sale'
@@ -760,7 +785,7 @@ export function replaySettlement(
           const link = { sale: sale.id, credit: null, agreement: terms.id, authorization: grant.id }
           attempt = { ...base, ...link, kind: 'collection', status: 'pending' }
         }
-        add(attempts, id, attempt, 'attempt')
+        open(attempt)
         break
       }
       case 'draw': {
@@ -771,19 +796,12 @@ export function replaySettlement(
         const { recovery } = terms
         check(recovery, 'Agreement permits no draw')
         const sale = find(sales, from, 'sale')
-        const charge = chargeFor(from)
+        const charge = charges.get(from)
         check(charge, 'Sale not charged')
         check(charge.at >= recovery.from && charge.at < recovery.until, 'Sale not eligible')
         // How a refund changes the share belongs to the agreement, so hold instead of guessing.
         check(returned(charge.evidence) === 0n, 'Sale was refunded')
-        for (const row of attempts.values())
-          check(
-            row.kind !== 'draw' ||
-              row.status === 'cancelled' ||
-              row.sale !== from ||
-              row.agreement !== terms.id,
-            'Sale already drawn'
-          )
+        check(sum('taken', from, terms.id) === 0n, 'Sale already drawn')
         const gross = minorUnits(sale.price, terms.currency)
         const { outstanding, pending } = advanceView(terms)
         const balance = outstanding - pending
@@ -801,7 +819,7 @@ export function replaySettlement(
         )
         const link = { sale: from, obligation: null, credit: null, agreement: terms.id }
         const attempt = { id, kind: 'draw', currency: terms.currency, amount, ...link } as const
-        add(attempts, id, { ...attempt, authorization, status: 'pending' }, 'attempt')
+        open({ ...attempt, authorization, status: 'pending' })
         draws.set(id, {
           id,
           sale: from,
@@ -823,8 +841,10 @@ export function replaySettlement(
         const amount = minorUnits(event.price, attempt.currency)
         check(amount === attempt.amount, 'Confirmed amount differs from the attempt')
         attempt.status = 'confirmed'
+        attempt.evidence = event.evidence
+        reserve(attempt, -attempt.amount)
         const { kind, sale, obligation, credit, agreement } = attempt
-        movements.set(event.evidence, {
+        move({
           evidence: event.evidence,
           kind,
           reverses: null,
@@ -843,6 +863,8 @@ export function replaySettlement(
         const attempt = find(attempts, event.attempt, 'attempt')
         check(attempt.status === 'pending', 'Attempt already resolved')
         attempt.status = 'cancelled'
+        reserve(attempt, -attempt.amount)
+        use(attempt, -attempt.amount)
         break
       }
       case 'remit': {
@@ -851,7 +873,7 @@ export function replaySettlement(
         const amount = minorUnits(event.price, obligation.listed.currency)
         const { held, due, remitted } = obligationView(obligation.id)
         check(amount <= held && amount <= due - remitted, 'Exceeds the funds held for this bill')
-        movements.set(event.evidence, {
+        move({
           evidence: event.evidence,
           kind: 'remittance',
           reverses: null,
@@ -870,11 +892,14 @@ export function replaySettlement(
         observed(by, event.evidence)
         check(!original.reverses, 'Cannot reverse a reversal')
         const amount = minorUnits(event.price, original.currency)
+        // The collector's record counts for a refund as it does for the charge.
+        if (original.kind === 'charge')
+          check(by === sales.get(original.sale!)!.collector, 'Untrusted payment evidence')
         const total = returned(original.evidence) + amount
         check(total <= BigInt(original.amount), 'Exceeds the original movement')
         if (['collection', 'funding', 'invoice'].includes(original.kind))
           check(amount <= obligationView(original.obligation!).held, 'Funds no longer held')
-        movements.set(event.evidence, {
+        move({
           ...original,
           evidence: event.evidence,
           reverses: original.evidence,
@@ -919,18 +944,8 @@ export function replaySettlement(
         : []
     ),
     draws: [...draws.values()].map((draw) => {
-      const evidence = [...movements.values()].filter(
-        (row) =>
-          row.kind === 'draw' &&
-          row.sale === draw.sale &&
-          row.agreement === draw.agreement &&
-          row.reverses
-      )
-      return {
-        ...draw,
-        status: attempts.get(draw.id)!.status,
-        returned: evidence.reduce((sum, row) => sum + BigInt(row.amount), 0n).toString(),
-      }
+      const { status, evidence } = attempts.get(draw.id)!
+      return { ...draw, status, returned: (evidence ? returned(evidence) : 0n).toString() }
     }),
     movements: [...movements.values()],
   }
@@ -974,7 +989,7 @@ export function settlementBookEvents(
     if (event.kind !== 'obligation') continue
     const { id, listed, discount } = event.obligation
     const due = BigInt(listed.amount) - BigInt(discount?.amount ?? 0)
-    post(`obligation:${id}`, event.at, listed.currency, [
+    post(BILL + id, event.at, listed.currency, [
       ['cost-of-revenue/suppliers', due],
       ['payable/suppliers', -due],
     ])

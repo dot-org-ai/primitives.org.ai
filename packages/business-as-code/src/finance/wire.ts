@@ -62,7 +62,8 @@ export function snapshot<T>(value: T, path = 'value', seen: readonly object[] = 
   const keys = Reflect.ownKeys(source)
   if (array) {
     check(keys.length === source.length + 1, `Invalid list at ${path}`)
-    return Object.freeze(source.map((_, index) => read(String(index)))) as T
+    // Unlike map, this visits a hole, which then fails.
+    return Object.freeze(Array.from(source, (_, index) => read(String(index)))) as T
   }
   // A null prototype copy keeps a field named __proto__ as ordinary data.
   const copy = Object.create(null)

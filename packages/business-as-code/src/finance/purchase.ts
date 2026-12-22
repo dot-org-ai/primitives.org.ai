@@ -24,6 +24,7 @@ import {
   ref,
   same,
   scope$,
+  snapshot,
   tick,
 } from './wire.js'
 import type { Check, Price } from './wire.js'
@@ -44,7 +45,11 @@ export interface DelegatedAct {
   readonly price: Price
 }
 
-/** Authority for exactly one combination during [from, until), up to a cumulative limit. */
+/**
+ * Authority for exactly one combination during [from, until), up to a cumulative limit.
+ * Accepting commits a purchase limit. Quoting commits a sell or resell limit, because the
+ * delegate takes no further act before a buyer can accept.
+ */
 export interface Delegation extends Omit<DelegatedAct, 'price'> {
   readonly id: string
   /** Who grants it. The buyer grants a purchase. The seller grants everything else. */
@@ -232,9 +237,22 @@ const shapes = {
   ...pricingShapes,
 }
 
-function verifiersOf(predicate: ProofPredicate): readonly string[] {
-  if (predicate.kind === 'external') return [predicate.verifier]
+type ExternalPredicate = Extract<ProofPredicate, { kind: 'external' }>
+function verifiersOf(predicate: ProofPredicate): readonly ExternalPredicate[] {
+  if (predicate.kind === 'external') return [predicate]
   return 'predicates' in predicate ? predicate.predicates.flatMap(verifiersOf) : []
+}
+
+/** One result may never stand in for two different requirements. */
+function checkDeliveryTerms({ predicate, origins }: DeliveryTerms): void {
+  const named = new Map<string, ExternalPredicate>()
+  for (const leaf of verifiersOf(predicate)) {
+    const known = named.get(leaf.verifier)
+    check(!known || same(known, leaf), 'One result name has two requirements')
+    named.set(leaf.verifier, leaf)
+  }
+  const names = [...named.keys()].sort()
+  check(same(names, Object.keys(origins).sort()), 'Every result needs exactly one origin')
 }
 
 const boundFields = ['delegate', 'business', 'operation', 'definition', 'input'] as const
@@ -354,6 +372,7 @@ export function compareReceipt(
     authorizeAct(mandate, purchaseOf(quote, mandate.delegate), receipt.acceptedAt)
   )
   if (receipt.acceptedAt >= quote.until) found.push('quote: Quote expired')
+  attempt('quote', () => checkDeliveryTerms(quote.delivery))
   const { exposure } = receipt
   if (quote.pricing && !exposure) found.push('exposure')
   if (exposure) {
@@ -366,8 +385,13 @@ export function compareReceipt(
     if (!same(receipt.payment.price, quote.price)) found.push('payment.price')
     if (receipt.payment.origin !== quote.collector) found.push('payment.origin')
   }
+  const evidence = new Set([receipt.payment?.reference])
   for (const result of receipt.results)
-    attempt(`results.${result.id}`, () => checkResult(receipt.order, quote, result))
+    attempt(`results.${result.id}`, () => {
+      checkResult(receipt.order, quote, result)
+      check(!evidence.has(result.id), 'Evidence already recorded')
+      evidence.add(result.id)
+    })
   if (deliveryOf(quote, receipt.results) !== receipt.delivery) found.push('delivery')
   return Object.freeze(found)
 }
@@ -385,6 +409,8 @@ export function replayPurchases(
   const scope = parse(trustedScope, scope$, 'scope')
   const journal = journalOf<PurchaseEvent>(scope, shapes)
   const delegations = new Map<string, Delegation>()
+  /** Delegations by the exact act they permit, so a check never scans the others. */
+  const grants = new Map<string, Delegation[]>()
   const revoked = new Set<string>()
   const spent = new Map<string, bigint>()
   const quotes = new Map<string, PurchaseQuote>()
@@ -402,18 +428,23 @@ export function replayPurchases(
     check(receipt, 'Unknown order')
     return receipt
   }
-  /** Some unrevoked grant must cover the whole act. */
+  const actKey = (act: Omit<DelegatedAct, 'price'>) =>
+    JSON.stringify([...boundFields.map((key) => act[key]), snapshot(act.seller)])
+  const commit = (grant: Delegation, price: Price) =>
+    spent.set(grant.id, (spent.get(grant.id) ?? 0n) + BigInt(price.amount))
+  /** Some unrevoked grant must cover the whole act and everything it already committed. */
   const requireGrant = (requested: DelegatedAct, at: number) => {
-    const granted = [...delegations.values()].some((delegation) => {
+    const granted = grants.get(actKey(requested))?.find((delegation) => {
       if (revoked.has(delegation.id)) return false
       try {
-        authorizeAct(delegation, requested, at)
+        authorizeAct(delegation, requested, at, spent.get(delegation.id))
         return true
       } catch {
         return false
       }
     })
     check(granted, `Missing authority: ${requested.operation}`)
+    commit(granted, requested.price)
   }
 
   check(Array.isArray(events), 'Expected a list of events')
@@ -435,6 +466,10 @@ export function replayPurchases(
           check(seller.environment === scope.environment, 'Environment mismatch')
         else check(same(seller, scope), 'Seller mismatch')
         delegations.set(id, delegation)
+        const key = actKey(delegation)
+        const alike = grants.get(key)
+        if (alike) alike.push(delegation)
+        else grants.set(key, [delegation])
         break
       }
       case 'revoke': {
@@ -449,9 +484,7 @@ export function replayPurchases(
         check(!quotes.has(quote.id), 'Quote already recorded')
         check(same(quote.seller, scope), 'Seller mismatch')
         check(at < quote.until, 'Quote expired')
-        const { predicate, origins } = quote.delivery
-        const names = [...new Set(verifiersOf(predicate))].sort()
-        check(same(names, Object.keys(origins).sort()), 'Every result needs exactly one origin')
+        checkDeliveryTerms(quote.delivery)
         const sale = purchaseOf(quote, by)
         if (by !== operator) requireGrant({ ...sale, operation: 'sell' }, at)
         if (quote.resale) {
@@ -472,12 +505,11 @@ export function replayPurchases(
         const mandate = delegations.get(event.mandate)
         check(mandate, 'Unknown delegation')
         check(!revoked.has(mandate.id), 'Delegation revoked')
-        const committed = spent.get(mandate.id) ?? 0n
-        authorizeAct(mandate, purchaseOf(quote, by), at, committed)
+        authorizeAct(mandate, purchaseOf(quote, by), at, spent.get(mandate.id))
         check(!receipts.has(order), 'Order already recorded')
         const exposure = pricing.checkAcceptance(quote, at)
         once('quote', quote.id, 'Quote already accepted')
-        spent.set(mandate.id, committed + BigInt(quote.price.amount))
+        commit(mandate, quote.price)
         receipts.set(order, {
           order,
           sellerOrder: null,
