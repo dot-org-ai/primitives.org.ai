@@ -1,13 +1,11 @@
 /**
- * Worker Export Tests for digital-workers (RED phase)
+ * Worker Export Tests for digital-workers
  *
  * Tests the /worker export which provides DigitalWorkersService as a WorkerEntrypoint.
  * Uses @cloudflare/vitest-pool-workers for real Workers environment testing.
  *
  * NO MOCKS - tests use real AI Gateway binding for cached responses
  * and real Durable Objects for worker state management.
- *
- * These tests will FAIL until src/worker.ts is implemented (GREEN phase).
  *
  * The WorkerEntrypoint provides:
  * - Worker lifecycle management (spawn, terminate, pause, resume)
@@ -17,10 +15,12 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { env } from 'cloudflare:test'
+import { createExecutionContext, env as testEnv } from 'cloudflare:test'
 
-// These imports will fail until worker.ts is implemented
-import { DigitalWorkersService, DigitalWorkersServiceCore } from '../src/worker.js'
+import { DigitalWorkersService, DigitalWorkersServiceCore, type Env } from '../src/worker.js'
+
+const env = testEnv as unknown as Env
+const grant = { scope: env.WORKER_SCOPE! }
 
 // =============================================================================
 // Type Definitions for Expected Service Interface
@@ -34,7 +34,7 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
   let core: InstanceType<typeof DigitalWorkersServiceCore>
 
   beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env)
+    core = new DigitalWorkersServiceCore(env, grant)
   })
 
   describe('constructor', () => {
@@ -43,7 +43,7 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
     })
 
     it('accepts env with AI and DO bindings', () => {
-      const serviceWithEnv = new DigitalWorkersServiceCore(env)
+      const serviceWithEnv = new DigitalWorkersServiceCore(env, grant)
       expect(serviceWithEnv).toBeDefined()
     })
 
@@ -822,14 +822,14 @@ describe('DigitalWorkersService (WorkerEntrypoint)', () => {
 
   describe('connect()', () => {
     it('returns a DigitalWorkersServiceCore instance', () => {
-      const service = new DigitalWorkersService({ env } as any, {} as any)
+      const service = new DigitalWorkersService(createExecutionContext(), env as any)
       const core = service.connect()
 
       expect(core).toBeInstanceOf(DigitalWorkersServiceCore)
     })
 
     it('returns RpcTarget that can be used over RPC', () => {
-      const service = new DigitalWorkersService({ env } as any, {} as any)
+      const service = new DigitalWorkersService(createExecutionContext(), env as any)
       const core = service.connect()
 
       // RpcTarget instances should have these characteristics
@@ -865,7 +865,7 @@ describe('Real AI Gateway integration', () => {
   let core: InstanceType<typeof DigitalWorkersServiceCore>
 
   beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env)
+    core = new DigitalWorkersServiceCore(env, grant)
   })
 
   it('can access AI Gateway through env binding', () => {
@@ -886,7 +886,7 @@ describe('Real AI Gateway integration', () => {
 describe('State Persistence', () => {
   it('worker state persists across service instances', async () => {
     // First service instance - create worker
-    const core1 = new DigitalWorkersServiceCore(env)
+    const core1 = new DigitalWorkersServiceCore(env, grant)
     const worker = await core1.spawn({
       name: 'persistent',
       metadata: { key: 'value' },
@@ -894,7 +894,7 @@ describe('State Persistence', () => {
     const workerId = worker.id
 
     // Second service instance - verify persistence
-    const core2 = new DigitalWorkersServiceCore(env)
+    const core2 = new DigitalWorkersServiceCore(env, grant)
     const retrieved = await core2.getState(workerId)
 
     expect(retrieved).not.toBeNull()
@@ -903,7 +903,7 @@ describe('State Persistence', () => {
   })
 
   it('messages persist and can be received after reconnection', async () => {
-    const core1 = new DigitalWorkersServiceCore(env)
+    const core1 = new DigitalWorkersServiceCore(env, grant)
     const sender = await core1.spawn({ name: 'sender' })
     const receiver = await core1.spawn({ name: 'receiver' })
 
@@ -911,7 +911,7 @@ describe('State Persistence', () => {
     await core1.send(sender.id, receiver.id, 'persistent-msg', { data: 'test' })
 
     // New service instance - receive message
-    const core2 = new DigitalWorkersServiceCore(env)
+    const core2 = new DigitalWorkersServiceCore(env, grant)
     const messages = await core2.receive(receiver.id)
 
     expect(messages.length).toBeGreaterThanOrEqual(1)
@@ -923,7 +923,7 @@ describe('Concurrent Operations', () => {
   let core: InstanceType<typeof DigitalWorkersServiceCore>
 
   beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env)
+    core = new DigitalWorkersServiceCore(env, grant)
   })
 
   it('handles concurrent worker spawning', async () => {
@@ -977,7 +977,7 @@ describe('Error Handling', () => {
   let core: InstanceType<typeof DigitalWorkersServiceCore>
 
   beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env)
+    core = new DigitalWorkersServiceCore(env, grant)
   })
 
   it('provides meaningful error for invalid worker ID format', async () => {
@@ -1027,7 +1027,7 @@ describe('Stateless Actions - notify()', () => {
   let core: InstanceType<typeof DigitalWorkersServiceCore>
 
   beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env)
+    core = new DigitalWorkersServiceCore(env, grant)
   })
 
   it('exposes notify as a method on DigitalWorkersServiceCore', () => {
@@ -1114,7 +1114,7 @@ describe('Stateless Actions - decide()', () => {
   let core: InstanceType<typeof DigitalWorkersServiceCore>
 
   beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env)
+    core = new DigitalWorkersServiceCore(env, grant)
   })
 
   it('exposes decide as a method on DigitalWorkersServiceCore', () => {
@@ -1212,7 +1212,7 @@ describe('Stateless Actions - askAI()', () => {
   let core: InstanceType<typeof DigitalWorkersServiceCore>
 
   beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env)
+    core = new DigitalWorkersServiceCore(env, grant)
   })
 
   it('exposes askAI as a method on DigitalWorkersServiceCore', () => {
@@ -1285,7 +1285,7 @@ describe('Stateless Actions - Job ID Pattern', () => {
   let core: InstanceType<typeof DigitalWorkersServiceCore>
 
   beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env)
+    core = new DigitalWorkersServiceCore(env, grant)
   })
 
   it('decide returns a job ID for tracking', async () => {
@@ -1336,7 +1336,7 @@ describe('Stateless Actions - Job ID Pattern', () => {
 
 describe('Stateless Actions via connect() RPC', () => {
   it('connect() returns a service with stateless action methods', () => {
-    const service = new DigitalWorkersService({ env } as any, {} as any)
+    const service = new DigitalWorkersService(createExecutionContext(), env as any)
     const core = service.connect()
 
     // Verify stateless action methods exist alongside lifecycle methods
@@ -1351,7 +1351,7 @@ describe('Stateless Actions via connect() RPC', () => {
   })
 
   it('stateless actions do not require spawning a worker first', async () => {
-    const service = new DigitalWorkersService({ env } as any, {} as any)
+    const service = new DigitalWorkersService(createExecutionContext(), env as any)
     const core = service.connect()
 
     // Should work without any prior spawn() calls
@@ -1365,7 +1365,7 @@ describe('Stateless Actions via connect() RPC', () => {
   })
 
   it('stateless actions are independent of worker state', async () => {
-    const service = new DigitalWorkersService({ env } as any, {} as any)
+    const service = new DigitalWorkersService(createExecutionContext(), env as any)
     const core = service.connect()
 
     // Notify should work independently

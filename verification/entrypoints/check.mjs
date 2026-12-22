@@ -37,6 +37,7 @@ const owners = [
   ['HUMAN_REVIEW_STATE', 'HUMAN_REVIEW_SCOPE', 'HumanReviewStateDO', 'human-in-the-loop'],
   ['PRODUCT_CATALOG', 'PRODUCT_SCOPE', 'ProductCatalogDO', 'digital-products'],
   ['TASK_STATE', 'TASK_SCOPE', 'TaskStateDO', 'digital-tasks'],
+  ['WORKER_STATE', 'WORKER_SCOPE', 'WorkerStateDO', 'digital-workers'],
 ].map(([binding, variable, className, name]) => ({
   binding,
   variable,

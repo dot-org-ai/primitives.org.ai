@@ -325,6 +325,43 @@ const response = await requestFromAgent(agent, query, { timeout: 5000 })
 await initiateHandoff(fromAgent, toAgent, context)
 ```
 
+## Worker Service
+
+`digital-workers/worker` stores workers, messages and coordination tasks in a
+`WorkerStateDO` Durable Object. Each tenant, environment, namespace, branch and variant
+has its own object.
+
+`DigitalWorkersService` serves one scope, read from the `WORKER_SCOPE` variable. It refuses
+connections until both the scope and the binding are configured. Callers cannot choose a
+scope.
+
+```jsonc
+// wrangler.jsonc
+"durable_objects": {
+  "bindings": [{ "name": "WORKER_STATE", "class_name": "WorkerStateDO" }]
+},
+"migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkerStateDO"] }],
+"vars": {
+  "WORKER_SCOPE": { "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control" }
+}
+```
+
+A host with several tenants authenticates each caller and constructs the service with that
+caller's grant. The scope is fixed for the connection. `authorize` runs before every
+operation, so revoking access also stops connections that are already open.
+
+```typescript
+import { DigitalWorkersServiceCore } from 'digital-workers/worker'
+
+const session = await authenticate(request)
+const service = new DigitalWorkersServiceCore(env, {
+  scope: session.scope, // from the verified session, never from request input
+  authorize: () => sessions.isActive(session.id),
+})
+```
+
+Everyone with access to a scope can read and terminate all of its workers.
+
 ## Type Reference
 
 Key exports:
