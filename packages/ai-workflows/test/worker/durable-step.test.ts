@@ -16,32 +16,21 @@
  * @packageDocumentation
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
-import { env, createExecutionContext, waitOnExecutionContext } from 'cloudflare:test'
+import { describe, it, expect } from 'vitest'
+import { env } from 'cloudflare:test'
 
 // ============================================================================
 // These imports will FAIL because the Cloudflare Workflows integration is not
 // yet implemented in DurableStep. This is the RED phase of TDD.
 // ============================================================================
-import {
-  DurableStep,
-  StepContext,
-  type StepMetadata,
-  type StepConfig,
-  type WorkflowStep,
-} from '../../src/worker/durable-step.js'
+import { DurableStep, type StepMetadata, type StepConfig } from '../../src/worker/durable-step.js'
 
 // Import the TestWorkflow that should be defined in worker.ts
 // This will FAIL because TestWorkflow doesn't exist yet
-import { TestWorkflow } from '../../src/worker.js'
 
 // ============================================================================
 // Type Definitions for Test Environment
 // ============================================================================
-
-interface TestEnv {
-  WORKFLOW: Workflow
-}
 
 // ============================================================================
 // Helper Functions
@@ -65,7 +54,7 @@ async function getWorkflowInstance(name?: string): Promise<WorkflowInstance> {
 /**
  * Run a workflow and wait for it to complete.
  */
-async function runWorkflow<T>(instance: WorkflowInstance, params?: unknown): Promise<T> {
+async function runWorkflow<T>(instance: WorkflowInstance, _params?: unknown): Promise<T> {
   const status = await instance.status()
   if (status.status === 'queued' || status.status === 'running') {
     // Wait for completion
@@ -110,7 +99,7 @@ async function runWorkflow<T>(instance: WorkflowInstance, params?: unknown): Pro
 describe('DurableStep', () => {
   describe('construction', () => {
     it('creates a DurableStep with a name and function', () => {
-      const step = new DurableStep('fetch-data', async (input: { url: string }) => {
+      const step = new DurableStep('fetch-data', async (_input: { url: string }) => {
         return { status: 200 }
       })
 
@@ -125,7 +114,7 @@ describe('DurableStep', () => {
           retries: { limit: 3, delay: '1 second', backoff: 'exponential' },
           timeout: '30 seconds',
         },
-        async (input: { amount: number }) => {
+        async (_input: { amount: number }) => {
           return { success: true }
         }
       )
@@ -138,7 +127,7 @@ describe('DurableStep', () => {
     })
 
     it('preserves the function reference', () => {
-      const fn = async (input: { id: string }) => ({ found: true })
+      const fn = async (_input: { id: string }) => ({ found: true })
       const step = new DurableStep('lookup', fn)
 
       expect(step.fn).toBe(fn)
@@ -198,11 +187,6 @@ describe('DurableStep', () => {
     })
 
     it('supports generic input and output types', async () => {
-      interface OrderInput {
-        orderId: string
-        items: string[]
-      }
-
       interface OrderResult {
         confirmed: boolean
         total: number
@@ -300,9 +284,7 @@ describe('StepContext', () => {
 
       // Note: In real tests, this would actually wait. For testing purposes,
       // we verify the workflow completes successfully after the sleep.
-      const startTime = Date.now()
       const result = await runWorkflow<{ waited: boolean }>(instance)
-      const elapsed = Date.now() - startTime
 
       expect(result).toEqual({ waited: true })
       // Sleep should have occurred (at least partially in miniflare)

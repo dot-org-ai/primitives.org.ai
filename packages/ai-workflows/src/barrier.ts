@@ -374,7 +374,6 @@ export async function waitForAny<T>(
   const errors: Error[] = []
   const pendingIndices = new Set(promises.map((_, i) => i))
   let resolved = false
-  let timedOut = false
 
   return new Promise<WaitForAnyResult<T>>((resolve, reject) => {
     let timeoutId: ReturnType<typeof setTimeout> | null = null
@@ -424,7 +423,6 @@ export async function waitForAny<T>(
     if (timeout) {
       timeoutId = setTimeout(() => {
         if (resolved) return
-        timedOut = true
 
         if (returnPartialOnTimeout) {
           resolved = true

@@ -346,7 +346,7 @@ export function getExecutionLevels(nodes: SortableNode[]): ExecutionLevel[] {
   }
 
   // First, verify no cycles exist
-  const sortResult = topologicalSort(nodes, { throwOnCycle: true })
+  topologicalSort(nodes, { throwOnCycle: true })
 
   const nodeMap = new Map(nodes.map((n) => [n.id, n]))
   const nodeSet = new Set(nodes.map((n) => n.id))

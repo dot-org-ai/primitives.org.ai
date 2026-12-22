@@ -6,15 +6,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import {
-  CascadeExecutor,
-  type TierHandler,
-  type CascadeConfig,
-  type CascadeResult,
-  type TierResult,
-  CascadeTimeoutError,
-  TierSkippedError,
-} from '../src/cascade-executor.js'
+import { CascadeExecutor, type TierHandler, CascadeTimeoutError } from '../src/cascade-executor.js'
 import type { FiveWHEvent } from '../src/cascade-context.js'
 
 // ============================================================================
@@ -48,20 +40,6 @@ function createFailureHandler(error: Error | string, delay = 0): TierHandler<nev
         await new Promise((r) => setTimeout(r, delay))
       }
       throw err
-    }),
-  }
-}
-
-/**
- * Create a mock tier handler that tracks calls
- */
-function createTrackingHandler<T>(result: T, tracker: { calls: number[] }): TierHandler<T> {
-  const startTime = Date.now()
-  return {
-    name: 'tracking-handler',
-    execute: vi.fn(async () => {
-      tracker.calls.push(Date.now() - startTime)
-      return result
     }),
   }
 }

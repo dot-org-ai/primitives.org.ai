@@ -320,7 +320,8 @@ export function bridgeMachineToEventBus(
   // ---------------------------------------------------------------------------
 
   let disposed = false
-  let lifecycleSub: { unsubscribe(): void } | undefined
+  // Assigned below. Initialised here because dispose() may run while actor.subscribe() is running.
+  let lifecycleSub: { unsubscribe(): void } | undefined = undefined
 
   const dispose: BridgeDisposer = () => {
     if (disposed) return

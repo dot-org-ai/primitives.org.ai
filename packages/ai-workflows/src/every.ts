@@ -149,7 +149,7 @@ export async function toCron(description: string): Promise<string> {
   }
 
   // Otherwise, assume it's already a cron expression or throw
-  if (/^[\d\*\-\/\,\s]+$/.test(description)) {
+  if (/^[\d*\-/,\s]+$/.test(description)) {
     return description
   }
 

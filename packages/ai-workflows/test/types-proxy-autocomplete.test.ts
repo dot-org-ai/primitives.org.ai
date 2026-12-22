@@ -16,52 +16,8 @@
  * These tests should FAIL until proper typing with explicit known properties is implemented.
  */
 import { describe, it, expect, expectTypeOf } from 'vitest'
-import type { WorkflowContext, OnProxy, EveryProxy, ScheduleHandler, EventHandler } from '../src/types.js'
+import type { OnProxy, EveryProxy, ScheduleHandler } from '../src/types.js'
 import { Workflow, createTestContext } from '../src/workflow.js'
-
-/**
- * Helper type to check if a type has specific known keys
- * This fails if the type only has an index signature
- */
-type HasKnownKey<T, K extends string> = K extends keyof T ? true : false
-
-/**
- * Expected OnProxy type with explicit known nouns
- * This is what we WANT the type to look like
- */
-type ExpectedOnProxy = {
-  // Known nouns (for autocomplete)
-  Customer: { [event: string]: (handler: EventHandler) => void }
-  Order: { [event: string]: (handler: EventHandler) => void }
-  Payment: { [event: string]: (handler: EventHandler) => void }
-  User: { [event: string]: (handler: EventHandler) => void }
-  // Index signature for dynamic nouns
-  [noun: string]: { [event: string]: (handler: EventHandler) => void }
-}
-
-/**
- * Expected EveryProxy type with explicit known patterns
- */
-type ExpectedEveryProxy = {
-  // Callable
-  (description: string, handler: ScheduleHandler): void
-  // Known time units (for autocomplete)
-  second: (handler: ScheduleHandler) => void
-  minute: (handler: ScheduleHandler) => void
-  hour: (handler: ScheduleHandler) => void
-  day: (handler: ScheduleHandler) => void
-  week: (handler: ScheduleHandler) => void
-  // Known days
-  Monday: ((handler: ScheduleHandler) => void) & { at9am: (handler: ScheduleHandler) => void }
-  Tuesday: ((handler: ScheduleHandler) => void) & { at9am: (handler: ScheduleHandler) => void }
-  // etc...
-  // Plural forms
-  seconds: (value: number) => (handler: ScheduleHandler) => void
-  minutes: (value: number) => (handler: ScheduleHandler) => void
-  hours: (value: number) => (handler: ScheduleHandler) => void
-  // Index signature for unknown patterns
-  [key: string]: unknown
-}
 
 describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
   describe('OnProxy known property types - documents current limitations', () => {
@@ -87,11 +43,11 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
       // So we can't easily test this at compile time
 
       // Instead, document that accessing onProxy.Customer gives same type as any other key
-      const onProxy: OnProxy = {} as OnProxy
+      const _onProxy: OnProxy = {} as OnProxy
 
       // These are all the same type because of index signature
-      type CustomerType = typeof onProxy.Customer
-      type RandomType = typeof onProxy.RandomNoun
+      type CustomerType = typeof _onProxy.Customer
+      type RandomType = typeof _onProxy.RandomNoun
 
       // Both should be the same - this is CURRENT behavior we want to change
       expectTypeOf<CustomerType>().toEqualTypeOf<RandomType>()
@@ -101,7 +57,7 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
       // This is a documentation test - can't test autocomplete at runtime
       // But we document that pure index signatures don't provide suggestions
 
-      const workflow = Workflow($ => {})
+      const workflow = Workflow(_$ => {})
 
       // When typing "workflow.$.on." the IDE shows NO suggestions
       // because OnProxy is { [noun: string]: ... } with no explicit keys
@@ -144,18 +100,18 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
       // Current EveryProxy type makes property access return a union type
       // not a specific type like (handler: ScheduleHandler) => void
 
-      const workflow = Workflow($ => {})
-      const every = workflow.$.every
+      const workflow = Workflow(_$ => {})
+      const _every = workflow.$.every
 
       // With current types, $.every.hour is a union type, not specifically typed
-      type HourType = typeof every.hour
+      expectTypeOf(_every.hour).toBeFunction()
 
       // Document that hour is a complex union, not just a function
       // (This is the limitation we want to fix)
     })
 
     it('documents: $.every.hour works but has union type', () => {
-      const workflow = Workflow($ => {})
+      const workflow = Workflow(_$ => {})
 
       // $.every.hour IS callable in practice (runtime works)
       // But TypeScript types it as a union which is confusing
@@ -169,7 +125,7 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
     })
 
     it('PASSES: $.every.Monday.at9am is directly typed', () => {
-      const workflow = Workflow($ => {})
+      const workflow = Workflow(_$ => {})
 
       const monday = workflow.$.every.Monday
 
@@ -181,7 +137,7 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
     })
 
     it('documents: $.every.minutes curried call works at runtime', () => {
-      const workflow = Workflow($ => {})
+      const workflow = Workflow(_$ => {})
 
       // $.every.minutes(30) works at runtime
       // Types may be confusing due to union
@@ -211,7 +167,7 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
       // - Some suggestions from union type
       // - But not clear, specific suggestions for known patterns
 
-      const workflow = Workflow($ => {})
+      const _workflow = Workflow(_$ => {})
 
       // With FIXED types, IDE would clearly suggest:
       // - hour, minute, second, day, week
@@ -219,14 +175,14 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
       // - minutes, hours, seconds, etc.
 
       // Current behavior: union type makes suggestions confusing
-      type HourType = typeof workflow.$.every.hour
-      type MinutesType = typeof workflow.$.every.minutes
+      expectTypeOf(_workflow.$.every.hour).toBeFunction()
+      expectTypeOf(_workflow.$.every.minutes).toBeFunction()
     })
   })
 
   describe('$.send type safety', () => {
     it('should have $.send callable and typed', () => {
-      const workflow = Workflow($ => {})
+      const workflow = Workflow(_$ => {})
 
       // $.send should be a function
       expectTypeOf(workflow.$.send).toBeFunction()
@@ -255,7 +211,7 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
 
   describe('$.state accessibility', () => {
     it('should have $.state accessible and typed', () => {
-      const workflow = Workflow($ => {})
+      const workflow = Workflow(_$ => {})
 
       // $.state should be accessible
       expectTypeOf(workflow.$.state).not.toBeUnknown()
@@ -265,7 +221,7 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
     })
 
     it('should allow reading and writing state', () => {
-      const workflow = Workflow($ => {
+      Workflow($ => {
         // Writing to state
         $.state.userId = '123'
         $.state.counter = 0
@@ -280,7 +236,7 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
     })
 
     it('should have $.set and $.get methods typed', () => {
-      const workflow = Workflow($ => {})
+      const workflow = Workflow(_$ => {})
 
       // $.set should be callable
       expectTypeOf(workflow.$.set).toBeFunction()
@@ -310,7 +266,7 @@ describe('OnProxy/EveryProxy autocomplete - TDD RED', () => {
     })
 
     it('should allow $.on[variable] access pattern', () => {
-      const workflow = Workflow($ => {})
+      const workflow = Workflow(_$ => {})
 
       const nounName = 'DynamicEntity' as string
       const events = workflow.$.on[nounName]

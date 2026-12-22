@@ -301,11 +301,7 @@ async function withTimeout<T>(promise: Promise<T>, ms: number, stepName?: string
 /**
  * Execute with retry
  */
-async function withRetry<T>(
-  fn: () => Promise<T>,
-  config: RetryConfig,
-  stepName?: string
-): Promise<T> {
+async function withRetry<T>(fn: () => Promise<T>, config: RetryConfig): Promise<T> {
   let lastError: Error | undefined
   for (let attempt = 1; attempt <= config.attempts; attempt++) {
     try {
@@ -395,7 +391,10 @@ export class WorkflowBuilder<TInput = unknown, TOutput = unknown> {
    * Add conditional branching
    */
   when(condition: ConditionFunction): ConditionalChain<TInput, TOutput> {
-    const self = this
+    const append = (stepDef: StepDefinition): WorkflowBuilder<TInput, TOutput> => {
+      this._steps.push(stepDef)
+      return this
+    }
     return {
       then(
         branch: WorkflowBuilder<unknown, unknown> | StepFunction<unknown, unknown>
@@ -429,57 +428,47 @@ export class WorkflowBuilder<TInput = unknown, TOutput = unknown> {
               unknown,
               unknown
             >
-            self._steps.push(stepDef)
-            return self
+            return append(stepDef)
           },
           step<TO = unknown>(
             name: string,
             fn: StepFunction<unknown, TO>
           ): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.step(name, fn)
+            return append(stepDef).step(name, fn)
           },
           parallel(
             steps: Array<{ name: string; fn: StepFunction<unknown, unknown> }>
           ): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.parallel(steps)
+            return append(stepDef).parallel(steps)
           },
           when(cond: ConditionFunction): ConditionalChain<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.when(cond)
+            return append(stepDef).when(cond)
           },
           loop(
             cond: ConditionFunction,
             body: WorkflowBuilder<unknown, unknown>,
             options?: LoopOptions
           ): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.loop(cond, body, options)
+            return append(stepDef).loop(cond, body, options)
           },
           forEach(
             itemsSelector: (ctx: StepContext) => unknown[],
             body: WorkflowBuilder<unknown, unknown>,
             options?: ForEachOptions
           ): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.forEach(itemsSelector, body, options)
+            return append(stepDef).forEach(itemsSelector, body, options)
           },
           onError(handler: ErrorHandler): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.onError(handler)
+            return append(stepDef).onError(handler)
           },
           timeout(ms: number | string): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.timeout(ms)
+            return append(stepDef).timeout(ms)
           },
           retry(config: RetryConfig): WorkflowBuilder<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.retry(config)
+            return append(stepDef).retry(config)
           },
           build(): BuiltWorkflow<TInput, TOutput> {
-            self._steps.push(stepDef)
-            return self.build()
+            return append(stepDef).build()
           },
         }
       },
@@ -912,7 +901,7 @@ async function executeStep(
       }
 
       if (retryConfig) {
-        result = await withRetry(executeWithTimeout, retryConfig, step.name)
+        result = await withRetry(executeWithTimeout, retryConfig)
       } else {
         result = await executeWithTimeout()
       }

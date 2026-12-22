@@ -34,21 +34,13 @@ import type { WorkflowEvent, WorkflowStep } from 'cloudflare:workers'
 import type {
   WorkflowContext,
   WorkflowState,
-  WorkflowDefinition,
   WorkflowOptions,
   EventRegistration,
   ScheduleRegistration,
   ScheduleInterval,
   ParsedEvent,
 } from './types.js'
-import {
-  DurableStep,
-  StepContext,
-  type StepConfig,
-  DEFAULT_CASCADE_TIMEOUTS,
-  AllTiersFailed,
-  CascadeTimeout,
-} from './worker/durable-step.js'
+import { DurableStep, DEFAULT_CASCADE_TIMEOUTS } from './worker/durable-step.js'
 import { parseEvent, createTestContext } from './workflow.js'
 import { registerEventHandler, getEventHandlers, clearEventHandlers } from './on.js'
 import {
@@ -59,7 +51,7 @@ import {
   intervalToMs,
   formatInterval,
 } from './every.js'
-import { send, getEventBus } from './send.js'
+import { send } from './send.js'
 import {
   WorkflowStateAdapter,
   type DatabaseConnection,
@@ -193,6 +185,12 @@ async function runBatch(
   })
   return result
 }
+
+/** Any function, whatever its parameters. Narrow it to a specific signature before calling it. */
+type AnyFunction = (...args: never[]) => unknown
+
+/** How a registered workflow calls its steps: with the event data, or undefined on a schedule. */
+type RegisteredStepFunction = (data: unknown, ctx: WorkflowContext) => void | Promise<void>
 
 /**
  * WorkflowServiceCore - RpcTarget wrapper around workflow functionality
@@ -1203,9 +1201,9 @@ export class WorkflowServiceCore extends RpcTarget {
    */
   registerWorkflow(workflow: {
     name: string
-    steps: ReadonlyArray<{ name: string; fn: Function }>
+    steps: ReadonlyArray<{ name: string; fn: AnyFunction }>
     triggers: {
-      events: ReadonlyArray<{ event: string; stepName: string; filter?: Function }>
+      events: ReadonlyArray<{ event: string; stepName: string; filter?: AnyFunction }>
       schedules: ReadonlyArray<{
         schedule: string
         stepName: string
@@ -1218,14 +1216,14 @@ export class WorkflowServiceCore extends RpcTarget {
     const id = generateWorkflowId()
 
     // Create references to steps for closure
-    const steps = workflow.steps
+    const steps = workflow.steps as ReadonlyArray<{ name: string; fn: RegisteredStepFunction }>
     const eventTriggers = workflow.triggers.events
     const scheduleTriggers = workflow.triggers.schedules
 
     // Parse schedule intervals outside the closure
     const scheduleIntervals = scheduleTriggers.map((trigger) => ({
       trigger,
-      interval: this.#parseScheduleToInterval(trigger.schedule, trigger.time, trigger.timezone),
+      interval: this.#parseScheduleToInterval(trigger.schedule),
     }))
 
     // Create a workflow instance with the built workflow's configuration
@@ -1241,7 +1239,8 @@ export class WorkflowServiceCore extends RpcTarget {
             if (nounProxy && typeof nounProxy[event] === 'function') {
               nounProxy[event](async (data: unknown, ctx: WorkflowContext) => {
                 // Apply filter if present
-                if (trigger.filter && !trigger.filter(data)) {
+                const filter = trigger.filter as ((data: unknown) => unknown) | undefined
+                if (filter && !filter(data)) {
                   return
                 }
                 return step.fn(data, ctx)
@@ -1296,7 +1295,7 @@ export class WorkflowServiceCore extends RpcTarget {
   /**
    * Parse schedule string to ScheduleInterval
    */
-  #parseScheduleToInterval(schedule: string, time?: string, timezone?: string): ScheduleInterval {
+  #parseScheduleToInterval(schedule: string): ScheduleInterval {
     // Handle milliseconds for testing
     if (schedule.endsWith('ms')) {
       const value = parseInt(schedule.slice(0, -2), 10)
@@ -1914,12 +1913,12 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
    */
   private async retryBehaviorTest(
     step: WorkflowStep,
-    instanceId: string
+    _instanceId: string
   ): Promise<{ attempts: number; success: boolean }> {
     // Track attempts using step outputs - workflows memoize step results
     // First step always returns current attempt (starts at 1)
-    const attempt1 = await step.do('track-attempt-1', async () => 1)
-    const attempt2 = await step.do('track-attempt-2', async () => 2)
+    await step.do('track-attempt-1', async () => 1)
+    await step.do('track-attempt-2', async () => 2)
     const attempt3 = await step.do('track-attempt-3', async () => 3)
 
     // Return success after "retrying" (simulated by multiple steps)
@@ -2167,7 +2166,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     try {
       await durableStep.run(step, undefined as void)
       return { timedOut: false, error: '' }
-    } catch (e) {
+    } catch {
       return { timedOut: true, error: 'timeout' }
     }
   }

@@ -19,7 +19,6 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { WorkflowService, WorkflowServiceCore } from '../src/worker.js'
-import type { WorkflowInstanceInfo } from '../src/worker.js'
 
 describe('RPC Surface: WorkflowServiceCore', () => {
   let service: WorkflowServiceCore
@@ -232,7 +231,7 @@ describe('RPC Surface: WorkflowServiceCore', () => {
       })
 
       it('is atomic - all events succeed or none', () => {
-        const info = service.create('batch-atomic-test')
+        service.create('batch-atomic-test')
 
         // Emitting to a workflow without handlers should still return event IDs
         // But attempting to batch emit to non-existent workflow should fail all
@@ -448,7 +447,7 @@ describe('RPC Surface: WorkflowServiceCore', () => {
       it('lists workflows by running status', async () => {
         const wf1 = service.create('running-1')
         const wf2 = service.create('running-2')
-        const wf3 = service.create('stopped-1')
+        service.create('stopped-1')
 
         await service.start(wf1.id)
         await service.start(wf2.id)
