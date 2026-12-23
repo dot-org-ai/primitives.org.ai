@@ -245,6 +245,13 @@ describe('createExecutor', () => {
       expect(interceptorOf(second)).not.toBe(interceptorOf(first))
     })
 
+    it.each(['x', 5, true, '', [[]]])('evaluate: %j is rejected at construction', (value) => {
+      const evaluate = value as unknown as CodemodeEvaluateOptions
+      expect(() => createExecutor({ loader: returning(1).loader, evaluate })).toThrow(
+        'the evaluate option of createExecutor() must be an object'
+      )
+    })
+
     it("evaluate.isolation: 'cached' is rejected at construction, not silently made fresh", () => {
       const fake = returning(1)
       expect(() =>
