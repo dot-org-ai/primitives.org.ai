@@ -6,3 +6,4 @@
 
 - In place of `idempotencyKey`, keep the first handle and use it again.
 - In place of `budget`, add up the `cost-incurred` events, and call `handle.cancel()` when it costs too much.
+- Leave out `priority`: each invocation starts at once.

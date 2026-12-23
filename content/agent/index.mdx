@@ -122,6 +122,8 @@ const context = await memory.recall({
 
 Agents work independently, making decisions without constant supervision:
 
+> Not supported yet: `autonomous-agents` does not enforce limits, policies or approvals. This section describes the plan. To get an approval today, use [`digital-workers`](/packages/digital-workers).
+
 ```typescript
 const autonomousAgent = agent({
   name: 'support-agent',
@@ -231,6 +233,8 @@ await myAgent.learn()
 ## Guardrails
 
 Agents operate within defined boundaries:
+
+> Not supported yet: `autonomous-agents` does not enforce limits, policies or approvals. This section describes the plan. To get an approval today, use [`digital-workers`](/packages/digital-workers).
 
 ```typescript
 const agent = agent({

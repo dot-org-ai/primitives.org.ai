@@ -102,7 +102,8 @@ const AgenticTaskResponseSchema = z.object({
  * // Make a decision
  * const decision = await agent.decide(['feature A', 'feature B', 'feature C'], 'Which should we prioritize?')
  *
- * // Request approval
+ * // Open a request. It returns `pending` and tells nobody, whatever the approver and channel are.
+ * // To deliver it and collect the decision, use `approve` from `digital-workers`.
  * const approval = await agent.approve({
  *   title: 'Budget Request',
  *   description: 'Request $50k budget for user research',
