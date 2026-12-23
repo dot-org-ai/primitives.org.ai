@@ -381,15 +381,39 @@ function toWallClock(time: number, format: Intl.DateTimeFormat): Date {
 }
 
 const HOUR_MS = 60 * 60 * 1000
+const DAY_MS = 24 * HOUR_MS
 // Two leap days can be eight years apart, as around 2100.
-const MAX_ZONE_SEARCH_MS = (8 * 366 + 1) * 24 * HOUR_MS
+const MAX_ZONE_SEARCH_MS = (8 * 366 + 1) * DAY_MS
+
+/**
+ * Tells how far the clocks of a timezone have just moved: by how much they went forward or back
+ * (negative), for as long after that as the move itself, and otherwise 0. So just after 02:00 became
+ * 03:00 this is one hour, until 04:00.
+ */
+function clockChanges(format: Intl.DateTimeFormat): (time: number) => number {
+  const offset = (time: number) => toWallClock(time, format).getTime() - time
+  let day = NaN
+  let changes = false
+  return (time) => {
+    // Most days have no change, and reading a clock is slow
+    const today = Math.floor(time / DAY_MS)
+    if (today !== day) {
+      day = today
+      changes = offset((day - 1) * DAY_MS) !== offset((day + 1) * DAY_MS)
+    }
+    if (!changes) return 0
+    const moved = offset(time) - offset(time - DAY_MS)
+    return offset(time) - offset(time - Math.abs(moved)) === moved ? moved : 0
+  }
+}
 
 /**
  * Find the next time that a cron expression matches on the wall clock of a timezone
  *
  * When the clocks change, a schedule for set hours runs once: a time that is
- * skipped runs an hour later, and a time that repeats runs only the first time.
- * A schedule for every hour follows elapsed time instead.
+ * skipped runs later, by as much as the clocks go forward, and a time that
+ * repeats runs only the first time. A schedule for every hour follows elapsed
+ * time instead.
  *
  * @returns Next matching Date, or null if there is none
  */
@@ -400,28 +424,25 @@ export function getNextCronDateInZone(
 ): Date | null {
   const format = zoneFormat(timezone)
   const everyHour = cron.hours.length === 24
+  const clockChange = clockChanges(format)
   let time = Math.floor(from.getTime() / 1000) * 1000 + 1000
   const end = time + MAX_ZONE_SEARCH_MS
 
   while (time < end) {
     const wall = toWallClock(time, format)
-    const hour = wall.getUTCHours()
-    const toNextHour = HOUR_MS - (wall.getTime() % HOUR_MS)
+    const change = everyHour ? 0 : clockChange(time)
+    // The times of the schedule that are now: none when this one repeats, and also the skipped one
+    const clocks = change < 0 ? [] : [wall]
+    if (change > 0) clocks.push(new Date(wall.getTime() - change))
 
-    if (!matchesDay(cron, wall.getUTCDate(), wall.getUTCMonth() + 1, wall.getUTCDay())) {
-      time += toNextHour
-      continue
-    }
-    if (!everyHour) {
-      const hourBefore = toWallClock(time - HOUR_MS, format).getUTCHours()
-      const repeated = hourBefore === hour
-      const skipped = (hour - hourBefore + 24) % 24 === 2 && cron.hours.includes((hour + 23) % 24)
-      if (repeated || !(cron.hours.includes(hour) || skipped)) {
-        time += toNextHour
-        continue
-      }
-    }
-    if (!cron.minutes.includes(wall.getUTCMinutes())) {
+    const due = clocks.filter(
+      (clock) =>
+        cron.hours.includes(clock.getUTCHours()) &&
+        matchesDay(cron, clock.getUTCDate(), clock.getUTCMonth() + 1, clock.getUTCDay())
+    )
+    if (due.length === 0) {
+      time += Math.min(...[wall, ...clocks].map((clock) => HOUR_MS - (clock.getTime() % HOUR_MS)))
+    } else if (!due.some((clock) => cron.minutes.includes(clock.getUTCMinutes()))) {
       time += 60_000 - (wall.getTime() % 60_000)
     } else if (!cron.seconds.includes(wall.getUTCSeconds())) {
       time += 1000

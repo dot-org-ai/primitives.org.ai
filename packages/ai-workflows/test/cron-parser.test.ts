@@ -363,4 +363,42 @@ describe('getNextCronDateInZone', () => {
     expect(next('30 1 * * *', '2026-11-01T05:30:00Z')).toBe('2026-11-02T06:30:00.000Z')
     expect(next('30 * * * *', '2026-11-01T05:30:00Z')).toBe('2026-11-01T06:30:00.000Z')
   })
+
+  it('moves a skipped time by as much as the clocks go forward', () => {
+    // Lord Howe Island goes from 02:00 to 02:30, at 15:30 UTC
+    const lordHowe = (expression: string, from: string) =>
+      next(expression, from, 'Australia/Lord_Howe')
+    expect(lordHowe('0 2 * * *', '2026-10-03T12:00:00Z')).toBe('2026-10-03T15:30:00.000Z')
+    expect(lordHowe('0 2 * * *', '2026-10-03T15:30:00Z')).toBe('2026-10-04T15:00:00.000Z')
+    expect(lordHowe('15 2 * * *', '2026-10-03T12:00:00Z')).toBe('2026-10-03T15:45:00.000Z')
+    expect(lordHowe('45 2 * * *', '2026-10-03T12:00:00Z')).toBe('2026-10-03T15:45:00.000Z')
+    expect(lordHowe('0,30 2 * * *', '2026-10-03T15:30:00Z')).toBe('2026-10-04T15:00:00.000Z')
+    expect(lordHowe('0 3 * * *', '2026-10-03T12:00:00Z')).toBe('2026-10-03T16:00:00.000Z')
+    // The Troll station goes from 01:00 to 03:00
+    expect(next('15 2 * * *', '2026-03-28T12:00:00Z', 'Antarctica/Troll')).toBe(
+      '2026-03-29T02:15:00.000Z'
+    )
+  })
+
+  it('runs a repeated time once when the clocks go back by half an hour', () => {
+    // Lord Howe Island goes from 02:00 to 01:30, at 15:00 UTC
+    const lordHowe = (expression: string, from: string) =>
+      next(expression, from, 'Australia/Lord_Howe')
+    expect(lordHowe('45 1 * * *', '2026-04-04T12:00:00Z')).toBe('2026-04-04T14:45:00.000Z')
+    expect(lordHowe('45 1 * * *', '2026-04-04T14:45:00Z')).toBe('2026-04-05T15:15:00.000Z')
+    expect(lordHowe('0 2 * * *', '2026-04-04T12:00:00Z')).toBe('2026-04-04T15:30:00.000Z')
+  })
+
+  it('takes the day of a skipped time from before the clocks go forward', () => {
+    // Nuuk goes from Saturday 23:00 to Sunday 00:00, at 01:00 UTC
+    const nuuk = (expression: string, from: string) => next(expression, from, 'America/Nuuk')
+    expect(nuuk('0 23 * * 6', '2026-03-28T12:00:00Z')).toBe('2026-03-29T01:00:00.000Z')
+    expect(nuuk('0 23 * * 6', '2026-03-29T01:00:00Z')).toBe('2026-04-05T00:00:00.000Z')
+    expect(nuuk('30 23 28 3 *', '2026-03-28T12:00:00Z')).toBe('2026-03-29T01:30:00.000Z')
+    expect(nuuk('0 0 * * 0', '2026-03-28T12:00:00Z')).toBe('2026-03-29T01:00:00.000Z')
+    expect(nuuk('0 23 * * 0', '2026-03-28T12:00:00Z')).toBe('2026-03-30T00:00:00.000Z')
+    // And back from Sunday 00:00 to Saturday 23:00
+    expect(nuuk('0 23 * * 6', '2026-10-24T12:00:00Z')).toBe('2026-10-25T00:00:00.000Z')
+    expect(nuuk('0 23 * * 6', '2026-10-25T00:00:00Z')).toBe('2026-11-01T01:00:00.000Z')
+  })
 })
