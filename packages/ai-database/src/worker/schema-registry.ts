@@ -10,6 +10,7 @@
 
 import { rejectPrototypeKeys } from '../validation.js'
 import type { MockDurableObjectStorage, SqlStorage } from '../worker.js'
+import { isTooDeep } from './filters.js'
 
 /** Type name to field name to definition, such as `'number? @min(0)'` or `'string = "new"'` */
 export type StoredSchema = Record<string, Record<string, string>>
@@ -326,20 +327,60 @@ export class SchemaRegistry {
       const value = data[field]
       if (!rule.isUnique || value === undefined || value === null) continue
       if (only && !only.includes(field)) continue
-      // -> compares the JSON text, so true and 1 stay different
-      const taken = this.sql
-        .exec(
-          'SELECT id FROM _data WHERE type = ? AND data -> ? = ? AND id IS NOT ? LIMIT 1',
-          type,
-          `$."${field}"`,
-          JSON.stringify(value),
-          id
-        )
-        .toArray()
-      if (taken.length > 0) {
+      if (this.isTaken(type, field, JSON.stringify(value), id)) {
         throw new SchemaRegistryError(`${type}.${field} must be unique`, 409)
       }
     }
+  }
+
+  /** Whether another record than `id` has the value, given as its JSON text */
+  private isTaken(type: string, field: string, value: string, id: string | null): boolean {
+    try {
+      // -> compares the JSON text, so true and 1 stay different
+      const taken = this.sql.exec(
+        'SELECT id FROM _data WHERE type = ? AND data -> ? = ? AND id IS NOT ? LIMIT 1',
+        type,
+        `$."${field}"`,
+        value,
+        id
+      )
+      return taken.toArray().length > 0
+    } catch (error) {
+      if (!isTooDeep(error)) throw error
+      return this.valuesOf(type, field).some((one) => one.value === value && one.id !== id)
+    }
+  }
+
+  private hasDuplicates(type: string, field: string): boolean {
+    const path = `$."${field}"`
+    try {
+      const duplicates = this.sql.exec(
+        `SELECT 1 FROM _data WHERE type = ? AND data ->> ? IS NOT NULL
+          GROUP BY data -> ? HAVING COUNT(*) > 1 LIMIT 1`,
+        type,
+        path,
+        path
+      )
+      return duplicates.toArray().length > 0
+    } catch (error) {
+      if (!isTooDeep(error)) throw error
+      const values = this.valuesOf(type, field).map(({ value }) => value)
+      return new Set(values).size < values.length
+    }
+  }
+
+  /**
+   * The JSON text of a field in every record that has it. For a type with a record that SQLite
+   * cannot look into. Reads one record at a time.
+   */
+  private valuesOf(type: string, field: string): Array<{ id: string; value: string }> {
+    const ids = this.sql.exec('SELECT id FROM _data WHERE type = ?', type).toArray()
+    return (ids as Array<{ id: string }>).flatMap(({ id }) => {
+      const [row] = this.sql.exec('SELECT data FROM _data WHERE id = ?', id).toArray()
+      const data = JSON.parse((row as { data: string }).data) as Record<string, unknown>
+      const value = Object.hasOwn(data, field) ? data[field] : null
+      return value === null ? [] : [{ id, value: JSON.stringify(value) }]
+    })
   }
 
   private rules(type: string): Array<[string, FieldRule]> {
@@ -368,17 +409,7 @@ export class SchemaRegistry {
       }
     }
     for (const [field] of rules.filter(([, rule]) => rule.isUnique)) {
-      const path = `$."${field}"`
-      const duplicates = this.sql
-        .exec(
-          `SELECT 1 FROM _data WHERE type = ? AND data ->> ? IS NOT NULL
-            GROUP BY data -> ? HAVING COUNT(*) > 1 LIMIT 1`,
-          type,
-          path,
-          path
-        )
-        .toArray()
-      if (duplicates.length > 0) {
+      if (this.hasDuplicates(type, field)) {
         throw new SchemaRegistryError(`Existing ${type} records repeat ${field}`, 409)
       }
     }

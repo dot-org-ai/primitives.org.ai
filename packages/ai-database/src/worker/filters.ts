@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { compareKeys, sortKey } from '../sort-order.js'
 import { ValidationError } from '../validation.js'
 
 /** Fields of a record that are columns, not part of its data */
@@ -24,7 +25,8 @@ type Scalar = string | number | boolean | null
 
 /** One condition of a `where` */
 type Condition = { field: string } & (
-  | { op: '$eq' | '$ne'; value: Scalar }
+  | { op: '$eq'; value: Scalar }
+  | { op: '$ne'; value: Scalar }
   | { op: '$in'; value: Scalar[] }
   | { op: '$nin'; value: Scalar[] }
   | { op: Comparison; value: string | number }
@@ -219,6 +221,76 @@ export function whereSql(where: unknown, bind: Bind): string[] {
     const compared = `${field.value} ${COMPARISONS[condition.op]} ${bind(condition.value)}`
     return `(${compared} AND NOT ${field.isBoolean})`
   })
+}
+
+/** A row of `_data`, with its data read */
+interface ReadRow {
+  id: string
+  type: string
+  data: Record<string, unknown>
+  created_at: string
+  updated_at: string
+}
+
+/**
+ * Whether a query failed because SQLite cannot read the JSON of a record. It reads up to 1,000
+ * levels, and one deeper record fails every query that looks into the data of its type.
+ */
+export function isTooDeep(error: unknown): boolean {
+  return String(error).includes('malformed JSON')
+}
+
+/** Reads a field of a row, as fieldSql() does */
+export function fieldReader(field: unknown, name: string): (row: ReadRow) => unknown {
+  if (typeof field === 'string' && Object.hasOwn(COLUMNS, field)) {
+    return (row) => row[COLUMNS[field] as keyof ReadRow]
+  }
+  const path = fieldPath(field, name)
+  return ({ data }) => {
+    let value: unknown = data
+    for (const part of path) {
+      value = isObject(value) && Object.hasOwn(value, part) ? value[part] : undefined
+    }
+    return value
+  }
+}
+
+/** The conditions of a `where` as a test for a row. It gives what whereSql() gives. */
+export function whereTest(where: unknown): (row: ReadRow) => boolean {
+  const tests = readWhere(where).map((condition): ((row: ReadRow) => boolean) => {
+    const read = fieldReader(condition.field, 'where')
+    // SQLite reads true as 1, so equal values are also both booleans or both not
+    const isEqual = (actual: unknown, wanted: Scalar) =>
+      sortKey(actual) === sortKey(wanted) &&
+      (typeof actual === 'boolean') === (typeof wanted === 'boolean')
+    if (condition.op === '$eq') return (row) => isEqual(read(row) ?? null, condition.value)
+    if (condition.op === '$in') {
+      return (row) => condition.value.some((one) => isEqual(read(row) ?? null, one))
+    }
+    if (condition.op === '$ne' || condition.op === '$nin') {
+      const unwanted = condition.op === '$ne' ? [condition.value] : condition.value
+      return (row) => {
+        const actual = read(row) ?? null
+        return actual !== null && !unwanted.some((one) => isEqual(actual, one))
+      }
+    }
+    const { op } = condition
+    const { value: given } = condition
+    // The columns hold text. For `<` and `>`, SQLite reads a number as text too, and 5 as '5.0'
+    const value =
+      typeof given === 'number' && Object.hasOwn(COLUMNS, condition.field)
+        ? `${given}${Number.isInteger(given) ? '.0' : ''}`
+        : given
+    return (row) => {
+      const actual = read(row) ?? null
+      if (actual === null || typeof actual === 'boolean') return false
+      const order = compareKeys(sortKey(actual), value)
+      if (op === '$gt') return order > 0
+      if (op === '$gte') return order >= 0
+      return op === '$lt' ? order < 0 : order <= 0
+    }
+  })
+  return (row) => tests.every((test) => test(row))
 }
 
 /** Read a direction to sort in */
