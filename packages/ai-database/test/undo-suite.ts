@@ -38,7 +38,13 @@ export interface UndoSuiteOptions {
   /** False when the provider cannot say which relations exist. Undo reports a failed one then. */
   readsRelations?: boolean
   /** The ids that `type/id` is related to. By default from related(). */
-  relatedIds?: (provider: DBProvider, type: string, id: string, verb: string) => Promise<unknown[]>
+  relatedIds?: (
+    provider: DBProvider,
+    type: string,
+    id: string,
+    verb: string,
+    toType: string
+  ) => Promise<unknown[]>
 }
 
 export function createUndoSuite(
@@ -97,7 +103,7 @@ export function createUndoSuite(
         name: 'Original',
         notes: 'years of data',
       })
-      expect(await relatedIds(store, 'Company', 'acme', 'employs')).toEqual(['ann'])
+      expect(await relatedIds(store, 'Company', 'acme', 'employs', 'Person')).toEqual(['ann'])
     }
 
     it('rejects an id that exists and changes nothing', async () => {
@@ -145,8 +151,43 @@ export function createUndoSuite(
       await store.relate('Company', 'acme', 'employs', 'Person', 'ann')
 
       await expect(cascade(failing())).rejects.toThrow('disk full')
-      expect(await relatedIds(store, 'Company', 'acme', 'employs')).toEqual(['ann'])
+      expect(await relatedIds(store, 'Company', 'acme', 'employs', 'Person')).toEqual(['ann'])
     })
+
+    // create() names the first type of the union, also when the id is of another one
+    it.runIf(relatesMissingRecords).each([true, false])(
+      'keeps an older relation of a union as it is (create() fails: %s)',
+      async (fails) => {
+        await store.create('Tool', 't', { name: 'Tool' })
+        await store.create('Person', 'p', { name: 'Person' })
+        await store.relate('Job', 'j', 'main', 'Tool', 't')
+        const provider = new Proxy(store, {
+          get(target, key) {
+            const value: unknown = Reflect.get(target, key, target)
+            if (key === 'relate' && fails) {
+              return async (...args: Parameters<DBProvider['relate']>) => {
+                if (args[2] === 'owner') throw new Error('disk full')
+                return target.relate(...args)
+              }
+            }
+            return typeof value === 'function' ? value.bind(target) : value
+          },
+        })
+        const { db } = dynamicDB(
+          {
+            Job: { main: '~>Skill|Tool', owner: '~>Person' },
+            Skill: { name: 'string' },
+            Tool: { name: 'string' },
+            Person: { name: 'string' },
+          },
+          { provider, aiGeneration: { enabled: false } }
+        )
+        const created = db.Job.create('j', { main: 't', owner: 'p' })
+        if (fails) await expect(created).rejects.toThrow('disk full')
+        else await created
+        expect(await relatedIds(store, 'Job', 'j', 'main', 'Tool')).toEqual(['t'])
+      }
+    )
 
     it('keeps a relation that was there before it was written again', async () => {
       await original()
@@ -206,7 +247,7 @@ export function createUndoSuite(
       )
       expect(after).toMatchObject({ name: 'New', level: 3 })
       if (readsRelations) {
-        const employed = await relatedIds(store, 'Company', 'acme', 'employs')
+        const employed = await relatedIds(store, 'Company', 'acme', 'employs', 'Person')
         expect(employed.sort()).toEqual(['ann', 'bob'])
       }
       expect(created).toHaveLength(3)
@@ -259,7 +300,7 @@ export function createUndoSuite(
         'timeout. Could not undo: Company/acme.employs, the previous values of Company/acme'
       )
       expect(await store.get('Company', 'acme')).toMatchObject({ name: 'New' })
-      const employed = await relatedIds(store, 'Company', 'acme', 'employs')
+      const employed = await relatedIds(store, 'Company', 'acme', 'employs', 'Person')
       expect(employed.sort()).toEqual(['ann', 'bob'])
     })
 

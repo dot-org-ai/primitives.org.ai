@@ -31,8 +31,8 @@ describe.skipIf(!env.NS)('over NSClient', () => {
     createUndoSuite(`NSClient with ${old ? 'an old' : 'a current'} NS`, {
       factory: () => open({ old }).provider,
       // related() filters by the type of the target here
-      relatedIds: async (provider, _type, id, verb) =>
-        (await provider.related('Person', id, verb)).map((row) => row['$id']),
+      relatedIds: async (provider, _type, id, verb, toType) =>
+        (await provider.related(toType, id, verb)).map((row) => row['$id']),
     })
   }
 

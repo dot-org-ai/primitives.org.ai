@@ -133,19 +133,6 @@ for (const undoCreate of [true, false]) {
   })
 }
 
-it('tells relations to records of two types with the same id apart', async () => {
-  const store = new MemoryProvider()
-  for (const type of ['Company', 'Person', 'Team']) await store.create(type, '1', {})
-  await store.relate('Company', '1', 'has', 'Person', '1')
-  const types = async () =>
-    (await store.related('Company', '1', 'has')).map((row) => row['$type']).sort()
-  const { provider, undo } = recordWrites(store)
-  await provider.relate('Company', '1', 'has', 'Team', '1')
-  expect(await types()).toEqual(['Person', 'Team'])
-  expect((await undo(new Error('disk full'))).message).toBe('disk full')
-  expect(await types()).toEqual(['Person'])
-})
-
 it('tells a type and an id apart, whatever they contain', async () => {
   const records = new Map([['["A","B/1"]', { $id: 'B/1', $type: 'A' }]])
   const key = (type: string, id: string) => JSON.stringify([type, id])

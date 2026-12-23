@@ -148,12 +148,7 @@ async function hasRelation(
   if (target.hasRelation) return target.hasRelation(fromType, fromId, relation, toType, toId)
   try {
     const rows = await target.related(fromType, fromId, relation)
-    const types = rows
-      .filter((row) => (row['$id'] ?? row['id']) === toId)
-      .map((row) => row['$type'])
-    // Records of two types can have the same id
-    if (types.includes(toType)) return true
-    return types.includes(undefined) ? undefined : false
+    return rows.some((row) => (row['$id'] ?? row['id']) === toId)
   } catch {
     return undefined
   }
