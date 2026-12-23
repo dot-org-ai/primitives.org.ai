@@ -291,7 +291,8 @@ The service asks `@cf/meta/llama-3.3-70b-instruct-fp8-fast` on Workers AI. Set t
 another model, such as `@cf/meta/llama-4-scout-17b-16e-instruct` or the small and cheap
 `@cf/ibm-granite/granite-4.0-h-micro`. It must give its answer in `response`. For a model that is not named here, also
 set `WORKERS_AI_CONTEXT_WINDOW` to its context window in tokens. Without it the service assumes 24,000 for the length
-of an answer, so a long prompt gets a short one.
+of an answer, so a long prompt gets a short one. It also cannot notice an answer that was cut off because the window
+was full, and takes it as complete.
 
 A host with several tenants authenticates each caller and supplies a grant.
 The scope is fixed for the connection. `authorize` runs before every operation,

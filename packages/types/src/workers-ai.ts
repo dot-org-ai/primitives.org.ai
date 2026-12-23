@@ -30,15 +30,30 @@ export interface WorkersAIVariables {
   WORKERS_AI_CONTEXT_WINDOW?: string | number
 }
 
+const warned = new Set<string>()
+
+/** The context window in the variables, if it is a number of tokens. Warns once about anything else. */
+function givenWindow({ WORKERS_AI_CONTEXT_WINDOW }: WorkersAIVariables): number | undefined {
+  const text = String(WORKERS_AI_CONTEXT_WINDOW ?? '').trim()
+  if (!text) return undefined
+  const given = Number(text)
+  if (Number.isSafeInteger(given) && given > 0) return given
+  if (!warned.has(text)) {
+    warned.add(text)
+    console.warn(
+      `WORKERS_AI_CONTEXT_WINDOW is ignored, because '${text}' is not a number of tokens such as 64000.`
+    )
+  }
+  return undefined
+}
+
 /** The model that the variables choose. `contextWindow` is missing if it is unknown. */
 export function workersAIModel(variables: WorkersAIVariables): {
   model: string
   contextWindow?: number
 } {
   const model = variables.WORKERS_AI_MODEL?.trim() || WORKERS_AI_MODEL
-  const given = Number(variables.WORKERS_AI_CONTEXT_WINDOW)
-  const contextWindow =
-    Number.isSafeInteger(given) && given > 0 ? given : CONTEXT_WINDOWS.get(model)
+  const contextWindow = givenWindow(variables) ?? CONTEXT_WINDOWS.get(model)
   return { model, ...(contextWindow !== undefined && { contextWindow }) }
 }
 
@@ -50,9 +65,21 @@ export function workersAIModel(variables: WorkersAIVariables): {
 export function requestFailed(model: string, error?: unknown): string {
   const reason = error instanceof Error ? error.message : error
   return (
-    `no answer from ${model} on Workers AI, the model that the variable WORKERS_AI_MODEL chooses` +
+    `no answer from ${model} on Workers AI, ` +
+    (model === WORKERS_AI_MODEL
+      ? 'the default model. The variable WORKERS_AI_MODEL chooses another one'
+      : 'the model that the variable WORKERS_AI_MODEL chooses') +
     (reason === undefined ? '' : `: ${reason}`)
   )
+}
+
+/**
+ * About how many tokens a text has, rather too many. English has about 4 bytes for each token, but
+ * long runs without a space, such as hex and base64, have only about 2.
+ */
+function estimateTokens(text: string): number {
+  const dense = bytes((text.match(/\S{25,}/g) ?? []).join(''))
+  return Math.ceil(dense / 2 + (bytes(text) - dense) / 3)
 }
 
 /**
@@ -60,8 +87,7 @@ export function requestFailed(model: string, error?: unknown): string {
  * into the context window. Never less than the 256 of Workers AI.
  */
 export function outputLimit(prompt: string, contextWindow = SAFE_WINDOW): number {
-  // English has about 4 bytes for each token, but hex and base64 have only about 2
-  const room = contextWindow - Math.ceil(bytes(prompt) / 2)
+  const room = contextWindow - estimateTokens(prompt)
   return Math.max(DEFAULT_LIMIT, Math.min(LONGEST_ANSWER, room))
 }
 
