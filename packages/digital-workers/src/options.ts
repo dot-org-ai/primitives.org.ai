@@ -24,9 +24,11 @@ export function optionAt<T>(options: readonly T[], index: unknown, who: string):
   throw new Error(`${who} chose none of the options: ${JSON.stringify(index)}`)
 }
 
-/** A value as text, the same for a copy, also when its keys have another order */
-export function textOf(value: unknown): string | undefined {
-  if (typeof value === 'string') return value
+/** A value as text for a person */
+export const textOf = (value: unknown) => (typeof value === 'string' ? value : jsonOf(value))
+
+/** The JSON of a value, the same for a copy, also when its keys have another order */
+function jsonOf(value: unknown): string | undefined {
   return JSON.stringify(value, (_key, part: unknown) =>
     typeof part === 'object' && part !== null && !Array.isArray(part)
       ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1)))
@@ -34,22 +36,47 @@ export function textOf(value: unknown): string | undefined {
   )
 }
 
-/** The option that a worker answered with, which may be a copy or its text */
+/**
+ * The option that a worker answered with, which may be a copy that went through JSON, or its
+ * JSON text.
+ *
+ * @throws If it is none of the options, or fits several that are not the same data
+ */
 export function offered<T>(options: readonly T[], answer: unknown, who: string): T {
-  const same = options.findIndex((option) => Object.is(option, answer))
-  if (same !== -1) return options[same] as T
-  let texts = [textOf(answer)]
+  // Text and `null` can also be the copy of another value, such as a Date or NaN
+  const itself = options.indexOf(answer as T)
+  if (itself !== -1 && typeof answer !== 'string' && answer !== null) return options[itself] as T
+
+  const copies = [jsonOf(answer)]
   if (typeof answer === 'string') {
     try {
-      texts = [answer, textOf(JSON.parse(answer))]
+      copies.push(jsonOf(JSON.parse(answer)))
     } catch {
       // It is not JSON
     }
   }
-  const equal = options.findIndex((option) => {
-    const text = textOf(option)
-    return text !== undefined && texts.includes(text)
+  const [option, ...others] = options.filter((option) => {
+    const json = jsonOf(option)
+    return Object.is(option, answer) || (json !== undefined && copies.includes(json))
   })
-  if (equal !== -1) return options[equal] as T
-  throw new Error(`${who} chose none of the options: ${textOf(answer)}`)
+  if (option === undefined) throw new Error(`${who} chose none of the options: ${textOf(answer)}`)
+  if (others.every((other) => sameData(option, other))) return option
+  throw new Error(`${who} chose ${textOf(answer)}, which fits more than one of the options`)
+}
+
+/** Whether two values are equal. Those that are not plain data, such as a Set, are not compared. */
+function sameData(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (!isPlain(a) || !isPlain(b) || Array.isArray(a) !== Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.hasOwn(b, key) && sameData(a[key], b[key]))
+  )
+}
+
+function isPlain(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false
+  const prototype = Object.getPrototypeOf(value)
+  return Array.isArray(value) || prototype === Object.prototype || prototype === null
 }
