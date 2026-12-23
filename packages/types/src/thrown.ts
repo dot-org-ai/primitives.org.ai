@@ -86,13 +86,14 @@ function withoutLogins(text: string): string {
       const next = text.startsWith(closing + ',', empty)
         ? text.slice(empty + closing.length + 1, empty + closing.length + 40).trimStart()
         : ''
-      if (next.startsWith(escape + quote)) end = from
+      const isEmpty = next.startsWith(escape + quote)
+      if (isEmpty) end = from
       const word = text.slice(from, end)
       // Not among quotes at the start: an address has a host
       let at = word.indexOf(closing, Math.max(1, word.search(/[^"'`<>]|$/)))
       while (at >= 0 && !isClosing(from + at)) at = word.indexOf(closing, at + 1)
       if (at >= 0) end = from + at
-      else if (word) goesOn = !isClosing(end) && /^\\+["'`]/.test(text.slice(end, end + 20))
+      else if (!isEmpty) goesOn = !isClosing(end) && /^\\+["'`]/.test(text.slice(end, end + 20))
     }
     const authority = text.slice(from, end)
     // The usual form of an address for git, with a path and no port after the colon
