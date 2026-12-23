@@ -75,6 +75,21 @@ function decodeXml(text: string): string {
   )
 }
 
+/** The content of each element with this name, up to its first end tag */
+function* elements(xml: string, name: string): Generator<string> {
+  const [start, end] = [`<${name}>`, `</${name}>`]
+  for (let from = xml.indexOf(start); from >= 0; from = xml.indexOf(start, from)) {
+    const to = xml.indexOf(end, from)
+    if (to < 0) return
+    yield xml.slice(from + start.length, to)
+    from = to + end.length
+  }
+}
+
+/** The content of the first element with this name */
+const element = (xml: string, name: string): string | undefined =>
+  elements(xml, name).next().value ?? undefined
+
 /**
  * AWS Signature V4 helper
  */
@@ -404,37 +419,27 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
         const xmlText = await response.text()
         const items: StorageFileData[] = []
 
-        // Parse XML response (simple regex-based parsing for now)
-        const contentsMatches = xmlText.matchAll(/<Contents>(.*?)<\/Contents>/gs)
-        for (const match of contentsMatches) {
-          const content = match[1]
-          if (!content) continue
-          const keyMatch = content.match(/<Key>(.*?)<\/Key>/)
-          const sizeMatch = content.match(/<Size>(.*?)<\/Size>/)
-          const lastModifiedMatch = content.match(/<LastModified>(.*?)<\/LastModified>/)
-          const etagMatch = content.match(/<ETag>(.*?)<\/ETag>/)
-
-          const pathValue = keyMatch?.[1] && decodeXml(keyMatch[1])
-          if (pathValue) {
-            items.push({
-              path: pathValue,
-              name: pathValue.split('/').pop() || pathValue,
-              size: sizeMatch?.[1] ? parseInt(sizeMatch[1], 10) : 0,
-              ...(etagMatch?.[1] && { etag: decodeXml(etagMatch[1]).replace(/"/g, '') }),
-              ...(lastModifiedMatch?.[1] && { lastModified: new Date(lastModifiedMatch[1]) }),
-              isFolder: false,
-              url: `${endpoint}/${pathValue.split('/').map(encode).join('/')}`,
-            })
-          }
+        for (const content of elements(xmlText, 'Contents')) {
+          const pathValue = decodeXml(element(content, 'Key') ?? '')
+          if (!pathValue) continue
+          const size = element(content, 'Size')
+          const etag = element(content, 'ETag')
+          const lastModified = element(content, 'LastModified')
+          items.push({
+            path: pathValue,
+            name: pathValue.split('/').pop() || pathValue,
+            size: size ? parseInt(size, 10) : 0,
+            ...(etag && { etag: decodeXml(etag).replace(/"/g, '') }),
+            ...(lastModified && { lastModified: new Date(lastModified) }),
+            isFolder: false,
+            url: `${endpoint}/${pathValue.split('/').map(encode).join('/')}`,
+          })
         }
 
-        // Parse common prefixes (folders)
-        const prefixMatches = xmlText.matchAll(
-          /<CommonPrefixes>.*?<Prefix>(.*?)<\/Prefix>.*?<\/CommonPrefixes>/gs
-        )
-        for (const match of prefixMatches) {
-          if (!match[1]) continue
-          const folderPath = decodeXml(match[1])
+        // Common prefixes are folders
+        for (const content of elements(xmlText, 'CommonPrefixes')) {
+          const folderPath = decodeXml(element(content, 'Prefix') ?? '')
+          if (!folderPath) continue
           items.push({
             path: folderPath,
             name: folderPath.split('/').filter(Boolean).pop() || folderPath,
@@ -444,14 +449,12 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
         }
 
         const isTruncated = xmlText.includes('<IsTruncated>true</IsTruncated>')
-        const nextTokenMatch = xmlText.match(
-          /<NextContinuationToken>(.*?)<\/NextContinuationToken>/
-        )
+        const nextToken = element(xmlText, 'NextContinuationToken')
 
         return {
           items,
           hasMore: isTruncated,
-          ...(nextTokenMatch?.[1] != null && { nextCursor: decodeXml(nextTokenMatch[1]) }),
+          ...(nextToken !== undefined && { nextCursor: decodeXml(nextToken) }),
         }
       } catch (error) {
         throw new Error(

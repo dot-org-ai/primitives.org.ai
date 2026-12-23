@@ -16,7 +16,7 @@ import {
   type AgentType,
   type RoleType,
 } from '../src/index.js'
-import { hasGateway } from './support/live.js'
+import { hasAnthropic } from './support/live.js'
 
 // Use haiku model for fast/cheap tests
 const TEST_MODEL = 'haiku'
@@ -318,7 +318,7 @@ describe('OKR management', () => {
   })
 })
 
-describe.skipIf(!hasGateway)('Agent AI integration', () => {
+describe.skipIf(!hasAnthropic)('Agent AI integration', () => {
   let agent: AgentType
 
   beforeEach(() => {

@@ -1,6 +1,8 @@
 /** What DatabaseDO does when the `AI` binding fails, and with the vectors that older versions stored then */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runInDurableObject, type ObjectState } from 'cloudflare:test'
+import { createDOSqliteAdapter } from '../../src/do-sqlite-adapter.js'
+import { DB } from '../../src/index.js'
 import { setLogger, type Logger } from '../../src/logger.js'
 import type { DatabaseDO, EmbeddingRow, EnvWithAI } from '../../src/worker.js'
 import { doJSON, doRequest, getStub, insertData } from './test-helpers.js'
@@ -486,6 +488,20 @@ it('a record that has no text any more has no embedding', async () => {
   await post('a', 'Cooking pasta')
   await search('pasta')
   await update('a', '')
+  expect(await rows()).toEqual([])
+})
+
+it('db.set() without the text of a record leaves no embedding', async () => {
+  await bindAI(works)
+  const namespace = { idFromName: (name: string) => name, get: () => stub }
+  const { db } = DB(
+    { Post: { title: 'string?', draft: 'boolean?' } },
+    { provider: createDOSqliteAdapter({ namespace, defaultCascadeId: 'set' } as never) }
+  )
+  await db.set('Post', 'a', { title: 'Cooking pasta', draft: true })
+  await search('pasta')
+  expect(await rows()).toHaveLength(1)
+  await db.set('Post', 'a', { draft: true })
   expect(await rows()).toEqual([])
 })
 

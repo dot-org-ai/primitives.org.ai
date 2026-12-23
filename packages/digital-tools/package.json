@@ -47,7 +47,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
-    "test": "vitest run --config vitest.bundle.config.ts && vitest run",
+    "test": "vitest run --config vitest.bundle.config.ts && vitest run && vitest run --config vitest.node.config.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist"

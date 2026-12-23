@@ -297,7 +297,9 @@ export class ToolServiceCore extends RpcTarget {
   ): AnyTool {
     const inputSchema = mcpTool.inputSchema
     const whole = { properties: {}, ...inputSchema }
-    const rules = inputRules(whole, mcpTool.name, objectFields(whole))
+    // The input of a tool of MCP is always an object, also if its schema does not say so
+    const fields = objectFields({ ...whole, type: 'object' })
+    const rules = inputRules(whole, mcpTool.name, fields)
     const properties = inputSchema.properties || {}
     const required = inputSchema.required || []
 

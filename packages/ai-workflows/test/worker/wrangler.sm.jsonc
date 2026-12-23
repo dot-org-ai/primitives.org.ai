@@ -7,7 +7,7 @@
   // alarm() timer path against a real DO with state.storage + alarms.
 
   "name": "ai-workflows-sm-do",
-  "main": "test/worker/fixtures/state-machine-worker.ts",
+  "main": "fixtures/state-machine-worker.ts",
   "compatibility_date": "2025-01-20",
   "compatibility_flags": ["nodejs_compat_v2"],
 

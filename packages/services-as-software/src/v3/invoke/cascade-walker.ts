@@ -647,7 +647,8 @@ function safeStringify(v: unknown): string {
 
 /**
  * The cost of a step for its `cost-incurred` event. The amount of `cost` is in millionths of a cent,
- * and not in cents as every other {@link Money}: whole cents cannot hold the cost of most model calls.
+ * and not in the smallest unit of the currency as that of every other {@link Money}: whole cents cannot
+ * hold the cost of most model calls.
  */
 function costOf(costUsd: number): { costUsd: number; cost: Money } {
   // 1 USD = 100 cents = 100_000_000 millionths of a cent

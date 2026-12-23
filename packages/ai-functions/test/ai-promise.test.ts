@@ -38,7 +38,7 @@ import {
   isBatchMapPromise,
   BATCH_MAP_SYMBOL,
 } from '../src/batch-map.js'
-import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import { liveSonnetSkipReason, liveTitle } from './support/model-environment.js'
 import type * as generateModule from '../src/generate.js'
 
 // The tests of our own logic use the prompt 'test', and need no model in a live run either
@@ -54,7 +54,7 @@ vi.mock('../src/generate.js', async (importActual) => {
 })
 
 // Skip integration tests that require AI gateway
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+const skipReason = liveSonnetSkipReason()
 
 /**
  * Wait for a generation that a test starts only as a side effect. Left running it would

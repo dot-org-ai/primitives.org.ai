@@ -4,17 +4,17 @@
  * These tests use real AI calls via the Cloudflare AI Gateway.
  * The gateway caches responses, so repeated test runs are fast and free.
  *
- * Required env vars:
+ * Required env vars, unless there is an OPENROUTER_API_KEY:
  * - AI_GATEWAY_URL: Cloudflare AI Gateway URL
- * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys)
+ * - AI_GATEWAY_TOKEN: Gateway auth token
  */
 
 import { describe, it, expect } from 'vitest'
 import { generateObject, generateText } from '../src/index.js'
-import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import { liveSonnetSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip tests if no gateway configured
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+const skipReason = liveSonnetSkipReason()
 
 describe.skipIf(skipReason)(liveTitle('generateObject', skipReason), () => {
   it('generates a simple object with string fields', async () => {

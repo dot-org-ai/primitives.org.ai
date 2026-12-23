@@ -19,6 +19,7 @@ import {
   type CallGroup,
   type ModelRequest,
 } from './budget-context.js'
+import { cacheTokens } from './cache-tokens.js'
 import { reportedCost } from './reported-cost.js'
 import { unreadUsage } from './unread-answer.js'
 
@@ -179,7 +180,8 @@ interface Model {
   doStream(options: unknown): PromiseLike<{ stream: ReadableStream<Part> }>
 }
 
-function countOf(count: Count): number | undefined {
+/** A model of AI SDK 5 has a number, and one of AI SDK 6 an object */
+export function countOf(count: Count): number | undefined {
   const value = typeof count === 'object' ? count?.total : count
   return isCount(value) ? value : undefined
 }
@@ -246,6 +248,7 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
       input === undefined || output === undefined ? estimated() : [0, 0]
     return {
       model: target.modelId,
+      ...cacheTokens(answer),
       inputTokens: input ?? estimatedInput,
       outputTokens: output ?? estimatedOutput,
       reportedCost: reportedCost(answer.providerMetadata),

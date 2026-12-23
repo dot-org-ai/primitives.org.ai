@@ -133,6 +133,13 @@ describe('parseOperator', () => {
       expect(result?.unionTypes).toEqual(['Person', 'Company', 'Organization'])
     })
 
+    it('names each type once', () => {
+      expect(parseOperator('->Person|Company|Person')?.unionTypes).toEqual(['Person', 'Company'])
+      const same = parseOperator('->Person | Person[]')
+      expect(same).toMatchObject({ targetType: 'Person', isArray: true })
+      expect(same).not.toHaveProperty('unionTypes')
+    })
+
     it('parses union with modifiers', () => {
       const result = parseOperator('->Person|Company?')
       expect(result?.targetType).toBe('Person')

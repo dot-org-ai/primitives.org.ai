@@ -26,6 +26,7 @@ import type { Logger } from '../logger.js'
 import { noopLogger, safeLogger } from '../logger.js'
 import { withoutBroadcasts } from '../utils/slack-text.js'
 import { generateRequestId } from '../utils/id.js'
+import { dateAfter } from '../delay.js'
 
 // =============================================================================
 // Crypto Functions for Signature Verification
@@ -125,7 +126,7 @@ export interface SlackTransportConfig extends TransportConfig {
   logger?: Logger
 }
 
-/** How long one call waits in all, if Slack answers that there were too many */
+/** How long one call, so the message to one recipient, waits in all if Slack answers that there were too many */
 const MAX_WAIT_SECONDS = 30
 
 /**
@@ -463,6 +464,8 @@ export class SlackTransport {
     target: string,
     message: string,
     options: {
+      /** Nothing is sent from this time on, also when Slack asks to wait */
+      sendBefore?: Date
       threadTs?: string
       priority?: 'low' | 'normal' | 'high' | 'urgent'
       metadata?: Record<string, unknown>
@@ -480,13 +483,16 @@ export class SlackTransport {
           }
         : undefined
 
-      const response = await this.postMessage({
-        channel,
-        text: message,
-        blocks,
-        ...(thread_ts !== undefined && { thread_ts }),
-        ...(metadata !== undefined && { metadata }),
-      })
+      const response = await this.postMessage(
+        {
+          channel,
+          text: message,
+          blocks,
+          ...(thread_ts !== undefined && { thread_ts }),
+          ...(metadata !== undefined && { metadata }),
+        },
+        options.sendBefore
+      )
 
       return {
         success: response.ok,
@@ -523,6 +529,8 @@ export class SlackTransport {
       threadTs?: string
       requestId?: string
       timeout?: number
+      /** Nothing is sent from this time on, also when Slack asks to wait */
+      sendBefore?: Date
     } = {}
   ): Promise<DeliveryResult> {
     try {
@@ -533,20 +541,23 @@ export class SlackTransport {
         requestId,
       })
 
-      const response = await this.postMessage({
-        channel,
-        text: `Approval Request: ${request}`,
-        blocks,
-        ...(options.threadTs !== undefined && { thread_ts: options.threadTs }),
-        metadata: {
-          event_type: 'approval_request',
-          event_payload: {
-            requestId,
-            context: options.context,
-            timeout: options.timeout,
+      const response = await this.postMessage(
+        {
+          channel,
+          text: `Approval Request: ${request}`,
+          blocks,
+          ...(options.threadTs !== undefined && { thread_ts: options.threadTs }),
+          metadata: {
+            event_type: 'approval_request',
+            event_payload: {
+              requestId,
+              context: options.context,
+              timeout: options.timeout,
+            },
           },
         },
-      })
+        options.sendBefore
+      )
 
       return {
         success: response.ok,
@@ -581,6 +592,8 @@ export class SlackTransport {
       choices?: string[]
       threadTs?: string
       requestId?: string
+      /** Nothing is sent from this time on, also when Slack asks to wait */
+      sendBefore?: Date
     } = {}
   ): Promise<DeliveryResult> {
     try {
@@ -601,13 +614,16 @@ export class SlackTransport {
         },
       }
 
-      const response = await this.postMessage({
-        channel,
-        text: question,
-        blocks,
-        ...(thread_ts !== undefined && { thread_ts }),
-        ...(metadata !== undefined && { metadata }),
-      })
+      const response = await this.postMessage(
+        {
+          channel,
+          text: question,
+          blocks,
+          ...(thread_ts !== undefined && { thread_ts }),
+          ...(metadata !== undefined && { metadata }),
+        },
+        options.sendBefore
+      )
 
       return {
         success: response.ok,
@@ -741,9 +757,9 @@ export class SlackTransport {
    */
   async lookupUserByEmail(email: string): Promise<string | null> {
     try {
-      const response = await this.callApi<SlackUserInfoResponse>('users.lookupByEmail', {
-        email,
-      })
+      // Slack ignores JSON for the methods that only read
+      const form = new URLSearchParams({ email })
+      const response = await this.callApi<SlackUserInfoResponse>('users.lookupByEmail', form)
 
       if (!response.ok) {
         return null
@@ -810,7 +826,9 @@ export class SlackTransport {
           error: 'Not sent, because a threadId belongs to one channel. Give one recipient with it.',
         }
       }
-      const send = (to: string) => this.deliver(to, payload, requestId, threadTs)
+      // Whoever sends this waits no longer than its timeout
+      const sendBefore = payload.timeout ? dateAfter(new Date(), payload.timeout) : undefined
+      const send = (to: string) => this.deliver(to, payload, requestId, threadTs, sendBefore)
       if (targets.length === 1) return send(targets[0]!)
 
       const deliveries: (DeliveryResult & { to: string })[] = []
@@ -848,13 +866,17 @@ export class SlackTransport {
     target: string,
     payload: MessagePayload,
     requestId: string | undefined,
-    threadTs: string | undefined
+    threadTs: string | undefined,
+    sendBefore: Date | undefined
   ): Promise<DeliveryResult> {
     const { body, metadata, priority } = payload
-    const thread = threadTs !== undefined && { threadTs }
+    const common = {
+      ...(threadTs !== undefined && { threadTs }),
+      ...(sendBefore !== undefined && { sendBefore }),
+    }
     if (payload.type === 'approval') {
       return this.sendApprovalRequest(target, body, {
-        ...thread,
+        ...common,
         ...(metadata !== undefined && { context: metadata }),
         ...(requestId !== undefined && { requestId }),
       })
@@ -863,14 +885,14 @@ export class SlackTransport {
     if (payload.type === 'question') {
       const choices = payload.actions?.map((a) => a.label)
       return this.sendQuestion(target, body, {
-        ...thread,
+        ...common,
         ...(choices !== undefined && { choices }),
         ...(requestId !== undefined && { requestId }),
       })
     }
 
     return this.sendNotification(target, body, {
-      ...thread,
+      ...common,
       ...(priority !== undefined && { priority }),
       ...(metadata !== undefined && { metadata }),
     })
@@ -1111,10 +1133,14 @@ export class SlackTransport {
   /**
    * Post a message to Slack
    */
-  private async postMessage(message: SlackMessage): Promise<SlackPostMessageResponse> {
+  private async postMessage(
+    message: SlackMessage,
+    sendBefore: Date | undefined
+  ): Promise<SlackPostMessageResponse> {
     return this.callApi<SlackPostMessageResponse>(
       'chat.postMessage',
-      message as unknown as Record<string, unknown>
+      message as unknown as Record<string, unknown>,
+      sendBefore
     )
   }
 
@@ -1123,28 +1149,38 @@ export class SlackTransport {
    */
   private async callApi<T extends SlackApiResponse = SlackApiResponse>(
     method: string,
-    body: Record<string, unknown>
+    body: Record<string, unknown> | URLSearchParams,
+    sendBefore?: Date
   ): Promise<T> {
-    const request = () =>
-      fetch(`${this.apiBaseUrl}/${method}`, {
+    const isForm = body instanceof URLSearchParams
+    const timeLeft = () => (sendBefore ? sendBefore.getTime() - Date.now() : Infinity)
+    const request = () => {
+      if (timeLeft() <= 0) throw new Error('Not sent, because its time has passed.')
+      return fetch(`${this.apiBaseUrl}/${method}`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${this.config.botToken}`,
-          'Content-Type': 'application/json; charset=utf-8',
+          // fetch() names the type of a form itself
+          ...(!isForm && { 'Content-Type': 'application/json; charset=utf-8' }),
         },
-        body: JSON.stringify(body),
+        body: isForm ? body : JSON.stringify(body),
       })
+    }
 
     let response = await request()
     let waited = 0
     // Slack did nothing with a request that it refused with 429
     while (response.status === 429) {
-      const seconds = Number(response.headers.get('Retry-After'))
-      if (!(seconds > 0)) break
+      const asked = Number(response.headers.get('Retry-After') ?? NaN)
+      if (!(asked >= 0)) break
+      const seconds = Math.max(asked, 1)
       waited += seconds
-      if (waited > MAX_WAIT_SECONDS) {
+      const isLate = seconds * 1000 >= timeLeft()
+      if (waited > MAX_WAIT_SECONDS || isLate) {
         throw new Error(
-          `Slack API error: 429 ${response.statusText}. Slack asks to wait ${seconds} seconds.`
+          `Slack API error: 429 ${response.statusText}. Slack asks to wait ${seconds} seconds${
+            isLate ? ', and then it is too late to send this' : ''
+          }.`
         )
       }
       await new Promise((resolve) => setTimeout(resolve, seconds * 1000))

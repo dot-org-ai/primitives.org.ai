@@ -24,12 +24,17 @@ if (isLive) {
     gatewayToken: live['AI_GATEWAY_TOKEN'],
     openrouterApiKey: live['OPENROUTER_API_KEY'],
     openaiApiKey: live['OPENAI_API_KEY'],
+    anthropicApiKey: live['ANTHROPIC_API_KEY'],
   })
 }
 
-/** Whether this is a live run with a model for text */
-export const hasGateway =
-  isLive && !!((live['AI_GATEWAY_URL'] && live['AI_GATEWAY_TOKEN']) || live['OPENROUTER_API_KEY'])
+const hasModelGateway = !!(live['AI_GATEWAY_URL'] && live['AI_GATEWAY_TOKEN'])
+
+/** Whether this is a live run with the model `sonnet`, which is asked through OpenRouter */
+export const hasGateway = isLive && (hasModelGateway || !!live['OPENROUTER_API_KEY'])
+
+/** Whether this is a live run with the model `haiku`, which is asked at Anthropic itself */
+export const hasAnthropic = isLive && (hasModelGateway || !!live['ANTHROPIC_API_KEY'])
 
 /** Whether this is a live run with a gateway for images */
 export const hasImageGateway = isLive && !!(live['AI_GATEWAY_URL'] || live['IMAGE_GATEWAY_URL'])

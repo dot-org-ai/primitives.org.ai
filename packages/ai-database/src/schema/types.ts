@@ -518,6 +518,7 @@ export interface NLQueryContext {
     singular: string
     plural: string
     fields: string[]
+    /** `to` has every type of a union, as in the schema: `'Person|Company'` */
     relationships: Array<{ name: string; to: string; cardinality: string }>
   }>
   /** The specific type being queried (if any) */

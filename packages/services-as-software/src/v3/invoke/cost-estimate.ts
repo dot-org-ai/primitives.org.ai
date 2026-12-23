@@ -32,7 +32,13 @@
  * @packageDocumentation
  */
 
-import { BudgetTracker, findModelPricing, reportedCost, type ModelPricing } from 'ai-functions'
+import {
+  BudgetTracker,
+  cacheTokens,
+  findModelPricing,
+  reportedCost,
+  type ModelPricing,
+} from 'ai-functions'
 
 // ============================================================================
 // Pricing
@@ -76,6 +82,8 @@ function warnUnknownModelOnce(model: string, assumed?: string): void {
  *   - An amount in `providerMetadata` that the provider charged, as OpenRouter reports it → that amount.
  *   - Known model (see `findModelPricing` in `ai-functions`)
  *     → its price.
+ *   - Tokens read from a cache or written to it → their own prices if the list has them, else that of the
+ *     input. See `cacheTokens` in `ai-functions` for where they are known.
  *   - A part of a name, such as `gpt-6` → the price that `findModelPricing` assumes, with a one-time
  *     `console.warn` per name.
  *   - Unknown model → Sonnet rates ($3/M input, $15/M output) with a one-time
@@ -117,7 +125,12 @@ export function estimateCostFromUsage(
     warnUnknownModelOnce(name, pricing.assumedModel)
   }
   const tracker = new BudgetTracker({ customPricing: { [name]: pricing } })
-  tracker.recordUsage({ inputTokens: inT, outputTokens: outT, model: name })
+  tracker.recordUsage({
+    inputTokens: inT,
+    ...cacheTokens({ usage, providerMetadata }),
+    outputTokens: outT,
+    model: name,
+  })
   return tracker.getTotalCost()
 }
 

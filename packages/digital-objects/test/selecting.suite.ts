@@ -34,7 +34,7 @@ const CASES: [options: ListOptions, expected: number[]][] = [
 /** What every read refuses, and the field that the error names */
 const REFUSED: [options: ListOptions, field: string][] = [
   ...['a.b', 'a b', '1a', "a'"].map((orderBy): [ListOptions, string] => [{ orderBy }, 'orderBy']),
-  ...[2.5, NaN].flatMap((n): [ListOptions, string][] => [
+  ...[2.5, NaN, -1].flatMap((n): [ListOptions, string][] => [
     [{ limit: n }, 'limit'],
     [{ offset: n }, 'offset'],
     [{ limit: n, orderBy: 'rank' }, 'limit'],

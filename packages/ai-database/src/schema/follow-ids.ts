@@ -73,7 +73,7 @@ interface Reader extends Pick<DBProvider, 'get'> {
 }
 
 /** Finding the type of an id in a union reads its record, which then needs no second read */
-export function rememberReads(provider: DBProvider): Reader {
+export function rememberReads(provider: Pick<DBProvider, 'get'>): Reader {
   const found = new Set<string>()
   return {
     async get(type, id) {
@@ -86,7 +86,10 @@ export function rememberReads(provider: DBProvider): Reader {
 }
 
 /** Those that have a record */
-async function existing(targets: Target[], { get, hasFound }: Reader): Promise<Target[]> {
+export async function existing<T extends Target>(
+  targets: T[],
+  { get, hasFound }: Reader
+): Promise<T[]> {
   const found: boolean[] = []
   const next = targets.entries()
   const lookup = async () => {

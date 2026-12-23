@@ -1,6 +1,7 @@
 /** An approval at or after its deadline must not count, and nobody is asked after it. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { approve } from '../src/approve.js'
+import { createSlackTransport } from '../src/transports/slack.js'
 import type { ApproveTarget, Worker, WorkerApproveInput } from '../src/types.js'
 import type { Transports } from '../src/transports.js'
 
@@ -167,4 +168,23 @@ it('waits for a deadline that is further away than a timer can be, and leaves no
   await vi.advanceTimersByTimeAsync(29 * day)
   expect((await pending).approved).toBe(true)
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('asks nobody on Slack after the deadline when Slack asks to wait', async () => {
+  const { ann } = setup()
+  const fetched = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () =>
+      Response.json({ ok: false }, { status: 429, headers: { 'Retry-After': '2' } })
+    )
+  const slack = createSlackTransport({ transport: 'slack', botToken: 'x', signingSecret: 'x' })
+  const transports: Transports = new Map([['slack', slack.getHandler()]])
+  const options = { via: 'slack', transports } as const
+  const failed = expect(
+    approve.withDeadline('Deploy', ann, inFuture(1000), options)
+  ).rejects.toThrow('2 seconds')
+  await vi.advanceTimersByTimeAsync(5000)
+  await failed
+  expect(fetched).toHaveBeenCalledTimes(1)
+  fetched.mockRestore()
 })

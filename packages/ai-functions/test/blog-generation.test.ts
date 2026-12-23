@@ -46,6 +46,8 @@ import type * as generateModule from '../src/generate.js'
 // ============================================================================
 
 const MODELS = { openai: 'gpt-4o-mini', anthropic: 'claude-sonnet-4-20250514' } as const
+/** A call that is no batch sends the full name of a Claude model to OpenRouter */
+const DIRECT_MODELS = { openai: 'gpt-4o-mini', anthropic: 'haiku' } as const
 
 // The fixture model writes the title and post that the prompt asks for. Any other model name
 // reaches the real resolver, as does every call in the Live suite.
@@ -493,7 +495,7 @@ describe('Blog Generation (Live)', () => {
     it.skipIf(skipReason)(
       liveTitle(`generates titles and posts with ${provider}`, skipReason),
       async () => {
-        configure({ provider, model: MODELS[provider], batchMode: 'immediate' })
+        configure({ provider, model: DIRECT_MODELS[provider], batchMode: 'immediate' })
 
         const { titles } = await generateTitles('building AI products', 2)
         expect(titles).toHaveLength(2)
@@ -524,12 +526,12 @@ describe('Blog Generation (Live)', () => {
     liveTitle('switches providers mid-workflow', skipBoth),
     async () => {
       // Generate titles with OpenAI
-      configure({ provider: 'openai', model: MODELS.openai })
+      configure({ provider: 'openai', model: DIRECT_MODELS.openai })
       const { titles } = await generateTitles('cross-provider test', 2)
 
       // Generate posts with Anthropic
       const posts = await withContext(
-        { provider: 'anthropic', model: MODELS.anthropic },
+        { provider: 'anthropic', model: DIRECT_MODELS.anthropic },
         async () => {
           expect(getProvider()).toBe('anthropic')
           return Promise.all(titles.slice(0, 1).map(generatePost))
@@ -546,10 +548,10 @@ describe('Blog Generation (Live)', () => {
     liveTitle('runs providers in parallel', skipBoth),
     async () => {
       const [openaiResult, anthropicResult] = await Promise.all([
-        withContext({ provider: 'openai', model: MODELS.openai }, () =>
+        withContext({ provider: 'openai', model: DIRECT_MODELS.openai }, () =>
           generateTitles('OpenAI parallel', 2)
         ),
-        withContext({ provider: 'anthropic', model: MODELS.anthropic }, () =>
+        withContext({ provider: 'anthropic', model: DIRECT_MODELS.anthropic }, () =>
           generateTitles('Anthropic parallel', 2)
         ),
       ])

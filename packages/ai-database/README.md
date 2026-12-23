@@ -490,6 +490,10 @@ Each entry is a path of single references, by the name of the field or by its ty
 
 For a reference to one of several types, such as `->Company|Person`, the stored type counts (`owner$matchedType`), or else the first one. If the first type has no record with this id, nothing is sent. If you name the reference by a type, as `Company` or `Person`, only a record of that type is sent.
 
+If several fields refer to the named type, the first one that has it as its only or first type counts, and then one that has it as another type. To choose, name the field.
+
+A path starts at the record itself, so `owner` is its own owner. `Ad.owner` in the `$context` of `Ad` is the owner of another ad that this one refers to. Without such a reference it adds nothing.
+
 **These records go to your model provider.** For each one, the model gets the fields of the schema, except:
 
 - Those that start with `$` or `_`, references and embeddings.

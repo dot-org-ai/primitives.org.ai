@@ -107,11 +107,21 @@ const aliases = new Map(Object.entries(ALIASES).map(([name, id]) => [spell(name)
 /** The catalog has dollars per token */
 const perMillion = (price: string): number => Number(price) * 1_000_000
 
+/**
+ * The prices of tokens from a cache and to it. The catalog has a 0 for a model whose input is not free, so a 0
+ * does not count.
+ */
+const cachePrices = (read: string | undefined, write: string | undefined) => ({
+  ...(Number(read) > 0 && { cachedInputPricePerMillion: perMillion(read!) }),
+  ...(Number(write) > 0 && { cacheWriteInputPricePerMillion: perMillion(write!) }),
+})
+
 /** Vendors whose higher price starts at the limit. That of the others starts above it. */
 const FROM_LIMIT = /^~?x-ai\//
 
 /** The prices for long prompts. Prices by the hour are left out, because this knows no time. */
-function longPrompts({ id, pricing: { prompt, completion, overrides = [] } }: ModelInfo) {
+function longPrompts({ id, pricing }: ModelInfo) {
+  const { prompt, completion, overrides = [] } = pricing
   return overrides.flatMap((override): LongPromptPricing[] =>
     override.min_prompt_tokens === undefined ||
     override.utc_days !== undefined ||
@@ -121,6 +131,10 @@ function longPrompts({ id, pricing: { prompt, completion, overrides = [] } }: Mo
           {
             aboveTokens: override.min_prompt_tokens - (FROM_LIMIT.test(id) ? 1 : 0),
             inputPricePerMillion: perMillion(override.prompt ?? prompt),
+            ...cachePrices(
+              override.input_cache_read ?? pricing.input_cache_read,
+              override.input_cache_write ?? pricing.input_cache_write
+            ),
             outputPricePerMillion: perMillion(override.completion ?? completion),
           },
         ]
@@ -141,6 +155,7 @@ function readCatalog(): Map<string, ModelPricing> {
     const long = longPrompts(model)
     const price: ModelPricing = {
       inputPricePerMillion: perMillion(pricing.prompt),
+      ...cachePrices(pricing.input_cache_read, pricing.input_cache_write),
       outputPricePerMillion: perMillion(pricing.completion),
       ...(long.length > 0 && { longPrompts: long }),
     }
@@ -218,18 +233,27 @@ export function findModelPricing(model: string): ModelPricing | undefined {
   const factor = regionFactor(region, id)
   return (
     price && {
-      inputPricePerMillion: price.inputPricePerMillion * factor,
-      outputPricePerMillion: price.outputPricePerMillion * factor,
+      ...timesFactor(price, factor),
       ...(price.longPrompts && {
         longPrompts: price.longPrompts.map((long) => ({
           aboveTokens: long.aboveTokens,
-          inputPricePerMillion: long.inputPricePerMillion * factor,
-          outputPricePerMillion: long.outputPricePerMillion * factor,
+          ...timesFactor(long, factor),
         })),
       }),
     }
   )
 }
+
+const timesFactor = (price: ModelPricing | LongPromptPricing, factor: number) => ({
+  inputPricePerMillion: price.inputPricePerMillion * factor,
+  ...(price.cachedInputPricePerMillion !== undefined && {
+    cachedInputPricePerMillion: price.cachedInputPricePerMillion * factor,
+  }),
+  ...(price.cacheWriteInputPricePerMillion !== undefined && {
+    cacheWriteInputPricePerMillion: price.cacheWriteInputPricePerMillion * factor,
+  }),
+  outputPricePerMillion: price.outputPricePerMillion * factor,
+})
 
 const isFree = (price: ModelPricing): boolean =>
   price.inputPricePerMillion === 0 && price.outputPricePerMillion === 0

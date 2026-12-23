@@ -1,3 +1,4 @@
+import { generateText } from 'ai-functions'
 import { ALIASES, get, list } from 'language-models'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { estimateCostFromSteps, estimateCostFromUsage } from '../../src/v3/invoke/cost-estimate.js'
@@ -9,7 +10,11 @@ const catalogCost = (id: string) => {
   return (Number(prompt) + Number(completion)) * 1_000_000
 }
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
 
 describe('estimateCostFromSteps', () => {
   const step = (inputTokens: number) => ({ usage: { inputTokens, outputTokens: 0 } })
@@ -31,6 +36,45 @@ describe('estimateCostFromSteps', () => {
 })
 
 describe('estimateCostFromUsage', () => {
+  it('charges the tokens from a cache at their own price', () => {
+    const usage = {
+      inputTokens: 100_000,
+      inputTokenDetails: { noCacheTokens: 20_000, cacheReadTokens: 80_000, cacheWriteTokens: 0 },
+      outputTokens: 0,
+    }
+    expect(estimateCostFromUsage(usage, 'anthropic/claude-opus-4.5')).toBeCloseTo(0.14, 9)
+    // 1.25 times the price of the input
+    const written = { ...usage.inputTokenDetails, cacheReadTokens: 0, cacheWriteTokens: 80_000 }
+    const first = { ...usage, inputTokenDetails: written }
+    expect(estimateCostFromUsage(first, 'anthropic/claude-opus-4.5')).toBeCloseTo(0.6, 9)
+  })
+
+  it('charges the full price if the usage does not say how many tokens are not from the cache', () => {
+    const usage = {
+      inputTokens: 100_000,
+      inputTokenDetails: { cacheReadTokens: 80_000 },
+      outputTokens: 0,
+    }
+    expect(estimateCostFromUsage(usage, 'anthropic/claude-opus-4.5')).toBeCloseTo(0.5, 9)
+  })
+
+  it('charges what Anthropic counts apart from the input', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test')
+    vi.stubGlobal('fetch', async () =>
+      Response.json({
+        type: 'message',
+        id: 'm',
+        role: 'assistant',
+        model: 'claude-sonnet-4-5',
+        content: [{ type: 'text', text: 'Hi' }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 1000, cache_read_input_tokens: 100_000, output_tokens: 10 },
+      })
+    )
+    const { steps } = await generateText({ model: 'anthropic:claude-sonnet-4-5', prompt: 'Hi' })
+    expect(estimateCostFromSteps(steps, 'claude-sonnet-4-5')).toBeCloseTo(0.03315, 9)
+  })
+
   it.each(['anthropic/claude-opus-4.5', 'openai/gpt-4o-mini', 'deepseek/deepseek-chat'])(
     'uses the catalog price of %s',
     (id) => {

@@ -1,5 +1,6 @@
 import { inspect } from 'node:util'
 import { describe, expect, it } from 'vitest'
+import { expectFast } from '../../digital-workers/test/support/speed.js'
 import { printableError, printableValue, thrownMessage } from '../src/index.js'
 
 type WithErrors = Error & { errors: unknown[] }
@@ -132,16 +133,8 @@ describe('a login in an address', () => {
     '"http://a',
     '<http://',
     '"http://a",',
-  ])('takes linear time for a long text of %s', (part) => {
-    const time = (length: number) => {
-      const text = part.repeat(length / part.length)
-      const start = performance.now()
-      thrownMessage(text)
-      return performance.now() - start
-    }
-    time(100_000)
-    // 20 times as long would take 400 times as long if the time were quadratic
-    expect(time(2_000_000)).toBeLessThan(100 * Math.max(time(100_000), 5))
+  ])('takes linear time for a long text of %s', async (part) => {
+    await expectFast(part, 2_000_000, (n) => part.repeat(n / part.length), thrownMessage)
   })
 })
 

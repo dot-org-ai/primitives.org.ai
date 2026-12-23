@@ -131,7 +131,7 @@ await db.Post.update(post.$id, { author: 'bob' })
 await db.Post.update(post.$id, { author: null })  // no author
 ```
 
-A list replaces the one before, so pass every id. For `->` and `~>` fields, the relations of the store and the `Edge` records follow the ids. An id without a record is stored, but gets no relation.
+A list replaces the one before, so pass every id. For `->` and `~>` fields, the relations of the store and the `Edge` records follow the ids. An id without a record is stored, but gets no relation, also in `create()`.
 
 If two updates change the same field at the same time, the record has the ids of the later one, but the relation that the other one added can stay in the store. Reads such as `await post.author` use the ids, so they stay correct.
 
@@ -147,7 +147,7 @@ const posts = (
 
 ## Edge Records
 
-Every relationship of the schema creates an Edge record:
+Every relationship of the schema creates an Edge record. A union, such as `->Person|Company`, creates one for each type:
 
 ```typescript
 // Query edges for introspection

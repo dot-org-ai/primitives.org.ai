@@ -6,7 +6,7 @@
  * @packageDocumentation
  */
 
-import type { ParsedEntity, ParsedSchema } from '../types.js'
+import type { ParsedEntity, ParsedField, ParsedSchema } from '../types.js'
 import { AIGenerationError } from '../errors.js'
 
 import type { DBProvider } from './provider.js'
@@ -664,16 +664,22 @@ export async function generateAIFields(
 // Entity Generation
 // =============================================================================
 
-/**
- * Check if a field is a backward relation to a specific parent type
- */
-function isBackwardRelationToParent(
-  field: { operator?: string; direction?: string; relatedType?: string },
-  parentType: string
-): boolean {
-  return (
-    field.operator === '<-' && field.direction === 'backward' && field.relatedType === parentType
-  )
+/** What a backward relation holds if it can point to the parent. Undefined if it cannot. */
+function referenceToParent(
+  name: string,
+  field: ParsedField,
+  parent: string,
+  parentId: string
+): Record<string, unknown> | undefined {
+  if (field.operator !== '<-' || field.direction !== 'backward') return undefined
+  // A list finds its records by their own reference, so it needs no type
+  if (field.isArray || !field.unionTypes?.length) {
+    return field.relatedType === parent ? { [name]: parentId } : undefined
+  }
+  // Records of several types can have the same id
+  return field.unionTypes.includes(parent)
+    ? { [name]: parentId, [`${name}$matchedType`]: parent }
+    : undefined
 }
 
 /**
@@ -719,7 +725,7 @@ async function contextOfChild(
   // The new record refers to its parent only
   const references: Record<string, unknown> = {}
   for (const [name, field] of entity.fields) {
-    if (isBackwardRelationToParent(field, parent)) references[name] = parentId
+    Object.assign(references, referenceToParent(name, field, parent, parentId))
   }
   const [first, second] = await Promise.all([
     loadContext(Array.isArray(ofParent) ? ofParent : [], parentData, parent, schema, records),
@@ -746,8 +752,10 @@ async function processRelationFields(
   for (const [fieldName, field] of entity.fields) {
     if (!field.isRelation) continue
 
-    if (isBackwardRelationToParent(field, context.parent) && context.parentId) {
-      data[fieldName] = context.parentId
+    const toParent =
+      context.parentId && referenceToParent(fieldName, field, context.parent, context.parentId)
+    if (toParent) {
+      Object.assign(data, toParent)
     } else if (isRequiredForwardSingleRelation(field)) {
       const nestedGenerated = await generateEntity(
         field.relatedType!,

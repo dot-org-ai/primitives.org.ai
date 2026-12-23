@@ -1,5 +1,5 @@
 /** Mixpanel, answered as its documentation describes: https://docs.mixpanel.com/reference/overview */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMixpanelProvider } from '../../src/providers/analytics/mixpanel.js'
 
 const realFetch = globalThis.fetch
@@ -34,6 +34,17 @@ beforeEach(() => {
     if (pathname === '/api/query/insights' && searchParams.get('bookmark_id') === '12') {
       const date_range = { from_date: '2026-01-01T00:00:00Z', to_date: '2026-01-02T23:59:59Z' }
       return Response.json({ headers: ['$event'], date_range, series: { Login: days(7, 8) } })
+    }
+    if (pathname === '/api/query/insights' && searchParams.get('bookmark_id') === '14') {
+      const date_range = { from_date: '2026-01-01T00:00:00Z', to_date: '2026-01-02T23:59:59Z' }
+      const series = {
+        Login: {
+          $overall: days(8, 10),
+          DE: { pro: days(1, 2), free: days(2, 2) },
+          FR: { pro: days(5, 6) },
+        },
+      }
+      return Response.json({ headers: ['$event', 'country', 'plan'], date_range, series })
     }
     return Response.json({ error: 'Not found' }, { status: 404 })
   }) as typeof globalThis.fetch
@@ -144,4 +155,75 @@ it('reads a saved report, and makes up no dates for it', async () => {
     result: { rows: [{ metric: 'Login', ...days(7, 8) }], totals: { Login: 15 }, rowCount: 1 },
   })
   expect(await provider.getReport!('13')).toBeNull()
+})
+
+it('reads a saved report with breakdowns, one row for each combination', async () => {
+  const provider = await create()
+  expect(await provider.getReport!('14')).toMatchObject({
+    query: { metrics: ['Login'], dimensions: ['country', 'plan'] },
+    result: {
+      rows: [
+        { metric: 'Login', country: '$overall', ...days(8, 10) },
+        { metric: 'Login', country: 'DE', plan: 'pro', ...days(1, 2) },
+        { metric: 'Login', country: 'DE', plan: 'free', ...days(2, 2) },
+        { metric: 'Login', country: 'FR', plan: 'pro', ...days(5, 6) },
+      ],
+      // Not twice, although the first row is a sum of the others
+      totals: { Login: 18 },
+      rowCount: 4,
+    },
+  })
+})
+
+describe('with other segments', () => {
+  const reading = (body: unknown) =>
+    (globalThis.fetch = vi.fn(async () => Response.json(body)) as typeof globalThis.fetch)
+  const date_range = { from_date: '2026-01-01', to_date: '2026-01-02' }
+  const report = async (headers: string[], series: unknown) => {
+    reading({ headers: ['$event', ...headers], date_range, series })
+    return (await (
+      await create()
+    ).getReport!('15'))!
+  }
+
+  it('counts the sum of all segments if there are no others', async () => {
+    const login = { $overall: days(8, 10) }
+    const { result } = await report(['country'], { Login: login, Logout: { DE: days(1, 1) } })
+    expect(result.totals).toEqual({ Login: 18, Logout: 2 })
+    // And in a deeper level
+    const plans = { DE: { $overall: days(1, 2) }, FR: { $overall: days(9, 9), pro: days(4, 4) } }
+    expect((await report(['country', 'plan'], { Login: plans })).result.totals).toEqual({
+      Login: 11,
+    })
+  })
+
+  it('keeps the name of the event beside a breakdown by a property named metric', async () => {
+    const { query, result } = await report(['metric', 'metric'], {
+      Login: { cpu: { idle: days(1, 2) } },
+    })
+    expect(query.dimensions).toEqual(['metric', 'metric'])
+    expect(result).toEqual({
+      rows: [
+        {
+          metric: 'Login',
+          'properties.metric': 'cpu',
+          'properties.properties.metric': 'idle',
+          ...days(1, 2),
+        },
+      ],
+      totals: { Login: 3 },
+      rowCount: 1,
+    })
+
+    reading({ data: { values: { cpu: days(3, 4), $overall: days(3, 4) } } })
+    const provider = await create()
+    const query2 = { metrics: ['Login'], dimensions: ['metric'], dateRange }
+    expect(await provider.runQuery!(query2)).toMatchObject({
+      rows: [
+        { metric: 'Login', 'properties.metric': 'cpu' },
+        { metric: 'Login', 'properties.metric': '$overall' },
+      ],
+      totals: { Login: 7 },
+    })
+  })
 })

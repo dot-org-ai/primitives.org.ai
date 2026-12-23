@@ -450,10 +450,30 @@ const DEFAULT_SENSITIVE_KEYS = [
  */
 const CREDIT_CARD_PATTERN = /\b(?:\d{4}[-\s]?){3}\d{4}\b/g
 
+const EMAIL_DOMAIN = /@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/y
+
 /**
- * Email pattern
+ * Replaces each email address. It starts from each `@`, because a pattern that starts from the name
+ * would read a long text of words and points again from each word.
  */
-const EMAIL_PATTERN = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b/g
+function redactEmails(text: string): string {
+  let result = ''
+  let position = 0
+  for (let at = text.indexOf('@'); at >= 0; at = text.indexOf('@', at + 1)) {
+    let start = at
+    while (start > position && /[A-Za-z0-9._%+-]/.test(text[start - 1]!)) start--
+    // A name starts at the edge of a word
+    const isWord = (index: number) => /\w/.test(text[index] ?? '')
+    while (start < at && isWord(start) === isWord(start - 1)) start++
+    if (start === at) continue
+    EMAIL_DOMAIN.lastIndex = at
+    if (!EMAIL_DOMAIN.test(text)) continue
+    result += text.slice(position, start) + '[REDACTED]'
+    position = EMAIL_DOMAIN.lastIndex
+    at = position - 1
+  }
+  return result + text.slice(position)
+}
 
 /**
  * Sanitizes context data before human review by removing sensitive information
@@ -552,7 +572,7 @@ export class ContextSanitizer {
 
     // Redact emails if configured
     if (this.options.redactEmails) {
-      result = result.replace(EMAIL_PATTERN, '[REDACTED]')
+      result = redactEmails(result)
     }
 
     // Apply custom patterns

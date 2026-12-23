@@ -45,6 +45,16 @@ it('search() filters before it applies offset and limit', async () => {
   expect(await ids({ where })).toHaveLength(6)
 })
 
+it('takes only a number as limit and offset', async () => {
+  const provider = open()
+  for (const options of [{ limit: '1' }, { offset: '1' }, { limit: null }, { offset: NaN }]) {
+    const wrong = options as never
+    const field = Object.keys(options)[0]!
+    await expect(provider.list('Post', wrong)).rejects.toThrow(field)
+    await expect(provider.search('Post', 'a', wrong)).rejects.toThrow(field)
+  }
+})
+
 it('sorts as every provider does', () => sortsRecords(open()))
 
 it('refuses a handler of db.on(), because it has no events', () => refusesHandlers(open()))

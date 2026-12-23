@@ -1,11 +1,29 @@
 import { ALIASES, get, list, resolve } from 'language-models'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OTHER_PRICING } from '../src/model-pricing.js'
-import { BudgetTracker, configureLogger, findModelPricing, resetLogger } from '../src/index.js'
+import {
+  BudgetTracker,
+  configureLogger,
+  findModelPricing,
+  resetLogger,
+  type ModelPricing,
+  type TokenUsage,
+} from '../src/index.js'
 
 const catalog = (id: string) => {
-  const { prompt, completion } = get(id)!.pricing
+  const {
+    prompt,
+    completion,
+    input_cache_read: cached,
+    input_cache_write: written,
+  } = get(id)!.pricing
   return {
+    ...(cached !== undefined && {
+      cachedInputPricePerMillion: expect.closeTo(Number(cached) * 1_000_000) as number,
+    }),
+    ...(written !== undefined && {
+      cacheWriteInputPricePerMillion: expect.closeTo(Number(written) * 1_000_000) as number,
+    }),
     inputPricePerMillion: expect.closeTo(Number(prompt) * 1_000_000) as number,
     outputPricePerMillion: expect.closeTo(Number(completion) * 1_000_000) as number,
   }
@@ -72,7 +90,13 @@ describe('findModelPricing', () => {
     ['claude-mythos', 'anthropic/claude-mythos-5.1'],
   ])('assumes for the short name %s the price of %s', (name, id) => {
     const { assumedModel, ...price } = findModelPricing(name)!
-    expect(price).toMatchObject(catalog(id))
+    // Models with the same price can still differ in that of the cache
+    const {
+      cachedInputPricePerMillion: _,
+      cacheWriteInputPricePerMillion: __,
+      ...prices
+    } = catalog(id)
+    expect(price).toMatchObject(prices)
     expect(price).toMatchObject(catalog(assumedModel!))
   })
 
@@ -203,6 +227,8 @@ describe('findModelPricing', () => {
   it('knows older models that the catalog lacks', () => {
     expect(findModelPricing('anthropic:claude-3-opus-20240229')).toEqual({
       inputPricePerMillion: 15,
+      cachedInputPricePerMillion: 1.5,
+      cacheWriteInputPricePerMillion: 18.75,
       outputPricePerMillion: 75,
     })
   })
@@ -313,6 +339,12 @@ describe('a model of another vendor on Bedrock', () => {
     (id, { pricing }) => {
       const price = {
         inputPricePerMillion: Number(pricing.prompt) * 1_000_000,
+        ...(pricing.input_cache_read !== undefined && {
+          cachedInputPricePerMillion: Number(pricing.input_cache_read) * 1_000_000,
+        }),
+        ...(pricing.input_cache_write !== undefined && {
+          cacheWriteInputPricePerMillion: Number(pricing.input_cache_write) * 1_000_000,
+        }),
         outputPricePerMillion: Number(pricing.completion) * 1_000_000,
       }
       const bare = id.replace(/^(us|global)\./, '')
@@ -354,6 +386,60 @@ describe('BudgetTracker', () => {
 
   // Anthropic, OpenAI, Google, xAI and Alibaba bill the whole request at the higher price, and count
   // cached tokens towards the limit
+  describe('tokens read from a cache', () => {
+    const cost = (usage: TokenUsage, customPricing?: Record<string, ModelPricing>) => {
+      const tracker = new BudgetTracker(customPricing && { customPricing })
+      tracker.recordUsage(usage)
+      return tracker.getTotalCost()
+    }
+    const request = { inputTokens: 100_000, outputTokens: 0, model: 'anthropic/claude-opus-4.5' }
+
+    it('have their own price, as a part of the prompt', () => {
+      expect(cost(request)).toBeCloseTo(0.5, 9)
+      expect(cost({ ...request, cachedInputTokens: 80_000 })).toBeCloseTo(0.1 + 0.04, 9)
+      // 10% more in a region of Bedrock
+      const model = 'us.anthropic.claude-opus-4-5-20251101-v1:0'
+      expect(cost({ ...request, model, cachedInputTokens: 80_000 })).toBeCloseTo(0.154, 9)
+    })
+
+    it('have the price for long prompts, and count for the length', () => {
+      const long = { ...request, model: 'anthropic/claude-haiku-5.5', inputTokens: 200_000 }
+      expect(cost({ ...long, cachedInputTokens: 150_000 })).toBeCloseTo(0.025 + 0.0075, 9)
+    })
+
+    it('have the price of the input if theirs is unknown', () => {
+      const prices = { inputPricePerMillion: 1, outputPricePerMillion: 1 }
+      const mine = { ...request, model: 'mine', cachedInputTokens: 80_000 }
+      for (const cached of [undefined, NaN, -1]) {
+        const mineOnly = {
+          ...prices,
+          ...(cached !== undefined && { cachedInputPricePerMillion: cached }),
+        }
+        expect(cost(mine, { mine: mineOnly })).toBeCloseTo(0.1, 9)
+      }
+      const free = { ...prices, cachedInputPricePerMillion: 0 }
+      expect(cost(mine, { mine: free })).toBeCloseTo(0.02, 9)
+      // The catalog has 0 for it, although the input is not free
+      const model = 'qwen/qwen3-vl-30b-a3b-thinking'
+      expect(cost({ ...mine, model })).toBe(cost({ ...request, model }))
+    })
+
+    it('have their own price when they are written to the cache', () => {
+      const both = { ...request, cachedInputTokens: 50_000, cacheWriteInputTokens: 40_000 }
+      expect(cost(both)).toBeCloseTo(0.05 + 0.025 + 0.25, 9)
+      const prices = { inputPricePerMillion: 1, outputPricePerMillion: 1 }
+      expect(cost({ ...both, model: 'mine' }, { mine: prices })).toBeCloseTo(0.1, 9)
+      expect(cost({ ...both, cacheWriteInputTokens: 1e9 })).toBeCloseTo(0.025 + 0.3125, 9)
+    })
+
+    it('are never more than the prompt', () => {
+      expect(cost({ ...request, cachedInputTokens: 1e9 })).toBeCloseTo(0.05, 9)
+      for (const cachedInputTokens of [NaN, -5]) {
+        expect(cost({ ...request, cachedInputTokens })).toBeCloseTo(0.5, 9)
+      }
+    })
+  })
+
   describe('long prompts', () => {
     const costOf = (model: string, ...prompts: number[]) => {
       const tracker = new BudgetTracker()

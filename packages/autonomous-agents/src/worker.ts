@@ -431,7 +431,11 @@ const settle = <T>(record: () => Promise<T>): Promise<T> => record().catch(recor
 function parsePlan(answer: string): PlanStep[] {
   let steps: unknown
   try {
-    steps = (JSON.parse(answer.match(/\{[\s\S]*\}/)?.[0] ?? '') as { steps?: unknown }).steps
+    steps = (
+      JSON.parse(answer.slice(answer.indexOf('{'), answer.lastIndexOf('}') + 1)) as {
+        steps?: unknown
+      }
+    ).steps
   } catch {
     // It is not JSON
   }

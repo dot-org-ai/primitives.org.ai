@@ -11,11 +11,12 @@ interface Draft {
   dependsOn?: string[]
 }
 
-const heading = /^Objective ([A-Za-z][\w.-]*):\s+(.+)$/
-const owner = /^Owner:\s+(studio|portfolio|startup|team|role|agent|human|service)\s+(.+)$/
-const link = /^(Contributes to|Depends on):\s+(.+)$/
+// In these, `(?!\s)` lets a long run of blanks be read in one way only
+const heading = /^Objective ([A-Za-z][\w.-]*):\s+(?!\s)(.+)$/
+const owner = /^Owner:\s+(studio|portfolio|startup|team|role|agent|human|service)\s+(?!\s)(.+)$/
+const link = /^(Contributes to|Depends on):\s+(?!\s)(.+)$/
 const result =
-  /^Key result ([A-Za-z][\w.-]*):\s+(.+?) at (least|most) (-?\d+(?:\.\d+)?)(%)?(?: over (\d+) observations?)?$/
+  /^Key result ([A-Za-z][\w.-]*):\s+(?:(?!\s)|(?=\s at ))(.+?) at (least|most) (-?\d+(?:\.\d+)?)(%)?(?: over (\d+) observations?)?$/
 
 /** Internal syntax pass. The public parser validates references and policy as well. */
 export function readObjectives(text: string): ObjectiveGraph {
@@ -39,7 +40,7 @@ export function readObjectives(text: string): ObjectiveGraph {
     const input = raw.trim()
     if (!input || input.startsWith('#')) continue
     if (!period) {
-      period = /^Period:\s+(.+)$/.exec(input)?.[1]
+      period = /^Period:\s+(?!\s)(.+)$/.exec(input)?.[1]
       if (!period) fail('expected Period')
       continue
     }

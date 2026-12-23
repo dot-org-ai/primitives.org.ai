@@ -77,6 +77,12 @@ const VALID_FIELD_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/
 // Validation Functions
 // =============================================================================
 
+/** Whether a text has a `<` and later a `>` */
+function hasTag(text: string): boolean {
+  const start = text.indexOf('<')
+  return start >= 0 && text.includes('>', start)
+}
+
 /**
  * Validate an entity name
  *
@@ -508,7 +514,7 @@ export function validateOperatorTarget(
     }
 
     // Check for XSS
-    if (/<[^>]*>|javascript:|onerror|onclick/i.test(baseType)) {
+    if (hasTag(baseType) || /javascript:|onerror|onclick/i.test(baseType)) {
       throw new SchemaValidationError(
         `Invalid operator target '${targetType}' for field '${fieldName}': contains potentially dangerous HTML or JavaScript.`,
         'INVALID_OPERATOR',
@@ -546,7 +552,8 @@ export function validateOperatorSyntax(definition: string, fieldName: string): v
 
   // Check for empty union members in operator-based definitions
   // Match operator followed by type(s), then check for empty union members
-  const operatorMatch = definition.match(/(->|~>|<-|<~)(.+)$/)
+  const lastLine = definition.split(/[\n\r\u2028\u2029]/).at(-1)!
+  const operatorMatch = lastLine.match(/(->|~>|<-|<~)(.+)$/)
   if (operatorMatch) {
     const targetPart = operatorMatch[2]!
     // Strip modifiers (?, []) from end for union validation
@@ -817,6 +824,9 @@ export function parseField(name: string, definition: FieldDefinition): ParsedFie
     isArray = true
     type = type.slice(0, -2)
   }
+
+  // `Person|Person` is no union, but one type
+  if (operator && !unionTypes && type.includes('|')) type = type.split('|')[0]!.trim()
 
   // Check for relation (contains a dot for backref)
   if (type.includes('.')) {

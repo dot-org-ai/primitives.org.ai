@@ -180,7 +180,10 @@ function checkedAnswer(
     else value = fields.length === 1 ? fields[0] : undefined
   }
   if (type === 'boolean' && typeof value === 'string') {
-    const word = value.replace(/^[\s"'`*]+|[\s"'`*.!]+$/g, '').toLowerCase()
+    const word = value
+      .replace(/^[\s"'`*]+/, '')
+      .replace(/(?<![\s"'`*.!])[\s"'`*.!]+$/, '')
+      .toLowerCase()
     value = Object.hasOwn(BOOLEANS, word) ? BOOLEANS[word] : undefined
   }
   if (type === 'list' ? Array.isArray(value) : typeof value === 'boolean') {

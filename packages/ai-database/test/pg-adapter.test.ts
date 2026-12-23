@@ -743,6 +743,35 @@ describe('PostgresProvider — Tier 1 CRUD', () => {
     expect(params).toEqual(expect.arrayContaining([JSON.stringify(where), 748, 10]))
   })
 
+  it('search() uses ICU for letters that the locale of the database does not fold', async () => {
+    const search = async (query: string, folding?: Record<string, unknown>) => {
+      const sent: string[] = []
+      const executor: PgExecutor = async (sql) => {
+        sent.push(sql)
+        return sql.includes('pg_collation') && folding ? [folding] : []
+      }
+      const provider = createPostgresProvider({ executor, namespace: 'n' })
+      await provider.search('Item', query, { fields: ['name'] })
+      await provider.search('Item', query)
+      return sent
+    }
+    // Every locale folds the letters A to Z, so there is nothing to ask
+    expect(await search('Match', { needs_icu: true })).toHaveLength(2)
+
+    const [question, ...searches] = await search('É', { needs_icu: true })
+    expect(question).toContain('pg_collation')
+    // In another encoding the database refuses a text with a letter that it does not have
+    expect(question).toMatch(/^[\x20-\x7e\s]*$/)
+    expect(searches).toHaveLength(2)
+    for (const sql of searches) expect(sql.match(/COLLATE "und-x-icu"/g)?.length).toBe(4)
+
+    for (const folding of [{ needs_icu: false }, undefined]) {
+      const [, ...plain] = await search('É', folding)
+      expect(plain).toHaveLength(2)
+      expect(plain.join()).not.toContain('COLLATE')
+    }
+  })
+
   it('search() treats wildcards as text', async () => {
     await adapter.search('Item', '50%_\\')
     expect(store.log.at(-1)!.params).toContain('%50\\%\\_\\\\%')

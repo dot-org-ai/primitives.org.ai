@@ -101,7 +101,8 @@ export async function resolveInstructions(
   let resolved = ''
   let end = 0
 
-  for (const match of instructions.matchAll(/\{([^}]+)\}/g)) {
+  for (const match of instructions.matchAll(/\{([^}]+)(\})?/g)) {
+    if (!match[2]) break // The text ends first
     const value = await resolveContextPath(match[1]!, entity, typeName, schema, provider)
     resolved += instructions.slice(end, match.index) + templateText(value)
     end = match.index + match[0].length
@@ -455,7 +456,12 @@ function whenAwaited<T>(load: () => Promise<T>): Promise<T> {
 
 // References behave like IDs until awaited. Keep their implementation details
 // non-enumerable so spreading an entity does not start a read.
-function reference(id: string, type: string, load: () => Promise<Row | null>) {
+function reference(
+  id: string,
+  type: string,
+  stored: string | undefined,
+  load: () => Promise<Row | null>
+) {
   const proxy = new Proxy(
     {},
     {
@@ -480,7 +486,7 @@ function reference(id: string, type: string, load: () => Promise<Row | null>) {
       },
     }
   )
-  return markReference(proxy, id)
+  return markReference(proxy, id, stored)
 }
 
 /** Hydrate stored references lazily. DB arrays support awaiting individual
@@ -515,7 +521,7 @@ export function hydrateEntity(
     }
 
     if (!field.isArray && stored && typeof stored === 'string') {
-      hydrated[name] = reference(stored, member() ?? related.name, async () =>
+      hydrated[name] = reference(stored, member() ?? related.name, member(), async () =>
         lookup(await resolveProvider(), stored)
       )
       continue
@@ -538,7 +544,7 @@ export function hydrateEntity(
           arrayItems === 'ids'
             ? stored.slice()
             : stored.map((key, i) =>
-                reference(key, member(i) ?? related.name, async () =>
+                reference(key, member(i) ?? related.name, member(i), async () =>
                   lookup(await resolveProvider(), key, i)
                 )
               )

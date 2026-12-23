@@ -79,20 +79,19 @@ Cloudflare AI Gateway caches responses, so:
 
 ### Model Routing
 
-All models route through OpenRouter:
-- `'sonnet'` → `openrouter:anthropic/claude-sonnet-4.5`
-- `'gpt-4o'` → `openrouter:openai/gpt-4o`
-- OpenRouter handles model ID translation
+- `'sonnet'`, the default, goes to OpenRouter. `ANTHROPIC_API_KEY` alone is not enough for it.
+- `'haiku'` and `'opus'` go to Anthropic
+- `'gpt-4o'` goes to OpenAI
 
 ## Writing Tests
 
 ```typescript
 import { describe, it, expect } from 'vitest'
 import { generateObject } from '../src/generate.js'
-import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import { liveSonnetSkipReason, liveTitle } from './support/model-environment.js'
 
-// Only for tests that judge a real model
-const skipReason = liveSkipReason('AI_GATEWAY_URL')
+// Only for tests that judge a real model. For another model than `sonnet`, use liveSkipReason()
+const skipReason = liveSonnetSkipReason()
 
 describe.skipIf(skipReason)(liveTitle('my tests', skipReason), () => {
   it('generates output', async () => {

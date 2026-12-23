@@ -38,6 +38,8 @@ import type {
 } from '@ai-sdk/provider'
 import type { BudgetTracker, ModelPricing } from '../budget.js'
 import { currentCall, recordAnswer, type BudgetCall } from '../budget-context.js'
+import { countOf } from '../budget-calls.js'
+import { cacheTokens } from '../cache-tokens.js'
 import { reportedCost } from '../reported-cost.js'
 import { unreadUsage } from '../unread-answer.js'
 
@@ -88,8 +90,8 @@ function coerceUsage(usage: LanguageModelV3Usage | undefined): {
 } {
   if (!usage) return { inputTokens: 0, outputTokens: 0 }
   return {
-    inputTokens: usage.inputTokens?.total ?? 0,
-    outputTokens: usage.outputTokens?.total ?? 0,
+    inputTokens: countOf(usage.inputTokens) ?? 0,
+    outputTokens: countOf(usage.outputTokens) ?? 0,
   }
 }
 
@@ -108,6 +110,7 @@ function record(
   const charged = reportedCost(providerMetadata)
   if (inputTokens === 0 && outputTokens === 0 && charged === undefined) return
   const recorded = {
+    ...cacheTokens({ usage, providerMetadata }),
     inputTokens,
     outputTokens,
     model: modelId,

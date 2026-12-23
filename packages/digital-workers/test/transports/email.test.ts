@@ -719,7 +719,14 @@ describe('EmailTransport', () => {
       }
     )
 
-    it.each(['1700000000.000100', '<a@b>\r\nBcc: <eve@example.com>', ''])(
+    const notEmails = [
+      '1700000000.000100',
+      '<a@b>\r\nBcc: <eve@example.com>',
+      '',
+      '<a\0b@c>',
+      '<a@b@c>',
+    ]
+    it.each(notEmails)(
       'does not send if the threadId is not the Message-ID of an email: %j',
       async (threadId) => {
         const message = { to: 'ann@example.com', body: 'Hello', type: 'notification' as const }
@@ -730,6 +737,28 @@ describe('EmailTransport', () => {
 
         expect(result).toMatchObject({ success: false, transport: 'email' })
         expect(result.error).toContain('is not the Message-ID of an email')
+        expect(mockProvider.send).not.toHaveBeenCalled()
+      }
+    )
+
+    // Untyped callers can pass a list
+    const untyped = ['<abc@mail.example.com>'] as unknown as string
+    it.each([...notEmails.map((id) => [id]), [untyped]])(
+      'gives a result also without the handler: %j',
+      async (inReplyTo) => {
+        const to = 'ann@example.com'
+        for (const result of [
+          await transport.sendNotification({ to, message: 'Hello', inReplyTo }),
+          await transport.sendApprovalRequest({
+            to,
+            request: 'Deploy',
+            requestId: 'r1',
+            inReplyTo,
+          }),
+        ]) {
+          expect(result).toMatchObject({ success: false, transport: 'email' })
+          expect(result.error).toContain('is not the Message-ID of an email')
+        }
         expect(mockProvider.send).not.toHaveBeenCalled()
       }
     )
@@ -886,6 +915,20 @@ describe('createResendProvider', () => {
   it('should create provider with name "resend"', () => {
     const provider = createResendProvider({ apiKey: 'test-key' })
     expect(provider.name).toBe('resend')
+  })
+
+  it('names itself, as Resend refuses a request without a User-Agent', async () => {
+    const mockFetch = vi.fn(async (_url: string, init: RequestInit) =>
+      new Headers(init.headers).has('User-Agent')
+        ? Response.json({ id: 'resend_msg_123' })
+        : Response.json({ message: 'Forbidden' }, { status: 403 })
+    )
+    vi.stubGlobal('fetch', mockFetch)
+    const provider = createResendProvider({ apiKey: 'test-api-key' })
+    const email = { to: 'ann@example.com', from: 'bot@example.com', subject: 'Hi', text: 'Hello' }
+    expect(await provider.send(email)).toMatchObject({ success: true })
+    expect(await provider.verify!()).toBe(true)
+    vi.unstubAllGlobals()
   })
 
   it('should send email via Resend API', async () => {

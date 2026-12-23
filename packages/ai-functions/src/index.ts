@@ -289,6 +289,7 @@ export {
 } from './budget.js'
 export { findModelPricing } from './model-pricing.js'
 export { reportedCost } from './reported-cost.js'
+export { cacheTokens, type CacheTokens } from './cache-tokens.js'
 
 // Export agentic tool orchestration
 export {

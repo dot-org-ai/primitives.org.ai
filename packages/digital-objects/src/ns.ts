@@ -968,10 +968,8 @@ export class NS implements DigitalObjectsProvider {
     conditions: Conditions,
     { orderBy, order, limit, offset }: ListOptions = {}
   ): Thing<T>[] {
-    const start = Math.max(0, offset ?? 0)
-    const count = effectiveLimit(limit)
-    // SQLite takes a negative limit as none
-    const end = count < 0 ? Infinity : start + count
+    const start = offset ?? 0
+    const end = start + effectiveLimit(limit)
     let things: Thing<T>[] = []
     if (!orderBy) {
       let skip = start
@@ -1005,9 +1003,8 @@ export class NS implements DigitalObjectsProvider {
       return [...this.sql.exec(`${sql} LIMIT ? OFFSET ?`, ...params, count, offset ?? 0)].map(read)
     }
 
-    const start = Math.max(0, offset ?? 0)
-    // SQLite takes a negative limit as none
-    const end = count < 0 ? Infinity : start + count
+    const start = offset ?? 0
+    const end = start + count
     let items: Item[] = []
     if (!(end > start)) return items
     for (const row of this.sql.exec(sql, ...params)) {

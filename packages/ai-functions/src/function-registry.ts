@@ -70,7 +70,7 @@ export function convertArgsToJSONSchema(args: unknown): JSONSchema {
 function convertValueToJSONSchema(value: unknown): JSONSchema {
   if (typeof value === 'string') {
     // Check for type hints: 'description (number)', 'description (boolean)', etc.
-    const typeMatch = value.match(/^(.+?)\s*\((number|boolean|integer|date)\)$/i)
+    const typeMatch = value.match(/^(.+?)(?:(?<!\s)|(?<=^.))\s*\((number|boolean|integer|date)\)$/i)
     if (typeMatch) {
       const description = typeMatch[1]!
       const type = typeMatch[2]!

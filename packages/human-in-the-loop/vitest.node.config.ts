@@ -3,10 +3,13 @@ import { prepareModelEnvironment } from '../ai-functions/test/support/model-envi
 
 prepareModelEnvironment([])
 
+/** Tests that need the processor time, which workerd does not tell */
+export const nodeTests = ['test/long-context.test.ts']
+
 export default defineConfig({
   test: {
-    testTimeout: 60_000,
     setupFiles: ['./test/support/offline.ts'],
-    include: ['test/noun.test.ts', 'test/pipelining.test.ts', 'test/rpc-promise.test.ts'],
+    include: nodeTests,
+    testTimeout: 120_000,
   },
 })

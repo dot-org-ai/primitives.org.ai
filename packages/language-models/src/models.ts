@@ -25,6 +25,8 @@ export interface PriceOverride {
   utc_end?: number
   prompt?: string
   completion?: string
+  input_cache_read?: string
+  input_cache_write?: string
 }
 
 export interface ModelInfo {
@@ -35,6 +37,10 @@ export interface ModelInfo {
   pricing: {
     prompt: string
     completion: string
+    /** Dollars per input token that the provider reads from its cache */
+    input_cache_read?: string
+    /** Dollars per input token that the provider writes to its cache */
+    input_cache_write?: string
     /** Dollars per request, on top of the tokens */
     request?: string
     /** Other prices for some requests, such as those with a prompt of at least `min_prompt_tokens` */

@@ -15,10 +15,10 @@
 import { describe, it, expect, vi } from 'vitest'
 import { mermaid, type MermaidGenerateFn } from '../src/index.js'
 import { fromMermaid } from 'ai-workflows'
-import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import { liveSonnetSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip live tests if no gateway / API key configured (matches define.test.ts).
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+const skipReason = liveSonnetSkipReason()
 
 const VALID_DIAGRAM = `stateDiagram-v2
   [*] --> idle

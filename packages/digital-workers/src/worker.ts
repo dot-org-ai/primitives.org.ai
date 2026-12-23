@@ -215,7 +215,11 @@ interface DecisionResult {
 
 /** The JSON that a text is, or the object or array in it. `undefined` if there is none. */
 function parseJson(text: string): unknown {
-  for (const json of [text, text.match(/\{[\s\S]*\}|\[[\s\S]*\]/)?.[0]]) {
+  const parts = ['{}', '[]']
+    .map((signs) => ({ start: text.indexOf(signs[0]!), end: text.lastIndexOf(signs[1]!) + 1 }))
+    .filter(({ start, end }) => start >= 0 && end > start)
+    .sort((one, other) => one.start - other.start)
+  for (const json of [text, parts[0] && text.slice(parts[0].start, parts[0].end)]) {
     try {
       if (json !== undefined) return JSON.parse(json)
     } catch {

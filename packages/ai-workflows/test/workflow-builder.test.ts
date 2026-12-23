@@ -901,6 +901,70 @@ describe('Error Handlers', () => {
       expect(currentStep).toBe('second')
     })
 
+    describe.each(['the timeout of the workflow', 'the error of a step'])('after %s', (cause) => {
+      const endWith = (value: unknown) =>
+        workflow('ends')
+          .timeout(cause.includes('timeout') ? 50 : 10_000)
+          .onError(async () => value)
+          .step('first', async () => ({ first: 1 }))
+          .step('second', async () => {
+            if (cause.includes('timeout')) await new Promise(() => {})
+            throw new Error('x')
+          })
+          .build()
+          .execute({})
+
+      it.each(['failed', '', ['a', 'b']].map((value) => [value]))(
+        'is %j the result, and not split up into its parts',
+        async (value) => expect(await endWith(value)).toEqual(value)
+      )
+
+      it.each([
+        ['a Map', new Map([['a', 1]])],
+        ['a Set', new Set([1])],
+        ['a Date', new Date(0)],
+        ['an Error', Object.assign(new Error('failed'), { code: 'E' })],
+        ['a typed array', new Uint8Array([1, 2])],
+        ['a class instance without fields', new (class Done {})()],
+      ])('is %s the result itself', async (_, value) => expect(await endWith(value)).toBe(value))
+
+      it.each([
+        ['an object without a prototype', Object.assign(Object.create(null), { failed: true })],
+        [
+          'a class instance with fields',
+          new (class Failure {
+            failed = true
+          })(),
+        ],
+      ])('adds %s to the earlier results', async (_, value) =>
+        expect(await endWith(value)).toEqual({ first: 1, failed: true })
+      )
+
+      it('keeps the earlier results with an empty object', async () =>
+        expect(await endWith({})).toEqual({ first: 1 }))
+
+      it.each([undefined, null])('keeps the earlier results with %j', async (value) =>
+        expect(await endWith(value)).toEqual({ first: 1 })
+      )
+    })
+
+    it('ends with a number after the timeout of the workflow, but not after an error', async () => {
+      const failures: Error[] = []
+      const count = async (error: Error) => failures.push(error)
+      const slow = workflow('slow').timeout(50).onError(count)
+      expect(
+        await slow
+          .step('wait', () => new Promise(() => {}))
+          .build()
+          .execute({})
+      ).toBe(1)
+      const failing = workflow('failing')
+        .onError(count)
+        .step('first', async () => ({ first: 1 }))
+      const built = failing.step('second', () => Promise.reject(new Error('x'))).build()
+      expect(await built.execute({})).toEqual({ first: 1 })
+    })
+
     it('step-level error handler takes precedence over workflow-level', async () => {
       let workflowHandlerCalled = false
 

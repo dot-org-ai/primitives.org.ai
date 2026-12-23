@@ -110,6 +110,26 @@ describe('ai-database Adapter', () => {
       expect(page2).toHaveLength(1)
     })
 
+    it('refuses a wrong limit or offset, also where it reads every record', async () => {
+      const wrong = [
+        { offset: -1 },
+        { offset: NaN },
+        { offset: 1.5 },
+        { limit: -1 },
+        { limit: NaN },
+      ]
+      for (const options of wrong) {
+        const field = `Invalid ${Object.keys(options)[0]}`
+        for (const more of [{}, { orderBy: 'price' }]) {
+          const all = { ...options, ...more }
+          await expect(adapter.list('Product', all)).rejects.toThrow(field)
+          await expect(adapter.search('Product', 'a', all)).rejects.toThrow(field)
+          const byField = adapter.search('Product', 'a', { ...all, fields: ['name'] })
+          await expect(byField).rejects.toThrow(field)
+        }
+      }
+    })
+
     it('should return empty array for unknown type', async () => {
       const entities = await adapter.list('Unknown')
       expect(entities).toEqual([])

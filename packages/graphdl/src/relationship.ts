@@ -228,10 +228,8 @@ export function parseOperator(definition: string): ParsedRelationship | null {
       // Parse union types (A|B|C syntax)
       let unionTypes: string[] | undefined
       if (targetType.includes('|')) {
-        unionTypes = targetType
-          .split('|')
-          .map((t) => t.trim())
-          .filter(Boolean)
+        const names = targetType.split('|').map((t) => t.trim())
+        unionTypes = [...new Set(names.filter(Boolean))]
         // The primary targetType is the first union type
         targetType = unionTypes[0]!
       }
