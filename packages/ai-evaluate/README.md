@@ -30,7 +30,7 @@ What if you could run any code with confidence?
 
 ## The Solution
 
-`ai-evaluate` runs untrusted code in V8 isolates with zero access to your system. No file system. No network (by default). No risk.
+`ai-evaluate` runs untrusted code in V8 isolates. It has no file system, no `process.env` of yours, and no network if you say `fetch: false`. It can read and use [what you give it](#what-the-code-can-read).
 
 ```typescript
 // Before: Dangerous eval
@@ -39,8 +39,8 @@ const result = eval(userCode) // Could do ANYTHING
 // After: Sandboxed execution
 import { evaluate } from 'ai-evaluate'
 
-const result = await evaluate({ script: userCode }, env)
-// Runs in isolated V8 context - your system is protected
+const result = await evaluate({ script: userCode, fetch: false }, env)
+// Runs in an isolated V8 context, without network and without secrets
 ```
 
 ## Quick Start
@@ -444,16 +444,31 @@ Durable Object - workerd does not serialize facet stubs, nor a dynamic
 worker's `DurableObjectClass` - so the script worker receives a stub of the
 `SandboxHost` under a reserved env key, and `env.STATE` is a proxy whose
 method calls are `invoke` RPCs and whose `fetch()` reaches the class's
-`fetch` handler. The stub itself is out of the script's reach: the generated
-worker turns the loader env into the sandbox `env` in a module-scope
-function of its own and runs the script in a scope that names neither
-(`__env__` and `__sandboxHost__` are ReferenceErrors there), so the script
-cannot call the host's `attach` to load a worker of its own through the
-host's loader, outside the outbound policy. The facet keeps running across evaluations of the same
-module (in-memory state included); a changed module restarts it on the new
-class with its SQLite storage kept. Outbound policy applies to facet code
-too (`fetch: false`, an allowlist), except `outboundRpc`, which is
-per-evaluation and does not serve a facet that outlives it. Both workers
+`fetch` handler. The script can get that stub, because `cloudflare:workers`
+exports the whole env of the loaded worker. So it leads to a door: another
+`SandboxHost` object, which only passes calls on to this one facet of this one
+sandbox. It loads no code, deletes nothing, and reaches no other facet or
+sandbox. Only `evaluate()` on the host attaches a facet, with the outbound
+policy of the evaluation. Each call of a facet is therefore two Durable Object
+requests. The facet keeps running across evaluations
+(in-memory state included) as long as they have the same `module`, imports
+(also those of `script`), `env`, `bindings`, limits, compatibility settings and
+`fetch` policy. With other ones it restarts, and only its SQLite storage is kept.
+An RPC stub in `bindings` is not compared: the facet keeps the stub that it
+started with.
+
+**Evaluations of one `sandboxId` that run at the same time need the same ones
+too.** When one of them changes the facet, the calls of the others fail with
+`another evaluation of this sandboxId changed the facet`. Otherwise a script
+with `fetch: false` could use the network of another evaluation. Run them one
+after the other, or give each its own `sandboxId`.
+
+Outbound policy applies to facet code too (`fetch: false`, an allowlist).
+**`outboundRpc` is not asked for the
+requests of a facet**, because it belongs to one evaluation and the facet
+outlives that. They follow `fetch` alone: with `fetch: true`, or without
+`fetch`, they go to the network without a word to `outboundRpc`. If it is there
+to refuse or watch requests, set `fetch: false` or an allowlist too. Both workers
 carry the sandbox identity in their content-addressed spec (the
 `sandbox.json` module: `sandboxId` and the facet class). For the script
 worker that keeps a `'cached'` isolate - whose env holds one sandbox's
@@ -951,19 +966,43 @@ console.log(result.value) // 7
 
 ## Security Model
 
-| Protection        | Description                                                                                                                                                                                                                                                                                                                                                               |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| V8 Isolate        | Code runs in isolated V8 context                                                                                                                                                                                                                                                                                                                                          |
-| Persistent state  | Only through a declared `facet`: a SQLite-backed Durable Object per `sandboxId`, reached by RPC through the host's `SandboxHost`; the sandbox holds no host binding, and the `SandboxHost` stub it uses is out of the script's scope (removed from `env`, and `__env__` / `__sandboxHost__` are unbound there), so `attach` cannot be reached to load an unpoliced worker |
-| Network Control   | Configurable: allow, block, or allowlist - enforced as the loaded worker's `globalOutbound` (see [Network Access Control](#network-access-control)), never by code in the isolate                                                                                                                                                                                         |
-| No File System    | Zero filesystem access                                                                                                                                                                                                                                                                                                                                                    |
-| Memory Limits     | Standard Worker limits apply                                                                                                                                                                                                                                                                                                                                              |
-| CPU Limits        | `limits.cpuMs` (default: `timeout`) - the runtime throws out of a CPU-bound loop on Cloudflare; Node-side backstop locally (see [Timeouts and CPU-bound scripts](#timeouts-and-cpu-bound-scripts))                                                                                                                                                                        |
-| Subrequest Limits | `limits.subRequests` caps outbound requests (fetch and binding calls) per evaluation on Cloudflare (see [Limits, tails and compatibility](#limits-tails-and-compatibility))                                                                                                                                                                                               |
-| Input Validation  | `validateOptions` rejects oversized sources, malformed `timeout` / `limits` / compatibility settings / `tails` / `dependencies` / `imports` before anything runs; `assertEvaluateResult` checks the worker's response shape                                                                                                                                               |
-| Dependencies      | `dependencies` come from the npm registry via `@cloudflare/worker-bundler` (esm.sh only as fallback); `imports` accept bare package names and http(s) URLs only (`file:` and other schemes are rejected)                                                                                                                                                                  |
+| Protection        | Description                                                                                                                                                                                                                                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| V8 Isolate        | Code runs in isolated V8 context                                                                                                                                                                                                                                         |
+| Persistent state  | Only through a declared `facet`: a SQLite-backed Durable Object per `sandboxId`, reached by RPC through the host's `SandboxHost`; the stub that the sandbox holds leads only to the facet of its evaluation, and cannot load code, or reach another facet or `sandboxId` |
+| Network Control   | Configurable: allow, block, or allowlist - enforced as the loaded worker's `globalOutbound` (see [Network Access Control](#network-access-control)), never by code in the isolate                                                                                        |
+| No File System    | Zero filesystem access                                                                                                                                                                                                                                                   |
+| Memory Limits     | Standard Worker limits apply                                                                                                                                                                                                                                             |
+| CPU Limits        | `limits.cpuMs` (default: `timeout`) - the runtime throws out of a CPU-bound loop on Cloudflare; Node-side backstop locally (see [Timeouts and CPU-bound scripts](#timeouts-and-cpu-bound-scripts))                                                                       |
+| Subrequest Limits | `limits.subRequests` caps outbound requests (fetch and binding calls) per evaluation on Cloudflare (see [Limits, tails and compatibility](#limits-tails-and-compatibility))                                                                                              |
+| Input Validation  | `validateOptions` rejects oversized sources, malformed `timeout` / `limits` / compatibility settings / `tails` / `dependencies` / `imports` before anything runs; `assertEvaluateResult` checks the worker's response shape                                              |
+| Dependencies      | `dependencies` come from the npm registry via `@cloudflare/worker-bundler` (esm.sh only as fallback); `imports` accept bare package names and http(s) URLs only (`file:` and other schemes are rejected)                                                                 |
+
+### What the code can read
+
+The code in the sandbox runs next to the clients of `sdk`, in the same scope. **Whatever you pass to
+`evaluate()`, it can read, and send away if it has network access:**
+
+- **The tokens of `sdk`: `aiGatewayToken` and `token`**, and the addresses `aiGatewayUrl` and `rpcUrl`.
+  This also holds for `sdk` of a REPL session.
+- **All values in `env` and `bindings`.** An RPC stub does not show its code, but the script can call
+  each of its methods.
+- **The text of `module`, `tests`, `script` and `modules`**, and the hosts of a `fetch` allowlist.
+- **The `test` binding of your Worker**, if there is one: it can call that service.
+- **What `outboundRpc` and the tools of `ai-evaluate/codemode` answer.**
+
+It does not get the environment variables of the Worker or the Node process that calls `evaluate()`,
+or the headers of a request there. `auth` of a REPL session is not passed on.
+
+For code that others wrote or that a model wrote, leave the tokens out. If the code needs `ai`, give a
+token of its own that can do nothing else, with a limit on what it can spend. For other secrets, pass
+an RPC stub in `bindings` that does only what the code may do.
 
 ### Network Access Control
+
+**Without the `fetch` option, a script can reach the network.** With
+`ai-evaluate/node`, that includes `localhost` and the private network of your
+machine. Use `fetch: false` or an allowlist for code that you do not trust.
 
 ```typescript
 // Allow all network (default)
@@ -1022,7 +1061,8 @@ an entrypoint of the host itself.
 The function runs on the host and is registered for the duration of the
 evaluation; it cannot cross the `ai-evaluate/node` JSON boundary, so the local
 Node host without an env rejects it. A gateway whose interceptor is not held
-by the isolate serving it fails closed rather than forwarding.
+by the isolate serving it fails closed rather than forwarding. The requests of a
+`facet` do not go through it: see [Persistent state](#persistent-state-facet-and-sandboxid).
 
 The allowlist is part of the content-addressed spec (as the `outbound.json`
 module), so a `'cached'` isolate is never reused under another policy. The
@@ -1121,7 +1161,7 @@ interface TestResult {
 
 ---
 
-**Stop worrying about untrusted code. Start building.**
+**Run untrusted code in a sandbox. Start building.**
 
 ```bash
 pnpm add ai-evaluate
