@@ -356,6 +356,16 @@ describe('a record without text', () => {
     expect(await store.semanticSearch('Post', 'Cooking pasta')).toEqual([])
   })
 
+  it('has none either after db.set() left the text out', async () => {
+    const provider = createMemoryProvider({ embeddingProvider })
+    const { db } = DB({ Post: { title: 'string?', words: 'number?' } }, { provider })
+    await db.set('Post', 'a', { title: 'Cooking pasta', words: 2 })
+    expect(await provider.getArtifact('Post/a', 'embedding')).not.toBeNull()
+    await db.set('Post', 'a', { words: 2 })
+    expect(await provider.getArtifact('Post/a', 'embedding')).toBeNull()
+    expect(await provider.semanticSearch('Post', 'Cooking pasta')).toEqual([])
+  })
+
   it('keeps the embedding that the caller stored', async () => {
     const store = createMemoryProvider({ embeddingProvider })
     await store.create('Image', 'a', { width: 5 })
