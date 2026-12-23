@@ -6678,3 +6678,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `ba3843fd18862a8ba675d3c075412589f3044de8` / unchanged P `994be7f821ac9b8d6cee70c1653f37701e057efc`, both held peer files exact vs `21cf49716c79f835efbd88bd3116566a0db75b85`. Independent archive Node/Bun **4/4** each two precise files, no skips/broad.
 - Full 16,800 ordered terminals agree among pure JS, Rust, harness-owned inert native Reflect and existing normalized reducer: 4,300 accepts including 100 creations and 200 same-object accepts, 12,500 unchanged refusals. After known holder data descriptor, holder lock refuses even with writable Receiver; receiver lock refuses SameValue (unlike Define). Inherited terminal snapshots leave holder unchanged; new Receiver own descriptor has true attrs while updates retain its flags. No claim of prototype traversal/runtime integration, non-object Receiver/accessors/coercion or arbitrary guest execution.
+
+### Existing /20 integrity Set bridge
+
+- R `7930ae898ed156be9559fd56a96d262b5ce3d0d8` / unchanged P `994be7f821ac9b8d6cee70c1653f37701e057efc`; independent archive Node/Bun **5/5** each across three exact scopes, no skips/broad.
+- Three frozen source/checked operation/pair fixtures cover non-extensible inherited receiver refusal (parent writable value6 unaffected), same-value frozen own Set refusal (4 unchanged), and same-value locked Define success plus distinct sealed writable slot update1→7. Raw prototype edge, actual errors and terminal PC−1, write and own post-state, no publication for refusal; no fabricated lookup event. Native scalar receipts and finite normalized-helper matrix separately scoped. No inherited accepted creation or generic runtime dispatch/refinement claim, no production changes.
