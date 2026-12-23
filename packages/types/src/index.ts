@@ -2015,6 +2015,7 @@ export {
   createConsoleTracer,
   createConsoleMeter,
   createConsoleLogger,
+  printableError,
   createConsoleTelemetryProvider,
 
   // Global configuration

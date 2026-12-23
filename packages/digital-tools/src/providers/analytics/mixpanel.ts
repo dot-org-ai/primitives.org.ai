@@ -6,6 +6,7 @@
  * @packageDocumentation
  */
 
+import { getLogger } from 'ai-functions'
 import type {
   AnalyticsProvider,
   ProviderConfig,
@@ -125,7 +126,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
         const result = (await response.json()) as { status: number }
         return response.ok && result.status === 1
       } catch (error) {
-        console.error('Mixpanel track error:', error)
+        getLogger().error('Mixpanel track error:', error)
         return false
       }
     },
@@ -149,7 +150,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
         const result = (await response.json()) as { status: number }
         return response.ok && result.status === 1
       } catch (error) {
-        console.error('Mixpanel identify error:', error)
+        getLogger().error('Mixpanel identify error:', error)
         return false
       }
     },
@@ -186,7 +187,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
         const result = (await response.json()) as { status: number }
         return response.ok && result.status === 1
       } catch (error) {
-        console.error('Mixpanel alias error:', error)
+        getLogger().error('Mixpanel alias error:', error)
         return false
       }
     },
@@ -226,7 +227,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           updatedAt: data.updated ? new Date(data.updated) : new Date(),
         }
       } catch (error) {
-        console.error('Mixpanel getReport error:', error)
+        getLogger().error('Mixpanel getReport error:', error)
         return null
       }
     },
@@ -298,7 +299,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           rowCount: rows.length,
         }
       } catch (error) {
-        console.error('Mixpanel runQuery error:', error)
+        getLogger().error('Mixpanel runQuery error:', error)
         throw error
       }
     },

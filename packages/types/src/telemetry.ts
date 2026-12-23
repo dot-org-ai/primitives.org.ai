@@ -683,6 +683,50 @@ export function createConsoleMeter(name: string): Meter {
   }
 }
 
+/** How deep `printableError()` follows the causes of an error */
+const MAX_CAUSES = 5
+
+/** What `printableError()` keeps of an error or its cause, as far as its getters do not throw */
+function printableFields(thrown: object, depth: number): Record<string, unknown> {
+  const read = (field: string): unknown => {
+    try {
+      return (thrown as Record<string, unknown>)[field]
+    } catch {
+      return undefined
+    }
+  }
+  const fields: Record<string, unknown> = {}
+  for (const field of ['name', 'message', 'stack', 'code', 'status']) {
+    const value = read(field)
+    if (typeof value === 'string' || typeof value === 'number') fields[field] = value
+  }
+  const cause = read('cause')
+  if (cause instanceof Error) {
+    if (depth < MAX_CAUSES) fields['cause'] = printableError(cause, depth + 1)
+  } else if (typeof cause === 'object' && cause !== null) {
+    if (depth < MAX_CAUSES) fields['cause'] = printableFields(cause, depth + 1)
+  } else if (cause !== undefined && typeof cause !== 'function') {
+    fields['cause'] = cause
+  }
+  return fields
+}
+
+/**
+ * A copy of an error for the console, with only its name, message, stack, code, status and cause. The
+ * console prints every field of an error, and an HTTP client puts the request and its headers there.
+ */
+export function printableError(error: Error, depth = 0): Error {
+  const { code, status, ...hidden } = printableFields(error, depth)
+  const copy = new Error()
+  // As in any error, these do not show up as fields of their own
+  for (const [field, value] of Object.entries({ stack: undefined, ...hidden })) {
+    Object.defineProperty(copy, field, { value, configurable: true, writable: true })
+  }
+  if (code !== undefined) Object.assign(copy, { code })
+  if (status !== undefined) Object.assign(copy, { status })
+  return copy
+}
+
 /**
  * Create a console-based logger for debugging
  */
@@ -728,11 +772,19 @@ export function createConsoleLogger(name: string): Logger {
     },
     error: (message, error, attributes) => {
       const record = formatLog('error', message, attributes, error)
-      console.error(`[ERROR] [${name}] ${message}`, error, record.attributes)
+      console.error(
+        `[ERROR] [${name}] ${message}`,
+        error && printableError(error),
+        record.attributes
+      )
     },
     fatal: (message, error, attributes) => {
       const record = formatLog('fatal', message, attributes, error)
-      console.error(`[FATAL] [${name}] ${message}`, error, record.attributes)
+      console.error(
+        `[FATAL] [${name}] ${message}`,
+        error && printableError(error),
+        record.attributes
+      )
     },
     child: (attributes) => {
       const childLogger = createConsoleLogger(`${name}`)
