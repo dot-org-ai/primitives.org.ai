@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:test'
-import { afterEach, describe, expect, test, vi } from 'vitest'
+import { describe, expect } from 'vitest'
 import type { Head, Route, Version } from '../src/durable-contract.js'
 import { canonical, sealVersion, ZERO } from '../src/durable-contract.js'
 import {
@@ -15,6 +15,7 @@ import {
   type EffectRunnerOptions,
 } from '../src/durable-effects.js'
 import type { EffectWriter, Payment, Provider } from './owner.fixture.js'
+import { testsWithOwn } from './own-scope.js'
 
 declare module 'cloudflare:test' {
   interface ProvidedEnv {
@@ -22,9 +23,6 @@ declare module 'cloudflare:test' {
     PROVIDERS: DurableObjectNamespace<Provider>
   }
 }
-
-// Each systematic test builds dozens of fresh owners and providers.
-vi.setConfig({ testTimeout: 30_000 })
 
 type Fault = { at: number; side: 'before' | 'after'; mode: 'crash' | 'lost' }
 
@@ -38,6 +36,7 @@ class Process {
   #dead = false
   constructor(readonly fault?: Fault) {}
   async call<T>(name: string, make: () => Promise<T>): Promise<T> {
+    own()
     if (this.#dead) throw Error('process_gone')
     const hit = this.boundaries.length === this.fault?.at
     this.boundaries.push(name)
@@ -72,17 +71,19 @@ const request: EffectRequest = {
 
 // This test pool slows down with every object it constructs, so erase and reuse them.
 const idle: string[] = []
-const used = new Set<string>()
-async function recycle() {
+async function erase(used: Set<string>) {
   for (const id of used) {
     await env.EFFECTS.get(env.EFFECTS.idFromString(id)).erase()
+    used.delete(id)
     idle.push(id)
   }
-  used.clear()
 }
-afterEach(recycle)
+/** Each test has the objects that it uses. */
+const { it: test, own } = testsWithOwn(() => new Set<string>(), erase)
+const recycle = () => erase(own())
 
 async function newOwner(changes: Partial<Route> = {}) {
+  const used = own()
   const id = env.EFFECTS.idFromString(idle.pop() ?? env.EFFECTS.newUniqueId().toString())
   used.add(id.toString())
   const owner = env.EFFECTS.get(id)
