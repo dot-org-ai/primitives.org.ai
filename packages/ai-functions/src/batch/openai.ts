@@ -23,7 +23,7 @@ import {
   processConcurrently,
   registerBatchAdapter,
   registerFlexAdapter,
-  checkCutOff,
+  checkAnswer,
   tryParseJson,
   zodToJsonSchema,
   type BatchAdapter,
@@ -298,9 +298,9 @@ const openaiAdapter: BatchAdapter = {
             error: response.error.message,
           })
         } else if (response.response) {
-          const content = response.response.body.choices[0]?.message?.content
+          const content = response.response.body.choices[0]?.message?.content ?? undefined
           results.push(
-            checkCutOff(
+            checkAnswer(
               {
                 id: response.custom_id,
                 customId: response.custom_id,
@@ -406,9 +406,9 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
     usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
   }
 
-  const content = data.choices[0]?.message?.content
+  const content = data.choices[0]?.message?.content ?? undefined
 
-  return checkCutOff(
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,

@@ -17,7 +17,7 @@ import {
   processConcurrently,
   registerBatchAdapter,
   registerFlexAdapter,
-  checkCutOff,
+  checkAnswer,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -261,7 +261,7 @@ function buildGeminiBody(item: BatchItem): Record<string, unknown> {
 function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult {
   const content = data.candidates?.[0]?.content?.parts?.[0]?.text
 
-  return checkCutOff(
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,

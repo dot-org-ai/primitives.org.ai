@@ -16,7 +16,7 @@ import {
   LocalJobStore,
   processConcurrently,
   registerBatchAdapter,
-  checkCutOff,
+  checkAnswer,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -199,7 +199,7 @@ async function processCloudflareItem(
   const content =
     data.choices?.[0]?.message?.content ?? data.content?.[0]?.text ?? data.response ?? undefined
 
-  return checkCutOff(
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,

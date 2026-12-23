@@ -19,7 +19,7 @@ import { schema as convertSchema } from '../schema.js'
 import {
   pollUntilComplete,
   registerBatchAdapter,
-  checkCutOff,
+  checkAnswer,
   tryParseJson,
   zodToJsonSchema,
   type BatchAdapter,
@@ -278,11 +278,11 @@ function parseAnthropicResult(line: string): BatchResult {
     let extractedResult: unknown
     if (toolUse?.input) {
       extractedResult = toolUse.input
-    } else if (textContent?.text) {
+    } else if (textContent?.text !== undefined) {
       extractedResult = tryParseJson(textContent.text)
     }
 
-    return checkCutOff(
+    return checkAnswer(
       {
         id: result.custom_id,
         customId: result.custom_id,

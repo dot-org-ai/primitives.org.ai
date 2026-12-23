@@ -162,14 +162,21 @@ export function failedResult(item: BatchItem, error: unknown): BatchResult {
  * A result that the provider stopped at the limit of output tokens is not complete: it fails, but
  * keeps what there is. Providers call this `length`, `max_tokens`, `MAX_TOKENS` or `LENGTH`. Claude
  * also stops when its context window is full.
+ *
+ * A result without an answer fails too: the provider refused, or answered in a form that the adapter
+ * does not know.
  */
-export function checkCutOff(
+export function checkAnswer(
   result: BatchResult,
   stopReason: string | null | undefined,
   maxTokens?: number
 ): BatchResult {
   const isFull = stopReason === CONTEXT_FULL
-  if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) return result
+  if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) {
+    if (result.result !== undefined) return result
+    const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
+    return { ...result, status: 'failed', error: `The provider gave no answer${why}` }
+  }
   const cutOff = isFull ? CONTEXT_FULL : 'length'
   return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }
 }

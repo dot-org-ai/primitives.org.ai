@@ -137,6 +137,13 @@ const cases: Array<
     (stop_reason) => [{ outputs: [{ text, stop_reason }] }],
     bedrock('mistral.mistral-large'),
   ],
+  [
+    'Bedrock Mistral with choices',
+    'length',
+    'stop',
+    (stop_reason) => [{ choices: [{ message: { content: text }, stop_reason }] }],
+    bedrock('mistral.mistral-large'),
+  ],
 ]
 
 it.each(cases)('%s', async (_name, cut, whole, bodies, results) => {
@@ -146,6 +153,20 @@ it.each(cases)('%s', async (_name, cut, whole, bodies, results) => {
   expect(await results()).toMatchObject([
     { status: 'failed', result: text, error: expect.stringContaining('cut off') },
   ])
+})
+
+/** The same answer, with this in the place of the text */
+const without = (body: unknown, value: unknown) =>
+  JSON.parse(JSON.stringify(body), (_key, each) => (each === text ? value : each))
+
+it.each(cases)('%s without an answer', async (_name, _cut, whole, bodies, results) => {
+  answers(...without(bodies(whole), undefined))
+  expect(await results()).toMatchObject([
+    { status: 'failed', error: expect.stringContaining('no answer') },
+  ])
+  // An empty text is an answer
+  answers(...without(bodies(whole), ''))
+  expect(await results()).toMatchObject([{ status: 'completed', result: '' }])
 })
 
 it('leaves the limit to Google when there is none, and sends the one that there is', async () => {

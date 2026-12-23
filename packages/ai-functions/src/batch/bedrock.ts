@@ -17,7 +17,7 @@ import {
   processConcurrently,
   registerBatchAdapter,
   registerFlexAdapter,
-  checkCutOff,
+  checkAnswer,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -410,6 +410,11 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
     results?: Array<{ outputText: string; tokenCount: number; completionReason?: string }>
     stop_reason?: string
     outputs?: Array<{ text: string; stop_reason?: string }>
+    choices?: Array<{
+      message?: { content?: string | null }
+      stop_reason?: string
+      finish_reason?: string
+    }>
     generation?: string
     generation_token_count?: number
     prompt_token_count?: number
@@ -437,7 +442,10 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
   } else if (data.outputs?.[0]) {
     // Mistral, which reports no usage
     content = data.outputs[0].text
-  } else if (data.generation) {
+  } else if (data.choices?.[0]) {
+    // Newer models of Mistral
+    content = data.choices[0].message?.content ?? undefined
+  } else if (data.generation !== undefined) {
     content = data.generation
     if (data.generation_token_count !== undefined) {
       usage = {
@@ -448,7 +456,7 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
     }
   }
 
-  return checkCutOff(
+  return checkAnswer(
     {
       id: item.id,
       customId: item.id,
@@ -456,7 +464,11 @@ function parseBedrockResponse(item: BatchItem, raw: unknown): BatchResult {
       result: tryParseJson(content, !!item.schema),
       ...(usage && { usage }),
     },
-    data.stop_reason ?? data.outputs?.[0]?.stop_reason ?? data.results?.[0]?.completionReason,
+    data.stop_reason ??
+      data.outputs?.[0]?.stop_reason ??
+      data.choices?.[0]?.stop_reason ??
+      data.choices?.[0]?.finish_reason ??
+      data.results?.[0]?.completionReason,
     item.options?.maxTokens || 4096
   )
 }
