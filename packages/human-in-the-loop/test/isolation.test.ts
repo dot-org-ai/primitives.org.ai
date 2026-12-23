@@ -308,21 +308,51 @@ describe('trusted scope', () => {
   })
 })
 
+/**
+ * Use a service within the object that it calls. A method that throws across RPC leaves the storage
+ * open until the garbage collector runs, and then the test pool cannot reset it and stops the file.
+ */
+function inOwner(
+  scope: Scope,
+  use: (service: HumanReviewServiceCore) => Promise<void>
+): Promise<void> {
+  return runInDurableObject(owner(scope), (object) => {
+    const owners = {
+      idFromName: (name: string) => {
+        expect(name).toBe(scopeName(scope))
+        return name
+      },
+      get: () => object,
+    }
+    return use(
+      new HumanReviewServiceCore({ HUMAN_REVIEW_STATE: owners } as unknown as Env, { scope })
+    )
+  })
+}
+
 describe('a review that is too large', () => {
   it('is named in the error and stays as it was', async () => {
-    const service = open({ ...base, branch: 'large' })
-    const text = 'x'.repeat(9_000_000)
-    await expect(service.requestReview({ ...params, content: text })).rejects.toThrow(
-      /The stored entry "review:req_[^"]+" would be too large/
-    )
-    expect(await service.getQueue()).toEqual([])
-    const { id } = await service.requestReview(params)
-    const large = `The stored entry "review:${id}" would be too large`
-    await expect(
-      service.addFeedback({ requestId: id, feedbackBy: 'one', comments: text })
-    ).rejects.toThrow(large)
-    await expect(service.approve(id, { decidedBy: 'one', comments: text })).rejects.toThrow(large)
-    expect(await service.getRequest(id)).toMatchObject({ status: 'pending' })
-    expect(await service.approve(id, { decidedBy: 'one' })).toMatchObject({ decision: 'approved' })
+    const scope = { ...base, branch: 'large' }
+    await inOwner(scope, async (service) => {
+      const text = 'x'.repeat(9_000_000)
+      await expect(service.requestReview({ ...params, content: text })).rejects.toThrow(
+        /The stored entry "review:req_[^"]+" would be too large/
+      )
+      expect(await service.getQueue()).toEqual([])
+      const { id } = await service.requestReview(params)
+      const large = `The stored entry "review:${id}" would be too large`
+      await expect(
+        service.addFeedback({ requestId: id, feedbackBy: 'one', comments: text })
+      ).rejects.toThrow(large)
+      await expect(service.approve(id, { decidedBy: 'one', comments: text })).rejects.toThrow(large)
+      expect(await service.getRequest(id)).toMatchObject({ status: 'pending' })
+    })
+    const [{ id }] = await open(scope).getQueue()
+    expect(await restarted(scope, (state) => state.getRequest(id))).toMatchObject({
+      status: 'pending',
+    })
+    expect(await open(scope).approve(id, { decidedBy: 'one' })).toMatchObject({
+      decision: 'approved',
+    })
   })
 })
