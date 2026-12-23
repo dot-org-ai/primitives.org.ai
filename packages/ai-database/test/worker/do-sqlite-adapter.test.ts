@@ -7,6 +7,12 @@ import { recordWrites } from '../../src/schema/recorded-writes.js'
 import { filtersActions } from '../action-filters.js'
 import { linksEqualText } from '../exact-references.js'
 import { storesCopiesOfRecords } from '../record-copies.js'
+import {
+  findsTheEdgeOfALongId,
+  followsAChangedMatch,
+  followsAChangedReference,
+  updatesFromACopy,
+} from '../relations-of-two-types.js'
 import { sortsRecords } from '../sort-order.js'
 import { doJSON, doRequest } from './test-helpers.js'
 
@@ -35,6 +41,14 @@ it('search() filters before it applies offset and limit', async () => {
 it('sorts as every provider does', () => sortsRecords(open()))
 
 it('stores copies of records', () => storesCopiesOfRecords(open()), 60_000)
+
+it('follows a changed reference', () => followsAChangedReference(open()), 60_000)
+
+it('finds the Edge of a long id', () => findsTheEdgeOfALongId(open()), 60_000)
+
+it('follows a changed match', () => followsAChangedMatch(open()), 60_000)
+
+it('updates from a copy', () => updatesFromACopy(open()), 60_000)
 
 it('links equal text only', () => linksEqualText(open()), 60_000)
 

@@ -23,6 +23,7 @@ import type {
   BatchResult,
   BatchStatus,
 } from '../batch-queue.js'
+import { thrownMessage } from '@org.ai/types'
 import { CONTEXT_FULL, cutOffMessage } from '../output-limit.js'
 
 // Re-export the port and its types so adapters can import everything from
@@ -67,7 +68,6 @@ const RESULT_STATUSES: ReadonlySet<BatchStatus> = new Set(['completed', 'cancell
  * @param options.fetchResultsOn  Statuses for which results should be fetched.
  *                                Defaults to `completed`, `cancelled`, `failed`.
  * @param options.throwOn  Statuses that should throw rather than fetch results.
- *                         Useful for OpenAI which throws on `cancelled`/`expired`.
  */
 export async function pollUntilComplete(
   adapter: Pick<BatchAdapter, 'getStatus' | 'getResults'>,
@@ -154,7 +154,7 @@ export function failedResult(item: BatchItem, error: unknown): BatchResult {
     id: item.id,
     customId: item.id,
     status: 'failed',
-    error: error instanceof Error ? error.message : 'Unknown error',
+    error: thrownMessage(error, 'The request'),
   }
 }
 
@@ -341,6 +341,11 @@ export function tryParseJson(text: string | undefined, expectJson = false): unkn
   } catch {
     return text
   }
+}
+
+/** The lines of a JSONL file, which is empty or ends with a line break */
+export function jsonLines(content: string): string[] {
+  return content.split('\n').filter((line) => line.trim() !== '')
 }
 
 // ============================================================================

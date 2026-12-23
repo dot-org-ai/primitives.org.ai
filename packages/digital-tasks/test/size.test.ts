@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest'
 import { env, runInDurableObject } from 'cloudflare:test'
 import { scopeName, type Scope } from 'digital-objects/scope'
-import { TaskServiceCore } from '../src/worker.js'
+import { TaskServiceCore, TaskStateDO } from '../src/worker.js'
 
 const scope: Scope = { tenant: 'one', env: 'test', ns: 'shop', branch: 'large', variant: 'control' }
 const owner = (scope: Scope) => env.TASK_STATE.get(env.TASK_STATE.idFromName(scopeName(scope)))
@@ -65,6 +65,11 @@ describe('an entry that is too large', () => {
       // The queue has room again after tasks have left it
       object.queue.delete(many)
     })
+    // The refused call stored nothing, not even the task without the queue
+    const stored = await runInDurableObject(owner(other), (_, state) =>
+      new TaskStateDO(state, env).getTask('second')
+    )
+    expect(stored).toMatchObject({ id: 'second', status: 'pending' })
     const tasks = open(other)
     await tasks.enqueue('second')
     expect((await tasks.list({ status: 'queued' })).map(({ id }) => id)).toEqual([

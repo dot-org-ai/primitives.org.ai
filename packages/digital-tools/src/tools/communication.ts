@@ -9,6 +9,7 @@
  */
 
 import { defineTool, ToolNotConfiguredError } from '../define.js'
+import { errorMessage } from '../error-message.js'
 import type { EmailProvider, MessagingProvider, SmsProvider } from '../providers/types.js'
 import type { AnyTool } from '../types.js'
 
@@ -302,7 +303,7 @@ const notificationHandler =
         if (result.success) delivered.push(recipient)
         else failed.push({ recipient, error: failure(result.error) })
       } catch (error) {
-        failed.push({ recipient, error: error instanceof Error ? error.message : String(error) })
+        failed.push({ recipient, error: errorMessage(error) })
       }
     }
     return {

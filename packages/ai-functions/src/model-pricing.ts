@@ -61,8 +61,12 @@ const normalize = (model: string): string => spell(model).replace(/^([^/:]+):/, 
 const BEDROCK =
   /^(?:arn:aws[\w-]*:bedrock:[^/]*:(?:foundation-model|inference-profile)\/|(?:amazon-)?bedrock[/:])?(?:([a-z-]+)\.)?(anthropic|amazon)\.([^:]+)(?::\w+)*$/
 
-/** From Claude 4.5 on, Bedrock costs 10% more outside its global endpoint */
-function bedrockFactor(region: string | undefined, id: string): number {
+/** The path or URL of a Claude model on Google Cloud, which has the region. Its bare ID has none. */
+const GOOGLE_CLOUD =
+  /^(?:.*\/)?locations\/([a-z0-9-]+)\/publishers\/anthropic\/models\/([^/:]+)(?::\w+)?$/
+
+/** From Claude 4.5 on, Bedrock and Google Cloud cost 10% more outside their global endpoints */
+function regionFactor(region: string | undefined, id: string): number {
   const [, major, minor] = /^claude-[a-z]+-(\d+)(?:[.-](\d{1,2})(?!\d))?/.exec(id) ?? []
   return region !== 'global' && Number(major) + Number(minor ?? 0) / 10 >= 4.5 ? 1.1 : 1
 }
@@ -165,16 +169,21 @@ function catalogPricing(name: string): ModelPricing | undefined {
  * and a release date at the end (`'claude-opus-4-5-20251101'`) do not matter. The ID that OpenAI or
  * Anthropic itself uses and `-latest` after a Claude version are known, and so are a few older models
  * outside the catalog. The Bedrock IDs and ARNs of Claude and Nova are known too, but not the ARN of an
- * application inference profile, which does not name its model.
+ * application inference profile, which does not name its model. Of Google Cloud, the path of a Claude
+ * model with its location is known.
  */
 export function findModelPricing(model: string): ModelPricing | undefined {
-  const [, region, vendor, id] = BEDROCK.exec(model.trim().toLowerCase()) ?? []
+  const name = model.trim().toLowerCase()
+  const [, location, claude] = GOOGLE_CLOUD.exec(name) ?? []
+  const [, region, vendor, id] = claude
+    ? [undefined, location, 'anthropic', claude]
+    : BEDROCK.exec(name) ?? []
   if (!vendor || !id) return listPrice(model)
 
   const price = listPrice(
     `${vendor}/${vendor === 'anthropic' ? id.replace(/(\d)-v\d+$/, '$1') : id}`
   )
-  const factor = bedrockFactor(region, id)
+  const factor = regionFactor(region, id)
   return (
     price && {
       inputPricePerMillion: price.inputPricePerMillion * factor,

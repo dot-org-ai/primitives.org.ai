@@ -67,11 +67,11 @@ export function createLoaderBridge(): LoaderBridge {
     miniflarePromise ??= (async () => {
       const { Miniflare } = await import('miniflare')
       const miniflare = new Miniflare({
+        enableDevRegistry: false,
         workers: [
           {
             config: {
               name: BRIDGE_WORKER_NAME,
-              type: 'worker',
               compatibilityDate: COMPATIBILITY_DATE,
               manifest: {
                 mainModule: 'bridge.js',

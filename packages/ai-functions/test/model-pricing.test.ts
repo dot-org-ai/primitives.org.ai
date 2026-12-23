@@ -154,6 +154,27 @@ describe('findModelPricing', () => {
     expect(price.outputPricePerMillion).toBeCloseTo(27.5)
   })
 
+  // https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/google-managed
+  it.each([
+    ['locations/global', 'claude-opus-4-5@20251101', 1],
+    ['locations/us', 'claude-opus-4-5@20251101', 1.1],
+    ['locations/eu', 'claude-opus-4-5', 1.1],
+    ['locations/us-east5', 'claude-opus-4-5@20251101:rawPredict', 1.1],
+  ])('knows Claude on Google Cloud in %s: %s', (location, model, factor) => {
+    const path = `projects/my-project/${location}/publishers/anthropic/models/${model}`
+    for (const name of [path, `https://aiplatform.googleapis.com/v1/${path}`]) {
+      const price = findModelPricing(name)!
+      expect(price.inputPricePerMillion).toBeCloseTo(5 * factor)
+      expect(price.outputPricePerMillion).toBeCloseTo(25 * factor)
+    }
+  })
+
+  it('adds nothing on Google Cloud before Claude 4.5 or without a region', () => {
+    const old = 'projects/p/locations/us-east5/publishers/anthropic/models/claude-opus-4-1@20250805'
+    expect(findModelPricing(old)!.inputPricePerMillion).toBeCloseTo(15)
+    expect(findModelPricing('claude-opus-4-5@20251101')!.inputPricePerMillion).toBeCloseTo(5)
+  })
+
   it('has no price of its own that differs from the catalog', () => {
     for (const [name, price] of Object.entries(OTHER_PRICING)) {
       const found = findModelPricing(name)!

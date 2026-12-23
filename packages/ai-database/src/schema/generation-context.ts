@@ -90,6 +90,8 @@ export class ContextOverflowError extends Error {
 
 const CHARS_PER_TOKEN = 4
 
+const entityKey = (type: string, id: string) => JSON.stringify([type, id])
+
 // =============================================================================
 // GenerationContext Class
 // =============================================================================
@@ -98,6 +100,7 @@ const CHARS_PER_TOKEN = 4
  * Context for managing state during entity generation
  */
 export class GenerationContext {
+  /** By entityKey(), because two types can have a record with the same id */
   private generated: Map<string, Entity> = new Map()
   private generatedByType: Map<string, Entity[]> = new Map()
   private parentStack: Entity[] = []
@@ -178,7 +181,7 @@ export class GenerationContext {
       }
     }
 
-    this.generated.set(entity.$id, entity)
+    this.generated.set(entityKey(entity.$type, entity.$id), entity)
     this.generationOrder.push(entity)
 
     const byType = this.generatedByType.get(entity.$type) ?? []
@@ -187,10 +190,16 @@ export class GenerationContext {
   }
 
   /**
-   * Get entity by ID
+   * Get entity by ID. Without a type, this is the last one that was added with the ID.
    */
-  getById(id: string): Entity | undefined {
-    return this.generated.get(id)
+  getById(id: string, type?: string): Entity | undefined {
+    if (type !== undefined) return this.generated.get(entityKey(type, id))
+    for (let i = this.generationOrder.length - 1; i >= 0; i--) {
+      const { $id, $type } = this.generationOrder[i]!
+      const entity = $id === id ? this.generated.get(entityKey($type, id)) : undefined
+      if (entity) return entity
+    }
+    return undefined
   }
 
   /**
@@ -320,7 +329,7 @@ export class GenerationContext {
     while (this.estimateTokens() > targetTokens && this.generationOrder.length > 0) {
       const oldest = this.generationOrder.shift()
       if (oldest) {
-        this.generated.delete(oldest.$id)
+        this.generated.delete(entityKey(oldest.$type, oldest.$id))
         const byType = this.generatedByType.get(oldest.$type)
         if (byType) {
           const idx = byType.findIndex((e) => e.$id === oldest.$id)
@@ -398,7 +407,7 @@ export class GenerationContext {
     while (this.generated.size > snapshot.generatedCount) {
       const lastEntity = this.generationOrder.pop()
       if (lastEntity) {
-        this.generated.delete(lastEntity.$id)
+        this.generated.delete(entityKey(lastEntity.$type, lastEntity.$id))
         const byType = this.generatedByType.get(lastEntity.$type)
         if (byType) byType.pop()
       }
@@ -421,8 +430,8 @@ export class GenerationContext {
 
     // Copy state
     const generatedEntries = Array.from(this.generated.entries())
-    for (const [id, entity] of generatedEntries) {
-      branched.generated.set(id, { ...entity })
+    for (const [key, entity] of generatedEntries) {
+      branched.generated.set(key, { ...entity })
     }
     const byTypeEntries = Array.from(this.generatedByType.entries())
     for (const [type, entities] of byTypeEntries) {
@@ -447,7 +456,7 @@ export class GenerationContext {
   merge(branch: GenerationContext): void {
     const branchEntities = Array.from(branch.generated.values())
     for (const entity of branchEntities) {
-      if (!this.generated.has(entity.$id)) {
+      if (!this.generated.has(entityKey(entity.$type, entity.$id))) {
         this.addGenerated(entity)
       }
     }
@@ -485,7 +494,7 @@ export class GenerationContext {
     const context = new GenerationContext(options)
 
     for (const entity of data.generated) {
-      context.generated.set(entity.$id, entity)
+      context.generated.set(entityKey(entity.$type, entity.$id), entity)
       context.generationOrder.push(entity)
       const byType = context.generatedByType.get(entity.$type) ?? []
       byType.push(entity)

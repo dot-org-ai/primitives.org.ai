@@ -263,9 +263,15 @@ describe('Batch Queue Mechanics', () => {
         const failures = vi.fn()
         batch.on('partial-failure', failures)
         const { completion } = await batch.submit()
-        const missing = { id: 'same', status: 'failed', error: 'The batch returned no result' }
+        const missing = {
+          id: 'same',
+          customId: 'same',
+          status: 'failed',
+          error: 'The batch returned no result',
+        }
         expect(await completion).toMatchObject([missing, { id: 'same', result: 'about 1' }])
-        expect(batch.getItems()).toMatchObject([missing, { status: 'completed' }])
+        const { customId: _, ...item } = missing
+        expect(batch.getItems()).toMatchObject([item, { status: 'completed' }])
         expect(batch.getFailedItems()).toHaveLength(1)
         expect(failures).toHaveBeenCalledWith([expect.objectContaining(missing)])
       })

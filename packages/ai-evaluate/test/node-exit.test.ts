@@ -8,6 +8,9 @@
  */
 
 import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
@@ -62,6 +65,22 @@ function isAlive(pid: number): boolean {
 }
 
 describe('ai-evaluate/node process exit', () => {
+  it('does not announce the host to other local dev servers', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'dev-registry-'))
+    const registry = join(directory, 'registry')
+    try {
+      await execFileAsync(process.execPath, ['--import', 'tsx', fixture], {
+        cwd: packageDir,
+        timeout: EXIT_BOUND_MS,
+        env: { ...process.env, CLOUDFLARE_DEV_REGISTRY_PATH: registry },
+      })
+      // Miniflare makes the folder when it uses the registry, and removes only its own entry
+      expect(existsSync(registry)).toBe(false)
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  }, 30_000)
+
   it('a script that never calls dispose() exits on its own, and workerd is reaped', async () => {
     const start = Date.now()
     let report: FixtureReport | undefined

@@ -19,6 +19,7 @@ import { schema as convertSchema } from '../schema.js'
 import {
   pollUntilComplete,
   registerBatchAdapter,
+  jsonLines,
   checkCutOff,
   tryParseJson,
   zodToJsonSchema,
@@ -71,8 +72,11 @@ interface AnthropicBatchResult {
       }
     }
     error?: {
-      type: string
-      message: string
+      type: 'error'
+      error: {
+        type: string
+        message: string
+      }
     }
   }
 }
@@ -185,6 +189,8 @@ function toBatchJob(batch: AnthropicBatch, totalItemsHint?: number): BatchJob {
 // ============================================================================
 
 const anthropicAdapter: BatchAdapter = {
+  acceptedId: /^[a-zA-Z0-9_-]{1,64}$/,
+
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const model = options.model || 'claude-sonnet-4-20250514'
     const maxTokens = 4096
@@ -258,8 +264,7 @@ const anthropicAdapter: BatchAdapter = {
       throw new Error(`Failed to fetch results: ${response.status}`)
     }
 
-    const lines = (await response.text()).trim().split('\n')
-    return lines.map(parseAnthropicResult)
+    return jsonLines(await response.text()).map(parseAnthropicResult)
   },
 
   async waitForCompletion(batchId: string, pollInterval = 5000): Promise<BatchResult[]> {
@@ -302,7 +307,7 @@ function parseAnthropicResult(line: string): BatchResult {
     id: result.custom_id,
     customId: result.custom_id,
     status: 'failed',
-    error: result.result.error?.message || `Request ${result.result.type}`,
+    error: result.result.error?.error?.message || `Request ${result.result.type}`,
   }
 }
 

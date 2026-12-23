@@ -59,22 +59,22 @@ export const WEDGED_HOST_ERROR =
 /** Error reported by evaluations caught in flight when the runtime is disposed */
 export const DISPOSED_HOST_ERROR = 'Host worker disposed while this evaluation was in flight'
 
-/** Lowest Node major that Miniflare 5 (`engines.node`) runs on */
-const MINIFLARE_MIN_NODE_MAJOR = 22
+/** Lowest Node that Miniflare 5 (`engines.node`) runs on */
+const MINIFLARE_MIN_NODE = '22.19'
 
 /**
  * Error reported when the local runtime cannot load `miniflare`.
  *
  * `miniflare` is an optional dependency of ai-evaluate: Miniflare 5 (the only
- * line with a `worker-loader` binding) is published as `5.x-alpha` and declares
- * `engines.node >= 22`, so package managers skip it silently on older Node and
+ * line with a `worker-loader` binding) declares
+ * `engines.node >= 22.19.0`, so package managers skip it silently on older Node and
  * the first `evaluate()` without an `env` would otherwise fail with a bare
  * "Cannot find package 'miniflare'".
  */
 export const MINIFLARE_UNAVAILABLE_ERROR =
   "ai-evaluate/node needs 'miniflare' (Miniflare 5, an optional dependency that requires " +
-  `Node >= ${MINIFLARE_MIN_NODE_MAJOR}); install it with your package manager on Node ` +
-  `${MINIFLARE_MIN_NODE_MAJOR}+ - older Node skips the optional dependency at install time`
+  `Node >= ${MINIFLARE_MIN_NODE}); install it with your package manager on Node ` +
+  `${MINIFLARE_MIN_NODE}+ - older Node skips the optional dependency at install time`
 
 function isModuleNotFound(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code
@@ -87,9 +87,10 @@ async function loadMiniflare(): Promise<typeof MiniflareModule> {
     return await import('miniflare')
   } catch (error) {
     if (!isModuleNotFound(error)) throw error
-    const major = Number(process.versions.node.split('.')[0])
-    const running =
-      major < MINIFLARE_MIN_NODE_MAJOR ? ` (running Node ${process.versions.node})` : ''
+    const [major = 0, minor = 0] = process.versions.node.split('.').map(Number)
+    const [minMajor = 0, minMinor = 0] = MINIFLARE_MIN_NODE.split('.').map(Number)
+    const tooOld = major < minMajor || (major === minMajor && minor < minMinor)
+    const running = tooOld ? ` (running Node ${process.versions.node})` : ''
     throw new Error(
       `${MINIFLARE_UNAVAILABLE_ERROR}${running}: ${
         error instanceof Error ? error.message : String(error)
@@ -333,11 +334,13 @@ export function createLocalRuntime(): LocalRuntime {
     const { miniflare, children } = startOwned(
       () =>
         new Miniflare({
+          // By default, Miniflare tells every other local dev server of this worker, connects them,
+          // and keeps the process alive with a timer
+          enableDevRegistry: false,
           workers: [
             {
               config: {
                 name: HOST_WORKER_NAME,
-                type: 'worker',
                 compatibilityDate: COMPATIBILITY_DATE,
                 manifest: {
                   mainModule,

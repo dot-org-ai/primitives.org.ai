@@ -28,6 +28,7 @@ import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
 import { assertFilled } from './prompt.js'
 import { getLogger } from './logger.js'
+import { thrownError, thrownMessage } from '@org.ai/types'
 import { policyFor, type BatchTier } from 'language-models'
 
 // ============================================================================
@@ -202,25 +203,24 @@ export interface BatchQueueOptions {
 // BatchQueue Implementation
 // ============================================================================
 
-/** Anthropic refuses a longer `custom_id` */
-const MAX_ID_LENGTH = 64
-
 /**
- * The items by an ID that is unique within the batch. It is their own ID, or for the later ones of
- * several items with the same ID that ID with a number: a provider can answer in any order.
+ * The items by an ID that is unique within the batch, because a provider can answer in any order. It is
+ * their own ID. The later ones of several items with the same ID get one of ours, and so does an item
+ * whose ID the provider refuses. Every provider accepts ours.
  */
-function byUniqueId(items: BatchItem[]): Map<string, BatchItem> {
+function byUniqueId(items: BatchItem[], accepted?: RegExp): Map<string, BatchItem> {
   const own = new Set(items.map(({ id }) => id))
   const counts = new Map<string, number>()
   const unique = new Map<string, BatchItem>()
   for (const item of items) {
     let id = item.id
-    let count = counts.get(item.id) ?? 1
-    while (unique.has(id) || (id !== item.id && own.has(id))) {
-      const suffix = `_${++count}`
-      id = item.id.slice(0, MAX_ID_LENGTH - suffix.length) + suffix
+    if (unique.has(id) || (accepted && !accepted.test(id))) {
+      const base = id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 50)
+      let count = counts.get(base) ?? 1
+      do id = `${base}_${++count}`
+      while (unique.has(id) || own.has(id))
+      counts.set(base, count)
     }
-    counts.set(item.id, count)
     unique.set(id, item)
   }
   return unique
@@ -391,7 +391,7 @@ export class BatchQueue {
           for (const item of this.items) {
             if (item.status === 'pending') {
               item.status = 'failed'
-              item.error = error.message
+              item.error = thrownMessage(error, 'The batch')
             }
           }
 
@@ -418,7 +418,7 @@ export class BatchQueue {
           this.emit('error', error)
 
           // Log error and re-throw
-          getLogger().error('Batch auto-submit failed:', error)
+          getLogger().error('Batch auto-submit failed:', thrownError(error, 'The batch'))
           throw error
         })
       // Callers may read the failure from the error event or submissionError
@@ -475,7 +475,7 @@ export class BatchQueue {
     const adapter = getBatchAdapter(this.options.provider || 'openai')
 
     // Submit the batch
-    this.sent = byUniqueId(this.items)
+    this.sent = byUniqueId(this.items, adapter.acceptedId)
     const result = await adapter.submit(
       Array.from(this.sent, ([id, item]) => (id === item.id ? item : { ...item, id })),
       this.options
@@ -483,8 +483,8 @@ export class BatchQueue {
     this.job = result.job
     const completion = result.completion.then((results) => this.settle(results))
 
-    // When completion resolves, check for partial failures
-    completion.then((results) => {
+    const onResults = (results: BatchResult[]) => {
+      // Check for partial failures
       const failedResults = results.filter(({ status }) => status === 'failed')
 
       // Emit partial-failure event if some items failed
@@ -499,6 +499,14 @@ export class BatchQueue {
 
       // Emit complete event
       this.emit('complete', results)
+    }
+    completion.then(onResults, (error: unknown) => {
+      for (const item of this.items) {
+        if (item.status !== 'pending') continue
+        item.status = 'failed'
+        item.error = thrownMessage(error, 'The batch')
+      }
+      this.emit('error', error)
     })
 
     return { ...result, completion }
@@ -522,12 +530,14 @@ export class BatchQueue {
     const own = this.items.map((item): BatchResult => {
       const result = byItem.get(item) ?? {
         id: item.id,
+        customId: item.id,
         status: 'failed',
         error: 'The batch returned no result',
       }
       item.status = result.status
       if (result.result !== undefined) item.result = result.result
       if (result.error !== undefined) item.error = result.error
+      else delete item.error
       return result
     })
     return [...own, ...others]
@@ -583,6 +593,11 @@ export class BatchQueue {
  * Each provider (OpenAI, Anthropic, etc.) has its own adapter implementation.
  */
 export interface BatchAdapter {
+  /**
+   * The IDs of items that the provider accepts. The queue sends an ID of its own for any other. Without
+   * the flag `g` or `y`, with which a regular expression gives changing answers for the same text.
+   */
+  acceptedId?: RegExp
   /** Submit a batch to the provider */
   submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult>
   /** Get the status of a batch */
