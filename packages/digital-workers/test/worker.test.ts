@@ -1040,12 +1040,13 @@ describe('Stateless Actions - notify()', () => {
 })
 
 /** The service with an AI binding that gives this answer, or without one */
-function serviceWith(answer?: unknown) {
+function serviceWith(answer?: unknown, vars = {}) {
   const run = vi.fn(async () => {
     if (answer instanceof Error) throw answer
     return { response: typeof answer === 'string' ? answer : JSON.stringify(answer) }
   })
   const bindings = {
+    ...vars,
     WORKER_STATE: env.WORKER_STATE,
     ...(answer !== undefined && { AI: { run } }),
   }
@@ -1058,6 +1059,44 @@ describe('Stateless Actions - decide()', () => {
     { id: 'rebuild', label: 'Rebuild' },
   ]
   const answer = { choice_index: 1, reasoning: 'Cheaper', confidence: 0.9, scores: [0.2, 0.8] }
+
+  it('asks a model that Workers AI has, or the one in WORKERS_AI_MODEL', async () => {
+    const usual = serviceWith(answer)
+    await usual.core.decide({ options })
+    expect(usual.run).toHaveBeenCalledWith(
+      '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+      expect.anything()
+    )
+    const own = serviceWith(answer, { WORKERS_AI_MODEL: '@cf/own/model' })
+    await own.core.decide({ options })
+    expect(own.run).toHaveBeenCalledWith('@cf/own/model', expect.anything())
+  })
+
+  it('uses the context window of the chosen model', async () => {
+    const run = vi.fn(async () => ({
+      response: 'Yes.',
+      usage: { completion_tokens: 100, total_tokens: 40_100 },
+    }))
+    const vars = { WORKERS_AI_MODEL: '@cf/meta/llama-4-scout-17b-16e-instruct' }
+    const host = { ...vars, WORKER_STATE: env.WORKER_STATE, AI: { run } }
+    const core = new DigitalWorkersServiceCore(host as any, grant)
+    expect(await core.askAI('word '.repeat(32_000))).toBe('Yes.')
+    expect(run).toHaveBeenCalledWith(
+      vars.WORKERS_AI_MODEL,
+      expect.objectContaining({ max_tokens: 2048 })
+    )
+  })
+
+  it('names the model and the variable and keeps the error of the AI when the request fails', async () => {
+    const failure = new Error('5007: No such model')
+    const { core } = serviceWith(failure, {
+      WORKERS_AI_MODEL: '@cf/own/model',
+    })
+    const error = await core.askAI('Why?').catch((e: Error) => e)
+    expect(String(error)).toMatch(/@cf\/own\/model.*WORKERS_AI_MODEL/)
+    expect(String(error)).toContain('5007: No such model')
+    expect((error as Error).cause).toBe(failure)
+  })
 
   it('returns what the AI decided', async () => {
     const { core, run } = serviceWith(answer)

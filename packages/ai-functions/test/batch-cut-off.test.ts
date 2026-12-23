@@ -178,3 +178,15 @@ it('leaves the limit to Google when there is none, and sends the one that there 
   const sent = fetch.mock.calls.map(([, init]) => JSON.parse(init!.body as string).generationConfig)
   expect(sent).toEqual([{}, { maxOutputTokens: 9 }])
 })
+
+it('sends a batch for Cloudflare without a model to Workers AI', async () => {
+  answers(chat('stop'))
+  const { completion } = await cloudflareAdapter.submit([item], {} as never)
+  expect((await completion)[0]).toMatchObject({ status: 'completed', result: text })
+  const [url, request] = fetch.mock.calls.at(-1)!
+  expect(url).toBe('https://gateway.ai.cloudflare.com/v1/a/g/workers-ai/v1/chat/completions')
+  expect(request!.headers).toMatchObject({ Authorization: 'Bearer test' })
+  expect(JSON.parse(request!.body as string)).toMatchObject({
+    model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+  })
+})

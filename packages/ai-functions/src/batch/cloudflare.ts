@@ -12,6 +12,7 @@
  * @packageDocumentation
  */
 
+import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
 import {
   LocalJobStore,
   processConcurrently,
@@ -92,7 +93,7 @@ const jobs = new LocalJobStore('cf_batch')
 const cloudflareAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const config = getConfig()
-    const model = options.model || 'mistral/mistral-7b-instruct-v0.1'
+    const model = options.model || WORKERS_AI_MODEL
     const { id, state } = jobs.create(items, options)
 
     const completion = (async () => {
@@ -177,6 +178,7 @@ async function processCloudflareItem(
     method: 'POST',
     headers: {
       'cf-aig-authorization': `Bearer ${config.apiToken}`,
+      ...(provider === 'workers-ai' && { Authorization: `Bearer ${config.apiToken}` }),
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(body),
@@ -227,10 +229,7 @@ function routeForModel(model: string): { provider: string; endpoint: string } {
     return { provider: 'anthropic', endpoint: '/messages' }
   }
   if (model.startsWith('@cf/') || model.startsWith('workers-ai/')) {
-    return {
-      provider: 'workers-ai',
-      endpoint: `/ai/run/${model.replace('workers-ai/', '').replace('@cf/', '')}`,
-    }
+    return { provider: 'workers-ai', endpoint: '/v1/chat/completions' }
   }
   // Default: assume an OpenAI-compatible downstream.
   return { provider: 'openai', endpoint: '/chat/completions' }
