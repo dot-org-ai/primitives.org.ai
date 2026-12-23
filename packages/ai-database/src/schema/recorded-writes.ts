@@ -148,7 +148,7 @@ async function hasChanged(
   )
 }
 
-/** Undefined when the provider cannot say */
+/** Undefined when the provider cannot say. A relation that it refuses to look for is not there. */
 async function hasRelation(
   target: DBProvider,
   ...[fromType, fromId, relation, toType, toId]: Parameters<DBProvider['unrelate']>
@@ -157,8 +157,17 @@ async function hasRelation(
   try {
     const rows = await target.related(fromType, fromId, relation)
     return rows.some((row) => (row['$id'] ?? row['id']) === toId)
-  } catch {
-    return undefined
+  } catch (error) {
+    return error instanceof ValidationError ? false : undefined
+  }
+}
+
+/** Whether a relation that was refused is surely not there. A listener can refuse it once it is. */
+async function isMissing(...args: Parameters<typeof hasRelation>): Promise<boolean> {
+  try {
+    return (await hasRelation(...args)) === false
+  } catch (error) {
+    return error instanceof ValidationError
   }
 }
 
@@ -293,8 +302,12 @@ export function recordWrites(target: DBProvider): RecordedWrites {
         await target.relate(...args)
         isDone = true
       } catch (error) {
-        // The provider refused the arguments, so it stored nothing
-        if (error instanceof ValidationError) writes.splice(writes.indexOf(write), 1)
+        if (
+          error instanceof ValidationError &&
+          (await isMissing(target, fromType, fromId, relation, toType, toId))
+        ) {
+          writes.splice(writes.indexOf(write), 1)
+        }
         throw error
       }
     },
