@@ -59,13 +59,15 @@ export interface BudgetMiddlewareOptions {
   /**
    * The {@link BudgetTracker} to record usage into. Required — the
    * middleware never constructs its own tracker (the tracker holds budget
-   * limits + alert callbacks, which the caller owns).
+   * limits + alert callbacks, which the caller owns). Use one middleware for each
+   * tracker: two with the same tracker count each answer twice.
    */
   tracker: BudgetTracker
   /**
    * Pricing overlay (per-model rates). When supplied, takes precedence over
    * the BudgetTracker's `customPricing` and the known prices for any matching
-   * model id. Extends pricing without mutating the tracker.
+   * model id. Extends pricing without mutating the tracker. While a stream runs,
+   * `withBudget()` counts it with its own prices, and with these from its end on.
    */
   pricing?: PricingOverlay
   /**

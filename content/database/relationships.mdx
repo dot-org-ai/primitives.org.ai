@@ -54,11 +54,12 @@ When you define `author: 'Author.posts'`, the database creates:
 ```typescript
 // Forward
 const post = await db.Post.get('hello')
-const author = await post.author  // Author
+const author = await post?.author  // Author
 
 // Backward
-const author = await db.Author.get('alice')
-const posts = await author.posts  // Post[]
+const alice = await db.Author.get('alice')
+const { posts } = alice as unknown as { posts: Promise<Array<{ $id: string; title: string }>> }
+const titles = (await posts).map((post) => post.title)
 ```
 
 A back reference holds every record that points at this one. It is read when you await it, so it follows later changes. If several fields name it, such as `author: 'Author.posts'` and `editor: 'Author.posts'`, it holds the records of all of them, each once.
@@ -67,11 +68,7 @@ For a list such as `tags: ['Tag.posts']`, `await tag.posts` reads every Post onc
 
 Through `createWorkerProvider()` that read is one RPC call, which carries at most 32 MiB. If all Posts together are larger, `await tag.posts` rejects, however few of them have the tag.
 
-The inferred type of `author` does not include `posts`, so TypeScript needs a cast:
-
-```typescript
-const { posts } = author as unknown as { posts: Promise<Array<{ $id: string; title: string }>> }
-```
+The inferred type of an author does not include `posts`, so TypeScript needs the cast above.
 
 ## Cardinality
 
@@ -79,18 +76,20 @@ const { posts } = author as unknown as { posts: Promise<Array<{ $id: string; tit
 
 ```typescript
 // Post has one author, Author has many posts
-Post: {
-  author: 'Author.posts',
-}
+DB({
+  Post: { author: 'Author.posts' },
+  Author: { name: 'string' },
+})
 ```
 
 ### Many-to-Many
 
 ```typescript
 // Post has many tags, Tag has many posts
-Post: {
-  tags: ['Tag.posts'],
-}
+DB({
+  Post: { tags: ['Tag.posts'] },
+  Tag: { name: 'string' },
+})
 ```
 
 ### One-to-One
@@ -99,11 +98,15 @@ A back reference is always an array, even if only one record points at the other
 
 ```typescript
 // User has one profile
-User: {
-  profile: 'Profile.users',
-}
+const { db } = DB({
+  User: { name: 'string', profile: 'Profile.users' },
+  Profile: { bio: 'string' },
+})
 
-const [user] = await profile.users
+await db.Profile.create('p1', { bio: 'Writes about databases' })
+await db.User.create('alice', { name: 'Alice', profile: 'p1' })
+
+const [user] = await db.User.find({ profile: 'p1' })
 ```
 
 ## Creating with Relationships
@@ -111,20 +114,21 @@ const [user] = await profile.users
 ```typescript
 // Create author
 const author = await db.Author.create({ name: 'Alice' })
+await db.Tag.create('ai', { name: 'AI' })
 
 // Create post with relationship
 const post = await db.Post.create({
   title: 'Hello',
-  content: '...',
   author: author.$id,  // relationship by ID
+  tags: ['ai'],
 })
 ```
 
 ## Querying Relationships
 
 ```typescript
-// Posts by verified authors
-const authors = await db.Author.find({ verified: true })
+// Posts by authors with this name
+const authors = await db.Author.find({ name: 'Alice' })
 const posts = (
   await Promise.all(authors.map((author) => db.Post.find({ author: author.$id })))
 ).flat()
@@ -132,19 +136,11 @@ const posts = (
 
 ## Edge Records
 
-Every relationship creates an Edge record:
+Every relationship of the schema creates an Edge record:
 
 ```typescript
-// Edge: Post.author -> Author
-{
-  from: 'Post',
-  name: 'author',
-  to: 'Author',
-  backref: 'posts',
-  cardinality: 'many-to-one',
-}
-
 // Query edges for introspection
-const edges = await db.Edge.find({ to: 'Author' })
+const edges = await (db as any).Edge.find({ to: 'Author' })
 // What types reference Author?
+// [{ from: 'Post', name: 'author', to: 'Author', backref: 'posts', cardinality: 'many-to-one', ... }]
 ```

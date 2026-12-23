@@ -193,7 +193,7 @@ function catalogPricing(name: string): ModelPricing | undefined {
  * Prices come from the `language-models` catalog, by full id (`'anthropic/claude-opus-4.5'`) or by
  * alias (`'opus'`). Case, `provider:` instead of `provider/`, a missing provider, dashes for dots
  * and a release date at the end (`'claude-opus-4-5-20251101'`) do not matter. The ID that OpenAI or
- * Anthropic itself uses and `-latest` after a Claude version are known, and so are a few older models
+ * Anthropic itself uses and `-latest` or `-0` after a Claude version are known, and so are a few older models
  * outside the catalog. The Bedrock IDs and ARNs of Claude and Nova are known too, and in the US those of the
  * models of other vendors for which the catalog has the price of Bedrock. The ARN of an application
  * inference profile is not, because it does not name its model. Of Google Cloud, the path of a Claude
@@ -278,7 +278,10 @@ function namedPrice(model: string): ModelPricing | undefined {
 
   const isClaude = withoutProvider(name).startsWith('claude-')
   const undated = name.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, '')
-  const found = catalogPricing(isClaude ? undated.replace(/-latest$/, '') : undated)
+  const found = catalogPricing(
+    // claude-opus-4-0 is claude-opus-4
+    isClaude ? undated.replace(/-latest$/, '').replace(/(claude-[a-z]+-\d+)-0$/, '$1') : undated
+  )
   if (found) return found
 
   const other = withoutProvider(model.trim().toLowerCase().replace(':', '/'))

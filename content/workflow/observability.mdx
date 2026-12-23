@@ -7,6 +7,8 @@ description: Monitor, trace, and debug workflow execution
 
 Gain visibility into workflow execution with built-in logging, tracing, metrics, and debugging tools.
 
+> Not supported yet: `ai-workflows` has no `step()`, `metrics`, `events`, `configureExporter()`, `health` or `alerts`. This page describes the plan. Today, a `Workflow()` has its events in `workflow.state.history`, and a `CascadeExecutor` returns the `history` and `metrics` of its tiers.
+
 ## Logging
 
 ### Built-in Logger
