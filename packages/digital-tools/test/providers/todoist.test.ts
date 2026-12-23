@@ -87,6 +87,27 @@ it('reads, makes and changes a task', async () => {
   })
 })
 
+it('sends the assignee as a number, and refuses an ID that is none', async () => {
+  answers = {
+    'GET /api/v1/tasks/6X': task,
+    'POST /api/v1/tasks': task,
+    'POST /api/v1/tasks/6X': task,
+  }
+  const provider = await create()
+  await provider.createTask({ content: 'Buy a saw', assigneeId: '1234567' })
+  await provider.updateTask('6X', { assigneeId: '1234567' })
+  const bodies = () => calls.flatMap(({ body }) => (body === undefined ? [] : [body]))
+  expect(bodies()).toEqual([
+    { content: 'Buy a saw', assignee_id: 1234567 },
+    { assignee_id: 1234567 },
+  ])
+  for (const assigneeId of ['ann', '0', '1.5', '12345678901234567890']) {
+    await expect(provider.createTask({ content: 'x', assigneeId })).rejects.toThrow(assigneeId)
+    await expect(provider.updateTask('6X', { assigneeId })).rejects.toThrow(assigneeId)
+  }
+  expect(bodies()).toHaveLength(2)
+})
+
 it('closes, reopens and deletes a task, which gives no content', async () => {
   answers = {
     'POST /api/v1/tasks/6X/close': undefined,
