@@ -167,9 +167,8 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
    */
   async function apiRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
     const token = await getAccessToken()
-    const url = endpoint.startsWith('http') ? endpoint : `${GRAPH_API_URL}${endpoint}`
 
-    const response = await fetch(url, {
+    const response = await fetch(`${GRAPH_API_URL}${endpoint}`, {
       ...options,
       headers: {
         Authorization: `Bearer ${token}`,
@@ -375,10 +374,15 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
         endpoint += `?${params.toString()}`
       }
 
-      // Handle pagination cursor
-      const url = options.cursor || endpoint
+      // The cursor is the whole address of the next page. Another host would get the token.
+      if (options.cursor) {
+        if (!options.cursor.startsWith(`${GRAPH_API_URL}/`)) {
+          throw new Error('The cursor must be the nextCursor of teams.listMeetings()')
+        }
+        endpoint = options.cursor.slice(GRAPH_API_URL.length)
+      }
 
-      const response = await apiRequest<GraphOnlineMeetingList>(url)
+      const response = await apiRequest<GraphOnlineMeetingList>(endpoint)
 
       return {
         items: response.value.map(convertMeeting),

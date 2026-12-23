@@ -253,9 +253,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
    * Make authenticated request to Notion API
    */
   async function notionRequest(endpoint: string, options: RequestInit = {}): Promise<Response> {
-    const url = endpoint.startsWith('http') ? endpoint : `${NOTION_API_URL}${endpoint}`
-
-    return fetch(url, {
+    return fetch(`${NOTION_API_URL}${endpoint}`, {
       ...options,
       headers: {
         Authorization: `Bearer ${integrationToken}`,

@@ -13,6 +13,7 @@ import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
 import { findExact, readHint } from './exact-match.js'
 import { isPromptField, resolveNestedPending } from './resolve.js'
+import { countGenerated } from './recorded-writes.js'
 import { refuseRequiredCycle } from './required-cycle.js'
 import {
   generateContextAwareValue,
@@ -276,6 +277,7 @@ export async function resolveForwardFuzzy(
           // Generate if no match found - use first type in union
           if (!matched) {
             const generateType = typesToSearch[0]!
+            countGenerated(provider, generateType, schema)
             const generated = await generateEntity(
               generateType,
               hintStr,
@@ -349,6 +351,7 @@ export async function resolveForwardFuzzy(
         // Generate if no match found - use first type in union
         if (!matched) {
           const generateType = typesToSearch[0]!
+          countGenerated(provider, generateType, schema)
           const generated = await generateEntity(
             generateType,
             text || fieldName,
@@ -435,6 +438,8 @@ export async function resolveReferenceSpec(
   refuseRequiredCycle(spec.type, schema)
   let generatedData: Record<string, unknown> = {}
   const useModel = (generation ?? getAIGenerationConfig()).enabled
+  // Without a model, the required records come through here one by one
+  countGenerated(provider, spec.type, schema, !useModel)
   if (useModel) {
     const generated = await generateEntity(
       spec.type,

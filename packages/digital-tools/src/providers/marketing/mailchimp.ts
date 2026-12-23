@@ -23,6 +23,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { urlAt } from '../key-hosts.js'
 
 /**
  * Mailchimp provider info
@@ -110,7 +111,11 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
         throw new Error('Mailchimp server prefix is required (e.g., "us1")')
       }
 
-      baseUrl = `https://${serverPrefix}.api.mailchimp.com/3.0`
+      baseUrl = urlAt(
+        '.api.mailchimp.com',
+        `https://${serverPrefix}.api.mailchimp.com/3.0`,
+        'Mailchimp serverPrefix'
+      )
     },
 
     async healthCheck(): Promise<ProviderHealth> {

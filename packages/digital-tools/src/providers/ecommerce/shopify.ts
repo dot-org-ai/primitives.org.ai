@@ -23,6 +23,7 @@ import type {
 import { defineProvider, withDefaults } from '../registry.js'
 import { NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
+import { urlAt } from '../key-hosts.js'
 
 /** Shopify serves a version for about a year, and then answers with its oldest one: this until October 2027 */
 const API_VERSION = '2026-10'
@@ -235,7 +236,11 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         ? shopDomain
         : `${shopDomain}.myshopify.com`
 
-      baseUrl = `https://${domain}/admin/api/${API_VERSION}`
+      baseUrl = urlAt(
+        '.myshopify.com',
+        `https://${domain}/admin/api/${API_VERSION}`,
+        'Shopify shopDomain'
+      )
     },
 
     async healthCheck(): Promise<ProviderHealth> {

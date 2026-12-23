@@ -22,6 +22,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { withoutKey } from '../key-hosts.js'
 
 const DEFAULT_BASE_URL = 'https://api.cal.com/v2'
 
@@ -115,6 +116,9 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
         ...(body && { 'Content-Type': 'application/json' }),
       },
       ...(body && { body: JSON.stringify(body) }),
+    }).catch((error: unknown) => {
+      // It can quote the header, which has the key
+      throw new Error(withoutKey(error instanceof Error ? error.message : String(error), apiKey))
     })
     if (response.ok) return (await response.json()) as CalComResponse<T>
     if (response.status === 404) return null
@@ -123,7 +127,7 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
       message?: string
     }
     const message = answer.error?.message || answer.message || response.statusText
-    throw new Error(`Cal.com: ${message || `HTTP ${response.status}`}`)
+    throw new Error(`Cal.com: ${withoutKey(message, apiKey) || `HTTP ${response.status}`}`)
   }
 
   function mapBooking(booking: CalComBooking): EventData {

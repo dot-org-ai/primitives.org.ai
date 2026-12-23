@@ -20,6 +20,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { urlAt } from '../key-hosts.js'
 
 // =============================================================================
 // Zendesk API Response Types
@@ -208,7 +209,11 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         ? `Bearer ${accessToken}`
         : `Basic ${Buffer.from(`${email}/token:${apiKey}`).toString('base64')}`
 
-      baseUrl = `https://${subdomain}.zendesk.com/api/v2`
+      baseUrl = urlAt(
+        '.zendesk.com',
+        `https://${subdomain}.zendesk.com/api/v2`,
+        'Zendesk subdomain'
+      )
     },
 
     async healthCheck(): Promise<ProviderHealth> {
