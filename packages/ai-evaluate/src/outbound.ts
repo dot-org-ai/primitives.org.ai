@@ -96,6 +96,8 @@ export interface OutboundGatewayProps {
   allowlist: string[] | null
   /** Registry id of the host-side `outboundRpc` interceptor, when one is set */
   interceptor?: string
+  /** The facet whose current interceptor is asked (`lendInterceptor`) */
+  facet?: string
   /** The token of `sdk`: the gateway then takes only requests of the SDK, and adds it */
   credential?: SdkCredential
 }
@@ -181,6 +183,25 @@ export function releaseInterceptor(id: string): void {
   interceptors.delete(id)
 }
 
+/** The interceptors of the evaluations that use a facet now, the latest last, by the ID of the facet */
+const facetInterceptors = new Map<string, string[]>()
+
+/**
+ * Let a facet use the interceptor `id` until the returned function is called.
+ *
+ * A facet stays loaded between evaluations, so its gateway cannot name the interceptor of one of
+ * them. It names the facet, and asks the interceptor of the latest evaluation that runs. Between
+ * evaluations there is none, and the requests fail.
+ */
+export function lendInterceptor(facetId: string, id: string): () => void {
+  facetInterceptors.set(facetId, [...(facetInterceptors.get(facetId) ?? []), id])
+  return () => {
+    const rest = (facetInterceptors.get(facetId) ?? []).filter((each) => each !== id)
+    if (rest.length > 0) facetInterceptors.set(facetId, rest)
+    else facetInterceptors.delete(facetId)
+  }
+}
+
 /** Number of interceptors currently registered (test observability) */
 export function registeredInterceptorCount(): number {
   return interceptors.size
@@ -190,13 +211,15 @@ export function registeredInterceptorCount(): number {
  * The gateway for a set of `props`, as the `OutboundGateway` entrypoint
  * builds it per request.
  *
- * @throws Error (`INTERCEPTOR_UNAVAILABLE_ERROR`) when `props.interceptor`
- *   names an interceptor this isolate does not hold
+ * @throws Error (`INTERCEPTOR_UNAVAILABLE_ERROR`) when `props` name an
+ *   interceptor, or a facet with one, that this isolate does not hold
  */
 export function gatewayFromProps(props: OutboundGatewayProps): OutboundGateway {
   let interceptor: OutboundInterceptor | undefined
-  if (props.interceptor !== undefined) {
-    interceptor = interceptors.get(props.interceptor)
+  const id =
+    props.facet === undefined ? props.interceptor : facetInterceptors.get(props.facet)?.at(-1)
+  if (props.facet !== undefined || id !== undefined) {
+    interceptor = id === undefined ? undefined : interceptors.get(id)
     if (!interceptor) throw new Error(INTERCEPTOR_UNAVAILABLE_ERROR)
   }
   const gateway = createOutboundGateway(props.allowlist, interceptor)

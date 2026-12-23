@@ -16,6 +16,7 @@ import { OUTBOUND_JSON_MODULE, OUTBOUND_RPC_CACHED_ERROR } from './outbound.js'
 import {
   SANDBOX_HOST_BINDING_KEY,
   SANDBOX_JSON_MODULE,
+  FACET_DOOR_PREFIX,
   facetBindingName,
   isIdentifier,
 } from './facets.js'
@@ -380,6 +381,9 @@ export function validateOptions(options: EvaluateOptions): void {
       throw new ValidationError(
         `sandboxId length (${options.sandboxId.length}) exceeds maximum allowed length of ${MAX_SANDBOX_ID_LENGTH}`
       )
+    }
+    if (options.sandboxId.startsWith(FACET_DOOR_PREFIX)) {
+      throw new ValidationError(`sandboxId must not start with ${FACET_DOOR_PREFIX}`)
     }
   }
 

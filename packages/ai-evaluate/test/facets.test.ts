@@ -20,6 +20,9 @@ import {
   facetEnvSource,
   generateFacetWorkerCode,
   loopbackSandboxHost,
+  facetDoorName,
+  FACET_DOOR_ERROR,
+  sandboxHostFor,
   facetNotAttachedError,
   SANDBOX_HOST_BINDING_KEY,
   SANDBOX_HOST_EXPORT,
@@ -47,6 +50,16 @@ vi.mock('cloudflare:workers', () => ({
   WorkerEntrypoint: class {},
   DurableObject: class {},
 }))
+
+/** `getByName` as the `SandboxHost` class makes it: the door of a facet, or the object of a sandbox */
+const withDoors =
+  (getHost: (name: string) => SandboxHostStub) =>
+  (name: string): SandboxHostStub =>
+    sandboxHostFor(
+      name,
+      () => getHost(name),
+      async (sandboxId) => getHost(sandboxId)
+    )
 
 /** A fake `ctx.facets`: records startups, aborts and deletes; each facet is a counter */
 function createFakeFacets() {
@@ -283,6 +296,57 @@ describe('facet worker template', () => {
   })
 })
 
+describe('sandboxHostFor()', () => {
+  const calls: unknown[] = []
+  const owner = (name: string): SandboxHostStub => ({
+    attach: async (facet) => void calls.push(['attach', name, facet]),
+    detach: async (facet) => void calls.push(['detach', name, facet]),
+    invoke: async (...args) => calls.push(['invoke', name, ...args]),
+    fetchFacet: async (facet) => (calls.push(['fetch', name, facet]), new Response('')),
+  })
+  const get = withDoors(owner)
+  const spec = { codeId: 'x', className: 'State', code: {} as WorkerCode }
+
+  it('is the facet host for a sandbox, and passes calls for its one facet on for a door', async () => {
+    calls.length = 0
+    await get('user:1').attach('State', spec)
+    const door = get(facetDoorName('user:1', 'State'))
+    await door.invoke('State', 'incr', [1])
+    await door.fetchFacet('State', new Request('http://f/'))
+    expect(calls).toEqual([
+      ['attach', 'user:1', 'State'],
+      ['invoke', 'user:1', 'State', 'incr', [1]],
+      ['fetch', 'user:1', 'State'],
+    ])
+  })
+
+  it.each([
+    ['a door', facetDoorName('user:1', 'State'), FACET_DOOR_ERROR],
+    ['an object without a name', undefined, 'does not know its name'],
+  ])('%s refuses the rest', async (_name, name, message) => {
+    calls.length = 0
+    const host = sandboxHostFor(
+      name,
+      () => owner('new'),
+      async (id) => owner(id)
+    )
+    for (const refused of [
+      host.attach('State', spec),
+      host.detach('State'),
+      host.invoke('Other', 'incr', []),
+      host.fetchFacet('Other', new Request('http://f/')),
+    ]) {
+      await expect(refused).rejects.toThrow(message)
+    }
+    expect(calls).toEqual([])
+  })
+
+  it('no sandboxId can name a door', () => {
+    const options = { script: '1', sandboxId: facetDoorName('user:1', 'State') }
+    expect(() => validateOptions(options)).toThrow(/must not start with/)
+  })
+})
+
 describe('validation', () => {
   const valid = { module: STATE_MODULE, script: '1', facet: { class: 'State' }, sandboxId: 's' }
 
@@ -352,7 +416,7 @@ describe('evaluate() with a facet (fake loader, mocked loopback)', () => {
     // One SandboxHost (with its own facets) per sandboxId, as getByName does
     const byName = new Map<string, ReturnType<typeof createFacetHost>>()
     const fakes = new Map<string, ReturnType<typeof createFakeFacets>>()
-    const getByName = (name: string) => {
+    const getHost = (name: string) => {
       let host = byName.get(name)
       if (!host) {
         const facets = createFakeFacets()
@@ -367,6 +431,7 @@ describe('evaluate() with a facet (fake loader, mocked loopback)', () => {
         return fakes.get('sandbox-a')!.startups
       },
     }
+    const getByName = withDoors(getHost)
     hosts.current = { getByName }
     try {
       expect(await loopbackSandboxHost()).not.toBeNull()
@@ -383,7 +448,10 @@ describe('evaluate() with a facet (fake loader, mocked loopback)', () => {
       // ... content-addressed apart from the script worker
       expect(built.facet!.spec.codeId).not.toBe(workerCodeId(built.code))
       // The script worker carries the host stub under the reserved key; the facet worker does not
-      expect(built.code.env?.[SANDBOX_HOST_BINDING_KEY]).toBe(getByName('sandbox-a'))
+      const door = built.code.env?.[SANDBOX_HOST_BINDING_KEY] as SandboxHostStub
+      expect(door).not.toBe(getHost('sandbox-a'))
+      await expect(door.attach('State', built.facet!.spec)).rejects.toThrow(FACET_DOOR_ERROR)
+      expect(built.facet!.host).toBe(getHost('sandbox-a'))
       expect(built.facet!.spec.code.env).not.toHaveProperty(SANDBOX_HOST_BINDING_KEY)
       // ... and exposes the proxy under the binding
       const scriptMain = built.code.modules[built.code.mainModule] as string
@@ -420,28 +488,36 @@ describe('evaluate() with a facet (fake loader, mocked loopback)', () => {
     const { loader, loaded } = createFakeLoader()
     const byName = new Map<string, ReturnType<typeof createFacetHost>>()
     hosts.current = {
-      getByName: (name: string) => {
+      getByName: withDoors((name: string) => {
         let host = byName.get(name)
         if (!host) {
           host = createFacetHost({ facets: createFakeFacets().facets }, loader)
           byName.set(name, host)
         }
         return host
-      },
+      }),
     }
     try {
       const a = await buildWorkerCodeWithWarnings(options)
       const again = await buildWorkerCodeWithWarnings(options)
       const b = await buildWorkerCodeWithWarnings({ ...options, sandboxId: 'sandbox-b' })
       expect(a.code.modules[SANDBOX_JSON_MODULE]).toEqual({
-        json: { sandboxId: 'sandbox-a', facet: 'State' },
+        json: {
+          sandboxId: 'sandbox-a',
+          facet: 'State',
+          door: facetDoorName('sandbox-a', 'State'),
+        },
       })
       expect(workerCodeId(a.code)).toBe(workerCodeId(again.code))
       expect(workerCodeId(a.code)).not.toBe(workerCodeId(b.code))
       // The facet worker is always loader.get(codeId) with an unhashed env, so
       // the sandbox identity is what keeps sandbox b off a's facet isolate
       expect(a.facet!.spec.code.modules[SANDBOX_JSON_MODULE]).toEqual({
-        json: { sandboxId: 'sandbox-a', facet: 'State' },
+        json: {
+          sandboxId: 'sandbox-a',
+          facet: 'State',
+          door: facetDoorName('sandbox-a', 'State'),
+        },
       })
       expect(a.facet!.spec.codeId).toBe(again.facet!.spec.codeId)
       expect(a.facet!.spec.codeId).not.toBe(b.facet!.spec.codeId)
@@ -477,7 +553,7 @@ describe('evaluate() with a facet (fake loader, mocked loopback)', () => {
     const fake = createFakeFacets()
     const { loader, classes } = createFakeLoader()
     const host = createFacetHost({ facets: fake.facets }, loader)
-    hosts.current = { getByName: () => host }
+    hosts.current = { getByName: withDoors(() => host) }
     try {
       await evaluate(options, { loader })
       await evaluate({ ...options, module: `${STATE_MODULE}\nexport const v = 2` }, { loader })

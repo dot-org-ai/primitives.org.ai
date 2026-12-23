@@ -16,11 +16,20 @@
  *   `SandboxHost` loads the facet worker itself, from the spec `evaluate()`
  *   sends it (`attach`);
  * - a stub of a facet cannot be serialized at all, so the facet never leaves
- *   its `SandboxHost`: the loaded worker holds a stub of the `SandboxHost`
+ *   its `SandboxHost`: the loaded worker holds a stub of a `SandboxHost`
  *   (a regular Durable Object stub) under a reserved env key, and the
  *   generated worker turns it into the `env.<binding>` proxy whose method
  *   calls are `invoke(name, method, args)` RPCs and whose `fetch()` is
  *   `fetchFacet(name, request)`.
+ *
+ * The sandboxed code can get that stub: `import { env } from 'cloudflare:workers'`
+ * gives the whole env of the loaded worker. So it is not the stub of the
+ * object that owns the facets, but of a **door**: another instance of the same
+ * class, whose name says which facet of which sandbox it leads to
+ * (`facetDoorName`). A door passes on `invoke` and `fetchFacet` for that one
+ * facet and refuses the rest. Only `evaluate()`, on the host, has the stub that
+ * takes `attach`, so it alone decides which code is loaded, and with which
+ * network policy.
  *
  * This module is the pure part: the facet host logic (`createFacetHost`,
  * what the `SandboxHost` class delegates to), the facet worker template, the
@@ -41,15 +50,16 @@ export const SANDBOX_HOST_EXPORT = 'SandboxHost'
 
 /**
  * The reserved env key under which the loaded worker receives its
- * `SandboxHost` stub. The generated worker removes it from the `env` the
- * sandboxed code sees; neither `env` nor `bindings` may use it.
+ * `SandboxHost` stub, which is a door (`facetDoorName`). The generated worker
+ * removes it from the `env` it gives the script, to keep that tidy; neither
+ * `env` nor `bindings` may use it.
  */
 export const SANDBOX_HOST_BINDING_KEY = '__ai_evaluate_sandbox_host__'
 
 /**
  * The json module that carries the sandbox identity into the script worker's
  * content-addressed `WorkerCode` spec when a facet is configured (as
- * `outbound.json` does for the outbound policy): `{ sandboxId, facet }`.
+ * `outbound.json` does for the outbound policy): `{ sandboxId, facet, door }`.
  *
  * The `SandboxHost` stub in the loader env is a binding, which `workerCodeId`
  * never hashes; without this module the same code under two `sandboxId`s is
@@ -83,6 +93,53 @@ export function facetNotAttachedError(name: string): Error {
     `facet ${name} is not attached to this sandbox: evaluate() attaches a facet before running ` +
       'the script, so this is a call from a worker that was loaded without it'
   )
+}
+
+/** The start of the name of each door. No `sandboxId` may start with it (`validateOptions`). */
+export const FACET_DOOR_PREFIX = 'ai-evaluate:door:'
+
+/** The name of the `SandboxHost` that leads the script to one facet of one sandbox */
+export function facetDoorName(sandboxId: string, facet: string): string {
+  // A class name has no colon, so each name has one meaning
+  return `${FACET_DOOR_PREFIX}${facet}:${sandboxId}`
+}
+
+/** Error for all that a door does not pass on */
+export const FACET_DOOR_ERROR = 'the sandbox may only call the facet of its evaluation'
+
+/**
+ * What the `SandboxHost` with this name does: a door passes the calls for its facet on to the
+ * object of the sandbox, and any other one is the facet host itself.
+ *
+ * Without a name (the runtime leaves it out over 1024 bytes) it could be either, so it refuses all.
+ */
+export function sandboxHostFor(
+  name: string | undefined,
+  createHost: () => SandboxHostStub,
+  sandbox: (sandboxId: string) => Promise<SandboxHostStub>
+): SandboxHostStub {
+  if (name !== undefined && !name.startsWith(FACET_DOOR_PREFIX)) return createHost()
+  const refuse = async (): Promise<never> => {
+    throw new Error(
+      name === undefined
+        ? 'SandboxHost does not know its name: sandboxId and facet.class are too long together'
+        : FACET_DOOR_ERROR
+    )
+  }
+  if (name === undefined) {
+    return { attach: refuse, detach: refuse, invoke: refuse, fetchFacet: refuse }
+  }
+  const rest = name.slice(FACET_DOOR_PREFIX.length)
+  const facet = rest.slice(0, rest.indexOf(':'))
+  const sandboxId = rest.slice(facet.length + 1)
+  return {
+    attach: refuse,
+    detach: refuse,
+    invoke: async (to, method, args) =>
+      to === facet ? (await sandbox(sandboxId)).invoke(facet, method, args) : refuse(),
+    fetchFacet: async (to, request) =>
+      to === facet ? (await sandbox(sandboxId)).fetchFacet(facet, request) : refuse(),
+  }
 }
 
 /** What `evaluate()` hands the `SandboxHost` for one facet (`attach`) */
@@ -327,17 +384,12 @@ export const SANDBOX_ENV_FUNCTION = '__sandboxEnv__'
  * the loader env with the reserved `SandboxHost` key removed and, when a
  * facet is configured, the facet proxy under its binding.
  *
- * The function is the only place in the generated worker that names the
- * loader env and the `SandboxHost` stub: the request handler calls it with
- * its env parameter and hands the result to a module-scope request function
- * that the user script is inlined into, so `__env__` and `__sandboxHost__`
- * are ReferenceErrors from the script and the stub - whose `attach` would
- * load an arbitrary worker through the host's loader, without the sandbox's
- * outbound policy - is out of its reach. `const` at module scope means a
- * script that breaks out of its function cannot redeclare or reassign it
- * (SyntaxError / TypeError, before or instead of running).
+ * This keeps the names `__env__` and `__sandboxHost__` out of the scope of the
+ * script. It does not keep the stub from it, because `cloudflare:workers`
+ * exports the whole env. What protects the host is that the stub is a door
+ * (`sandboxHostFor`).
  *
- * The proxy is the only thing the sandbox gets: a method call is
+ * The proxy is what the script gets: a method call is
  * `invoke(name, method, args)` on the `SandboxHost` stub, `fetch(input,
  * init)` is `fetchFacet(name, new Request(input, init))`. It is not thenable
  * (`then` is `undefined`), so `await env.STATE` is the proxy itself.

@@ -63,6 +63,7 @@ import {
   loopbackOutboundGateway,
   registerInterceptor,
   releaseInterceptor,
+  lendInterceptor,
   OUTBOUND_JSON_MODULE,
   OUTBOUND_GATEWAY_UNAVAILABLE_ERROR,
   type OutboundGatewayProps,
@@ -88,6 +89,7 @@ import {
   SANDBOX_JSON_MODULE,
   SANDBOX_HOST_UNAVAILABLE_ERROR,
   facetBindingName,
+  facetDoorName,
   facetEnvSource,
   generateFacetWorkerCode,
   loopbackSandboxHost,
@@ -639,8 +641,8 @@ export interface BuiltWorkerCode {
   release(): void
   /**
    * The sandbox's facet, when `options.facet` is set: the `SandboxHost` stub
-   * for `sandboxId` (also in the script worker's `env` under the reserved
-   * key), the facet's name, and the facet worker spec to `attach` before the
+   * for `sandboxId` (never in the script worker, which has only a door to the
+   * facet), the facet's name, and the facet worker spec to `attach` before the
    * script runs (see `runWorker`).
    */
   facet?: { host: SandboxHostStub; name: string; spec: FacetSpec } | undefined
@@ -695,12 +697,11 @@ export interface BuiltWorkerCode {
  * class, no script, no capnweb), content-addressed on the module plus the
  * sandbox identity (`sandbox.json`), so it changes only when the module does
  * and is never shared between sandboxes. It gets the sandbox env (no `TEST`,
- * no host stub) and the same outbound policy minus any `outboundRpc` interceptor,
- * which is registered per evaluation and cannot serve a facet that outlives
- * it. The script worker's env additionally carries the `SandboxHost` stub
- * for `sandboxId` under `SANDBOX_HOST_BINDING_KEY`, which the generated
- * worker strips from what the script sees, and its modules carry the sandbox
- * identity as `sandbox.json` (`SANDBOX_JSON_MODULE`, `{ sandboxId, facet }`)
+ * no host stub) and the same outbound policy. An `outboundRpc` interceptor
+ * serves it while an evaluation that has one runs (`lendInterceptor`). The
+ * script worker's env additionally carries a stub that leads only to this
+ * facet (`facetDoorName`) under `SANDBOX_HOST_BINDING_KEY`, and its modules carry the sandbox
+ * identity as `sandbox.json` (`SANDBOX_JSON_MODULE`, `{ sandboxId, facet, door }`)
  * so that its content-addressed id differs per `sandboxId`: the stub is a
  * binding, which `workerCodeId` never hashes, and a `'cached'` isolate bound
  * to one sandbox's stub must never serve another sandbox's script. A host
@@ -822,14 +823,22 @@ export async function buildWorkerCodeWithWarnings(
   let interceptor: string | undefined
   if (policy && gateway) {
     const props: OutboundGatewayProps = { allowlist: policy.allowlist }
-    // The facet outlives the evaluation and its interceptor: allowlist only
-    const facetProps: OutboundGatewayProps = { allowlist: policy.allowlist }
+    // The facet outlives the evaluation, so it names itself and not the interceptor
+    const facetId = facetOptions && JSON.stringify([facetOptions.class, options.sandboxId])
+    const facetProps: OutboundGatewayProps = {
+      allowlist: policy.allowlist,
+      ...(options.outboundRpc && facetId !== undefined && { facet: facetId }),
+    }
     facetOutbound = gateway({ props: facetProps })
     facetOutboundModule = { [OUTBOUND_JSON_MODULE]: { json: facetProps } }
     if (options.outboundRpc) {
       const id = registerInterceptor(options.outboundRpc)
       props.interceptor = interceptor = id
-      release = () => releaseInterceptor(id)
+      const giveBack = facetId === undefined ? undefined : lendInterceptor(facetId, id)
+      release = () => {
+        giveBack?.()
+        releaseInterceptor(id)
+      }
     }
     globalOutbound = gateway({ props })
     outboundModule = { [OUTBOUND_JSON_MODULE]: { json: props } }
@@ -859,11 +868,14 @@ export async function buildWorkerCodeWithWarnings(
       // `sandboxId` is required with `facet` by validateOptions
       const sandboxId = options.sandboxId ?? ''
       const host = sandboxHosts.getByName(sandboxId)
+      // The script can get the stub in its env, so that leads only to a door, which attaches
+      // nothing. The name is in the spec so that no worker from before the doors is used again.
+      const door = facetDoorName(sandboxId, facetOptions.class)
       // The sandbox identity goes into the script worker's spec: the host stub
       // is a binding, outside the content-addressed id, and this is what keeps
       // a 'cached' isolate from serving another sandbox (SANDBOX_JSON_MODULE).
       sandboxModule = {
-        [SANDBOX_JSON_MODULE]: { json: { sandboxId, facet: facetOptions.class } },
+        [SANDBOX_JSON_MODULE]: { json: { sandboxId, facet: facetOptions.class, door } },
       }
       const facetCode: WorkerCode = {
         mainModule: facetResolved.mainModule,
@@ -893,7 +905,7 @@ export async function buildWorkerCodeWithWarnings(
           ...(facetOptions.id !== undefined && { id: facetOptions.id }),
         },
       }
-      scriptEnv = { ...loaderEnv, [SANDBOX_HOST_BINDING_KEY]: host }
+      scriptEnv = { ...loaderEnv, [SANDBOX_HOST_BINDING_KEY]: sandboxHosts.getByName(door) }
     }
   } catch (error) {
     release()
