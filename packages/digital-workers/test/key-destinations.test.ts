@@ -140,36 +140,37 @@ it.each(['../../other', 'x/../../y', 'openai/../x', 'x/%2e%2e/y', 'x%2Fy', 'x\\y
 )
 
 describe('image() with OpenAI itself as the gateway', () => {
-  it.each(['https://api.openai.com/v1', 'https://eu.api.openai.com/v1/'])(
-    '%s',
-    async (gatewayUrl) => {
-      const bodies: unknown[] = []
-      const record = globalThis.fetch
-      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-        const { body } = init!
-        bodies.push(
-          typeof body === 'string' ? JSON.parse(body).model : (body as FormData).get('model')
-        )
-        return record(url, init)
-      })
-      // The token of AI_GATEWAY_URL is not for OpenAI
-      await image('A tree', { gatewayUrl, model: 'gpt-image-1' })
-      await image('A tree', { gatewayUrl, model: 'openai/gpt-image-1' })
-      await image('A tree', { gatewayUrl })
-      await image.variations(DATA_URL, { gatewayUrl })
-      await image.edit(DATA_URL, { gatewayUrl, prompt: 'Add snow', model: 'openai/gpt-image-1' })
-      const base = `OpenAI key > ${new URL(gatewayUrl).host}/v1/images`
-      expect(sent).toEqual([
-        `${base}/generations`,
-        `${base}/generations`,
-        `${base}/generations`,
-        `${base}/variations`,
-        `${base}/edits`,
-      ])
-      // The prefix is only for a gateway
-      expect(bodies).toEqual(['gpt-image-1', 'gpt-image-1', 'dall-e-3', 'dall-e-2', 'gpt-image-1'])
-    }
-  )
+  it.each([
+    'https://api.openai.com/v1',
+    'https://eu.api.openai.com/v1/',
+    'https://api.openai.com./v1',
+  ])('%s', async (gatewayUrl) => {
+    const bodies: unknown[] = []
+    const record = globalThis.fetch
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const { body } = init!
+      bodies.push(
+        typeof body === 'string' ? JSON.parse(body).model : (body as FormData).get('model')
+      )
+      return record(url, init)
+    })
+    // The token of AI_GATEWAY_URL is not for OpenAI
+    await image('A tree', { gatewayUrl, model: 'gpt-image-1' })
+    await image('A tree', { gatewayUrl, model: 'openai/gpt-image-1' })
+    await image('A tree', { gatewayUrl })
+    await image.variations(DATA_URL, { gatewayUrl })
+    await image.edit(DATA_URL, { gatewayUrl, prompt: 'Add snow', model: 'openai/gpt-image-1' })
+    const base = `OpenAI key > ${new URL(gatewayUrl).host}/v1/images`
+    expect(sent).toEqual([
+      `${base}/generations`,
+      `${base}/generations`,
+      `${base}/generations`,
+      `${base}/variations`,
+      `${base}/edits`,
+    ])
+    // The prefix is only for a gateway
+    expect(bodies).toEqual(['gpt-image-1', 'gpt-image-1', 'dall-e-3', 'dall-e-2', 'gpt-image-1'])
+  })
 
   it.each([
     'https://evil-api.openai.com',
@@ -179,6 +180,23 @@ describe('image() with OpenAI itself as the gateway', () => {
     await image('A tree', { gatewayUrl, model: 'gpt-image-1' })
     expect(sent).toEqual([`nothing > ${new URL(gatewayUrl).host}/images/generations`])
   })
+})
+
+it.each([
+  'https://made-up-user:made-up-password@gateway.test/v1',
+  'https://made-up-user@gateway.test',
+])('image() refuses a gateway with a login, and does not show it: %s', async (address) => {
+  const refusal = (setting: string) =>
+    new RegExp(`^(?!.*made-up)${setting.replace('.', '\\.')} must not have a user name`)
+  await expect(image('A tree', { gatewayUrl: address })).rejects.toThrow(
+    refusal('options.gatewayUrl')
+  )
+  vi.stubEnv('AI_GATEWAY_URL', address)
+  await expect(image.upscale(DATA_URL)).rejects.toThrow(refusal('AI_GATEWAY_URL'))
+  vi.stubEnv('AI_GATEWAY_URL', '')
+  vi.stubEnv('IMAGE_GATEWAY_URL', address)
+  await expect(image.variations(DATA_URL)).rejects.toThrow(refusal('IMAGE_GATEWAY_URL'))
+  expect(sent).toEqual([])
 })
 
 describe('image() with an address that is not complete', () => {

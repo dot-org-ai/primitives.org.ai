@@ -231,6 +231,11 @@ function parseGatewayUrl(setting: string, address: string): URL {
       `${setting} must be a complete address that starts with https://, so no request was sent.`
     )
   }
+  if (url.username || url.password) {
+    throw new Error(
+      `${setting} must not have a user name or password, which fetch() refuses, so no request was sent. A gateway can get a token from AI_GATEWAY_TOKEN.`
+    )
+  }
   return url
 }
 
@@ -240,7 +245,8 @@ function parseGatewayUrl(setting: string, address: string): URL {
  * @see https://developers.openai.com/api/docs/guides/data-residency
  */
 function isOpenAIHost(address: string): boolean {
-  return `.${new URL(address).hostname}`.endsWith('.api.openai.com')
+  // With a dot at its end it is the same host
+  return `.${new URL(address).hostname}`.replace(/\.$/, '').endsWith('.api.openai.com')
 }
 
 /**
