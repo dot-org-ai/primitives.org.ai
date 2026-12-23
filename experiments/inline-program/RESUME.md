@@ -6862,3 +6862,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Whole imported primitive constraint broad provenance
 
 - Exact R `df651198b88aa8995150bd807704761245c87f4a` / P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a` scoped broad **1682/1683**, sole historical authored-mock provenance classifier failure. No rerun.
+
+### Exact inline imported constraint and retained request
+
+- R `034f21119028b8743eac36311bf003e586ccb430` / P `228c932a95e9c2fa819ddbc88f620e78d262577b`: all 15 held files match `192f7c1dc3d64222d43d608af9d2c61049a6c01f`. Independent archived Node/Bun **8/8** each across three files, zero skips; no broad.
+- Exact typed inline and actual emitted empty-import/marker converge on the checked three-module /1 chain without creating a value alias. Actual neutral/socketless start order types → provider → entry and [9,4]/4 are distinct from the frozen whole-import [4]/4 bytes. The checked artifact verifies chain/roles and fixed observation, not empty-import source spelling. Full unpruned whole emission and wrong origins remain inert denials; no evaluator/scheduler change.
