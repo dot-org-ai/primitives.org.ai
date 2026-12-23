@@ -30,7 +30,9 @@ import {
 import { getLogger } from './logger.js'
 import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
 import { generateObject, generateText } from './generate.js'
+import { completeText, OutputLimitError } from './output-limit.js'
 import type { SimpleSchema } from './schema.js'
+import { assertFilled, createPlaceholder, promptText } from './prompt.js'
 
 // ============================================================================
 // Types
@@ -62,8 +64,36 @@ export interface CapturedOperation {
   type: 'text' | 'object' | 'boolean' | 'list'
   /** System prompt */
   system?: string
+  /** The limit of output tokens */
+  maxTokens?: number
   /** Makes the result from what the model generated */
   finish?: (generated: unknown, done: boolean) => unknown
+  /** The promise of this operation */
+  source?: OperationSource
+  /** Whether another operation has the answer in its prompt, so that it needs the answer first */
+  isNeeded?: boolean
+}
+
+/** The AIPromise that a captured operation belongs to. Importing its type would be circular. */
+export interface OperationSource {
+  /** The promise, to compare with `uses` of other operations */
+  promise: object
+  /** The promises that its prompt has values of */
+  uses: object[]
+  /** The prompt with those values */
+  fillPrompt: () => Promise<string>
+  /** Asks the model, once for all who need the answer */
+  resolve: () => Promise<unknown>
+}
+
+/** An operation with its final prompt, or with its answer if another operation needed that */
+interface PreparedOperation {
+  id: string
+  itemIndex: number
+  opIndex: number
+  op: CapturedOperation
+  prompt: string
+  answer?: { value: unknown }
 }
 
 /**
@@ -163,47 +193,23 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   private async _resolveViaFlex(): Promise<T[]> {
     const provider = getProvider()
     const model = getModel()
+    const operations = await this._prepare()
+    const batchItems = this._toBatchItems(operations, model)
 
-    // Try to get the flex adapter
+    // Only what asks the provider: an error in the results must not send everything again
+    let results: BatchResult[]
     try {
       const { getFlexAdapter } = await import('./batch-queue.js')
       const adapter = getFlexAdapter(provider)
 
-      // Build batch items
-      const batchItems: BatchItem[] = []
-      const itemOperationMap: Map<string, { itemIndex: number; opIndex: number }> = new Map()
-
-      for (let itemIndex = 0; itemIndex < this._items.length; itemIndex++) {
-        const item = this._items[itemIndex]
-        const operations = this._operations[itemIndex] || []
-
-        for (let opIndex = 0; opIndex < operations.length; opIndex++) {
-          const op = operations[opIndex]
-          if (!op) continue
-
-          const id = `item_${itemIndex}_op_${opIndex}`
-          const prompt = op.prompt.replace(op.itemPlaceholder, String(item))
-
-          batchItems.push({
-            id,
-            prompt,
-            ...(op.schema !== undefined && { schema: op.schema }),
-            options: Object.assign({ model }, op.system !== undefined ? { system: op.system } : {}),
-            status: 'pending',
-          })
-
-          itemOperationMap.set(id, { itemIndex, opIndex })
-        }
-      }
-
       // Submit via flex adapter
-      const results = await adapter.submitFlex(batchItems, { model })
-      return this._reconstructResults(results, itemOperationMap)
+      results = batchItems.length > 0 ? await adapter.submitFlex(batchItems, { model }) : []
     } catch {
       // Flex adapter not available, fall back to batch or immediate
       getLogger().warn(`Flex adapter not available, falling back to batch API`)
       return this._resolveViaBatchAPI()
     }
+    return this._reconstructResults(results, operations)
   }
 
   /**
@@ -226,33 +232,9 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     }
 
     // Flatten all operations into a single batch
-    const batchItems: BatchItem[] = []
-    const itemOperationMap: Map<string, { itemIndex: number; opIndex: number }> = new Map()
-
-    for (let itemIndex = 0; itemIndex < this._items.length; itemIndex++) {
-      const item = this._items[itemIndex]
-      const operations = this._operations[itemIndex] || []
-
-      for (let opIndex = 0; opIndex < operations.length; opIndex++) {
-        const op = operations[opIndex]
-        if (!op) continue
-
-        const id = `item_${itemIndex}_op_${opIndex}`
-
-        // Substitute the actual item value into the prompt
-        const prompt = op.prompt.replace(op.itemPlaceholder, String(item))
-
-        batchItems.push({
-          id,
-          prompt,
-          ...(op.schema !== undefined && { schema: op.schema }),
-          options: Object.assign({ model }, op.system !== undefined ? { system: op.system } : {}),
-          status: 'pending',
-        })
-
-        itemOperationMap.set(id, { itemIndex, opIndex })
-      }
-    }
+    const operations = await this._prepare()
+    const batchItems = this._toBatchItems(operations, model)
+    if (batchItems.length === 0) return this._reconstructResults([], operations)
 
     // Submit batch
     const batch = createBatch({
@@ -274,46 +256,90 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     const results = await completion
 
     // Reconstruct the results array
-    return this._reconstructResults(results, itemOperationMap)
+    return this._reconstructResults(results, operations)
+  }
+
+  /** Every operation with its final prompt. Throws before anything is sent if a value is missing. */
+  private async _prepare(
+    items: Iterable<number> = this._items.keys()
+  ): Promise<PreparedOperation[]> {
+    const prepared: PreparedOperation[] = []
+    for (const itemIndex of items) {
+      for (const [opIndex, op] of (this._operations[itemIndex] ?? []).entries()) {
+        const id = `item_${itemIndex}_op_${opIndex}`
+        prepared.push({ id, itemIndex, opIndex, op, ...(await this._prepareOne(op, itemIndex)) })
+      }
+    }
+    return prepared
+  }
+
+  private async _prepareOne(
+    op: CapturedOperation,
+    itemIndex: number
+  ): Promise<Pick<PreparedOperation, 'prompt' | 'answer'>> {
+    if (op.isNeeded && op.source) {
+      return { prompt: op.prompt, answer: { value: await op.source.resolve() } }
+    }
+    const text = op.source ? await op.source.fillPrompt() : op.prompt
+    // Replaced by a function, because `$&` in a string has a meaning
+    const prompt = text.replaceAll(op.itemPlaceholder, () => promptText(this._items[itemIndex]))
+    assertFilled(prompt, op.system)
+    return { prompt }
+  }
+
+  private _toBatchItems(operations: PreparedOperation[], model: string): BatchItem[] {
+    return operations
+      .filter(({ answer }) => !answer)
+      .map(({ id, op, prompt }) => ({
+        id,
+        prompt,
+        ...(op.schema !== undefined && { schema: op.schema }),
+        options: {
+          model,
+          ...(op.system !== undefined && { system: op.system }),
+          ...(op.maxTokens !== undefined && { maxTokens: op.maxTokens }),
+        },
+        status: 'pending',
+      }))
   }
 
   /**
-   * Execute immediately (concurrent requests)
+   * Execute immediately (concurrent requests for each item). If one fails, no other item is asked
+   * for, and the error has the results until then, which are paid for.
    */
   private async _resolveImmediately(): Promise<T[]> {
     const model = getModel()
-    const results: T[] = []
+    const results: T[] = new Array(this._items.length)
 
-    // Process each item
     for (let itemIndex = 0; itemIndex < this._items.length; itemIndex++) {
-      const item = this._items[itemIndex]
-      const operations = this._operations[itemIndex] || []
-
-      // If there's only one operation per item, resolve it directly
-      if (operations.length === 1) {
-        const op = operations[0]
-        if (op) {
-          const prompt = op.prompt.replace(op.itemPlaceholder, String(item))
-          const result = await this._executeOperation(op, prompt, model)
-          results.push(result as T)
-        }
-      } else if (operations.length > 0) {
-        // Multiple operations per item - resolve as object
-        const opResults: Record<string, unknown> = {}
-
-        await Promise.all(
-          operations.map(async (op, opIndex) => {
-            if (!op) return
-            const prompt = op.prompt.replace(op.itemPlaceholder, String(item))
-            opResults[`op_${opIndex}`] = await this._executeOperation(op, prompt, model)
-          })
+      try {
+        const operations = await this._prepare([itemIndex])
+        // Also after a failure, wait for the answers that are already on their way
+        const settled = await Promise.allSettled(
+          operations.map(({ op, prompt, answer }) =>
+            answer ? answer.value : this._executeOperation(op, prompt, model)
+          )
+        )
+        const answers = settled.map((each) =>
+          each.status === 'fulfilled' ? each.value : undefined
         )
 
-        results.push(opResults as T)
+        // If there's only one operation per item, its answer is the result. Otherwise it is an object.
+        if (answers.length === 1) results[itemIndex] = answers[0] as T
+        else if (answers.length > 1) {
+          results[itemIndex] = Object.fromEntries(
+            answers.map((answer, i) => [`op_${i}`, answer])
+          ) as T
+        }
+        const failure = settled.find((each) => each.status === 'rejected')
+        if (failure) throw failure.reason
+      } catch (error) {
+        throw withResults(error, results)
       }
     }
 
-    return results
+    // Without the items that asked for nothing
+    return results.filter((_, itemIndex) => this._operations[itemIndex]?.length)
   }
 
   /**
@@ -324,14 +350,16 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     prompt: string,
     model: string
   ): Promise<unknown> {
+    const limit = op.maxTokens === undefined ? {} : { maxTokens: op.maxTokens }
     switch (op.type) {
       case 'text': {
         const textResult = await generateText({
           model,
           prompt,
           ...(op.system !== undefined && { system: op.system }),
+          ...limit,
         })
-        return textResult.text
+        return completeText(textResult, op.maxTokens)
       }
 
       case 'boolean': {
@@ -340,6 +368,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: { answer: 'true | false' },
           prompt,
           system: op.system || 'Answer with true or false.',
+          ...limit,
         })
         return (boolResult.object as { answer: string }).answer === 'true'
       }
@@ -350,6 +379,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: { items: ['List items'] },
           prompt,
           ...(op.system !== undefined && { system: op.system }),
+          ...limit,
         })
         return (listResult.object as { items: string[] }).items
       }
@@ -361,6 +391,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           schema: op.schema || { result: 'The result' },
           prompt,
           ...(op.system !== undefined && { system: op.system }),
+          ...limit,
         })
         return op.finish ? op.finish(objResult.object, true) : objResult.object
       }
@@ -368,12 +399,13 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   }
 
   /**
-   * Reconstruct results from batch response
+   * Reconstruct results from batch response. Throws if an item failed, as when each one is asked
+   * for immediately. The error has the results of the others, which are paid for.
    */
-  private _reconstructResults(
+  private async _reconstructResults(
     batchResults: BatchResult[],
-    itemOperationMap: Map<string, { itemIndex: number; opIndex: number }>
-  ): T[] {
+    prepared: PreparedOperation[]
+  ): Promise<T[]> {
     const results: (T | Record<string, unknown>)[] = new Array(this._items.length)
 
     // Initialize results array
@@ -387,23 +419,45 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     }
 
     // Fill in results
-    for (const batchResult of batchResults) {
-      const mapping = itemOperationMap.get(batchResult.id)
-      if (!mapping) continue
-
-      const { itemIndex, opIndex } = mapping
-      const operations = this._operations[itemIndex] || []
-
+    const byId = new Map(batchResults.map((result) => [result.id, result]))
+    const failed: Array<{
+      op: CapturedOperation
+      error?: string
+      cutOff?: string
+      result?: unknown
+      cause?: unknown
+    }> = []
+    for (const { id, itemIndex, opIndex, op, answer } of prepared) {
+      const item = byId.get(id)
+      if (!answer && item?.status !== 'completed') failed.push({ ...item, op })
+      const generated = item?.status === 'completed' ? item.result : undefined
       // A failed request has no result to finish
-      const finish = batchResult.result === undefined ? undefined : operations[opIndex]?.finish
-      const result = finish ? finish(batchResult.result, true) : batchResult.result
-      if (operations.length === 1) {
+      const finish = generated === undefined ? undefined : op.finish
+      let result: unknown
+      try {
+        result = answer ? answer.value : finish ? await finish(generated, true) : generated
+      } catch (cause) {
+        // The answer does not fit, such as an option that does not exist
+        failed.push({ op, error: cause instanceof Error ? cause.message : String(cause), cause })
+      }
+      if (this._operations[itemIndex]?.length === 1) {
         results[itemIndex] = result as T
       } else {
         ;(results[itemIndex] as Record<string, unknown>)[`op_${opIndex}`] = result
       }
     }
 
+    const cut = failed.find(({ cutOff }) => cutOff)
+    if (cut) {
+      const { op, cutOff: reason, result } = cut
+      const text = typeof result === 'string' ? result : undefined
+      throw new OutputLimitError({ text, maxTokens: op.maxTokens, reason, results })
+    }
+    if (failed.length > 0) {
+      const reason = failed[0]!.error ?? 'The provider returned no result'
+      const message = `${failed.length} of ${prepared.length} requests failed: ${reason}`
+      throw withResults(new Error(message, { cause: failed[0]!.cause }), results)
+    }
     return results as T[]
   }
 
@@ -444,6 +498,13 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       }
     )
   }
+}
+
+/** The error of a run, with the results of the other items in their places */
+function withResults(error: unknown, results: unknown[]): unknown {
+  return error instanceof Error && Object.isExtensible(error)
+    ? Object.assign(error, { results })
+    : error
 }
 
 // ============================================================================
@@ -492,19 +553,25 @@ export function getCurrentItemPlaceholder(): string | null {
  * Called by AI template functions when in recording mode to capture
  * operations for later batch execution.
  *
- * @param prompt - The prompt template
- * @param type - The operation type (text, object, boolean, list)
- * @param schema - Optional schema for structured output
- * @param system - Optional system prompt
- * @param finish - Makes the result from what the model generated
+ * @param operation - What to ask the model, and the promise that asks it otherwise
  */
-export function captureOperation(
-  prompt: string,
-  type: CapturedOperation['type'],
-  schema?: SimpleSchema,
-  system?: string,
-  finish?: CapturedOperation['finish']
-): void {
+export function captureOperation({
+  prompt,
+  type,
+  schema,
+  system,
+  maxTokens,
+  finish,
+  source,
+}: {
+  prompt: string
+  type: CapturedOperation['type']
+  schema?: SimpleSchema | undefined
+  system?: string | undefined
+  maxTokens?: number | undefined
+  finish?: CapturedOperation['finish'] | undefined
+  source?: OperationSource
+}): void {
   if (!isRecording) return
 
   capturedOperations.push({
@@ -514,7 +581,9 @@ export function captureOperation(
     ...(schema !== undefined && { schema }),
     type,
     ...(system !== undefined && { system }),
+    ...(maxTokens !== undefined && { maxTokens }),
     ...(finish !== undefined && { finish }),
+    ...(source !== undefined && { source }),
   })
 }
 
@@ -547,7 +616,7 @@ export function createBatchMap<T, U>(
 
     // Enter recording mode
     isRecording = true
-    currentItemPlaceholder = `__BATCH_ITEM_${i}__`
+    currentItemPlaceholder = createPlaceholder('item')
     capturedOperations = []
 
     try {
@@ -562,6 +631,12 @@ export function createBatchMap<T, U>(
       currentItemPlaceholder = ''
       capturedOperations = []
     }
+  }
+
+  const operations = allOperations.flat()
+  const used = new Set(operations.flatMap(({ source }) => source?.uses ?? []))
+  for (const operation of operations) {
+    if (operation.source && used.has(operation.source.promise)) operation.isNeeded = true
   }
 
   return new BatchMapPromise<U>(items, allOperations, options)

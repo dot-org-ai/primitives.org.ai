@@ -778,12 +778,23 @@ const __aiGateway__ = {
     const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
     const result = await this.fetch('aws-bedrock', '/model/' + model + '/converse', {
       messages,
-      inferenceConfig: { maxTokens: options.maxTokens || 1024 }
+      ...(options.maxTokens && { inferenceConfig: { maxTokens: options.maxTokens } })
     });
+    __complete__(result);
     const content = result.output?.message?.content;
     const part = Array.isArray(content) && content.find((part) => typeof part?.text === 'string');
     if (!part) throw __noAnswer__(JSON.stringify(result));
     return { text: part.text, model, usage: result.usage };
+  }
+};
+
+// Without maxTokens, the default of the model counts
+const __complete__ = (result) => {
+  if (result.stopReason === 'model_context_window_exceeded') {
+    throw new Error('The answer was cut off: the context window of the model is full. Send a shorter prompt.');
+  }
+  if (result.stopReason === 'max_tokens') {
+    throw new Error('The answer was cut off: the model reached its limit of output tokens. Allow more with maxTokens.');
   }
 };
 
@@ -897,7 +908,7 @@ const __aiMethods__ = {
   },
   async classify(text, labels, options = {}) {
     const prompt = 'Classify the following text into one of these categories: ' + labels.join(', ') + '\\n\\nText: ' + text + '\\n\\nRespond with just the category name.';
-    const result = await ai.generate(prompt, { ...options, maxTokens: 50 });
+    const result = await ai.generate(prompt, options);
     const found = __labelsIn__(result.text, [...new Set(labels)]);
     if (found.length === 0) throw new Error('The model answered with none of the labels: ' + result.text);
     if (found.length > 1) {
@@ -914,7 +925,7 @@ const __aiMethods__ = {
   },
   async summarize(text, options = {}) {
     const prompt = 'Summarize the following text concisely:\\n\\n' + text;
-    const result = await ai.generate(prompt, { ...options, maxTokens: options.maxTokens || 256 });
+    const result = await ai.generate(prompt, options);
     return result.text;
   },
   createDatabaseTools(database) {

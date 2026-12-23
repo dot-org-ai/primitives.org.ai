@@ -26,6 +26,7 @@
 
 import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
+import { assertFilled } from './prompt.js'
 import { getLogger } from './logger.js'
 import { policyFor, type BatchTier } from 'language-models'
 
@@ -162,10 +163,12 @@ export interface BatchResult<T = unknown> {
   customId?: string
   /** Status */
   status: 'completed' | 'failed'
-  /** The result (if successful) */
+  /** The result, or the part that there is if the answer was cut off (then `status` is `failed`) */
   result?: T
   /** Error message (if failed) */
   error?: string
+  /** Why the model stopped before the end of the answer, if it did */
+  cutOff?: string
   /** Token usage */
   usage?: {
     promptTokens: number
@@ -359,6 +362,7 @@ export class BatchQueue {
     if (this.submitted) {
       throw new Error('Cannot add items to a submitted batch')
     }
+    assertFilled(prompt, options?.options?.system)
 
     const item: BatchItem<T> = {
       id: options?.customId || `item_${++this.idCounter}`,

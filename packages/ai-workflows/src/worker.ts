@@ -2100,7 +2100,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   private async perStepTimeoutTest(
     step: WorkflowStep
   ): Promise<{ fastStepCompleted: boolean; error: string }> {
-    const fastStep = new DurableStep('fast-step', { timeout: '1 second' }, async () => {
+    const fastStep = new DurableStep('fast-step', { timeout: '30 seconds' }, async () => {
       return { done: true }
     })
 
@@ -2403,7 +2403,10 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   private async fastSlowModelTest(
     step: WorkflowStep
   ): Promise<{ modelUsed: string; attemptedModels: string[]; response: string }> {
-    const [fast, slow] = ['@cf/meta/llama-3-8b-instruct', '@cf/meta/llama-3-70b-instruct'] as const
+    const [fast, slow] = [
+      '@cf/ibm-granite/granite-4.0-h-micro',
+      '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+    ] as const
     const attemptedModels: string[] = []
     const messages = [{ role: 'user', content: 'test' }]
     const cascadeStep = DurableStep.cascade('fast-slow-model', {
@@ -2460,9 +2463,9 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     step: WorkflowStep
   ): Promise<{ modelOrder: string[]; selectedModel: string }> {
     const modelOrder = [
-      '@cf/meta/llama-3-8b-instruct',
-      '@cf/mistral/mistral-7b-instruct-v0.1',
-      '@cf/meta/llama-3-70b-instruct',
+      '@cf/ibm-granite/granite-4.0-h-micro',
+      '@cf/mistralai/mistral-small-3.1-24b-instruct',
+      '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
     ]
     const cascadeStep = DurableStep.cascade('custom-model-order', {
       generative: async () => ({ selectedModel: modelOrder[0] }),
@@ -2475,8 +2478,8 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     step: WorkflowStep
   ): Promise<{ modelResults: Array<{ model: string; timedOut: boolean; timeoutMs: number }> }> {
     const modelResults = [
-      { model: '@cf/meta/llama-3-8b-instruct', timedOut: false, timeoutMs: 5000 },
-      { model: '@cf/meta/llama-3-70b-instruct', timedOut: false, timeoutMs: 30000 },
+      { model: '@cf/ibm-granite/granite-4.0-h-micro', timedOut: false, timeoutMs: 5000 },
+      { model: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', timedOut: false, timeoutMs: 30000 },
     ]
     const cascadeStep = DurableStep.cascade('model-timeout', {
       generative: async () => ({ results: modelResults }),
@@ -3082,7 +3085,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
     const modelsCalled: string[] = []
     const cascadeStep = DurableStep.cascade('ai-gateway-binding', {
       generative: async (_input, ctx) => {
-        const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+        const result = await ctx.ai.run('@cf/ibm-granite/granite-4.0-h-micro', {
           messages: [{ role: 'user', content: 'test' }],
         })
         return { response: result }

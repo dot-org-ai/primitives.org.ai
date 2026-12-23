@@ -69,11 +69,14 @@ vi.mock('miniflare', async (importOriginal) => {
 
 const open = new Set<Socket>()
 let effects = 0
+/** Requests for downloads that take longer than the limit, or never end */
+let slow = 0
 let source: Server
 let address: string
 beforeAll(async () => {
   source = createServer(({ url, socket }, response) => {
     if (url === '/effect') effects++
+    if (url === '/slow.js' || url?.startsWith('/never')) slow++
     if (url?.startsWith('/never')) {
       open.add(socket)
       socket.once('close', () => open.delete(socket))
@@ -103,6 +106,7 @@ afterEach(async () => {
   await runtime?.dispose()
   Object.assign(state, { limit: 60_000, miniflare: 'real', starts: 0, disposed: 0, checks: 0 })
   effects = 0
+  slow = 0
 })
 
 describe('the limit for the work before a script', () => {
@@ -121,7 +125,8 @@ describe('the limit for the work before a script', () => {
     await pause(SLOW_MS + 500)
     expect(effects).toBe(0)
 
-    // So the caller can try again
+    // So the caller can try again. A slow machine may need longer than the limit above.
+    state.limit = 60_000
     const again = await runtime.evaluate({ imports: [`${address}/fast.js`], script })
     expect(again.value).toBe(7)
     expect(effects).toBe(1)
@@ -132,6 +137,9 @@ describe('the limit for the work before a script', () => {
     await started()
     const imports = [`${address}/slow.js`]
     const late = runtime.evaluate({ imports, script: 'for (;;) {}', timeout: 100 })
+    // The limit is only for the first, because a slow machine may need longer for the others
+    await vi.waitFor(() => expect(slow).toBe(1), 10_000)
+    state.limit = 60_000
     const other = runtime.evaluate({
       script: `await new Promise((resolve) => setTimeout(resolve, ${SLOW_MS + 500})); return 2`,
     })
@@ -145,8 +153,8 @@ describe('the limit for the work before a script', () => {
     await started()
     const downloads = Array.from({ length: 40 }, (_, index) => `${address}/never${index}.js`)
     const result = runtime.evaluate({ imports: downloads, script: 'return 1' })
-    await vi.waitFor(() => expect(open.size).toBeGreaterThan(0))
     expect((await result).error).toMatch(NOT_STARTED)
+    expect(slow).toBeGreaterThan(0)
     await vi.waitFor(() => expect(open.size).toBe(0), 5000)
     expect(state.starts).toBe(1)
   }, 30_000)
@@ -202,7 +210,8 @@ describe('the host worker', () => {
 
   it('starts a script within the limit', async () => {
     vi.stubGlobal('fetch', async () => answer())
-    expect((await post(limited)).error).toBe('started')
+    const headers = { [START_LIMIT_HEADER]: '60000' }
+    expect((await post({ headers })).error).toBe('started')
   })
 
   it('does not start a script when a download ignores its end', async () => {

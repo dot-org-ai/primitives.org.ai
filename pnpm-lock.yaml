@@ -7,6 +7,11 @@ settings:
 overrides:
   '@cloudflare/worker-bundler>typescript': ^5.7.2
 
+patchedDependencies:
+  miniflare@4.20250906.0:
+    hash: zs7qk7eum75hpw5ttro5wr4vea
+    path: patches/miniflare@4.20250906.0.patch
+
 importers:
 
   .:
@@ -9337,7 +9342,7 @@ snapshots:
       birpc: 0.2.14
       cjs-module-lexer: 1.4.3
       devalue: 5.5.0
-      miniflare: 4.20250906.0
+      miniflare: 4.20250906.0(patch_hash=zs7qk7eum75hpw5ttro5wr4vea)
       semver: 7.7.3
       vitest: 2.1.9(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)
       wrangler: 4.35.0(@cloudflare/workers-types@4.20251202.0)
@@ -9354,7 +9359,7 @@ snapshots:
       birpc: 0.2.14
       cjs-module-lexer: 1.4.3
       devalue: 5.5.0
-      miniflare: 4.20250906.0
+      miniflare: 4.20250906.0(patch_hash=zs7qk7eum75hpw5ttro5wr4vea)
       semver: 7.7.3
       vitest: 3.0.4(@types/debug@4.1.12)(@types/node@24.10.1)(lightningcss@1.30.2)(terser@5.16.9)
       wrangler: 4.35.0(@cloudflare/workers-types@4.20251202.0)
@@ -14373,7 +14378,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  miniflare@4.20250906.0:
+  miniflare@4.20250906.0(patch_hash=zs7qk7eum75hpw5ttro5wr4vea):
     dependencies:
       '@cspotcode/source-map-support': 0.8.1
       acorn: 8.14.0
@@ -16117,7 +16122,7 @@ snapshots:
       '@cloudflare/unenv-preset': 2.7.3(unenv@2.0.0-rc.21)(workerd@1.20250906.0)
       blake3-wasm: 2.1.5
       esbuild: 0.25.4
-      miniflare: 4.20250906.0
+      miniflare: 4.20250906.0(patch_hash=zs7qk7eum75hpw5ttro5wr4vea)
       path-to-regexp: 6.3.0
       unenv: 2.0.0-rc.21
       workerd: 1.20250906.0
