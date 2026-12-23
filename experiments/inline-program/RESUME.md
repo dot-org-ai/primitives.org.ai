@@ -6404,3 +6404,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact RPC `60d988d4` / P unchanged `064c7f14b1563319ae94a60f2156e513bf310d3f`; both held files match `2d2c2f6e5901866e883423237bab10c8059f04ce` byte-for-byte. Independent Node/Bun **10/10** across the same four archived files, no skips, no broad.
 - **37 paired cases**, 30 binding (same scalar reason, separate next/default/return origin and close count), three sync generator consumer cases (accepted done:false leaves frame suspended, authored later next resumes retained return, first-next and portable-only cleanup throw separate), four explicit async request cases (request 2 owns cleanup and 3 its later settlement; authored and injected 6 differ; rejected cleanup overrides). Evidence-only, no changed runtime/wire/authority and no broader completion proof.
+
+### Independent parked owned delegate Throw audit
+
+- Exact P `8bdf4207b21a62c8e667db81c2b280d7b490eb06` / R `e02cd9e3536b19273b43c94ff7d7d93acfdec9a0`. Both held files match `e7150ac94534aacf8865ae14eb003f340174a00d` byte-for-byte. Independent immutable archives Node/Bun **23/23** each across same eight files, no skips; no broad duplicate.
+- Existing source/plan path and old ordinary interface exercised unchanged. Exact native public and normalized portable pair distinguish child handle and parked pending injected Return9, overriding Throw17 on same child, no delegated result binding/tail, next own undefined/done:true; normal foil resumes 9 and outer tail returns10. Wrong phase/owner/payload, generic throw route, repeated throw and out-of-profile bytes fail without effects, no invalid guest execution. New parked route is narrow evidence only, not general yield-star/catch authority.
