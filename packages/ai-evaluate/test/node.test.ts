@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { describe, it, expect, vi, afterAll } from 'vitest'
 import type * as MiniflareModule from 'miniflare'
-import type { EvaluateResult } from '../src/types.js'
+import type { EvaluateResult, SandboxEnv } from '../src/types.js'
 
 /** What each Miniflare host did, in order: a host is started once and then reused */
 const hostEvents = vi.hoisted((): string[] => [])
@@ -435,6 +435,32 @@ describe('ai-evaluate/node', () => {
       expect(result.value).toContain('fetch blocked')
     })
 
+    // JSON drops these on the way to the host, which would then see no `fetch` at all: open
+    it('refuses a fetch that is not a FetchConfig, as the Workers entry does', async () => {
+      const node = await import('../src/node.js')
+      const workers = await import('../src/evaluate.js')
+      const loader = { get: () => expect.unreachable('the script must not be loaded') }
+      const values = [
+        () => null,
+        Symbol('no'),
+        { toJSON: () => undefined },
+        [() => 'a.com'],
+        'a.com',
+      ]
+      for (const value of values) {
+        const options = { script: 'return 1', fetch: value as unknown as string[] }
+        for (const result of [
+          await node.evaluate(options),
+          await workers.evaluate(options, { loader } as unknown as SandboxEnv),
+        ]) {
+          expect(result).toMatchObject({
+            success: false,
+            error: 'fetch must be true, false, null or an array of host patterns',
+          })
+        }
+      }
+    })
+
     it("enforces a fetch allowlist through the host worker's OutboundGateway", async () => {
       // The Miniflare host is src/host-worker.ts, which exports the gateway,
       // so the allowlist is enforced locally exactly as on Cloudflare: by the
@@ -737,10 +763,10 @@ describe('ai-evaluate/node', () => {
       'missing-miniflare.ts'
     )
 
-    async function runFixture(failure: 'missing' | 'broken') {
+    async function runFixture(failure: 'missing' | 'broken' | 'no-zstd' | 'none', node = '') {
       const { stdout } = await execFileAsync(process.execPath, ['--import', 'tsx', fixture], {
         cwd: join(dirname(fixture), '..', '..'),
-        env: { ...process.env, MINIFLARE_FAILURE: failure },
+        env: { ...process.env, MINIFLARE_FAILURE: failure, NODE_VERSION_SHOWN: node },
         timeout: 20_000,
       })
       return JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as {
@@ -760,6 +786,21 @@ describe('ai-evaluate/node', () => {
         // What is missing and why, then the resolver's own message
         expect(result.error).toContain(MINIFLARE_UNAVAILABLE_ERROR)
         expect(result.error).toContain("Cannot find package 'miniflare'")
+      }
+    })
+
+    it('runs on an old Node on which miniflare works', async () => {
+      const { shared, explicit } = await runFixture('none', '22.15.0')
+      expect([shared.value, explicit.value]).toEqual([2, 2])
+    })
+
+    it.each(['22.12.0', '23.0.0'])('names Node %s when miniflare fails on it', async (node) => {
+      const { MINIFLARE_UNAVAILABLE_ERROR } = await import('../src/node.js')
+      const { shared, explicit } = await runFixture('no-zstd', node)
+      for (const result of [shared, explicit]) {
+        expect(result.success).toBe(false)
+        expect(result.error).toContain(`${MINIFLARE_UNAVAILABLE_ERROR} (running Node ${node}): `)
+        expect(result.error).toContain("reading 'bind'")
       }
     })
 

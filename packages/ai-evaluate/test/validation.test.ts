@@ -112,7 +112,13 @@ describe('validation', () => {
       })
 
       it('rejects a string, an object, or a list with a non-host entry (fail closed, not open)', () => {
-        for (const fetch of ['a.com', {}, [''], ['a.com', 1], ['a b.com']]) {
+        const lostInJson = [
+          () => null,
+          Symbol('a.com'),
+          [() => 'a.com'],
+          { toJSON: () => undefined },
+        ]
+        for (const fetch of ['a.com', 0, {}, [''], ['a.com', 1], ['a b.com'], ...lostInJson]) {
           expect(() =>
             validateOptions({ script: 'return 1', fetch: fetch as unknown as string[] })
           ).toThrow('fetch must be true, false, null or an array of host patterns')

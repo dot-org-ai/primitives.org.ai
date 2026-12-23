@@ -35,10 +35,22 @@
  * made, never ai-evaluate's process-wide host.
  */
 
-import type { EvaluateOptions, EvaluateResult, SandboxEnv } from 'ai-evaluate'
+import type { EvaluateOptions, EvaluateResult, FetchConfig, SandboxEnv } from 'ai-evaluate'
 import type { LocalRuntime } from 'ai-evaluate/node'
 
 export type { SandboxEnv } from 'ai-evaluate'
+
+/**
+ * Throws, with the error of ai-evaluate, unless `fetch` is `undefined` or a `FetchConfig`. For the
+ * places that keep a definition: a function or a symbol would be lost in storage, and without
+ * `fetch` the network is open. (A copy, because `ai-evaluate` is only loaded to run code.)
+ */
+export function assertFetchConfig(fetch: unknown): asserts fetch is FetchConfig | undefined {
+  if (fetch === undefined || fetch === null || typeof fetch === 'boolean') return
+  const isHost = (host: unknown) => typeof host === 'string' && host !== '' && !/\s/.test(host)
+  if (Array.isArray(fetch) && fetch.every(isHost)) return
+  throw new Error('fetch must be true, false, null or an array of host patterns')
+}
 
 /** The local runtime behind the Node fallback, once the Node path has been used */
 let localRuntime: LocalRuntime | null = null

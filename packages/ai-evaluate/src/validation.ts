@@ -79,6 +79,9 @@ export function isReservedModuleName(name: string): boolean {
   )
 }
 
+/** The error for a `fetch` that is not a `FetchConfig` */
+export const INVALID_FETCH_ERROR = 'fetch must be true, false, null or an array of host patterns'
+
 /** Whether `value` is a well-formed `FetchConfig`: a boolean, null, or host patterns */
 export function isFetchConfig(value: unknown): value is FetchConfig {
   if (value === null || typeof value === 'boolean') return true
@@ -145,7 +148,7 @@ export function validateOptions(options: EvaluateOptions): void {
   // open to "allow all": the option reaches the host worker as JSON, so the
   // type is no protection for the caller
   if (options.fetch !== undefined && !isFetchConfig(options.fetch)) {
-    throw new ValidationError('fetch must be true, false, null or an array of host patterns')
+    throw new ValidationError(INVALID_FETCH_ERROR)
   }
 
   if (options.outboundRpc !== undefined && typeof options.outboundRpc !== 'function') {

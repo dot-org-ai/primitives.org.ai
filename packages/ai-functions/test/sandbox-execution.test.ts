@@ -19,6 +19,8 @@
  * nothing — it only spies to prove the model is never touched.
  */
 
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 
 // Spy targets for Path A: prove no model is consulted on the deterministic path.
@@ -157,5 +159,135 @@ describe('Path B — generateAndRunCode: generate → run → test → return', 
     await expect(
       generateAndRunCode({ name: 'bad', args: { x: '(number)' }, includeTests: false }, { x: 1 })
     ).rejects.toThrow(/runtime boom/)
+  })
+}, 60000)
+
+describe('the network of the code', () => {
+  const reach = async (run: (body: string) => Promise<unknown>) => {
+    let requests = 0
+    const server = createServer((_, response) => {
+      requests++
+      response.end('reached')
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const { port } = server.address() as AddressInfo
+    try {
+      const value = await run(`return (await fetch('http://127.0.0.1:${port}/')).text()`).catch(
+        (error: Error) => error.message
+      )
+      return { value, requests }
+    } finally {
+      server.close()
+    }
+  }
+  const blocked = { value: expect.stringContaining('not permitted'), requests: 0 }
+
+  it('follows `fetch` in a code function, also after it was stored', async () => {
+    const { defineFunction } = await import('../src/function-registry.js')
+    const { createDigitalObjectsRegistry } = await import('../src/digital-objects-registry.js')
+    const { createMemoryProvider } = await import('digital-objects')
+    const define = (code: string, options: object) =>
+      defineFunction({ type: 'code', name: 'get', args: {}, code, ...options })
+    expect(await reach((code) => define(code, {}).call({}))).toEqual({
+      value: 'reached',
+      requests: 1,
+    })
+    expect(await reach((code) => define(code, { fetch: false }).call({}))).toEqual(blocked)
+    expect(await reach((code) => define(code, { fetch: ['example.com'] }).call({}))).toMatchObject({
+      requests: 0,
+    })
+
+    const registry = await createDigitalObjectsRegistry({ provider: createMemoryProvider() })
+    const stored = async (code: string) => {
+      await registry.setAsync('get', define(code, { fetch: false }))
+      const { definition } = (await registry.getAsync('get'))!
+      return defineFunction(definition).call({})
+    }
+    expect(await reach(stored)).toEqual(blocked)
+  })
+
+  it('follows the newest definition, also after a restart', async () => {
+    const { defineFunction } = await import('../src/function-registry.js')
+    const { createDigitalObjectsRegistry } = await import('../src/digital-objects-registry.js')
+    const { createMemoryProvider } = await import('digital-objects')
+    const redefine = (first: object, second: object) => async (code: string) => {
+      const provider = createMemoryProvider()
+      const registry = await createDigitalObjectsRegistry({ provider })
+      const define = (options: object) =>
+        defineFunction({ type: 'code', name: 'get', args: {}, code, ...options })
+      await registry.setAsync('get', define(first))
+      await registry.setAsync('get', define(second))
+      const here = await registry.get('get')!.call({})
+      const restarted = await createDigitalObjectsRegistry({ provider })
+      const { definition } = (await restarted.getAsync('get'))!
+      expect(definition).toEqual(define(second).definition)
+      return [here, await defineFunction(definition).call({})]
+    }
+    expect(await reach(redefine({ fetch: false }, {}))).toEqual({
+      value: ['reached', 'reached'],
+      requests: 2,
+    })
+    expect(await reach(redefine({}, { fetch: false }))).toEqual(blocked)
+  })
+
+  it('refuses to store or run a `fetch` that is not a boolean, null or a list of hosts', async () => {
+    const { defineFunction } = await import('../src/function-registry.js')
+    const { createDigitalObjectsRegistry } = await import('../src/digital-objects-registry.js')
+    const { createMemoryProvider } = await import('digital-objects')
+    const registry = await createDigitalObjectsRegistry({ provider: createMemoryProvider() })
+    const error = 'fetch must be true, false, null or an array of host patterns'
+    for (const value of [() => null, Symbol('no'), 'a.com', 'default', {}, ['']]) {
+      const fetch = value as unknown as false
+      const fn = defineFunction({ type: 'code', name: 'get', args: {}, code: 'return 1', fetch })
+      await expect(fn.call({})).rejects.toThrow(error)
+      await expect(registry.setAsync('get', fn)).rejects.toThrow(error)
+      expect(() => registry.set('get', fn)).toThrow(error)
+      expect(await registry.hasAsync('get')).toBe(false)
+    }
+  })
+
+  it('follows `fetch` in define(name, args)', async () => {
+    const gen = await import('../src/generate.js')
+    const { define } = await import('../src/primitives.js')
+    const { functions } = await import('../src/function-registry.js')
+    const author = (code: string) =>
+      vi.spyOn(gen, 'generateObject').mockResolvedValue({
+        object: { type: 'code', description: 'Get it', returnType: 'The text', code },
+      } as Awaited<ReturnType<typeof gen.generateObject>>)
+    const run = (options?: { fetch?: false }) => async (code: string) => {
+      functions.delete('getIt')
+      author(code)
+      return (await define('getIt', {}, options)).call({})
+    }
+    try {
+      expect(await reach(run())).toEqual({ value: 'reached', requests: 1 })
+      // Already defined without a limit: the old function must not pass for a limited one
+      await expect(define('getIt', {}, { fetch: false })).rejects.toThrow(/already defined/)
+      expect(await reach(run({ fetch: false }))).toEqual(blocked)
+      expect(await define('getIt', {}, { fetch: null })).toBe(functions.get('getIt'))
+      expect(await define('getIt', {})).toBe(functions.get('getIt'))
+
+      const model = author('return 1')
+      model.mockClear()
+      const fetch = (() => null) as unknown as false
+      await expect(define('other', {}, { fetch })).rejects.toThrow(/fetch must be true, false/)
+      expect(model).not.toHaveBeenCalled()
+    } finally {
+      functions.delete('getIt')
+    }
+  })
+
+  it('follows `fetch` in generateAndRunCode()', async () => {
+    const gen = await import('../src/generate.js')
+    const { generateAndRunCode } = await import('../src/function-registry.js')
+    const run = (options: object) => (body: string) => {
+      vi.spyOn(gen, 'generateObject').mockResolvedValue({
+        object: { code: `export async function get() { ${body} }` },
+      } as Awaited<ReturnType<typeof gen.generateObject>>)
+      const definition = { name: 'get', args: {}, includeTests: false, ...options }
+      return generateAndRunCode(definition).then(({ value }) => value)
+    }
+    expect(await reach(run({}))).toEqual({ value: 'reached', requests: 1 })
+    expect(await reach(run({ fetch: false }))).toEqual(blocked)
   })
 }, 60000)

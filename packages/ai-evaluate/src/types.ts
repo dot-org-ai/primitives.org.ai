@@ -28,7 +28,9 @@ export interface SDKConfig {
 }
 
 /**
- * Network access configuration
+ * Network access configuration. Without it, a script can reach the whole network of the host. For
+ * `ai-evaluate/node`, that includes `localhost` and the private network of your machine, so use
+ * `false` or a list for code that you do not trust.
  *
  * @example
  * fetch: true           // allow all (default)
@@ -178,7 +180,7 @@ export interface EvaluateOptions {
   /**
    * Network access control, enforced by the runtime as the loaded worker's
    * `globalOutbound` - never by code inside the isolate:
-   * - true: allow all (default)
+   * - true: allow all (default), for `ai-evaluate/node` also `localhost` and the private network
    * - false/null: block all (`globalOutbound: null`; `fetch()` rejects with
    *   the runtime's own message)
    * - string[]: allowlist of hosts (wildcards: '*.example.com'), served by

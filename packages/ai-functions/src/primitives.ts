@@ -45,6 +45,7 @@ import type { FunctionOptions } from './template.js'
 import { completeText } from './output-limit.js'
 import type {
   AgenticFunctionDefinition,
+  AutoDefineOptions,
   AutoDefineResult,
   CodeFunctionDefinition,
   DefinedFunction,
@@ -60,6 +61,7 @@ import {
   functions,
   generateCode,
 } from './function-registry.js'
+import { assertFetchConfig } from './sandbox.js'
 
 // ============================================================================
 // Types
@@ -805,7 +807,8 @@ export const review = createHumanRequestFunction<{
  */
 async function analyzeFunction(
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  { fetch }: AutoDefineOptions
 ): Promise<AutoDefineResult> {
   // Convert camelCase/snake_case to readable name
   const readableName = name
@@ -910,6 +913,7 @@ Determine:
         language: 'typescript' as const,
         instructions: analysis.instructions,
         code: authored,
+        ...(fetch !== undefined && { fetch }),
       }
       break
     }
@@ -986,6 +990,10 @@ function inferArgsSchema(
   return schema
 }
 
+/** The same text for a `fetch` with the same effect: no value is `true`, and `null` is `false` */
+const networkOf = (fetch: AutoDefineOptions['fetch'] = true): string =>
+  JSON.stringify(fetch ?? false)
+
 /**
  * Auto-define a function based on its name and arguments, or define with explicit definition
  *
@@ -994,12 +1002,16 @@ function inferArgsSchema(
  * - What it should return
  * - How it should be implemented
  *
- * When called with a FunctionDefinition, creates the function directly.
+ * If it is a code function, a model writes the code, and by default that code can reach the network.
+ * `{ fetch: false }` as the third argument prevents that. The `ai` proxy has no such option.
  *
  * @example
  * ```ts
  * // Auto-define from name and example args
  * const planTrip = await define('planTrip', { destination: 'Tokyo', travelers: 2 })
+ *
+ * // If a model writes code for it, that code gets no network
+ * const addTax = await define('addTax', { amount: 100, rate: 0.2 }, { fetch: false })
  *
  * // Or define explicitly
  * const summarize = define.generative({
@@ -1019,16 +1031,31 @@ function inferArgsSchema(
  */
 async function autoDefineImpl(
   name: string,
-  args: Record<string, unknown>
+  args: Record<string, unknown>,
+  options: AutoDefineOptions = {}
 ): Promise<DefinedFunction> {
+  assertFetchConfig(options.fetch)
+
   // Check if already defined
   const existing = functions.get(name)
   if (existing) {
+    const { definition } = existing
+    if (
+      options.fetch !== undefined &&
+      definition.type === 'code' &&
+      definition.handler === undefined &&
+      networkOf(definition.fetch) !== networkOf(options.fetch)
+    ) {
+      throw new Error(
+        `Function '${name}' is already defined with another \`fetch\`. ` +
+          `Delete it first with functions.delete('${name}'), or use another name.`
+      )
+    }
     return existing
   }
 
   // Analyze and define the function
-  const { definition } = await analyzeFunction(name, args)
+  const { definition } = await analyzeFunction(name, args, options)
 
   // Create the defined function
   const definedFn = createDefinedFunction(definition)

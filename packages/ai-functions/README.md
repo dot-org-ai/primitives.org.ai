@@ -517,6 +517,31 @@ await calculateTax.call({ amount: 100, rate: 0.2 }) // => 20
 >
 > The `generate('code', prompt)` primitive is unchanged — it is a string-prompt code-authoring helper, distinct from the `FunctionDefinition` union.
 
+#### Network access of the code
+
+An inline `code` body, and the code that a model writes for `generateAndRunCode()`, run in the sandbox of [`ai-evaluate`](../ai-evaluate). **By default they can reach the network.** On Node, that includes `localhost` and the private network of your machine. Set `fetch: false` for code that you do not trust, or give a list of hosts:
+
+```typescript
+import { generateAndRunCode } from 'ai-functions'
+
+const { value } = await generateAndRunCode(
+  { name: 'fib', args: { n: '(number)' }, fetch: false }, // or ['api.example.com']
+  { n: 10 }
+)
+```
+
+`define(name, args)` can also decide on a code function, for which a model writes the code. Give `fetch` as the third argument:
+
+```typescript
+const addTax = await define('addTax', { amount: 100, rate: 0.2 }, { fetch: false })
+```
+
+If `addTax` is already defined as a code function with another `fetch`, this throws. The smart proxy (`aiProxy.addTax({ … })`) defines functions in the same way, but has no such option: there, the code gets the default network, unless you call `define()` with `fetch` first.
+
+A `handler` is your own function: it does not run in the sandbox, and `fetch` has no effect on it.
+
+`createDigitalObjectsRegistry()` stores `fetch` with the function. When you store a function again, the new definition counts, also after a restart: without `fetch`, the code can reach the network, even if the older definition had `fetch: false`.
+
 ## API Reference
 
 ### Smaller Entries

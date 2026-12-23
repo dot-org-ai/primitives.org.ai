@@ -21,6 +21,7 @@
 
 import type { DigitalObjectsProvider, Thing, Action } from 'digital-objects'
 
+import { assertFetchConfig } from './sandbox.js'
 import type {
   FunctionRegistry,
   DefinedFunction,
@@ -68,6 +69,8 @@ export interface StoredFunctionDefinition {
   /** Inline deterministic code body for a `code` function (handlers are not persistable). */
   code?: string
   language?: string
+  /** What the inline `code` may reach over the network. `'default'`: the definition does not say */
+  fetch?: CodeFunctionDefinition['fetch'] | 'default'
   instructions?: string
   /** @deprecated Legacy code-authoring fields; retained only for back-compat reads. */
   includeTests?: boolean
@@ -137,6 +140,7 @@ function definitionToData(definition: FunctionDefinition): StoredFunctionDefinit
   switch (definition.type) {
     case 'code': {
       const codeDef = definition as CodeFunctionDefinition
+      assertFetchConfig(codeDef.fetch)
       // A `handler` is a live function reference and cannot be persisted; only
       // an inline `code` body round-trips. Definitions stored with a handler
       // (no `code`) must be re-supplied with their handler when reloaded.
@@ -144,6 +148,8 @@ function definitionToData(definition: FunctionDefinition): StoredFunctionDefinit
         ...base,
         ...(codeDef.code !== undefined && { code: codeDef.code }),
         ...(codeDef.language !== undefined && { language: codeDef.language }),
+        // Always written: an update merges, so the `fetch` of an older definition would stay
+        fetch: codeDef.fetch === undefined ? 'default' : codeDef.fetch,
         ...(codeDef.instructions !== undefined && { instructions: codeDef.instructions }),
       }
     }
@@ -203,6 +209,7 @@ function dataToDefinition(data: StoredFunctionDefinition): FunctionDefinition {
       if (data.language !== undefined)
         (def as { language: CodeFunctionDefinition['language'] }).language =
           data.language as CodeFunctionDefinition['language']
+      if (data.fetch !== undefined && data.fetch !== 'default') def.fetch = data.fetch
       if (data.instructions !== undefined)
         (def as { instructions: string }).instructions = data.instructions
       return def
@@ -471,6 +478,9 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
    * Store a function definition
    */
   set(name: string, fn: DefinedFunction): void {
+    // Throws for a definition that cannot be stored, which would only be logged below
+    definitionToData(fn.definition)
+
     // Store in cache for immediate access
     this.functionCache.set(name, fn)
 

@@ -77,7 +77,10 @@ export interface ReplSessionConfig {
   prelude?: string
   /** Timeout for each evaluation in milliseconds */
   timeout?: number
-  /** Allow network access */
+  /**
+   * Allow network access (default: true). In the local host, that includes `localhost` and the
+   * private network of your machine.
+   */
   allowNetwork?: boolean
   /**
    * Identity of the sandbox whose facet holds the session's variables. Two

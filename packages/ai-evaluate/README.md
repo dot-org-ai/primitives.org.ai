@@ -5,7 +5,8 @@
 Runtime sandboxed execution of AI-generated (or otherwise untrusted) code in V8 isolates, backed by Cloudflare Workers `worker_loaders` in production and Miniflare locally.
 
 > **Upgrading from 2.x?** 3.0 runs the same `evaluate()` locally and in
-> production, requires Node >= 22 and Miniflare 5, drops the `LOADER` / `TEST`
+> production, requires Node >= 22 (>= 22.19 and Miniflare 5 for
+> `ai-evaluate/node`), drops the `LOADER` / `TEST`
 > env aliases and the miniflare-pool API, and enforces fetch allowlists with a
 > host-side gateway. See [MIGRATION.md](./MIGRATION.md) for every breaking
 > change and what to do about it.
@@ -30,7 +31,7 @@ What if you could run any code with confidence?
 
 ## The Solution
 
-`ai-evaluate` runs untrusted code in V8 isolates with zero access to your system. No file system. No network (by default). No risk.
+`ai-evaluate` runs untrusted code in V8 isolates with zero access to your system. No file system, and no network if you say `fetch: false`.
 
 ```typescript
 // Before: Dangerous eval
@@ -39,8 +40,8 @@ const result = eval(userCode) // Could do ANYTHING
 // After: Sandboxed execution
 import { evaluate } from 'ai-evaluate'
 
-const result = await evaluate({ script: userCode }, env)
-// Runs in isolated V8 context - your system is protected
+const result = await evaluate({ script: userCode, fetch: false }, env)
+// Runs in isolated V8 context, without network - your system is protected
 ```
 
 ## Quick Start
@@ -132,7 +133,7 @@ export { OutboundGateway, SandboxHost } from 'ai-evaluate/worker'
 
 export default {
   async fetch(request: Request, env: Env) {
-    const result = await evaluate({ script: '1 + 1' }, env)
+    const result = await evaluate({ script: 'return 1 + 1' }, env)
     return Response.json(result)
     // { success: true, value: 2, logs: [], duration: 5 }
   },
@@ -159,15 +160,16 @@ version that ai-evaluate is tested with, `5.20261217.1`. Miniflare changes how a
 worker is described between releases of 5.x, and each release brings another
 `workerd`, so a range could break local evaluation without a change here. If you
 name `miniflare` in your own package.json, use the same version. Miniflare 5
-declares `engines.node >= 22.19.0`, so on older Node your package manager skips
-the optional dependency at install time and the first `evaluate()` fails with
+declares `engines.node >= 22.19.0` (on Node 23, it needs 23.8), so on older Node
+your package manager can skip the optional dependency at install time, and the
+first `evaluate()` fails with
 `MINIFLARE_UNAVAILABLE_ERROR` (exported from `ai-evaluate/node`) saying so.
 The `.` export runs inside Workers and is unaffected.
 
 ```typescript
 import { evaluate, dispose } from 'ai-evaluate/node'
 
-const result = await evaluate({ script: '1 + 1' })
+const result = await evaluate({ script: 'return 1 + 1' })
 // { success: true, value: 2, logs: [], duration: 50 }
 
 await dispose() // optional: release the process-wide host worker early (test teardown)
@@ -621,7 +623,7 @@ import { createEvaluator } from 'ai-evaluate'
 export default {
   async fetch(request, env) {
     const sandbox = createEvaluator(env)
-    const result = await sandbox({ script: '1 + 1' })
+    const result = await sandbox({ script: 'return 1 + 1' })
     return Response.json(result)
   },
 }
@@ -768,6 +770,7 @@ const result = await evaluate(
       })
     })
   `,
+    fetch: false, // Users' code gets no network
   },
   env
 )
@@ -926,7 +929,7 @@ interface ReplSessionConfig {
   sdk?: SDKConfig | boolean // Enable platform primitives ($, db, ai)
   prelude?: string // Module code every eval runs with (its exports are in scope)
   timeout?: number // Eval timeout in ms (default: 5000)
-  allowNetwork?: boolean // Allow fetch (default: true)
+  allowNetwork?: boolean // Allow fetch, locally also to localhost (default: true)
   sandboxId?: string // Sandbox holding the session's variables (default: random, dropped on close)
 }
 ```
@@ -964,6 +967,10 @@ console.log(result.value) // 7
 | Dependencies      | `dependencies` come from the npm registry via `@cloudflare/worker-bundler` (esm.sh only as fallback); `imports` accept bare package names and http(s) URLs only (`file:` and other schemes are rejected)                                                                                                                                                                  |
 
 ### Network Access Control
+
+**Without the `fetch` option, a script can reach the network.** With
+`ai-evaluate/node`, that includes `localhost` and the private network of your
+machine. Use `fetch: false` or an allowlist for code that you do not trust.
 
 ```typescript
 // Allow all network (default)
@@ -1058,7 +1065,7 @@ Ensure your wrangler.jsonc has the worker_loaders config and you're passing `env
 ```
 
 ```typescript
-await evaluate({ script: code }, env) // Don't forget env!
+await evaluate({ script: code, fetch: false }, env) // Don't forget env!
 ```
 
 ## Exports

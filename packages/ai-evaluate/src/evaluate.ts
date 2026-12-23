@@ -1067,7 +1067,7 @@ async function runWorker(
  * export default {
  *   async fetch(request, env) {
  *     const sandbox = createEvaluator(env)
- *     const result = await sandbox({ script: '1 + 1' })
+ *     const result = await sandbox({ script: 'return 1 + 1' })
  *     return Response.json(result)
  *   }
  * }

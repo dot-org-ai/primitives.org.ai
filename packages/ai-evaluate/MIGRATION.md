@@ -72,9 +72,10 @@ interface Env {
 ```
 
 A host env that only has `LOADER` now fails with
-`Sandbox requires worker_loaders binding \`loader\``(an error result, before
-any loader call). The`SandboxEnv`type no longer has the uppercase keys, so
-this is a type error as well as a runtime one.`ai-functions`' `runInSandbox`follows: an env without`env.loader` takes the Node fallback.
+`` Sandbox requires worker_loaders binding `loader` `` (an error result, before
+any loader call). The `SandboxEnv` type no longer has the uppercase keys, so
+this is a type error as well as a runtime one. `ai-functions`' `runInSandbox`
+follows: an env without `env.loader` takes the Node fallback.
 
 ### 2. Local runtime: one Miniflare 5 host, no pool API
 

@@ -57,6 +57,7 @@ export type {
   FunctionDefinition,
   DefinedFunction,
   FunctionRegistry,
+  AutoDefineOptions,
   AutoDefineResult,
   SandboxEnv,
 } from './types.js'
