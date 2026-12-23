@@ -201,9 +201,16 @@ export type WorkflowFn<TResult = unknown, TInput = unknown> = (
  * synchronous from the adapter's perspective).
  */
 export interface StepConfig {
-  /** Maximum total attempts including the first. Default: adapter-specific (typically 1). */
+  /**
+   * Retries of a failing step. Without it, the adapters in this process call the step once. The
+   * Cloudflare adapter leaves it to Workflows, which calls it up to 6 times: 5 retries, 10 seconds
+   * apart at first, then twice as long each time. Set it if a call costs money.
+   */
   retries?: {
-    /** Total attempts (>= 1). */
+    /**
+     * Total attempts (>= 1) for the adapters in this process. The Cloudflare adapter passes it to
+     * Workflows, which counts retries: there 3 means up to 4 calls, and 0 means one.
+     */
     limit: number
     /** Delay between attempts. String forms: '1 second', '500ms'. */
     delay?: string | number

@@ -1028,7 +1028,7 @@ await db.Trip.create({ seenHint: 'Indian' }) // No equal name: `seen` stays empt
 - So a hint with another text of a named record, such as the email address of a `Customer: { name, email }`, does not find it: `~>` creates a record and `<~` stays empty. Look it up with `find({ email })` and pass its id.
 - Without a hint, or with a blank one, nothing is looked for. The prompt of the field is not used.
 - Thresholds such as `~>Country(0.9)` and `$fuzzyThreshold` do not apply, and no `$score` is stored.
-- If several records match, the oldest is linked, or the one with the lowest id if the provider does not return `createdAt`. A union takes the first of its types that has a match. A `<~` list takes every match of each hint, of all types.
+- If several records match, the oldest is linked, or the one with the lowest id if the provider does not return `createdAt`. A union takes the first of its types that has a match. A type without a name field counts here too, with any of its texts, so put it last. A `<~` list takes every match of each hint, of all types.
 - Each hint costs one `search()` per type, and more if 100 or more records contain the hint, because all of them are read. No provider has an index for this. Postgres, ClickHouse, `DatabaseDO` and digital-objects scan the type and send the records that contain the hint, and the RDB adapter reads the whole type. A hint without a part that every provider can search for, such as `Ελλάδα`, reads the whole type everywhere.
 
 **Explicit Search Methods**: When you need semantic search but it's unavailable, the methods throw with helpful alternatives:

@@ -349,12 +349,18 @@ describe('StepContext', () => {
       expect(result.retriesLimit).toBe(5)
     })
 
-    it('exposes retries as 0 when no retry config provided', async () => {
+    it('exposes the 5 retries of Workflows when no retry config provided', async () => {
       const instance = await getWorkflowInstance('no-retries-test-1')
 
       const result = await runWorkflow<{ retriesLimit: number }>(instance)
 
-      expect(result.retriesLimit).toBe(0)
+      expect(result.retriesLimit).toBe(5)
+    })
+
+    it('numbers the calls of a step, which are as many as its metadata says', async () => {
+      const instance = await getWorkflowInstance('default-retries-test-1')
+
+      expect(await runWorkflow(instance)).toEqual({ attempts: [1, 2, 3, 4, 5, 6], retries: 5 })
     })
   })
 
