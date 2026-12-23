@@ -6771,3 +6771,7 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `e114493dfc1c8c5049025e5bddc58d3fabb659e7` / unchanged P `2af543370d4061205893b93af6c10270f259b8e9`; independent archive Node/Bun **6/6** each four precise files, no skips/broad, generated cases inert. Earlier observed for-in scoped 6/6 remains the only proven footer on that exact prior audit (its interrupted broad has no recorded terminal).
 - Actual source compiler confirms AST and declaration palette, matching captured formal p0 and callable p1, identical-declaration coupled shadow vs distinct body name and no-var formal write. Maps the 15 additional exact proven color variants onto three preexisting role plans/digests; erased/actual-emitted rails agree; 90 unrelated role variants stay denied. No textual rewrite or generated execution, no TS admission on this JS lowerer, no runtime/decoder/transport change. Exact original runtime/native fixtures remain separate and unaffected.
+
+### Parameter alpha canonicalization broad provenance
+
+- Exact R `e114493dfc1c8c5049025e5bddc58d3fabb659e7` / P `2af543370d4061205893b93af6c10270f259b8e9` scoped broad **1640/1641** across 667 files (412.00s), sole historical authored-mock provenance classifier failure. No rerun/other inference.
