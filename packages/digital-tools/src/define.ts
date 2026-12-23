@@ -8,6 +8,7 @@
  */
 
 import { isZodSchema, type JSONSchema } from 'ai-functions'
+import { zodToJsonSchema } from 'zod-to-json-schema'
 import type {
   AnyTool,
   Tool,
@@ -34,16 +35,21 @@ export class ToolNotConfiguredError extends Error {
 }
 
 /**
- * Convert a schema to JSON Schema format
+ * Convert a schema to JSON Schema format. A Zod schema gives what the caller must send,
+ * before defaults and transforms.
  */
-function toJSONSchema(schema: Schema): JSONSchema {
+function toJSONSchema(schema: Schema, toolId: string): JSONSchema {
   if (isZodSchema(schema)) {
-    // For Zod schemas, we'd use zod-to-json-schema in production
-    // For now, return a basic representation
-    return {
-      type: 'object',
-      description: 'Zod schema (convert with zod-to-json-schema)',
+    if ('_zod' in schema) {
+      throw new Error(
+        `The input of the tool "${toolId}" is a schema of Zod 4, which cannot be converted here. Pass z.toJSONSchema(schema, { io: 'input' }) instead.`
+      )
     }
+    const { $schema: _, ...jsonSchema } = zodToJsonSchema(schema, {
+      $refStrategy: 'none',
+      pipeStrategy: 'input',
+    }) as JSONSchema
+    return jsonSchema
   }
   return schema as JSONSchema
 }
@@ -51,8 +57,8 @@ function toJSONSchema(schema: Schema): JSONSchema {
 /**
  * Convert a schema definition to tool parameters
  */
-function schemaToParameters(schema: Schema): ToolParameter[] {
-  const jsonSchema = toJSONSchema(schema)
+function schemaToParameters(schema: Schema, toolId: string): ToolParameter[] {
+  const jsonSchema = toJSONSchema(schema, toolId)
 
   if (jsonSchema.type !== 'object' || !jsonSchema.properties) {
     // Single parameter
@@ -121,7 +127,7 @@ export function defineTool<TInput, TOutput>(
     ...(options.frame !== undefined && { frame: options.frame }),
     ...(options.auth !== undefined && { auth: options.auth }),
     ...(options.pricing !== undefined && { pricing: options.pricing }),
-    parameters: schemaToParameters(options.input),
+    parameters: schemaToParameters(options.input, options.id),
     ...(options.output && {
       output: {
         description: 'Tool output',
