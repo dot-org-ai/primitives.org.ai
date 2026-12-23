@@ -14,5 +14,5 @@ A result has no value that the service did not give, so these fields are now opt
 
 - **Breaking:** `paymentMethod` of a payment. Stripe returned `unknown`.
 - **Breaking:** `createdAt` of a CRM contact, deal and activity, and `updatedAt` of a contact and deal. HubSpot returned the time of the call.
-- **Breaking:** `hostId` of a meeting. Jitsi returned `default-host` if you configured none.
+- **Breaking:** `hostId` of a meeting. Jitsi returned `default-host` if you configured none, and Teams and Google Meet an empty text if the service named none.
 - **Breaking:** `timeZone` of a calendar. Cal.com returned `UTC`.

@@ -4,7 +4,9 @@ import { createMixpanelProvider, createShopifyProvider } from '../src/providers/
 import { createCalComProvider } from '../src/providers/calendar/cal-com.js'
 import { createHubSpotProvider } from '../src/providers/crm/hubspot.js'
 import { createStripeProvider } from '../src/providers/finance/stripe.js'
+import { createGoogleMeetProvider } from '../src/providers/video-conferencing/google-meet.js'
 import { createJitsiProvider } from '../src/providers/video-conferencing/jitsi.js'
+import { createTeamsProvider } from '../src/providers/video-conferencing/teams.js'
 
 const realFetch = globalThis.fetch
 const fetch = vi.fn<(url: URL | string, init?: RequestInit) => Promise<Response>>()
@@ -96,6 +98,28 @@ it('Jitsi names a host only if it is configured', async () => {
   }
   expect(await meet({})).not.toHaveProperty('hostId')
   expect(await meet({ hostId: 'ann' })).toMatchObject({ hostId: 'ann' })
+})
+
+it('Teams and Google Meet give no host if the service gives none', async () => {
+  const time = '2027-01-01T10:00:00Z'
+  const ofTeams = { id: 'm', subject: 'x', startDateTime: time, endDateTime: time }
+  const ofGoogle = { id: 'e', summary: 'x', start: { dateTime: time }, end: { dateTime: time } }
+  const read = async (record: object, provider: 'teams' | 'meet') => {
+    globalThis.fetch = vi.fn(async () => Response.json(record)) as typeof globalThis.fetch
+    const meetings = provider === 'teams' ? createTeamsProvider({}) : createGoogleMeetProvider({})
+    await meetings.initialize({ accessToken: 'token' })
+    return meetings.getMeeting('m')
+  }
+
+  expect(await read(ofTeams, 'teams')).toMatchObject({ topic: 'x' })
+  expect(await read(ofTeams, 'teams')).not.toHaveProperty('hostId')
+  const participants = { organizer: { identity: { user: { id: 'ann' } } } }
+  expect(await read({ ...ofTeams, participants }, 'teams')).toMatchObject({ hostId: 'ann' })
+
+  expect(await read(ofGoogle, 'meet')).toMatchObject({ topic: 'x' })
+  expect(await read(ofGoogle, 'meet')).not.toHaveProperty('hostId')
+  const creator = { email: 'ann@acme.test' }
+  expect(await read({ ...ofGoogle, creator }, 'meet')).toMatchObject({ hostId: 'ann@acme.test' })
 })
 
 it('Mixpanel gets no user for an event of nobody', async () => {
