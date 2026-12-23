@@ -8,6 +8,12 @@
  * binding of Workers AI calls the account of this machine even in a test, so no suite may load a
  * Wrangler file with one.
  *
+ * It follows redirects by the rules of fetch(), so it sends no `Authorization` or `Cookie` on to another
+ * origin. The real fetch() of workerd does: `Cookie` always, and `Authorization` with a compatibility
+ * date before 2025-09-01. So a test for such a leak passes here and is wrong in production.
+ *
+ * It does not see where an `EventSource` goes that a server of this machine redirects.
+ *
  * A call that starts after its test has ended is refused too, but it fails the test that runs
  * then, or none after the last test of a file. Wait in a test for the work that it starts.
  *

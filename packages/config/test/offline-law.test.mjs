@@ -4,6 +4,9 @@
  *
  * - a config that reads credentials from a file with code of its own
  * - a check for a key that is in another file, or whose name is put together
+ * - a check as `key ? it : it.skip` or `key && it()`, in an `if` over several lines, with an early
+ *   return or a destructured `process.env`, or for a token that is not named `*_API_KEY`
+ * - `tsx --test`, which runs tests as `node --test` does
  * - a binding that is added by a function in another file, or with a plugin such as `cloudflareTest()`
  * - what `packages/config/testing/refuse-network.ts` does not see, which that file says
  */
@@ -36,6 +39,25 @@ const asksRealServices = [
   /^packages\/ai-primitives\/e2e\//, // Deployed Workers
 ]
 
+/** The config of a call of Vitest */
+const configOf = (run) => run.match(/(?:--config|-c)[ =]["']?([^\s"']+)/)?.[1] ?? 'vitest.config.ts'
+
+/** Whether a script asks real models, though its name does not say so */
+const isLiveUnasked = (name, script) =>
+  !/^test:(?:live|evals)(?::|$)/.test(name) && /AI_LIVE_TESTS|\btest:(?:live|evals)\b/.test(script)
+
+/** The variables for services that code reads, also those that it names in a table */
+const variablesIn = (code) =>
+  [
+    ...code.matchAll(/["']([A-Z][A-Z0-9_]*_BASE_URL)["']/g),
+    ...code.matchAll(
+      /(?:process\.env|env\?*\.?|getEnv)[.[(]+["']?([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|URL|GATEWAY))\b/g
+    ),
+  ].map(([, name]) => name)
+
+/** Variables that the search below finds, but that lead to no service, such as `SITE_URL` */
+const notForServices = []
+
 const packages = [
   ...readdirSync(join(root, 'packages')).map((name) => `packages/${name}`),
   'examples',
@@ -44,10 +66,7 @@ const suites = packages.flatMap((dir) => {
   if (!existsSync(join(root, dir, 'package.json'))) return []
   const { scripts = {} } = JSON.parse(read(`${dir}/package.json`))
   const runs = Object.values(scripts).flatMap((script) => script.match(/\bvitest\b[^&|;]*/g) ?? [])
-  const configs = runs.map(
-    (run) => run.match(/(?:--config|-c)[ =](\S+)/)?.[1] ?? 'vitest.config.ts'
-  )
-  return [...new Set(configs)].map((config) => `${dir}/${config}`)
+  return [...new Set(runs.map(configOf))].map((config) => `${dir}/${config}`)
 })
 const offline = suites.filter((suite) => !asksRealServices.some((pattern) => pattern.test(suite)))
 
@@ -173,19 +192,51 @@ test('the variables for services that the packages read are removed', () => {
     cwd: root,
     encoding: 'utf8',
   })
-  const named =
-    /(?:process\.env|env\?*\.?|getEnv)[.[(]+["']?([A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|URL|GATEWAY))\b/g
   const names = stdout
     .split('\n')
     .filter((file) => file && !/\.(?:test|d)\.ts$/.test(file))
-    .flatMap((file) => [...readCode(file).matchAll(named)].map(([, name]) => name))
+    .flatMap((file) => variablesIn(readCode(file)))
   assert.ok(names.includes('OPENAI_API_KEY'), 'the variables are not found')
   const list = read('packages/ai-functions/test/support/model-environment.ts')
-  const missing = [...new Set(names)].filter((name) => !list.includes(`'${name}'`))
-  assert.deepEqual(missing, [], 'add them to MODEL_VARIABLES')
+  const missing = [...new Set(names)].filter(
+    (name) => !notForServices.includes(name) && !list.includes(`'${name}'`)
+  )
+  assert.deepEqual(
+    missing,
+    [],
+    'If one leads to a service or holds a credential, add it to MODEL_VARIABLES in ' +
+      'ai-functions/test/support/model-environment.ts. If not, add it to notForServices in this file'
+  )
+})
+
+test('only test:live and test:evals call real models', () => {
+  for (const dir of ['.', ...packages]) {
+    if (!existsSync(join(root, dir, 'package.json'))) continue
+    const { scripts = {} } = JSON.parse(read(`${dir}/package.json`))
+    const found = Object.keys(scripts).filter((name) => isLiveUnasked(name, scripts[name]))
+    assert.deepEqual(found, [], `${dir}: a normal run must stay offline`)
+  }
 })
 
 test('the checks find what they look for', () => {
+  for (const config of ['--config "a.ts"', "-c 'a.ts'", '--config=a.ts', '--config="a.ts" b']) {
+    assert.equal(configOf(`vitest run ${config}`), 'a.ts', config)
+  }
+  for (const [name, script] of [
+    ['test', 'AI_LIVE_TESTS=true vitest run'],
+    ['test:worker', 'cross-env AI_LIVE_TESTS=true vitest run'],
+    ['test', 'vitest run && pnpm test:live'],
+    ['test:livery', 'AI_LIVE_TESTS=true vitest run'],
+  ]) {
+    assert.ok(isLiveUnasked(name, script), `${name}: ${script}`)
+  }
+  for (const name of ['test:live', 'test:evals', 'test:evals:define']) {
+    assert.ok(!isLiveUnasked(name, 'AI_LIVE_TESTS=true vitest run'), name)
+  }
+  assert.ok(!isLiveUnasked('test', 'vitest run'))
+  assert.deepEqual(variablesIn("env.A_KEY; getEnv('B_URL'); { openai: 'C_BASE_URL' }"), [
+    ...['C_BASE_URL', 'A_KEY', 'B_URL'],
+  ])
   const key = "process.env['OPENAI_API_KEY']"
   for (const code of [
     `describe.skipIf(!${key})`,
