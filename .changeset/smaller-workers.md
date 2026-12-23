@@ -15,4 +15,4 @@ All of them now also build without `nodejs_compat`. Calls to a model through the
 
 New: `ai-functions/schema` with `schema()` and `SimpleSchema`, for code that needs only those.
 
-A test that mocks `ai-functions` to replace the model of `digital-workers` or `autonomous-agents` must mock `ai-functions/generate` now.
+**Breaking:** a test that mocks `ai-functions` to replace the model of `digital-workers` or `autonomous-agents` must mock `ai-functions/generate` now. Change this before you run such a test: the old mock has no effect any more, so if the key of a provider is set, the test calls a real model, which costs money.

@@ -27,6 +27,9 @@ import {
 } from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
 
+// For code that uses only `ai-functions/generate`
+export { cutOffReason, OutputLimitError }
+
 type ModelArg = string | LanguageModel
 type SchemaArg = ZodTypeAny | SimpleSchema
 
