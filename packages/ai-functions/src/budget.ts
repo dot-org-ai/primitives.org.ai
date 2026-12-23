@@ -19,8 +19,9 @@ import { findModelPricing } from './model-pricing.js'
 // Types
 // ============================================================================
 
-/** Token usage for a single request */
+/** Token usage for a single request. Not a sum: the price can depend on the length of the prompt. */
 export interface TokenUsage {
+  /** All tokens of the prompt, those from a cache too */
   inputTokens: number
   outputTokens: number
   model?: string
@@ -28,6 +29,15 @@ export interface TokenUsage {
 
 /** Model pricing per million tokens */
 export interface ModelPricing {
+  inputPricePerMillion: number
+  outputPricePerMillion: number
+  /** The prices of a whole request whose prompt is longer. The highest limit that it exceeds counts. */
+  longPrompts?: LongPromptPricing[]
+}
+
+/** The prices of a request with a prompt of more than `aboveTokens`, tokens from a cache included */
+export interface LongPromptPricing {
+  aboveTokens: number
   inputPricePerMillion: number
   outputPricePerMillion: number
 }
@@ -541,11 +551,15 @@ export class BudgetTracker {
   }
 
   /**
-   * Calculate cost for token usage
+   * Calculate the cost of one request
    */
   private calculateCost(inputTokens: number, outputTokens: number, pricing: ModelPricing): number {
-    const inputCost = (inputTokens / 1_000_000) * pricing.inputPricePerMillion
-    const outputCost = (outputTokens / 1_000_000) * pricing.outputPricePerMillion
+    const long = pricing.longPrompts
+      ?.filter(({ aboveTokens }) => inputTokens > aboveTokens)
+      .sort((a, b) => b.aboveTokens - a.aboveTokens)[0]
+    const { inputPricePerMillion, outputPricePerMillion } = long ?? pricing
+    const inputCost = (inputTokens / 1_000_000) * inputPricePerMillion
+    const outputCost = (outputTokens / 1_000_000) * outputPricePerMillion
     return inputCost + outputCost
   }
 }

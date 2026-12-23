@@ -268,6 +268,7 @@ export {
   type RequestInfo,
   type RequestContextOptions,
   type ModelPricing,
+  type LongPromptPricing,
   type WithBudgetOptions,
   type RemainingBudget,
   type CheckBudgetOptions,

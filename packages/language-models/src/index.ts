@@ -14,6 +14,7 @@ export {
   search,
   DIRECT_PROVIDERS,
   type ModelInfo,
+  type PriceOverride,
   type ProviderEndpoint,
   type ResolvedModel,
   type DirectProvider,

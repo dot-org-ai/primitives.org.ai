@@ -43,7 +43,7 @@ import {
   ClarificationTimeoutError,
   MOCK_CLARIFICATION_DWELL_MS,
 } from './clarification-inbox.js'
-import { estimateCostFromUsage } from './cost-estimate.js'
+import { estimateCostFromSteps, estimateCostFromUsage } from './cost-estimate.js'
 import type { InvocationEvent } from './invocation-event.js'
 
 // ============================================================================
@@ -519,7 +519,7 @@ async function runAgenticStep<TIn>(opts: {
     }
   }
 
-  const costUsd = estimateCostFromUsage((result as { usage?: unknown }).usage, model)
+  const costUsd = estimateCostFromSteps(result, model)
   return { value, costUsd, model }
 }
 

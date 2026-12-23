@@ -82,8 +82,7 @@ describe('findModelPricing', () => {
     })
   })
 
-  // https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22. Prompts of more than
-  // 100,000 tokens cost more on Haiku 5.5, $0.50 and $2.50, which these prices do not have.
+  // https://platform.claude.com/docs/en/about-claude/pricing on 2026-12-22
   describe.each([
     ['claude-opus-5.6', 4, 20],
     ['claude-sonnet-5.6', 2, 10],
@@ -134,7 +133,7 @@ describe('findModelPricing', () => {
     const name = id.slice(id.indexOf('/') + 1)
     for (const spelling of [name, name.replaceAll('.', '-'), `${name}-2026-12-21`]) {
       for (const prefix of ['', `${vendor}/`, `${vendor}:`, `openrouter:${vendor}/`])
-        expect(findModelPricing(prefix + spelling), prefix + spelling).toEqual(catalog(id))
+        expect(findModelPricing(prefix + spelling), prefix + spelling).toMatchObject(catalog(id))
     }
   })
 
@@ -176,6 +175,72 @@ describe('BudgetTracker', () => {
     const expected = (Number(prompt) + Number(completion)) * 1_000_000
     expect(cost('deepseek/deepseek-chat')).toBeCloseTo(expected)
     expect(expected).not.toBeCloseTo(cost('unheard-of'))
+  })
+
+  // Anthropic, OpenAI, Google, xAI and Alibaba bill the whole request at the higher price, and count
+  // cached tokens towards the limit
+  describe('long prompts', () => {
+    const costOf = (model: string, ...prompts: number[]) => {
+      const tracker = new BudgetTracker()
+      for (const inputTokens of prompts) {
+        tracker.recordUsage({ inputTokens, outputTokens: 1_000_000, model })
+      }
+      return tracker.getTotalCost()
+    }
+
+    it.each([
+      ['claude-haiku-5-5', 100_000, 0.01 + 0.5, 0.05 + 2.5],
+      ['claude-haiku-5-5-20261007', 100_000, 0.01 + 0.5, 0.05 + 2.5],
+      ['global.anthropic.claude-haiku-5-5', 100_000, 0.01 + 0.5, 0.05 + 2.5],
+      ['us.anthropic.claude-haiku-5-5', 100_000, 0.011 + 0.55, 0.055 + 2.75],
+      ['anthropic/claude-haiku-5.5:batch', 100_000, 0.005 + 0.25, 0.025 + 1.25],
+      ['gpt-5.4', 272_000, 0.68 + 15, 1.36 + 22.5],
+      ['openai/gpt-6.2-sol', 272_000, 0.544 + 10, 1.088 + 15],
+      ['openai/gpt-6.2-sol:batch', 272_000, 0.272 + 5, 0.544 + 7.5],
+      ['google/gemini-3.1-pro-preview', 200_000, 0.4 + 12, 0.8 + 18],
+      ['grok-4.7', 200_000, 0.4 + 6, 0.8 + 12],
+    ])('cost more on %s above %i tokens', (model, limit, short, long) => {
+      expect(costOf(model, limit)).toBeCloseTo(short, 3)
+      expect(costOf(model, limit + 1)).toBeCloseTo(long, 3)
+    })
+
+    it('count by the highest limit that the prompt is above', () => {
+      expect(costOf('qwen/qwen3.7-flash', 32_000)).toBeCloseTo(0.032 * 0.03 + 0.13)
+      expect(costOf('qwen/qwen3.7-flash', 100_000)).toBeCloseTo(0.1 * 0.1 + 0.4)
+      expect(costOf('qwen/qwen3.7-flash', 300_000)).toBeCloseTo(0.3 * 0.2 + 0.8)
+    })
+
+    it('are those of one request, not of the sum', () => {
+      expect(costOf('claude-haiku-5-5', 60_000, 60_000)).toBeCloseTo(0.012 + 1)
+      expect(costOf('claude-haiku-5-5', 60_000, 120_000)).toBeCloseTo(0.006 + 0.5 + 0.06 + 2.5)
+    })
+
+    it('stop a request before it exceeds the budget', () => {
+      // Half of the estimate is the prompt
+      const request = { model: 'claude-haiku-5-5', estimatedTokens: 40_000 }
+      expect(() => new BudgetTracker({ maxCost: 0.05 }).checkBudget(request)).not.toThrow()
+      const long = { model: 'claude-haiku-5-5', estimatedTokens: 220_000 }
+      expect(() => new BudgetTracker({ maxCost: 0.1 }).checkBudget(long)).toThrow('Cost budget')
+    })
+
+    it('have a price in customPricing too', () => {
+      const own = {
+        inputPricePerMillion: 1,
+        outputPricePerMillion: 2,
+        longPrompts: [{ aboveTokens: 10, inputPricePerMillion: 3, outputPricePerMillion: 4 }],
+      }
+      const tracker = new BudgetTracker({ customPricing: { own } })
+      tracker.recordUsage({ inputTokens: 10, outputTokens: 1_000_000, model: 'own' })
+      expect(tracker.getTotalCost()).toBeCloseTo(2)
+      tracker.recordUsage({ inputTokens: 1_000_000, outputTokens: 1_000_000, model: 'own' })
+      expect(tracker.getTotalCost()).toBeCloseTo(9)
+    })
+
+    it('say nothing for a model with one price or with prices by the hour', () => {
+      for (const model of ['claude-opus-5-6', 'gpt-4o', 'deepseek/deepseek-v4-pro-0813']) {
+        expect(findModelPricing(model)).not.toHaveProperty('longPrompts')
+      }
+    })
   })
 
   it('checks a budget against the catalog price', () => {

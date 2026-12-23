@@ -4,8 +4,8 @@
  * @packageDocumentation
  */
 
-import { ALIASES, list } from 'language-models'
-import type { ModelPricing } from './budget.js'
+import { ALIASES, list, type ModelInfo } from 'language-models'
+import type { LongPromptPricing, ModelPricing } from './budget.js'
 
 /**
  * Models that the `language-models` catalog may lack, by the name their provider gave them. The
@@ -67,6 +67,26 @@ const SOLE_HOSTS = new Set(['openai', 'anthropic'])
 /** Catalog prices by normalized id and by the ID that the provider itself uses, with and without the provider. */
 let catalog: Map<string, ModelPricing> | undefined
 
+/** The catalog has dollars per token */
+const perMillion = (price: string): number => Number(price) * 1_000_000
+
+/** The prices for long prompts. Prices by the hour are left out, because this knows no time. */
+function longPrompts({ prompt, completion, overrides = [] }: ModelInfo['pricing']) {
+  return overrides.flatMap((override): LongPromptPricing[] =>
+    override.min_prompt_tokens === undefined ||
+    override.utc_days !== undefined ||
+    override.utc_start !== undefined
+      ? []
+      : [
+          {
+            aboveTokens: override.min_prompt_tokens,
+            inputPricePerMillion: perMillion(override.prompt ?? prompt),
+            outputPricePerMillion: perMillion(override.completion ?? completion),
+          },
+        ]
+  )
+}
+
 function readCatalog(): Map<string, ModelPricing> {
   const prices = new Map<string, ModelPricing>()
   const native = new Map<string, ModelPricing[]>()
@@ -75,10 +95,11 @@ function readCatalog(): Map<string, ModelPricing> {
     const completion = Number(pricing.completion)
     // A router has the price -1, because its price depends on the model it picks
     if (!(prompt >= 0 && completion >= 0)) continue
-    // The catalog has dollars per token
-    const price = {
-      inputPricePerMillion: prompt * 1_000_000,
-      outputPricePerMillion: completion * 1_000_000,
+    const long = longPrompts(pricing)
+    const price: ModelPricing = {
+      inputPricePerMillion: perMillion(pricing.prompt),
+      outputPricePerMillion: perMillion(pricing.completion),
+      ...(long.length > 0 && { longPrompts: long }),
     }
     const name = normalize(id)
     prices.set(name, price)
@@ -137,6 +158,13 @@ export function findModelPricing(model: string): ModelPricing | undefined {
     price && {
       inputPricePerMillion: price.inputPricePerMillion * factor,
       outputPricePerMillion: price.outputPricePerMillion * factor,
+      ...(price.longPrompts && {
+        longPrompts: price.longPrompts.map((long) => ({
+          aboveTokens: long.aboveTokens,
+          inputPricePerMillion: long.inputPricePerMillion * factor,
+          outputPricePerMillion: long.outputPricePerMillion * factor,
+        })),
+      }),
     }
   )
 }

@@ -1,6 +1,6 @@
 import { ALIASES, get, list } from 'language-models'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { estimateCostFromUsage } from '../../src/v3/invoke/cost-estimate.js'
+import { estimateCostFromSteps, estimateCostFromUsage } from '../../src/v3/invoke/cost-estimate.js'
 
 const million = { inputTokens: 1_000_000, outputTokens: 1_000_000 }
 
@@ -10,6 +10,22 @@ const catalogCost = (id: string) => {
 }
 
 afterEach(() => vi.restoreAllMocks())
+
+describe('estimateCostFromSteps', () => {
+  const step = (inputTokens: number) => ({ usage: { inputTokens, outputTokens: 0 } })
+
+  it('adds up every request, each at the price for the length of its own prompt', () => {
+    const steps = [step(60_000), step(60_000), step(200_000)]
+    const result = { steps, usage: steps[2]!.usage }
+    expect(estimateCostFromSteps(result, 'claude-haiku-5-5')).toBeCloseTo(0.006 + 0.006 + 0.1)
+  })
+
+  it('takes the usage of a result without steps', () => {
+    expect(estimateCostFromSteps({ usage: million }, 'opus')).toBeCloseTo(30)
+    expect(estimateCostFromSteps({ steps: [], usage: million }, 'opus')).toBeCloseTo(30)
+    expect(estimateCostFromSteps(undefined, 'opus')).toBe(0.001)
+  })
+})
 
 describe('estimateCostFromUsage', () => {
   it.each(['anthropic/claude-opus-4.5', 'openai/gpt-4o-mini', 'deepseek/deepseek-chat'])(

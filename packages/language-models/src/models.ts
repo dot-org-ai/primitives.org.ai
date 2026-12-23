@@ -15,6 +15,17 @@ export interface ProviderEndpoint {
   modelId: string
 }
 
+/** The prices of a request that meets all conditions, in dollars per token as in `pricing` */
+export interface PriceOverride {
+  min_prompt_tokens?: number
+  /** The days and hours of these prices, such as `['monday']`, and `100` for 01:00 */
+  utc_days?: string[]
+  utc_start?: number
+  utc_end?: number
+  prompt?: string
+  completion?: string
+}
+
 export interface ModelInfo {
   id: string
   name: string
@@ -23,6 +34,8 @@ export interface ModelInfo {
   pricing: {
     prompt: string
     completion: string
+    /** Other prices for some requests, such as those with a prompt of at least `min_prompt_tokens` */
+    overrides?: PriceOverride[]
   }
   architecture?: {
     modality: string
