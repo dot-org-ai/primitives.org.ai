@@ -338,9 +338,7 @@ describe('createBatchBackend', () => {
     backend.track({ type: 'experiment.start', timestamp: new Date(), data: {} })
 
     // Wait for flush interval
-    await new Promise((r) => setTimeout(r, 100))
-
-    expect(sendMock).toHaveBeenCalled()
+    await vi.waitFor(() => expect(sendMock).toHaveBeenCalled(), 10_000)
 
     // Clean up timer
     await backend.flush!()

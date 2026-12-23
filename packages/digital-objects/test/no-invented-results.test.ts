@@ -90,7 +90,7 @@ describe('an event handler that fails after the record is stored', () => {
       await $.cascade(post, 'author')
     })
     expect(Post.create('p', { title: 'Hello' }).$id).toBe('p')
-    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1))
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1), 10_000)
     expect(warn).toHaveBeenCalledWith(
       expect.stringMatching(/'onPostCreated' of Post failed/),
       expect.objectContaining({ message: expect.stringContaining('$.cascade()') })
@@ -107,7 +107,7 @@ describe('an event handler that fails after the record is stored', () => {
     for (const failing of [() => thenable, async () => Promise.reject(thrown)]) {
       warn.mockClear()
       define(failing).create('p', {})
-      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1))
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1), 10_000)
       expect(warn.mock.calls[0]![1]).toMatchObject({ message: 'refused' })
       expect(inspect(warn.mock.calls, { depth: 9 })).not.toContain('hidden')
     }

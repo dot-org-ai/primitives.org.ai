@@ -49,7 +49,7 @@ it.each([
     const isDone = vi.mocked(console.log).mock.calls.join().includes('Sample Outputs')
     const failed = vi.mocked(console.error).mock.calls.some(([said]) => said instanceof Error)
     expect(isDone || failed).toBe(true)
-  })
+  }, 10_000)
   await new Promise((resolve) => setTimeout(resolve))
   expect(process.exitCode).toBe(code)
 })

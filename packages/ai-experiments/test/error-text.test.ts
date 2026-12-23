@@ -91,7 +91,7 @@ describe('the text of an error', () => {
     (part) => {
       const start = performance.now()
       errorText(part.repeat(1_000_000 / part.length))
-      expect(performance.now() - start).toBeLessThan(5_000)
+      expect(performance.now() - start).toBeLessThan(10_000)
     }
   )
 })

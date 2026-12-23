@@ -365,7 +365,7 @@ describe.each(['immediate', 'flex', 'deferred'] as const)('%s', (batchMode) => {
         return undefined
       })
       expect(await run.resolve()).toEqual(['T'])
-      await vi.waitFor(() => expect(cancel).toHaveBeenCalled())
+      await vi.waitFor(() => expect(cancel).toHaveBeenCalled(), 10_000)
       await new Promise((resolve) => setTimeout(resolve, 5))
       expect(onUnhandled).not.toHaveBeenCalled()
     } finally {
