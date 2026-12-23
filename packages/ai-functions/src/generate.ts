@@ -186,9 +186,13 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  * })
  * ```
  */
-export async function generateObject<T>(
-  options: GenerateObjectOptions<T>
-): Promise<{ object: T; usage?: unknown; warnings?: unknown[] | undefined }> {
+export async function generateObject<T>(options: GenerateObjectOptions<T>): Promise<{
+  object: T
+  usage?: unknown
+  warnings?: unknown[] | undefined
+  /** With the amount that OpenRouter charged, for `reportedCost()` */
+  providerMetadata?: unknown
+}> {
   checkPrompts(options)
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
@@ -200,7 +204,8 @@ export async function generateObject<T>(
     output: Output.object({ schema }),
   } as unknown as Parameters<typeof sdkGenerateText>[0])
   completeText(result, limitOf(options))
-  return { object: result.output as T, usage: result.usage, warnings: result.warnings }
+  const { usage, warnings, providerMetadata } = result
+  return { object: result.output as T, usage, warnings, providerMetadata }
 }
 
 /**

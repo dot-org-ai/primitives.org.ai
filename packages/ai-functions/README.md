@@ -252,6 +252,24 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 })
 ```
 
+**OpenRouter says what a call cost.** `reportedCost(providerMetadata)` reads the amount from a result or a step. It counts instead of the price list, which can be too low, because OpenRouter has several hosts for a model:
+
+```typescript
+import { BudgetTracker, generateText, reportedCost } from 'ai-functions'
+
+const { steps } = await generateText({ model: 'deepseek/deepseek-chat', prompt, tools, maxSteps: 5 })
+for (const { usage, providerMetadata } of steps) {
+  tracker.recordUsage({
+    inputTokens: usage.inputTokens ?? 0,
+    outputTokens: usage.outputTokens ?? 0,
+    model: 'deepseek/deepseek-chat',
+    reportedCost: reportedCost(providerMetadata), // Without one, the price list counts
+  })
+}
+```
+
+`budgetMiddleware()` does this by itself. With your own provider key at OpenRouter, the amount is its fee plus the price of the provider.
+
 ### Tool Orchestration
 
 Let a model call tools until it has the result:

@@ -362,7 +362,7 @@ async function runGenerativeStep<TIn>(opts: {
   // ai-functions.generateObject returns `usage` as `unknown` —
   // estimateCostFromUsage handles the duck-typing and (round-11) routes
   // through `ai-functions.BudgetTracker` for real per-model pricing.
-  const costUsd = estimateCostFromUsage(result.usage, model)
+  const costUsd = estimateCostFromUsage(result.usage, model, result.providerMetadata)
   return { value: result.object, costUsd, model }
 }
 

@@ -33,7 +33,7 @@
  * @packageDocumentation
  */
 
-import { BudgetTracker, findModelPricing, type ModelPricing } from 'ai-functions'
+import { BudgetTracker, findModelPricing, reportedCost, type ModelPricing } from 'ai-functions'
 
 // ============================================================================
 // Pricing
@@ -74,6 +74,7 @@ function warnUnknownModelOnce(model: string, assumed?: string): void {
  * Estimate the USD cost of a single LLM call, given the AI SDK's `usage`
  * shape and the model name.
  *
+ *   - An amount in `providerMetadata` that the provider charged, as OpenRouter reports it → that amount.
  *   - Known model (see `findModelPricing` in `ai-functions`)
  *     → its price.
  *   - A part of a name, such as `gpt-6` → the price that `findModelPricing` assumes, with a one-time
@@ -92,7 +93,14 @@ function warnUnknownModelOnce(model: string, assumed?: string): void {
  * inside `evaluator-panel.run`'s `Promise.all`. A fresh `BudgetTracker` is
  * instantiated per call (cheap; a few field initialisations).
  */
-export function estimateCostFromUsage(usage: unknown, model?: string): number {
+export function estimateCostFromUsage(
+  usage: unknown,
+  model?: string,
+  providerMetadata?: unknown
+): number {
+  const charged = reportedCost(providerMetadata)
+  if (charged !== undefined) return charged
+
   if (!usage || typeof usage !== 'object') {
     return 0.001
   }
@@ -121,8 +129,12 @@ export function estimateCostFromUsage(usage: unknown, model?: string): number {
  * each. A sum of their tokens would get the price for long prompts too early.
  */
 export function estimateCostFromSteps(
-  steps: ReadonlyArray<{ usage?: unknown }>,
+  steps: ReadonlyArray<{ usage?: unknown; providerMetadata?: unknown }>,
   model?: string
 ): number {
-  return steps.reduce((sum, { usage }) => sum + estimateCostFromUsage(usage, model), 0)
+  return steps.reduce(
+    (sum, { usage, providerMetadata }) =>
+      sum + estimateCostFromUsage(usage, model, providerMetadata),
+    0
+  )
 }

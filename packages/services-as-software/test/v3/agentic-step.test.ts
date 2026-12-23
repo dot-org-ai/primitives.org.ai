@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type * as AiFunctions from 'ai-functions'
-import { Agentic, Code, registry } from 'digital-tools'
+import { Agentic, Code, Generative, registry } from 'digital-tools'
 import { Service, type InvocationEvent } from '../../src/v3/index.js'
 
 const { model } = vi.hoisted(() => ({ model: { current: undefined as unknown } }))
@@ -13,6 +13,8 @@ vi.mock('ai-functions', async (original) => {
     ...real,
     generateText: (options: Parameters<typeof real.generateText>[0]) =>
       real.generateText({ ...options, model: model.current as never }),
+    generateObject: (options: Parameters<typeof real.generateObject>[0]) =>
+      real.generateObject({ ...options, model: model.current as never }),
   }
 })
 
@@ -51,6 +53,8 @@ type Reply = {
   stop?: string
   /** The length of the prompt that the provider counts */
   promptTokens?: number
+  /** What the provider charged, in dollars */
+  charged?: number
 }
 type Answer = Reply | Error | ((options: Call) => Reply)
 const DOLLAR = 100_000_000n
@@ -79,6 +83,7 @@ async function runWith(permissions: string[], answers: Answer[], modelHint?: str
       finish,
       stop,
       promptTokens = 100_000,
+      charged,
     } = reply
     const call = {
       type: 'tool-call',
@@ -92,6 +97,9 @@ async function runWith(permissions: string[], answers: Answer[], modelHint?: str
       usage: { inputTokens: { total: promptTokens }, outputTokens: { total: 46_667 } },
       warnings: [],
       ...(stop && { response: { body: { stop_reason: stop } } }),
+      ...(charged !== undefined && {
+        providerMetadata: { openrouter: { usage: { cost: charged, isByok: false } } },
+      }),
     }
   })
   model.current = {
@@ -147,6 +155,17 @@ describe('an agentic step with tools', () => {
     expect(dollars(costs)).toBeCloseTo(3, 3)
     // The model sees what the tool returned
     expect(JSON.stringify(doGenerate.mock.calls[1]![0].prompt)).toContain('"temperature":21')
+  })
+
+  it('reports what the provider charged for each call, and the list price of a call without that', async () => {
+    const { costs } = await run(
+      { tool: true, charged: 0.25 },
+      { tool: true },
+      { text: 'Sunny', charged: 0.000_000_01 }
+    )
+    // A call at list price is 1.000005 dollars
+    expect(costs).toHaveLength(1)
+    expect(costs[0]!.cost.amount).toBe(125_000_501n)
   })
 
   it('tells the model the parameters of a tool, and gives the tool its arguments', async () => {
@@ -321,4 +340,37 @@ describe('an agentic step with tools', () => {
     expect(last.kind).toBe('failed')
     expect(costs).toEqual([])
   })
+})
+
+it('a generative step reports what the provider charged', async () => {
+  model.current = {
+    specificationVersion: 'v3',
+    provider: 'scripted',
+    modelId: 'scripted',
+    supportedUrls: {},
+    doGenerate: async () => ({
+      content: [{ type: 'text', text: '{"answer":"Sunny"}' }],
+      finishReason: { unified: 'stop', raw: undefined },
+      usage: { inputTokens: { total: 100_000 }, outputTokens: { total: 46_667 } },
+      warnings: [],
+      providerMetadata: { openrouter: { usage: { cost: 0.25, isByok: false } } },
+    }),
+  }
+  const handle = Service.define({
+    $id: 'svc:forecast',
+    name: 'Forecast',
+    promise: 'Tell the weather',
+    audience: 'business',
+    archetype: 'transactional-workflow',
+    schema: { input: z.string(), output: z.object({ answer: z.string() }) },
+    binding: {
+      cascade: [Generative({ name: 'write' })],
+      clarificationPolicy: { enabled: false },
+    },
+  }).invoke('Rome')
+  handle.result.catch(() => {})
+  const events: InvocationEvent<unknown>[] = []
+  for await (const event of handle.events) events.push(event)
+  const costs = events.flatMap((e) => (e.kind === 'cost-incurred' ? [e] : []))
+  expect(costs.map(({ cost }) => cost.amount)).toEqual([25_000_000n])
 })

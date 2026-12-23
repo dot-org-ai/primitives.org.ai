@@ -112,6 +112,34 @@ describe('EvaluatorPanel — signOffPolicy', () => {
   })
 })
 
+describe('EvaluatorPanel — cost', () => {
+  it.each([
+    ['parallel-multi-call', 0.5],
+    ['aggregate-single-call', 0.25],
+  ] as const)(
+    'is what the provider charged for each call in the mode %s',
+    async (mode, costUsd) => {
+      const providerMetadata = { openrouter: { usage: { cost: 0.25, isByok: false } } }
+      const approve = { verdict: 'approve', rationale: 'Good' }
+      const object = mode === 'parallel-multi-call' ? approve : { p1: approve, p2: approve }
+      const usage = { inputTokens: 1_000_000, outputTokens: 1_000_000 }
+      const reply = async () => ({ object, usage, providerMetadata })
+      for (let calls = costUsd / 0.25; calls > 0; calls--) {
+        vi.mocked(generateObject).mockImplementationOnce(reply as never)
+      }
+      const panel = EvaluatorPanel.define({
+        $id: `panel:charged-${mode}`,
+        personas: [makePersona('p1'), makePersona('p2')],
+        signOffPolicy: 'all-approve',
+        iterationPolicy: { maxRounds: 1, onMaxRoundsExceeded: 'auto-fail' },
+        mode,
+        model: 'z-ai/glm-5.3',
+      })
+      expect((await panel.run({ artifact: 'hello' })).costUsd).toBe(costUsd)
+    }
+  )
+})
+
 describe('EvaluatorPanel — panel-level model injection', () => {
   it('uses the panel-level model for all internal LLM calls when supplied', async () => {
     const stub = makeRecordingStub({ provider: 'test', modelId: 'panel-default' })

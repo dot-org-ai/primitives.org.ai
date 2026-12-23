@@ -17,6 +17,8 @@
  * is *not* propagated yet — round 13+ work to add prompt-cache awareness to
  * BudgetTracker.
  *
+ * The amount that OpenRouter reports in `providerMetadata` counts instead of the price list.
+ *
  * Composition note: install **after** cache (so a cache hit still records
  * the cost — the wrapped result is the same regardless of which layer
  * served it) and **before** trace (so the trace event sees the final
@@ -33,6 +35,7 @@ import type {
   LanguageModelV3Usage,
 } from '@ai-sdk/provider'
 import type { BudgetTracker, ModelPricing } from '../budget.js'
+import { reportedCost } from '../reported-cost.js'
 
 // ============================================================================
 // Types
@@ -89,10 +92,12 @@ function record(
   tracker: BudgetTracker,
   pricing: PricingOverlay | undefined,
   modelId: string,
-  usage: LanguageModelV3Usage | undefined
+  usage: LanguageModelV3Usage | undefined,
+  providerMetadata: unknown
 ): void {
   const { inputTokens, outputTokens } = coerceUsage(usage)
-  if (inputTokens === 0 && outputTokens === 0) return
+  const charged = reportedCost(providerMetadata)
+  if (inputTokens === 0 && outputTokens === 0 && charged === undefined) return
   // The pricing overlay is wired in via the tracker's `customPricing`
   // already (set at BudgetTracker construction time by the caller). When
   // the caller wants per-call pricing override, they install
@@ -100,7 +105,7 @@ function record(
   // forward-looking hook so we can later add per-call pricing without a
   // breaking change.
   void pricing
-  tracker.recordUsage({ inputTokens, outputTokens, model: modelId })
+  tracker.recordUsage({ inputTokens, outputTokens, model: modelId, reportedCost: charged })
 }
 
 // ============================================================================
@@ -137,23 +142,25 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
     async wrapGenerate({ doGenerate, model }) {
       const result = await doGenerate()
       const modelId = modelIdOverride ?? model.modelId
-      record(tracker, pricing, modelId, result.usage)
+      record(tracker, pricing, modelId, result.usage, result.providerMetadata)
       return result
     },
     async wrapStream({ doStream, model }) {
       const result = await doStream()
       const modelId = modelIdOverride ?? model.modelId
       let finalUsage: LanguageModelV3Usage | undefined
+      let finalMetadata: unknown
       const transformedStream = result.stream.pipeThrough(
         new TransformStream<LanguageModelV3StreamPart, LanguageModelV3StreamPart>({
           transform(chunk, controller) {
             if (chunk.type === 'finish') {
               finalUsage = chunk.usage
+              finalMetadata = chunk.providerMetadata
             }
             controller.enqueue(chunk)
           },
           flush() {
-            record(tracker, pricing, modelId, finalUsage)
+            record(tracker, pricing, modelId, finalUsage, finalMetadata)
           },
         })
       )

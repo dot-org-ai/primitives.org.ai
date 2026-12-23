@@ -25,6 +25,11 @@ export interface TokenUsage {
   inputTokens: number
   outputTokens: number
   model?: string
+  /**
+   * The dollars that the provider charged, such as from `reportedCost()`. They count instead of any price, also
+   * instead of `customPricing`. Only a positive amount counts.
+   */
+  reportedCost?: number | undefined
 }
 
 /** Model pricing per million tokens */
@@ -91,6 +96,8 @@ export interface RequestInfo {
   endTime: number
   inputTokens: number
   outputTokens: number
+  /** See `TokenUsage` */
+  reportedCost?: number | undefined
   duration?: number
 }
 
@@ -266,7 +273,7 @@ export class BudgetTracker {
    * Record token usage from a request
    */
   recordUsage(usage: TokenUsage): void {
-    const { inputTokens, outputTokens, model = NO_MODEL } = usage
+    const { inputTokens, outputTokens, model = NO_MODEL, reportedCost = 0 } = usage
 
     this.totalInputTokens += inputTokens
     this.totalOutputTokens += outputTokens
@@ -279,8 +286,10 @@ export class BudgetTracker {
     this.usageByModel[model].outputTokens += outputTokens
 
     // Calculate cost for this usage
-    const pricing = this.getPricing(model)
-    const cost = this.calculateCost(inputTokens, outputTokens, pricing)
+    const cost =
+      Number.isFinite(reportedCost) && reportedCost > 0
+        ? reportedCost
+        : this.calculateCost(inputTokens, outputTokens, this.getPricing(model))
     this.usageByModel[model].cost += cost
 
     // Check for budget exceeded
@@ -313,6 +322,7 @@ export class BudgetTracker {
       inputTokens: info.inputTokens,
       outputTokens: info.outputTokens,
       model: info.model,
+      reportedCost: info.reportedCost,
     })
   }
 
