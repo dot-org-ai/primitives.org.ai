@@ -2,8 +2,16 @@
 'ai-functions': minor
 ---
 
-`defineFunction()` and `define.code()`, `define.generative()`, `define.agentic()` and `define.human()` derive the types from the schemas. `'Amount (number)'` is a `number` for the handler, for `call()` and in the result, `(integer)` too, and `(boolean)` is a `boolean`. They were all `string`. Zod schemas give their own types.
+`defineFunction()` and `define.code()`, `define.generative()`, `define.agentic()` and `define.human()` derive the types from the schemas. `'Amount (number)'` is a `number` for the handler, for `call()` and in the result, `(integer)` too, and `(boolean)` is a `boolean`. They were all `string`. Schemas of Zod 3 and Zod 4 give their own types.
 
 You can still give the types, now also with a schema of texts: `defineFunction<number, { amount: number }>({ args: { amount: 'Amount (number)' }, … })`.
 
-**Breaking, types only:** code that gave a text for a `(number)` no longer compiles. Neither does a handler whose result does not fit `returnType`.
+Where `returnType` has options, such as `'high | low'`, the result is one of them. A handler may return any text there, because TypeScript often knows only that it is a `string`.
+
+**Breaking, types only.** This no longer compiles:
+
+- code that gives a text for a `(number)`
+- a handler whose result does not fit `returnType`
+- a definition from a variable with a type of its own, such as `FunctionDefinition<number, { amount: number }>`, or from the parameter of a generic function. Give both types: `defineFunction<number, { amount: number }>(definition)`.
+
+`InferSimpleSchema` of `ai-functions/schema` is deprecated. Use `ValueOfSchema`.

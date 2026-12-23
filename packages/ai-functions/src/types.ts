@@ -4,7 +4,7 @@
 
 import type { FetchConfig, SandboxEnv } from 'ai-evaluate'
 import type { FunctionKind } from '@org.ai/types'
-import type { SimpleSchema, ValueOfSchema } from './schema.js'
+import type { HandlerValueOfSchema, SimpleSchema, ValueOfSchema } from './schema.js'
 
 /**
  * The canonical **kind** axis (`'code' | 'generative' | 'agentic' | 'human'`)
@@ -729,15 +729,15 @@ type WithSchemas<TDefinition, TArgs, TReturn> = TDefinition extends unknown
 /** A definition for types that the caller gives. Without them it fits nothing, so the schemas count. */
 export type TypedDefinition<TDefinition, TInput> = WithSchemas<
   TDefinition,
-  [TInput] extends [never] ? never : TInput | SimpleSchema,
+  TInput | ([TInput] extends [never] ? never : SimpleSchema),
   unknown
 >
 
 /** A definition whose types come from its schemas */
 export type SchemaDefinition<TDefinition, TArgs, TReturn> = WithSchemas<TDefinition, TArgs, TReturn>
 
-/** The result by the schema, or anything that the handler gives if there is no schema */
-export type OutputOf<TReturn> = [TReturn] extends [undefined] ? unknown : ValueOfSchema<TReturn>
+/** A definition without `returnType`: the type of the result comes from the handler */
+export type HandlerDefinition<TDefinition, TArgs> = WithSchemas<TDefinition, TArgs, undefined>
 
 /**
  * `define.code()` and the others. The types come from the schemas, where `(number)`, `(integer)` and
@@ -750,13 +750,19 @@ export interface DefineOfType<TType extends FunctionKind> {
       NoInfer<TInput>
     >
   ): DefinedFunction<TOutput, TInput>
-  <const TArgs, const TReturn, TOutput extends OutputOf<TReturn>>(
-    definition: SchemaDefinition<
+  <const TArgs, TOutput>(
+    definition: HandlerDefinition<
       Omit<Definitions<TOutput, ValueOfSchema<TArgs>>[TType], 'type'>,
+      TArgs
+    >
+  ): DefinedFunction<TOutput, ValueOfSchema<TArgs>>
+  <const TArgs, const TReturn>(
+    definition: SchemaDefinition<
+      Omit<Definitions<HandlerValueOfSchema<TReturn>, ValueOfSchema<TArgs>>[TType], 'type'>,
       TArgs,
       TReturn
     >
-  ): DefinedFunction<TOutput, ValueOfSchema<TArgs>>
+  ): DefinedFunction<ValueOfSchema<TReturn>, ValueOfSchema<TArgs>>
 }
 
 /**

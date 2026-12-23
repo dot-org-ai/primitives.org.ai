@@ -128,22 +128,37 @@ function convertToZod(input: SimpleSchema): ZodTypeAny {
  * The type of the values that `schema()` accepts for a schema, with the type hints `(number)`, `(integer)` and
  * `(boolean)`, and with `'low | high'` as these two texts. A text that TypeScript does not know, such as that of a variable, is a `string`.
  */
-export type ValueOfSchema<T> = T extends ZodType<infer Value>
-  ? Value
+export type ValueOfSchema<T> = Value<T, false>
+
+/**
+ * What a handler may return for a schema: as {@link ValueOfSchema}, but any text where the schema has options.
+ * TypeScript takes `n > 5 ? 'high' : 'low'` in an object for a `string`.
+ */
+export type HandlerValueOfSchema<T> = Value<T, true>
+
+/** @deprecated Use {@link ValueOfSchema} */
+export type InferSimpleSchema<T> = ValueOfSchema<T>
+
+type Value<T, TAnyText extends boolean> = T extends { _zod: { output: infer Output } } // Zod 4
+  ? Output
+  : T extends ZodType<infer Output>
+  ? Output
   : T extends string
   ? T extends `${string} | ${string}`
-    ? OptionsOf<T>
+    ? TAnyText extends true
+      ? string
+      : OptionsOf<T>
     : ValueOfHint<Lowercase<T>>
   : T extends readonly [infer Item]
-  ? (Item extends string ? string : Item extends number ? number : ValueOfSchema<Item>)[]
+  ? (Item extends string ? string : Item extends number ? number : Value<Item, TAnyText>)[]
   : T extends object
-  ? { -readonly [K in keyof T]: ValueOfSchema<T[K]> }
+  ? { -readonly [K in keyof T]: Value<T[K], TAnyText> }
   : unknown
 
-/** `'low | high'` as `'low' | 'high'` */
-type OptionsOf<T extends string> = T extends `${infer Option} | ${infer Rest}`
-  ? Trimmed<Option> | OptionsOf<Rest>
-  : Trimmed<T>
+/** `'low | high'` as `'low' | 'high'`. `Found` makes this a tail call, which TypeScript can repeat 1,000 times. */
+type OptionsOf<T extends string, Found = never> = T extends `${infer Option} | ${infer Rest}`
+  ? OptionsOf<Rest, Found | Trimmed<Option>>
+  : Found | Trimmed<T>
 
 type Trimmed<T extends string> = T extends ` ${infer Rest}` | `${infer Rest} ` ? Trimmed<Rest> : T
 

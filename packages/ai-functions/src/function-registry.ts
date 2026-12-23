@@ -18,12 +18,16 @@ import type {
   HumanFunctionDefinition,
   HumanFunctionPending,
   FunctionRegistry,
-  OutputOf,
+  HandlerDefinition,
   SchemaDefinition,
   TypedDefinition,
 } from './types.js'
 import { PENDING_HUMAN_RESULT_SYMBOL } from './types.js'
-import type { SimpleSchema as SimpleSchemaType, ValueOfSchema } from './schema.js'
+import type {
+  HandlerValueOfSchema,
+  SimpleSchema as SimpleSchemaType,
+  ValueOfSchema,
+} from './schema.js'
 import { getLogger } from './logger.js'
 import type { FetchConfig } from 'ai-evaluate'
 import { readFetchConfig, runInSandbox, type SandboxEnv } from './sandbox.js'
@@ -810,9 +814,16 @@ export function defineFunction<TOutput = never, TInput = never>(
     NoInfer<TInput>
   >
 ): DefinedFunction<TOutput, TInput>
-export function defineFunction<const TArgs, const TReturn, TOutput extends OutputOf<TReturn>>(
-  definition: SchemaDefinition<FunctionDefinition<TOutput, ValueOfSchema<TArgs>>, TArgs, TReturn>
+export function defineFunction<const TArgs, TOutput>(
+  definition: HandlerDefinition<FunctionDefinition<TOutput, ValueOfSchema<TArgs>>, TArgs>
 ): DefinedFunction<TOutput, ValueOfSchema<TArgs>>
+export function defineFunction<const TArgs, const TReturn>(
+  definition: SchemaDefinition<
+    FunctionDefinition<HandlerValueOfSchema<TReturn>, ValueOfSchema<TArgs>>,
+    TArgs,
+    TReturn
+  >
+): DefinedFunction<ValueOfSchema<TReturn>, ValueOfSchema<TArgs>>
 export function defineFunction(definition: FunctionDefinition): DefinedFunction {
   return createDefinedFunction(definition)
 }
