@@ -22,7 +22,13 @@ import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const NOTION_API_URL = 'https://api.notion.com/v1'
-const NOTION_VERSION = '2022-06-28'
+/**
+ * The latest version. Since 2025-09-03 a database can have several data sources, which hold its
+ * pages, since 2026-03-11 `in_trash` replaces `archived`, and since 2026-12-01 lists have only the
+ * title of each page, which is all that this provider reads.
+ * @see https://developers.notion.com/reference/versioning
+ */
+const NOTION_VERSION = '2026-12-01'
 
 // =============================================================================
 // Notion API Types
@@ -77,12 +83,14 @@ interface NotionCover {
 }
 
 /**
- * Notion parent object
+ * Notion parent object. A data source as the parent also has the ID of its database.
+ * @see https://developers.notion.com/reference/parent-object
  */
 interface NotionParent {
-  type: 'page_id' | 'database_id' | 'workspace' | 'block_id'
+  type: 'page_id' | 'database_id' | 'data_source_id' | 'workspace' | 'block_id' | 'agent_id'
   page_id?: string
   database_id?: string
+  data_source_id?: string
   workspace?: boolean
   block_id?: string
 }
@@ -108,7 +116,6 @@ interface NotionPage {
   cover: NotionCover | null
   icon: NotionIcon | null
   parent: NotionParent
-  archived: boolean
   in_trash: boolean
   properties: Record<string, NotionProperty>
   url: string
@@ -116,11 +123,8 @@ interface NotionPage {
   child_page?: { title: string }
 }
 
-/**
- * Notion database object from API
- */
-interface NotionDatabase {
-  object: 'database'
+/** What a database and a data source have in common */
+interface NotionContainer {
   id: string
   created_time: string
   last_edited_time: string
@@ -133,9 +137,25 @@ interface NotionDatabase {
   parent: NotionParent
   url: string
   public_url?: string | null
-  archived: boolean
   in_trash: boolean
   is_inline: boolean
+}
+
+/**
+ * Notion database object from API
+ * @see https://developers.notion.com/reference/retrieve-database
+ */
+interface NotionDatabase extends NotionContainer {
+  object: 'database'
+  data_sources: Array<{ id: string; name: string }>
+}
+
+/**
+ * Notion data source object from API: the table with the pages of a database
+ * @see https://developers.notion.com/reference/data-source
+ */
+interface NotionDataSource extends NotionContainer {
+  object: 'data_source'
   properties: Record<string, NotionProperty>
 }
 
@@ -149,6 +169,13 @@ interface NotionErrorResponse {
   message: string
 }
 
+/** An answer with an error */
+class NotionError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
 /**
  * Notion paginated response
  */
@@ -160,14 +187,25 @@ interface NotionPaginatedResponse<T> {
   type?: string
 }
 
+/** The parent of a new page */
+type NotionNewParent = { page_id: string } | { type: 'data_source_id'; data_source_id: string }
+
+/**
+ * The title of a page. The key is the ID of the property, as its name differs. It is `title` in a
+ * data source that was made in Notion. A synced one has another ID.
+ * @see https://developers.notion.com/reference/page-property-values
+ */
+interface NotionTitleProperty {
+  title: { title: Array<{ text: { content: string } }> }
+}
+
 /**
  * Request body for creating a page
+ * @see https://developers.notion.com/reference/post-page
  */
 interface NotionCreatePageBody {
-  parent: { page_id: string } | { database_id: string }
-  properties: {
-    title: Array<{ text: { content: string } }>
-  }
+  parent: NotionNewParent
+  properties: NotionTitleProperty
   icon?: { emoji: string }
   cover?: { external: { url: string } }
   children?: NotionBlock[]
@@ -189,9 +227,10 @@ interface NotionBlock {
 }
 
 /**
- * Request body for database query
+ * Request body for the query of a data source
+ * @see https://developers.notion.com/reference/query-a-data-source
  */
-interface NotionDatabaseQueryBody {
+interface NotionQueryBody {
   page_size?: number
   start_cursor?: string
   filter?: Record<string, unknown>
@@ -200,6 +239,7 @@ interface NotionDatabaseQueryBody {
 
 /**
  * Request body for search
+ * @see https://developers.notion.com/reference/post-search
  */
 interface NotionSearchBody {
   query?: string
@@ -207,7 +247,7 @@ interface NotionSearchBody {
   start_cursor?: string
   filter?: {
     property: 'object'
-    value: 'page' | 'database'
+    value: 'page' | 'data_source'
   }
   sort?: {
     direction: 'ascending' | 'descending'
@@ -217,14 +257,12 @@ interface NotionSearchBody {
 
 /**
  * Request body for updating a page
+ * @see https://developers.notion.com/reference/patch-page
  */
 interface NotionUpdatePageBody {
-  properties: {
-    title?: Array<{ text: { content: string } }>
-  }
+  properties: Partial<NotionTitleProperty>
   icon?: { emoji: string } | null
   cover?: { external: { url: string } } | null
-  archived?: boolean
 }
 
 /**
@@ -248,6 +286,8 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
   let integrationToken: string
   let defaultParentId: string | undefined
   let defaultDatabaseId: string | undefined
+  /** IDs that are known to be of a data source. That of a database can get a second one, so it is not kept. */
+  const knownDataSources = new Set<string>()
 
   /**
    * Make authenticated request to Notion API
@@ -269,7 +309,11 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
    */
   function convertNotionPage(notionPage: NotionPage): PageData {
     const title = extractTitle(notionPage)
-    const parentId = notionPage.parent?.page_id || notionPage.parent?.database_id || undefined
+    const parentId =
+      notionPage.parent?.page_id ||
+      notionPage.parent?.database_id ||
+      notionPage.parent?.data_source_id ||
+      undefined
     const icon = notionPage.icon?.emoji || notionPage.icon?.external?.url
     const cover = notionPage.cover?.external?.url || notionPage.cover?.file?.url
 
@@ -295,17 +339,17 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
   /**
    * Extract title from Notion page properties
    */
-  function extractTitle(notionPage: NotionPage | NotionDatabase): string {
-    // For databases, title is a top-level property
+  function extractTitle(notionPage: NotionPage | NotionDatabase | NotionDataSource): string {
+    // For databases and data sources, title is a top-level property
     if ('title' in notionPage && Array.isArray(notionPage.title)) {
-      const dbPage = notionPage as NotionDatabase
+      const dbPage = notionPage as NotionContainer
       if (dbPage.title.length > 0) {
         return dbPage.title.map((t) => t.plain_text).join('')
       }
     }
 
     // Check for title property in page properties
-    const properties = notionPage.properties || {}
+    const properties = ('properties' in notionPage && notionPage.properties) || {}
 
     // Look for title or Name property
     for (const [_key, value] of Object.entries(properties)) {
@@ -326,37 +370,138 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
   /**
    * Build page properties for creation/update
    */
-  function buildPageProperties(title: string): { title: Array<{ text: { content: string } }> } {
-    return {
-      title: [
-        {
-          text: {
-            content: title,
-          },
-        },
-      ],
-    }
+  function buildPageProperties(title: string): NotionTitleProperty {
+    return { title: { title: [{ text: { content: title } }] } }
+  }
+
+  /** The error of an answer, with the message of Notion */
+  async function errorOf(response: Response, action: string): Promise<NotionError> {
+    return new NotionError(`${action}: ${await messageOf(response)}`, response.status)
+  }
+
+  async function messageOf(response: Response): Promise<string> {
+    const errorData = (await response.json().catch(() => ({}))) as Partial<NotionErrorResponse>
+    return errorData?.message || response.statusText
   }
 
   /**
-   * Build parent object for page creation
+   * Reads a database or a data source, whichever has the ID. If neither has it, this gives the
+   * error of Notion, with the status 404 only if Notion says of both that they do not exist. Any
+   * other error, such as a rate limit, is thrown.
+   * @see https://developers.notion.com/reference/retrieve-database
+   * @see https://developers.notion.com/reference/retrieve-a-data-source
    */
-  function buildParent(
-    parentId?: string,
-    spaceId?: string
-  ): { page_id: string } | { database_id: string } {
-    const targetParent = parentId || spaceId || defaultParentId || defaultDatabaseId
+  async function findContainer(
+    id: string
+  ): Promise<{ found: NotionDatabase | NotionDataSource } | { refusal: NotionError }> {
+    const messages: string[] = []
+    let status = 404
+    for (const kind of ['databases', 'data_sources']) {
+      const response = await notionRequest(`/${kind}/${id}`)
+      if (response.ok)
+        return { found: (await response.json()) as NotionDatabase | NotionDataSource }
+      if (!isNotOfKind(response)) throw await errorOf(response, 'Failed to find the database')
+      if (response.status !== 404) status = response.status
+      messages.push(await messageOf(response))
+    }
+    const message = `Neither a database nor a data source: ${messages.join(' ')}`
+    return { refusal: new NotionError(message, status) }
+  }
 
-    if (!targetParent) {
+  /** Whether an ID can be of another kind of object: Notion does not find it or does not accept it */
+  function isNotOfKind(response: Response): boolean {
+    return response.status === 404 || response.status === 400
+  }
+
+  /** The ID of the data source itself, or of the only one of a database. Never the first of several. */
+  function onlyDataSource(found: NotionDatabase | NotionDataSource): string {
+    if (found.object === 'data_source') return found.id
+    const sources = found.data_sources ?? []
+    if (sources.length === 1) return sources[0]!.id
+    if (sources.length === 0) {
+      throw new Error(`The database ${found.id} has no data source that the integration can read`)
+    }
+    const names = sources.map(({ id, name }) => `"${name}" (${id})`).join(', ')
+    throw new Error(
+      `The database ${found.id} has ${sources.length} data sources: ${names}. Pass the ID of one of them instead of the ID of the database.`
+    )
+  }
+
+  /** The data source for the ID of a database or data source */
+  async function dataSourceOf(id: string): Promise<string> {
+    if (knownDataSources.has(id)) return id
+    const result = await findContainer(id)
+    if ('refusal' in result) throw result.refusal
+    if (result.found.object === 'data_source') knownDataSources.add(id)
+    return onlyDataSource(result.found)
+  }
+
+  /**
+   * Creates a page under a page, or in a data source. The caller can give the ID of a page, a
+   * database or a data source.
+   */
+  async function postPage(
+    body: Omit<NotionCreatePageBody, 'parent'>,
+    { parentId, spaceId }: CreatePageOptions
+  ): Promise<Response> {
+    const pageOrDatabase = parentId || (spaceId ? undefined : defaultParentId)
+    const id = pageOrDatabase || spaceId || defaultDatabaseId
+    if (!id) {
       throw new Error('Parent ID, space ID, or default parent/database must be provided')
     }
 
-    // Determine if this is a page or database parent
-    // UUIDs with dashes are typically pages, without dashes or starting with certain patterns are databases
-    if (targetParent.includes('-')) {
-      return { page_id: targetParent }
-    } else {
-      return { database_id: targetParent }
+    const post = (parent: NotionNewParent) =>
+      notionRequest('/pages', { method: 'POST', body: JSON.stringify({ parent, ...body }) })
+    const inDataSource = (data_source_id: string) =>
+      post({ type: 'data_source_id', data_source_id })
+    if (knownDataSources.has(id)) return inDataSource(id)
+
+    // A parent with dashes is mostly a page, so this asks for a database only if Notion refuses it
+    const asPage = pageOrDatabase?.includes('-') ? await post({ page_id: id }) : undefined
+    if (asPage && !isNotOfKind(asPage)) return asPage
+
+    let result: Awaited<ReturnType<typeof findContainer>>
+    try {
+      result = await findContainer(id)
+    } catch (error) {
+      if (error instanceof NotionError && error.status === 403) return postUnread()
+      if (!asPage || !(error instanceof Error)) throw error
+      throw new Error(`${await messageOf(asPage)} ${error.message}`)
+    }
+    if ('refusal' in result) return asPage ?? post({ page_id: id })
+    if (result.found.object === 'data_source') knownDataSources.add(id)
+    return inDataSource(onlyDataSource(result.found))
+
+    /**
+     * For an integration that may insert content, but not read it. It cannot find the data source of
+     * a database, so this tries the ID as that of a data source and as that of a page. Notion creates
+     * nothing for an ID of another kind.
+     * @see https://developers.notion.com/reference/capabilities
+     */
+    async function postUnread(): Promise<Response> {
+      const response = await inDataSource(id!)
+      if (response.ok) knownDataSources.add(id!)
+      if (!isNotOfKind(response)) return response
+      const page = asPage ?? (await post({ page_id: id! }))
+      if (!isNotOfKind(page)) return page
+      throw new Error(
+        `As a page: ${await messageOf(page)} As a data source: ${await messageOf(
+          response
+        )} If this is the ID of a database: The integration cannot read this database. Give it the capability Read content, or pass the ID of the data source.`
+      )
+    }
+  }
+
+  /** A database or data source as a space */
+  function convertSpace(container: NotionDatabase | NotionDataSource, id: string): SpaceData {
+    const description = container.description?.[0]?.plain_text
+    const icon = container.icon?.emoji || container.icon?.external?.url
+    return {
+      id,
+      name: extractTitle(container),
+      ...(description != null && { description }),
+      ...(icon != null && { icon }),
+      url: container.url,
     }
   }
 
@@ -400,10 +545,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
     },
 
     async createPage(page: CreatePageOptions): Promise<PageData> {
-      const parent = buildParent(page.parentId, page.spaceId)
-
-      const body: NotionCreatePageBody = {
-        parent,
+      const body: Omit<NotionCreatePageBody, 'parent'> = {
         properties: buildPageProperties(page.title),
       }
 
@@ -434,10 +576,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
       }
 
       try {
-        const response = await notionRequest('/pages', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        })
+        const response = await postPage(body, page)
 
         if (!response.ok) {
           const errorData = (await response
@@ -488,7 +627,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
       }
 
       if (updates.title) {
-        body.properties.title = buildPageProperties(updates.title).title
+        body.properties = buildPageProperties(updates.title)
       }
 
       if (updates.icon !== undefined) {
@@ -527,7 +666,8 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
       try {
         const response = await notionRequest(`/pages/${pageId}`, {
           method: 'PATCH',
-          body: JSON.stringify({ archived: true }),
+          // https://developers.notion.com/reference/trash-page
+          body: JSON.stringify({ in_trash: true }),
         })
 
         if (response.status === 404) return false
@@ -560,7 +700,8 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
       }
 
       try {
-        const body: NotionDatabaseQueryBody = {
+        const dataSourceId = await dataSourceOf(parentId)
+        const body: NotionQueryBody = {
           page_size: options?.limit || 100,
         }
 
@@ -568,7 +709,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
           body.start_cursor = options.cursor
         }
 
-        const response = await notionRequest(`/databases/${parentId}/query`, {
+        const response = await notionRequest(`/data_sources/${dataSourceId}/query`, {
           method: 'POST',
           body: JSON.stringify(body),
         })
@@ -645,39 +786,42 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
 
     async listSpaces(): Promise<SpaceData[]> {
       try {
-        // List databases as "spaces"
-        const body: NotionSearchBody = {
-          filter: {
-            property: 'object',
-            value: 'database',
-          },
-          page_size: 100,
-        }
-
-        const response = await notionRequest('/search', {
-          method: 'POST',
-          body: JSON.stringify(body),
-        })
-
-        if (!response.ok) {
-          const errorData = (await response
-            .json()
-            .catch(() => ({}))) as Partial<NotionErrorResponse>
-          throw new Error(`Failed to list spaces: ${errorData?.message || response.statusText}`)
-        }
-
-        const data = (await response.json()) as NotionPaginatedResponse<NotionDatabase>
-
-        return data.results.map((db): SpaceData => {
-          const description = db.description?.[0]?.plain_text
-          const icon = db.icon?.emoji || db.icon?.external?.url
-          return {
-            id: db.id,
-            name: extractTitle(db),
-            ...(description != null && { description }),
-            ...(icon != null && { icon }),
-            url: db.url,
+        // Search gives data sources, and no databases
+        const sources: NotionDataSource[] = []
+        let cursor: string | null = null
+        do {
+          const body: NotionSearchBody = {
+            filter: {
+              property: 'object',
+              value: 'data_source',
+            },
+            page_size: 100,
+            ...(cursor && { start_cursor: cursor }),
           }
+          const response = await notionRequest('/search', {
+            method: 'POST',
+            body: JSON.stringify(body),
+          })
+          if (!response.ok) throw await errorOf(response, 'Failed to list spaces')
+
+          const data = (await response.json()) as NotionPaginatedResponse<NotionDataSource>
+          sources.push(...data.results)
+          if (data.has_more && data.next_cursor === cursor) {
+            throw new Error('Failed to list spaces: Notion gave no new cursor')
+          }
+          cursor = data.has_more ? data.next_cursor : null
+        } while (cursor)
+
+        // The ID of the database, as long as it is enough to find the data source
+        const databaseOf = ({ parent }: NotionDataSource) =>
+          parent?.type === 'database_id' ? parent.database_id : undefined
+        const counts = new Map<string | undefined, number>()
+        for (const source of sources) {
+          counts.set(databaseOf(source), (counts.get(databaseOf(source)) ?? 0) + 1)
+        }
+        return sources.map((source) => {
+          const database = databaseOf(source)
+          return convertSpace(source, database && counts.get(database) === 1 ? database : source.id)
         })
       } catch (error) {
         throw new Error(
@@ -690,31 +834,10 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
 
     async getSpace(spaceId: string): Promise<SpaceData | null> {
       try {
-        // Get database as "space"
-        const response = await notionRequest(`/databases/${spaceId}`)
-
-        if (response.status === 404) {
-          return null
-        }
-
-        if (!response.ok) {
-          const errorData = (await response
-            .json()
-            .catch(() => ({}))) as Partial<NotionErrorResponse>
-          throw new Error(`Failed to get space: ${errorData?.message || response.statusText}`)
-        }
-
-        const db = (await response.json()) as NotionDatabase
-        const description = db.description?.[0]?.plain_text
-        const icon = db.icon?.emoji || db.icon?.external?.url
-
-        return {
-          id: db.id,
-          name: extractTitle(db),
-          ...(description != null && { description }),
-          ...(icon != null && { icon }),
-          url: db.url,
-        }
+        const result = await findContainer(spaceId)
+        if ('found' in result) return convertSpace(result.found, result.found.id)
+        if (result.refusal.status === 404) return null
+        throw result.refusal
       } catch (error) {
         throw new Error(
           `Failed to get Notion space: ${error instanceof Error ? error.message : 'Unknown error'}`
