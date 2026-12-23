@@ -479,13 +479,13 @@ topologicalSort(buildDependencyGraph(optionalSchema), 'A', true)
 | Field | In the node | In the order | Can make a cycle |
 | --- | --- | --- | --- |
 | `->Person`, required | `dependsOn` | its type comes first | yes |
-| `->Person[]`, a list | `softDependsOn` | its type comes first where possible | no, it can be empty |
-| `->Person\|Company`, a union | `softDependsOn` | its types come first where possible | no, one of them is enough |
+| `->Person[]`, a list, also with `!` | `softDependsOn` | its type comes first where possible | no, it can be empty |
+| `->Person\|Company`, a union | `softDependsOn` | its types come first where possible | only if no type of it can be created |
 | `->Person?`, `~>Person` | `softDependsOn` | no effect | no |
 | `<-Person` | not in `dependsOn` | no effect | no |
 | the list of a back reference: `deals` in `Person` for `->Person.deals` | not in `dependsOn` | no effect: `Person` comes first | no |
 
-"Where possible" means that a type is left out of the result if it can lead back to the record, also through another list or union, or if its own required types have a cycle. If several fields have the same type, one required field is enough to need it. An edge shows why it is soft: `isArray` for a list, `isUnion` for a union, `isBackReference` for the list of a back reference, a `fieldName` that ends with `?` for an optional field, and the `operator` for a fuzzy one.
+"Where possible" means that a type is left out of the result if it needs the record itself, or if it cannot be created at all. `getAllDependencies()` has it. A type can be created if its required types can, and for a union at least one of them. If several fields have the same type, one required field is enough to need it. An edge shows why it is soft: `isArray` for a list, `isUnion` for a union, `isBackReference` for the list of a back reference, a `fieldName` that ends with `?` for an optional field, and the `operator` for a fuzzy one.
 
 ```typescript
 const team = buildDependencyGraph(
@@ -500,7 +500,7 @@ topologicalSort(team, 'User')  // => ['Team', 'User']
 
 #### Unions
 
-A union such as `->Person|Company` has an edge to each of its types, with `isUnion: true`. They are soft dependencies, because a record needs only one of them. So a union alone never makes a cycle.
+A union such as `->Person|Company` has an edge to each of its types, with `isUnion: true`. They are soft dependencies, because a record needs only one of them. So a union makes a cycle only if each of its types needs the record.
 
 ```typescript
 const unionSchema = Graph({
@@ -513,12 +513,24 @@ const graph = buildDependencyGraph(unionSchema)
 graph.nodes['Deal'].softDependsOn  // => ['Person', 'Company']
 detectCycles(graph)                // => []
 
-// Its types come first, but not one that can lead back to the record
+// Its types come first, but not one that needs the record
 topologicalSort(graph, 'Deal')     // => ['Person', 'Deal']
 topologicalSort(graph, 'Company')  // => ['Person', 'Deal', 'Company']
 
-// Every type of it, also one that can lead back
+// Every type of it, also one that needs the record
 getAllDependencies(graph, 'Deal')  // => Set { 'Person', 'Company', 'Deal' }
+
+// Neither can be created before a Deal, so there is no order
+detectCycles(
+  buildDependencyGraph(
+    Graph({
+      Deal: { owner: '->Person|Company' },
+      Person: { deal: '->Deal' },
+      Company: { deal: '->Deal' },
+    })
+  )
+)
+// => [['Deal', 'Person', 'Deal'], ['Deal', 'Company', 'Deal']]
 ```
 
 An optional or fuzzy union (`->Person|Company?`, `~>Person|Company`) does not change the order, like a single type.

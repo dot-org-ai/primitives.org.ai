@@ -260,12 +260,6 @@ function isFirstIfPossible(edge: DependencyEdge): boolean {
   return edge.isArray || !!edge.isUnion
 }
 
-/** Whether each field between two types is optional. One required field is enough to need the type. */
-function isOnlyOptional(graph: DependencyGraph, from: string, to: string): boolean {
-  const edges = graph.edges.filter((edge) => edge.from === from && edge.to === to)
-  return edges.length > 0 && edges.every((edge) => edge.fieldName.endsWith('?'))
-}
-
 /** The types of the `->` lists and unions of each type */
 function listAndUnionDependencies(graph: DependencyGraph): Map<string, Set<string>> {
   const types = new Map<string, Set<string>>()
@@ -276,86 +270,189 @@ function listAndUnionDependencies(graph: DependencyGraph): Map<string, Set<strin
   return types
 }
 
+/** Something that a record of `type` needs: a record of one of the types */
+interface Requirement {
+  type: string
+  oneOf: string[]
+}
+
+interface Needs {
+  /** For each type, the types that come before it where possible, in the order of the fields */
+  first: Map<string, string[]>
+  required: Requirement[]
+}
+
+function needsOf(graph: DependencyGraph, ignoreOptional = false): Needs {
+  const first = new Map<string, Set<string>>()
+  const hard = new Map<string, Set<string>>()
+  for (const [type, node] of Object.entries(graph.nodes)) {
+    first.set(type, new Set())
+    hard.set(type, new Set(node.dependsOn))
+  }
+  if (ignoreOptional) {
+    // One required field is enough to need a type
+    const needed = new Set<string>()
+    const isRequired = (edge: DependencyEdge) => !edge.fieldName.endsWith('?')
+    for (const edge of graph.edges) if (isRequired(edge)) needed.add(`${edge.from} ${edge.to}`)
+    for (const { from, to } of graph.edges) {
+      if (!needed.has(`${from} ${to}`)) hard.get(from)?.delete(to)
+    }
+  }
+
+  const unions = new Map<string, Requirement>()
+  for (const edge of graph.edges) {
+    const { from, to, fieldName } = edge
+    const isListOrUnion = isFirstIfPossible(edge)
+    const isRequired = edge.operator === '->' && !fieldName.endsWith('?')
+    if (isListOrUnion || (isRequired && hard.get(from)?.has(to))) first.get(from)?.add(to)
+    if (!isListOrUnion || edge.isArray) continue
+    const key = `${from} ${fieldName}`
+    if (!unions.has(key)) unions.set(key, { type: from, oneOf: [] })
+    unions.get(key)!.oneOf.push(to)
+  }
+  const required = [...unions.values()]
+  for (const [type, types] of hard) {
+    for (const to of types) {
+      first.get(type)!.add(to)
+      required.push({ type, oneOf: [to] })
+    }
+  }
+  return { first: new Map([...first].map(([type, types]) => [type, [...types]])), required }
+}
+
 /**
- * The types that come before each type: its hard dependencies, and the types of its lists and
- * unions. A type of a list or union is left out where it would make a cycle, or where its own
- * dependencies have one.
+ * Prepare a function that finds the types that can be created: those whose required types can, and
+ * for a union at least one of them. A list or an optional field does not matter.
  */
-function orderedDependencies(graph: DependencyGraph): (type: string) => string[] {
-  const hard = (type: string) => graph.nodes[type]?.dependsOn ?? []
-  const listsAndUnions = listAndUnionDependencies(graph)
-  if (listsAndUnions.size === 0) return hard
-
-  // In the order of the fields
-  const all = new Map(Object.keys(graph.nodes).map((type) => [type, new Set<string>()]))
-  for (const { from, to } of graph.edges) {
-    if (listsAndUnions.get(from)?.has(to) || hard(from).includes(to)) all.get(from)?.add(to)
+function creatableTypes({ first, required }: Needs): (without: Set<string>) => Set<string> {
+  const types = new Set([...first.keys(), ...[...first.values()].flat()])
+  const counts = new Map<string, number>()
+  const usedBy = new Map<string, Requirement[]>()
+  for (const requirement of required) {
+    counts.set(requirement.type, (counts.get(requirement.type) ?? 0) + 1)
+    for (const type of requirement.oneOf) {
+      if (!usedBy.has(type)) usedBy.set(type, [])
+      usedBy.get(type)!.push(requirement)
+    }
   }
-  for (const [type, types] of all) for (const to of hard(type)) types.add(to)
 
-  const cycleOf = cycles(all)
-  const isInCycle = hasHardCycle(graph)
-  return (type) =>
-    [...(all.get(type) ?? [])].filter(
-      (to) =>
-        hard(type).includes(to) || (cycleOf.get(type) !== cycleOf.get(to) && !isInCycle.has(to))
-    )
+  return (without) => {
+    const open = new Map(counts)
+    const met = new Set<Requirement>()
+    const found = [...types].filter((type) => !counts.has(type) && !without.has(type))
+    for (const type of found) {
+      for (const requirement of usedBy.get(type) ?? []) {
+        if (met.has(requirement)) continue
+        met.add(requirement)
+        const left = open.get(requirement.type)! - 1
+        open.set(requirement.type, left)
+        if (left === 0 && !without.has(requirement.type)) found.push(requirement.type)
+      }
+    }
+    return new Set(found)
+  }
 }
 
-/** The types whose hard dependencies are in a cycle, or lead to one */
-function hasHardCycle(graph: DependencyGraph): Set<string> {
-  const waiting = new Map(
-    Object.values(graph.nodes).map((node) => [node.name, node.dependsOn.length] as const)
+/** For each type that cannot be created, the types that it waits for */
+function blockersOf({ required }: Needs, creatable: Set<string>): Map<string, string[]> {
+  const blockers = new Map<string, Set<string>>()
+  for (const { type, oneOf } of required) {
+    if (oneOf.some((other) => creatable.has(other))) continue
+    if (!blockers.has(type)) blockers.set(type, new Set())
+    for (const other of oneOf) blockers.get(type)!.add(other)
+  }
+  return new Map([...blockers].map(([type, types]) => [type, [...types]]))
+}
+
+/** The cycles of types that wait for each other, from the given types on */
+function cyclesOf(blockers: Map<string, string[]>, starts: Iterable<string>): string[][] {
+  const cycles: string[][] = []
+  const visited = new Set<string>()
+  const visiting = new Set<string>()
+
+  function visit(type: string, path: string[]): void {
+    if (visiting.has(type)) {
+      cycles.push([...path.slice(path.indexOf(type)), type])
+      return
+    }
+    if (visited.has(type)) return
+    visited.add(type)
+    visiting.add(type)
+    for (const other of blockers.get(type) ?? []) visit(other, [...path, type])
+    visiting.delete(type)
+  }
+
+  for (const type of starts) visit(type, [])
+  return cycles
+}
+
+/** All that can be reached from a type, itself first */
+function reachable(root: string, next: (type: string) => string[]): Set<string> {
+  const found = new Set([root])
+  for (const type of found) for (const other of next(type)) found.add(other)
+  return found
+}
+
+interface Order {
+  /** The types in an order in which they can be created. Without the root if it cannot be. */
+  types: string[]
+  /** What each type comes after. For a type that cannot be created, also what it waits for. */
+  after: Map<string, string[]>
+  /** The cycle that the root waits for, if it cannot be created */
+  cycle?: string[] | undefined
+}
+
+function orderOf(graph: DependencyGraph, root: string, ignoreOptional = false): Order {
+  const needs = needsOf(graph, ignoreOptional)
+  const creatableWithout = creatableTypes(needs)
+  const creatable = creatableWithout(new Set())
+  const firstOf = (type: string) => needs.first.get(type) ?? []
+  const blockers = blockersOf(needs, creatable)
+  const cycle = cyclesOf(blockers, [root])[0]
+  const after = new Map<string, string[]>()
+  for (const [type, types] of blockers) {
+    const before = firstOf(type).filter((other) => creatable.has(other) || types.includes(other))
+    after.set(type, before)
+  }
+  // Without a cycle of any kind behind them. The others have to be looked at one by one.
+  const all = [...needs.first].flatMap(([type, types]) =>
+    types.map((to) => ({ type, oneOf: [to] }))
   )
-  const ready = [...waiting].filter(([, count]) => count === 0).map(([type]) => type)
-  for (const type of ready) {
-    waiting.delete(type)
-    for (const dependent of graph.nodes[type]!.dependedOnBy) {
-      const count = waiting.get(dependent)! - 1
-      waiting.set(dependent, count)
-      if (count === 0) ready.push(dependent)
-    }
-  }
-  return new Set(waiting.keys())
-}
+  const free = creatableTypes({ first: needs.first, required: all })(new Set())
 
-/** A number for each type. Two types have the same one if each of them leads to the other. */
-function cycles(dependencies: Map<string, Set<string>>): Map<string, number> {
-  // Tarjan's algorithm, with its own stack because a chain of types can be long
-  const found = new Map<string, number>()
-  const lowest = new Map<string, number>()
-  const result = new Map<string, number>()
-  const open: string[] = []
-  const enter = (type: string) => {
-    found.set(type, found.size)
-    lowest.set(type, found.get(type)!)
-    open.push(type)
-    return { type, rest: [...(dependencies.get(type) ?? [])].values() }
-  }
-  const lower = (type: string, to: number) => lowest.set(type, Math.min(lowest.get(type)!, to))
-
-  for (const start of dependencies.keys()) {
-    if (found.has(start)) continue
-    const path = [enter(start)]
-    while (path.length > 0) {
-      const { type, rest } = path.at(-1)!
-      const next = rest.next()
-      if (!next.done) {
-        if (!found.has(next.value)) path.push(enter(next.value))
-        else if (!result.has(next.value)) lower(type, found.get(next.value)!)
-        continue
-      }
-      path.pop()
-      const parent = path.at(-1)
-      if (parent) lower(parent.type, lowest.get(type)!)
-      if (lowest.get(type) !== found.get(type)) continue
-      for (let member: string | undefined; member !== type; ) {
-        member = open.pop()!
-        result.set(member, found.get(type)!)
+  const done = new Set<string>()
+  const visiting = new Set<string>()
+  function visit(type: string): void {
+    if (done.has(type)) return
+    visiting.add(type)
+    // A type that needs one of those that wait for it cannot come before it
+    const before = firstOf(type)
+    const isFree = before.every((other) => done.has(other) || free.has(other))
+    const possible = isFree ? undefined : creatableWithout(visiting)
+    const types = before.filter((other) => !possible || possible.has(other))
+    types.forEach(visit)
+    if (type === root && possible) {
+      // What was left out before another type, but can come before the root
+      for (const other of reachable(root, (from) =>
+        firstOf(from).filter((to) => possible.has(to))
+      )) {
+        if (other === root || done.has(other)) continue
+        visit(other)
+        types.push(other)
       }
     }
+    after.set(type, types)
+    visiting.delete(type)
+    done.add(type)
   }
-  return result
+
+  if (!cycle) visit(root)
+  else {
+    for (const type of reachable(root, (from) => after.get(from) ?? [])) {
+      if (creatable.has(type)) visit(type)
+    }
+  }
+  return { types: [...done], after, cycle }
 }
 
 // =============================================================================
@@ -369,51 +466,24 @@ function cycles(dependencies: Map<string, Set<string>>): Map<string, number> {
  * This is essential for cascade generation - we need to create referenced
  * entities before the entities that reference them.
  *
- * The types of a list or union come first too, except where that would make a cycle.
+ * The types of a list or union come first too. One that needs the record itself, or that cannot be
+ * created at all, is left out of the result. `getAllDependencies()` has it.
  *
  * @param graph - The dependency graph
  * @param rootType - The root type to start from
  * @param ignoreOptional - If true, optional dependencies don't contribute to ordering
  * @returns Array of type names in generation order (dependencies first, root last)
- * @throws CircularDependencyError if a cycle is detected
+ * @throws CircularDependencyError if no record of the root type can be created, because required
+ *         types need each other. For a union, that is so if each of its types does.
  */
 export function topologicalSort(
   graph: DependencyGraph,
   rootType: string,
   ignoreOptional = false
 ): string[] {
-  const visited = new Set<string>()
-  const visiting = new Set<string>()
-  const result: string[] = []
-  const dependenciesOf = orderedDependencies(graph)
-
-  function visit(typeName: string, path: string[]): void {
-    if (visited.has(typeName)) return
-
-    if (visiting.has(typeName)) {
-      // Circular dependency detected
-      const cycleStart = path.indexOf(typeName)
-      const cyclePath = [...path.slice(cycleStart), typeName]
-      throw new CircularDependencyError(cyclePath)
-    }
-
-    visiting.add(typeName)
-
-    if (graph.nodes[typeName]) {
-      for (const dep of dependenciesOf(typeName)) {
-        if (ignoreOptional && graph.nodes[dep] && isOnlyOptional(graph, typeName, dep)) continue
-        visit(dep, [...path, typeName])
-      }
-    }
-
-    visiting.delete(typeName)
-    visited.add(typeName)
-    result.push(typeName)
-  }
-
-  visit(rootType, [])
-
-  return result
+  const { types, cycle } = orderOf(graph, rootType, ignoreOptional)
+  if (cycle) throw new CircularDependencyError(cycle)
+  return types
 }
 
 // =============================================================================
@@ -431,8 +501,9 @@ export interface DetectCyclesOptions {
 /**
  * Detect all cycles in the dependency graph
  *
- * A list or a union of several types alone makes no cycle: a list can be empty, and a record needs
- * only one type of a union.
+ * These are required types that need each other, so that no record of them can be created. A list makes
+ * no cycle, because it can be empty. A union makes one only if no record of any of its types can be
+ * created.
  *
  * @param graph - The dependency graph to check
  * @param options - Detection options
@@ -443,40 +514,9 @@ export function detectCycles(
   graph: DependencyGraph,
   options: DetectCyclesOptions = {}
 ): string[][] {
-  const cycles: string[][] = []
-  const visited = new Set<string>()
-  const recStack = new Set<string>()
-
-  function dfs(node: string, path: string[]): void {
-    if (recStack.has(node)) {
-      // Found a cycle
-      const cycleStart = path.indexOf(node)
-      const cycle = [...path.slice(cycleStart), node]
-      cycles.push(cycle)
-      return
-    }
-
-    if (visited.has(node)) return
-
-    visited.add(node)
-    recStack.add(node)
-
-    const nodeInfo = graph.nodes[node]
-    if (nodeInfo) {
-      for (const dep of nodeInfo.dependsOn) {
-        if (options.ignoreOptional && isOnlyOptional(graph, node, dep)) continue
-        dfs(dep, [...path, node])
-      }
-    }
-
-    recStack.delete(node)
-  }
-
-  for (const node of Object.keys(graph.nodes)) {
-    dfs(node, [])
-  }
-
-  return cycles
+  const needs = needsOf(graph, options.ignoreOptional)
+  const blockers = blockersOf(needs, creatableTypes(needs)(new Set()))
+  return cyclesOf(blockers, Object.keys(graph.nodes))
 }
 
 // =============================================================================
@@ -497,7 +537,8 @@ export function detectCycles(
 export function getParallelGroups(graph: DependencyGraph, rootType: string): string[][] {
   const inDegree: Record<string, number> = {}
   const relevantNodes = new Set<string>()
-  const dependenciesOf = orderedDependencies(graph)
+  const { after } = orderOf(graph, rootType)
+  const dependenciesOf = (type: string) => after.get(type) ?? []
   const dependents = new Map<string, string[]>()
 
   // First, find all nodes reachable from root
@@ -560,7 +601,8 @@ export function getParallelGroups(graph: DependencyGraph, rootType: string): str
 // =============================================================================
 
 /**
- * Get all dependencies for a specific type (including transitive), with those of lists and every type of a union
+ * Get all dependencies for a specific type (including transitive), with the types of lists and every
+ * type of a union
  *
  * @param graph - The dependency graph
  * @param typeName - The type to get dependencies for
