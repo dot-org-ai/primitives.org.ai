@@ -66,6 +66,44 @@ it('reads the other type once for a list, however many records it has', async ()
   expect(list).toHaveBeenCalledTimes(1)
 })
 
+it('reads only when it is awaited, not when the record is copied', async () => {
+  const provider = createMemoryProvider()
+  const { db } = dynamicDB(
+    { ...schema, Tag: { name: 'string', about: ['<-Note.tag'] }, Note: { tag: 'Tag?' } },
+    { provider }
+  )
+  await db.Tag.create('news', { name: 'News' })
+  await db.Post.create('one', { title: 'One', author: 'ann', tags: ['news'] })
+  await db.Note.create('note', { tag: 'news' })
+  const tag = (await db.Tag.get('news'))!
+  const reads = [vi.spyOn(provider, 'list'), vi.spyOn(provider, 'related')]
+  const count = () => reads.reduce((sum, { mock }) => sum + mock.calls.length, 0)
+
+  const copy = { ...tag }
+  JSON.stringify(tag)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(count()).toBe(0)
+
+  const posts = copy['posts'] as Promise<Rows>
+  expect(await posts).toHaveLength(1)
+  const once = count()
+  expect(await posts).toHaveLength(1)
+  expect(count()).toBe(once)
+  expect(await (copy['about'] as Promise<Rows>)).toHaveLength(1)
+
+  // Callers use it as the promise it was
+  expect(tag['posts']).toBeInstanceOf(Promise)
+  const promise = () => tag['posts'] as Promise<Rows>
+  expect(await promise().then((rows) => rows.length)).toBe(1)
+  expect(await Promise.all([promise(), promise()])).toHaveLength(2)
+  const done = vi.fn()
+  await promise().finally(done)
+  expect(done).toHaveBeenCalledTimes(1)
+  reads[0]!.mockRejectedValue(new Error('unavailable'))
+  expect(await promise().catch((error: Error) => error.message)).toBe('unavailable')
+  await expect(promise()).rejects.toThrow('unavailable')
+})
+
 it('returns the records of every field that names the back reference, once each', async () => {
   const { db } = dynamicDB(
     {
