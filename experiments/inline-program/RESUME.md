@@ -7085,3 +7085,12 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `4085e199c2bfdd48f30679fc8772cdc518dd3cba` / P `91c056c32f16d2af0a8a62784094b59f2805015e`, inert red `7113c2b9`; all five held files byte-match `df1f035f5c931ba92c1594824c70a95cd41f2b4e`. Independent archived Node/Bun **4/4** each across two files, zero skips/no broad.
 - Exact source `d56a5dcc…` and canonical private carrier `046bdc8f…`. Actual paired prelude initializes one distinct inner cell before observe1, keeps textual declaration index inert (no late second init), uses ordinary actual [] on both calls, closes child scope then restores original outer function cell. No exported function/cell. Generic decoder/arity unchanged; const-arrow TDZ remains native-only and source/checked position/scope/target/owner/arity foils inert. No generic hoisting or Annex B claim.
+
+### Strict block function prelude broad provenance
+
+- Exact R `4085e199c2bfdd48f30679fc8772cdc518dd3cba` / P `91c056c32f16d2af0a8a62784094b59f2805015e` scoped broad **1782/1783** across 744 files (412.52s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Exact named FunctionExpression self versus outer replacement
+
+- Native-only R `418b05cb9ffb3296fb679a7ff2e864a068c7243e` and portable R `e622b220956c3e1c2ee5a1c8ef124a3edc0080cc` / P `709faf33d3795cc09a0a26984c4337f6b17c51a8`, inert red `815b02ad`. Both exact revisions retain all five held files of `b6a8db3599d0e7be0386e7221779bb2b1bea54bd`. Independent Node/Bun **2/2** each native-only and **4/4** each portable + prior block scope, zero skips/no broad.
+- Named/anonymous source pins `453648d9…`/`293d52f1…`, carriers `fba89602…`/`817cd187…`. Actual paired ordinary [] invokes separately saved original F, named private readonly self cell holds F versus anonymous actual outer cell changed to G. Exact private comparison of callable records yields [1,6] versus [0,6], same latest6; native independently confirms public only. Inert malformed source/byte and wrong-cell receipt forgeries, predecessor block byte pin, no generic callable ABI/recursion/object exposure.
