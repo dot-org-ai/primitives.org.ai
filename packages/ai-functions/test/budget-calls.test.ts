@@ -25,6 +25,8 @@ import {
   is,
   write,
   type BatchResult,
+  OutputLimitError,
+  reportedCost,
 } from '../src/index.js'
 import type * as Lib from '../src/index.js'
 import { createBatchMap } from '../src/batch-map.js'
@@ -889,6 +891,30 @@ describe.each(['immediate', 'flex', 'deferred'] as const)(
         (error) => error as BudgetExceededError & { results: unknown[] }
       )
     const spent = { type: 'tokens', limit: 15, current: 15, retryable: false }
+
+    it('keeps the class when it runs out between the items', async () => {
+      if (batchMode === 'flex') return // One request for all
+      const map = createBatchMap(['one', 'two'], (n) => write`about ${n}`)
+      const error = await failureOf(15, () => map.resolve())
+      expect(error).toBeInstanceOf(BudgetExceededError)
+      expect(error).toMatchObject(spent)
+      expect(error!.results[0]).toEqual(expect.stringContaining('Hi'))
+    })
+
+    it('keeps what a cut-off object in a map in it cost', async () => {
+      replies.length = 0
+      replies.push({ text: '{"text":"H', finish: 'length', charged: 0.5 })
+      const inner = () => {
+        const list = createBatchMap(['x'], (x) => ai`more about ${x}` as never)
+        return Object.assign(list, { _options: { immediate: true } })
+      }
+      const error = await createBatchMap(['one'], () => ({ more: inner() }))
+        .resolve()
+        .catch((each) => each)
+      expect(error).toBeInstanceOf(OutputLimitError)
+      expect(error.usage).toMatchObject({ inputTokens: 10, outputTokens: 5 })
+      expect(reportedCost(error.providerMetadata)).toBe(0.5)
+    })
 
     it('keeps the class of the error of a map in it', async () => {
       const inner = () => createBatchMap(['x'], (x) => write`more about ${x}`)

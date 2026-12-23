@@ -238,6 +238,7 @@ async function processMemoryBatch(batch: MemoryBatch): Promise<BatchResult[]> {
         customId: item.id,
         status: 'failed',
         error: error instanceof Error ? error.message : 'Unknown error',
+        cause: error,
         ...usageOf(used?.inputTokens, used?.outputTokens),
         ...(error instanceof OutputLimitError && {
           cutOff: error.reason,

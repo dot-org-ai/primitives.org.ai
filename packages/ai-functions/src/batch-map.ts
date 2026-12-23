@@ -819,7 +819,12 @@ function errorAround(cause: unknown, message: string, results: unknown[]): Error
     const { type, limit, current, requested } = cause
     outer = new BudgetExceededError(message, type, limit, current, requested)
   } else if (cause instanceof OutputLimitError) {
-    outer = new OutputLimitError({ text: cause.text, reason: cause.reason })
+    const { text, reason, usage, providerMetadata } = cause
+    outer = new OutputLimitError({ text, reason })
+    Object.assign(outer, {
+      ...(usage !== undefined && { usage }),
+      ...(providerMetadata !== undefined && { providerMetadata }),
+    })
   }
   return Object.assign(outer, { message, cause, results })
 }

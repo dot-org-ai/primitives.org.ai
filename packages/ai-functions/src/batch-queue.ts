@@ -169,6 +169,8 @@ export interface BatchResult<T = unknown> {
   result?: T
   /** Error message (if failed) */
   error?: string
+  /** The original error, where the adapter has one, such as the `BudgetExceededError` of a call that it made */
+  cause?: unknown
   /** Why the model stopped before the end of the answer, if it did */
   cutOff?: string
   /** Token usage */
@@ -290,10 +292,19 @@ export class BatchQueue {
   }
 
   /**
-   * Emit an event to all subscribed handlers
+   * Emit an event to all subscribed handlers. The error of one, also of an async one, is logged: it is
+   * no error of the batch, and the other handlers still get the event.
    */
   private emit<T>(event: string, data: T): void {
-    this._eventHandlers.get(event)?.forEach((handler) => handler(data))
+    const report = (error: unknown) =>
+      getLogger().error(`A handler of the batch event '${event}' failed:`, error)
+    for (const handler of [...(this._eventHandlers.get(event) ?? [])]) {
+      try {
+        Promise.resolve(handler(data) as unknown).catch(report)
+      } catch (error) {
+        report(error)
+      }
+    }
   }
 
   /**
@@ -392,8 +403,9 @@ export class BatchQueue {
     if (this.options.autoSubmit && this.items.length >= (this.options.maxItems || 50000)) {
       // Create a trackable promise for auto-submit
       this._autoSubmitPromise = this.submit()
-        .then(() => {
-          // Success - promise is resolved
+        .then(({ completion }) => {
+          // The batch was sent. Nobody else has its completion, so a failure is logged here.
+          completion.catch((error) => getLogger().error('Batch failed after auto-submit:', error))
         })
         .catch((error: Error) => {
           // Store error and update item statuses
@@ -499,22 +511,26 @@ export class BatchQueue {
     const completion = result.completion.then((results) => this.settle(results))
 
     // When completion resolves, check for partial failures
-    completion.then((results) => {
-      const failedResults = results.filter(({ status }) => status === 'failed')
+    completion.then(
+      (results) => {
+        const failedResults = results.filter(({ status }) => status === 'failed')
 
-      // Emit partial-failure event if some items failed
-      if (failedResults.length > 0 && failedResults.length < results.length) {
-        this.emit('partial-failure', failedResults)
-      }
+        // Emit partial-failure event if some items failed
+        if (failedResults.length > 0 && failedResults.length < results.length) {
+          this.emit('partial-failure', failedResults)
+        }
 
-      // Emit error event if there were any failures
-      if (failedResults.length > 0) {
-        this.emit('error', new Error(`${failedResults.length} items failed in batch`))
-      }
+        // Emit error event if there were any failures
+        if (failedResults.length > 0) {
+          this.emit('error', new Error(`${failedResults.length} items failed in batch`))
+        }
 
-      // Emit complete event
-      this.emit('complete', results)
-    })
+        // Emit complete event
+        this.emit('complete', results)
+      },
+      // Whoever has the completion gets the error from that too
+      (error) => this.emit('error', error)
+    )
 
     return { ...result, completion }
   }

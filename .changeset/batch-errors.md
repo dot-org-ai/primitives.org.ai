@@ -1,0 +1,8 @@
+---
+'ai-functions': minor
+---
+
+A batch that fails after it was sent no longer ends the Node process with an unhandled rejection when the caller catches the error. Its queue also sends the `error` event then. After an auto-submit, where nobody has the `completion`, the error is logged.
+
+- An error of a handler that `batch.on()` got is logged, and the other handlers still get the event. It ended the process.
+- A failed `BatchResult` can have the original error as `cause`. The adapter in memory gives it, so a budget that runs out in such a batch is a `BudgetExceededError` in `.map()` too.
