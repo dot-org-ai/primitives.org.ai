@@ -6807,3 +6807,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `f4ac1acf16450f46cca552a20f5c883af9bc0ac9` / P `7973f7ea65376540a79debdfdbf525b2cbbe342a`: both held files byte-match `23626f795432fed5c6d52b0bf88a549fbb6968ec`. Independent archived Node/Bun **5/5** each across three scoped files, zero skips. No broad.
 - 72 inert cases, strict TS5.9.3 40 TS2304/no emit and 32 emits. Typed original/erasure/actual emit: three common exact byte admissions and 29 well-typed exclusions; independent checked carriers admit three and reject 69. Source rejects unresolved/foreign in either position even when dormant. Abstract prefix and normal-only installation tested separately from the three older authored paired trajectories. No generated case runs and no production changes.
+
+### Exact saved comma initializer, catch and finally
+
+- R `36250129b20869d549ddec15e91f9b6c6b9cc2fe` / P `191a21d396e51119d7b3f1a3843d8ee1d4693cc3`: all 22 held files byte-match `41a929b33e1985d43e9959c1745b7e81cf90508b`. Independent archived Node/Bun **9/9** each across four named files, zero skips; no broad.
+- Typed/erased/YAML exact four byte pins, paired neutral/socketless preserve body/catch Return(17) through normal cleanup, replace it with cleanup Throw(17) and suppress publication otherwise. Seen3/2 by origin survives either cleanup; real saved release and catch release precede cleanup, no recatch. Internal cleanup origin differs from consuming-entry rejection. Escaped slots, helper substitutions and other cleanup are inert-only denials; native observes outward result and counts, not private order. No new instruction or callable.
