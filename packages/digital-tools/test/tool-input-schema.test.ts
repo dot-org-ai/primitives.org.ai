@@ -1,7 +1,8 @@
 /** The input of a tool as JSON Schema, for a model or MCP. */
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { defineTool, toMCP, toolInputSchema, type AnyTool } from '../src/index.js'
+import { defineTool, toMCP, toolInputSchema, type AnyTool, type MCPTool } from '../src/index.js'
+import { ToolServiceCore } from '../src/worker.js'
 
 const tool = (schema: unknown, required = true) =>
   ({
@@ -46,4 +47,59 @@ it('takes an optional Zod object for the input as the object', () => {
     handler: async () => undefined,
   })
   expect(parameters).toMatchObject([{ name: 'x', required: true, schema: { type: 'number' } }])
+})
+
+describe('what a schema says beside its properties', () => {
+  const contact = {
+    type: 'object',
+    description: 'A contact',
+    properties: { email: { $ref: '#/$defs/text' }, phone: { type: 'string' } },
+    anyOf: [{ required: ['email'] }, { required: ['phone'] }],
+    dependentRequired: { phone: ['email'] },
+    additionalProperties: false,
+    $defs: { text: { type: 'string' } },
+  }
+  const define = (input: unknown) =>
+    defineTool({
+      id: 'a.b',
+      name: 'A',
+      description: 'A',
+      category: 'data',
+      input: input as never,
+      handler: async () => undefined,
+    })
+
+  it('is there for MCP', () => {
+    const { inputSchema } = toMCP(define(contact))
+    expect(inputSchema).toMatchObject(contact)
+    expect(inputSchema.required).toEqual([])
+    const service = new ToolServiceCore()
+    expect(service.toMCP(define(contact)).inputSchema).toEqual(inputSchema)
+  })
+
+  it('stays when a tool of MCP is imported and exported again', () => {
+    const service = new ToolServiceCore()
+    const mcpTool = toMCP(define(contact))
+    const again = (tool: MCPTool) => service.toMCP(service.fromMCP(tool, async () => undefined))
+    expect(again(mcpTool)).toEqual(mcpTool)
+    const { properties: _, ...inputSchema } = mcpTool.inputSchema
+    expect(again({ ...mcpTool, inputSchema }).inputSchema).toEqual({
+      ...inputSchema,
+      properties: {},
+    })
+  })
+
+  it('has no choice at the top for a model, because some providers refuse it', () => {
+    const input = toolInputSchema(define(contact))
+    expect(input).toMatchObject({ $defs: contact.$defs, additionalProperties: false })
+    for (const choice of ['anyOf', 'oneOf', 'allOf', 'not'])
+      expect(input).not.toHaveProperty(choice)
+    const choices = { oneOf: [{}], allOf: [{}], not: {}, enum: [{}] }
+    expect(toolInputSchema(define({ ...contact, ...choices }))).toEqual(input)
+  })
+
+  it('adds nothing for a Zod object', () => {
+    const { inputSchema } = toMCP(define(z.object({ x: z.number() })))
+    expect(Object.keys(inputSchema)).toEqual(['type', 'properties', 'required'])
+  })
 })

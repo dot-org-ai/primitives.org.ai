@@ -44,18 +44,55 @@ function parameterSchema({ schema, description }: ToolParameter, toolId: string)
 }
 
 /**
- * The input of a tool as the JSON Schema of an object, with the type of each parameter that
- * declares one. Give it to a model together with the tool.
- *
- * Of a parameter with a schema of Zod 4, only the description is left, because it cannot be converted
- * here. Declare `z.toJSONSchema(schema, { io: 'input' })` to keep its type.
+ * What a schema of an object says beside its properties. Nothing for a Zod schema: Zod drops unknown
+ * properties, but its JSON Schema refuses them.
  */
-export function toolInputSchema(tool: Pick<AnyTool, 'id' | 'parameters'>): JSONSchema {
+export function inputRules(schema: Schema, toolId: string): JSONSchema | undefined {
+  const {
+    type,
+    properties,
+    required: _required,
+    $schema: _version,
+    ...rules
+  } = toJSONSchema(schema, toolId)
+  const hasRules = type === 'object' && properties && Object.keys(rules).length > 0
+  return hasRules && !isZodSchema(schema) ? rules : undefined
+}
+
+/** Some model providers refuse a tool with one of these at the top of its input */
+const REFUSED_AT_TOP = ['anyOf', 'oneOf', 'allOf', 'not', 'enum', 'if', 'then', 'else']
+
+/**
+ * The input of a tool as the JSON Schema of an object, with all that the tool declares, for MCP.
+ * `toolInputSchema()` gives the one for a model.
+ */
+export function fullInputSchema(
+  tool: Pick<AnyTool, 'id' | 'parameters' | 'inputRules'>
+): JSONSchema {
   return {
+    ...tool.inputRules,
     type: 'object',
     properties: Object.fromEntries(
       tool.parameters.map((parameter) => [parameter.name, parameterSchema(parameter, tool.id)])
     ),
     required: tool.parameters.filter((p) => p.required).map((p) => p.name),
   }
+}
+
+/**
+ * The input of a tool as the JSON Schema of an object, with the type of each parameter that
+ * declares one. Give it to a model together with the tool.
+ *
+ * Of a parameter with a schema of Zod 4, only the description is left, because it cannot be converted
+ * here. Declare `z.toJSONSchema(schema, { io: 'input' })` to keep its type.
+ *
+ * A choice between whole inputs, such as an `anyOf` beside the properties, is left out, because some
+ * providers refuse it. Say it in the description of the tool. `toMCP()` keeps it.
+ */
+export function toolInputSchema(
+  tool: Pick<AnyTool, 'id' | 'parameters' | 'inputRules'>
+): JSONSchema {
+  return Object.fromEntries(
+    Object.entries(fullInputSchema(tool)).filter(([key]) => !REFUSED_AT_TOP.includes(key))
+  )
 }

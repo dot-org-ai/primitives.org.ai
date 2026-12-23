@@ -20,7 +20,7 @@ import type {
 } from './types.js'
 import { registry } from './registry.js'
 import { errorMessage } from './error-message.js'
-import { toJSONSchema } from './json-schema.js'
+import { inputRules, toJSONSchema } from './json-schema.js'
 
 /**
  * A tool needs something that the host did not give, such as a provider or a handler.
@@ -94,6 +94,7 @@ function schemaToParameters(schema: Schema, toolId: string): ToolParameter[] {
 export function defineTool<TInput, TOutput>(
   options: DefineToolOptions<TInput, TOutput>
 ): Tool<TInput, TOutput> {
+  const rules = inputRules(options.input, options.id)
   const tool: Tool<TInput, TOutput> = {
     id: options.id,
     name: options.name,
@@ -109,6 +110,7 @@ export function defineTool<TInput, TOutput>(
     ...(options.auth !== undefined && { auth: options.auth }),
     ...(options.pricing !== undefined && { pricing: options.pricing }),
     parameters: schemaToParameters(options.input, options.id),
+    ...(rules && { inputRules: rules }),
     ...(options.output && {
       output: {
         description: 'Tool output',
