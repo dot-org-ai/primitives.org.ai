@@ -35,9 +35,11 @@ export function unreadUsage(error: unknown): Usage | undefined {
   const output = usage?.['output_tokens'] ?? usage?.['completion_tokens']
   const outputs = [output, google?.['candidatesTokenCount'], google?.['thoughtsTokenCount']]
   const counts = outputs.filter(isCount)
+  // Anthropic leaves them out of `input_tokens`
+  const cached = [usage?.['cache_read_input_tokens'], usage?.['cache_creation_input_tokens']]
   if (!isCount(input) && counts.length === 0) return undefined
   return {
-    inputTokens: isCount(input) ? input : 0,
+    inputTokens: [input, ...cached].filter(isCount).reduce((sum, count) => sum + count, 0),
     outputTokens: counts.reduce((sum, count) => sum + count, 0),
   }
 }

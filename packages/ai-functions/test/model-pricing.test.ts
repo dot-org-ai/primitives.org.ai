@@ -11,10 +11,18 @@ import {
 } from '../src/index.js'
 
 const catalog = (id: string) => {
-  const { prompt, completion, input_cache_read: cached } = get(id)!.pricing
+  const {
+    prompt,
+    completion,
+    input_cache_read: cached,
+    input_cache_write: written,
+  } = get(id)!.pricing
   return {
     ...(cached !== undefined && {
       cachedInputPricePerMillion: expect.closeTo(Number(cached) * 1_000_000) as number,
+    }),
+    ...(written !== undefined && {
+      cacheWriteInputPricePerMillion: expect.closeTo(Number(written) * 1_000_000) as number,
     }),
     inputPricePerMillion: expect.closeTo(Number(prompt) * 1_000_000) as number,
     outputPricePerMillion: expect.closeTo(Number(completion) * 1_000_000) as number,
@@ -83,7 +91,11 @@ describe('findModelPricing', () => {
   ])('assumes for the short name %s the price of %s', (name, id) => {
     const { assumedModel, ...price } = findModelPricing(name)!
     // Models with the same price can still differ in that of the cache
-    const { cachedInputPricePerMillion: _, ...prices } = catalog(id)
+    const {
+      cachedInputPricePerMillion: _,
+      cacheWriteInputPricePerMillion: __,
+      ...prices
+    } = catalog(id)
     expect(price).toMatchObject(prices)
     expect(price).toMatchObject(catalog(assumedModel!))
   })
@@ -216,6 +228,7 @@ describe('findModelPricing', () => {
     expect(findModelPricing('anthropic:claude-3-opus-20240229')).toEqual({
       inputPricePerMillion: 15,
       cachedInputPricePerMillion: 1.5,
+      cacheWriteInputPricePerMillion: 18.75,
       outputPricePerMillion: 75,
     })
   })
@@ -329,6 +342,9 @@ describe('a model of another vendor on Bedrock', () => {
         ...(pricing.input_cache_read !== undefined && {
           cachedInputPricePerMillion: Number(pricing.input_cache_read) * 1_000_000,
         }),
+        ...(pricing.input_cache_write !== undefined && {
+          cacheWriteInputPricePerMillion: Number(pricing.input_cache_write) * 1_000_000,
+        }),
         outputPricePerMillion: Number(pricing.completion) * 1_000_000,
       }
       const bare = id.replace(/^(us|global)\./, '')
@@ -406,6 +422,14 @@ describe('BudgetTracker', () => {
       // The catalog has 0 for it, although the input is not free
       const model = 'qwen/qwen3-vl-30b-a3b-thinking'
       expect(cost({ ...mine, model })).toBe(cost({ ...request, model }))
+    })
+
+    it('have their own price when they are written to the cache', () => {
+      const both = { ...request, cachedInputTokens: 50_000, cacheWriteInputTokens: 40_000 }
+      expect(cost(both)).toBeCloseTo(0.05 + 0.025 + 0.25, 9)
+      const prices = { inputPricePerMillion: 1, outputPricePerMillion: 1 }
+      expect(cost({ ...both, model: 'mine' }, { mine: prices })).toBeCloseTo(0.1, 9)
+      expect(cost({ ...both, cacheWriteInputTokens: 1e9 })).toBeCloseTo(0.025 + 0.3125, 9)
     })
 
     it('are never more than the prompt', () => {

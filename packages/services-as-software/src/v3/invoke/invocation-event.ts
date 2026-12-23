@@ -104,8 +104,8 @@ export interface ClarificationResponse {
  *                            rounded. Use it to add up and compare. It is the
  *                            amount that the provider reported, or else that
  *                            of the price list. Input tokens from a cache
- *                            have their own price if the list has one; tokens
- *                            written to a cache count as normal input.
+ *                            or to it have their own prices if the list has
+ *                            them.
  *                            `cost` has the same cost, rounded, but its amount
  *                            is **not in the smallest unit of the currency** as
  *                            that of every other {@link Money}. It is in

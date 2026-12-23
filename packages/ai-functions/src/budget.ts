@@ -32,11 +32,12 @@ export interface TokenUsage {
   /** All tokens of the prompt, those from a cache too */
   inputTokens: number
   /**
-   * Those of `inputTokens` that the provider read from its cache. They have a price of their own if it is
-   * known, else that of the input. Tokens written to a cache have the price of the input, although some
-   * providers charge more for them.
+   * Those of `inputTokens` that the provider read from its cache, such as from `cacheTokens()`. They have a
+   * price of their own if it is known, else that of the input.
    */
   cachedInputTokens?: number | undefined
+  /** Those of `inputTokens` that the provider wrote to its cache. Their price is found in the same way. */
+  cacheWriteInputTokens?: number | undefined
   outputTokens: number
   model?: string
   /**
@@ -53,6 +54,11 @@ export interface ModelPricing {
   inputPricePerMillion: number
   /** The price of input tokens that the provider reads from its cache. Without it, they cost as much as others. */
   cachedInputPricePerMillion?: number
+  /**
+   * The price of input tokens that the provider writes to its cache. Without it, they cost as much as others.
+   * The catalog has that for 5 minutes. Anthropic charges more for an hour, which is not counted.
+   */
+  cacheWriteInputPricePerMillion?: number
   outputPricePerMillion: number
   /** The prices of a whole request whose prompt is longer. The highest limit that it exceeds counts. */
   longPrompts?: LongPromptPricing[]
@@ -69,6 +75,7 @@ export interface LongPromptPricing {
   inputPricePerMillion: number
   /** See `ModelPricing` */
   cachedInputPricePerMillion?: number
+  cacheWriteInputPricePerMillion?: number
   outputPricePerMillion: number
 }
 
@@ -116,7 +123,9 @@ export interface RequestInfo {
   endTime: number
   inputTokens: number
   outputTokens: number
-  /** See `TokenUsage` */
+  /** See `TokenUsage`, also for the next two */
+  cachedInputTokens?: number | undefined
+  cacheWriteInputTokens?: number | undefined
   reportedCost?: number | undefined
   duration?: number
 }
@@ -510,6 +519,8 @@ export class BudgetTracker {
     // Also record the token usage
     this.recordUsage({
       inputTokens: info.inputTokens,
+      cachedInputTokens: info.cachedInputTokens,
+      cacheWriteInputTokens: info.cacheWriteInputTokens,
       outputTokens: info.outputTokens,
       model: info.model,
       reportedCost: info.reportedCost,
@@ -774,15 +785,15 @@ export class BudgetTracker {
     const long = pricing.longPrompts
       ?.filter(({ aboveTokens }) => inputTokens > aboveTokens)
       .sort((a, b) => b.aboveTokens - a.aboveTokens)[0]
-    const { inputPricePerMillion, outputPricePerMillion, cachedInputPricePerMillion } =
-      long ?? pricing
-    const cachedPrice = isRate(cachedInputPricePerMillion)
-      ? cachedInputPricePerMillion
-      : inputPricePerMillion
+    const price = long ?? pricing
+    const { inputPricePerMillion, outputPricePerMillion } = price
+    const orInput = (rate: number | undefined) => (isRate(rate) ? rate : inputPricePerMillion)
     const cached = Math.min(countable(usage.cachedInputTokens), inputTokens)
+    const written = Math.min(countable(usage.cacheWriteInputTokens), inputTokens - cached)
     const inputCost =
-      ((inputTokens - cached) / 1_000_000) * inputPricePerMillion +
-      (cached / 1_000_000) * cachedPrice
+      ((inputTokens - cached - written) / 1_000_000) * inputPricePerMillion +
+      (cached / 1_000_000) * orInput(price.cachedInputPricePerMillion) +
+      (written / 1_000_000) * orInput(price.cacheWriteInputPricePerMillion)
     const outputCost = (outputTokens / 1_000_000) * outputPricePerMillion
     return inputCost + outputCost
   }

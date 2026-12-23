@@ -284,6 +284,7 @@ Do this before code runs that saves copies of these records. With `DB()`, such a
 For the packages below.
 
 - **`ai-functions`: budgets.** `maxCost` now uses the real price of nearly every model. Many counted $1 and $3 per million tokens before, so a budget can stop earlier or later. Set `customPricing` for a price of your own.
+- **`ai-functions`, `ai-providers`: a prompt from a cache.** With Anthropic and Bedrock, `usage.inputTokens` now has the tokens that the provider read from its cache or wrote to it. A budget counts them, so one that was enough can stop a run.
 - **`ai-functions`: `maxSteps`** now has an effect, so there can be more model calls. Use `totalUsage` for costs, because `usage` has only the last call.
 - **`ai-workflows`, `ai-props`: retries of a cascade.** A tier that fails is now called once. If it should be tried again, set the number:
 

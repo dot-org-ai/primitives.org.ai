@@ -1,0 +1,52 @@
+/**
+ * How many input tokens of an answer have the prices of a cache, for everything here that counts costs.
+ *
+ * @packageDocumentation
+ */
+
+/** Parts of `inputTokens`, for `recordUsage()` */
+export interface CacheTokens {
+  cachedInputTokens?: number
+  cacheWriteInputTokens?: number
+}
+
+interface Details {
+  noCacheTokens?: unknown
+  cacheReadTokens?: unknown
+  cacheWriteTokens?: unknown
+}
+
+/**
+ * The input tokens that the provider read from its cache or wrote to it, from the result or the step of a
+ * call of the AI SDK. Empty if the usage does not tell the other tokens apart: `inputTokens` can then be
+ * without those of the cache, as with `@ai-sdk/anthropic` 2 when it is used without ai-providers.
+ *
+ * @example
+ * ```ts
+ * for (const step of steps) {
+ *   const { inputTokens = 0, outputTokens = 0 } = step.usage
+ *   tracker.recordUsage({ inputTokens, outputTokens, model, ...cacheTokens(step) })
+ * }
+ * ```
+ */
+export function cacheTokens(answer: { usage?: unknown; providerMetadata?: unknown }): CacheTokens {
+  const { usage, providerMetadata } = answer as {
+    usage?: { inputTokens?: unknown; inputTokenDetails?: Details } | null
+    providerMetadata?: { 'ai-providers'?: { inputTokenDetails?: Details } } | null
+  }
+  // A model of AI SDK 6 has the details in `inputTokens`
+  const { noCache, cacheRead, cacheWrite } = (
+    typeof usage?.inputTokens === 'object' ? usage.inputTokens ?? {} : {}
+  ) as Record<string, unknown>
+  const found = [
+    // AI SDK 6 drops what a model of AI SDK 5 says about them, so ai-providers has it here
+    providerMetadata?.['ai-providers']?.inputTokenDetails,
+    usage?.inputTokenDetails,
+    { noCacheTokens: noCache, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite },
+  ].find((details) => typeof details?.noCacheTokens === 'number')
+  const { cacheReadTokens: read, cacheWriteTokens: written } = found ?? {}
+  return {
+    ...(typeof read === 'number' && { cachedInputTokens: read }),
+    ...(typeof written === 'number' && { cacheWriteInputTokens: written }),
+  }
+}
