@@ -125,6 +125,30 @@ describe('fetchModels', () => {
     expect(written['openai/x']).not.toHaveProperty('endpoint')
   })
 
+  it('keeps a native ID that models with one price share only for the model and its shorter name', async () => {
+    const written = await run(
+      [
+        model('openai/o3-mini'),
+        model('openai/o3-mini-high'),
+        model('mistralai/mistral-large'),
+        model('mistralai/mistral-large-2407'),
+      ],
+      [
+        entry('openai/o3-mini', 'o3-mini-2025-01-31'),
+        entry('openai/o3-mini-high', 'o3-mini-2025-01-31'),
+        entry('mistralai/mistral-large', 'mistral-large-2407'),
+        entry('mistralai/mistral-large-2407', 'mistral-large-2407'),
+      ]
+    )
+    const natives = Object.values(written).map((item) => [item.id, item.provider_model_id])
+    expect(Object.fromEntries(natives)).toEqual({
+      'openai/o3-mini': 'o3-mini-2025-01-31',
+      'openai/o3-mini-high': undefined,
+      'mistralai/mistral-large': 'mistral-large-2407',
+      'mistralai/mistral-large-2407': 'mistral-large-2407',
+    })
+  })
+
   it.each([
     ['is gone', () => new Response('{"error":{}}', { status: 404 }), '404'],
     ['has another form', () => Response.json({ models: [] }), 'no list'],

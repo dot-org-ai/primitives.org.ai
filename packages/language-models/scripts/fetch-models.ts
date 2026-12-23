@@ -80,16 +80,19 @@ function addRouting(models: Model[], catalog: CatalogEntry[]): void {
     sharing.set(key, [...(sharing.get(key) ?? []), model])
   }
 
-  // Models with different prices are not the same model, whatever the catalog says. The native ID
-  // belongs to the one with that name.
+  // The native ID belongs to the model with that name. Another model with the same price can be a
+  // shorter name for it, as `mistral-large` for `mistral-large-2407`, but not a longer one:
+  // `o3-mini-high` is `o3-mini` with a setting that the native ID does not have.
   for (const group of sharing.values()) {
     const prices = new Set(
       group.map(({ pricing }) => JSON.stringify(Object.entries(pricing).sort()))
     )
-    if (prices.size === 1) continue
+    if (group.length === 1) continue
     for (const model of group) {
-      const name = model.provider_model_id!.replace(/-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/, '')
-      if (name !== model.id.slice(model.id.indexOf('/') + 1)) removeNativeId(model)
+      const nativeId = model.provider_model_id!
+      const name = model.id.slice(model.id.indexOf('/') + 1)
+      const isSame = nativeId.replace(/-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/, '') === name
+      if (!isSame && !(prices.size === 1 && nativeId.startsWith(name))) removeNativeId(model)
     }
   }
 }
