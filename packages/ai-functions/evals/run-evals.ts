@@ -12,7 +12,7 @@
  *   --class   Run only classification eval
  */
 
-import { runEval, generateObject, schema } from '../src/eval/runner.js'
+import { runEval, formatScore, generateObject, schema } from '../src/eval/runner.js'
 import type { ModelTier } from '../src/eval/models.js'
 
 // Parse CLI args
@@ -146,21 +146,26 @@ async function main() {
   console.log('║                          Summary                               ║')
   console.log('╚════════════════════════════════════════════════════════════════╝')
 
-  let totalScore = 0
   let totalCost = 0
   let totalTime = 0
 
   for (const result of results) {
-    console.log(`\n${result.name}: ${(result.avgScore * 100).toFixed(1)}%`)
-    totalScore += result.avgScore
+    const failed = result.failedScorers > 0 ? ` (${result.failedScorers} scorers failed)` : ''
+    console.log(`\n${result.name}: ${formatScore(result.avgScore)}${failed}`)
     totalCost += result.totalCost
     totalTime += result.totalTime
   }
 
   console.log('')
-  console.log(`Overall: ${((totalScore / results.length) * 100).toFixed(1)}%`)
+  const scores = results.flatMap(({ avgScore }) => (avgScore === null ? [] : [avgScore]))
+  const overall = scores.reduce((sum, score) => sum + score, 0) / scores.length
+  console.log(`Overall: ${formatScore(scores.length > 0 ? overall : null)}`)
+  if (scores.length === 0) process.exitCode = 1
   console.log(`Total Cost: $${totalCost.toFixed(4)}`)
   console.log(`Total Time: ${(totalTime / 1000).toFixed(1)}s`)
 }
 
-main().catch(console.error)
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

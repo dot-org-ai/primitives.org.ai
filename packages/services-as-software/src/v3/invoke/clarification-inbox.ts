@@ -139,12 +139,27 @@ export class ClarificationInbox {
     return true
   }
 
+  /** End the wait for this request, because nobody can answer it: {@link NoReaderError}. */
+  rejectUnread(requestId: string): void {
+    const d = this.pending.get(requestId)
+    this.pending.delete(requestId)
+    d?.reject(new NoReaderError())
+  }
+
   /**
    * Drop a pending registration without resolving. Used by the walker on
    * its own timeout/resume path so a late `deliver` becomes a no-op.
    */
   forget(requestId: string): void {
     this.pending.delete(requestId)
+  }
+}
+
+/** Nobody read the events, so nobody knows the question */
+export class NoReaderError extends Error {
+  constructor() {
+    super('nobody read handle.events')
+    this.name = 'NoReaderError'
   }
 }
 

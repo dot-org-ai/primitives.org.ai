@@ -174,6 +174,41 @@ const translate = aws.service('translate')
 const result = await translate.do('translate', { text: 'Hello', to: 'es' })
 ```
 
+## Sign-off by a person
+
+In the `./v3` API, an agentic step with `mode: 'manual'`, `mode: 'supervised'` or
+`signOff: 'human'` needs the approval of a person, and so does any agentic, code
+or generative step with an `oversight` in one of these modes. A `Human` step with
+the `rationale` `'approval'` or `'regulatory'` asks in the same way for what it
+got. The invocation waits for the answer:
+
+```typescript
+const handle = service.invoke(input, { clarificationTimeout: 24 * 60 * 60 * 1000 })
+for await (const event of handle.events) {
+  if (event.kind !== 'clarification-needed') continue
+  const { id: requestId, question, choices, output } = event.request
+  // `askPerson` is yours. It returns one of the choices: 'approve' or 'reject'.
+  const choice = await askPerson(question, choices, output)
+  await handle.clarify({ requestId, choice })
+}
+```
+
+- Nothing is delivered without `'approve'`. The invocation fails after
+  `'reject'`, without an answer in time (30 seconds by default), and if nobody
+  reads `handle.events` within five seconds after the question.
+- A question stays open when its reader leaves. A new loop over `handle.events`
+  gets it first. With `clarificationTimeout: 0` it waits until somebody answers
+  or calls `handle.cancel()`.
+- `output` is a copy, and what was approved is delivered, whatever changes later.
+  So it must be plain data, without functions or instances of classes.
+- A `Human` step with another `rationale` has no `choices`, but
+  `refuseWith: 'reject'`. Offer that too: any other answer, such as `'no'`, is
+  taken as the work of the person.
+- The step has done its work by then. A refusal does not undo what its tools did,
+  and the cost of the model is still reported.
+- The wait does not survive a restart, and this package does not check who answers.
+- `verify()` needs `onClarification` to answer for such a service.
+
 ## Service disputes
 
 In the `./v3` API, `handle.dispute(reason)` moves a delivered invocation to

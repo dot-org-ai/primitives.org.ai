@@ -20,6 +20,8 @@ import {
   registerBatchAdapter,
   registerFlexAdapter,
   checkAnswer,
+  joinedText,
+  type AnswerPart,
   textOf,
   tryParseJson,
   usageOf,
@@ -44,12 +46,14 @@ interface GeminiMessage {
 interface GeminiResponse {
   candidates: Array<{
     content?: {
-      parts?: Array<{ text: string }>
+      parts?: AnswerPart[]
       role: string
     }
     finishReason: string
     safetyRatings?: Array<{ category: string; probability: string }>
   }>
+  /** Why there is no candidate, if Google blocked the prompt */
+  promptFeedback?: { blockReason?: string }
   usageMetadata?: {
     promptTokenCount?: number
     candidatesTokenCount?: number
@@ -272,7 +276,8 @@ function buildGeminiBody(item: BatchItem): Record<string, unknown> {
 
 function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult {
   const candidate = data.candidates?.[0]
-  const content = textOf(candidate?.content?.parts?.[0]?.text, !!candidate, candidate?.finishReason)
+  const stopReason = candidate?.finishReason ?? data.promptFeedback?.blockReason
+  const content = textOf(joinedText(candidate?.content?.parts), !!candidate, stopReason)
 
   return checkAnswer(
     {
@@ -282,7 +287,7 @@ function parseGeminiResponse(item: BatchItem, data: GeminiResponse): BatchResult
       result: tryParseJson(content, !!item.schema),
       ...geminiUsage(data.usageMetadata),
     },
-    candidate?.finishReason,
+    stopReason,
     { maxTokens: item.options?.maxTokens, hasSchema: !!item.schema }
   )
 }

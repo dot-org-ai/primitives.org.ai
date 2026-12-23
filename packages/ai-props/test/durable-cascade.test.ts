@@ -345,6 +345,9 @@ describe('createAIGatewayConfig', () => {
 
     expect(key).toContain('my-gateway:')
     expect(key).toContain('prompt')
+    // Different only at the end, as for two users with the same instructions
+    const [one, two] = ['Ann', 'Bob'].map((user) => ({ prompt: 'x'.repeat(200), user }))
+    expect(config.getCacheKey(one)).not.toBe(config.getCacheKey(two))
   })
 
   it('should use default values', () => {

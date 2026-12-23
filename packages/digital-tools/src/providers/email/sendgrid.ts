@@ -122,6 +122,10 @@ export function createSendGridProvider(config: ProviderConfig): EmailProvider {
         }))
       }
 
+      if (options.headers) {
+        body['headers'] = options.headers
+      }
+
       if (options.sendAt) {
         body['send_at'] = Math.floor(options.sendAt.getTime() / 1000)
       }

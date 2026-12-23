@@ -39,6 +39,7 @@ import {
   type ResultRules,
 } from './ai-promise.js'
 import { generateObject, generateText } from './generate.js'
+import { LISTS_SCHEMA, listsFrom } from './lists.js'
 import { jsonText, Later, orLater, promisesIn, settle } from './prompt.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
@@ -217,10 +218,7 @@ async function generateListsContent(
 ): Promise<Record<string, string[]>> {
   const result = await generateObject({
     model,
-    schema: {
-      categories: ['Category names as strings'],
-      data: 'JSON string containing the categorized lists',
-    },
+    schema: LISTS_SCHEMA,
     prompt: `Generate categorized lists for: ${prompt}\n\nFirst identify appropriate category names, then provide the lists as a JSON object.`,
     system:
       options.system ||
@@ -228,16 +226,7 @@ async function generateListsContent(
     ...(options.temperature !== undefined && { temperature: options.temperature }),
     ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   })
-  const obj = result.object as { categories: string[]; data: string }
-  try {
-    return JSON.parse(obj.data) as Record<string, string[]>
-  } catch {
-    const lists: Record<string, string[]> = {}
-    for (const cat of obj.categories || []) {
-      lists[cat] = []
-    }
-    return lists
-  }
+  return listsFrom(result.object)
 }
 
 async function generateBooleanContent(
@@ -504,13 +493,23 @@ export const slides = createAITemplateFunction<string>('text', {
 
 /**
  * Generate an image
+ *
+ * Not supported yet: it always throws. It used to ask a model for text and returned that, not a `Buffer`.
+ * `image()` of `digital-workers` generates images.
  */
-export const image = createAITemplateFunction<Buffer>('text')
+export const image: ReturnType<typeof createAITemplateFunction<Buffer>> = () => {
+  throw new Error('image() is not supported yet: it cannot generate an image.')
+}
 
 /**
  * Generate a video
+ *
+ * Not supported yet: it always throws. It used to ask a model for text and returned that, not a `Buffer`.
+ * `video()` of `digital-workers` generates videos.
  */
-export const video = createAITemplateFunction<Buffer>('text')
+export const video: ReturnType<typeof createAITemplateFunction<Buffer>> = () => {
+  throw new Error('video() is not supported yet: it cannot generate a video.')
+}
 
 // ============================================================================
 // Agentic Functions
@@ -547,6 +546,11 @@ export const research = createAITemplateFunction<{
   findings: string[]
   sources: string[]
 }>('object', {
+  baseSchema: {
+    summary: 'Summary of the research',
+    findings: ['List of findings'],
+    sources: ['List of sources'],
+  },
   system: 'You are a research analyst. Provide thorough research.',
 })
 
@@ -802,6 +806,24 @@ export const review = createHumanRequestFunction<{
 // generateObject().
 // ============================================================================
 
+const FUNCTION_TYPES = ['code', 'generative', 'agentic', 'human'] as const
+const HUMAN_CHANNELS = ['chat', 'email', 'phone', 'sms', 'workspace', 'web'] as const
+
+/** The type that a model chose. Throws if there is none, because a guess could answer for a person. */
+function chosenType(name: string, type: unknown): AutoDefineResult['type'] {
+  const text = typeof type === 'string' ? type.trim().toLowerCase() : undefined
+  const chosen = FUNCTION_TYPES.find((each) => each === text)
+  if (chosen) return chosen
+  throw new Error(
+    `The model gave no known type for the function '${name}': ${JSON.stringify(type)}. ` +
+      'Define it with define.code(), define.generative(), define.agentic() or define.human().'
+  )
+}
+
+/** The channel that a model chose, or web */
+const chosenChannel = (channel: unknown): HumanChannel =>
+  channel === 'slack' ? 'workspace' : HUMAN_CHANNELS.find((each) => each === channel) ?? 'web'
+
 /**
  * Analyze a function call and determine what type of function it should be
  */
@@ -827,7 +849,7 @@ async function analyzeFunction(
   const result = await generateObject({
     model: 'sonnet',
     schema: {
-      type: 'code | generative | agentic | human',
+      type: FUNCTION_TYPES.join(' | '),
       reasoning: 'Why this function type is appropriate (1-2 sentences)',
       description: 'What this function does',
       output: 'string | object | image | video | audio',
@@ -837,7 +859,7 @@ async function analyzeFunction(
       instructions: 'Instructions for agentic/human functions',
       needsTools: 'true | false',
       suggestedTools: ['Names of tools that might be needed'],
-      channel: 'slack | email | web | sms | custom',
+      channel: HUMAN_CHANNELS.join(' | '),
     },
     system: `You are an expert at designing AI functions. Analyze the function name and arguments to determine the best function type.
 
@@ -851,7 +873,7 @@ Guidelines:
 - Most functions should be "generative" - they generate content or structured data
 - Use "code" ONLY when the task is a deterministic algorithm expressible as a self-contained function body (no model, no external state). If it needs a model at run time, it is "generative", not "code".
 - Use "agentic" when the task requires research, multiple steps, or external tool use
-- Use "human" when human judgment/approval is essential`,
+- Use "human" when human judgment/approval is essential. If the result says what a person approved, decided, reviewed or answered, it is "human", and never another type. No model may answer for a person`,
     prompt: `Analyze this function call and determine how to define it:
 
 Function Name: ${name}
@@ -866,7 +888,7 @@ Determine:
   })
 
   const analysis = result.object as {
-    type: string
+    type: unknown
     reasoning: string
     description: string
     output: string
@@ -876,8 +898,9 @@ Determine:
     instructions: string
     needsTools: string
     suggestedTools: string[]
-    channel: string
+    channel: unknown
   }
+  const type = chosenType(name, analysis.type)
 
   // Build the function definition based on the analysis
   let definition: FunctionDefinition
@@ -889,7 +912,7 @@ Determine:
     returnType: analysis.returnType as SimpleSchema,
   }
 
-  switch (analysis.type) {
+  switch (type) {
     case 'code': {
       // `Code` is deterministic — it cannot be a call-time model invocation.
       // Author a self-contained TS body ONCE here (at define time), then carry
@@ -933,7 +956,7 @@ Determine:
       definition = {
         ...baseDefinition,
         type: 'human' as const,
-        channel: (analysis.channel || 'web') as HumanChannel,
+        channel: chosenChannel(analysis.channel),
         instructions:
           analysis.instructions || `Please review and respond to this ${readableName} request`,
         promptTemplate: analysis.promptTemplate,
@@ -941,7 +964,6 @@ Determine:
       break
 
     case 'generative':
-    default:
       definition = {
         ...baseDefinition,
         type: 'generative' as const,
@@ -953,7 +975,7 @@ Determine:
   }
 
   return {
-    type: analysis.type as 'code' | 'generative' | 'agentic' | 'human',
+    type,
     reasoning: analysis.reasoning,
     definition,
   }

@@ -393,6 +393,11 @@ export async function createReplSession(
   config?: ReplSessionConfig,
   env?: SandboxEnv
 ): Promise<ReplSession> {
+  // Read once. From plain JavaScript, 0, null or 'false' must not leave the network open.
+  const allowNetwork: unknown = config?.allowNetwork
+  if (allowNetwork !== undefined && typeof allowNetwork !== 'boolean') {
+    throw new ValidationError('allowNetwork must be a boolean')
+  }
   const ephemeral = config?.sandboxId === undefined
   const sandboxId = config?.sandboxId ?? `repl-${crypto.randomUUID()}`
   /** Names the facet may hold (declared by some chunk, or set through `setContext`) */
@@ -427,7 +432,7 @@ export async function createReplSession(
     sandboxId,
     ...(config?.sdk !== undefined && { sdk: config.sdk }),
     ...(config?.timeout !== undefined && { timeout: config.timeout }),
-    ...(config?.allowNetwork === false && { fetch: null }),
+    ...(allowNetwork === false && { fetch: null }),
   })
 
   async function runPrelude(): Promise<void> {

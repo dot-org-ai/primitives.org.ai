@@ -1,7 +1,7 @@
 /**
- * ai-evaluate v3.0.0
+ * ai-evaluate v3.1.0
  * Static worker template for evaluate.workers.do
- * Generated: 2026-12-22T15:38:19.333Z
+ * Generated: 2026-12-23T10:26:55.486Z
  *
  * @license MIT
  */
@@ -171,13 +171,121 @@ Object.defineProperty(Object.prototype, 'should', {
 
 // Capture console output
 const originalConsole = { ...console };
-const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
+// An Error is its name and message: its own fields are none of them, and can hold secrets
+const __errorText__ = (error) => {
+  const read = (field) => {
+    try { return String(error[field] ?? ''); } catch { return ''; }
+  };
+  return [read('name'), read('message')].filter(Boolean).join(': ');
+};
+// Never throws: a log must not end the script
+const __logText__ = (value) => {
+  try {
+    if (value instanceof Error) return __errorText__(value);
+    if (typeof value !== 'object') return String(value);
+    // The objects that the present one is in
+    const parents = [];
+    return JSON.stringify(value, function (key, inner) {
+      // Not the second argument, which is what toJSON() gave
+      if (this[key] instanceof Error) return __errorText__(this[key]);
+      if (typeof inner === 'bigint') return String(inner);
+      if (typeof inner !== 'object' || inner === null) return inner;
+      while (parents.length > 0 && parents.at(-1) !== this) parents.pop();
+      if (parents.includes(inner)) return '[Circular]';
+      parents.push(inner);
+      return inner;
+    });
+  } catch {
+    return '[a value without a text]';
+  }
+};
+// A text without the logins of addresses. A password that is not encoded can have an '@', '/' or space
+// in it, so without a port, all up to the last '@' within 500 characters of the line goes.
+const __withoutLogins__ = (text) =>
+  text.replace(/\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/g, '//');
+// The code and message of the cause of an Error, or ''
+const __causeText__ = (error) => {
+  try {
+    const { cause } = error;
+    const texts = typeof cause === 'object' && cause !== null ? [cause.code, cause.message] : [cause];
+    return texts.filter((text) => typeof text === 'string' && text).map(__withoutLogins__).join(': ');
+  } catch {
+    return '';
+  }
+};
+// What the console of the host gets of an Error: its stack, and the text of its cause
+const __hostError__ = (error) => {
+  let stack;
+  try { stack = error.stack; } catch {}
+  const text = __withoutLogins__(typeof stack === 'string' && stack ? stack : __errorText__(error));
+  const cause = __causeText__(error);
+  return cause ? text + '\nCause: ' + cause : text;
+};
+// What it gets of another object that a handler threw. The other fields can hold secrets.
+const __hostThrown__ = (thrown) => {
+  const read = (object, field) => {
+    try { return object[field]; } catch { return undefined; }
+  };
+  const inner = read(thrown, 'error');
+  const texts = [read(thrown, 'message'), inner, read(inner, 'message')];
+  const found = texts.find((value) => typeof value === 'string' && value);
+  const text = found ? __withoutLogins__(found) : 'an object without a message';
+  const details = ['code', 'status'].flatMap((field) => {
+    const value = read(thrown, field);
+    const isShort = typeof value === 'number' || (typeof value === 'string' && value && value.length <= 50);
+    return isShort ? [field + ' ' + value] : [];
   });
-  originalConsole[level](...args);
+  return details.length > 0 ? text + ' (' + details.join(', ') + ')' : text;
+};
+// What the console of the host gets: each Error, also one inside objects and lists, without its own
+// fields. A value without an Error stays as it is. Of the others, 10 levels are looked at.
+const __hostValue__ = (value) => {
+  const isObject = (item) => typeof item === 'object' && item !== null;
+  const isData = (item) => {
+    const prototype = Object.getPrototypeOf(item);
+    return Array.isArray(item) || prototype === null || Object.hasOwn(prototype, 'hasOwnProperty');
+  };
+  // Not the values themselves, which would call a getter
+  const fieldsOf = (item) => Object.getOwnPropertyDescriptors(item);
+  const seen = new Set();
+  const hasError = (item, level) => {
+    if (!isObject(item) || seen.has(item)) return false;
+    seen.add(item);
+    if (item instanceof Error) return true;
+    if (!isData(item)) return false;
+    if (level > 10) return true;
+    const fields = fieldsOf(item);
+    // Also the symbols, which the console prints
+    return Reflect.ownKeys(fields).some((key) => hasError(fields[key].value, level + 1));
+  };
+  const copies = new Map();
+  const copy = (item, level) => {
+    if (!isObject(item)) return item;
+    if (item instanceof Error) return __hostError__(item);
+    if (copies.has(item)) return copies.get(item);
+    if (!isData(item)) return item;
+    if (level > 10) return '[nested too deeply]';
+    const result = Array.isArray(item) ? [] : Object.create(Object.getPrototypeOf(item));
+    copies.set(item, result);
+    const fields = fieldsOf(item);
+    for (const key of Reflect.ownKeys(fields)) {
+      if ('value' in fields[key]) fields[key].value = copy(fields[key].value, level + 1);
+    }
+    return Object.defineProperties(result, fields);
+  };
+  try {
+    // Only the SDK marks what was thrown
+    if (typeof __thrownObjects__ !== 'undefined' && __thrownObjects__.has(value) && !(value instanceof Error)) {
+      return __hostThrown__(value);
+    }
+    return hasError(value, 1) ? copy(value, 1) : value;
+  } catch {
+    return __logText__(value);
+  }
+};
+const captureConsole = (level) => (...args) => {
+  logs.push({ level, message: args.map(__logText__).join(' '), timestamp: Date.now() });
+  originalConsole[level](...args.map(__hostValue__));
 };
 console.log = captureConsole('log');
 console.warn = captureConsole('warn');

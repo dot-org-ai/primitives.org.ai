@@ -67,11 +67,13 @@ export interface InvokeOpts {
    */
   tenantRef?: string
   /**
-   * How many milliseconds each human step waits for `handle.clarify()`. Then
-   * the invocation fails with the reason `'timeout'`. **By default only 30
+   * How many milliseconds each human step, and each step that needs a sign-off,
+   * waits for `handle.clarify()`. Then the invocation fails with the reason
+   * `'timeout'`. **By default only 30
    * seconds**, so set it when a person has to answer. `0` or `Infinity` means
    * no limit, and a longer time than about 25 days is cut to that. A negative
-   * number or `NaN` is refused.
+   * number or `NaN` is refused. Whatever the limit is, the invocation fails
+   * when nobody reads `handle.events` in the first five seconds of a question.
    *
    * The wait lives in this process: it does not survive a restart.
    */

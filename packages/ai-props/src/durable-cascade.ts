@@ -38,6 +38,7 @@
  * @packageDocumentation
  */
 
+import { stableText } from 'ai-functions/stable-text'
 import {
   CascadeExecutor,
   type CascadeConfig,
@@ -250,10 +251,8 @@ export function createAIGatewayConfig(config: AIGatewayConfig): {
         metadata: config.metadata,
       },
     }),
-    getCacheKey: (input: unknown) => {
-      const inputStr = JSON.stringify(input)
-      return `${config.gatewayId}:${inputStr.slice(0, 100)}`
-    },
+    // The whole input, because two of them can start the same
+    getCacheKey: (input: unknown) => `${config.gatewayId}:${stableText(input)}`,
   }
 }
 

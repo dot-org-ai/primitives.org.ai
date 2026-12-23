@@ -8,7 +8,10 @@
  * @packageDocumentation
  */
 
-import type { Action, MemoryProvider } from './memory-provider.js'
+import { captureContext } from './execution-context.js'
+import type { Action } from './memory-provider.js'
+
+export { getCurrentContext, setDefaultContext, withContext } from './execution-context.js'
 
 // =============================================================================
 // Types
@@ -20,9 +23,44 @@ import type { Action, MemoryProvider } from './memory-provider.js'
  * - priority: Pay more for immediate execution (fastest, highest cost)
  * - standard: Normal price/latency tradeoff (default)
  * - flex: Discount for variable latency (cost savings)
- * - batch: Maximum discount, 24h SLA (50% savings)
+ * - batch: Wait for the batch of the scheduler, and then do the work. The discount of a provider for
+ *   batches is not supported yet.
  */
 export type ExecutionPriority = 'priority' | 'standard' | 'flex' | 'batch'
+
+/** What a DurablePromise tells its store about its action */
+export interface DurableActionData {
+  actor: string
+  /** The verb, such as `generate` */
+  action: string
+  /** The method, such as `ai.generate` */
+  object: string
+  objectData: {
+    method: string
+    args: unknown[] | undefined
+    priority: ExecutionPriority
+    concurrencyKey: string | undefined
+    deferUntil: string | undefined
+    dependsOn: string[]
+  }
+  meta?: Record<string, unknown>
+}
+
+type StoredAction = { id: string; status: Action['status'] }
+
+/** What a DurablePromise needs of a store. MemoryProvider and ClickHouseDurableProvider have it. */
+export interface DurableActionStore {
+  /** Saves the action under `id`, which the promise has shown already as its `actionId` */
+  createAction(data: DurableActionData, id: string): Promise<StoredAction>
+  updateAction(
+    id: string,
+    updates: { status: Action['status']; result?: Record<string, unknown>; error?: string }
+  ): Promise<unknown>
+  getAction(id: string): Promise<StoredAction | null>
+  listActions(options: { status: 'pending' | 'active' }): Promise<StoredAction[]>
+  retryAction(id: string): Promise<unknown>
+  cancelAction(id: string): Promise<void>
+}
 
 /**
  * Options for creating a DurablePromise
@@ -43,7 +81,14 @@ export interface DurablePromiseOptions<T = unknown> {
   /** Concurrency key for queue grouping */
   concurrencyKey?: string
 
-  /** Defer execution until this time (for batch windows) */
+  /**
+   * Do not start the work before this time. With the priority `batch` and a scheduler, the promise joins
+   * the batch at this time.
+   *
+   * The wait is a timer in memory. If the process ends before, the work is not done, and the action stays
+   * `pending`. In Workers the timer ends with the request or the Durable Object, so it is only for short
+   * waits there. For a long one, use an alarm of a Durable Object or a Workflow.
+   */
   deferUntil?: Date
 
   /** Action IDs this promise depends on (must complete first) */
@@ -56,7 +101,7 @@ export interface DurablePromiseOptions<T = unknown> {
   meta?: Record<string, unknown>
 
   /** Provider instance (if not using context) */
-  provider?: MemoryProvider
+  provider?: DurableActionStore
 }
 
 /**
@@ -84,76 +129,8 @@ interface PromiseState<T> {
   }>
 }
 
-// =============================================================================
-// Context Stack (for inheriting priority from workflow)
-// =============================================================================
-
-interface ExecutionContext {
-  priority: ExecutionPriority
-  provider?: MemoryProvider
-  concurrencyKey?: string
-  actor?: string
-  batchWindow?: number
-  onFlush?: () => Promise<void>
-}
-
-const contextStack: ExecutionContext[] = []
-
-/**
- * Get the current execution context
- */
-export function getCurrentContext(): ExecutionContext | undefined {
-  return contextStack[contextStack.length - 1]
-}
-
-/**
- * Run code within an execution context
- */
-export async function withContext<T>(
-  context: Partial<ExecutionContext>,
-  fn: () => Promise<T>
-): Promise<T> {
-  const parent = getCurrentContext()
-  const merged: ExecutionContext = {
-    priority: context.priority ?? parent?.priority ?? 'standard',
-  }
-  const provider = context.provider ?? parent?.provider
-  if (provider !== undefined) merged.provider = provider
-  const concurrencyKey = context.concurrencyKey ?? parent?.concurrencyKey
-  if (concurrencyKey !== undefined) merged.concurrencyKey = concurrencyKey
-  const actor = context.actor ?? parent?.actor
-  if (actor !== undefined) merged.actor = actor
-  const batchWindow = context.batchWindow ?? parent?.batchWindow
-  if (batchWindow !== undefined) merged.batchWindow = batchWindow
-  const onFlush = context.onFlush ?? parent?.onFlush
-  if (onFlush !== undefined) merged.onFlush = onFlush
-
-  contextStack.push(merged)
-  try {
-    return await fn()
-  } finally {
-    contextStack.pop()
-  }
-}
-
-/**
- * Set global default context
- */
-export function setDefaultContext(context: Partial<ExecutionContext>): void {
-  if (contextStack.length === 0) {
-    const newContext: ExecutionContext = {
-      priority: context.priority ?? 'standard',
-    }
-    if (context.provider !== undefined) newContext.provider = context.provider
-    if (context.concurrencyKey !== undefined) newContext.concurrencyKey = context.concurrencyKey
-    if (context.actor !== undefined) newContext.actor = context.actor
-    if (context.batchWindow !== undefined) newContext.batchWindow = context.batchWindow
-    if (context.onFlush !== undefined) newContext.onFlush = context.onFlush
-    contextStack.push(newContext)
-  } else {
-    Object.assign(contextStack[0]!, context)
-  }
-}
+/** setTimeout() fires at once for more than this */
+const LONGEST_TIMER = 2 ** 31 - 1
 
 // =============================================================================
 // DurablePromise Class
@@ -202,36 +179,63 @@ export class DurablePromise<T> implements PromiseLike<T> {
   }
 
   private action: Action | null = null
-  private provider: MemoryProvider | null = null
+  private provider: DurableActionStore | null = null
   private executor: (() => Promise<T>) | null = null
   private startTime: number = Date.now()
+  /** Set when cancel() succeeded */
+  private cancelled = false
+  /** Ends the wait for `deferUntil` */
+  private stopWaiting: (() => void) | undefined
+  /** The cancel() that waits for the store. Overlapping calls share it, and the work waits for it. */
+  private cancelling: Promise<void> | undefined
+  private retrying: Promise<void> | undefined
+  private running: Promise<void> | undefined
+  /** The last update of the action. cancel() waits for it, so that it does not overwrite the cancel */
+  private recording: Promise<unknown> | undefined
+  private creating: Promise<StoredAction> | undefined
 
   constructor(options: DurablePromiseOptions<T>) {
-    const context = getCurrentContext()
+    const { deferUntil } = options
+    if (deferUntil && Number.isNaN(deferUntil.getTime())) {
+      throw new Error('deferUntil is not a valid date')
+    }
+
+    // The context of this moment counts, not the one in which the work runs later
+    const { context, run } = captureContext(
+      Boolean(options.provider && options.actor && options.priority)
+    )
 
     this.method = options.method
     this.priority = options.priority ?? context?.priority ?? 'standard'
     this.dependsOn = options.dependsOn ?? []
     this.provider = options.provider ?? context?.provider ?? null
-    this.executor = options.executor
+    const { executor } = options
+    this.executor = executor && (() => run(executor))
     this.actionId = crypto.randomUUID()
 
     // Create the action immediately if we have a provider
     if (this.provider) {
-      this.initializeAction(options)
+      this.initializeAction(options, options.actor ?? context?.actor ?? 'system')
     } else {
       // Defer action creation but start execution
-      this.executeDirectly()
+      this.executeDirectly(deferUntil)
     }
   }
 
-  private async initializeAction(options: DurablePromiseOptions<T>): Promise<void> {
+  private async initializeAction(options: DurablePromiseOptions<T>, actor: string): Promise<void> {
     if (!this.provider) return
+    // A store that schedules batches itself takes its own, not the one that was made last
+    const scheduler =
+      this.priority !== 'batch'
+        ? null
+        : isScheduler(this.provider)
+        ? this.provider
+        : getBatchScheduler()
 
     try {
       // Create the action record
-      const actionOptions: Parameters<MemoryProvider['createAction']>[0] = {
-        actor: options.actor ?? getCurrentContext()?.actor ?? 'system',
+      const actionOptions: DurableActionData = {
+        actor,
         action: this.parseActionVerb(this.method),
         object: this.method,
         objectData: {
@@ -246,31 +250,68 @@ export class DurablePromise<T> implements PromiseLike<T> {
       if (options.meta !== undefined) {
         actionOptions.meta = options.meta
       }
-      this.action = await this.provider.createAction(actionOptions)
+      // The store saves it under the ID that `actionId` has shown since the constructor. One that
+      // gives its own ID gets that ID back below.
+      this.creating = this.provider.createAction(actionOptions, this.actionId)
+      const { creating } = this
+      const save = async () => {
+        this.action = (await creating) as Action
+      }
 
-      // Override the generated ID with our pre-generated one
-      // (This allows us to return actionId synchronously)
-      ;(this.action as { id: string }).id = this.actionId
+      if (options.deferUntil) {
+        await save()
+        await this.waitUntil(options.deferUntil)
+        if (this.state.status !== 'pending') return
+      }
 
-      // Check if we should defer execution
-      if (this.priority === 'batch') {
-        // Register with the batch scheduler instead of executing immediately
-        const scheduler = getBatchScheduler()
-        if (scheduler) {
+      if (scheduler) {
+        const joining = (async () => {
+          await save()
+          // It calls run() when the batch is due
           scheduler.enqueue(this as DurablePromise<unknown>)
-          return
-        }
+        })()
+        scheduler.willEnqueue?.(joining)
+        await joining
+        return
       }
 
-      // Check dependencies
-      if (this.dependsOn.length > 0) {
-        await this.waitForDependencies()
-      }
-
-      // Execute
-      await this.execute()
+      await save()
+      await this.run()
     } catch (error) {
       this.reject(error as Error)
+    }
+  }
+
+  /**
+   * Does the work, for a scheduler that got this promise in `enqueue()`. It returns when the work has
+   * ended, and does not throw: the promise itself has the result or the error. Another call waits for
+   * the same work.
+   *
+   * `limit` runs the work, and not the time before it in which the promise waits for its dependencies.
+   */
+  run(limit: (work: () => Promise<void>) => Promise<void> = (work) => work()): Promise<void> {
+    this.running ??= (async () => {
+      try {
+        if (this.dependsOn.length > 0) await this.waitForDependencies()
+        await limit(() => this.execute())
+      } catch (error) {
+        this.reject(error as Error)
+      }
+    })()
+    return this.running
+  }
+
+  private async waitUntil(time: Date): Promise<void> {
+    while (this.state.status === 'pending') {
+      const left = time.getTime() - Date.now()
+      if (left <= 0) return
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, Math.min(left, LONGEST_TIMER))
+        this.stopWaiting = () => {
+          clearTimeout(timer)
+          resolve()
+        }
+      })
     }
   }
 
@@ -314,23 +355,40 @@ export class DurablePromise<T> implements PromiseLike<T> {
     throw new Error(`Timeout waiting for dependencies: ${this.dependsOn.join(', ')}`)
   }
 
+  private async record(updates: Parameters<DurableActionStore['updateAction']>[1]): Promise<void> {
+    if (!this.provider || !this.action) return
+    this.recording = this.provider.updateAction(this.action.id, updates)
+    await this.recording
+    // A store that gave a copy does not change that
+    Object.assign(this.action, updates)
+  }
+
+  /** Whether cancel() came first. One that still waits for the store can fail, so this waits for it. */
+  private async isCancelled(): Promise<boolean> {
+    while (this.cancelling) await this.cancelling.catch(() => {})
+    return this.cancelled
+  }
+
+  /** Starts the work once. Only run(), which calls it once, and retry() may call it. */
   private async execute(): Promise<void> {
     if (!this.executor) {
       throw new Error('No executor provided')
     }
+    if (await this.isCancelled()) return
 
     try {
       // Mark as active
-      if (this.provider && this.action) {
-        await this.provider.updateAction(this.actionId, { status: 'active' })
+      if (this.action) {
+        await this.record({ status: 'active' })
+        if (await this.isCancelled()) return
       }
 
       // Execute the actual work
       const result = await this.executor()
 
-      // Mark as completed
-      if (this.provider && this.action) {
-        await this.provider.updateAction(this.actionId, {
+      if (await this.isCancelled()) return
+      if (this.action) {
+        await this.record({
           status: 'completed',
           result: { value: result as unknown as Record<string, unknown> },
         })
@@ -338,9 +396,9 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
       this.resolve(result)
     } catch (error) {
-      // Mark as failed
-      if (this.provider && this.action) {
-        await this.provider.updateAction(this.actionId, {
+      if (await this.isCancelled()) return
+      if (this.action) {
+        await this.record({
           status: 'failed',
           error: (error as Error).message,
         })
@@ -350,12 +408,16 @@ export class DurablePromise<T> implements PromiseLike<T> {
     }
   }
 
-  private async executeDirectly(): Promise<void> {
+  private async executeDirectly(deferUntil: Date | undefined): Promise<void> {
     if (!this.executor) {
       throw new Error('No executor provided')
     }
 
     try {
+      if (deferUntil) {
+        await this.waitUntil(deferUntil)
+        if (this.state.status !== 'pending') return
+      }
       const result = await this.executor()
       this.resolve(result)
     } catch (error) {
@@ -473,7 +535,7 @@ export class DurablePromise<T> implements PromiseLike<T> {
   async getAction(): Promise<Action | null> {
     if (this.action) return this.action
     if (!this.provider) return null
-    return this.provider.getAction(this.actionId)
+    return (await this.provider.getAction(this.actionId)) as Action | null
   }
 
   /**
@@ -491,36 +553,72 @@ export class DurablePromise<T> implements PromiseLike<T> {
   }
 
   /**
-   * Cancel the promise if still pending
+   * Cancel the promise if still pending. Work that runs already is not stopped, but its result is not
+   * used. If the store cannot record it, this throws, and the promise goes on as if it was not called.
+   * Calls that overlap have the same outcome.
+   *
+   * There is no time limit. If the store never answers, this does not return, and neither does a
+   * `flush()` with this promise in its batch. A result that arrives meanwhile waits too. If your store
+   * can hang, give its `cancelAction()` a time limit.
    */
   async cancel(): Promise<void> {
+    if (this.cancelling) return this.cancelling
     if (this.state.status !== 'pending') {
       throw new Error('Cannot cancel a resolved or rejected promise')
     }
 
+    const cancelling = this.recordCancel()
+    this.cancelling = cancelling
+    try {
+      await cancelling
+    } finally {
+      this.cancelling = undefined
+    }
+  }
+
+  private async recordCancel(): Promise<void> {
     if (this.provider) {
-      await this.provider.cancelAction(this.actionId)
+      const action = await this.creating
+      await this.recording?.catch(() => {})
+      await this.provider.cancelAction(action?.id ?? this.actionId)
     }
 
+    this.cancelled = true
+    if (this.action) this.action.status = 'cancelled'
     this.reject(new Error('Promise cancelled'))
+    this.stopWaiting?.()
   }
 
   /**
-   * Retry a failed promise
+   * Retry a failed promise. Calls that overlap share one retry.
    */
   async retry(): Promise<this> {
+    if (!this.retrying) {
+      const retrying = this.executeAgain()
+      this.retrying = retrying
+      // Not with finally(), whose promise would reject too
+      const end = () => (this.retrying = undefined)
+      retrying.then(end, end)
+    }
+    await this.retrying
+    return this
+  }
+
+  private async executeAgain(): Promise<void> {
     if (this.state.status !== 'rejected') {
       throw new Error('Can only retry failed promises')
     }
 
     if (this.provider) {
-      await this.provider.retryAction(this.actionId)
+      if (this.cancelled) {
+        throw new Error('Cannot retry a cancelled promise that has a store. Make a new one.')
+      }
+      await this.provider.retryAction(this.action?.id ?? this.actionId)
     }
 
-    // Re-execute
+    this.cancelled = false
     this.state.status = 'pending'
     await this.execute()
-    return this
   }
 }
 
@@ -575,13 +673,24 @@ export function setBatchScheduler(scheduler: BatchScheduler | null): void {
 // BatchScheduler Interface (implemented in execution-queue.ts)
 // =============================================================================
 
+/** Whether a store schedules its own batches, as ClickHouseDurableProvider does */
+function isScheduler(store: object): store is BatchScheduler {
+  return 'enqueue' in store && typeof store.enqueue === 'function'
+}
+
 /**
  * Interface for batch scheduling
  * Full implementation is in execution-queue.ts
  */
 export interface BatchScheduler {
-  /** Add a promise to the batch queue */
+  /** Add a promise to the batch queue. The scheduler must call `promise.run()` when it is due. */
   enqueue(promise: DurablePromise<unknown>): void
+
+  /**
+   * A promise was made, and calls `enqueue()` when its store has saved it. `joining` ends then, or
+   * rejects if the store fails. A `flush()` that waits for it includes the promise.
+   */
+  willEnqueue?(joining: Promise<void>): void
 
   /** Flush all pending batches */
   flush(): Promise<void>

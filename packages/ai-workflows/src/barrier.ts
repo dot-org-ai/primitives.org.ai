@@ -357,7 +357,13 @@ export async function waitForAny<T>(
   promises: Promise<T>[],
   options: WaitForAnyOptions = {}
 ): Promise<WaitForAnyResult<T>> {
-  const { timeout, returnPartialOnTimeout = false } = options
+  const { timeout, signal, returnPartialOnTimeout = false } = options
+
+  if (signal?.aborted) {
+    // Nobody waits for these any more, so a later failure is not unhandled
+    for (const promise of promises) promise.catch(() => {})
+    throw new Error('Operation aborted')
+  }
 
   if (n === 0) {
     return {
@@ -377,14 +383,24 @@ export async function waitForAny<T>(
 
   return new Promise<WaitForAnyResult<T>>((resolve, reject) => {
     let timeoutId: ReturnType<typeof setTimeout> | null = null
+    const abort = () => {
+      if (resolved) return
+      finish()
+      reject(new Error('Operation aborted'))
+    }
+    const finish = () => {
+      resolved = true
+      if (timeoutId) clearTimeout(timeoutId)
+      signal?.removeEventListener('abort', abort)
+    }
+    signal?.addEventListener('abort', abort, { once: true })
 
     const checkComplete = () => {
       if (resolved) return
 
       // Check if we have enough completions
       if (completed.length >= n) {
-        resolved = true
-        if (timeoutId) clearTimeout(timeoutId)
+        finish()
         resolve({
           completed: [...completed],
           pending: [...pendingIndices],
@@ -396,8 +412,7 @@ export async function waitForAny<T>(
       const remaining = pendingIndices.size
       const canComplete = completed.length + remaining
       if (canComplete < n) {
-        resolved = true
-        if (timeoutId) clearTimeout(timeoutId)
+        finish()
         reject(new Error(`Cannot complete: need ${n} but only ${canComplete} can succeed`))
       }
     }
@@ -424,15 +439,14 @@ export async function waitForAny<T>(
       timeoutId = setTimeout(() => {
         if (resolved) return
 
+        finish()
         if (returnPartialOnTimeout) {
-          resolved = true
           resolve({
             completed: [...completed],
             pending: [...pendingIndices],
             timedOut: true,
           })
         } else {
-          resolved = true
           reject(new BarrierTimeoutError(timeout, completed.length, n))
         }
       }, timeout)

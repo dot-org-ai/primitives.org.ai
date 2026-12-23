@@ -41,9 +41,11 @@
   },
   "files": [
     "dist",
+    "src/**/*.ts",
     "src/docs-rels/migrations/*.sql",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "!**/.*"
   ],
   "repository": {
     "type": "git",

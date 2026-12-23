@@ -121,7 +121,9 @@ export interface EscalationRule {
  */
 export interface TierPolicyConfig {
   maxRetries?: number
+  /** Has no effect yet */
   timeout?: number
+  /** Has no effect yet */
   allowedCategories?: ErrorCategory[]
 }
 

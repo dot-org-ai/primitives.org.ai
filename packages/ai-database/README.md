@@ -592,7 +592,7 @@ Process thousands of items with concurrency and error handling:
 
 ```typescript
 const result = await db.Lead.forEach(async lead => {
-  const analysis = await ai`analyze ${lead}`
+  const analysis = await write`analyze ${lead}`
   await db.Lead.update(lead.$id, { analysis })
 }, {
   concurrency: 10,
@@ -607,6 +607,7 @@ const result = await db.Lead.forEach(async lead => {
 
 | Option | Type | Description |
 |--------|------|-------------|
+| `where`, `orderBy`, `order`, `limit`, `offset` | as of `list()` | Which entities, and in which order |
 | `concurrency` | `number` | Max parallel operations (default: 1) |
 | `maxRetries` | `number` | Retries per item (default: 0) |
 | `retryDelay` | `number \| fn` | Delay between retries |
@@ -654,6 +655,12 @@ await actions.update(action.id, { status: 'completed' })
 ```
 
 ---
+
+## Several Customers in One Process
+
+- **Stores:** use `DB(schema, { provider })` for each customer, not `setProvider()`, which sets one store for the whole process.
+- **`withContext()`** keeps the settings of calls that overlap apart, if the runtime has AsyncLocalStorage: Node, and Workers with the flag `nodejs_compat` or `nodejs_als`. Elsewhere, such as in a browser, give `provider`, `actor` and `priority` to each `DurablePromise`, because code outside a `withContext()` can get the settings of the one that is running.
+- **Async generators and streams** run with the settings of the call that reads them. If you make one in the call of customer A and read it in the call of customer B, it runs with those of B. Give it its `provider` and `actor` directly.
 
 ## Installation
 
@@ -1066,26 +1073,27 @@ try {
 ### Using RDB as the Provider
 
 ```typescript
-import { setProvider, DB, RDBProviderAdapter } from 'ai-database'
+import { DB, RDBProviderAdapter } from 'ai-database'
 import { RDB } from '@dotdo/rdb'
+
+const schema = {
+  Post: { title: 'string', author: '->Author.posts' },
+  Author: { name: 'string' },
+} as const
 
 // Usage in a Durable Object
 export class MyDO extends DurableObject {
-  constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, env)
-    setProvider(new RDBProviderAdapter(new RDB(ctx.storage.sql)))
+  async publish() {
+    const provider = new RDBProviderAdapter(new RDB(this.ctx.storage.sql))
+    const { db } = DB(schema, { provider })
+
+    const author = await db.Author.create({ name: 'Alice' })
+    return db.Post.create({ title: 'Hello', author: author.$id })
   }
 }
-
-// Now use ai-database schema with RDB backend
-const { db } = DB({
-  Post: { title: 'string', author: '->Author.posts' },
-  Author: { name: 'string' },
-})
-
-const author = await db.Author.create({ name: 'Alice' })
-const post = await db.Post.create({ title: 'Hello', author: author.$id })
 ```
+
+**Do not call `setProvider()` in a Durable Object, or for each request.** It sets one store for the whole process, and the last call wins. Several Durable Objects can run in one process, so one object then writes to the storage of another. Pass `provider` to `DB()`, as above.
 
 ### Limitations with RDB
 
@@ -1160,7 +1168,7 @@ import { createMemoryProvider, setProvider } from 'ai-database'
 const provider = createMemoryProvider({
   embeddingDimensions: 1536,  // Match OpenAI text-embedding-3-small
 })
-setProvider(provider)
+setProvider(provider) // For the whole process. With several stores, use DB(schema, { provider })
 ```
 
 `ClickHouseProvider` keeps vectors in the table `embeddings`, for `vectorSearch()`. Fill it with `upsertEmbedding(type, id, vector)`. If you insert rows yourself, `type` must be the type of the record and `thing_id` its id. A row with another type, or an empty one, is never found.
@@ -1339,26 +1347,32 @@ const provider = createMemoryProvider({
 
 #### Execution Queue for Batch Operations
 
-For large-scale operations with different priority levels:
+To collect work and do it later, make it with the priority `batch`. It needs a store:
 
 ```typescript
-import { ExecutionQueue } from 'ai-database'
+import { createMemoryProvider, DurablePromise, ExecutionQueue } from 'ai-database'
+
+const provider = createMemoryProvider()
 
 const queue = new ExecutionQueue({
-  concurrency: {
-    priority: 50,    // High-priority operations
-    standard: 20,    // Normal operations
-    flex: 10,        // Low-priority background operations
-    batch: 1000,     // Batch window operations
-  }
+  batchWindow: 60_000, // Starts the batch after a minute
+  concurrency: { standard: 20 }, // Work of a batch that runs at the same time
 })
 
-// Submit operations with priority
-await queue.submit(
-  () => db.Lead.create({ name: 'Important Lead' }),
-  { priority: 'priority' }  // Runs with higher concurrency
-)
+// The work waits for the batch
+const lead = new DurablePromise({
+  method: 'lead.create',
+  priority: 'batch',
+  provider,
+  executor: () => db.Lead.create({ name: 'Important Lead' }),
+})
+
+await queue.flush() // Or start it now. Returns when the work is done
+console.log(await lead)
 ```
+
+- **Work that waits for another batch promise** keeps its place. If such work takes all places, it waits forever. Name the other promise in `dependsOn` instead, because that wait takes no place.
+- **End of the process:** on SIGINT or SIGTERM the queue first does the work of the batch, and waits for batches that run already, without a time limit. A second signal ends the process at once. With `flushOnExit: false` the queue does not handle signals.
 
 #### Rate Limit Patterns by Provider
 

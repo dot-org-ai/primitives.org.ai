@@ -26,6 +26,8 @@ import {
   registerFlexAdapter,
   checkAnswer,
   jsonLines,
+  joinedText,
+  type AnswerPart,
   textOf,
   tryParseJson,
   usageOf,
@@ -63,7 +65,7 @@ interface OpenAIUsage {
 }
 
 interface OpenAIChoice {
-  message?: { content?: string | null; refusal?: string | null }
+  message?: { content?: string | AnswerPart[] | null; refusal?: string | null }
   finish_reason?: string
 }
 
@@ -226,7 +228,11 @@ function parseOpenAIResult(line: string): BatchResult {
     }
   }
   const choice = body.choices[0]
-  const content = textOf(choice?.message?.content, !!choice?.message, choice?.finish_reason)
+  const content = textOf(
+    joinedText(choice?.message?.content),
+    !!choice?.message,
+    choice?.finish_reason
+  )
   return checkAnswer(
     {
       id,
@@ -415,7 +421,11 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const choice = data.choices?.[0]
-  const content = textOf(choice?.message?.content, !!choice?.message, choice?.finish_reason)
+  const content = textOf(
+    joinedText(choice?.message?.content),
+    !!choice?.message,
+    choice?.finish_reason
+  )
 
   return checkAnswer(
     {

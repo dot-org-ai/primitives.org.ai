@@ -2,13 +2,13 @@
  * Configurable Logger Interface
  *
  * Provides a pluggable logging system for production use.
- * By default, logs are disabled (no-op). Users can configure custom loggers
+ * By default, warnings and errors go to the console. Users can configure custom loggers
  * for observability integration (e.g., pino, winston, structured logging).
  *
  * @packageDocumentation
  */
 
-import { printableError } from '@org.ai/types'
+import { printableValue } from '@org.ai/types'
 
 // =============================================================================
 // Logger Interface
@@ -22,9 +22,8 @@ export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 /**
  * Logger interface for pluggable logging
  *
- * @example Default (silent) - no logging
+ * @example Default - warnings and errors in the console
  * ```ts
- * // Default behavior - no logs in production
  * const db = DB({ Post: { title: 'string' } })
  * ```
  *
@@ -76,7 +75,7 @@ export interface Logger {
 
 /**
  * No-op logger - all logs are silently discarded
- * This is the default logger for production use.
+ * `setLogger(null)` uses it.
  */
 export const noopLogger: Logger = {
   debug: () => {},
@@ -86,8 +85,7 @@ export const noopLogger: Logger = {
 }
 
 /** The console prints every field of an error, and those of an HTTP client can hold secrets */
-const printable = (args: unknown[]) =>
-  args.map((arg) => (arg instanceof Error ? printableError(arg) : arg))
+const printable = (args: unknown[]) => args.map((arg) => printableValue(arg))
 
 /**
  * Create a console logger
@@ -147,9 +145,9 @@ export function createConsoleLogger(options?: { minLevel?: LogLevel }): Logger {
 
 /**
  * Global logger instance
- * Default is noopLogger (silent) for production use.
+ * By default it writes warnings and errors to the console, and not `info` and `debug`.
  */
-let currentLogger: Logger = noopLogger
+let currentLogger: Logger = createConsoleLogger({ minLevel: 'warn' })
 
 /**
  * Get the current logger instance
@@ -163,13 +161,13 @@ export function getLogger(): Logger {
 /**
  * Set the global logger instance
  *
- * @param logger - The logger to use, or null to reset to noop
+ * @param logger - The logger to use, or null to log nothing
  *
  * @example
  * ```ts
  * import { setLogger, createConsoleLogger } from 'ai-database'
  *
- * // Enable console logging
+ * // Also log `info` and `debug` to the console
  * setLogger(createConsoleLogger())
  *
  * // Disable logging

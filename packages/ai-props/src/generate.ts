@@ -15,15 +15,19 @@ import type {
   GeneratePropsResult,
   AIPropsConfig,
 } from './types.js'
-import { createCacheKey, getDefaultCache } from './cache.js'
+import {
+  createCacheKey,
+  DEFAULT_MODEL,
+  getDefaultCache,
+  type PropsCacheKeyOptions,
+} from './cache.js'
 import { assertSafeKey } from './mdx-utils.js'
 
 /**
  * Default configuration
- * Note: Use full model ID to avoid alias resolution issues in bundled environments
  */
 const DEFAULT_CONFIG: AIPropsConfig = {
-  model: 'anthropic/claude-sonnet-4.5',
+  model: DEFAULT_MODEL,
   cache: true,
   cacheTTL: 5 * 60 * 1000, // 5 minutes
 }
@@ -101,6 +105,15 @@ function buildPrompt(
   return parts.join('\n')
 }
 
+/** The model and the system prompt that count: those of the call, or else the configured ones */
+function withConfig({ model, system, prompt }: PropsCacheKeyOptions) {
+  return {
+    model: model ?? globalConfig.model ?? DEFAULT_MODEL,
+    system: system ?? globalConfig.system,
+    prompt,
+  }
+}
+
 /**
  * Generate props using AI
  *
@@ -122,14 +135,15 @@ function buildPrompt(
 export async function generateProps<T = Record<string, unknown>>(
   options: GeneratePropsOptions
 ): Promise<GeneratePropsResult<T>> {
-  const { schema, context, prompt, model, system } = options
+  const { schema, context } = options
+  const { model, system, prompt } = withConfig(options)
   const config = getConfig()
   const startTime = Date.now()
+  const cacheKey = createCacheKey(schema, context, { model, system, prompt })
 
   // Check cache
   if (config.cache) {
     const cache = getDefaultCache()
-    const cacheKey = createCacheKey(schema, context)
     const cached = cache.get<T>(cacheKey)
 
     if (cached) {
@@ -137,7 +151,7 @@ export async function generateProps<T = Record<string, unknown>>(
         props: cached.props,
         cached: true,
         metadata: {
-          model: config.model || 'cached',
+          model,
         },
       }
     }
@@ -163,32 +177,25 @@ export async function generateProps<T = Record<string, unknown>>(
   }
 
   // Generate using AI
-  const effectiveModel = model ?? config.model ?? DEFAULT_CONFIG.model!
   const result = await generateObject({
-    model: effectiveModel,
+    model,
     schema: resolvedSchema,
     prompt: fullPrompt,
-    ...(system !== undefined
-      ? { system }
-      : config.system !== undefined
-      ? { system: config.system }
-      : {}),
+    ...(system !== undefined && { system }),
   })
 
   const props = result.object as T
 
   // Cache result
   if (config.cache) {
-    const cache = getDefaultCache()
-    const cacheKey = createCacheKey(schema, context)
-    cache.set(cacheKey, props)
+    getDefaultCache().set(cacheKey, props)
   }
 
   return {
     props,
     cached: false,
     metadata: {
-      model: effectiveModel,
+      model,
       duration: Date.now() - startTime,
     },
   }
@@ -199,13 +206,16 @@ export async function generateProps<T = Record<string, unknown>>(
  *
  * Useful for SSR scenarios where async isn't available.
  * Throws if props aren't in cache.
+ *
+ * @param options - The model, system prompt and prompt that `generateProps()` got, if any
  */
 export function getPropsSync<T = Record<string, unknown>>(
   schema: PropSchema,
-  context?: Record<string, unknown>
+  context?: Record<string, unknown>,
+  options: PropsCacheKeyOptions = {}
 ): T {
   const cache = getDefaultCache()
-  const cacheKey = createCacheKey(schema, context)
+  const cacheKey = createCacheKey(schema, context, withConfig(options))
   const cached = cache.get<T>(cacheKey)
 
   if (!cached) {

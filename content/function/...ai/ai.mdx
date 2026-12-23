@@ -3,7 +3,7 @@ title: ai
 description: The simplest way to call AI
 ---
 
-The simplest way to call AI. Pass a string, get a string back.
+The simplest way to call AI. Pass a prompt, and take the fields that you need. For a plain text, use [`write`](/function/write).
 
 ## Import
 
@@ -22,17 +22,25 @@ ai(prompt: string, options: AIOptions)
 ## Examples
 
 ```typescript
-// Tagged template
-const explanation = await ai`Explain ${topic} to a 5 year old`
+// The names of the fields tell the model what to write
+const { explanation, example } = ai`Explain ${topic} to a 5 year old`
+console.log(await explanation, await example)
 
-// Direct call
-const text = await ai('Explain quantum computing in one sentence')
+// Direct call, without a field: the answer is in `result`
+const { result } = ai('Explain quantum computing in one sentence')
+console.log(await result)
 
 // With options
-const result = await ai`complex analysis of ${data}`({
+const { risks, summary } = ai(`complex analysis of ${data}`, {
   model: 'claude-opus-4-5',
   temperature: 0.7,
 })
+```
+
+Take the fields before you `await`. ``await ai`…` `` asks for no field, so it gives an object with only `result`:
+
+```typescript
+await ai`Explain ${topic}` // { result: '…' }
 ```
 
 ## Interpolation
@@ -63,5 +71,5 @@ ai`Compare ${['React', 'Vue', 'Svelte']}`
 ## When to Use
 
 - Quick one-off generations
-- Simple prompts without structure
-- When you just need a string back
+- A few named fields, without a schema
+- For a plain text, use `write`

@@ -147,8 +147,6 @@ export function resetTelemetry(): void {
 export interface WithWorkflowTelemetryOptions {
   /** Telemetry provider to use */
   provider?: TelemetryProvider
-  /** Workflow name for labeling */
-  workflowName?: string
 }
 
 /**

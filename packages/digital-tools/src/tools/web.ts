@@ -61,7 +61,7 @@ export const fetchUrl = defineTool<
  * Parse HTML and extract content
  */
 export const parseHtml = defineTool<
-  { html: string; selector?: string },
+  { html: string },
   { text: string; links: string[]; images: string[] }
 >({
   id: 'web.parse-html',
@@ -73,11 +73,13 @@ export const parseHtml = defineTool<
     type: 'object',
     properties: {
       html: { type: 'string', description: 'HTML content to parse' },
-      selector: { type: 'string', description: 'CSS selector to filter content (optional)' },
     },
     required: ['html'],
   },
   handler: async (input) => {
+    if ('selector' in input && input.selector !== undefined) {
+      throw new Error('web.parse-html has no selector: it always reads the whole HTML.')
+    }
     // Basic HTML parsing without DOM (would use cheerio or jsdom in production)
     const text = input.html
       .replace(/<[^>]*>/g, ' ')

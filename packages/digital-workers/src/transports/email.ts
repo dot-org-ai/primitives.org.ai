@@ -113,8 +113,8 @@ export interface EmailProvider {
  */
 export interface EmailTransportConfig extends TransportConfig {
   transport: 'email'
-  /** Email provider to use */
-  provider?: 'resend' | 'sendgrid' | 'ses' | 'smtp' | 'custom'
+  /** Only Resend is built in. Give any other provider as `customProvider`. */
+  provider?: 'resend' | 'custom'
   /** API key for the provider */
   apiKey?: string
   /** API URL (for custom providers) */
@@ -135,15 +135,16 @@ export interface EmailTransportConfig extends TransportConfig {
  * Template customization options
  */
 export interface EmailTemplateOptions {
-  /** Custom CSS styles */
+  /** Your own CSS. It goes into the email as it is, so it must not come from someone you do not trust. */
   styles?: string
   /** Company/product name */
   brandName?: string
-  /** Logo URL */
-  logoUrl?: string
-  /** Primary brand color */
+  /**
+   * CSS color of the main button in the default styles. Your own `styles` replace it. A color with
+   * `<`, `>`, `{`, `}` or `;` throws.
+   */
   primaryColor?: string
-  /** Footer text */
+  /** Footer, as text and not HTML */
   footerText?: string
 }
 
@@ -231,13 +232,19 @@ export interface InboundEmail {
 // Resend Provider Implementation
 // =============================================================================
 
+function toBase64(content: ArrayBuffer): string {
+  let binary = ''
+  for (const byte of new Uint8Array(content)) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
 /**
  * Resend email provider
  *
  * @example
  * ```ts
  * const resend = createResendProvider({ apiKey: 'your-api-key' })
- * const transport = new EmailTransport({ provider: resend })
+ * const transport = new EmailTransport({ transport: 'email', customProvider: resend })
  * ```
  */
 export function createResendProvider(config: { apiKey: string; apiUrl?: string }): EmailProvider {
@@ -263,6 +270,11 @@ export function createResendProvider(config: { apiKey: string; apiUrl?: string }
             reply_to: message.replyTo,
             headers: message.headers,
             tags: message.tags,
+            attachments: message.attachments?.map(({ filename, content, contentType }) => ({
+              filename,
+              content: typeof content === 'string' ? content : toBase64(content),
+              content_type: contentType,
+            })),
           }),
         })
 
@@ -311,10 +323,16 @@ export function createResendProvider(config: { apiKey: string; apiUrl?: string }
 // Email Templates
 // =============================================================================
 
+/** The color, unless it could end its declaration or the style sheet */
+function safeColor(primaryColor = '#0066cc'): string {
+  if (!/[<>{};]/.test(primaryColor)) return primaryColor
+  throw new Error('primaryColor of the email templates must be a CSS color, without < > { } or ;')
+}
+
 /**
  * Default CSS styles for email templates
  */
-const DEFAULT_STYLES = `
+const defaultStyles = (primaryColor?: string) => `
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     line-height: 1.6;
@@ -374,7 +392,7 @@ const DEFAULT_STYLES = `
     text-align: center;
   }
   .btn-primary {
-    background: #0066cc;
+    background: ${safeColor(primaryColor)};
     color: #ffffff;
   }
   .btn-danger {
@@ -417,7 +435,7 @@ export function generateNotificationEmail(
   const priority = options.priority ?? 'normal'
   const metadata = options.metadata
   const templates = options.templates ?? {}
-  const styles = templates.styles || DEFAULT_STYLES
+  const styles = templates.styles || defaultStyles(templates.primaryColor)
   const brandName = templates.brandName || 'Digital Workers'
   const footerText = templates.footerText || 'Sent via Digital Workers notification system'
 
@@ -462,7 +480,7 @@ export function generateNotificationEmail(
       ${contextHtml}
     </div>
     <div class="footer">
-      <p>${footerText}</p>
+      <p>${escapeHtml(footerText)}</p>
     </div>
   </div>
 </body>
@@ -494,7 +512,7 @@ export function generateApprovalEmail(
 ): { subject: string; html: string; text: string } {
   const { approveUrl, rejectUrl } = options
   const templates = options.templates ?? {}
-  const styles = templates.styles || DEFAULT_STYLES
+  const styles = templates.styles || defaultStyles(templates.primaryColor)
   const brandName = templates.brandName || 'Digital Workers'
   const footerText = templates.footerText || 'Sent via Digital Workers approval system'
 
@@ -565,7 +583,7 @@ export function generateApprovalEmail(
       ${replyInstructions}
     </div>
     <div class="footer">
-      <p>${footerText}</p>
+      <p>${escapeHtml(footerText)}</p>
       <p style="font-size: 10px; color: #999;">Request ID: ${escapeHtml(requestData.requestId)}</p>
     </div>
   </div>
@@ -761,12 +779,16 @@ export class EmailTransport {
 
   constructor(config: EmailTransportConfig) {
     this.config = config
+    safeColor(config.templates?.primaryColor)
 
     // Initialize provider
     if (config.customProvider) {
       this.provider = config.customProvider
+    } else if (config.provider && config.provider !== 'resend') {
+      throw new Error(
+        `Email provider "${config.provider}" is not built in. Give it as customProvider.`
+      )
     } else if (config.apiKey) {
-      // Default to Resend
       const providerConfig: { apiKey: string; apiUrl?: string } = {
         apiKey: config.apiKey,
       }
