@@ -901,6 +901,46 @@ describe('Error Handlers', () => {
       expect(currentStep).toBe('second')
     })
 
+    describe.each(['the timeout of the workflow', 'the error of a step'])('after %s', (cause) => {
+      const endWith = (value: unknown) =>
+        workflow('ends')
+          .timeout(cause.includes('timeout') ? 50 : 10_000)
+          .onError(async () => value)
+          .step('first', async () => ({ first: 1 }))
+          .step('second', async () => {
+            if (cause.includes('timeout')) await new Promise(() => {})
+            throw new Error('x')
+          })
+          .build()
+          .execute({})
+
+      it.each(['failed', '', ['a', 'b']].map((value) => [value]))(
+        'is %j the result, and not split up into its parts',
+        async (value) => expect(await endWith(value)).toEqual(value)
+      )
+
+      it.each([undefined, null])('keeps the earlier results with %j', async (value) =>
+        expect(await endWith(value)).toEqual({ first: 1 })
+      )
+    })
+
+    it('ends with a number after the timeout of the workflow, but not after an error', async () => {
+      const failures: Error[] = []
+      const count = async (error: Error) => failures.push(error)
+      const slow = workflow('slow').timeout(50).onError(count)
+      expect(
+        await slow
+          .step('wait', () => new Promise(() => {}))
+          .build()
+          .execute({})
+      ).toBe(1)
+      const failing = workflow('failing')
+        .onError(count)
+        .step('first', async () => ({ first: 1 }))
+      const built = failing.step('second', () => Promise.reject(new Error('x'))).build()
+      expect(await built.execute({})).toEqual({ first: 1 })
+    })
+
     it('step-level error handler takes precedence over workflow-level', async () => {
       let workflowHandlerCalled = false
 
