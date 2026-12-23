@@ -78,3 +78,42 @@ it('puts the ID of a question in its buttons', async () => {
   const [button] = posted().blocks.find(({ type }: { type: string }) => type === 'actions').elements
   expect(JSON.parse(button.value)).toEqual({ choice: 'Now', requestId: 'ask_1' })
 })
+
+type Block = { type: string; elements: Array<{ text: { text: string }; value: string }> }
+const buttons = () => posted().blocks.find(({ type }: Block) => type === 'actions')?.elements
+
+it.each([
+  ['ask.choose()', 'choose', ['Ship it now', 'Wait + see'], 'Ship it now'],
+  ['ask.yesNo()', 'yesNo', ['yes', 'no'], 'yes'],
+])(
+  'offers the answers of %s as buttons, which name the question',
+  async (_n, kind, labels, first) => {
+    const { transports } = setup()
+    const options = { via: 'slack' as const, transports, context }
+    const { answer } =
+      kind === 'choose'
+        ? await ask.choose(ann, 'When?', labels, options)
+        : await ask.yesNo(ann, 'Now?', options)
+    const sent: Block['elements'] = buttons()
+    expect(sent.map(({ text }) => text.text)).toEqual(labels)
+    expect(JSON.parse(sent[0]!.value)).toEqual({ choice: first, requestId: reportedId(answer) })
+  }
+)
+
+it.each([
+  ['more choices than Slack shows', ['a', 'b', 'c', 'd', 'e', 'f']],
+  ['a choice that is too long for a button', ['a', 'b'.repeat(76)]],
+  ['an empty choice', ['a', ' ']],
+  ['no choices', []],
+])('lists %s in the text only', async (_name, choices) => {
+  const { transports } = setup()
+  await ask.choose(ann, 'Which?', choices, { via: 'slack', transports })
+  expect(buttons()).toBeUndefined()
+  for (const choice of choices) expect(posted().text).toContain(`. ${choice}`)
+})
+
+it('sends no buttons with ask(), which knows no answers', async () => {
+  const { transports } = setup()
+  await ask(ann, 'When?', { via: 'slack', transports })
+  expect(buttons()).toBeUndefined()
+})

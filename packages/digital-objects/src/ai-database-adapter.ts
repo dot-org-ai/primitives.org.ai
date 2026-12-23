@@ -6,7 +6,7 @@
  */
 
 import { ConflictError } from './errors.js'
-import { everyPage, everyThing, relationActions } from './every-page.js'
+import { everyPage, everyThing, hasRelation, removeRelation } from './every-page.js'
 import type { DigitalObjectsProvider, Thing, ListOptions as DOListOptions } from './types.js'
 
 // These types match ai-database's DBProvider interface
@@ -233,7 +233,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     },
 
     async hasRelation(_fromType, fromId, relation, _toType, toId): Promise<boolean> {
-      return (await relationActions(provider, fromId, relation, toId)).length > 0
+      return hasRelation(provider, fromId, relation, toId)
     },
 
     async unrelate(
@@ -243,13 +243,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       _toType: string,
       toId: string
     ): Promise<void> {
-      // Find the action(s) matching this relation and delete them
-      const actions = await relationActions(provider, fromId, relation, toId)
-
-      // Delete all matching actions (for GDPR compliance)
-      for (const action of actions) {
-        await provider.deleteAction(action.id)
-      }
+      await removeRelation(provider, fromId, relation, toId)
     },
   }
 }

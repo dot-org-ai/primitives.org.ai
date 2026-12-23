@@ -19,6 +19,12 @@ import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
 import { MAX_CHOICES } from './transports/slack.js'
 import { generateApprovalEmail, parseApprovalReply } from './transports/email.js'
+import {
+  escapeSlackText,
+  limitSlackText,
+  MAX_SLACK_TEXT,
+  withoutBroadcasts,
+} from './utils/slack-text.js'
 import { emailAddress, isOneAddress, isVerifiedSender, UNVERIFIED_SENDER } from './utils/address.js'
 
 // =============================================================================
@@ -349,6 +355,8 @@ export interface WebhookResult {
   success: boolean
   requestId?: string
   error?: string
+  /** Why the requestor was not told about a decision that was recorded */
+  noticeError?: string
 }
 
 /**
@@ -358,6 +366,8 @@ export interface CompleteCallbackData {
   requestId: string
   request: HumanRequest
   result: RequestResult
+  /** Why the requestor was not told, when `notifyRequestor` is set and the notice failed */
+  noticeError?: string
 }
 
 /**
@@ -388,10 +398,20 @@ export interface ProcessorConfig {
   onComplete?: (data: CompleteCallbackData) => void | Promise<void>
   /** Callback when a request times out */
   onTimeout?: (data: TimeoutCallbackData) => void | Promise<void>
-  /** Whether to notify requestor of results */
+  /**
+   * Whether to tell `notifyChannel` about results, on Slack. When that fails, the decision
+   * still counts, and the result of `handleWebhook()` and `onComplete` have a `noticeError`.
+   */
   notifyRequestor?: boolean
   /** Interval for checking expired requests (ms) */
   checkIntervalMs?: number
+  /**
+   * How long to wait for a store without `updatePending()` to record a decision (ms, 30
+   * seconds by default). After that, `handleWebhook()` and `cancelRequest()` return
+   * `success: false`. If the write had started, it may still arrive: this processor then
+   * accepts no other decision until the store answers, and calls `onComplete` when it does.
+   */
+  storeTimeoutMs?: number
 }
 
 // =============================================================================
@@ -439,8 +459,9 @@ export class HumanRequestProcessor {
   private checkIntervalMs: number
   private timeoutChecker: ReturnType<typeof setInterval> | null = null
   private destroyed = false
-  /** The last attempt to close each request, for a store without `updatePending()` */
+  /** Each settles when another attempt to close the request may start. See `close()`. */
   private closing = new Map<string, Promise<unknown>>()
+  private storeTimeoutMs: number
 
   constructor(config: ProcessorConfig) {
     this.store = config.store
@@ -449,6 +470,7 @@ export class HumanRequestProcessor {
     this.onTimeoutCallback = config.onTimeout ?? null
     this.notifyRequestor = config.notifyRequestor ?? false
     this.checkIntervalMs = config.checkIntervalMs ?? 30000
+    this.storeTimeoutMs = config.storeTimeoutMs ?? 30000
 
     // Start timeout checker if onTimeout callback is provided
     if (this.onTimeoutCallback) {
@@ -690,38 +712,16 @@ export class HumanRequestProcessor {
       }
     }
 
-    const isRecorded = await this.close(requestId, {
-      status: 'completed',
-      result,
-      completedAt: new Date(),
-    })
-    if (!isRecorded) return { success: false, requestId, error: await this.closedError(requestId) }
-
-    // Notify requestor if configured
-    if (this.notifyRequestor && request.notifyChannel) {
-      await this.notifyRequestorOfResult(request, result)
-    }
-
-    // Call onComplete callback
-    if (this.onCompleteCallback) {
-      const updatedRequest = await this.store.get(requestId)
-      if (updatedRequest) {
-        try {
-          await this.onCompleteCallback({
-            requestId,
-            request: updatedRequest,
-            result,
-          })
-        } catch {
-          // Swallow callback errors
-        }
-      }
-    }
-
-    return {
-      success: true,
+    let noticeError: string | undefined
+    const error = await this.close(
       requestId,
-    }
+      { status: 'completed', result, completedAt: new Date() },
+      async () => {
+        noticeError = await this.announce(request, result)
+      }
+    )
+    if (error !== undefined) return { success: false, requestId, error }
+    return { success: true, requestId, ...(noticeError !== undefined && { noticeError }) }
   }
 
   /**
@@ -788,13 +788,8 @@ export class HumanRequestProcessor {
       }
     }
 
-    const isCancelled = await this.close(requestId, {
-      status: 'cancelled',
-      completedAt: new Date(),
-    })
-    if (!isCancelled) return { success: false, error: await this.closedError(requestId) }
-
-    return { success: true }
+    const error = await this.close(requestId, { status: 'cancelled', completedAt: new Date() })
+    return error === undefined ? { success: true } : { success: false, error }
   }
 
   /**
@@ -815,32 +810,67 @@ export class HumanRequestProcessor {
   /**
    * Close a request, unless something else closed it first
    *
-   * @returns Whether this call closed it
+   * @param onClosed - Runs after this call closed it, also when that is after the time limit
+   * @returns Why this call did not close it, or undefined if it did
    */
-  private async close(id: string, data: UpdateRequestData): Promise<boolean> {
+  private async close(
+    id: string,
+    data: UpdateRequestData,
+    onClosed?: () => Promise<void>
+  ): Promise<string | undefined> {
+    const alreadyClosed = (request?: HumanRequest) =>
+      `Request '${id}' already completed with status '${request?.status}'`
+
     if (this.store.updatePending) {
       // A store from the host may return null, as databases do
-      return (await this.store.updatePending(id, data)) != null
+      const updated = await this.store.updatePending(id, data)
+      if (updated == null) return alreadyClosed(await this.store.get(id))
+      await onClosed?.()
+      return undefined
     }
+
+    let timer: ReturnType<typeof setTimeout>
+    let hasTimedOut = false
+    let isWriting = false
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => {
+        hasTimedOut = true
+        resolve(undefined)
+      }, this.storeTimeoutMs)
+    })
+    const notRecorded = `The store did not answer in time, so this was not recorded for request '${id}'. Try again.`
+
     // One at a time, so that each sees what the previous one wrote
     const previous = this.closing.get(id)
     const attempt = (async () => {
       await previous?.catch(() => {})
-      if ((await this.store.get(id))?.status !== 'pending') return false
+      if (hasTimedOut) return notRecorded
+      const request = await Promise.race([this.store.get(id), timeout])
+      // Nothing may be written after the caller was told that nothing was
+      if (hasTimedOut) return notRecorded
+      if (request?.status !== 'pending') return alreadyClosed(request)
+      isWriting = true
       await this.store.update(id, data)
-      return true
+      return undefined
     })()
     this.closing.set(id, attempt)
-    try {
-      return await attempt
-    } finally {
+    const forget = () => {
       if (this.closing.get(id) === attempt) this.closing.delete(id)
     }
-  }
+    attempt.then(forget, forget)
 
-  private async closedError(id: string): Promise<string> {
-    const status = (await this.store.get(id))?.status
-    return `Request '${id}' already completed with status '${status}'`
+    try {
+      const done = await Promise.race([attempt.then((error) => ({ error })), timeout])
+      if (done) {
+        if (done.error === undefined) await onClosed?.()
+        return done.error
+      }
+    } finally {
+      clearTimeout(timer!)
+    }
+    if (!isWriting) return notRecorded
+    attempt.then((error) => (error === undefined ? onClosed?.() : undefined)).catch(() => {})
+    return `The store did not answer in time. The change to request '${id}' may still be recorded, so check its status.`
   }
 
   private getTransport(transport: Transport): SlackTransport | EmailTransport | undefined {
@@ -913,37 +943,59 @@ export class HumanRequestProcessor {
     }
   }
 
+  /**
+   * Tell the requestor and the host about a result
+   *
+   * @returns Why the requestor could not be told, if so
+   */
+  private async announce(
+    request: HumanRequest,
+    result: RequestResult
+  ): Promise<string | undefined> {
+    const noticeError = await this.notifyRequestorOfResult(request, result)
+    if (this.onCompleteCallback) {
+      const updatedRequest = await this.store.get(request.id)
+      if (updatedRequest) {
+        try {
+          await this.onCompleteCallback({
+            requestId: request.id,
+            request: updatedRequest,
+            result,
+            ...(noticeError !== undefined && { noticeError }),
+          })
+        } catch {
+          // Swallow callback errors
+        }
+      }
+    }
+    return noticeError
+  }
+
+  /** @returns Why the requestor could not be told, if so */
   private async notifyRequestorOfResult(
     request: HumanRequest,
     result: RequestResult
-  ): Promise<void> {
-    if (!request.notifyChannel) {
-      return
-    }
-
-    // Use Slack if available
-    const slackTransport = this.transports.slack
-    if (slackTransport) {
-      await slackTransport.sendNotification(request.notifyChannel, resultMessage(request, result))
+  ): Promise<string | undefined> {
+    if (!this.notifyRequestor || !request.notifyChannel) return undefined
+    const { slack } = this.transports
+    if (!slack) return "Transport 'slack' not configured"
+    try {
+      const message = resultMessage(request, result)
+      const { success, error } = await slack.sendNotification(request.notifyChannel, message)
+      return success ? undefined : error ?? 'The notice was not delivered'
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
     }
   }
 
   private async expire(request: HumanRequest): Promise<void> {
-    const isExpired = await this.close(request.id, {
-      status: 'expired',
-      completedAt: new Date(),
-    })
-
-    if (isExpired && this.onTimeoutCallback) {
+    await this.close(request.id, { status: 'expired', completedAt: new Date() }, async () => {
       try {
-        await this.onTimeoutCallback({
-          requestId: request.id,
-          request,
-        })
+        await this.onTimeoutCallback?.({ requestId: request.id, request })
       } catch {
         // Swallow callback errors
       }
-    }
+    })
   }
 
   private startTimeoutChecker(): void {
@@ -965,25 +1017,24 @@ export class HumanRequestProcessor {
   }
 }
 
-/** Slack refuses a longer text block than 3000 characters */
-const MAX_ANSWER_LENGTH = 2000
+/** Leaves most of a notice to the answer or notes */
+const MAX_REQUEST_LENGTH = 1000
 
 /** What the person who made a request is told about its result */
-function resultMessage(
-  { type, content }: HumanRequest,
-  { approved, answer, notes }: RequestResult
-) {
-  if (type === 'approval') {
-    return `Your request "${content}" was ${approved ? 'approved' : 'rejected'}${
-      notes ? `: ${notes}` : ''
-    }`
+function resultMessage(request: HumanRequest, { approved, answer, notes }: RequestResult) {
+  // It may have notified a channel when it was sent, but not again
+  const content = limitSlackText(withoutBroadcasts(request.content), MAX_REQUEST_LENGTH)
+  const complete = (message: string, text: string) =>
+    message + limitSlackText(escapeSlackText(text), MAX_SLACK_TEXT - message.length)
+
+  if (request.type === 'approval') {
+    const message = `Your request "${content}" was ${approved ? 'approved' : 'rejected'}`
+    return notes ? complete(`${message}: `, notes) : message
   }
-  const message = `Your ${type === 'question' ? 'question' : 'request'} "${content}" was answered`
+  const kind = request.type === 'question' ? 'question' : 'request'
+  const message = `Your ${kind} "${content}" was answered`
   if (!['string', 'number', 'boolean'].includes(typeof answer) || answer === '') return message
-  const text = String(answer)
-  const short = text.length > MAX_ANSWER_LENGTH ? `${text.slice(0, MAX_ANSWER_LENGTH)}…` : text
-  // Escaped, because an answer such as `<!channel>` would notify everyone
-  return `${message}: ${short.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`
+  return complete(`${message}: `, String(answer))
 }
 
 /** Whether the deadline has passed. A deadline that cannot be read counts as passed. */

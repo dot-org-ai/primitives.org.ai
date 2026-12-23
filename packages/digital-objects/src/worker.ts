@@ -27,7 +27,7 @@
  */
 
 import { WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
-import { relationActions } from './every-page.js'
+import { removeRelation } from './every-page.js'
 import type {
   Noun,
   NounDefinition,
@@ -160,10 +160,7 @@ export class DigitalObjectsService extends RpcTarget {
    * Deletes every action with exactly this subject, verb and object
    */
   async unrelate(subject: string, verb: string, object: string): Promise<boolean> {
-    const provider = await this.#provider()
-    const actions = await relationActions(provider, subject, verb, object)
-    for (const { id } of actions) await provider.deleteAction(id)
-    return actions.length > 0
+    return removeRelation(await this.#provider(), subject, verb, object)
   }
 
   /**
