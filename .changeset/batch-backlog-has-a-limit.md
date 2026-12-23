@@ -2,7 +2,7 @@
 'ai-experiments': minor
 ---
 
-**Breaking:** `createBatchBackend()` keeps at most 10,000 events while `send` fails, and drops the oldest ones over that, with one warning until sending works again. The backlog had no limit. Set `maxBacklog` for another limit, or to `Infinity` to keep all.
+**Breaking:** `createBatchBackend()` keeps at most 10,000 events while `send` fails, and drops the oldest ones over that, with one warning until sending works again. The backlog had no limit, but with more than about 100,000 events, all of them were lost. Set `maxBacklog` for another limit, or to `Infinity` to keep all.
 
 `send` gets at most `batchSize` events in each call, so `flush()` can call it several times. It got the whole backlog at once.
 

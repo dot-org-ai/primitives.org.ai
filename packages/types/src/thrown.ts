@@ -244,11 +244,11 @@ function kindOf(value: object): 'error' | 'list' | 'data' | 'other' | 'unreadabl
 
 /**
  * What the console may print of any value in a log: an error, also one inside objects and lists, is
- * there as `printableError()` gives it. A value without an error is returned itself, and nothing is
- * changed in place. It never throws, also not for a proxy that cannot be read.
+ * there as `printableError()` gives it. A value without an error, and not too deep or large, is
+ * returned itself, and nothing is changed in place. It never throws, also not for a proxy that cannot be read.
  *
- * What is more than 10 levels deep is left out, and so is what comes after the first 10,000 values. An error inside anything else, such as a `Map` or
- * an instance of a class, stays whole.
+ * What is more than 10 levels deep is left out, and so is what comes after the first 10,000 values.
+ * An error inside anything else, such as a `Map` or an instance of a class, stays whole.
  */
 export function printableValue(value: unknown): unknown {
   const isObject = (item: unknown): item is object => typeof item === 'object' && item !== null
