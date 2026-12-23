@@ -54,6 +54,7 @@ const FRAMES: Array<[before: string, after: string]> = [
   ['"x', '" <ann@example.com'],
   ['Approved', 'x'],
   ['No', '\u2028x'],
+  ['No', 'x\u2028x'],
   ['Hi ', 'x\nApproved'],
   ['Approved\n> Request ID: ', 'a'],
   ['Approved\nFrom: ', '\nTo: Bob\nx'],

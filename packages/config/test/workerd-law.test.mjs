@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+import { getPackageDirs } from '../../../scripts/packages.ts'
+
+const here = (path) => fileURLToPath(new URL(path, import.meta.url))
+const scratch = mkdtempSync(join(tmpdir(), 'workerd-law-'))
+after(() => rmSync(scratch, { recursive: true, force: true }))
+
+// A program with the name of workerd, which stays until something ends it
+const workerd = join(scratch, 'workerd')
+symlinkSync(process.execPath, workerd)
+
+/** Ends like Vitest 3.0: a listener for `exit` calls process.exit(), so no later listener runs */
+const vitest = `
+  import { spawn } from 'node:child_process'
+  import { endWorkerdOnExit } from ${JSON.stringify(here('../testing/end-workerd.ts'))}
+  const onExit = () => process.exit()
+  for (const event of ['SIGINT', 'SIGTERM', 'exit']) process.once(event, onExit)
+  if (process.argv.includes('guarded')) endWorkerdOnExit() // The config loads after that
+  const child = spawn(${JSON.stringify(workerd)}, ['-e', 'setInterval(() => {}, 1000)'])
+  process.once('exit', () => child.kill('SIGKILL')) // As Miniflare does
+  child.once('spawn', () => console.log(child.pid))
+  process.stdin.once('data', () => Promise.reject(new Error('connect EADDRNOTAVAIL')))
+`
+
+/** Whether workerd still runs after its parent has ended */
+async function outlives(end, ...args) {
+  const parent = spawn(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '-e', vitest, 'x', ...args],
+    { cwd: here('..'), stdio: ['pipe', 'pipe', 'ignore'] }
+  )
+  const pid = Number(String((await once(parent.stdout, 'data'))[0]))
+  const ended = once(parent, 'exit')
+  end(parent)
+  await ended
+  for (let tries = 0; tries < 20; tries++) {
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return false
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  process.kill(pid, 'SIGKILL')
+  return true
+}
+
+const ways = {
+  'a rejection that nothing handles': (parent) => parent.stdin.write('x'),
+  SIGINT: (parent) => parent.kill('SIGINT'),
+  SIGTERM: (parent) => parent.kill('SIGTERM'),
+  SIGHUP: (parent) => parent.kill('SIGHUP'),
+}
+for (const [name, end] of Object.entries(ways)) {
+  test(`endWorkerdOnExit: workerd ends with a Vitest that ends by ${name}`, async () => {
+    assert.equal(await outlives(end), true, 'without the guard it stays, or this proves nothing')
+    assert.equal(await outlives(end, 'guarded'), false)
+  })
+}
+
+test('every Workers suite on Vitest 3 ends its runtimes, because that version does not', () => {
+  const missing = getPackageDirs().flatMap((dir) => {
+    let version
+    try {
+      version = createRequire(join(dir, 'package.json'))('vitest/package.json').version
+    } catch {
+      return []
+    }
+    if (!version.startsWith('3.')) return []
+    return ['vitest.config.ts', 'vitest.workers.config.ts']
+      .map((name) => join(dir, name))
+      .filter((path) => {
+        try {
+          const source = readFileSync(path, 'utf8')
+          return source.includes('defineWorkersConfig') && !/^endWorkerdOnExit\(\)$/m.test(source)
+        } catch {
+          return false
+        }
+      })
+  })
+  assert.deepEqual(missing, [], 'call endWorkerdOnExit() of packages/config/testing/end-workerd.ts')
+})
+
+test('next build starts no local runtime for the site, and next dev does', async () => {
+  // In a process of its own, with a stand-in for the function that starts Miniflare
+  const script = `
+    import { registerHooks } from 'node:module'
+    globalThis.calls = 0
+    registerHooks({
+      resolve: (name, context, next) =>
+        name === '@opennextjs/cloudflare'
+          ? {
+              url: 'data:text/javascript,export const initOpenNextCloudflareForDev = () => { globalThis.calls++ }',
+              shortCircuit: true,
+            }
+          : next(name, context),
+    })
+    const { default: config } = await import(${JSON.stringify(
+      pathToFileURL(here('../../../site/next.config.mjs')).href
+    )})
+    const calls = {}
+    for (const phase of ['phase-production-build', 'phase-development-server']) {
+      const resolved = typeof config === 'function' ? await config(phase) : config
+      if (resolved.reactStrictMode !== true) throw new Error('not the config of the site')
+      calls[phase] = globalThis.calls
+    }
+    console.log('calls ' + JSON.stringify(calls))
+  `
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    ['--input-type=module', '-e', script],
+    { cwd: here('../../../site') }
+  )
+  assert.deepEqual(JSON.parse(stdout.match(/^calls (.*)$/m)[1]), {
+    'phase-production-build': 0,
+    'phase-development-server': 1,
+  })
+})

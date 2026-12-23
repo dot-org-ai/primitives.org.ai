@@ -73,8 +73,9 @@ async function findEqual(
  * either empty. A list searches for each of its hints and takes every match, best first. A single
  * field takes the best match of the first type in the union that has one.
  *
- * Without semantic search, only a record with a text field equal to a hint matches. The prompt and
- * the threshold are not used. A list takes every such record of each hint, in the order of the hints.
+ * Without semantic search, only a record with a name equal to a hint matches, see findExact(). The
+ * prompt and the threshold are not used. A list takes every such record of each hint, in the order of
+ * the hints.
  *
  * @param data - The input data including hint fields
  * @param entity - The parsed entity definition
@@ -157,7 +158,7 @@ export async function resolveBackwardFuzzy(
 /**
  * The most similar record of any of the types. The first type wins a tie.
  *
- * Without semantic search, it is the first record with a text field equal to `hint`, of the first
+ * Without semantic search, it is the oldest record with a name equal to `hint`, of the first
  * type that has one. `text` is the hint or else a prompt or generated text, which is not looked for.
  */
 async function findMatch(
@@ -186,7 +187,7 @@ async function findMatch(
  * Resolve forward fuzzy (~>) fields to an existing record, or else to a new one
  *
  * With semantic search, the most similar record above the threshold ($fuzzyThreshold, or that of the
- * field) is linked. Without it, only a record with a text field equal to the hint is linked, and the
+ * field) is linked. Without it, only a record with a name equal to the hint is linked, and the
  * threshold does not apply. If there is none, a record is generated.
  *
  * @param typeName - The type of entity being created

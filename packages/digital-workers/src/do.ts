@@ -51,7 +51,7 @@ export type DoTarget = ActionTarget | RoleTarget
  * This is a **worker coordination primitive**, not a direct LLM primitive.
  *
  * @param task - Description of the task to execute
- * @param options - Execution options (retries, timeout, background, etc.)
+ * @param options - Execution options (retries, timeout, context)
  * @returns Promise resolving to task result with execution details
  *
  * @example
@@ -85,9 +85,8 @@ export type DoTarget = ActionTarget | RoleTarget
  *
  * @example
  * ```ts
- * // Execute in background (worker handles async)
+ * // Give the worker context
  * const result = await do('Process large dataset', {
- *   background: true,
  *   context: {
  *     dataset: 'customer_transactions.csv',
  *     outputFormat: 'parquet',

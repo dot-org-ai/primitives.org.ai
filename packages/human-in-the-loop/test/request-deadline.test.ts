@@ -1,5 +1,6 @@
 /** A response at or after the deadline must not decide a request. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { approve } from 'digital-workers'
 import { Human, InMemoryHumanStore, EnhancedInMemoryStore } from '../src/index.js'
 import { LifecycleStoreMemory } from '../src/lifecycle-store-memory.js'
 import { personAsWorker } from '../src/person-worker.js'
@@ -141,6 +142,38 @@ describe('personAsWorker', () => {
       expect(item).not.toHaveProperty('resolution')
     }
   })
+
+  it.each(['the answer', 'create', 'update', 'complete'] as const)(
+    'gives approve.withDeadline() a TimeoutError when %s is late',
+    async (slow) => {
+      const store = new LifecycleStoreMemory()
+      const late = () => vi.setSystemTime(Date.now() + 1000)
+      if (slow !== 'the answer') {
+        const run = store[slow].bind(store) as (...args: unknown[]) => Promise<unknown>
+        store[slow] = (async (...args: unknown[]) => {
+          // The time passes before complete() checks it, and after the others have written
+          if (slow === 'complete') late()
+          const item = await run(...args)
+          if (slow !== 'complete') late()
+          return item
+        }) as never
+      }
+      const approveResolver = async () => {
+        if (slow === 'the answer') late()
+        return { approved: true }
+      }
+      const ann = personAsWorker(
+        { id: 'ann', name: 'Ann' },
+        { store, resolve: async () => 'yes', approveResolver }
+      )
+      const deadline = new Date(Date.now() + 1000)
+      await expect(approve.withDeadline('Pay', ann, deadline)).rejects.toMatchObject({
+        name: 'TimeoutError',
+        cause: { message: expect.stringMatching(/expired/) },
+      })
+      for (const item of await store.list()) expect(item).not.toHaveProperty('resolution')
+    }
+  )
 
   it('accepts an answer before the timeout, or after a missed SLA', async () => {
     const { worker } = setup(999)

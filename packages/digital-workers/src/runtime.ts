@@ -418,13 +418,17 @@ export interface ProcessorConfig {
    * It also limits the read before `onComplete`, for every store. If that read fails or takes
    * longer, `onComplete` gets the request as it was read before, with the decision added.
    *
+   * For a store with `updatePending()`, the check for expired requests logs a call that takes
+   * longer, but waits on.
+   *
    * `Infinity` or 0 means no limit. The longest limit is 2^31 - 1, almost 25 days.
    */
   storeTimeoutMs?: number
   /**
    * Hears when the check for expired requests fails, for one request or altogether. The check
-   * goes on with the others and tries again at the next interval. Without a logger, nothing
-   * reports such a failure.
+   * goes on with the others and tries again at the next interval. It also hears when
+   * `onComplete` or `onTimeout` throws. The decision or the expiry still counts then, and the
+   * callback does not run again. Without a logger, nothing reports such a failure.
    */
   logger?: Logger
 }
@@ -1024,8 +1028,8 @@ export class HumanRequestProcessor {
           result,
           ...(noticeError !== undefined && { noticeError }),
         })
-      } catch {
-        // Swallow callback errors
+      } catch (error) {
+        this.report('The onComplete callback failed', error, { requestId: request.id })
       }
     }
     return noticeError
@@ -1068,13 +1072,20 @@ export class HumanRequestProcessor {
     }
   }
 
-  /** @returns Why this call did not expire the request, or undefined if it did */
-  private async expire(request: HumanRequest): Promise<NotClosed | undefined> {
+  /**
+   * @param onRecorded - Runs when the store has recorded it, before `onTimeout`
+   * @returns Why this call did not expire the request, or undefined if it did
+   */
+  private async expire(
+    request: HumanRequest,
+    onRecorded?: () => void
+  ): Promise<NotClosed | undefined> {
     return this.close(request.id, { status: 'expired', completedAt: new Date() }, async () => {
+      onRecorded?.()
       try {
         await this.onTimeoutCallback?.({ requestId: request.id, request })
-      } catch {
-        // Swallow callback errors
+      } catch (error) {
+        this.report('The onTimeout callback failed', error, { requestId: request.id })
       }
     })
   }
@@ -1086,6 +1097,26 @@ export class HumanRequestProcessor {
       this.logger.error(message, cause, ...(meta ? [meta] : []))
     } catch {
       // There is nowhere else to report it
+    }
+  }
+
+  /**
+   * Log it when a store with updatePending() takes too long to expire a request. The checker
+   * waits on and tries again, so it is logged for the first attempt only. Without
+   * updatePending(), `close()` has a limit of its own.
+   *
+   * @returns Stops watching
+   */
+  private watchStore(requestId: string): () => void {
+    if (!this.store.updatePending || this.expiring.has(requestId)) return () => {}
+    const timer = startTimer(() => {
+      // A later attempt may have worked
+      if (this.destroyed || !this.expiring.has(requestId)) return
+      const error = new Error(`The store has not answered for ${this.storeTimeoutMs} ms`)
+      this.report('Could not expire a request yet', error, { requestId })
+    }, this.storeTimeoutMs)
+    return () => {
+      if (timer !== undefined) clearTimeout(timer)
     }
   }
 
@@ -1110,13 +1141,15 @@ export class HumanRequestProcessor {
         const { id: requestId } = request
         // Another attempt would only wait for the one that is under way
         if (this.closing.has(requestId) || this.openWrites.has(requestId)) continue
+        const stopWatching = this.watchStore(requestId)
         this.expiring.add(requestId)
         try {
-          const refusal = await this.expire(request)
+          const refusal = await this.expire(request, stopWatching)
           if (refusal && !refusal.isDecided) throw new Error(refusal.error)
         } catch (error) {
           this.report('Could not expire a request', error, { requestId })
         } finally {
+          stopWatching()
           this.expiring.delete(requestId)
         }
       }

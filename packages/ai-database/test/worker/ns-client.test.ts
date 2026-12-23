@@ -6,6 +6,7 @@ import { runMigrations } from '../../src/schema/migration.js'
 import { hydrateEntity } from '../../src/schema/resolve.js'
 import { parseSchema } from '../../src/schema/parse.js'
 import type { DBProvider } from '../../src/schema/provider.js'
+import { linksEqualText } from '../exact-references.js'
 
 function open() {
   const stub = env.NS!.get(env.NS!.idFromName(crypto.randomUUID()))
@@ -46,6 +47,8 @@ describe.skipIf(!env.NS)('over NSClient', () => {
     expect(user!['ssn'] ?? null).toBeNull()
     expect(user!['userName'] ?? null).toBeNull()
   })
+
+  it('links equal text only', () => linksEqualText(open().provider))
 
   it('reads a list back reference in one pass', async () => {
     const { provider, client, requests } = open()
