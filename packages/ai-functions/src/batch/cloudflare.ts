@@ -31,6 +31,7 @@ import {
   type BatchResult,
   type BatchSubmitResult,
 } from './provider.js'
+import { claudeOutputTokens, DEFAULT_OUTPUT_TOKENS } from './output-tokens.js'
 
 // ============================================================================
 // Cloudflare client configuration
@@ -173,11 +174,18 @@ async function processCloudflareItem(
     { role: 'user', content: promptWithSchema(item) },
   ]
 
-  const limit = item.options?.maxTokens || 4096
+  // The default of OpenAI is the limit of the model. That of Workers AI is only 256 tokens.
+  const limit =
+    item.options?.maxTokens ||
+    (isAnthropic
+      ? claudeOutputTokens(model)
+      : provider === 'openai'
+      ? undefined
+      : DEFAULT_OUTPUT_TOKENS)
   const body: Record<string, unknown> = {
     model: model.replace(`${provider}/`, ''),
     messages,
-    max_tokens: limit,
+    ...(limit !== undefined && { max_tokens: limit }),
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
     ...(system && isAnthropic && { system }),
     ...(item.schema && !isAnthropic && { response_format: { type: 'json_object' } }),

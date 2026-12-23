@@ -643,10 +643,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const existing = await this.get(type, id)
     if (!existing) return false
 
-    await this.executor(
-      `DELETE FROM ${this.schema}.things WHERE ns = $1 AND type = $2 AND id = $3`,
-      [this.namespace, type, id]
-    )
+    await this.deleteThing('ns = $1 AND type = $2 AND id = $3', [this.namespace, type, id])
     // Cascade-delete actions where this thing is subject or object.
     await this.executor(
       `DELETE FROM ${this.schema}.actions
@@ -657,10 +654,31 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   }
 
   async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    await this.deleteThing(`ns = $1 AND type = $2 AND id = $3 AND data->>'createdAt' = $4`, [
+      this.namespace,
+      type,
+      id,
+      created['createdAt'],
+    ])
+  }
+
+  /** Delete a record and its embedding in one statement */
+  private async deleteThing(where: string, params: unknown[]): Promise<void> {
+    const sql = `DELETE FROM ${this.schema}.things WHERE ${where}`
+    // Without pgvector there is no table of embeddings, or one of yours has the name. An error would
+    // end a transaction, so ask. Each time, because the table can come and go.
+    const [embeddings] = await this.executor(
+      `SELECT count(*) = 2 AS found FROM pg_catalog.pg_attribute
+       WHERE attrelid = to_regclass($1::text) AND attname IN ('ns', 'thing_id') AND NOT attisdropped`,
+      [`${this.schema}.embeddings`]
+    )
     await this.executor(
-      `DELETE FROM ${this.schema}.things
-       WHERE ns = $1 AND type = $2 AND id = $3 AND data->>'createdAt' = $4`,
-      [this.namespace, type, id, created['createdAt']]
+      embeddings?.['found']
+        ? `WITH gone AS (${sql} RETURNING ns, id)
+           DELETE FROM ${this.schema}.embeddings e USING gone
+           WHERE e.ns = gone.ns AND e.thing_id = gone.id`
+        : sql,
+      params
     )
   }
 

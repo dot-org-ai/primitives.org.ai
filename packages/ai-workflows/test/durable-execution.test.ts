@@ -136,6 +136,28 @@ describe.each([
     expect(result).toBe('ok')
   })
 
+  it('calls a failing step as often as attempts says', async () => {
+    const dx = create({ delay: async () => {} })
+    for (const attempts of [1, 3]) {
+      const fn = vi.fn(async () => Promise.reject(new Error('persistent')))
+      const failure = dx.step('fails', { retries: { attempts } }, fn)
+      await expect(failure).rejects.toMatchObject({ name: 'DurableStepError', attempts })
+      expect(fn).toHaveBeenCalledTimes(attempts)
+    }
+  })
+
+  it.each([0, -1, 1.5, NaN, Infinity, '2'])('refuses %s attempts', async (attempts) => {
+    const fn = vi.fn(async () => 'ok')
+    const retries = { attempts } as { attempts: number }
+    await expect(create().step('s', { retries }, fn)).rejects.toThrow('attempts must be')
+    expect(fn).not.toHaveBeenCalled()
+  })
+
+  it('refuses attempts together with limit', async () => {
+    const retries = { attempts: 2, limit: 2 } as never
+    await expect(create().step('s', { retries }, async () => 'ok')).rejects.toThrow('not both')
+  })
+
   it('throws DurableStepError when retries are exhausted', async () => {
     const dx = create({ delay: async () => {} })
     const cause = new Error('persistent')

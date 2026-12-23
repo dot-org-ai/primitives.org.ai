@@ -34,6 +34,7 @@ import {
   type BatchSubmitResult,
   type FlexAdapter,
 } from './provider.js'
+import { claudeOutputTokens, DEFAULT_OUTPUT_TOKENS } from './output-tokens.js'
 import { sentEnd } from '../blocked-answer.js'
 
 // ============================================================================
@@ -390,9 +391,14 @@ const operationOf = (model: string) => (formOf(model) === 'converse' ? 'converse
 /** The lowest temperature that Nova takes */
 const LEAST_OF_NOVA = 0.00001
 
-/** The limit of output tokens to send. Some models refuse a higher one than their own. */
-function outputLimit(item: BatchItem, model: string): number {
-  const limit = item.options?.maxTokens || 4096
+/**
+ * The limit of output tokens to send. Some models refuse a higher one than their own. A single call takes the
+ * whole limit from the quota of tokens per minute until it ends, so only a batch job gets that of the model.
+ * @see https://docs.aws.amazon.com/bedrock/latest/userguide/quotas-token-burndown.html
+ */
+function outputLimit(item: BatchItem, model: string, isJob = false): number {
+  const standard = isJob ? claudeOutputTokens(model) : DEFAULT_OUTPUT_TOKENS
+  const limit = item.options?.maxTokens || standard
   if (formOf(model) === 'llama') return Math.min(limit, 2048)
   return model.includes('titan-text-premier') ? Math.min(limit, 3072) : limit
 }
@@ -402,10 +408,14 @@ function outputLimit(item: BatchItem, model: string): number {
  * no place for a system prompt, so it goes in front of the prompt.
  * @see https://docs.aws.amazon.com/bedrock/latest/userguide/model-parameters.html
  */
-function buildBedrockRequestBody(item: BatchItem, model: string): Record<string, unknown> {
+function buildBedrockRequestBody(
+  item: BatchItem,
+  model: string,
+  isJob = false
+): Record<string, unknown> {
   const prompt = promptWithSchema(item)
   const { system, temperature } = item.options ?? {}
-  const maxTokens = outputLimit(item, model)
+  const maxTokens = outputLimit(item, model, isJob)
   const together = system ? `${system}\n\n${prompt}` : prompt
 
   switch (formOf(model)) {
@@ -584,7 +594,7 @@ export async function createBedrockBatchJob(
   const jsonlLines = items.map((item) => {
     const request: BedrockBatchRequest = {
       recordId: item.id,
-      modelInput: buildBedrockRequestBody(item, model),
+      modelInput: buildBedrockRequestBody(item, model, true),
     }
     return JSON.stringify(request)
   })

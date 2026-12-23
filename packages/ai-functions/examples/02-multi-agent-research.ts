@@ -10,20 +10,11 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/02-multi-agent-research.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/02-multi-agent-research.ts
  * ```
  */
 
-import {
-  ai,
-  write,
-  list,
-  is,
-  configure,
-  AgenticLoop,
-  createTool,
-  createToolset,
-} from '../src/index.js'
+import { AI, write, list, is, AgenticLoop, createTool, createToolset } from '../src/index.js'
 import { z } from 'zod'
 
 // ============================================================================
@@ -35,6 +26,19 @@ interface AgentResult {
   findings: string[]
   confidence: number
 }
+
+const agents = AI({
+  research: {
+    facts: ['Factual finding (3-5 key facts)'],
+    sources: ['Where this information typically comes from'],
+    confidence: 'Confidence level 0-1 in these facts (number)',
+  },
+  analyze: {
+    analysis: ['Analytical insight (3-4 insights)'],
+    gaps: ['Gap or area that needs more research'],
+    confidence: 'Confidence in the analysis 0-1 (number)',
+  },
+})
 
 /**
  * Research Planner Agent - Creates a research plan
@@ -63,18 +67,14 @@ Consider:
 async function factFinderAgent(question: string): Promise<AgentResult> {
   console.log(`\n[Fact Finder] Researching: ${question.substring(0, 50)}...`)
 
-  const { facts, confidence } = await ai`Research this question and provide factual information:
-"${question}"
-
-Provide your response with:
-- facts: array of factual findings (3-5 key facts)
-- sources: where this information typically comes from
-- confidence: your confidence level 0-1 in these facts`
+  const { facts, confidence } = await agents.research(
+    `Research this question and provide factual information: "${question}"`
+  )
 
   const result: AgentResult = {
     agent: 'FactFinder',
-    findings: facts as string[],
-    confidence: (confidence as number) || 0.7,
+    findings: facts,
+    confidence,
   }
 
   console.log(
@@ -89,18 +89,13 @@ Provide your response with:
 async function analystAgent(findings: string[]): Promise<AgentResult> {
   console.log('\n[Analyst Agent] Analyzing findings...')
 
-  const { analysis, confidence } = await ai`Critically analyze these research findings:
-${findings.map((f, i) => `${i + 1}. ${f}`).join('\n')}
-
-Provide:
-- analysis: array of analytical insights (3-4 insights)
-- gaps: any gaps or areas needing more research
-- confidence: confidence in the analysis 0-1`
+  const { analysis, confidence } = await agents.analyze(`Critically analyze these research findings:
+${findings.map((f, i) => `${i + 1}. ${f}`).join('\n')}`)
 
   const result: AgentResult = {
     agent: 'Analyst',
-    findings: analysis as string[],
-    confidence: (confidence as number) || 0.6,
+    findings: analysis,
+    confidence,
   }
 
   console.log(`[Analyst Agent] Generated ${result.findings.length} insights`)
@@ -234,8 +229,7 @@ async function toolBasedResearch(_topic: string): Promise<void> {
     },
   })
 
-  // This requires a model that supports tool calling
-  // For demonstration, we'll skip the actual execution
+  // `loop.run({ model, prompt })` needs a model with tool calling: see 10-tool-orchestration.ts
   console.log('Tool-based agent configured with:', loop.getToolsForSDK())
 }
 
@@ -245,12 +239,6 @@ async function toolBasedResearch(_topic: string): Promise<void> {
 
 async function main() {
   console.log('\n=== Multi-Agent Research Workflow ===\n')
-
-  // Configure the AI provider
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   // Run the research workflow
   const coordinator = new ResearchCoordinator(

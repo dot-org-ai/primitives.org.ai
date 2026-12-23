@@ -8,7 +8,7 @@ A search or list stops asking the model after three records in a row that it can
 
 Older versions stored the vectors of the word table under the name of the model. With an `AI` binding, `DatabaseDO` deletes them the first time that you search, list or read the embeddings of a type, together with those of an older text. **The first search or list of a type makes them again, with one model request for every 50 records, one after another. With many records this can take minutes.** Call `/embeddings/warmup` for each type after the update, before users search. If it stops half-way, call it again: it goes on where it stopped. `GET /embeddings` without a type leaves such records out until then.
 
-`/embeddings` returns the origin of each vector in the new field `source`: `ai`, or `mock` for the word table. Without an `AI` binding, the word table is used as before.
+`/embeddings` returns the origin of each vector in the new field `source`: `ai`, or `mock` for the word table. Without an `AI` binding, the word table is used as before, unless embeddings of a model remain: then the search answers with status 500.
 
 If a search or list left out records because they have no embedding of the model, the header `X-Records-Left-Out` of its answer has their number. `GET /embeddings` has it only with an `entity_type`.
 

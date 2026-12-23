@@ -476,7 +476,16 @@ it('knows the price of gpt-oss-safeguard-20b on Bedrock, which the catalog has w
 })
 
 it('gives no US price for GovCloud', () => {
-  for (const id of ['mistral.pixtral-large-2502-v1:0', 'openai.gpt-oss-safeguard-20b']) {
+  const claude = 'anthropic.claude-sonnet-4-5-20250929-v1:0'
+  expect(findModelPricing(`us-gov.${claude}`)).toBeUndefined()
+  const profile = `arn:aws-us-gov:bedrock:us-gov-west-1:123456789012:inference-profile/us-gov.${claude}`
+  expect(findModelPricing(profile)).toBeUndefined()
+  for (const id of [
+    'mistral.pixtral-large-2502-v1:0',
+    'openai.gpt-oss-safeguard-20b',
+    'amazon.nova-pro-v1:0',
+    claude,
+  ]) {
     for (const partition of ['aws', 'aws-us-gov']) {
       const arn = `arn:${partition}:bedrock:us-gov-west-1::foundation-model/${id}`
       expect(findModelPricing(arn), arn).toBeUndefined()

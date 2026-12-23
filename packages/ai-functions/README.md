@@ -40,11 +40,13 @@ const ideas = await list`5 startup ideas`
 npm install ai-functions
 ```
 
-Set your API key:
+Set your API key. The default model `sonnet` goes through [OpenRouter](https://openrouter.ai):
 
 ```bash
-export ANTHROPIC_API_KEY=sk-...  # or OPENAI_API_KEY
+export OPENROUTER_API_KEY=sk-or-...
 ```
+
+With `ANTHROPIC_API_KEY` alone, give `opus` or `haiku` with each call, and with `OPENAI_API_KEY` alone `gpt-4o`: `write('a poem', { model: 'opus' })`.
 
 ## Quick Start
 
@@ -84,6 +86,7 @@ const ideas = await list`5 startup ideas`.map(idea => ({
 Return the promises, and do not `await` them in the callback. `.map()` collects what all the callbacks ask for, and sends it together. An `await`, `.then()`, `Promise.all()` or `.stream()` in the callback asks before that, so its request goes out at once, on its own and at the full price. The result is the same, and what you only `await` is asked for once, but it is not in the batch. A second `.stream()` of the same promise, or a `.stream()` after an `await` of it, is one more request. `.map()` warns once if that happens in a flex or batch run. If the map fails, `resolve()` on it asks again only for what failed, but not for what the callback awaited. To use one answer in another prompt, put the promise in the template. The first request still goes out before the batch, and the second is in it:
 
 ```typescript
+const ideas = list`5 startup ideas` // no await
 const reviews = await ideas.map(idea => {
   const { summary } = ai`summarize ${idea}`
   return { summary, good: is`${summary} is a good idea` } // no await
@@ -391,7 +394,7 @@ const { text, totalUsage } = await generateText({
 - **An answer that was cut off** throws an `OutputLimitError`. `generateText()` and `streamText()` give the text instead, with `finishReason: 'length'`, and write a warning to the console.
 - **An answer that a filter blocked, or that the model refused,** throws a `BlockedAnswerError`. A stream gives its parts first and throws at the end. The error has the `reason` of the provider, such as `SAFETY` or `refusal`, and the `text` until then. The body of `toTextStreamResponse()` fails too, so an HTTP client sees it. Two things of the AI SDK end normally: `fullStream`, and the other response methods, such as `toUIMessageStreamResponse()`. There, look at `finishReason`, or `await` the `text` of the result, which rejects. A guardrail of Amazon Bedrock that only masks values looks the same: turn on its trace, and you get the masked answer.
 - **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost, or closes before the model said that it is done. It has the `text` until then. If the model gives no reason for the end, you get the text with a warning, because it may not be complete. A stream that you abort ends without an error, except in the callback of `.map()`: there its item fails, because the answer is not complete.
-- **Without `maxTokens`**, the default of the provider counts. That is only 4096 tokens for a Claude model that the installed `@ai-sdk/anthropic` does not know, such as one that is newer. Set `maxTokens` for such a model.
+- **Without `maxTokens`**, the default of the provider counts. For Claude, `@ai-sdk/anthropic` sends the limit of the model from version 2.0.118 on. An older version sends only 4096 tokens for a model that it does not know.
 - **For costs, use `totalUsage`.** `usage` has only the last call of the model.
 
 ## Configuration
@@ -487,12 +490,13 @@ const planTrip = await define('planTrip', {
 })
 
 // Or define explicitly with full control
-// The types of the arguments come from the schema, where all are texts. `any` lets you give a number
-const summarize = defineFunction<string, any>({
+// The types of the arguments and the result come from the schemas, so maxLength is a number
+const summarize = defineFunction({
   type: 'generative',
   name: 'summarize',
   args: { text: 'Text to summarize', maxLength: 'Max words (number)' },
   output: 'string',
+  returnType: 'The summary',
   promptTemplate: 'Summarize in {{maxLength}} words: {{text}}',
 })
 
@@ -514,7 +518,7 @@ const summary = await summarize.call({ text: longArticle, maxLength: 100 })
 
 ```typescript
 // Code = deterministic. Supply a handler (or an inline `code` string).
-const calculateTax = defineFunction<number, any>({
+const calculateTax = defineFunction({
   type: 'code',
   name: 'calculateTax',
   args: { amount: 'Amount (number)', rate: 'Rate (number)' },
@@ -651,13 +655,12 @@ To ask a person and get the answer, use `ask` and `approve` of [`digital-workers
 
 | Export | Description |
 |--------|-------------|
-| `configure()` | Set global defaults |
+| `configure()` | Set defaults for the prompts in a callback of `.map()` |
 | `withContext()` | Scoped configuration |
 | `getContext()` | Get current context |
 
 ## Related Packages
 
-- [`ai-core`](../ai-core) - Lightweight core primitives (no batch/budget/retry)
 - [`ai-providers`](../ai-providers) - Provider integrations
 - [`language-models`](../language-models) - Model aliases and configuration
 

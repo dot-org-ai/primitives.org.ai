@@ -10,11 +10,11 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/05-document-extraction.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/05-document-extraction.ts
  * ```
  */
 
-import { ai, extract, configure } from '../src/index.js'
+import { AI, extract } from '../src/index.js'
 
 // ============================================================================
 // Sample Documents
@@ -141,80 +141,64 @@ Date: March 1, 2024           Date: March 1, 2024
 // Extraction Schemas
 // ============================================================================
 
-interface InvoiceData {
-  invoiceNumber: string
-  invoiceDate: string
-  dueDate: string
-  billTo: {
-    company: string
-    address: string
-  }
-  shipTo: {
-    company: string
-    address: string
-  }
-  lineItems: {
-    description: string
-    quantity: number
-    unitPrice: number
-    total: number
-  }[]
-  subtotal: number
-  tax: number
-  total: number
-  paymentTerms: string
-}
+/** The schemas of the documents. They give the types too: `total` is a number */
+const extractors = AI({
+  invoice: {
+    invoiceNumber: 'The invoice number/ID',
+    invoiceDate: 'Invoice date',
+    dueDate: 'Payment due date',
+    billTo: { company: 'Company', address: 'Address' },
+    shipTo: { company: 'Company', address: 'Address' },
+    lineItems: [
+      {
+        description: 'Description of the item',
+        quantity: 'Quantity (number)',
+        unitPrice: 'Unit price (number)',
+        total: 'Total of the line (number)',
+      },
+    ],
+    subtotal: 'Subtotal (number)',
+    tax: 'Tax (number)',
+    total: 'Total due (number)',
+    paymentTerms: 'Payment terms',
+  },
+  resume: {
+    name: 'Candidate name',
+    title: 'Current/desired title',
+    contact: { email: 'Email', phone: 'Phone', linkedin: 'LinkedIn', github: 'GitHub' },
+    summary: 'Professional summary',
+    experience: [
+      { title: 'Title', company: 'Company', period: 'Period', highlights: ['Achievement'] },
+    ],
+    education: [{ degree: 'Degree', school: 'School', year: 'Year', details: 'Details' }],
+    skills: [{ category: 'Category', items: ['Skill'] }],
+    certifications: ['Certification name'],
+  },
+  contract: {
+    type: 'Type of agreement',
+    effectiveDate: 'When the contract starts',
+    parties: [{ role: 'provider | client', name: 'Name', address: 'Address', contact: 'Contact' }],
+    term: {
+      duration: 'Duration',
+      autoRenewal: 'Does it renew by itself? (boolean)',
+      cancellationNotice: 'Notice for a cancellation',
+    },
+    financials: {
+      monthlyFee: 'Monthly fee (number)',
+      annualTotal: 'Annual total (number)',
+      paymentTerms: 'Payment terms',
+    },
+    keyTerms: ['Important contract term/obligation'],
+  },
+  validation: {
+    valid: 'Is the extraction accurate and complete? (boolean)',
+    issues: ['Problem that was found (none if valid)'],
+  },
+})
 
-interface ResumeData {
-  name: string
-  title: string
-  contact: {
-    email: string
-    phone: string
-    linkedin?: string
-    github?: string
-  }
-  summary: string
-  experience: {
-    title: string
-    company: string
-    period: string
-    highlights: string[]
-  }[]
-  education: {
-    degree: string
-    school: string
-    year: string
-    details?: string
-  }[]
-  skills: {
-    category: string
-    items: string[]
-  }[]
-  certifications: string[]
-}
-
-interface ContractData {
-  type: string
-  effectiveDate: string
-  parties: {
-    role: string
-    name: string
-    address: string
-    contact: string
-  }[]
-  term: {
-    duration: string
-    autoRenewal: boolean
-    cancellationNotice: string
-  }
-  financials: {
-    monthlyFee: number
-    annualTotal: number
-    paymentTerms: string
-  }
-  keyTerms: string[]
-}
+type InvoiceData = Awaited<ReturnType<typeof extractors.invoice>>
+type ResumeData = Awaited<ReturnType<typeof extractors.resume>>
+type ContractData = Awaited<ReturnType<typeof extractors.contract>>
 
 // ============================================================================
 // Extractors
@@ -223,61 +207,25 @@ interface ContractData {
 async function extractInvoice(document: string): Promise<InvoiceData> {
   console.log('\n--- Extracting Invoice Data ---')
 
-  const data = await ai`Extract all data from this invoice:
+  return extractors.invoice(`Extract all data from this invoice:
 
-${document}
-
-Provide a complete extraction with:
-- invoiceNumber: the invoice number/ID
-- invoiceDate: invoice date
-- dueDate: payment due date
-- billTo: { company, address }
-- shipTo: { company, address }
-- lineItems: array of { description, quantity (number), unitPrice (number), total (number) }
-- subtotal: number
-- tax: number
-- total: number
-- paymentTerms: payment terms`
-
-  return data as unknown as InvoiceData
+${document}`)
 }
 
 async function extractResume(document: string): Promise<ResumeData> {
   console.log('\n--- Extracting Resume Data ---')
 
-  const data = await ai`Extract all data from this resume:
+  return extractors.resume(`Extract all data from this resume:
 
-${document}
-
-Provide a complete extraction with:
-- name: candidate name
-- title: current/desired title
-- contact: { email, phone, linkedin, github }
-- summary: professional summary
-- experience: array of { title, company, period, highlights: array of achievements }
-- education: array of { degree, school, year, details }
-- skills: array of { category, items: array of skills }
-- certifications: array of certification names`
-
-  return data as unknown as ResumeData
+${document}`)
 }
 
 async function extractContract(document: string): Promise<ContractData> {
   console.log('\n--- Extracting Contract Data ---')
 
-  const data = await ai`Extract all data from this contract:
+  return extractors.contract(`Extract all data from this contract:
 
-${document}
-
-Provide a complete extraction with:
-- type: type of agreement
-- effectiveDate: when the contract starts
-- parties: array of { role (provider/client), name, address, contact }
-- term: { duration, autoRenewal: boolean, cancellationNotice }
-- financials: { monthlyFee: number, annualTotal: number, paymentTerms }
-- keyTerms: array of important contract terms/obligations`
-
-  return data as unknown as ContractData
+${document}`)
 }
 
 // ============================================================================
@@ -315,27 +263,18 @@ async function validateExtraction(
 ): Promise<{ valid: boolean; issues: string[] }> {
   console.log(`\n--- Validating ${docType} Extraction ---`)
 
-  const { valid, issues } = await ai`Validate this extraction against the original document:
+  const validationResult =
+    await extractors.validation(`Validate this extraction against the original document:
 
 Original Document:
-${original.substring(0, 1000)}...
+${original}
 
 Extracted Data:
 ${JSON.stringify(extracted, null, 2)}
 
 Check for:
 - Missing important information
-- Incorrect values or parsing errors
-- Data type issues (strings vs numbers)
-
-Provide:
-- valid: boolean (true if extraction is accurate and complete)
-- issues: array of any problems found (empty if valid)`
-
-  const validationResult = {
-    valid: valid as boolean,
-    issues: issues as string[],
-  }
+- Incorrect values or parsing errors`)
 
   console.log(`Valid: ${validationResult.valid}`)
   if (validationResult.issues.length > 0) {
@@ -354,11 +293,11 @@ function displayInvoice(data: InvoiceData): void {
 Invoice: ${data.invoiceNumber}
 Date: ${data.invoiceDate} | Due: ${data.dueDate}
 
-Bill To: ${data.billTo?.company}
-         ${data.billTo?.address}
+Bill To: ${data.billTo.company}
+         ${data.billTo.address}
 
 Items:`)
-  for (const item of data.lineItems || []) {
+  for (const item of data.lineItems) {
     console.log(`  - ${item.description}: ${item.quantity} x $${item.unitPrice} = $${item.total}`)
   }
   console.log(`
@@ -371,25 +310,25 @@ function displayResume(data: ResumeData): void {
   console.log(`
 Candidate: ${data.name}
 Title: ${data.title}
-Contact: ${data.contact?.email} | ${data.contact?.phone}
+Contact: ${data.contact.email} | ${data.contact.phone}
 
-Summary: ${data.summary?.substring(0, 100)}...
+Summary: ${data.summary.substring(0, 100)}...
 
 Experience:`)
-  for (const exp of data.experience || []) {
+  for (const exp of data.experience) {
     console.log(`  ${exp.title} @ ${exp.company} (${exp.period})`)
   }
   console.log(`
 Education:`)
-  for (const edu of data.education || []) {
+  for (const edu of data.education) {
     console.log(`  ${edu.degree} - ${edu.school} (${edu.year})`)
   }
   console.log(`
-Skills: ${(data.skills || [])
+Skills: ${data.skills
     .flatMap((s) => s.items)
     .slice(0, 10)
     .join(', ')}...
-Certifications: ${(data.certifications || []).length}`)
+Certifications: ${data.certifications.length}`)
 }
 
 function displayContract(data: ContractData): void {
@@ -398,18 +337,18 @@ Contract Type: ${data.type}
 Effective: ${data.effectiveDate}
 
 Parties:`)
-  for (const party of data.parties || []) {
+  for (const party of data.parties) {
     console.log(`  ${party.role}: ${party.name}`)
   }
   console.log(`
-Term: ${data.term?.duration}
-Auto-Renewal: ${data.term?.autoRenewal}
+Term: ${data.term.duration}
+Auto-Renewal: ${data.term.autoRenewal}
 
 Financials:
-  Monthly: $${data.financials?.monthlyFee}
-  Annual: $${data.financials?.annualTotal}
+  Monthly: $${data.financials.monthlyFee}
+  Annual: $${data.financials.annualTotal}
 
-Key Terms: ${(data.keyTerms || []).length} extracted`)
+Key Terms: ${data.keyTerms.length} extracted`)
 }
 
 // ============================================================================
@@ -418,12 +357,6 @@ Key Terms: ${(data.keyTerms || []).length} extracted`)
 
 async function main() {
   console.log('\n=== Document Data Extraction Example ===\n')
-
-  // Configure the AI provider
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   // Extract and display invoice
   const invoiceData = await extractInvoice(sampleInvoice)

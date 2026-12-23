@@ -762,6 +762,42 @@ describe('ClickHouseProvider — Tier 1 CRUD', () => {
     expect(await adapter.delete('User', 'missing')).toBe(false)
   })
 
+  const failing = (error: unknown) => {
+    const fetcher = makeFakeFetcher(store)
+    return new ClickHouseProvider({
+      namespace: 'tenant-1',
+      fetcher: async (sql, ...rest) => {
+        if (/^DELETE FROM \w+\.embeddings/.test(sql)) throw error
+        return fetcher(sql, ...rest)
+      },
+    })
+  }
+
+  it.each([
+    ['the HTTP interface', 'Code: 60. DB::Exception: Table t1.embeddings does not exist.', {}],
+    [
+      '@clickhouse/client',
+      'Table t1.embeddings does not exist. ',
+      { code: '60', type: 'UNKNOWN_TABLE' },
+    ],
+  ])(
+    'delete() works without the table of embeddings, by the error of %s',
+    async (_, text, more) => {
+      const provider = failing(Object.assign(new Error(text), more))
+      await provider.create('User', 'u1', {})
+      expect(await provider.delete('User', 'u1')).toBe(true)
+      expect(await provider.get('User', 'u1')).toBeNull()
+    }
+  )
+
+  it('delete() keeps the record if it may not delete the embedding', async () => {
+    const text = 'Not enough privileges. To execute this query, it is necessary to have the grant'
+    const provider = failing(Object.assign(new Error(text), { code: '497', type: 'ACCESS_DENIED' }))
+    await provider.create('User', 'u1', {})
+    await expect(provider.delete('User', 'u1')).rejects.toThrow('Not enough privileges')
+    expect(await provider.get('User', 'u1')).not.toBeNull()
+  })
+
   it('namespace isolation', async () => {
     const a1 = new ClickHouseProvider({
       fetcher: makeFakeFetcher(store),
@@ -1020,6 +1056,24 @@ describe('ClickHouseProvider — commitBatch (JSONEachRow write path)', () => {
     expect(result.actionsInserted).toBe(1)
     expect(store.things.size).toBe(2)
     expect(store.actions.size).toBe(1)
+  })
+
+  it('looks for stored actions in queries that ClickHouse accepts', async () => {
+    // Quotes and é need two bytes each
+    const long = (n: number, text: string) => `${n}`.padEnd(1000, text)
+    const actions = Array.from({ length: 450 }, (_, n) => ({
+      id: long(n, "'"),
+      verb: 'sent',
+      subject: long(n, 'é'),
+    }))
+    const huge = { id: 'huge', verb: 'sent', subject: 'x'.repeat(300_000) }
+    const result = await adapter.commitBatch({ actions: [...actions, huge] })
+    expect(result.actionsInserted).toBe(451)
+    const reads = store.log.filter(({ sql }) => sql.startsWith('SELECT id FROM'))
+    const sizes = reads.map(({ sql }) => new TextEncoder().encode(sql).length)
+    // The default of max_query_size
+    expect(Math.max(...sizes)).toBeLessThan(262_144)
+    expect(reads.length).toBeLessThan(15)
   })
 
   it('handles empty batches', async () => {

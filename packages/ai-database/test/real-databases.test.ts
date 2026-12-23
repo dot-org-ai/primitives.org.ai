@@ -89,16 +89,21 @@ async function psqlOutput(sql: string, url = pgUrl!): Promise<string> {
 }
 
 /** Saves a driver dependency. PREPARE keeps the parameters apart from the SQL, as a driver does. */
-const psql: PgExecutor = async (sql, params = []) => {
-  // commitBatch() writes in a WITH, which cannot be wrapped. Its counts are not needed here
-  const rows = /^\s*select|returning/i.test(sql) && !/^\s*with/i.test(sql)
-  const query = rows ? `WITH rows AS (${sql}) SELECT coalesce(json_agg(rows), '[]') FROM rows` : sql
-  const command = params.length
-    ? `PREPARE query AS ${query}; EXECUTE query(${params.map(literal).join(', ')})`
-    : query
-  const stdout = await psqlOutput(command)
-  return rows ? JSON.parse(stdout) : []
-}
+const psqlAs =
+  (role?: string): PgExecutor =>
+  async (sql, params = []) => {
+    // commitBatch() writes in a WITH, which cannot be wrapped. Its counts are not needed here
+    const rows = /^\s*select|returning/i.test(sql) && !/^\s*with/i.test(sql)
+    const query = rows
+      ? `WITH rows AS (${sql}) SELECT coalesce(json_agg(rows), '[]') FROM rows`
+      : sql
+    const command = params.length
+      ? `PREPARE query AS ${query}; EXECUTE query(${params.map(literal).join(', ')})`
+      : query
+    const stdout = await psqlOutput(role ? `SET ROLE ${role}; ${command}` : command)
+    return rows ? JSON.parse(stdout) : []
+  }
+const psql = psqlAs()
 
 /** The memory provider is the reference for filters, order and paging */
 function createQueryParitySuite(
@@ -404,6 +409,78 @@ describe.runIf(pgUrl)('Postgres', () => {
 
   createQueryParitySuite(open, (json) => psql(`UPDATE ${NAME}.things SET data = $1::jsonb`, [json]))
 
+  it('deletes the embedding with the record', async () => {
+    const provider = open()
+    // As bootstrapSchema() makes it, without the extension pgvector
+    await psql(`CREATE TABLE ${NAME}.embeddings (ns text, thing_id text, type text, embedding text,
+      PRIMARY KEY (ns, thing_id))`)
+    const created: Record<string, Record<string, unknown>> = {}
+    for (const id of ['a', 'b', 'c']) created[id] = await provider.create('Post', id, {})
+    await psql(`INSERT INTO ${NAME}.embeddings
+      SELECT ns, id, type, '[1]' FROM (VALUES ('test'), ('other')) n (ns),
+      (VALUES ('a', 'Post'), ('b', 'Post'), ('c', 'Post')) t (id, type)`)
+    const embedded = async () =>
+      (await psql(`SELECT ns || ' ' || thing_id AS id FROM ${NAME}.embeddings ORDER BY 1`)).map(
+        ({ id }) => id
+      )
+
+    expect(await provider.delete('Post', 'a')).toBe(true)
+    await provider.undoCreate('Post', 'b', created['b']!)
+    // Not the record that it is told of
+    await provider.undoCreate('Post', 'c', { createdAt: 'x' })
+    expect(await provider.get('Post', 'a')).toBeNull()
+    expect(await provider.get('Post', 'b')).toBeNull()
+    expect(await provider.get('Post', 'c')).not.toBeNull()
+    expect(await embedded()).toEqual(['other a', 'other b', 'other c', 'test c'])
+
+    // The same provider goes on when the table is gone
+    await psql(`DROP TABLE ${NAME}.embeddings`)
+    expect(await provider.delete('Post', 'c')).toBe(true)
+  })
+
+  it('leaves another table with the name embeddings alone', async () => {
+    const provider = open()
+    await psql(`CREATE TABLE ${NAME}.embeddings (id text, vector text)`)
+    await psql(`INSERT INTO ${NAME}.embeddings VALUES ('a', '[1]')`)
+    await provider.create('Post', 'a', {})
+    expect(await provider.delete('Post', 'a')).toBe(true)
+    expect(await psql(`SELECT id FROM ${NAME}.embeddings`)).toEqual([{ id: 'a' }])
+  })
+
+  it('needs SELECT and DELETE on the table of embeddings to delete', async () => {
+    await psql(`CREATE TABLE ${NAME}.embeddings (ns text, thing_id text)`)
+    const role = `${NAME}_role`
+    await psql(`DROP ROLE IF EXISTS ${role}`)
+    await psql(`CREATE ROLE ${role}`)
+    try {
+      await psql(`GRANT USAGE ON SCHEMA ${NAME} TO ${role}`)
+      await psql(`GRANT ALL ON ALL TABLES IN SCHEMA ${NAME} TO ${role}`)
+      const allowed = async (rights: string) => {
+        await psql(`REVOKE ALL ON ${NAME}.embeddings FROM ${role}`)
+        await psql(`GRANT ${rights} ON ${NAME}.embeddings TO ${role}`)
+        const id = rights.replace(/\W+/g, '-')
+        await open().create('Post', id, {})
+        const provider = createPostgresProvider({
+          executor: psqlAs(role),
+          namespace: 'test',
+          schema: NAME,
+        })
+        const error = await provider.delete('Post', id).then(
+          () => undefined,
+          (thrown: Error) => thrown.message
+        )
+        return { error, stays: (await open().get('Post', id)) !== null }
+      }
+      const denied = expect.stringContaining('permission denied for table embeddings')
+      expect(await allowed('SELECT')).toEqual({ error: denied, stays: true })
+      expect(await allowed('DELETE')).toEqual({ error: denied, stays: true })
+      expect(await allowed('SELECT, DELETE')).toEqual({ error: undefined, stays: false })
+    } finally {
+      await psql(`DROP OWNED BY ${role}`)
+      await psql(`DROP ROLE ${role}`)
+    }
+  })
+
   it('lets one of several concurrent creates win', async () => {
     const attempts = Array.from({ length: 8 }, (_, n) => open().create('User', 'u', { n }))
     const results = await Promise.allSettled(attempts)
@@ -487,6 +564,58 @@ describe.runIf(chUrl)('ClickHouse', () => {
     await provider.upsertEmbedding('Post', 'p', [1, 0])
     const [hit] = await provider.vectorSearch('Post', [1, 0], { limit: 1 })
     expect(hit?.entity).toMatchObject({ $id: 'p', title: 'Hello' })
+  })
+
+  it('deletes the embedding with the record', async () => {
+    const provider = open()
+    const created: Record<string, Record<string, unknown>> = {}
+    for (const id of ['a', 'b', 'c']) {
+      created[id] = await provider.create('Post', id, {})
+      await provider.upsertEmbedding('Post', id, [1, 0])
+      await provider.upsertEmbedding('Note', id, [1, 0])
+      await open('other').upsertEmbedding('Post', id, [1, 0])
+    }
+    const embedded = async () =>
+      (
+        await fetcher(
+          `SELECT concat(ns, ' ', type, ' ', thing_id) FROM ${NAME}.embeddings FINAL
+           WHERE ns = 'test' AND type = 'Post' OR thing_id = 'a' ORDER BY 1 FORMAT TSV`
+        )
+      )
+        .trim()
+        .split('\n')
+    expect(await provider.delete('Post', 'a')).toBe(true)
+    await provider.undoCreate('Post', 'b', created['b']!)
+    // Not the record that it is told of
+    await provider.undoCreate('Post', 'c', { createdAt: 'x' })
+    expect(await embedded()).toEqual(['other Post a', 'test Note a', 'test Post c'])
+
+    await provider.create('Post', 'a', { title: 'new' })
+    expect(await provider.vectorSearch('Post', [1, 0], { limit: 5 })).toHaveLength(1)
+  })
+
+  it('commits many actions with long ids once', async () => {
+    const actions = Array.from({ length: 300 }, (_, n) => ({
+      id: `${n}`.padEnd(1000, "'"),
+      verb: 'sent',
+      subject: `${n}`.padEnd(1000, 'é'),
+    }))
+    const provider = open()
+    expect((await provider.commitBatch({ actions })).actionsInserted).toBe(300)
+    expect((await provider.commitBatch({ actions })).actionsInserted).toBe(0)
+    // Too long for a query, so it is stored without a look at what is there
+    const huge = { id: 'huge', verb: 'sent', subject: 'x'.repeat(300_000) }
+    expect((await provider.commitBatch({ actions: [huge] })).actionsInserted).toBe(1)
+  })
+
+  it('deletes from a database of an older version, without the table of embeddings', async () => {
+    await fetcher(`RENAME TABLE ${NAME}.embeddings TO ${NAME}.embeddings_away`)
+    try {
+      await open().create('Post', 'a', {})
+      expect(await open().delete('Post', 'a')).toBe(true)
+    } finally {
+      await fetcher(`RENAME TABLE ${NAME}.embeddings_away TO ${NAME}.embeddings`)
+    }
   })
 
   it('gives up when another instance created the id after the first look', async () => {
