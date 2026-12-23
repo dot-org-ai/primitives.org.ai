@@ -27,13 +27,60 @@ const MIXPANEL_ENGAGE_URL = 'https://api.mixpanel.com/engage?verbose=1'
 const MIXPANEL_QUERY_URL = 'https://mixpanel.com/api/query'
 
 /** Dates and their counts, by event or by segment. A report with a breakdown nests deeper. */
-type MixpanelSeries = Record<string, Record<string, unknown>>
+type MixpanelSeries = { [key: string]: number | MixpanelSeries }
 
-/** A row for each entry of the series, with a column for each date, and the sum of each metric */
-function toResult(rows: Array<{ metric: string } & Record<string, unknown>>): AnalyticsQueryResult {
+/** Mixpanel gives this name to the sum of all segments */
+const OVERALL = '$overall'
+
+/** The counts of one event, or of one combination of its segments */
+interface Counts {
+  /** The event, and then the segment of each breakdown */
+  path: string[]
+  days: Record<string, unknown>
+}
+
+function countsOf(series: MixpanelSeries, parents: string[] = []): Counts[] {
+  return Object.entries(series).flatMap(([key, inner]): Counts[] => {
+    if (typeof inner !== 'object' || inner === null) return []
+    const path = [...parents, key]
+    const isDeeper = Object.values(inner).some(
+      (value) => value !== null && typeof value === 'object'
+    )
+    return isDeeper ? countsOf(inner as MixpanelSeries, path) : [{ path, days: inner }]
+  })
+}
+
+/** The names of the columns. `metric` has the event, so a property with that name needs another one. */
+function columnsOf(dimensions: string[]): string[] {
+  const columns = ['metric']
+  for (let name of dimensions) {
+    while (columns.includes(name)) name = `properties.${name}`
+    columns.push(name)
+  }
+  return columns
+}
+
+/** A row for each combination, with a column for each breakdown and each date, and the sum of each metric */
+function toResult(counts: Counts[], dimensions: string[] = []): AnalyticsQueryResult {
+  const columns = columnsOf(dimensions)
+  const rows = counts.map(({ path, days }) => ({
+    ...days,
+    ...Object.fromEntries(path.map((key, level) => [columns[level] ?? `level${level}`, key])),
+  }))
+
+  // The rows of the other segments have the same counts as that of the sum. There can be only the sum.
+  const above = (path: string[], level: number) => JSON.stringify(path.slice(0, level))
+  const isSum = (key: string, level: number) => level > 0 && key === OVERALL
+  const split = new Set(
+    counts.flatMap(({ path }) =>
+      path.flatMap((key, level) => (isSum(key, level) ? [] : [above(path, level)]))
+    )
+  )
   const totals: Record<string, number> = {}
-  for (const { metric, ...columns } of rows) {
-    for (const value of Object.values(columns)) {
+  for (const { path, days } of counts) {
+    if (path.some((key, level) => isSum(key, level) && split.has(above(path, level)))) continue
+    const metric = path[0]!
+    for (const value of Object.values(days)) {
       if (typeof value === 'number') totals[metric] = (totals[metric] ?? 0) + value
     }
   }
@@ -230,21 +277,27 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           throw new Error(`Mixpanel API error: ${response.status}`)
         }
 
-        const { series, date_range } = (await response.json()) as {
+        const {
+          headers = [],
+          series,
+          date_range,
+        } = (await response.json()) as {
+          headers?: string[]
           series: MixpanelSeries
           date_range: { from_date: string; to_date: string }
         }
+        // The first header is that of the events
+        const dimensions = headers.slice(1)
         return {
           id: reportId,
           // Mixpanel gives the result of a report, without its name or its dates
           name: reportId,
           query: {
             metrics: Object.keys(series),
+            ...(dimensions.length > 0 && { dimensions }),
             dateRange: { start: new Date(date_range.from_date), end: new Date(date_range.to_date) },
           },
-          result: toResult(
-            Object.entries(series).map(([metric, counts]) => ({ ...counts, metric }))
-          ),
+          result: toResult(countsOf(series), dimensions),
         }
       } catch (error) {
         getLogger().error('Mixpanel getReport error:', thrownError(error, 'The request'))
@@ -287,13 +340,13 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           }
 
           const { data } = (await response.json()) as { data: { values: MixpanelSeries } }
-          return Object.entries(data.values)
+          return data.values
         }
 
-        const rows: Array<{ metric: string } & Record<string, unknown>> = []
+        const counts: Counts[] = []
         if (dimension === undefined) {
           const values = await read('events', { event: JSON.stringify(query.metrics) })
-          rows.push(...values.map(([metric, counts]) => ({ ...counts, metric })))
+          counts.push(...countsOf(values))
         } else {
           // This endpoint takes one event at a time
           for (const metric of query.metrics) {
@@ -302,13 +355,11 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
               on: `properties[${JSON.stringify(dimension)}]`,
               ...(query.limit && { limit: String(query.limit) }),
             })
-            rows.push(
-              ...values.map(([segment, counts]) => ({ ...counts, metric, [dimension]: segment }))
-            )
+            counts.push(...countsOf(values, [metric]))
           }
         }
 
-        return toResult(query.limit ? rows.slice(0, query.limit) : rows)
+        return toResult(query.limit ? counts.slice(0, query.limit) : counts, query.dimensions)
       } catch (error) {
         getLogger().error('Mixpanel runQuery error:', thrownError(error, 'The request'))
         throw error
