@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto'
 import { describe, it, expect, vi } from 'vitest'
 import {
   matchesDomainPattern,
   isDomainAllowed,
+  sha256,
   workerCodeId,
   stableStringify,
   parseImportSpecifier,
@@ -352,6 +354,20 @@ describe('import specifiers', () => {
   })
 })
 
+describe('sha256', () => {
+  it.each([0, 1, 55, 56, 63, 64, 65, 119, 120, 1000, 100_000])(
+    'agrees with node:crypto for %d bytes',
+    (length) => {
+      const bytes = Uint8Array.from({ length }, (_, i) => (i * 31 + length) % 256)
+      expect(sha256(bytes)).toBe(createHash('sha256').update(bytes).digest('hex'))
+    }
+  )
+
+  it('hashes text as UTF-8', () => {
+    expect(sha256('héllo ✓ 𝄞')).toBe(createHash('sha256').update('héllo ✓ 𝄞').digest('hex'))
+  })
+})
+
 describe('workerCodeId', () => {
   const spec = (): WorkerCode => ({
     mainModule: 'worker.js',
@@ -367,7 +383,7 @@ describe('workerCodeId', () => {
   })
 
   it('is prefixed and content-shaped', () => {
-    expect(workerCodeId(spec())).toMatch(/^sandbox-[0-9a-z]+$/)
+    expect(workerCodeId(spec())).toMatch(/^sandbox-[0-9a-f]{64}$/)
   })
 
   it('ignores property order', () => {
@@ -490,6 +506,12 @@ describe('workerCodeId', () => {
     )
   })
 
+  it('accepts a large binary module', () => {
+    const large = spec()
+    large.modules = { ...large.modules, 'mod.wasm': { wasm: new ArrayBuffer(1_000_000) } }
+    expect(workerCodeId(large)).not.toBe(workerCodeId(spec()))
+  })
+
   it('does not throw on non-serializable bindings', () => {
     const a = spec()
     const cyclic: Record<string, unknown> = {}
@@ -504,6 +526,11 @@ describe('stableStringify', () => {
     expect(stableStringify({ b: { z: 1, a: 2 }, a: [{ y: 1, x: 2 }] })).toBe(
       '{"a":[{"x":2,"y":1}],"b":{"a":2,"z":1}}'
     )
+  })
+
+  it('keeps a key named __proto__', () => {
+    const value: unknown = JSON.parse('{"b":1,"__proto__":"x"}')
+    expect(stableStringify(value)).toBe('{"__proto__":"x","b":1}')
   })
 
   it('treats undefined and absent properties alike', () => {

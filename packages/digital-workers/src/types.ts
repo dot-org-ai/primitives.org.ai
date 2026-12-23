@@ -37,6 +37,9 @@ import type {
 // Re-export @org.ai/types types for convenience
 export type { Role, Team, Goal, Goals, KPI, OKR, TeamMember, KeyResult }
 
+// The schema.org.ai entities, which have a `$id` and a `$type`
+export type { AgentType, HumanType, RoleType, TeamType, TaskType } from '@org.ai/types'
+
 // Re-export digital-objects core types used by Worker/Role surfaces
 export type { Thing, ThingRef }
 

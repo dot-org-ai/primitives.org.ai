@@ -12,27 +12,14 @@
  * `evaluator-panel.ts` to `wrapForV3` directly; until then the surface
  * here stays unchanged.
  *
- * Round-11 wiring: the previously-hardcoded Sonnet rate is replaced with a
- * real {@link BudgetTracker} dispatch from `ai-functions`. The tracker owns
- * the per-model pricing table (gpt-4o, claude-opus-4-…, gemini-1.5-pro, etc.
- * — see `ai-functions/src/budget.ts`'s `DEFAULT_MODEL_PRICING`). This module
- * adds two thin pieces of glue on top:
- *
- *   1. **Alias bridging.** Cascade/panel sites pass model names like
- *      `'sonnet'` / `'opus'` / `'haiku'`, which match the
- *      `language-models/src/aliases.ts` alias surface but are *not* keys in
- *      the BudgetTracker's pricing table (which keys on full IDs like
- *      `'claude-3-5-sonnet-latest'`). We register these alias names via
- *      `customPricing` so a `model: 'sonnet'` call gets Sonnet rates.
- *
- *   2. **Sonnet fallback for unknown models.** When a model name is
- *      recognised neither as an alias nor in the BudgetTracker default
- *      pricing table (e.g. a brand-new provider id), we route through Sonnet
- *      rates and emit a one-time `console.warn` per unknown model name so the
- *      operator notices the gap. The BudgetTracker's own `'default'` rate
- *      ($1/M input, $3/M output) is intentionally *not* used here — Sonnet
- *      ($3/M input, $15/M output) is the conservative pessimistic fallback
- *      for SaS cost estimation and matches the legacy round-7/8 behaviour.
+ * Prices come from the `language-models` catalog, by full id
+ * (`'anthropic/claude-opus-4.5'`) or by alias (`'opus'`). Case, `provider:`
+ * instead of `provider/`, a missing provider, dashes for dots and a release
+ * date at the end (`'claude-opus-4-5-20251101'`) do not matter. A name that the
+ * catalog lacks gets the default price of the {@link BudgetTracker}, which
+ * knows some older provider ids. Any other name gets Sonnet rates and one
+ * `console.warn`. The tracker's own `'default'` rate is lower, and an estimate
+ * should rather be too high.
  *
  * The function stays **synchronous** (no `await`) because it is called from
  * the cascade walker's hot loop and from `evaluator-panel.run`'s persona
@@ -48,156 +35,49 @@
  * signature is unchanged from the round-7/8 surface so callers in
  * `cascade-walker.ts` and `evaluator-panel.ts` need no churn.
  *
- * **Language-models overlay (round-12 follow-up).** A lazy module-load reads
- * `language-models/data/models.json` and overlays each catalogued model's
- * `pricing.{prompt,completion}` (USD per token, parsed from the entry's
- * string fields and rescaled to per-million) into the `customPricing` map
- * passed to {@link BudgetTracker}. Result: Llama (via Together / Groq),
- * DeepSeek, Mistral, Qwen, Grok, Perplexity Sonar — any model in the
- * language-models catalog — get their real per-token rate instead of the
- * Sonnet pessimistic fallback. The load is best-effort (try/catch); a
- * failed load silently degrades to the previous round-11 alias-only behaviour.
- *
- * TODO(round 13): native BudgetTracker support for these models so we don't
- * need the overlay (i.e. promote the language-models catalog into
- * `ai-functions/src/budget.ts` `DEFAULT_MODEL_PRICING`).
- *
  * @packageDocumentation
  */
 
 import { BudgetTracker, type ModelPricing } from 'ai-functions'
+import { ALIASES, list } from 'language-models'
 
 // ============================================================================
-// Pricing (Sonnet fallback + alias overlay)
+// Pricing
 // ============================================================================
 
-/**
- * Sonnet-class default rate. Used when the passed model is not recognised
- * by the BudgetTracker pricing table OR our alias overlay. Matches the
- * legacy round-7/8 hardcoded rate so unknown-model behaviour is unchanged.
- */
+/** The rate for a model whose price is unknown. */
 const SONNET_PRICING: ModelPricing = {
   inputPricePerMillion: 3,
   outputPricePerMillion: 15,
 }
 
-/**
- * Opus-class rate. Mirrors the BudgetTracker's `'claude-opus-4-20250514'`
- * entry; supplied here under the short alias key so callers passing
- * `model: 'opus'` (a `language-models` alias) get the right number.
- */
-const OPUS_PRICING: ModelPricing = {
-  inputPricePerMillion: 15,
-  outputPricePerMillion: 75,
+/** One spelling for all forms of a model name: `Anthropic:claude-opus-4.5` -> `anthropic/claude-opus-4-5` */
+function normalize(model: string): string {
+  return model
+    .trim()
+    .toLowerCase()
+    .replace(/^([^/:]+):/, '$1/')
+    .replace(/[.@]/g, '-')
 }
 
-/**
- * Haiku-class rate. Mirrors the BudgetTracker's
- * `'claude-3-5-haiku-latest'` entry; supplied under the short alias key.
- */
-const HAIKU_PRICING: ModelPricing = {
-  inputPricePerMillion: 0.25,
-  outputPricePerMillion: 1.25,
-}
+/** `anthropic/claude-opus-4-5` -> `claude-opus-4-5` */
+const withoutProvider = (name: string): string => name.slice(name.indexOf('/') + 1)
 
-/**
- * Custom pricing overlay for `language-models` short aliases. Keys are the
- * names that appear on `FunctionRef.modelHint` and `EvaluatorPanel` persona
- * calls; values mirror the BudgetTracker's per-model defaults for the full
- * provider IDs the aliases resolve to.
- *
- * Keep this table in sync with `language-models/src/aliases.ts` ALIASES.
- */
-const ALIAS_PRICING: Record<string, ModelPricing> = {
-  sonnet: SONNET_PRICING,
-  claude: SONNET_PRICING,
-  opus: OPUS_PRICING,
-  haiku: HAIKU_PRICING,
-  // Provider-prefixed aliases — kept here so the resolved model id from
-  // `language-models.resolve('sonnet')` also gets the right rate when a
-  // caller has already pre-resolved it. BudgetTracker keys on shorter ids,
-  // so we mirror those entries here too.
-  'anthropic/claude-sonnet-4.5': SONNET_PRICING,
-  'anthropic/claude-opus-4.5': OPUS_PRICING,
-  'anthropic/claude-haiku-4.5': HAIKU_PRICING,
-}
-
-// ============================================================================
-// Language-models catalog overlay (round-12 follow-up)
-// ============================================================================
-
-/**
- * Minimal shape we read off each language-models catalog entry. Pricing
- * fields are quoted strings (USD per token) — we parse them into
- * {@link ModelPricing}'s per-million convention.
- */
-interface CatalogEntry {
-  id: string
-  pricing?: {
-    prompt?: string
-    completion?: string
+/** Catalog prices by normalized id, with and without the provider. */
+const CATALOG_PRICING = new Map<string, ModelPricing>()
+for (const { id, pricing } of list()) {
+  const prompt = Number(pricing.prompt)
+  const completion = Number(pricing.completion)
+  // A router has the price -1, because its price depends on the model it picks
+  if (!(prompt >= 0 && completion >= 0)) continue
+  // The catalog has dollars per token
+  const price = {
+    inputPricePerMillion: prompt * 1_000_000,
+    outputPricePerMillion: completion * 1_000_000,
   }
-}
-
-/**
- * Lazy-loaded pricing overlay sourced from `language-models/data/models.json`.
- * Each catalog entry's `pricing.prompt` / `pricing.completion` (USD per
- * single token; quoted strings) is parsed and rescaled to per-million for
- * {@link BudgetTracker}'s convention.
- *
- * Best-effort: a missing dep / parse failure / empty pricing entry silently
- * degrades to the previous round-11 alias-only behaviour. Loaded once on
- * first access; cached for the lifetime of the process.
- *
- * Round-13 follow-up: promote these into `ai-functions/src/budget.ts`'s
- * `DEFAULT_MODEL_PRICING` so the overlay can go away.
- */
-let _languageModelsOverlayCache: Record<string, ModelPricing> | null = null
-let _languageModelsOverlayKnownIds: Set<string> | null = null
-
-function loadLanguageModelsOverlay(): {
-  pricing: Record<string, ModelPricing>
-  knownIds: Set<string>
-} {
-  if (_languageModelsOverlayCache !== null && _languageModelsOverlayKnownIds !== null) {
-    return { pricing: _languageModelsOverlayCache, knownIds: _languageModelsOverlayKnownIds }
-  }
-  const pricing: Record<string, ModelPricing> = {}
-  const knownIds: Set<string> = new Set()
-  try {
-    // Lazy ESM-safe load. The require is wrapped in createRequire so the
-    // module-load error (when the dep is missing) is catchable. Parsing
-    // the JSON file directly avoids importing any of language-models'
-    // module-load side effects.
-    const { createRequire } = process.getBuiltinModule('node:module')
-    const req = createRequire(import.meta.url)
-    const entries = req('language-models/data/models.json') as CatalogEntry[]
-    for (const entry of entries) {
-      if (!entry || typeof entry.id !== 'string') continue
-      knownIds.add(entry.id)
-      const promptRaw = entry.pricing?.prompt
-      const completionRaw = entry.pricing?.completion
-      if (typeof promptRaw !== 'string' || typeof completionRaw !== 'string') continue
-      const promptPerToken = Number(promptRaw)
-      const completionPerToken = Number(completionRaw)
-      // Skip non-finite, negative, or both-zero entries. A free model
-      // (prompt=0, completion=0) gets `{ in: 0, out: 0 }` so we don't
-      // accidentally emit Sonnet rates for it via the unknown-model path.
-      if (!Number.isFinite(promptPerToken) || !Number.isFinite(completionPerToken)) continue
-      if (promptPerToken < 0 || completionPerToken < 0) continue
-      pricing[entry.id] = {
-        inputPricePerMillion: promptPerToken * 1_000_000,
-        outputPricePerMillion: completionPerToken * 1_000_000,
-      }
-    }
-  } catch {
-    // Best-effort — language-models may not be installed (or models.json
-    // moved). Fall through to the alias-only overlay; unknown models will
-    // route through the Sonnet fallback warn.
-  }
-  _languageModelsOverlayCache = pricing
-  _languageModelsOverlayKnownIds = knownIds
-  return { pricing, knownIds }
+  const name = normalize(id)
+  CATALOG_PRICING.set(name, price)
+  if (!CATALOG_PRICING.has(withoutProvider(name))) CATALOG_PRICING.set(withoutProvider(name), price)
 }
 
 /**
@@ -235,16 +115,34 @@ const BUDGET_TRACKER_KNOWN_MODELS: ReadonlySet<string> = new Set([
 const _warnedUnknownModels: Set<string> = new Set()
 
 /**
- * Whether we recognise `model` — either as an alias we've overlaid, as a
- * language-models catalog id (round-12 overlay), or as a key the
- * BudgetTracker default pricing table already knows.
+ * The catalog price of a normalized name: an id, or an alias of a model of the same provider. Without
+ * a provider the alias comes first: `sonar` is Sonar Pro, not `perplexity/sonar`.
  */
-function isKnownModel(model: string): boolean {
-  if (model in ALIAS_PRICING) return true
-  if (BUDGET_TRACKER_KNOWN_MODELS.has(model)) return true
-  const { knownIds } = loadLanguageModelsOverlay()
-  if (knownIds.has(model)) return true
-  return false
+function catalogPricing(name: string): ModelPricing | undefined {
+  const bare = withoutProvider(name)
+  const alias = Object.hasOwn(ALIASES, bare) ? normalize(ALIASES[bare]!) : undefined
+  if (bare === name) return CATALOG_PRICING.get(alias ?? name)
+  return (
+    CATALOG_PRICING.get(name) ??
+    CATALOG_PRICING.get(bare) ??
+    (alias?.startsWith(name.slice(0, -bare.length)) ? CATALOG_PRICING.get(alias) : undefined)
+  )
+}
+
+/** The name to record usage under, and its price unless the BudgetTracker has it. */
+function pricingFor(model: string): { name: string; pricing?: ModelPricing } {
+  const name = normalize(model)
+  const found = catalogPricing(name)
+  if (found) return { name, pricing: found }
+
+  const tracked = withoutProvider(model.trim().toLowerCase().replace(':', '/'))
+  if (BUDGET_TRACKER_KNOWN_MODELS.has(tracked)) return { name: tracked }
+
+  const dateless = catalogPricing(name.replace(/-(\d{8}|\d{4}-\d{2}-\d{2})$/, ''))
+  if (dateless) return { name, pricing: dateless }
+
+  warnUnknownModelOnce(model)
+  return { name, pricing: SONNET_PRICING }
 }
 
 /**
@@ -256,8 +154,7 @@ function warnUnknownModelOnce(model: string): void {
   _warnedUnknownModels.add(model)
   console.warn(
     `[services-as-software/cost-estimate] Unknown model '${model}' — falling back to ` +
-      `Sonnet pricing ($3/M input, $15/M output). Round-12 work will load full ` +
-      `language-models pricing as BudgetTracker customPricing.`
+      `Sonnet pricing ($3/M input, $15/M output).`
   )
 }
 
@@ -269,13 +166,10 @@ function warnUnknownModelOnce(model: string): void {
  * Estimate the USD cost of a single LLM call, given the AI SDK's `usage`
  * shape and the model name.
  *
- * Round-11 implementation: routes through `ai-functions`'s
- * {@link BudgetTracker} for per-model pricing.
- *
- *   - Recognised model (BudgetTracker default OR our alias overlay) →
- *     real per-model rate.
- *   - Unrecognised model → Sonnet fallback ($3/M input, $15/M output) with
- *     a one-time `console.warn` per unknown name.
+ *   - Known model (`language-models` id or alias, or a BudgetTracker default)
+ *     → its price.
+ *   - Unknown model → Sonnet rates ($3/M input, $15/M output) with a one-time
+ *     `console.warn` per name.
  *   - Missing/zero token counts → flat $0.001 placeholder (preserves the
  *     legacy round-7/8 behaviour for tool-only Code-step or smoke-test
  *     mocks that never round-tripped to a model).
@@ -299,30 +193,8 @@ export function estimateCostFromUsage(usage: unknown, model?: string): number {
     return 0.001
   }
 
-  // Resolve the pricing key. When the model is unrecognised, register it
-  // under a synthetic key with Sonnet rates so the BudgetTracker still does
-  // the math (and we get a single source of truth for the input/output
-  // multiplication). Warn exactly once per unknown name.
-  //
-  // Round-12: merge the language-models catalog overlay first so Llama /
-  // DeepSeek / Mistral / Qwen / Grok / Perplexity Sonar route through their
-  // real catalog rate before the alias / unknown-model paths fire.
-  const modelName = model ?? 'sonnet'
-  const { pricing: catalogPricing } = loadLanguageModelsOverlay()
-  const customPricing = { ...catalogPricing, ...ALIAS_PRICING }
-  let trackerModelKey = modelName
-  if (!isKnownModel(modelName)) {
-    warnUnknownModelOnce(modelName)
-    // Override the unknown name to point at Sonnet rates via customPricing.
-    customPricing[modelName] = SONNET_PRICING
-    trackerModelKey = modelName
-  }
-
-  const tracker = new BudgetTracker({ customPricing })
-  tracker.recordUsage({
-    inputTokens: inT,
-    outputTokens: outT,
-    model: trackerModelKey,
-  })
+  const { name, pricing } = pricingFor(model ?? 'sonnet')
+  const tracker = new BudgetTracker(pricing ? { customPricing: { [name]: pricing } } : {})
+  tracker.recordUsage({ inputTokens: inT, outputTokens: outT, model: name })
   return tracker.getTotalCost()
 }

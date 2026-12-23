@@ -432,6 +432,7 @@ Everyone with access to a scope can read and terminate all of its workers.
 Key exports:
 
 - `Worker`, `Team`, `WorkerRef` - Core interfaces
+- `AgentType`, `HumanType`, `RoleType`, `TeamType`, `TaskType` - schema.org.ai entities from `@org.ai/types`
 - `Contacts`, `ContactChannel` - Communication configuration
 - `NotifyResult`, `AskResult`, `ApprovalResult`, `DecideResult`, `DoResult` - Action results
 - `CapabilityTier`, `CapabilityProfile` - Agent capability levels

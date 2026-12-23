@@ -1,10 +1,20 @@
+import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+
+const source = (file: string) => fileURLToPath(new URL(`./src/${file}`, import.meta.url))
 
 /**
  * Node-pool vitest config. Tests under `test/workers/**` run inside workerd
  * via `vitest.workers.config.ts` and are excluded here.
  */
 export default defineConfig({
+  resolve: {
+    // The example imports this package by name
+    alias: [
+      { find: /^ai-evaluate$/, replacement: source('index.ts') },
+      { find: /^ai-evaluate\/worker$/, replacement: source('worker.ts') },
+    ],
+  },
   test: {
     // CRITICAL: Limit concurrency to prevent resource exhaustion
     maxConcurrency: 1,

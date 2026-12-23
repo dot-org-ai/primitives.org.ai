@@ -243,7 +243,7 @@ export class BudgetTracker {
   private usageByModel: Record<
     string,
     { inputTokens: number; outputTokens: number; cost: number }
-  > = {}
+  > = Object.create(null) // so that no model name, such as `constructor`, is there from the start
   private triggeredThresholds: Set<number> = new Set()
   private requests: StoredRequest[] = []
 
@@ -511,7 +511,7 @@ export class BudgetTracker {
   reset(): void {
     this.totalInputTokens = 0
     this.totalOutputTokens = 0
-    this.usageByModel = {}
+    this.usageByModel = Object.create(null)
     this.triggeredThresholds.clear()
     this.requests = []
   }
@@ -535,7 +535,7 @@ export class BudgetTracker {
   import(snapshot: BudgetSnapshot): void {
     this.totalInputTokens = snapshot.totalInputTokens
     this.totalOutputTokens = snapshot.totalOutputTokens
-    this.usageByModel = { ...snapshot.usageByModel }
+    this.usageByModel = Object.assign(Object.create(null), snapshot.usageByModel)
     this.triggeredThresholds = new Set(snapshot.triggeredThresholds)
   }
 
@@ -544,15 +544,14 @@ export class BudgetTracker {
    */
   private getPricing(model: string): ModelPricing {
     // Check custom pricing first
-    const customPrice = this.config.customPricing?.[model]
-    if (customPrice) {
-      return customPrice
+    const { customPricing } = this.config
+    if (customPricing && Object.hasOwn(customPricing, model)) {
+      return customPricing[model]!
     }
 
     // Check default pricing
-    const defaultPrice = DEFAULT_MODEL_PRICING[model]
-    if (defaultPrice) {
-      return defaultPrice
+    if (Object.hasOwn(DEFAULT_MODEL_PRICING, model)) {
+      return DEFAULT_MODEL_PRICING[model]!
     }
 
     // Fallback to default (always defined)

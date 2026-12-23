@@ -1,8 +1,8 @@
 /**
  * Comprehensive Tests for Web Tools
  *
- * Tests fetchUrl, parseHtml, and readUrl tools with real network calls
- * where available, and comprehensive edge case testing.
+ * Tests fetchUrl, parseHtml, and readUrl tools with comprehensive edge case
+ * testing. The requests go over HTTP to the local site of support/site.ts.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
@@ -14,8 +14,7 @@ import {
   registry,
   registerBuiltinTools,
 } from '../src/index.js'
-
-// Check if we have network access for integration tests
+import { SITE_URL } from './support/site.js'
 
 describe('Web Tools - fetchUrl', () => {
   describe('metadata', () => {
@@ -92,21 +91,20 @@ describe('Web Tools - fetchUrl', () => {
     })
   })
 
-  describe('handler - real network tests', () => {
-    it('fetches a real URL with GET', async () => {
+  describe('handler - HTTP requests', () => {
+    it('fetches a URL with GET', async () => {
       const result = await fetchUrl.handler({
-        url: 'https://httpbin.org/get',
+        url: `${SITE_URL}/echo`,
       })
 
       expect(result.status).toBe(200)
-      expect(result.body).toBeDefined()
-      expect(typeof result.body).toBe('string')
+      expect(JSON.parse(result.body)).toMatchObject({ method: 'GET', body: '' })
       expect(result.headers).toBeDefined()
     })
 
     it('fetches with custom headers', async () => {
       const result = await fetchUrl.handler({
-        url: 'https://httpbin.org/headers',
+        url: `${SITE_URL}/echo`,
         headers: {
           'X-Custom-Header': 'test-value',
         },
@@ -114,12 +112,12 @@ describe('Web Tools - fetchUrl', () => {
 
       expect(result.status).toBe(200)
       const body = JSON.parse(result.body)
-      expect(body.headers['X-Custom-Header']).toBe('test-value')
+      expect(body.headers['x-custom-header']).toBe('test-value')
     })
 
     it('performs POST request', async () => {
       const result = await fetchUrl.handler({
-        url: 'https://httpbin.org/post',
+        url: `${SITE_URL}/echo`,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -129,24 +127,27 @@ describe('Web Tools - fetchUrl', () => {
 
       expect(result.status).toBe(200)
       const body = JSON.parse(result.body)
-      expect(body.json).toEqual({ test: 'data' })
+      expect(body.method).toBe('POST')
+      expect(body.headers['content-type']).toBe('application/json')
+      expect(JSON.parse(body.body)).toEqual({ test: 'data' })
     })
 
     it('handles 404 response', async () => {
       const result = await fetchUrl.handler({
-        url: 'https://httpbin.org/status/404',
+        url: `${SITE_URL}/missing`,
       })
 
       expect(result.status).toBe(404)
+      expect(result.body).toBe('Not here')
     })
 
     it('returns headers as object', async () => {
       const result = await fetchUrl.handler({
-        url: 'https://httpbin.org/get',
+        url: `${SITE_URL}/echo`,
       })
 
       expect(typeof result.headers).toBe('object')
-      expect(result.headers['content-type']).toBeDefined()
+      expect(result.headers['content-type']).toContain('application/json')
     })
   })
 })
@@ -430,10 +431,10 @@ describe('Web Tools - readUrl', () => {
     })
   })
 
-  describe('handler - real network tests', () => {
-    it('reads a real webpage', async () => {
+  describe('handler - HTTP requests', () => {
+    it('reads a webpage', async () => {
       const result = await readUrl.handler({
-        url: 'https://example.com',
+        url: `${SITE_URL}/page`,
       })
 
       expect(result.title).toBeDefined()
@@ -443,39 +444,34 @@ describe('Web Tools - readUrl', () => {
 
     it('extracts title from page', async () => {
       const result = await readUrl.handler({
-        url: 'https://example.com',
+        url: `${SITE_URL}/page`,
       })
 
-      expect(typeof result.title).toBe('string')
-      expect(result.title.length).toBeGreaterThan(0)
+      expect(result.title).toBe('Example page')
     })
 
     it('extracts text from page body', async () => {
       const result = await readUrl.handler({
-        url: 'https://example.com',
+        url: `${SITE_URL}/page`,
       })
 
-      expect(typeof result.text).toBe('string')
-      expect(result.text.length).toBeGreaterThan(0)
+      expect(result.text).toBe('Welcome A B A again')
     })
 
     it('extracts unique links', async () => {
       const result = await readUrl.handler({
-        url: 'https://example.com',
+        url: `${SITE_URL}/page`,
       })
 
-      expect(Array.isArray(result.links)).toBe(true)
-      // Check for uniqueness
-      const uniqueLinks = [...new Set(result.links)]
-      expect(uniqueLinks.length).toBe(result.links.length)
+      expect(result.links).toEqual(['https://a.example/', 'https://b.example/'])
     })
 
     it('limits text to 10000 characters', async () => {
       const result = await readUrl.handler({
-        url: 'https://example.com',
+        url: `${SITE_URL}/long`,
       })
 
-      expect(result.text.length).toBeLessThanOrEqual(10000)
+      expect(result.text).toHaveLength(10000)
     })
   })
 })

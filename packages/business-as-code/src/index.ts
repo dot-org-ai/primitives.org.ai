@@ -184,6 +184,9 @@ export type {
   GoalPriority as OrgGoalPriority,
 } from './goals.js'
 
+// The schema.org.ai entities, which have a `$id` and a `$type`
+export type { CustomerEntityType, EmployeeType, GoalEntityType } from '@org.ai/types'
+
 // Export product functions
 export {
   Product,

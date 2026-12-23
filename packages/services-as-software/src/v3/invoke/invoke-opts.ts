@@ -3,7 +3,7 @@
  *
  * Carries the buyer-facing knobs the v3 design pinned: `worker` (the buyer
  * Worker — Person / Agent / Role per commerce topology), `idempotencyKey`
- * (de-dupes identical re-tries), `budget` (per-invocation cost ceiling),
+ * (de-dupes identical re-tries), `budget` (intended cost, not enforced),
  * `priority` (queue ordering hint), and `tenantRef` (logical tenant for
  * isolation per ADR-0007).
  *
@@ -51,9 +51,9 @@ export interface InvokeOpts {
    */
   idempotencyKey?: string
   /**
-   * Per-invocation cost ceiling. The runtime emits `'failed'` with
-   * `reason: 'budget-exceeded'` if the cumulative cost (across cascade
-   * Functions + evaluator panel) would exceed this {@link Money} amount.
+   * What the caller intends to spend on the invocation. **Nothing enforces
+   * it**: the runtime does not read this field, so an invocation can cost more.
+   * The `'cost-incurred'` events report what it costs as it runs.
    */
   budget?: Money
   /**

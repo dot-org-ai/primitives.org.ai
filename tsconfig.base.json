@@ -20,7 +20,8 @@
     "noImplicitOverride": true,
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
-    "noEmit": false
+    "noEmit": false,
+    "noEmitOnError": true
   },
   "exclude": ["node_modules", "dist"]
 }

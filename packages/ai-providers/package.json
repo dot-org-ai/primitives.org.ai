@@ -33,6 +33,7 @@
     "deploy": "wrangler deploy"
   },
   "dependencies": {
+    "@types/json-schema": "^7.0.15",
     "ai": "^5.0.0",
     "language-models": "workspace:*"
   },

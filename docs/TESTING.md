@@ -76,6 +76,11 @@ logic use a fixture model. A test that judges a real model is skipped, and its n
 Forward Fuzzy (~>) with Real AI Gateway [skipped: set AI_LIVE_TESTS=true to call a real model]
 ```
 
+The digital-workers and digital-tools suites refuse `fetch()` to other machines. A test that tries
+fails with the address in the message, also when it ignores the error or does not wait for the
+answer. The guard is `packages/config/testing/refuse-network.ts`; a package turns it on in a Vitest
+setup file.
+
 ### Live Model Tests
 
 A live run calls hosted models and costs money. Set `AI_LIVE_TESTS=true` and provide credentials in
