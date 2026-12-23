@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Smart publish script that:
- * 1. Deletes every dist and builds again, so that an old one cannot be published
+ * 1. Deletes every dist and builds again, so that an old one cannot be published. Then it deletes
+ *    the logs of the build, which npm would publish
  * 2. Replaces workspace:* with actual versions
  * 3. Auto-logs in to npm if the existing token is missing or expired
  * 4. Uses npm publish with web auth (TouchID / WebAuthn)
@@ -21,6 +22,7 @@ import {
   getPackageDirs,
   isPublishable,
   readPackageJson,
+  removeBuildLogs,
   rootDir,
   toPublishedManifest,
   type PackageJson,
@@ -163,6 +165,7 @@ function buildFromNothing(dirs: string[]): void {
     console.error('❌ The build failed. Nothing was published.')
     process.exit(1)
   }
+  removeBuildLogs(dirs)
 }
 
 async function main() {
