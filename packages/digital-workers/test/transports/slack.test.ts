@@ -551,10 +551,13 @@ describe('SlackTransport', () => {
       expect(result.error).toContain('No target')
     })
 
-    describe('with several recipients', () => {
+    describe('with recipients', () => {
       const send = async (payload: object, refused = '') => {
-        const posted: { channel: string; metadata?: { event_payload: { requestId: string } } }[] =
-          []
+        const posted: {
+          channel: string
+          thread_ts?: string
+          metadata?: { event_payload: { requestId: string } }
+        }[] = []
         vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
           const message = JSON.parse(String(init!.body)) as (typeof posted)[number]
           if (message.channel === refused) {
@@ -610,6 +613,28 @@ describe('SlackTransport', () => {
         expect(ids[0]).toBeTruthy()
         const own = await send({ to: ['U1', 'U2'], type, metadata: { requestId: 'mine' } })
         expect(own.result.metadata?.['requestId']).toBe('mine')
+      })
+
+      it.each(['notification', 'approval', 'question'])('answers in a thread: %s', async (type) => {
+        const thread = '1700000000.000100'
+        const { posted } = await send({ to: ['U1'], type, threadId: thread })
+        expect(posted).toMatchObject([{ channel: 'U1', thread_ts: thread }])
+
+        const { posted: none } = await send({ to: ['U1'], type })
+        expect(none[0]).not.toHaveProperty('thread_ts')
+
+        // It would be a message outside the thread
+        const { result, posted: wrong } = await send({ to: ['U1'], type, threadId: 'deploys' })
+        expect(wrong).toEqual([])
+        expect(result).toMatchObject({ success: false, error: expect.stringContaining('deploys') })
+      })
+
+      it.each(['approval', 'question'])('starts a thread for a new request: %s', async (type) => {
+        // ask() and approve() give the ID of the request
+        const metadata = { requestId: 'req_1' }
+        const { posted } = await send({ to: ['U1'], type, threadId: 'req_1', metadata })
+        expect(posted).toHaveLength(1)
+        expect(posted[0]).not.toHaveProperty('thread_ts')
       })
 
       it('sends nothing if one of them is empty', async () => {
