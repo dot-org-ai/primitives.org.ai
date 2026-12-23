@@ -198,6 +198,10 @@ A key goes only to its own provider, or to the gateway or base URL that you set 
 
 - **OpenRouter** needs `OPENROUTER_API_KEY`, or a gateway with a token. Without them a call that goes to OpenRouter, such as `sonnet`, fails before any request.
 - **The gateway token** goes to the host of `AI_GATEWAY_URL`, or to llm.do when you turn on its WebSocket. A provider with a `baseUrls` entry on another host gets its own key instead.
+- **Cloudflare** needs `CLOUDFLARE_API_TOKEN` also with a gateway token. Its language models do not use `AI_GATEWAY_URL`. They go through the gateway that `CLOUDFLARE_AI_GATEWAY` names, and take the gateway token along if `AI_GATEWAY_URL` is at `gateway.ai.cloudflare.com` too.
+- **A redirect** to another host is refused, because it would get the key. In a browser every redirect is refused, also on the same host, because a browser does not tell where to.
+- **A blank key**, empty or only blanks, sends no request. In the config it gives way to the environment variable only at the provider's own address, never with a base URL, a gateway or llm.do. If your own server needs no key, set any text, such as `none`.
+- **A gateway token of only blanks** stops the calls through the gateway, which would otherwise get the keys of the providers. For a gateway without a token leave the token out or empty.
 
 ## What You Get
 

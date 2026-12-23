@@ -176,9 +176,7 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
     body?: unknown,
     baseUrl: string = SHEETS_API_URL
   ): Promise<T> {
-    const url = path.startsWith('http') ? path : `${baseUrl}${path}`
-
-    const response = await fetch(url, {
+    const response = await fetch(`${baseUrl}${path}`, {
       method,
       headers: {
         'Content-Type': 'application/json',

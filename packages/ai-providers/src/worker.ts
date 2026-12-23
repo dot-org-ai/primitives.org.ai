@@ -15,6 +15,7 @@ import {
   type ProviderId,
   type ProviderConfig,
 } from './registry.js'
+import { firstToken } from './keys.js'
 import { cloudflareEmbedding } from './providers/cloudflare.js'
 
 /**
@@ -71,7 +72,7 @@ export class ProviderServiceCore extends RpcTarget {
   private getConfig(): ProviderConfig {
     return {
       gatewayUrl: this.env.AI_GATEWAY_URL,
-      gatewayToken: this.env.AI_GATEWAY_TOKEN || this.env.DO_TOKEN,
+      gatewayToken: firstToken(this.env.AI_GATEWAY_TOKEN, this.env.DO_TOKEN),
       openaiApiKey: this.env.OPENAI_API_KEY,
       anthropicApiKey: this.env.ANTHROPIC_API_KEY,
       googleApiKey: this.env.GOOGLE_GENERATIVE_AI_API_KEY,

@@ -271,6 +271,7 @@ const bedrockAdapter: BatchAdapter = {
       try {
         await fetch(url, {
           method: 'POST',
+          redirect: 'manual',
           headers: await signRequest('POST', url, '', config, 'bedrock'),
         })
       } catch (error) {
@@ -309,7 +310,8 @@ async function processBedrockItem(
   const bodyStr = JSON.stringify(body)
   const headers = await signRequest('POST', url, bodyStr, config, 'bedrock')
 
-  const response = await fetch(url, { method: 'POST', headers, body: bodyStr })
+  // On a redirect to another host fetch() would send the tokens along
+  const response = await fetch(url, { method: 'POST', redirect: 'manual', headers, body: bodyStr })
   if (!response.ok) {
     const error = await response.text()
     throw new Error(`Bedrock API error: ${response.status} ${error}`)
@@ -347,7 +349,8 @@ async function processBedrockItemViaGateway(
   const headers = await signRequest('POST', amazonUrl, bodyStr, config, 'bedrock')
   headers.set('cf-aig-authorization', `Bearer ${config.gatewayToken}`)
 
-  const response = await fetch(url, { method: 'POST', headers, body: bodyStr })
+  // On a redirect to another host fetch() would send the tokens along
+  const response = await fetch(url, { method: 'POST', redirect: 'manual', headers, body: bodyStr })
   if (!response.ok) {
     const error = await response.text()
     throw new Error(`Bedrock via Gateway error: ${response.status} ${error}`)
@@ -613,6 +616,7 @@ export async function createBedrockBatchJob(
   )}`
   const content = jsonlLines.join('\n')
 
+  // This follows redirects: S3 answers for a new bucket with one to its region
   const s3Response = await fetch(s3Url, {
     method: 'PUT',
     headers: await signRequest('PUT', s3Url, content, config, 's3'),
@@ -637,8 +641,10 @@ export async function createBedrockBatchJob(
     },
   })
 
+  // On a redirect to another host fetch() would send the session token along
   const jobResponse = await fetch(jobUrl, {
     method: 'POST',
+    redirect: 'manual',
     headers: await signRequest('POST', jobUrl, jobBody, config, 'bedrock'),
     body: jobBody,
   })
