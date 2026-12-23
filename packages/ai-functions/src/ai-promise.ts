@@ -1038,6 +1038,16 @@ export function createAITemplateFunction<T>(
 // Streaming Implementation
 // ============================================================================
 
+/** One of the two requests that a stream can make: for its text and for its partial objects */
+interface StreamRequest {
+  /** Of the caller and of `unread` */
+  abortSignal: AbortSignal
+  /** Aborted when all readers stopped before the end */
+  unread: AbortSignal
+  /** If somebody read this one first. The other one does nothing to the result. */
+  isForResult: () => boolean
+}
+
 /**
  * Create a streaming wrapper for an AIPromise
  *
@@ -1074,7 +1084,6 @@ function createStreamingAIPromise<T>(
   /** Reads the stream that somebody read first, of the text or of the partial objects */
   let readStarted: (() => AsyncGenerator<unknown>) | undefined
   let streamError: { error: unknown } | undefined
-  let finalValue: T | undefined
 
   // Apply the rules of the function
   const finish = (value: unknown, done: boolean): unknown =>
@@ -1128,10 +1137,11 @@ function createStreamingAIPromise<T>(
   }
 
   // Create text stream that collects chunks for result
-  async function* createTextStream(
-    abortSignal: AbortSignal,
-    unread: AbortSignal
-  ): AsyncGenerator<string> {
+  async function* createTextStream({
+    abortSignal,
+    unread,
+    isForResult,
+  }: StreamRequest): AsyncGenerator<string> {
     // Of the other stream
     if (streamError) throw streamError.error
 
@@ -1160,22 +1170,26 @@ function createStreamingAIPromise<T>(
       if (unread.aborted) return
       assertNotAborted()
       completeText({ text: fullText, ...end }, promiseOptions.maxTokens)
-      finalValue = finish(fullText, true) as T
+      const value = finish(fullText, true) as T
+      if (!isForResult()) return
       if (isOfMap) root['_accept']({ text: fullText })
-      resultResolve!(finalValue)
+      resultResolve!(value)
     } catch (error) {
       if (unread.aborted) return
-      streamError = { error }
-      resultReject!(error)
+      if (isForResult()) {
+        streamError = { error }
+        resultReject!(error)
+      }
       throw error
     }
   }
 
   // Create partial object stream that collects objects for result
-  async function* createPartialObjectStream(
-    abortSignal: AbortSignal,
-    unread: AbortSignal
-  ): AsyncGenerator<Partial<T>> {
+  async function* createPartialObjectStream({
+    abortSignal,
+    unread,
+    isForResult,
+  }: StreamRequest): AsyncGenerator<Partial<T>> {
     // Of the other stream
     if (streamError) throw streamError.error
 
@@ -1205,34 +1219,42 @@ function createStreamingAIPromise<T>(
 
       if (unread.aborted) return
       assertNotAborted()
-      finalValue = extractFinalValue(lastPartial)
+      const value = extractFinalValue(lastPartial)
+      if (!isForResult()) return
       if (isOfMap) root['_accept'](lastPartial)
-      resultResolve!(finalValue)
+      resultResolve!(value)
     } catch (error) {
       if (unread.aborted) return
-      streamError = { error }
-      resultReject!(error)
+      if (isForResult()) {
+        streamError = { error }
+        resultReject!(error)
+      }
       throw error
     }
   }
 
   /** The first reader of either stream decides which one the result comes from */
   const share = <C>(
-    start: (abortSignal: AbortSignal, unread: AbortSignal) => AsyncGenerator<C>
+    start: (request: StreamRequest) => AsyncGenerator<C>
   ): (() => AsyncGenerator<C>) => {
     // Stops the request when nobody reads its answer any more, so that no more tokens are paid for
     const unread = new AbortController()
+    const isForResult = () => readStarted === read
     const signals = [unread.signal, ...(options?.abortSignal ? [options.abortSignal] : [])]
-    const read = shareStream(
+    const read: () => AsyncGenerator<C> = shareStream(
       () => {
         readStarted ??= read
-        return start(AbortSignal.any(signals), unread.signal)
+        return start({
+          abortSignal: AbortSignal.any(signals),
+          unread: unread.signal,
+          isForResult,
+        })
       },
       // The result of a map can need the answer although the callback leaves the stream open
       {
         isEager: isOfMap,
         onStop: (error) => {
-          resultReject(error)
+          if (isForResult()) resultReject(error)
           unread.abort()
         },
       }

@@ -196,3 +196,68 @@ describe.each(cases)('%s, %s', (place, kind) => {
       }
     }))
 })
+
+/** The result is that of the stream that somebody read first. The other one is a request of its own. */
+describe.each(Object.keys(places) as Array<keyof typeof places>)(
+  'the other stream, %s',
+  (place) => {
+    const objectsFirst = (body: (stream: Stream, reading: Promise<unknown>) => Promise<unknown>) =>
+      places[place]('object', async (stream) => {
+        const reading = read(stream.partialObjectStream)
+        await vi.waitFor(() => expect(requests()).toBe(1), { interval: 1 })
+        await body(stream, reading)
+      })
+    // Long enough to be still open when the other one ends
+    const LONG = ['{"a":"', ...Array.from({ length: 30 }, () => 'x'), '"}']
+    const LONG_WHOLE = { a: 'x'.repeat(30) }
+    beforeEach(() => void (fixture.model = answering(LONG)))
+
+    it('can stop without an effect on the result', () =>
+      objectsFirst(async (stream, reading) => {
+        await read(stream.textStream, { most: 1 })
+        expect(whole('object', (await reading) as never)).toEqual(LONG_WHOLE)
+        expect(await stream.result).toEqual(LONG_WHOLE)
+      }))
+
+    it('can fail without an effect on the result', () =>
+      objectsFirst(async (stream, reading) => {
+        fixture.model = answering(['x'], 'lost')
+        const { error } = await read(stream.textStream)
+        expect(error).toMatchObject({ name: 'BrokenStreamError' })
+        await reading
+        expect(await stream.result).toEqual(LONG_WHOLE)
+      }))
+
+    it('does not give the result when it ends first', () =>
+      objectsFirst(async (stream) => {
+        fixture.model = answering(['{}'])
+        expect((await read(stream.textStream)).chunks).toEqual(['{}'])
+        expect(await stream.result).toEqual(LONG_WHOLE)
+      }))
+
+    it('does not save the result when the first one stops', () =>
+      places[place]('object', async (stream) => {
+        await read(stream.partialObjectStream, { most: 1 })
+        expect((await read(stream.textStream)).chunks.join('')).toBe(LONG.join(''))
+        await expect(Promise.resolve(stream.result)).rejects.toThrow('stopped before the end')
+      }))
+  }
+)
+
+it('is not the answer of a promise in a map, whenever it ends', async () => {
+  fixture.model = answering(DELTAS.object)
+  const answers = await createBatchMap(['Hi'], async (each) => {
+    const promise = ai`${each}` as unknown as PromiseLike<unknown> & {
+      a: unknown
+      stream(): Stream
+    }
+    void promise.a
+    const stream = promise.stream()
+    const reading = read(stream.partialObjectStream)
+    await vi.waitFor(() => expect(requests()).toBe(1), { interval: 1 })
+    const other = read(stream.textStream)
+    await Promise.all([reading, other])
+    return JSON.stringify(await promise)
+  }).resolve()
+  expect(answers).toEqual([JSON.stringify(WHOLE.object)])
+})
