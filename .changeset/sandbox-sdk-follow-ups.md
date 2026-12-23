@@ -12,3 +12,4 @@ Fixes in the sandbox:
 - `ai.extract()` finds the JSON in a code block with text around it, or with the language `JSON` in capitals. It throws when more than one block is JSON.
 - **Breaking:** an `sdk.aiGatewayUrl` that is not an http(s) URL is a `ValidationError`. The error does not repeat it.
 - A quote or a backslash in an option of `sdk` no longer breaks the script.
+- A semantic search compares the present content of a thing. After a change it compared the old content.

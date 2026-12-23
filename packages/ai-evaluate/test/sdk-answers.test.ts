@@ -327,3 +327,33 @@ it('any character of the address, the token and the namespace is only text', asy
   expect(result.error).toBeUndefined()
   expect(result.value).toEqual(['Hello', text])
 })
+
+it.each([
+  "await db.set(one.url, { word: 'bbb' })",
+  "await db.update(one.url, { data: { word: 'bbb' } })",
+  "await db.upsert(one.url, { word: 'bbb' })",
+  "await db.delete(one.url); await db.Post.create('one', { word: 'bbb' })",
+  "one.data.word = 'bbb'",
+])('a semantic search compares the new content after %s', async (change) => {
+  const script = `
+    const one = await db.Post.create('one', { word: 'aaa' })
+    await db.Post.create('two', { word: 'ab' })
+    const search = async () =>
+      (await db.search({ query: 'aaa', semantic: true })).map(({ id }) => id)
+    const before = await search()
+    ${change}
+    return [before, await search()]`
+  const { value, error } = await run(script, { aiGatewayUrl })
+  expect(error).toBeUndefined()
+  expect(value).toEqual([
+    ['one', 'two'],
+    ['two', 'one'],
+  ])
+})
+
+it('a semantic search asks once for the embedding of a thing', async () => {
+  const search = `await db.search({ query: 'a', semantic: true })`
+  const before = calls
+  await run(`${things}\n${search}\n${search}`, { aiGatewayUrl })
+  expect(calls - before).toBe(4)
+})

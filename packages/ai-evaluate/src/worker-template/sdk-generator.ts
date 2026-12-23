@@ -362,7 +362,7 @@ const __cosineSimilarity__ = (a, b) => {
   return magnitude === 0 ? 0 : dotProduct / magnitude;
 };
 
-// Embedding cache for semantic search (stores URL -> embedding)
+// Embedding cache for semantic search (URL -> the text and its embedding)
 const __embeddings__ = new Map();
 
 ${getDbCoreTemplate()}
@@ -414,13 +414,14 @@ const __db_core__ = {
       for (const thing of __db_things__.values()) {
         if (!__matchesQuery__(thing, options)) continue;
         const thingUrl = thing.url || thing.id;
-        let thingEmbedding = __embeddings__.get(thingUrl);
-        if (!thingEmbedding) {
-          const textContent = JSON.stringify(thing.data);
-          thingEmbedding = await __aiMethods__.embed(textContent);
-          __embeddings__.set(thingUrl, thingEmbedding);
+        const text = JSON.stringify(thing.data);
+        let known = __embeddings__.get(thingUrl);
+        // The content can have changed since
+        if (known?.text !== text) {
+          known = { text, embedding: await __aiMethods__.embed(text) };
+          __embeddings__.set(thingUrl, known);
         }
-        const score = __cosineSimilarity__(queryEmbedding, thingEmbedding);
+        const score = __cosineSimilarity__(queryEmbedding, known.embedding);
         if (score >= minScore) results.push({ thing, score });
       }
       results.sort((a, b) => b.score - a.score);
