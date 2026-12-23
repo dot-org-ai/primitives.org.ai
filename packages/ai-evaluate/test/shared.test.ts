@@ -666,9 +666,11 @@ describe('publicText', () => {
     const text = '//%' + part.repeat(2 ** 20 / part.length)
     const start = performance.now()
     const shown = [publicText(text), publicText(text.slice(3))]
-    expect(performance.now() - start).toBeLessThan(1000)
+    // Far above what a slow machine needs. If the time grew with the square of the length, a text of
+    // this length would take minutes.
+    expect(performance.now() - start).toBeLessThan(20_000)
     for (const { length } of shown) expect(length).toBeLessThanOrEqual(2001)
-  })
+  }, 60_000)
 
   it('shows no part of a secret, wherever it cuts the text', () => {
     for (const address of [

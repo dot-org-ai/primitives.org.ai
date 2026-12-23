@@ -203,7 +203,15 @@ const OWN_ADDRESS = /^https:\/\/(?:registry\.npmjs\.org|esm\.sh)\/(?!.*(?:[:\\]|
  * It cannot recognise a secret in the path of an address without an `@`.
  */
 export function publicText(text: string): string {
-  const line = text.replace(CONTROL, ' ')
+  // Only what can be shown needs to be clean, and the rest can be long
+  let line = ''
+  let end = 0
+  for (const { index: start, 0: found } of text.matchAll(CONTROL)) {
+    line += text.slice(end, start) + ' '
+    end = start + found.length
+    if (line.length > MAX_PUBLIC_TEXT) break
+  }
+  line += text.slice(end)
   const lastAt = UP_TO_LAST_AT.exec(line)?.[0].length ?? 0
   let shown = ''
   let index = 0
