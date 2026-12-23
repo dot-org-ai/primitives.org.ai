@@ -36,6 +36,11 @@ export interface CloudflareConfig {
   apiToken?: string | undefined
   /** AI Gateway (optional) */
   gateway?: string | undefined
+  /**
+   * Name of an AI Gateway of the account, through which `api.cloudflare.com` sends the calls of a
+   * language model. It needs no `gatewayToken`. With `gateway` it has no effect.
+   */
+  gatewayId?: string | undefined
   /** Base URL override */
   baseUrl?: string | undefined
   /** Token of an AI Gateway with authentication. A language model needs `gateway` with it. */
@@ -222,7 +227,7 @@ export async function cloudflareLanguageModel(
   config: CloudflareConfig = {}
 ): Promise<LanguageModel> {
   const mergedConfig = { ...getCloudflareConfig(), ...config }
-  const { accountId, apiToken, gateway, gatewayToken } = mergedConfig
+  const { accountId, apiToken, gateway, gatewayId, gatewayToken } = mergedConfig
 
   if (!accountId || !apiToken?.trim()) throw new Error(NO_CREDENTIALS)
   if (gateway && isBlankToken(gatewayToken)) throw new Error(BLANK_TOKEN)
@@ -241,6 +246,8 @@ export async function cloudflareLanguageModel(
     fetch: sameHostFetch,
     ...(gateway &&
       gatewayToken && { headers: { 'cf-aig-authorization': `Bearer ${gatewayToken}` } }),
+    // https://developers.cloudflare.com/ai-gateway/usage/rest-api/
+    ...(!gateway && gatewayId && { headers: { 'cf-aig-gateway-id': gatewayId } }),
   })
 
   // Return the language model - model ID should be the Cloudflare model name

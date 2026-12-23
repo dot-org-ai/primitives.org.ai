@@ -17,6 +17,7 @@ import {
 } from './registry.js'
 import { workersAIName } from 'language-models/workers-ai'
 import { cloudflareEmbedding, cloudflareLanguageModel } from './providers/cloudflare.js'
+import { cloudflareGateway } from './gateway-address.js'
 import { firstToken } from './keys.js'
 
 /**
@@ -119,7 +120,14 @@ export class ProviderServiceCore extends RpcTarget {
     const onWorkersAI = workersAIName(id) ?? /^cloudflare:(.+)/s.exec(id)?.[1]
     if (onWorkersAI) {
       const { cloudflareAccountId: accountId, cloudflareApiToken: apiToken } = this.getConfig()
-      return cloudflareLanguageModel(onWorkersAI, { accountId, apiToken })
+      const gateway = cloudflareGateway(this.env.AI_GATEWAY_URL)
+      return cloudflareLanguageModel(onWorkersAI, {
+        accountId,
+        apiToken,
+        // Only a gateway of this account can take the call
+        ...(gateway?.accountId === accountId &&
+          gateway && { gateway: undefined, gatewayId: gateway.name }),
+      })
     }
 
     const registry = await this.getRegistry()
