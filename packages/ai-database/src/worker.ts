@@ -387,6 +387,8 @@ import {
   amongSql,
   checkParameters,
   eventSql,
+  fieldReader,
+  isTooDeep,
   metadataFilter,
   orderSql,
   pageSql,
@@ -400,9 +402,11 @@ import {
   readTime,
   readWeight,
   whereSql,
+  whereTest,
   type Bind,
 } from './worker/filters.js'
 import { mergeEntity } from './merge-entity.js'
+import { sortByField, sortKey } from './sort-order.js'
 import { SchemaRegistry, SchemaRegistryError } from './worker/schema-registry.js'
 import type { MemoryProviderOptions, EmbeddingProvider } from './memory-provider.js'
 import type {
@@ -2419,10 +2423,50 @@ export class DatabaseDO extends DurableObjectBase {
     const page = pageSql(option('limit'), option('offset'))
     params.push(...page.params)
     checkParameters(params)
-    return this.sql
-      .exec(`SELECT * FROM _data ${filter} ${sort} ${page.sql}`, ...params)
-      .toArray()
-      .map((row) => this.deserializeDataRow(row))
+    try {
+      return this.sql
+        .exec(`SELECT * FROM _data ${filter} ${sort} ${page.sql}`, ...params)
+        .toArray()
+        .map((row) => this.deserializeDataRow(row))
+    } catch (error) {
+      if (!isTooDeep(error)) throw error
+      const [limit, offset] = page.params as [number, number]
+      return this.selectDeepData(type, where, option('orderBy'), option('order'), limit, offset)
+    }
+  }
+
+  /** As selectData(), for a type with a record that SQLite cannot look into */
+  private selectDeepData(
+    type: string | undefined,
+    where: unknown,
+    orderBy: unknown,
+    order: unknown,
+    limit: number,
+    offset: number
+  ): DeserializedDataRow[] {
+    const matches = whereTest(where)
+    const read = orderBy == null ? () => null : fieldReader(orderBy, 'orderBy')
+    const readRow = (id: string) =>
+      this.sql
+        .exec('SELECT * FROM _data WHERE id = ?', id)
+        .toArray()
+        .map((row) => this.deserializeDataRow(row))
+    const ids = this.sql
+      .exec(
+        `SELECT id FROM _data ${type === undefined ? '' : 'WHERE type = ?'} ORDER BY rowid`,
+        ...(type === undefined ? [] : [type])
+      )
+      .toArray() as Array<{ id: string }>
+    // Reads one record at a time, and keeps only its id and what it is sorted by
+    let found = ids.flatMap(({ id }) =>
+      readRow(id)
+        .filter(matches)
+        .map((row) => ({ id, key: sortKey(read(row)) }))
+    )
+    if (orderBy != null) found = sortByField(found, 'key', readOrder(order))
+    return found
+      .slice(offset, limit < 0 ? undefined : offset + limit)
+      .flatMap(({ id }) => readRow(id))
   }
 
   private refuseWhereParam(url: URL): void {

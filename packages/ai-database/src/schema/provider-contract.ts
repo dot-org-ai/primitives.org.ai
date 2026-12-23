@@ -67,7 +67,10 @@ export interface Transaction {
  * Database provider interface that adapters must implement
  */
 export interface DBProvider {
-  /** True if each search() reads every record of the type, so that one list() costs no more */
+  /**
+   * True if each search() reads every record of the type, so that one list() costs no more. Then
+   * `~>` and `<~` use list() instead, and list() without a limit must return every record.
+   */
   readonly searchReadsAll?: boolean
 
   /** Fields of a record that hold values of the provider (optional), and lose any other */
@@ -83,9 +86,15 @@ export interface DBProvider {
   search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
 
   /**
-   * Create an entity. Rejects with an error that isEntityExistsError() recognizes when the id is
+   * Create an entity, and store it under `id` if there is one. `ai-database` gives every record that
+   * it makes a UUID. Rejects with an error that isEntityExistsError() recognizes when the id is
    * taken, and then changes nothing. A provider that keeps `createdAt` and `updatedAt` sets both itself and
    * ignores values in `data`, here and in update(). Store a date of your own under another name.
+   *
+   * If a provider stores the entity under another id all the same, undo needs the `createdAt` that it
+   * returns, to tell a new entity from one that it already had. Without it, or if the clock of the
+   * provider differs, undo keeps and names every such entity. If the provider also reports an error,
+   * nobody knows the id, so the entity stays and is not named.
    */
   create(
     type: string,
