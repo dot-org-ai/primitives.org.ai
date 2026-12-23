@@ -8,6 +8,7 @@ import { filtersActions } from '../action-filters.js'
 import { linksEqualText } from '../exact-references.js'
 import { storesCopiesOfRecords } from '../record-copies.js'
 import {
+  findsTheEdgeOfALongId,
   followsAChangedMatch,
   followsAChangedReference,
   updatesFromACopy,
@@ -42,6 +43,8 @@ it('sorts as every provider does', () => sortsRecords(open()))
 it('stores copies of records', () => storesCopiesOfRecords(open()), 60_000)
 
 it('follows a changed reference', () => followsAChangedReference(open()), 60_000)
+
+it('finds the Edge of a long id', () => findsTheEdgeOfALongId(open()), 60_000)
 
 it('follows a changed match', () => followsAChangedMatch(open()), 60_000)
 

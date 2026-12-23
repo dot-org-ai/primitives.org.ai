@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createDigitalObjectsProvider, createMemoryProvider } from '../src/index.js'
 import { createRDBAdapter } from '../src/rdb-provider-adapter.js'
+import { writeRelations } from '../src/schema/entity-operations.js'
 import {
   acceptsTheWrongType,
   deletesOnlyItsRelations,
+  findsTheEdgeOfALongId,
   followsAChangedMatch,
   followsAChangedReference,
   keepsOneEdgePerRelation,
@@ -49,6 +51,9 @@ it('the digital-objects provider accepts the wrong type of a union', async () =>
   provider.related = (_type, id, verb) => related('Tool', id, verb)
   await acceptsTheWrongType(provider)
 })
+
+it('the digital-objects provider finds the Edge of a long id', () =>
+  findsTheEdgeOfALongId(createDigitalObjectsProvider()))
 
 it.each([
   updatesFromACopy,
@@ -119,5 +124,18 @@ describe.each(rdbBackends)('RDB ($name)', ({ create }) => {
   it('follows a changed reference', () => followsAChangedReference(createRDBAdapter(create())))
   it('follows a changed match', () => followsAChangedMatch(createRDBAdapter(create())))
   it('writes Edges of long ids', () => writesEdgesOfLongIds(createRDBAdapter(create())))
+  it('finds the Edge of a long id', () => findsTheEdgeOfALongId(createRDBAdapter(create())))
   it('updates from a copy', () => updatesFromACopy(createRDBAdapter(create())))
+})
+
+it('looks for an Edge of an earlier version only if its id is long', async () => {
+  const store = createMemoryProvider()
+  const get = vi.spyOn(store, 'get')
+  for (const targetId of ['short', 's'.repeat(500)]) {
+    const relation = { fieldName: 'needs', targetType: 'Skill', targetId }
+    await writeRelations(store, 'Job', 'job', [], [relation, relation], '_')
+  }
+  // This store refuses the long id, which does not fail the creation
+  expect(get.mock.calls).toEqual([['Edge', `Job_needs_job_${'s'.repeat(500)}`]])
+  expect(await store.list('Edge')).toHaveLength(2)
 })

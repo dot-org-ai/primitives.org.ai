@@ -515,3 +515,30 @@ export async function writesEdgesOfLongIds(store: DBProvider): Promise<void> {
   expect((await undo(new Error('disk full'))).message).toBe('disk full')
   expect(await edges()).toHaveLength(2)
 }
+
+/** Earlier versions stored an Edge under its long id, in the stores that accept one */
+export async function findsTheEdgeOfALongId(store: DBProvider): Promise<void> {
+  const long = 's'.repeat(500)
+  await store.create('Skill', long, {})
+  for (const id of ['old-', 'old_', 'other-', 'other_']) await store.create('Job', id, {})
+  const edgesOf = async (id: string) =>
+    (await store.list('Edge')).filter((edge) => edge['fromId'] === id).map(({ $id }) => $id)
+  const write = (id: string, separator: '-' | '_') => {
+    const relation = { fieldName: 'needs', targetType: 'Skill', targetId: long }
+    return writeRelations(store, 'Job', id, [], [relation], separator)
+  }
+  for (const separator of ['-', '_'] as const) {
+    const id = `old${separator}`
+    const edgeId = ['Job', 'needs', id, long].join(separator)
+    const edge = { from: 'Job', name: 'needs', to: 'Skill', fromId: id, toId: long }
+    await store.create('Edge', edgeId, edge)
+    await write(id, separator)
+    expect(await edgesOf(id)).toEqual([edgeId])
+    // The long id can belong to the Edge of another relation
+    const other = `other${separator}`
+    const taken = ['Job', 'needs', other, long].join(separator)
+    await store.create('Edge', taken, { ...edge, name: 'main', fromId: other })
+    for (let i = 0; i < 2; i++) await write(other, separator)
+    expect(await edgesOf(other)).toHaveLength(2)
+  }
+}

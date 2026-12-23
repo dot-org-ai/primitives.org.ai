@@ -56,6 +56,7 @@ import {
   wrapDatabaseError,
   DatabaseError,
   CapabilityNotSupportedError,
+  ValidationError,
 } from '../errors.js'
 
 // =============================================================================
@@ -310,7 +311,8 @@ export interface PendingRelation {
  *
  * Keep each path's existing Edge IDs so retries find the same records. Two relations can come to the
  * same ID, because it has no target type and its parts can hold the separator. The later one gets
- * an ID that only it can have. An ID that would be too long is a hash.
+ * an ID that only it can have. An ID that would be too long is a hash, unless the Edge is stored under
+ * the long one, as by an earlier version.
  */
 export async function writeRelations(
   target: Pick<DBProvider, 'create' | 'get' | 'relate'>,
@@ -353,6 +355,16 @@ export async function writeRelations(
     return isSameRelation(existing, edge)
   }
 
+  async function readLongId(edgeId: string): Promise<StoredEdge | null> {
+    try {
+      return await target.get('Edge', edgeId)
+    } catch (error) {
+      // Most providers refuse such an ID, so they cannot have the Edge
+      if (error instanceof ValidationError) return null
+      throw wrapDatabaseError(error, 'get', 'Edge', edgeId)
+    }
+  }
+
   for (const { fieldName, targetType, targetId, ...metadata } of fuzzy) {
     await target.relate(typeName, entityId, fieldName, targetType, targetId, {
       matchMode: 'fuzzy',
@@ -370,8 +382,16 @@ export async function writeRelations(
       fromId: entityId,
       toId: targetId,
     }
-    const edgeId = [typeName, fieldName, entityId, targetId].join(edgeSeparator)
-    if (await writeEdge(await shortened(edgeId, edge), edge)) continue
+    const fullId = [typeName, fieldName, entityId, targetId].join(edgeSeparator)
+    const edgeId = await shortened(fullId, edge)
+    if (edgeId !== fullId && !known.has(edgeId)) {
+      const old = await readLongId(fullId)
+      if (old && (await isSameRelation(old, edge))) {
+        known.set(edgeId, old)
+        continue
+      }
+    }
+    if (await writeEdge(edgeId, edge)) continue
     // The IDs above start with a letter. Types and fields have no hyphen, and the length says where
     // the ID of the entity ends, so no other relation comes to this text.
     const parts = [`_${typeName}`, fieldName, entityId.length, entityId, targetType, targetId]
