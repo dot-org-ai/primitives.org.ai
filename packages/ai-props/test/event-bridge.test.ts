@@ -206,14 +206,72 @@ describe('EventBridge', () => {
       const bridge = new EventBridge()
       const message = (type: string) =>
         createMockMessage<QueuedEvent>({ type, data: 1, timestamp: 0, id: '1' })
-      const messages = ['a.b', 'a.b', 'c'].map(message)
+      const messages = ['a.b', 'a.b', 'c\nd'].map(message)
       for (const each of messages) await bridge.handleMessage(each)
       expect(warn.mock.calls).toEqual([
-        ['[EventBridge] No handlers for event: a.b. It is dropped.'],
-        ['[EventBridge] No handlers for event: c. It is dropped.'],
+        ['[EventBridge] No handlers for event: "a.b". It is dropped.'],
+        ['[EventBridge] No handlers for event: "c\\nd". It is dropped.'],
       ])
+      for (let i = 0; i < 1100; i++) await bridge.handleMessage(message(`t${i}`))
+      expect(warn).toHaveBeenCalledTimes(1000)
       for (const each of messages) expect(each.ack).toHaveBeenCalledOnce()
       warn.mockRestore()
+    })
+
+    it('retries only the event whose dead letter queue fails, and says so', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const deadLetterQueue = { ...createMockQueue(), send: async () => Promise.reject(null) }
+      const bridge = new EventBridge(undefined, { maxRetries: 1, deadLetterQueue })
+      bridge.on('test.event', () => Promise.reject(new Error('no luck')))
+      const message = createMockMessage<QueuedEvent>({
+        type: 'test.event',
+        data: 1,
+        timestamp: 0,
+        id: '1',
+      })
+      await bridge.handleMessage({ ...message, attempts: 3 })
+      expect(message.ack).not.toHaveBeenCalled()
+      expect(message.retry).toHaveBeenCalledExactlyOnceWith({ delaySeconds: 8 })
+      expect(error.mock.calls).toEqual([
+        ['[EventBridge] The dead letter queue refused the event "test.event" ("1"): null'],
+      ])
+      error.mockRestore()
+    })
+
+    it.each([0, 1])('tries an event once with maxRetries %i, and drops it', async (maxRetries) => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const bridge = new EventBridge(undefined, { maxRetries })
+      bridge.on('test.event', () => Promise.reject(new Error('no luck')))
+      const message = createMockMessage<QueuedEvent>({
+        type: 'test.event',
+        data: 1,
+        timestamp: 0,
+        id: '1',
+      })
+      await bridge.handleMessage({ ...message, attempts: 1 })
+      expect(message.ack).toHaveBeenCalledOnce()
+      expect(message.retry).not.toHaveBeenCalled()
+      expect(error.mock.calls).toEqual([
+        ['[EventBridge] Dropped the event test.event (1), which is tried only once: no luck'],
+      ])
+      error.mockRestore()
+    })
+
+    it('handles data that cannot be deserialized as a failure of that event', async () => {
+      const deadLetterQueue = createMockQueue<QueuedEvent>()
+      const bridge = new EventBridge(undefined, {
+        maxRetries: 1,
+        deadLetterQueue,
+        deserializer: (data) => JSON.parse(data as string),
+      })
+      bridge.on('test.event', () => {})
+      const messages = ['{', '{}'].map((data) =>
+        createMockMessage<QueuedEvent>({ type: 'test.event', data, timestamp: 0, id: '1' })
+      )
+      const batch = { ...createMockBatch<QueuedEvent>([]), messages }
+      await bridge.handleBatch(batch)
+      for (const { ack } of messages) expect(ack).toHaveBeenCalledOnce()
+      expect(deadLetterQueue.messages).toMatchObject([{ data: '{', attempts: 1 }])
     })
 
     it('should send to DLQ after max retries', async () => {

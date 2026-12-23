@@ -53,6 +53,8 @@ export interface EvalSummary {
   /** Null if there is no score */
   avgScore: number | null
   byModel: Record<string, { avgScore: number | null; count: number }>
+  /** How often a scorer failed. The averages leave these out. */
+  failedScorers: number
   totalCost: number
   totalTime: number
 }
@@ -76,7 +78,7 @@ export interface RunEvalOptions<TInput, TOutput, TExpected> {
   concurrency?: number
   /** Custom output function for progress reporting (defaults to logger.info) */
   output?: EvalOutputFn
-  /** Whether to suppress progress output (defaults to false) */
+  /** Whether to suppress progress output (defaults to false). Failed scorers are still told. */
   quiet?: boolean
 }
 
@@ -85,6 +87,9 @@ function averageOf(scores: Array<number | null>): number | null {
   const known = scores.filter((score) => score !== null)
   return known.length > 0 ? known.reduce((sum, score) => sum + score, 0) / known.length : null
 }
+
+const countFailed = (scores: EvalScore[]): number =>
+  scores.filter(({ score }) => score === null).length
 
 /** A score from 0 to 1 for people */
 export const formatScore = (score: number | null, digits = 1): string =>
@@ -98,7 +103,8 @@ export async function runEval<TInput, TOutput, TExpected>(
   options: RunEvalOptions<TInput, TOutput, TExpected>
 ): Promise<EvalSummary> {
   const { name, cases, task, scorers, concurrency = 3, quiet = false } = options
-  const log = quiet ? () => {} : options.output ?? defaultOutput
+  const output = options.output ?? defaultOutput
+  const log = quiet ? () => {} : output
 
   // Get models to test
   const variantOptions: { tiers?: ModelTier[]; providers?: string[] } = {}
@@ -175,15 +181,18 @@ export async function runEval<TInput, TOutput, TExpected>(
             : 0
 
           const avgScore = averageOf(scores.map((each) => each.score))
+          const failed = countFailed(scores)
           const symbol =
             avgScore === null
               ? 'NONE'
-              : avgScore >= 0.8
+              : avgScore >= 0.8 && failed === 0
               ? 'PASS'
               : avgScore >= 0.5
               ? 'WARN'
               : 'FAIL'
-          const score = formatScore(avgScore, 0)
+          const score =
+            formatScore(avgScore, 0) +
+            (failed > 0 ? ` (${failed} of ${scores.length} scorers failed)` : '')
           log(`   ${symbol} ${job.model.name} | ${job.case.name} | ${score} | ${latencyMs}ms`)
 
           return {
@@ -218,6 +227,8 @@ export async function runEval<TInput, TOutput, TExpected>(
   const totalCost = results.reduce((sum, r) => sum + r.cost, 0)
   const avgScore = averageOf(results.flatMap((r) => r.scores.map((each) => each.score)))
 
+  const failedScorers = countFailed(results.flatMap((r) => r.scores))
+
   // Group by model. Each case counts the same.
   const byModel: EvalSummary['byModel'] = {}
   for (const id of new Set(results.map((r) => r.model.id))) {
@@ -230,6 +241,10 @@ export async function runEval<TInput, TOutput, TExpected>(
   log('')
   log(`Results:`)
   log(`   Overall: ${formatScore(avgScore)}`)
+  if (failedScorers > 0) {
+    // The averages can look good without them
+    output(`   ${quiet ? `${name}: ` : ''}Failed scorers: ${failedScorers}, not in the averages`)
+  }
   log(`   Time: ${(totalTime / 1000).toFixed(1)}s`)
   log(`   Cost: $${totalCost.toFixed(4)}`)
   log('')
@@ -243,6 +258,7 @@ export async function runEval<TInput, TOutput, TExpected>(
     results,
     avgScore,
     byModel,
+    failedScorers,
     totalCost,
     totalTime,
   }

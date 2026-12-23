@@ -39,6 +39,7 @@ import {
   type ResultRules,
 } from './ai-promise.js'
 import { generateObject, generateText } from './generate.js'
+import { LISTS_SCHEMA, listsFrom } from './lists.js'
 import { jsonText, Later, orLater, promisesIn, settle } from './prompt.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
@@ -217,10 +218,7 @@ async function generateListsContent(
 ): Promise<Record<string, string[]>> {
   const result = await generateObject({
     model,
-    schema: {
-      categories: ['Category names as strings'],
-      data: 'JSON string containing the categorized lists',
-    },
+    schema: LISTS_SCHEMA,
     prompt: `Generate categorized lists for: ${prompt}\n\nFirst identify appropriate category names, then provide the lists as a JSON object.`,
     system:
       options.system ||
@@ -228,20 +226,7 @@ async function generateListsContent(
     ...(options.temperature !== undefined && { temperature: options.temperature }),
     ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   })
-  const { data } = result.object as { data: string }
-  let lists: unknown
-  try {
-    lists = JSON.parse(data)
-  } catch {
-    // Reported below
-  }
-  const isLists =
-    typeof lists === 'object' &&
-    lists !== null &&
-    !Array.isArray(lists) &&
-    Object.values(lists).every(Array.isArray)
-  if (!isLists) throw new Error(`The model gave no lists in JSON, but: ${data.slice(0, 200)}`)
-  return lists as Record<string, string[]>
+  return listsFrom(result.object)
 }
 
 async function generateBooleanContent(
@@ -551,6 +536,11 @@ export const research = createAITemplateFunction<{
   findings: string[]
   sources: string[]
 }>('object', {
+  baseSchema: {
+    summary: 'Summary of the research',
+    findings: ['List of findings'],
+    sources: ['List of sources'],
+  },
   system: 'You are a research analyst. Provide thorough research.',
 })
 

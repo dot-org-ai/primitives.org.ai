@@ -183,6 +183,34 @@ const NORMAL_END =
   /^(stop|end_turn|stop_sequence|finish|finished|stop_criteria_met|complete|completed)$/i
 
 /**
+ * Where the text is no answer, or only a part of one: a filter or a guardrail of the provider blocked it,
+ * or Claude refused. The text can be the message of the guardrail.
+ */
+const BLOCKED =
+  /^(content_filter(ed)?|guardrail_intervened|refusal|(image_)?(safety|recitation|prohibited_content)|blocklist|spii)$/i
+
+/** Where a model wrote something that the provider cannot read, such as `malformed_model_output` */
+const MALFORMED = /^malformed_/i
+
+/** A part of an answer. Thinking has another `type`, the mark `thought`, or no `text`. */
+export interface AnswerPart {
+  type?: string
+  text?: string
+  thought?: boolean
+}
+
+/** The text in all parts of an answer, without the thinking. Undefined if no part has a text. */
+export function joinedText(
+  content: string | AnswerPart[] | null | undefined
+): string | null | undefined {
+  if (!Array.isArray(content)) return content
+  const texts = content
+    .filter(({ type = 'text', thought }) => type === 'text' && !thought)
+    .flatMap(({ text }) => text ?? [])
+  return texts.length > 0 ? texts.join('') : undefined
+}
+
+/**
  * The text of an answer. Models can answer with nothing, for example when there is no problem to report:
  * then the answer has its place in the response (`isThere`) and a normal end, but no text.
  */
@@ -199,24 +227,38 @@ export function textOf(
  * keeps what there is. Providers call this `length`, `max_tokens`, `MAX_TOKENS` or `LENGTH`. Claude
  * also stops when its context window is full.
  *
- * A result without an answer fails too: the model refused, or the response has a form that the adapter
+ * A result without an answer fails too: the model refused, a filter blocked the answer, or the response has a form that the adapter
  * does not know. An empty text with a normal end is an answer, unless there is a schema.
  */
 export function checkAnswer(
   result: BatchResult,
   stopReason: string | null | undefined,
-  options: { maxTokens?: number | undefined; hasSchema?: boolean; refusal?: string | null } = {}
+  options: {
+    maxTokens?: number | undefined
+    hasSchema?: boolean
+    refusal?: string | null
+    /** A guardrail masked values in the text, such as names, and blocked nothing, so this is an answer */
+    isOnlyMasked?: boolean
+  } = {}
 ): BatchResult {
-  const { maxTokens, hasSchema, refusal } = options
+  const { maxTokens, hasSchema, refusal, isOnlyMasked } = options
   const isFull = stopReason === CONTEXT_FULL
   if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) {
-    if (refusal) return { ...result, status: 'failed', error: `The model refused: ${refusal}` }
+    const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
+    const failed = (error: string): BatchResult => ({ ...result, status: 'failed', error })
+    if (refusal) return failed(`The model refused: ${refusal}`)
+    if (isOnlyMasked && result.result) return result
+    if (BLOCKED.test(stopReason ?? '')) {
+      // Bedrock says the same when a guardrail only masked values
+      const who = stopReason === 'guardrail_intervened' ? ' or changed by a guardrail' : ''
+      return failed(`The answer was blocked${who}${why}`)
+    }
+    if (MALFORMED.test(stopReason ?? '')) return failed(`The model gave a malformed answer${why}`)
     // Without any reason, an empty text stays an answer
     const isBadlyEmpty =
       result.result === '' && (hasSchema || (!!stopReason && !NORMAL_END.test(stopReason)))
     if (result.result !== undefined && !isBadlyEmpty) return result
-    const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
-    return { ...result, status: 'failed', error: `${NO_ANSWER}${why}` }
+    return failed(`${NO_ANSWER}${why}`)
   }
   const cutOff = isFull ? CONTEXT_FULL : 'length'
   return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }

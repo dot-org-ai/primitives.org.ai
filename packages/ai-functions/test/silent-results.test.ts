@@ -33,7 +33,7 @@ describe('categorized lists', () => {
     expect(await lists('{"pros":["a"],"cons":[]}')).toEqual({ pros: ['a'], cons: [] })
   })
 
-  it.each(['pros: a, b', '{"pros":["a"', '{"pros":"a"}', 'null', '["a"]'])(
+  it.each(['pros: a, b', '{"pros":["a"', '{"pros":"a"}', 'null', '["a"]', '{}'])(
     'fail when the model gave %s',
     async (data) => {
       await expect(lists(data)).rejects.toThrow(`The model gave no lists in JSON, but: ${data}`)
@@ -52,8 +52,14 @@ it.each(['google', undefined] as const)('a batch in memory names the provider %s
 describe('runEval()', () => {
   const output = vi.fn()
   beforeEach(() => output.mockClear())
-  const run = (scorer: () => number, second?: () => number, task = async () => 'x') =>
+  const run = (
+    scorer: () => number,
+    second?: () => number,
+    task = async () => 'x',
+    quiet = false
+  ) =>
     runEval({
+      quiet,
       name: 'e',
       cases: [{ name: 'c', input: 1 }],
       models: [{ id: 'm', name: 'M' } as EvalModel],
@@ -75,7 +81,19 @@ describe('runEval()', () => {
       { name: 'a', score: null, error: 'Error: no key' },
       { name: 'b', score: 1 },
     ])
-    expect(output.mock.calls.join('\n')).toContain('Scorer a: Error: no key')
+    expect(summary.failedScorers).toBe(1)
+    const text = output.mock.calls.join('\n')
+    expect(text).toContain('Scorer a: Error: no key')
+    expect(text).toContain('WARN M | c | 100% (1 of 2 scorers failed)')
+    expect(text).toContain('Failed scorers: 1, not in the averages')
+  })
+
+  it('says also with `quiet` that scorers failed, but not that none did', async () => {
+    await run(broken, undefined, undefined, true)
+    expect(output.mock.calls).toEqual([['   e: Failed scorers: 1, not in the averages']])
+    output.mockClear()
+    expect(await run(() => 1, undefined, undefined, true)).toMatchObject({ failedScorers: 0 })
+    expect(output).not.toHaveBeenCalled()
   })
 
   it('has no score when all scorers failed', async () => {

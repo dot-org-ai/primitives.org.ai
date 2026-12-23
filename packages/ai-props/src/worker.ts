@@ -86,7 +86,7 @@ import {
   getConfig,
   resetConfig,
 } from './generate.js'
-import type { MemoryPropsCache } from './cache.js'
+import type { MemoryPropsCache, PropsCacheKeyOptions } from './cache.js'
 import { createCacheKey, getDefaultCache, configureCache, clearCache } from './cache.js'
 import {
   validateProps,
@@ -145,8 +145,12 @@ export class PropsServiceCore extends RpcTarget {
    *
    * @throws {Error} If props are not in cache
    */
-  getSync<T = Record<string, unknown>>(schema: PropSchema, context?: Record<string, unknown>): T {
-    return getPropsSync<T>(schema, context)
+  getSync<T = Record<string, unknown>>(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): T {
+    return getPropsSync<T>(schema, context, options)
   }
 
   /**
@@ -239,10 +243,14 @@ export class PropsServiceCore extends RpcTarget {
   }
 
   /**
-   * Create a cache key from schema and context
+   * Create a cache key from the schema, the context, and what else goes to the model
    */
-  createCacheKey(schema: PropSchema, context?: Record<string, unknown>): string {
-    return createCacheKey(schema, context)
+  createCacheKey(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): string {
+    return createCacheKey(schema, context, options)
   }
 
   /**

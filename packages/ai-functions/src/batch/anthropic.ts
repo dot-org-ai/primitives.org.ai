@@ -22,6 +22,7 @@ import {
   registerBatchAdapter,
   checkAnswer,
   jsonLines,
+  joinedText,
   textOf,
   tryParseJson,
   usageOf,
@@ -281,13 +282,12 @@ function parseAnthropicResult(line: string): BatchResult {
   if (result.result.type === 'succeeded' && result.result.message) {
     const message = result.result.message
     const toolUse = message.content.find((c) => c.type === 'tool_use')
-    const textContent = message.content.find((c) => c.type === 'text')
 
     let extractedResult: unknown
     if (toolUse?.input) {
       extractedResult = toolUse.input
     } else {
-      extractedResult = tryParseJson(textOf(textContent?.text, true, message.stop_reason))
+      extractedResult = tryParseJson(textOf(joinedText(message.content), true, message.stop_reason))
     }
 
     return checkAnswer(
