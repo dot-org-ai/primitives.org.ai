@@ -774,8 +774,14 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
     it('supports quorum threshold option', async () => {
       const task = await core.consensus(workerIds, 'vote', { proposal: 'test' }, { quorum: 2 })
 
-      expect(task).toBeDefined()
-      // Quorum of 2 out of 3 workers
+      // Quorum of 2 out of 3 workers, for whoever counts the votes
+      expect(task.quorum).toBe(2)
+      expect(await core.getTaskStatus(task.id)).toMatchObject({ quorum: 2 })
+    })
+
+    it.each([0, 4, 1.5, NaN])('refuses the quorum %s of 3 workers', async (quorum) => {
+      await expect(core.consensus(workerIds, 'vote', {}, { quorum })).rejects.toThrow(/quorum/)
+      expect(await core.receive(workerIds[0]!)).toEqual([])
     })
   })
 

@@ -137,12 +137,18 @@ interface CoordinationTask<T = unknown> {
   status: 'pending' | 'running' | 'completed' | 'failed'
   result?: T | undefined
   errors?: Error[] | undefined
+  /** How many workers must agree, if `consensus()` got a quorum. Without one, all must. */
+  quorum?: number
 }
 
 /**
  * Consensus options
  */
 interface ConsensusOptions {
+  /**
+   * How many workers must agree, from 1 to all of them. The task records it for whoever
+   * counts the votes, because the service does not count them.
+   */
   quorum?: number
 }
 
@@ -426,7 +432,8 @@ export class WorkerStateDO extends DurableObject<Env> {
     type: CoordinationTask['type'],
     workerIds: string[],
     message: { type: string; payload: T },
-    fromId?: string
+    fromId?: string,
+    quorum?: number
   ): Promise<Answer<CoordinationTask<T>>> {
     if (workerIds.length === 0) {
       return {
@@ -438,6 +445,7 @@ export class WorkerStateDO extends DurableObject<Env> {
       type,
       workers: workerIds,
       status: 'running',
+      ...(quorum !== undefined && { quorum }),
     }
     if (fromId !== undefined) {
       await this.#put([[`task:${task.id}`, task]])
@@ -600,15 +608,23 @@ export class DigitalWorkersServiceCore extends RpcTarget {
     return accepted(await owner.coordinate('race', workerIds, { type, payload }))
   }
 
-  /** Create a consensus task (all must agree) */
+  /** Create a consensus task (all must agree, or as many as the quorum says) */
   async consensus<T = unknown>(
     workerIds: string[],
     type: string,
     payload: T,
-    _options: ConsensusOptions = {}
+    options: ConsensusOptions = {}
   ): Promise<CoordinationTask<T>> {
     const owner = await this.#owner()
-    return accepted(await owner.coordinate('consensus', workerIds, { type, payload }))
+    const { quorum } = options
+    if (
+      quorum !== undefined &&
+      !(Number.isInteger(quorum) && quorum >= 1 && quorum <= workerIds.length)
+    ) {
+      throw new RangeError(`quorum must be from 1 to the number of workers, but is ${quorum}`)
+    }
+    const message = { type, payload }
+    return accepted(await owner.coordinate('consensus', workerIds, message, undefined, quorum))
   }
 
   /** Get coordination task status */
