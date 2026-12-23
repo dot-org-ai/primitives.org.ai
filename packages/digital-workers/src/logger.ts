@@ -91,3 +91,27 @@ export function createConsoleLogger(): Logger {
     error: (msg, error, meta) => console.error(`[ERROR] ${msg}`, error ?? '', meta ?? ''),
   }
 }
+
+/**
+ * A logger whose failure, also a later one, changes nothing for the code that logs.
+ *
+ * @internal
+ */
+export function safeLogger(logger: Logger): Logger {
+  const safely =
+    <A extends unknown[]>(log: (...args: A) => unknown) =>
+    (...args: A): void => {
+      try {
+        // An async logger. Without this, its failure ends a Node process.
+        Promise.resolve(log(...args)).catch(() => {})
+      } catch {
+        // There is nowhere else to report it
+      }
+    }
+  return {
+    debug: safely((msg: string, meta?: object) => logger.debug(msg, meta)),
+    info: safely((msg: string, meta?: object) => logger.info(msg, meta)),
+    warn: safely((msg: string, meta?: object) => logger.warn(msg, meta)),
+    error: safely((msg: string, error?: Error, meta?: object) => logger.error(msg, error, meta)),
+  }
+}

@@ -39,6 +39,8 @@ import {
   type ScopeGrant,
   type ScopeOwners,
 } from 'digital-objects/scope'
+import { fits } from './answer-schema.js'
+import { numbered } from './options.js'
 import type { WorkerType } from './types.js'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
@@ -203,13 +205,16 @@ interface DecisionResult {
   jobId: string
 }
 
-/** The JSON object or array in a text, or null if there is none */
-function parseJson(text: string): Record<string, unknown> | null {
-  try {
-    return JSON.parse(text.match(/\{[\s\S]*\}|\[[\s\S]*\]/)?.[0] ?? 'null')
-  } catch {
-    return null
+/** The JSON that a text is, or the object or array in it. `undefined` if there is none. */
+function parseJson(text: string): unknown {
+  for (const json of [text, text.match(/\{[\s\S]*\}|\[[\s\S]*\]/)?.[0]]) {
+    try {
+      if (json !== undefined) return JSON.parse(json)
+    } catch {
+      // Try the next one
+    }
   }
+  return undefined
 }
 
 /**
@@ -679,20 +684,15 @@ export class DigitalWorkersServiceCore extends RpcTarget {
       throw new Error('At least two options are required for a decision')
     }
 
-    // Format options for the prompt
-    const optionStrings = choices.map((opt, i) => {
-      if (typeof opt === 'string') {
-        return `${i}. ${opt}`
-      } else {
-        return `${i}. ${opt.label ?? opt.id ?? JSON.stringify(opt)}`
-      }
-    })
+    const labels = choices.map((opt) =>
+      typeof opt === 'string' ? opt : opt.label ?? opt.id ?? opt
+    )
 
     // Build prompt
     let prompt = `You are a decision-making assistant. Given the following options, choose the best one and explain your reasoning.
 
 Options:
-${optionStrings.join('\n')}
+${numbered(labels)}
 `
 
     if (context) {
@@ -714,12 +714,15 @@ Please respond in the following JSON format:
 
 Respond only with valid JSON.`
 
-    const reply = parseJson(await this.#askModel('decide()', prompt)) as {
-      choice_index?: unknown
-      reasoning?: unknown
-      confidence?: unknown
-      scores?: unknown
-    } | null
+    const reply = parseJson(await this.#askModel('decide()', prompt)) as
+      | {
+          choice_index?: unknown
+          reasoning?: unknown
+          confidence?: unknown
+          scores?: unknown
+        }
+      | null
+      | undefined
     const index = reply?.choice_index
     const choice = typeof index === 'number' ? choices[index] : undefined
     if (
@@ -767,7 +770,7 @@ Respond only with valid JSON.`
    * Ask AI a question (stateless action)
    *
    * Uses the AI binding to answer questions with optional context and schema. Throws when
-   * there is no binding, or when the AI fails or its answer to a schema is not JSON.
+   * there is no binding, or when the AI fails or its answer does not fit the schema.
    * Does not require a spawned worker.
    *
    * @param question - The question to ask
@@ -810,8 +813,11 @@ Respond only with valid JSON.`
 
     if (schema) {
       const value = parseJson(answer)
-      if (value === null) throw new Error('askAI() failed: the AI gave no valid JSON')
-      return value
+      if (value === undefined) throw new Error('askAI() failed: the AI gave no valid JSON')
+      if (!fits(value, schema)) {
+        throw new Error('askAI() failed: the answer of the AI does not fit the schema')
+      }
+      return value as Record<string, unknown>
     }
 
     // Handle tracking

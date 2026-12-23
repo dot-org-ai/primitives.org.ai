@@ -297,6 +297,14 @@ describe('Agent', () => {
       expect(typeof agent.is).toBe('function')
     })
 
+    it('says that notify() sent nothing', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const role = Role({ name: 'R', description: 'R', skills: [] })
+      const result = await Agent({ name: 'A', role }).notify('Hi')
+      expect(result).toEqual({ sent: false, notes: expect.stringMatching(/console/) })
+      log.mockRestore()
+    })
+
     it('has notify method', () => {
       const role = Role({
         name: 'Assistant',

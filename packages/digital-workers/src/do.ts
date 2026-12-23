@@ -131,11 +131,13 @@ export async function doTask<T = unknown>(
     if (dispatcher && dispatcher.do) {
       const startTime = Date.now()
       try {
-        const out = await dispatcher.do<T>({
+        const doing = dispatcher.do<T>({
           task,
           ...(options.context !== undefined && { context: options.context }),
           ...(options.timeout !== undefined && { timeout: options.timeout }),
         })
+        const late = `No result within ${options.timeout} ms. The worker may still do the task.`
+        const out = await withinTime(doing, options.timeout, late)
         return {
           result: out.result,
           success: true,

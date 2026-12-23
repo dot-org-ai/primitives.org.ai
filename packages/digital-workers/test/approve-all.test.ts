@@ -42,3 +42,24 @@ it('is approved when everybody approved', async () => {
   expect(result).toMatchObject({ approved: true, notes: 'All approvers approved' })
   expect(result.pending).toBeUndefined()
 })
+
+it('prefers a request that was sent, and names who could not be reached', async () => {
+  const tim: Worker = { ...base, id: 'tim', name: 'Tim', contacts: { email: 'tim@example.com' } }
+  const result = await all(tim, waiting)
+  expect(result.pending).toEqual(result.approvals[1]?.pending)
+  expect(result.notes).toBe('1 pending, not reached: Tim (no transport is registered for email)')
+  expect((await all(tim)).pending).toMatchObject({ sent: false })
+  expect((await all(answers('ann', false), tim)).notes).toBe(
+    '1 rejection(s), not reached: Tim (no transport is registered for email)'
+  )
+})
+
+it('does not count a default as the rejection of a person', async () => {
+  const bot = answers('bot', false)
+  bot.dispatch!.approve = async () => ({ approved: false, byDefault: true })
+  const result = await all(bot, answers('ann', true))
+  expect(result).toMatchObject({ approved: false, byDefault: true, notes: '1 by default' })
+  const refused = await all(bot, answers('ann', false))
+  expect(refused.notes).toBe('1 rejection(s), 1 by default')
+  expect(refused.byDefault).toBeUndefined()
+})

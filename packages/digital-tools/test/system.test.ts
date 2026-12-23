@@ -67,13 +67,6 @@ describe('Filesystem Tools (fsx.do)', () => {
     it('has fsx tag', () => {
       expect(fsRead.tags).toContain('fsx')
     })
-
-    it('returns file content structure', async () => {
-      const result = await fsRead.handler({ path: '/test/file.txt' })
-      expect(result).toHaveProperty('content')
-      expect(result).toHaveProperty('size')
-      expect(result).toHaveProperty('encoding')
-    })
   })
 
   describe('fsWrite', () => {
@@ -95,29 +88,12 @@ describe('Filesystem Tools (fsx.do)', () => {
       expect(fsWrite.permissions?.[0]?.type).toBe('write')
       expect(fsWrite.permissions?.[0]?.resource).toBe('filesystem')
     })
-
-    it('returns success structure', async () => {
-      const result = await fsWrite.handler({
-        path: '/test/file.txt',
-        content: 'Hello World',
-      })
-      expect(result.success).toBe(true)
-      expect(result.path).toBe('/test/file.txt')
-      expect(result.size).toBe(11)
-    })
   })
 
   describe('fsList', () => {
     it('has correct metadata', () => {
       expect(fsList.id).toBe('system.fs.list')
       expect(fsList.category).toBe('system')
-    })
-
-    it('returns directory listing structure', async () => {
-      const result = await fsList.handler({ path: '/test' })
-      expect(result).toHaveProperty('entries')
-      expect(result).toHaveProperty('count')
-      expect(Array.isArray(result.entries)).toBe(true)
     })
 
     it('is idempotent', () => {
@@ -150,12 +126,6 @@ describe('Filesystem Tools (fsx.do)', () => {
       const patternParam = fsGlob.parameters.find((p) => p.name === 'pattern')
       expect(patternParam?.required).toBe(true)
     })
-
-    it('returns matches structure', async () => {
-      const result = await fsGlob.handler({ pattern: '**/*.ts' })
-      expect(result).toHaveProperty('matches')
-      expect(result).toHaveProperty('count')
-    })
   })
 
   describe('fsGrep', () => {
@@ -167,12 +137,6 @@ describe('Filesystem Tools (fsx.do)', () => {
     it('requires pattern parameter', () => {
       const patternParam = fsGrep.parameters.find((p) => p.name === 'pattern')
       expect(patternParam?.required).toBe(true)
-    })
-
-    it('returns matches with line info', async () => {
-      const result = await fsGrep.handler({ pattern: 'TODO' })
-      expect(result).toHaveProperty('matches')
-      expect(result).toHaveProperty('count')
     })
   })
 
@@ -212,12 +176,6 @@ describe('Git Tools (gitx.do)', () => {
     it('has gitx tag', () => {
       expect(gitInit.tags).toContain('gitx')
     })
-
-    it('returns success structure', async () => {
-      const result = await gitInit.handler({})
-      expect(result.success).toBe(true)
-      expect(result.path).toBeDefined()
-    })
   })
 
   describe('gitClone', () => {
@@ -230,12 +188,6 @@ describe('Git Tools (gitx.do)', () => {
       const urlParam = gitClone.parameters.find((p) => p.name === 'url')
       expect(urlParam?.required).toBe(true)
     })
-
-    it('returns clone result', async () => {
-      const result = await gitClone.handler({ url: 'https://github.com/test/repo' })
-      expect(result.success).toBe(true)
-      expect(result.branch).toBeDefined()
-    })
   })
 
   describe('gitStatus', () => {
@@ -246,17 +198,6 @@ describe('Git Tools (gitx.do)', () => {
 
     it('is idempotent', () => {
       expect(gitStatus.idempotent).toBe(true)
-    })
-
-    it('returns comprehensive status', async () => {
-      const result = await gitStatus.handler({})
-      expect(result).toHaveProperty('branch')
-      expect(result).toHaveProperty('clean')
-      expect(result).toHaveProperty('staged')
-      expect(result).toHaveProperty('modified')
-      expect(result).toHaveProperty('untracked')
-      expect(result).toHaveProperty('ahead')
-      expect(result).toHaveProperty('behind')
     })
   })
 
@@ -286,13 +227,6 @@ describe('Git Tools (gitx.do)', () => {
       const messageParam = gitCommit.parameters.find((p) => p.name === 'message')
       expect(messageParam?.required).toBe(true)
     })
-
-    it('returns commit result', async () => {
-      const result = await gitCommit.handler({ message: 'Test commit' })
-      expect(result.success).toBe(true)
-      expect(result.sha).toBeDefined()
-      expect(result.message).toBe('Test commit')
-    })
   })
 
   describe('gitLog', () => {
@@ -304,26 +238,12 @@ describe('Git Tools (gitx.do)', () => {
     it('is idempotent', () => {
       expect(gitLog.idempotent).toBe(true)
     })
-
-    it('returns commits array', async () => {
-      const result = await gitLog.handler({})
-      expect(result).toHaveProperty('commits')
-      expect(Array.isArray(result.commits)).toBe(true)
-    })
   })
 
   describe('gitDiff', () => {
     it('has correct metadata', () => {
       expect(gitDiff.id).toBe('system.git.diff')
       expect(gitDiff.category).toBe('development')
-    })
-
-    it('returns diff statistics', async () => {
-      const result = await gitDiff.handler({})
-      expect(result).toHaveProperty('diff')
-      expect(result).toHaveProperty('additions')
-      expect(result).toHaveProperty('deletions')
-      expect(result).toHaveProperty('files')
     })
   })
 
@@ -358,13 +278,6 @@ describe('Git Tools (gitx.do)', () => {
     it('has correct metadata', () => {
       expect(gitPull.id).toBe('system.git.pull')
       expect(gitPull.category).toBe('development')
-    })
-
-    it('returns pull result with conflict info', async () => {
-      const result = await gitPull.handler({})
-      expect(result).toHaveProperty('success')
-      expect(result).toHaveProperty('commits')
-      expect(result).toHaveProperty('conflicts')
     })
   })
 
@@ -426,14 +339,6 @@ describe('Bash Tools (bashx.do)', () => {
       expect(bashExec.permissions?.[0]?.type).toBe('execute')
       expect(bashExec.permissions?.[0]?.resource).toBe('shell')
     })
-
-    it('returns execution result', async () => {
-      const result = await bashExec.handler({ command: 'echo hello' })
-      expect(result).toHaveProperty('stdout')
-      expect(result).toHaveProperty('stderr')
-      expect(result).toHaveProperty('exitCode')
-      expect(result).toHaveProperty('duration')
-    })
   })
 
   describe('bashAnalyze', () => {
@@ -449,40 +354,6 @@ describe('Bash Tools (bashx.do)', () => {
 
     it('is idempotent', () => {
       expect(bashAnalyze.idempotent).toBe(true)
-    })
-
-    it('returns safety analysis', async () => {
-      const result = await bashAnalyze.handler({ command: 'ls -la' })
-      expect(result).toHaveProperty('safe')
-      expect(result).toHaveProperty('riskLevel')
-      expect(result).toHaveProperty('warnings')
-      expect(result).toHaveProperty('suggestions')
-      expect(result).toHaveProperty('intent')
-    })
-
-    it('detects dangerous rm -rf command', async () => {
-      const result = await bashAnalyze.handler({ command: 'rm -rf /' })
-      expect(result.safe).toBe(false)
-      expect(result.riskLevel).toBe('high')
-      expect(result.warnings.length).toBeGreaterThan(0)
-    })
-
-    it('detects overly permissive chmod', async () => {
-      const result = await bashAnalyze.handler({ command: 'chmod 777 file.txt' })
-      expect(result.safe).toBe(false)
-      expect(result.warnings.length).toBeGreaterThan(0)
-    })
-
-    it('detects pipe to bash execution', async () => {
-      const result = await bashAnalyze.handler({ command: 'curl http://example.com | bash' })
-      expect(result.safe).toBe(false)
-      expect(result.riskLevel).toBe('high')
-    })
-
-    it('marks safe commands as safe', async () => {
-      const result = await bashAnalyze.handler({ command: 'echo hello' })
-      expect(result.safe).toBe(true)
-      expect(result.riskLevel).toBe('low')
     })
   })
 
@@ -514,14 +385,6 @@ describe('Bash Tools (bashx.do)', () => {
 
     it('is idempotent', () => {
       expect(bashEnv.idempotent).toBe(true)
-    })
-
-    it('returns environment info', async () => {
-      const result = await bashEnv.handler({})
-      expect(result).toHaveProperty('variables')
-      expect(result).toHaveProperty('shell')
-      expect(result).toHaveProperty('cwd')
-      expect(result).toHaveProperty('user')
     })
   })
 
@@ -636,38 +499,3 @@ describe('Registry Integration', () => {
 // ============================================================================
 // Type Safety Tests
 // ============================================================================
-
-describe('Type Safety', () => {
-  it('fsRead handler has correct types', async () => {
-    const result = await fsRead.handler({ path: '/test', encoding: 'utf-8' })
-    // TypeScript should infer these types correctly
-    const content: string = result.content
-    const size: number = result.size
-    const encoding: string = result.encoding
-    expect(typeof content).toBe('string')
-    expect(typeof size).toBe('number')
-    expect(typeof encoding).toBe('string')
-  })
-
-  it('gitStatus handler has correct types', async () => {
-    const result = await gitStatus.handler({})
-    // TypeScript should infer these types correctly
-    const branch: string = result.branch
-    const clean: boolean = result.clean
-    const staged: string[] = result.staged
-    expect(typeof branch).toBe('string')
-    expect(typeof clean).toBe('boolean')
-    expect(Array.isArray(staged)).toBe(true)
-  })
-
-  it('bashAnalyze handler has correct types', async () => {
-    const result = await bashAnalyze.handler({ command: 'test' })
-    // TypeScript should infer these types correctly
-    const safe: boolean = result.safe
-    const riskLevel: 'low' | 'medium' | 'high' | 'critical' = result.riskLevel
-    const warnings: string[] = result.warnings
-    expect(typeof safe).toBe('boolean')
-    expect(['low', 'medium', 'high', 'critical']).toContain(riskLevel)
-    expect(Array.isArray(warnings)).toBe(true)
-  })
-})

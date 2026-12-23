@@ -21,6 +21,7 @@
  */
 
 import { generateObject, type AIGenerateOptions, type SimpleSchema } from 'ai-functions'
+import { CHOICE_INDEX, numbered, optionAt } from 'digital-workers/options'
 
 /**
  * The default response schema used by `ask` when the caller supplies none.
@@ -196,6 +197,30 @@ export async function runDecide<T extends string>(
     confidence: number
   }
   return response.decision
+}
+
+/**
+ * Like `runDecide`, for options that are not all text. The model gives the number of an
+ * option, and the option itself is returned.
+ */
+export async function runDecideByNumber<T>(
+  options: T[],
+  context?: string,
+  settings?: AIGenerateOptions
+): Promise<T> {
+  const result = await generateObject({
+    ...buildDecideGenerateOptions([], context, settings),
+    schema: {
+      choiceIndex: CHOICE_INDEX,
+      reasoning: 'Reasoning for this decision',
+      confidence: 'Confidence level 0-100 (number)',
+    },
+    prompt: `Make a decision between these options:\n${numbered(options)}\n\nContext: ${
+      context || 'No additional context'
+    }`,
+  })
+  const { choiceIndex } = result.object as { choiceIndex?: unknown }
+  return optionAt(options, choiceIndex, 'The agent')
 }
 
 // ---- generate --------------------------------------------------------------

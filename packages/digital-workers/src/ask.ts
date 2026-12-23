@@ -24,7 +24,7 @@
  * @module
  */
 
-import { askOverChannels } from './channels.js'
+import { askOverChannels, tookTooLong } from './channels.js'
 import { generateRequestId } from './utils/id.js'
 import { generateObject } from 'ai-functions'
 import type { SimpleSchema } from 'ai-functions'
@@ -40,7 +40,7 @@ import type {
   AskOptions,
   Contacts,
 } from './types.js'
-import { checkDelay } from './delay.js'
+import { checkDelay, withinTime } from './delay.js'
 import {
   channelToTransport,
   resolveAddress,
@@ -140,15 +140,19 @@ async function askWith<T>(
 
   // The same ID on every channel, because one that failed may still have delivered it
   const requestId = generateRequestId('ask')
-  const response = await askOverChannels(via, contacts, (channel) =>
-    sendQuestion<T>(channel, question, contacts, transports, {
-      ...(schema !== undefined && { schema }),
-      ...(timeout !== undefined && { timeout }),
-      ...(context !== undefined && { context }),
-      recipient,
-      choices,
-      requestId,
-    })
+  const response = await askOverChannels('to ask', via, contacts, (channel) =>
+    withinTime(
+      sendQuestion<T>(channel, question, contacts, transports, {
+        ...(schema !== undefined && { schema }),
+        ...(timeout !== undefined && { timeout }),
+        ...(context !== undefined && { context }),
+        recipient,
+        choices,
+        requestId,
+      }),
+      timeout,
+      tookTooLong(channel, timeout)
+    )
   )
 
   return {

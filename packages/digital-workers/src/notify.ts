@@ -147,7 +147,10 @@ export async function sendNotification(
   if (needsTransport) {
     const deliverable = deliverableChannels(contacts, transports)
     if (!(fallback ? deliverable.length : channels.some((c) => deliverable.includes(c)))) {
-      throw new Error(unreachable('notify', resolved, channels))
+      const reason = channels.length
+        ? `no transport is registered for ${channels.join(' or ')}`
+        : 'it has no contact for the channel'
+      throw new Error(unreachable('notify', resolved, reason))
     }
   }
 
@@ -423,11 +426,8 @@ function deliverableChannels(contacts: Contacts, transports: Transports): Contac
 }
 
 /** Why a target cannot be reached */
-export function unreachable(verb: string, target: ActionTarget, channels: ContactChannel[]) {
+export function unreachable(verb: string, target: ActionTarget, reason: string) {
   const id = typeof target === 'string' ? target : target.id
-  const reason = channels.length
-    ? `no transport is registered for ${channels.join(' or ')}`
-    : 'it has no contact for the channel'
   return `Cannot ${verb} '${id}': ${reason}. Nothing was sent.`
 }
 

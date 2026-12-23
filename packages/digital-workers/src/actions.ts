@@ -314,7 +314,7 @@ export async function ask<T = string>(
   const result = await askWorker<T>(target, question, options)
   const { pending, via } = result
   if (!pending) return result
-  if (!pending.sent) throw new Error(unreachable('ask', target, via ? [via] : []))
+  if (!pending.sent) throw new Error(unreachable('ask', target, pending.reason ?? 'no channel'))
   return { answer: undefined as T, pending, ...(via && { via }) }
 }
 
@@ -334,7 +334,8 @@ export async function approve(
   const result = await requestApproval(request, target, options)
   const { pending, via, notes } = result
   if (!pending) return result
-  if (!pending.sent) throw new Error(unreachable('get approval from', target, via ? [via] : []))
+  if (!pending.sent)
+    throw new Error(unreachable('get approval from', target, pending.reason ?? 'no channel'))
   return { approved: false, pending, ...(notes && { notes }), ...(via && { via }) }
 }
 
