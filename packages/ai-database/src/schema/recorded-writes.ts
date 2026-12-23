@@ -8,13 +8,16 @@
  *
  * Undo deletes a record only with proof that this creation wrote it, and otherwise leaves it and
  * reports it. The proof is one of:
- * - The id is new: the provider or generateId() made it for this creation.
+ * - The id is new: generateId() made it for this creation.
  * - The provider has undoCreate(), which compares the stored record with the created one.
+ *
+ * A write that rejects can be stored all the same, for example if its answer was lost. So it is
+ * recorded before it starts, and undo then looks at what the store holds.
  *
  * @packageDocumentation
  */
 
-import { EntityAlreadyExistsError } from '../errors.js'
+import { EntityAlreadyExistsError, isEntityExistsError } from '../errors.js'
 import { acceptStored } from '../validation.js'
 import type { DBProvider } from './provider.js'
 import { clearKeptFields } from './remove-fields.js'
@@ -36,20 +39,16 @@ export interface RecordedWrites {
   undo<E>(error: E): Promise<E>
 }
 
-interface NewIds {
-  /** Random ids from generateId(), which can only appear in an id that was built from them */
-  generated: Set<string>
-  /** Ids that the provider made. They can be short, such as a counter. */
-  provided: Set<string>
-}
-
-/** The ids each recorded provider knows to be new. Nested recorders share them. */
-const newIds = new WeakMap<DBProvider, NewIds>()
+/**
+ * The random ids that generateId() made for each recorded provider. They can only appear in an id
+ * that was built from them. Nested recorders share them.
+ */
+const newIds = new WeakMap<DBProvider, Set<string>>()
 
 /** An id for a record about to be created through `provider`, which undo can then rely on */
 export function generateId(provider: DBProvider): string {
   const id = crypto.randomUUID()
-  newIds.get(provider)?.generated.add(id)
+  newIds.get(provider)?.add(id)
   return id
 }
 
@@ -82,6 +81,39 @@ async function restore(
   throw new Error(`${type}/${id} still has ${kept.join(', ')}`)
 }
 
+/** The value as JSON, whatever the order of the keys. Databases do not keep that. */
+function stored(value: unknown): string | undefined {
+  return JSON.stringify(value, (_, item: unknown) => {
+    if (typeof item === 'bigint') return Number(item)
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item
+    return Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : 1)))
+  })
+}
+
+/**
+ * The part of `previous` that a rejected update has replaced with a value of `changes`. All or some
+ * of it can be stored, or nothing. Rejects if a field has a third value, which can be of another
+ * caller.
+ */
+async function replacedBy(
+  changes: Record<string, unknown>,
+  target: DBProvider,
+  type: string,
+  id: string,
+  previous: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const current = (await target.get(type, id)) ?? previous
+  const fields = Object.keys(previous).filter(
+    (key) =>
+      // The provider sets these itself
+      key !== 'createdAt' && key !== 'updatedAt' && stored(current[key]) !== stored(previous[key])
+  )
+  if (fields.some((key) => stored(current[key]) !== stored(changes[key]))) {
+    throw new Error(`Cannot tell who changed ${type}/${id}`)
+  }
+  return acceptStored(Object.fromEntries(fields.map((key) => [key, previous[key]])))
+}
+
 /** Undefined when the provider cannot say */
 async function hasRelation(
   target: DBProvider,
@@ -98,45 +130,60 @@ async function hasRelation(
 
 export function recordWrites(target: DBProvider): RecordedWrites {
   const writes: Write[] = []
-  const fresh = newIds.get(target) ?? { generated: new Set(), provided: new Set() }
+  const fresh = newIds.get(target) ?? new Set<string>()
   // An id built from a generated one, such as that of an Edge, is as new
-  const isNew = (id: string) =>
-    fresh.provided.has(id) || [...fresh.generated].some((part) => id.includes(part))
+  const isNew = (id: string) => [...fresh].some((part) => id.includes(part))
 
-  async function removeCreated(type: string, id: string, row: Record<string, unknown>) {
-    if (target.undoCreate) return target.undoCreate(type, id, row)
+  async function removeCreated(type: string, id: string, row: Record<string, unknown> | undefined) {
+    // It was rejected. If it is there now, someone has created it.
+    if (!row && !(await target.get(type, id))) return
+    if (row && target.undoCreate) return target.undoCreate(type, id, row)
     // delete() also takes the relations, and those of a chosen id can be older than the record
     if (!isNew(id)) throw new Error(`Cannot prove that ${type}/${id} was created here`)
     await target.delete(type, id)
   }
 
   const recorded: Pick<DBProvider, 'create' | 'update' | 'relate'> = {
-    async create(type, id, data) {
+    async create(type, chosenId, data) {
+      // Without an id, nobody could find a record whose creation was stored and rejected
+      const id = chosenId ?? generateId(provider)
       // Do not rely on every provider to reject a duplicate
-      if (id && !isNew(id) && (await target.get(type, id))) {
+      if (!isNew(id) && (await target.get(type, id))) {
         throw new EntityAlreadyExistsError(type, id, 'create')
       }
-      const row = await target.create(type, id, data)
-      const createdId = (row['$id'] ?? row['id'] ?? id) as string
-      if (!id) fresh.provided.add(createdId)
-      writes.push({
-        label: `${type}/${createdId}`,
-        undo: () => removeCreated(type, createdId, row),
-      })
-      return row
+      let row: Record<string, unknown> | undefined
+      const write = {
+        label: `${type}/${id}`,
+        undo: () => removeCreated(type, id, row),
+      }
+      writes.push(write)
+      try {
+        row = await target.create(type, id, data)
+        return row
+      } catch (error) {
+        // The record belongs to another caller
+        if (!isNew(id) && isEntityExistsError(error)) writes.splice(writes.indexOf(write), 1)
+        throw error
+      }
     },
 
     async update(type, id, data) {
       const before = await target.get(type, id)
-      const row = await target.update(type, id, data)
       // undefined removes a field, so one that did not exist before is removed again
       const previous = acceptStored(
         Object.fromEntries(Object.keys(data).map((key) => [key, before?.[key]]))
       )
+      let isDone = false
       writes.push({
         label: `the previous values of ${type}/${id}`,
-        undo: () => restore(target, type, id, previous, before?.['createdAt']),
+        async undo() {
+          const values = isDone ? previous : await replacedBy(data, target, type, id, previous)
+          if (!isDone && Object.keys(values).length === 0) return
+          await restore(target, type, id, values, before?.['createdAt'])
+        },
       })
+      const row = await target.update(type, id, data)
+      isDone = true
       return row
     },
 
@@ -149,14 +196,20 @@ export function recordWrites(target: DBProvider): RecordedWrites {
         if (existing) return
         known = existing === false
       }
-      await target.relate(...args)
+      let isDone = false
       writes.push({
         label: `${fromType}/${fromId}.${relation}`,
         async undo() {
+          if (!isDone) {
+            const exists = await hasRelation(target, fromType, fromId, relation, toType, toId)
+            if (exists === false) return
+          }
           if (!known) throw new Error('The relation may be older than this creation')
           await target.unrelate(fromType, fromId, relation, toType, toId)
         },
       })
+      await target.relate(...args)
+      isDone = true
     },
   }
 

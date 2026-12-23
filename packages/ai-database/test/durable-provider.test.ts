@@ -1162,6 +1162,8 @@ createUndoSuite('DurableProvider', {
     return createDurableProvider({ client: current.client, scope, route: () => 'one' })
   },
   relatesMissingRecords: false,
+  // Only a snapshot can
+  readsRelations: false,
   relatedIds: async (_provider, type, id, verb) =>
     [...(current.links.get(`${type}/${id}.${verb}`) ?? [])].map((ref) => ref.split(':').at(-1)),
 })
