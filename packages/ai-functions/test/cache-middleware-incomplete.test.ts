@@ -72,6 +72,19 @@ it.each([
   expect(await requests('generate', [{ content: [], usage, ...end }])).toBe(2)
 })
 
+it('does not keep what the provider sent beside the parts', async () => {
+  const kept: Array<{ streamChunks: unknown[] }> = []
+  const store = { get: () => undefined, set: (_: string, entry: never) => void kept.push(entry) }
+  const parts = [{ type: 'raw', rawValue: { a: 1 } }, text, finish(reason('stop', 'stop'))]
+  const { stream } = await cacheMiddleware({ enabled: true, store: store as never }).wrapStream!({
+    doStream: async () => ({ stream: ReadableStream.from(parts) }),
+    params: { prompt: [] },
+    model: { modelId: 'm' },
+  } as never)
+  expect(await Array.fromAsync(stream as never)).toEqual(parts)
+  expect(kept.map(({ streamChunks }) => streamChunks)).toEqual([parts.slice(1)])
+})
+
 it('asks again for a part that an older version kept', async () => {
   const entries = new Map<string, unknown>()
   const store = {

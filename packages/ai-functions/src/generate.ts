@@ -135,8 +135,8 @@ function warnIfCutOff(result: End, options: GenerateOptions): void {
 }
 
 /**
- * Also what a stream looks like when its connection closed too early, with a provider package that says
- * that the answer is done in any case. For the others, see requireFinish().
+ * Also what a stream looks like when its connection closed too early, if the package of its provider says
+ * in any case that the answer is done. requireFinish() finds that out for those that we know.
  */
 function warnIfNoReason({ finishReason, rawFinishReason }: End): void {
   if (finishReason !== 'other' || rawFinishReason !== undefined) return

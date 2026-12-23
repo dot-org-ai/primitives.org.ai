@@ -362,7 +362,8 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
       const transformedStream = result.stream.pipeThrough(
         new TransformStream<LanguageModelV3StreamPart, LanguageModelV3StreamPart>({
           transform(chunk, controller) {
-            chunks.push(chunk)
+            // streamText() always asks for what the provider sent, which would double the entry
+            if (chunk.type !== 'raw') chunks.push(chunk)
             controller.enqueue(chunk)
           },
           flush() {
