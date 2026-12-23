@@ -247,16 +247,18 @@ export function pivot<From extends PivotableState, Corr extends string, Prin ext
   authority: Passed<'growth', Corr, NoInfer<Prin>>,
 ): AutonomousStartup<'idea', Prin> {
   void authority
+  // A startup that 0.1.0 saved has no lineage
+  const lineage = startup.lineage ?? []
   const entry: LineageEntry = {
     $id: startup.startup.$id,
     state: startup.state,
     name: startup.name,
-    pivotIndex: startup.lineage.length,
+    pivotIndex: lineage.length,
   }
   return {
     ...startup,
     state: 'idea',
-    lineage: [...startup.lineage, entry],
+    lineage: [...lineage, entry],
     startup: reproject(startup, startup.name, STAGE_BY_STATE.idea),
   } as AutonomousStartup<'idea', Prin>
 }
