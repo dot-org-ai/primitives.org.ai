@@ -89,7 +89,7 @@ function recordRest(
 }
 
 /** Usage as batches and `AgenticLoop` have it. A provider can leave out a number. */
-interface PlainUsage extends CacheTokens {
+interface PlainUsage extends Omit<CacheTokens, 'inputTokens'> {
   promptTokens?: number
   completionTokens?: number
 }
@@ -268,8 +268,8 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
       input === undefined || output === undefined ? estimated() : [0, 0]
     return {
       model: target.modelId,
-      ...cacheTokens(answer),
       inputTokens: input ?? estimatedInput,
+      ...cacheTokens(answer),
       outputTokens: output ?? estimatedOutput,
       reportedCost: reportedCost(answer.providerMetadata),
     }

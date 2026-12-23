@@ -6,6 +6,8 @@
 
 /** Parts of `inputTokens`, for `recordUsage()` */
 export interface CacheTokens {
+  /** All tokens of the prompt, from `cacheTokens()` if `inputTokens` of the usage is without those of the cache */
+  inputTokens?: number
   cachedInputTokens?: number
   cacheWriteInputTokens?: number
   /** Those of `cacheWriteInputTokens` that stay in the cache for an hour */
@@ -43,7 +45,8 @@ function writtenForHour(sent: unknown): Pick<CacheTokens, 'cacheWrite1hInputToke
 /**
  * The input tokens that the provider read from its cache or wrote to it, from the result or the step of a
  * call of the AI SDK. Empty if the usage does not tell the other tokens apart: `inputTokens` can then be
- * without those of the cache, as with `@ai-sdk/anthropic` 2 when it is used without ai-providers.
+ * without those of the cache. For `@ai-sdk/anthropic` 2 and `@ai-sdk/amazon-bedrock` 3 it is, so the result has the
+ * right `inputTokens` too. Put it after the `inputTokens` of the usage, as in the example.
  *
  * Use it for each step. With the `totalUsage` of a result it has only the cache of the last step, because
  * `providerMetadata` is that of the last step.
@@ -62,6 +65,7 @@ export function cacheTokens(answer: { usage?: unknown; providerMetadata?: unknow
     providerMetadata?: {
       'ai-providers'?: { inputTokenDetails?: Details }
       anthropic?: { usage?: unknown }
+      bedrock?: { usage?: unknown }
     } | null
   }
   // A model of AI SDK 6 has the details in `inputTokens`
@@ -74,7 +78,7 @@ export function cacheTokens(answer: { usage?: unknown; providerMetadata?: unknow
     usage?.inputTokenDetails,
     { noCacheTokens: noCache, cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite },
   ].find((details) => typeof details?.noCacheTokens === 'number')
-  if (!found) return {}
+  if (!found) return leftOut(usage, providerMetadata)
   const { cacheReadTokens: read, cacheWriteTokens: written, cacheWrite1hTokens: forHour } = found
   return {
     ...(typeof read === 'number' && { cachedInputTokens: read }),
@@ -85,10 +89,34 @@ export function cacheTokens(answer: { usage?: unknown; providerMetadata?: unknow
   }
 }
 
-/** The input tokens in the JSON of a provider: all of them, and those of the cache if there are any */
-export interface SentInput extends CacheTokens {
-  inputTokens?: number
+/** For the packages that leave the tokens of the cache out of `inputTokens`. Nothing for any other. */
+function leftOut(
+  given: object | null | undefined,
+  metadata: { anthropic?: { usage?: unknown }; bedrock?: { usage?: unknown } } | null | undefined
+): CacheTokens {
+  const usage = (given ?? {}) as { inputTokens?: unknown; cachedInputTokens?: unknown }
+  const counts = (
+    typeof usage.inputTokens === 'object' ? usage.inputTokens ?? {} : { total: usage.inputTokens }
+  ) as { total?: unknown; cacheRead?: unknown }
+  const { total, cacheRead = usage.cachedInputTokens } = counts
+  const anthropic = sentInput(metadata?.anthropic?.usage as object | undefined)
+  const bedrock = metadata?.bedrock?.usage as { cacheWriteInputTokens?: unknown } | undefined
+  // The same number means that somebody has added them already
+  if (!isCount(total) || total === anthropic.inputTokens) return {}
+  const written = anthropic.cacheWriteInputTokens ?? bedrock?.cacheWriteInputTokens
+  if (!isCount(written)) return {}
+  const read = isCount(cacheRead) ? cacheRead : 0
+  if (read + written === 0) return {}
+  return {
+    ...anthropic,
+    inputTokens: total + read + written,
+    cachedInputTokens: read,
+    cacheWriteInputTokens: written,
+  }
 }
+
+/** The input tokens in the JSON of a provider: all of them, and those of the cache if there are any */
+export type SentInput = CacheTokens
 
 /**
  * Reads the input tokens from the usage that a provider sent. Anthropic and Converse of Bedrock count those

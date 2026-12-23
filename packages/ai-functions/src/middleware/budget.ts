@@ -110,8 +110,8 @@ function record(
   const charged = reportedCost(providerMetadata)
   if (inputTokens === 0 && outputTokens === 0 && charged === undefined) return
   const recorded = {
-    ...cacheTokens({ usage, providerMetadata }),
     inputTokens,
+    ...cacheTokens({ usage, providerMetadata }),
     outputTokens,
     model: modelId,
     reportedCost: charged,
