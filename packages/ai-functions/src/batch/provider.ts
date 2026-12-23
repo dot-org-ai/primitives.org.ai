@@ -263,7 +263,10 @@ export function checkBatchId(id: string): string {
   return id
 }
 
-/** The model of a batch. Throws if its name could change the address of a request. */
+/**
+ * The model of a batch, for a provider with the name in the address. Throws if the name could change
+ * this address.
+ */
 export const modelOf = (options: { model?: string | undefined }, fallback: string): string =>
   checkModelName(options.model || fallback)
 

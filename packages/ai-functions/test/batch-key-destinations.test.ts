@@ -10,7 +10,7 @@ import {
 } from '../src/batch/bedrock.js'
 import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
 import { configureGoogleGenAI, googleAdapter, googleFlexAdapter } from '../src/batch/google.js'
-import { openaiAdapter, openaiFlexAdapter } from '../src/batch/openai.js'
+import { configureOpenAI, openaiAdapter, openaiFlexAdapter } from '../src/batch/openai.js'
 import { LocalJobStore } from '../src/batch/provider.js'
 import type { BatchItem } from '../src/index.js'
 
@@ -134,6 +134,42 @@ it('a batch ID that is not one part of an address gets no request', async () => 
   }
 })
 
+it.each(['./models/llama', '../llama', 'C:\\models\\x.gguf', 'model#deployment', 'x?y%2F'])(
+  'OpenAI and Anthropic get %s only in the body, and unchanged',
+  async (model) => {
+    const base = 'https://models.test/v1'
+    configureOpenAI({ apiKey: KEY, baseUrl: base })
+    configureAnthropic({ apiKey: KEY, baseUrl: base })
+    const requests: [string, string][] = []
+    fetchMock.mockImplementation(async (url, init) => {
+      const { body } = init!
+      const text = body instanceof FormData ? (body.get('file') as File).text() : String(body)
+      requests.push([url, await text])
+      return url.endsWith('/files')
+        ? Response.json({ id: 'file' })
+        : new Response('', { status: 400 })
+    })
+    try {
+      await openaiAdapter.submit(items, { model }).catch(() => undefined)
+      await openaiFlexAdapter.submitFlex(items, { model })
+      await anthropicAdapter.submit(items, { model }).catch(() => undefined)
+    } finally {
+      configureOpenAI({ baseUrl: 'https://api.openai.com/v1' })
+    }
+    const [file, batch, flex, anthropic] = requests
+    expect(requests.map(([url]) => url.replace(base, ''))).toEqual([
+      '/files',
+      '/batches',
+      '/chat/completions',
+      '/messages/batches',
+    ])
+    expect(JSON.parse(file![1]).body.model).toBe(model)
+    expect(batch![1]).toContain('/v1/chat/completions')
+    expect(JSON.parse(flex![1]).model).toBe(model)
+    expect(JSON.parse(anthropic![1]).requests[0].params.model).toBe(model)
+  }
+)
+
 describe('a name that would change the address', () => {
   const NAMES = [
     '../../../other/name/x',
@@ -154,20 +190,12 @@ describe('a name that would change the address', () => {
       configureGoogleGenAI({ apiKey: KEY })
       configureCloudflare({ accountId: 'account', gatewayId: 'name', apiToken: KEY })
       configureAWSBedrock({ accessKeyId: 'id', secretAccessKey: 'made-up', s3Bucket: 'made-up' })
-      vi.stubEnv('OPENAI_API_KEY', KEY)
-      vi.stubEnv('ANTHROPIC_API_KEY', KEY)
       for (const model of NAMES) {
         const message = 'is not the name of a model'
-        for (const adapter of [
-          googleAdapter,
-          bedrockAdapter,
-          cloudflareAdapter,
-          openaiAdapter,
-          anthropicAdapter,
-        ]) {
+        for (const adapter of [googleAdapter, bedrockAdapter, cloudflareAdapter]) {
           await expect(adapter.submit(items, { model })).rejects.toThrow(message)
         }
-        for (const adapter of [googleFlexAdapter, bedrockFlexAdapter, openaiFlexAdapter]) {
+        for (const adapter of [googleFlexAdapter, bedrockFlexAdapter]) {
           await expect(adapter.submitFlex(items, { model })).rejects.toThrow(message)
         }
         const options = { jobName: 'job', roleArn: 'arn:role' }

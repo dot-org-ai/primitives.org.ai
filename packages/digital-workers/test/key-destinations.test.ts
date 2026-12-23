@@ -124,19 +124,41 @@ describe('image()', () => {
 it.each(['../../other', 'x/../../y', 'openai/../x', 'x/%2e%2e/y', 'x%2Fy', 'x\\y', 'x?y', 'x#y'])(
   'sends nothing for a model with the name %s',
   async (model) => {
-    const message = 'is not the name of a model'
-    await expect(image('A tree', { model })).rejects.toThrow(message)
-    await expect(image.variations('https://source.test/1.png', { model })).rejects.toThrow(message)
-    await expect(
-      image.edit('https://source.test/1.png', { model, prompt: 'Add snow' })
-    ).rejects.toThrow(message)
-    await expect(image.upscale(DATA_URL, { model })).rejects.toThrow(message)
     const result = await video('A tree', {
       model: model as never,
       gatewayUrl: 'https://video.test/v1',
     })
-    expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining(message) })
+    const error = expect.stringContaining('is not the name of a model')
+    expect(result).toMatchObject({ status: 'failed', error })
     expect(sent).toEqual([])
+  }
+)
+
+it.each(['./models/flux', '../flux', 'C:\\models\\x.gguf', 'model#deployment', 'x?y%2F'])(
+  'images: %s is only in the body, and unchanged',
+  async (model) => {
+    const bodies: unknown[] = []
+    const { fetch } = globalThis
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      const { body } = init ?? {}
+      bodies.push(
+        typeof body === 'string' ? JSON.parse(body).model : (body as FormData).get('model')
+      )
+      return fetch(url, init)
+    })
+    await image('A tree', { model })
+    await image(DATA_URL, { model: `openai/${model}` })
+    await image.variations(DATA_URL, { model })
+    await image.edit(DATA_URL, { model, prompt: 'Add snow' })
+    await image.upscale(DATA_URL, { model })
+    expect(bodies).toEqual([model, `openai/${model}`, model, model, model])
+    expect(sent.map((request) => request.split('gateway.test/v1')[1])).toEqual([
+      '/images/generations',
+      '/openai/images/generations',
+      '/openai/images/variations',
+      '/openai/images/edits',
+      '/upscale',
+    ])
   }
 )
 

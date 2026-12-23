@@ -474,6 +474,9 @@ const providerFactories: Record<ProviderId, (config: ProviderConfig) => Promise<
   bedrock: createBedrockProvider,
 }
 
+/** The others send the name only in the body, and a server of your own can have paths as names */
+const NAME_IN_ADDRESS: readonly ProviderId[] = ['google', 'cloudflare', 'bedrock']
+
 /** A provider that takes no name of a model with which a request could go to another address */
 function withCheckedNames(provider: object): object {
   const checked: Record<string, unknown> = { ...provider }
@@ -542,7 +545,8 @@ export async function createRegistry(
   await Promise.all(
     providerIds.map(async (id) => {
       try {
-        providers[id] = withCheckedNames((await providerFactories[id](mergedConfig)) as object)
+        const provider = (await providerFactories[id](mergedConfig)) as object
+        providers[id] = NAME_IN_ADDRESS.includes(id) ? withCheckedNames(provider) : provider
       } catch (error) {
         // Provider SDK not installed - skip silently
         if (process.env['DEBUG']) {

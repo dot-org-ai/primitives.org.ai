@@ -4,7 +4,6 @@
 
 import models from '../data/models.js'
 import { ALIASES } from './aliases.js'
-import { checkModelName } from './addresses.js'
 import { workersAIName } from './workers-ai.js'
 
 /**
@@ -207,8 +206,9 @@ export interface ResolvedModel {
  * Resolve a model alias and get full routing information
  *
  * The provider of a model on Workers AI, such as `@cf/meta/x` or `workers-ai/@cf/meta/x`, is
- * `cloudflare`. Throws for `workers-ai/` without `@cf/` or `@hf/`, because no such model exists, and for a name that could
- * change the address of a request.
+ * `cloudflare`. Throws for `workers-ai/` without `@cf/` or `@hf/`, because no such model exists, and
+ * for a name on Workers AI that could change the address of a request. Before you put another name
+ * in an address, check it with `checkModelName()` of `language-models/addresses`.
  *
  * @example
  * const info = resolveWithProvider('opus')
@@ -221,7 +221,7 @@ export interface ResolvedModel {
  * // }
  */
 export function resolveWithProvider(input: string): ResolvedModel {
-  const onWorkersAI = workersAIName(checkModelName(input))
+  const onWorkersAI = workersAIName(input)
   if (onWorkersAI) {
     return {
       id: onWorkersAI,

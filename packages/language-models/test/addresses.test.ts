@@ -30,9 +30,15 @@ const REFUSED = [
 
 it.each(REFUSED.map((name) => [name]))('refuses %j', (name) => {
   expect(() => checkModelName(name)).toThrow('is not the name of a model')
-  expect(() => resolveWithProvider(name)).toThrow('is not the name of a model')
+  expect(() => resolveWithProvider(`@cf/${name}`)).toThrow('is not the name of a model')
   expect(() => workersAIName(`workers-ai/@cf/${name}`)).toThrow('is not the name of a model')
 })
+
+// OpenRouter and servers with the API of OpenAI get the name only in the body
+it.each(['./models/llama', '../llama', 'C:\\models\\x.gguf', 'openai/model#deployment'])(
+  'resolves %s to itself, because only an address needs the check',
+  (name) => expect(resolveWithProvider(name)).toMatchObject({ id: name })
+)
 
 it.each([
   '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
