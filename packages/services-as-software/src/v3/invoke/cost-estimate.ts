@@ -122,8 +122,8 @@ export function estimateCostFromUsage(usage: unknown, model?: string): number {
  */
 export function isUsageMissing(usage: unknown): boolean {
   const { inputTokens, outputTokens } = (usage ?? {}) as Record<string, unknown>
-  if (typeof inputTokens !== 'number' || typeof outputTokens !== 'number') return true
-  return inputTokens === 0 && outputTokens === 0
+  // Every call sends a prompt, so 0 input tokens only means that nobody counted them
+  return !inputTokens || typeof inputTokens !== 'number' || typeof outputTokens !== 'number'
 }
 
 /**

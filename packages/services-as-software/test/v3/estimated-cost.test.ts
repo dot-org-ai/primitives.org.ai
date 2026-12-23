@@ -57,6 +57,7 @@ it.each([
   ['generative', [{ inputTokens: undefined, outputTokens: undefined }]],
   ['generative', [{ inputTokens: 0, outputTokens: 0 }]],
   ['generative', [{ inputTokens: 1000, outputTokens: undefined }]],
+  ['generative', [{ inputTokens: 0, outputTokens: 1000 }]],
   ['agentic', [undefined]],
   // One call without usage makes the whole amount a guess
   ['agentic', [known, {}, known]],
