@@ -15,8 +15,9 @@
  * ```
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, expectTypeOf, beforeEach, afterEach } from 'vitest'
 import { createBatch, withBatchQueue, generateObject, generateText } from '../src/index.js'
+import type { BatchQueue, BatchResult } from '../src/index.js'
 import { z } from 'zod'
 
 // Memory adapter for testing - simulates batch processing locally
@@ -157,6 +158,28 @@ describe('Batch Queue Mechanics', () => {
 
       expect(results).toHaveLength(3)
       expect(results.every((r) => r.status === 'completed')).toBe(true)
+    })
+
+    it('returns the results of the items that the function returns, in their order', async () => {
+      const results = await withBatchQueue((batch) => {
+        const [a, , c] = ['a', 'b', 'c'].map((id) => batch.add<string>(id, { customId: id }))
+        return [c!, a!]
+      })
+      expectTypeOf(results).toEqualTypeOf<BatchResult<string>[]>()
+      expect(results.map(({ id }) => id)).toEqual(['c', 'a'])
+    })
+
+    it('returns every result if the function returns something else', async () => {
+      const add = (batch: BatchQueue) =>
+        void ['a', 'b'].map((id) => batch.add(id, { customId: id }))
+      for (const fn of [
+        (batch: BatchQueue) => [add(batch)],
+        (batch: BatchQueue) => (add(batch), []),
+        add as (batch: BatchQueue) => never,
+      ]) {
+        const results = await withBatchQueue(fn)
+        expect(results.map(({ id }) => id)).toEqual(['a', 'b'])
+      }
     })
   })
 
