@@ -6858,3 +6858,7 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `df651198b88aa8995150bd807704761245c87f4a` / unchanged P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`: all 15 held files byte-match `192f7c1dc3d64222d43d608af9d2c61049a6c01f`. Independent archive Node/Bun **7/7** each across three files, zero skips; no broad.
 - Actual exact original three-file source enrolls no runtime type provider; old /1 bytes match independently measured TS5.9.3 emitted entry/provider subset, not the full unpruned emitted map. Actual neutral/socketless no type-only dependency effect, latest4. Inline emits a real empty request and native [9,4], but stays portably excluded; weaker/wrong constraint source inert. Source-only exact type-origin proof; no carrier/resolver/runtime or general imported constraint change.
+
+### Whole imported primitive constraint broad provenance
+
+- Exact R `df651198b88aa8995150bd807704761245c87f4a` / P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a` scoped broad **1682/1683**, sole historical authored-mock provenance classifier failure. No rerun.
