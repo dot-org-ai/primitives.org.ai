@@ -30,7 +30,10 @@ export class OutputLimitError extends NonRetryableError {
   readonly usage?: unknown
   /** For `.map()`: the results of the other items that have one, in their places */
   readonly results?: unknown[]
-  /** With the amount that OpenRouter charged, for `reportedCost()`. Only `generateObject()` has it. */
+  /**
+   * With the amount that OpenRouter charged, for `reportedCost()`. Only `generateObject()` has it. It is
+   * of the last step only, but `usage` is of all steps.
+   */
   readonly providerMetadata?: unknown
 
   constructor(

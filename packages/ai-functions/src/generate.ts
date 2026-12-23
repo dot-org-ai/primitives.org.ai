@@ -171,7 +171,7 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  * Supports both Zod schemas and simplified schema syntax.
  *
  * Throws an `OutputLimitError` if the model reached its limit of output tokens. An error about an answer,
- * which is paid for, has its `usage` and `providerMetadata`.
+ * which is paid for, has the `usage` of all steps, and the `providerMetadata` of the last step only.
  *
  * @example
  * ```ts

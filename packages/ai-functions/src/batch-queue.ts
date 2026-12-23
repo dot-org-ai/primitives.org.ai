@@ -257,6 +257,8 @@ export class BatchQueue {
   private sent: Map<string, BatchItem> = new Map()
   /** The budget that it counts in */
   private budget: ReturnType<typeof countGroup> | undefined
+  /** The completion that the caller of submit() got */
+  private returned: Promise<BatchResult[]> | undefined
 
   // Error handling properties
   private _autoSubmitPromise: Promise<void> | null = null
@@ -293,14 +295,21 @@ export class BatchQueue {
 
   /**
    * Emit an event to all subscribed handlers. The error of one, also of an async one, is logged: it is
-   * no error of the batch, and the other handlers still get the event.
+   * no error of the batch, and the other handlers still get the event. An error of the batch is logged
+   * too then, because the handler that failed may not have told anybody.
    */
   private emit<T>(event: string, data: T): void {
-    const report = (error: unknown) =>
+    let reported = false
+    const report = (error: unknown) => {
       getLogger().error(
         `A handler of the batch event '${event}' failed:`,
         thrownError(error, 'The handler')
       )
+      if (event === 'error' && !reported) {
+        getLogger().error('It got this error of the batch:', thrownError(data, 'The batch'))
+      }
+      reported = true
+    }
     for (const handler of [...(this._eventHandlers.get(event) ?? [])]) {
       try {
         const returned = handler(data) as unknown
@@ -549,6 +558,7 @@ export class BatchQueue {
 
     // A promise of its own, because the handler above would hide a failure from who ignores this one
     const returned = completion.then((results) => results)
+    this.returned = returned
     return { ...result, completion: returned }
   }
 
@@ -624,6 +634,8 @@ export class BatchQueue {
     }
 
     const adapter = getBatchAdapter(this.options.provider || 'openai')
+    // Who waits here hears of a failure, and needs no completion
+    this.returned?.catch(() => {})
     return this.settle(await adapter.waitForCompletion(this.job.id, pollInterval))
   }
 }

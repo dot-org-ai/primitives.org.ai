@@ -6,9 +6,7 @@ A failed request of a batch shows its real reason. OpenAI and Anthropic have it 
 
 **Breaking: an OpenAI batch that expired or was cancelled resolves if it has results.** It rejected before and threw them away. You get the results that were done, and the reason for each of the others that OpenAI lists. An item that it does not list gets "The batch returned no result". Check the `status` of each result, because a batch that resolves can be incomplete.
 
-**Breaking: an OpenAI batch that was refused rejects**, with the reason of OpenAI, such as the line of the input that it refused. It gave an empty list before. Handle the rejection of `completion`, `wait()` or `getResults()`. An expired or cancelled batch without any result still rejects, now with its reason.
-
-A result without `usage` no longer rejects the whole batch.
+**Breaking: an OpenAI batch that was refused rejects**, with the reason of OpenAI, such as the line of the input that it refused. It gave an empty list before. Handle the rejection of `completion` or `wait()`, or of `getResults()` if you call the adapter yourself. An expired or cancelled batch without any result still rejects, now with its reason.
 
 If the request of an item throws something that is not an `Error`, its result says what that was instead of "Unknown error". An error with a short `code` or `status` has it in the text too. An item without any result now has its `customId` in the result that says so.
 

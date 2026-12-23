@@ -143,6 +143,8 @@ console.log(job.id) // batch_abc123
 const results = await batch.wait()
 ```
 
+A batch can fail after it was sent. Catch the error of `batch.wait()`, or listen to it with `batch.on('error', handler)`.
+
 Or use the `withBatchQueue` helper, which returns the results of the items you return:
 
 ```typescript

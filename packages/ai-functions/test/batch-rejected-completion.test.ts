@@ -4,6 +4,7 @@ import { createBatchMap } from '../src/batch-map.js'
 import {
   createBatch,
   registerBatchAdapter,
+  type BatchQueue,
   type BatchResult,
   type BatchSubmitResult,
 } from '../src/batch-queue.js'
@@ -66,6 +67,64 @@ it('an ignored completion is an unhandled rejection, as usual for promises', asy
   await settled()
   expect(onUnhandled.mock.calls.map(([error]) => error)).toEqual([lost])
   onUnhandled.mockClear() // afterEach() expects none
+})
+
+it.each([
+  ['before it fails', async () => {}],
+  ['in the same turn as the failure', async (batch: BatchQueue) => batch.getStatus()],
+])('wait() alone gives the error to the caller, called %s', async (_, before) => {
+  const waitForCompletion = async () => {
+    await settled()
+    throw lost
+  }
+  const submit = async () => ({ job: { id: 'b' } as never, completion: fails() })
+  const getStatus = async () => ({ id: 'b' } as never)
+  registerBatchAdapter('openai', { ...memoryAdapter, submit, getStatus, waitForCompletion })
+  const batch = createBatch({ provider: 'openai' })
+  batch.add('Hi')
+  await batch.submit()
+  await before(batch)
+  await expect(batch.wait()).rejects.toBe(lost)
+  await settled()
+  expect(onUnhandled).not.toHaveBeenCalled()
+  // Again, long after the failure
+  await expect(batch.wait()).rejects.toBe(lost)
+})
+
+it('wait() alone gives the error of a batch that was sent at the second try', async () => {
+  const submit = vi.fn(async () => ({ job: { id: 'b' } as never, completion: fails() }))
+  submit.mockRejectedValueOnce(new Error('busy'))
+  const waitForCompletion = async () => fails()
+  registerBatchAdapter('openai', { ...memoryAdapter, submit, waitForCompletion })
+  const batch = createBatch({ provider: 'openai', autoSubmit: true, maxItems: 1 })
+  batch.add('Hi')
+  await expect(batch.awaitAutoSubmit()).rejects.toThrow('busy')
+  await batch.retry()
+  await expect(batch.wait()).rejects.toBe(lost)
+  expect(submit).toHaveBeenCalledTimes(2)
+  // A batch that was sent cannot be sent again, so there is never a second completion
+  await expect(batch.submit()).rejects.toThrow('already been submitted')
+  await expect(batch.retry()).rejects.toThrow('No failed submission')
+})
+
+it.each([
+  [
+    'throws',
+    () => {
+      throw new Error('listener')
+    },
+  ],
+  ['rejects', async () => Promise.reject(new Error('listener'))],
+])('logs the error of the batch too if its listener %s', async (_, listener) => {
+  const batch = createBatch({ provider: 'openai' })
+  batch.on('error', listener)
+  batch.on('error', () => listener())
+  batch.add('Hi')
+  await batch.submit()
+  await settled()
+  const errors = log.mock.calls.map(([, error]) => error)
+  expect(errors.filter((error) => error === lost)).toHaveLength(1)
+  expect(errors.filter((error) => error.message === 'listener')).toHaveLength(2)
 })
 
 it('does not start a promise of this package that a listener returns', async () => {
@@ -147,7 +206,8 @@ it.each([
   expect(await completion).toMatchObject(results)
   await settled()
   expect(next).toHaveBeenCalledTimes(3)
-  expect(log).toHaveBeenCalledTimes(3)
+  // Also the error of the batch, which its listener did not handle
+  expect(log).toHaveBeenCalledTimes(4)
   expect(log.mock.calls[0]).toEqual([
     expect.stringContaining('partial-failure'),
     expect.objectContaining({ message: 'listener' }),
