@@ -101,11 +101,19 @@ it('sends the assignee as a number, and refuses an ID that is none', async () =>
     { content: 'Buy a saw', assignee_id: 1234567 },
     { assignee_id: 1234567 },
   ])
+  // Nobody has the task any more
+  await provider.updateTask('6X', { assigneeId: null as never })
+  expect(bodies().at(-1)).toEqual({ assignee_id: null })
   for (const assigneeId of ['ann', '0', '1.5', '12345678901234567890']) {
     await expect(provider.createTask({ content: 'x', assigneeId })).rejects.toThrow(assigneeId)
     await expect(provider.updateTask('6X', { assigneeId })).rejects.toThrow(assigneeId)
   }
-  expect(bodies()).toHaveLength(2)
+  expect(bodies()).toHaveLength(3)
+  await expect(provider.updateTask('6X', { assigneeId: '' })).rejects.toThrow('assigneeId')
+  // It looks like an ID, so the message says what is wrong with it
+  await expect(
+    provider.createTask({ content: 'x', assigneeId: '12345678901234567890' })
+  ).rejects.toThrow('too large')
 })
 
 it('closes, reopens and deletes a task, which gives no content', async () => {
