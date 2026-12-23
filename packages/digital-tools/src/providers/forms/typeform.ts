@@ -393,7 +393,9 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
           },
         })
 
-        return response.ok || response.status === 204
+        if (response.status === 404) return false
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return true
       } catch (error) {
         throw new Error(
           `Failed to delete form: ${error instanceof Error ? error.message : 'Unknown error'}`

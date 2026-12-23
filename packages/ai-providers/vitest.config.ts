@@ -1,4 +1,19 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { resolve } from 'path'
+import {
+  liveEnvironment,
+  liveSkipReason,
+  liveTestsRequested,
+  prepareModelEnvironment,
+} from '../ai-functions/test/support/model-environment.js'
+
+// Offline unless AI_LIVE_TESTS=true. A live run also reads the root .env.
+prepareModelEnvironment([resolve(__dirname, '../../.env')])
+
+const live = liveTestsRequested()
+const skipReason = liveSkipReason('CLOUDFLARE_ACCOUNT_ID+CLOUDFLARE_API_TOKEN')
+// The reporters do not print the names of skipped suites
+if (skipReason) console.log(`Skipping the live tests of ai-providers: ${skipReason}`)
 
 export default defineWorkersConfig({
   plugins: [
@@ -21,14 +36,22 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.jsonc' },
+        // Not wrangler.jsonc: that binds the hosted Workers AI and loads .dev.vars
+        main: './src/worker.ts',
         miniflare: {
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
+          bindings: {
+            LIVE_MODEL_ENVIRONMENT: liveEnvironment(
+              'CLOUDFLARE_ACCOUNT_ID',
+              'CLOUDFLARE_API_TOKEN'
+            ),
+          },
         },
       },
     },
 
+    setupFiles: live ? [] : ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     testTimeout: 60000, // AI calls can take time
     hookTimeout: 30000,

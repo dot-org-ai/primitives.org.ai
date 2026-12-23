@@ -70,13 +70,33 @@ it('knows whether Mixpanel took a record', async () => {
     await provider.alias!('ann', 'guest'),
   ]
   expect(await all()).toEqual([true, true, true, true])
-  expect(await provider.healthCheck()).toMatchObject({ healthy: true, message: 'Connected' })
   accepts = false
   expect(await all()).toEqual([false, false, false, false])
-  expect(await provider.healthCheck()).toMatchObject({
-    healthy: false,
-    message: 'token, missing or empty',
-  })
+})
+
+it('checks its health without an event', async () => {
+  const provider = await create()
+  expect(await provider.healthCheck()).toMatchObject({ healthy: true, message: 'Connected' })
+  expect(urls.map(({ pathname }) => pathname)).toEqual(['/api/query/events'])
+
+  const refused = vi.fn(async () => Response.json({ error: 'Invalid secret' }, { status: 401 }))
+  globalThis.fetch = refused as unknown as typeof globalThis.fetch
+  expect(await provider.healthCheck()).toMatchObject({ healthy: false, message: 'HTTP 401' })
+})
+
+it('says that it cannot check a token without a secret', async () => {
+  const provider = createMixpanelProvider({ projectToken: 'test' })
+  await provider.initialize({ projectToken: 'test' })
+  const fetched = vi.fn(async (_url: string, _init?: RequestInit) => new Response('0'))
+  globalThis.fetch = fetched as unknown as typeof globalThis.fetch
+  const { healthy, message } = await provider.healthCheck()
+  expect(healthy).toBe(true)
+  expect(message).toContain('projectToken')
+  expect(fetched).toHaveBeenCalledTimes(1)
+  expect(fetched.mock.calls[0]![1]?.body).toBeUndefined()
+
+  fetched.mockResolvedValue(new Response('', { status: 503 }))
+  expect(await provider.healthCheck()).toMatchObject({ healthy: false, message: 'HTTP 503' })
 })
 
 it('counts events by day', async () => {

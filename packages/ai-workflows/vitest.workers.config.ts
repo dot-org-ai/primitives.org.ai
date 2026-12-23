@@ -1,5 +1,8 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
 import { defaultExclude } from 'vitest/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 // The value of miniflare's kCurrentWorker, which is not a direct dependency
 const kCurrentWorker = Symbol.for('miniflare.kCurrentWorker')
@@ -56,6 +59,7 @@ export default defineWorkersConfig({
       },
     },
 
+    setupFiles: ['./test/support/offline.ts'],
     // Only include worker-specific tests
     include: ['test/worker/**/*.test.ts'],
     // These need the STATE_MACHINE_DO binding, which this config's wrangler.jsonc

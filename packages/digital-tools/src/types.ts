@@ -602,7 +602,10 @@ export interface DefineToolOptions<TInput, TOutput> {
   category: ToolCategory
   /** Subcategory */
   subcategory?: ToolSubcategory
-  /** Input schema (Zod or JSON Schema) */
+  /**
+   * Input schema (Zod or JSON Schema). The fields of an object become the parameters. Any other input,
+   * such as a list or a dictionary, becomes the parameter `input`, and the handler gets `{ input }`.
+   */
   input: Schema
   /** Output schema (optional) */
   output?: Schema

@@ -68,22 +68,49 @@ pnpm test           # Run all tests via Turbo
 
 ### Offline by Default
 
-The ai-functions, ai-database, ai-props and digital-workers suites need no credentials. Their
-Vitest configs remove model credentials from the environment, so a run gives the same result on every machine. Tests of our own
-logic use a fixture model. A test that judges a real model is skipped, and its name says why:
+No test may reach a paid model, or any other service, unless someone asked for that with
+`AI_LIVE_TESTS=true`. A key in the shell or in `.env` is not enough. Each suite keeps to this in two
+ways, and `packages/config/test/offline-law.test.mjs` checks every suite of the repository:
+
+1. Its Vitest config calls `prepareModelEnvironment()` of
+   `packages/ai-functions/test/support/model-environment.ts`, which removes model credentials from the
+   environment. So a run gives the same result on every machine.
+2. Its setup file `test/support/offline.ts` turns on the guard
+   `packages/config/testing/refuse-network.ts`. It refuses `fetch()` and `WebSocket` to other machines.
+
+Tests of our own logic use a stub or a fixture model. A test that judges a real model is skipped, and
+its name says why. Use `liveSkipReason()` for that, never a check for a key:
 
 ```
 Forward Fuzzy (~>) with Real AI Gateway [skipped: set AI_LIVE_TESTS=true to call a real model]
 ```
 
-The digital-workers, digital-tools and ai-evaluate suites refuse `fetch()` to other machines. A test that tries
-fails with the address in the message, also when it ignores the error or does not wait for the
-answer. A call that starts after its test has ended, such as one from a timer, is refused too, but
-it fails the test that runs then, or none after the last test of a file. So wait in a test for the
-work that it starts. The guard is `packages/config/testing/refuse-network.ts`; a package turns it on
-in a Vitest setup file.
+A test that the guard stops fails with the address in the message, also when it ignores the error or
+does not wait for the answer. A call that starts after its test has ended, such as one from a timer, is
+refused too, but it fails the test that runs then, or none after the last test of a file. So wait in a
+test for the work that it starts.
 
-ai-evaluate has the same guard, and a second one for the code that it runs in sandboxes, which have a
+The guard does not see `node:http`, other programs that a test starts, or the bindings of a Worker. A
+Workers AI binding calls the Cloudflare account of the machine even in a test, and that is billed. So
+the Vitest config of a Workers suite must not load a `wrangler.jsonc` that has one. Pass a stub instead:
+`{ ...env, AI: { run: async () => answer } }`.
+
+#### Trap: parallel `import()` of a mocked module
+
+`vi.mock()` does not always hold when several `import()` calls of the mocked module run at once: some
+of them can get the real module (seen with Vitest 3.0.4). It matters for code that loads `ai-functions`
+with `import()` when it runs, as parts of ai-database do. A test like this one can call the real model:
+
+```typescript
+vi.mock('ai-functions', () => import('./utils/fixture-model.js'))
+
+await Promise.all([db.Post.create(a), db.Post.create(b)]) // Each may import ai-functions
+```
+
+Run the calls one after the other. An `await import('ai-functions')` before them does not help. The
+guard fails such a test instead of letting it pay for the call.
+
+ai-evaluate has a second guard, for the code that it runs in sandboxes, which have a
 `fetch()` of their own: `test/support/offline-worker.ts` is the outbound service of every runtime
 that a test starts. It refuses `connect()` of `cloudflare:sockets` too, but the test does not fail for
 that, and in the Workers suite workerd 1.20260815.1 crashes. Programs that a test starts, as in `test/node-exit.test.ts`, have no guard. A test
@@ -104,12 +131,18 @@ the shell or in a `.env` file at the repository root. The shell wins over the fi
 pnpm --filter ai-functions test:live                           # Whole suite, live tests included
 pnpm --filter ai-functions test:live test/generate.test.ts     # One file
 pnpm --filter ai-database test:live
+pnpm --filter ai-primitives test:live
 pnpm --filter ai-props test:live                               # Only the live tests, in workerd
 pnpm --filter digital-workers test:live test/do.test.ts        # In workerd, without the guard above
+pnpm --filter autonomous-agents test:live                      # Only the live tests, in workerd
+pnpm --filter ai-providers test:live                           # The same, Cloudflare embeddings only
 ```
 
 Suites whose credentials are missing stay skipped and name the variables they need. Run live tests
 through the package scripts: `turbo test` does not pass `AI_LIVE_TESTS` on.
+
+workerd does not see the variables of the shell, so a check of `process.env` in a Workers test skips it in
+every run. The Vitest config passes them in a binding with `liveEnvironment()`, as in digital-workers.
 
 ### Worker Tests
 
@@ -414,8 +447,7 @@ poolOptions: {
 
 ### Environment Variables
 
-Live suites read these. Offline runs of ai-functions, ai-database, ai-props and digital-workers
-ignore the credentials:
+Live suites read these. Offline runs ignore the credentials:
 
 | Variable | Purpose |
 |----------|---------|

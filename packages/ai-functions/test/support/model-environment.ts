@@ -60,6 +60,21 @@ export function prepareModelEnvironment(envPaths: string[]): void {
 }
 
 /**
+ * What a live run passes to workerd, which does not see the shell environment. Empty in any other run.
+ *
+ * Bind it as `LIVE_MODEL_ENVIRONMENT`, which `digital-workers/test/support/live.ts` reads.
+ */
+export function liveEnvironment(...names: string[]): Record<string, string> {
+  if (!liveTestsRequested()) return {}
+  return Object.fromEntries(
+    ['AI_LIVE_TESTS', ...names].flatMap((name) => {
+      const value = process.env[name]
+      return value ? [[name, value]] : []
+    })
+  )
+}
+
+/**
  * Why a live suite cannot run, or `false` when it can.
  *
  * @param anyOf - Alternatives, each a variable name or several joined with `+`

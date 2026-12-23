@@ -98,3 +98,25 @@ it('refunds nothing if it cannot know the currency of the payment', async () => 
   expect(globalThis.fetch).toHaveBeenCalledTimes(1)
   expect(vi.mocked(globalThis.fetch).mock.calls[0]![1]?.method ?? 'GET').toBe('GET')
 })
+
+it('sends the code of a currency in lower case, as Stripe asks', async () => {
+  currency = 'jpy'
+  minor = 500
+  const provider = createStripeProvider({ apiKey: 'sk_test_1' })
+  await provider.initialize({ apiKey: 'sk_test_1' })
+  await provider.createPayment({ amount: 500, currency: 'JPY', paymentMethod: 'pm_1' })
+  const lineItems = [{ description: 'Saw', quantity: 1, unitPrice: 500 }]
+  await provider.createInvoice({ customerId: 'c', currency: 'JPY', lineItems })
+  expect(sent.map(({ body }) => body.get('currency'))).toEqual(['jpy', 'jpy', 'jpy'])
+})
+
+it('makes no payment in a currency that nobody named', async () => {
+  const provider = createStripeProvider({ apiKey: 'sk_test_1' })
+  await provider.initialize({ apiKey: 'sk_test_1' })
+  for (const none of [undefined, '']) {
+    // The type needs a currency, but not every caller is checked
+    const payment = { amount: 5, currency: none as string, paymentMethod: 'pm_1' }
+    await expect(provider.createPayment(payment)).rejects.toThrow('needs a currency')
+  }
+  expect(sent).toEqual([])
+})

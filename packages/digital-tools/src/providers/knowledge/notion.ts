@@ -475,9 +475,6 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
         const notionPage = (await response.json()) as NotionPage
         return convertNotionPage(notionPage)
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
         throw new Error(
           `Failed to get Notion page: ${error instanceof Error ? error.message : 'Unknown error'}`
         )
@@ -533,6 +530,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
           body: JSON.stringify({ archived: true }),
         })
 
+        if (response.status === 404) return false
         if (!response.ok) {
           const errorData = (await response
             .json()
@@ -718,9 +716,6 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
           url: db.url,
         }
       } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
         throw new Error(
           `Failed to get Notion space: ${error instanceof Error ? error.message : 'Unknown error'}`
         )

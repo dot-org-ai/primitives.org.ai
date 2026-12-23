@@ -10,13 +10,16 @@ function isGiven(name: string, value: unknown): boolean {
  * for all providers. An ignored filter gives wrong records, and an ignored offset the first page again.
  *
  * @param method - Such as `stripe.listInvoices`
+ * @param when - The case in which it does not, such as `in variants`
  */
 export function refuseOptions<T extends object>(
   method: string,
   options: T | undefined,
-  unsupported: readonly (keyof T & string)[]
+  unsupported: readonly (keyof T & string)[],
+  when?: string
 ): void {
   const given = unsupported.filter((name) => isGiven(name, options?.[name]))
   if (given.length === 0) return
-  throw new Error(`${method}() does not support ${given.join(', ')}, so nothing was done.`)
+  const names = [given.join(', '), when].filter(Boolean).join(' ')
+  throw new Error(`${method}() does not support ${names}, so nothing was done.`)
 }
