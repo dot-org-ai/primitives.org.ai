@@ -636,23 +636,31 @@ function personDispatcher(
 
     // 3. Record the delivery, in the name of the channel: the person has not reacted. If they
     //    did so already, keep what they said.
-    if ((await store.get(created.id))?.status === 'pending') {
-      await store.update(created.id, {
-        status: 'claimed',
-        claimedBy: by,
-        claimedAt: new Date(),
-      })
-      await store.complete(created.id, {
-        verb: 'delivered',
-        resolvedBy: by,
-        comments: input.message,
-        data: {
-          ...(input.priority !== undefined && { priority: input.priority }),
-          ...(input.metadata !== undefined && { metadata: input.metadata }),
-        },
-      })
+    const told = { sent: true, ...(notes.length > 0 && { notes: notes.join('; ') }) }
+    if (!store.claim && (await store.get(created.id))?.status !== 'pending') return told
+    const delivery = {
+      verb: 'delivered',
+      resolvedBy: by,
+      comments: input.message,
+      data: {
+        ...(input.priority !== undefined && { priority: input.priority }),
+        ...(input.metadata !== undefined && { metadata: input.metadata }),
+      },
     }
-    return { sent: true, ...(notes.length > 0 && { notes: notes.join('; ') }) }
+    try {
+      if (store.claim) await store.claim(created.id, by)
+      else {
+        await store.update(created.id, { status: 'claimed', claimedBy: by, claimedAt: new Date() })
+      }
+      await store.complete(created.id, delivery)
+    } catch (error) {
+      // Somebody was faster, unless the item is untouched or still claimed by the channel. The
+      // name alone does not tell: it stays when the person completes what the channel claimed.
+      const item = await store.get(created.id)
+      const isOurs = item?.status === 'claimed' && item.claimedBy === by
+      if (!item || item.status === 'pending' || isOurs) throw error
+    }
+    return told
   }
 
   return dispatcher

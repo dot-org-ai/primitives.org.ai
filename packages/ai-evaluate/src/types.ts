@@ -18,7 +18,10 @@ export interface SDKConfig {
   token?: string
   /** Default namespace for database operations */
   ns?: string
-  /** Cloudflare AI Gateway URL (e.g., https://gateway.ai.cloudflare.com/v1/{account}/{gateway}) */
+  /**
+   * Cloudflare AI Gateway URL (e.g., https://gateway.ai.cloudflare.com/v1/{account}/{gateway}).
+   * Without it, `ai` and semantic search of a local SDK throw.
+   */
   aiGatewayUrl?: string
   /** Cloudflare AI Gateway authentication token */
   aiGatewayToken?: string

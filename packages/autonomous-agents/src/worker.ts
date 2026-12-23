@@ -445,7 +445,7 @@ export class AgentStateDO extends DurableObject<Env> {
  */
 const settle = <T>(record: () => Promise<T>): Promise<T> => record().catch(record)
 
-/** The steps in the answer of a model. Throws if there are none, or one has no action. */
+/** The steps in the answer of a model. Throws if there are none, or one is not valid. */
 function parsePlan(answer: string): PlanStep[] {
   let steps: unknown
   try {
@@ -454,8 +454,14 @@ function parsePlan(answer: string): PlanStep[] {
     // It is not JSON
   }
   const isStep = (step: unknown): step is Pick<PlanStep, 'action'> & Partial<PlanStep> => {
-    const action = (step as { action?: unknown } | null)?.action
-    return typeof action === 'string' && action.trim() !== ''
+    const { action, description, dependencies } = (step ?? {}) as Record<string, unknown>
+    const isText = (value: unknown) => typeof value === 'string'
+    return (
+      isText(action) &&
+      (action as string).trim() !== '' &&
+      (description == null || isText(description)) &&
+      (dependencies == null || (Array.isArray(dependencies) && dependencies.every(isText)))
+    )
   }
   if (!Array.isArray(steps) || steps.length === 0 || !steps.every(isStep)) {
     throw new Error('plan() failed: the model gave no valid plan')

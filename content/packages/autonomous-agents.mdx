@@ -7,54 +7,65 @@ description: Truly autonomous agents with identity and memory
 npm install autonomous-agents
 ```
 
-Create agents that are long-term members of your organization with real identity.
+Create agents that work in a role, alone or in a team with people.
 
 ```typescript
-import { agent, team } from 'autonomous-agents'
+import { Agent, Role } from 'autonomous-agents'
 
-const reviewer = agent({
-  name: 'code-reviewer',
-  identity: {
-    email: 'reviewer@company.com',
-    slack: '@code-reviewer',
-  },
-  capabilities: [reviewCode, suggestFixes],
-  memory: { type: 'persistent' },
+const engineer = Role({
+  name: 'Senior Engineer',
+  description: 'Reviews code for quality and security',
+  skills: ['code review', 'security analysis'],
 })
 
-await reviewer.assign(pullRequest)
+const reviewer = Agent({
+  name: 'Code Reviewer',
+  role: engineer,
+  mode: 'autonomous',
+})
+
+const review = await reviewer.do('Review this change', { diff })
+const choice = await reviewer.decide(['merge', 'change', 'close'], 'What next?')
 ```
 
 ## Teams
 
 ```typescript
-const engineering = team({
-  name: 'engineering',
-  agents: [reviewer, deployer, tester],
-  lead: seniorDev,
-})
+import { Role, Team, teamMemberFromAgent } from 'autonomous-agents'
 
-await engineering.assign(project)
+const engineering = Team({
+  name: 'Engineering',
+  members: [
+    teamMemberFromAgent(reviewer),
+    {
+      id: 'alice',
+      name: 'Alice',
+      type: 'human',
+      role: Role({ name: 'Lead', description: 'Leads the team', skills: ['planning'] }),
+    },
+  ],
+})
 ```
 
 ## Features
 
-- Real identity (email, Slack, calendar)
-- Long-term persistent memory
-- Capability-based permissions
-- Autonomous goal pursuit
-- Human escalation paths
-- Team coordination
+- Roles with skills and permissions
+- Goals, KPIs and OKRs
+- Decisions, answers and tasks with a language model
+- `approve()` of an agent opens a request and returns `pending`. It does not contact the supervisor
+
+Not supported yet: an agent has no email address, Slack account, calendar or persistent memory of its own.
 
 ## Exports
 
 | Export | Description |
 |--------|-------------|
-| `agent` | Create an autonomous agent |
-| `team` | Create agent teams |
-| `role` | Define agent roles |
-| `memory` | Persistent memory store |
-| `capability` | Define capabilities |
+| `Agent` | Create an autonomous agent |
+| `Role` | Define a role |
+| `Roles` | Common roles, ready to use |
+| `Team` | Create a team |
+| `Goals` | Track goals |
+| `AgentSession` | One run of an agent |
 
 ## Related
 

@@ -24,10 +24,10 @@ const translationService = Service({
     POST({
       name: 'translate',
       path: '/translate',
-      handler: async (input) => ({
-        translatedText: `Translated: ${input.text}`,
-        confidence: 0.95,
-      }),
+      handler: async (input) => {
+        const { text, to } = input as { text: string; to: string }
+        return { translatedText: await translate(text, to) }
+      },
     }),
   ],
 })
@@ -50,7 +50,7 @@ const result = await translationService.call('translate', {
 
 - **`ask()`**, **`do()`**, **`generate()`** — Execute tasks
 - **`quote()`**, **`order()`**, **`subscribe()`** — Commerce operations
-- **`on()`**, **`every()`** — Events and scheduling
+- **`on()`**, **`every()`** — Events and scheduling. Not supported yet: a service only stores these handlers, and nothing runs them
 - **`kpis()`**, **`okrs()`**, **`entitlements()`** — Business metrics
 
 ## Entity Definitions (Nouns)
@@ -69,7 +69,7 @@ Comprehensive entities for AI-delivered productized services:
 ```typescript
 import { AgentDelivery, ProductizedService } from 'services-as-software'
 
-console.log(AgentDelivery.properties.autonomyLevel)
+console.log(AgentDelivery.properties?.autonomyLevel)
 // { type: 'string', examples: ['full', 'supervised', 'assisted', 'advisory'] }
 ```
 

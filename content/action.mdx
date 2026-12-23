@@ -8,6 +8,8 @@ icon: Zap
 
 An Action is a [Verb](/verb) bound to specific [Things](/thing), ready to be executed.
 
+> Not supported yet: the functions `Action()`, `Action.from()`, `Approve.bind()`, `Queue.push()` and `requireApproval()` in these examples do not exist. This page describes the plan. To record an action today, use `perform()` of [`digital-objects`](/digital-objects/actions). To queue work, use `createTask()` and `taskQueue` from `digital-tasks`. To get an approval, use `approve()` from [`digital-workers`](/packages/digital-workers).
+
 ## Overview
 
 While a **Verb** defines an operation abstractly, an **Action** is that operation bound to specific arguments. Actions can be queued, scheduled, approved, or executed immediately.

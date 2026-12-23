@@ -7,32 +7,53 @@ description: Provider integrations for AI services
 npm install ai-providers
 ```
 
-Connect to Anthropic, OpenAI, Google, Cloudflare, and more.
+Get a model of Anthropic, OpenAI, Google, Cloudflare and more by its name, for the AI SDK.
 
 ```typescript
-import { anthropic, openai, cloudflare } from 'ai-providers'
+import { model, embeddingModel } from 'ai-providers'
+import { embed, generateText } from 'ai'
 
-// Use Anthropic
-const claude = anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+const { text } = await generateText({
+  model: await model('sonnet'),
+  prompt: 'What is the meaning of life?',
+})
 
-// Use OpenAI
-const gpt = openai({ apiKey: process.env.OPENAI_API_KEY })
-
-// Use Cloudflare Workers AI (no API key needed in Workers)
-const cf = cloudflare()
+const { embedding } = await embed({
+  model: await embeddingModel('openai:text-embedding-3-small'),
+  value: 'Hello world',
+})
 ```
 
-## Providers
+The keys come from the environment, such as `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`, or from an AI Gateway of Cloudflare with `AI_GATEWAY_URL` and `AI_GATEWAY_TOKEN`.
 
-| Provider | Models | Embeddings |
-|----------|--------|------------|
-| Anthropic | Claude 4, Sonnet, Haiku | — |
-| OpenAI | GPT-4, GPT-3.5 | text-embedding-3 |
-| Google | Gemini Pro, Flash | — |
-| Cloudflare | Workers AI models | bge-* |
-| Ollama | Local models | Local embeddings |
+## Exports
+
+| Export | Description |
+|--------|-------------|
+| `model` | A language model by alias or ID |
+| `embeddingModel` | An embedding model by ID |
+| `createRegistry` | A registry of providers with its own configuration |
+| `configureRegistry` | Configure the registry that `model()` uses |
+| `getRegistry` | The registry that `model()` uses |
+
+## Which provider is called
+
+`model()` calls OpenAI, Anthropic or Google directly only if the catalog of [language-models](/packages/language-models) names that company as the provider of the model. All other models go through OpenRouter:
+
+| Name | Goes to |
+|------|---------|
+| `opus`, `haiku` | Anthropic |
+| `gpt` | OpenAI |
+| `sonnet`, `gemini`, `flash`, `llama` | OpenRouter |
+
+Put the provider and a colon before its own model ID to choose it yourself:
+
+```typescript
+const sonnet = await model('anthropic:claude-sonnet-4-5')
+const flash = await model('google:gemini-2.5-flash')
+```
 
 ## Related
 
-- [language-models](/packages/language-models) — Unified interface
+- [language-models](/packages/language-models) — Names and prices of models
 - [ai-functions](/packages/ai-functions) — Uses providers internally

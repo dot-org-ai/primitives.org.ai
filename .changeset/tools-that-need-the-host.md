@@ -13,4 +13,4 @@
 
 The names, IDs and schemas of the tools are the same.
 
-The email tool passes on only the fields that it describes, so an agent cannot set `from`. It throws when `attachments` is no list of files. The handlers of `createSystemTools()` also get only the described fields, and a call without a needed input throws. Where a tool takes a list of recipients, a single text is one recipient.
+The email tool passes on only the fields that it describes, so an agent cannot set `from`. It throws when `attachments` is no list of files, each with a `filename` and `content`. The handlers of `createSystemTools()` also get only the described fields, and a call without a needed input throws. A communication tool also throws when its input is no object, and names the fields it needs. A list is no such object. Where a tool takes a list of recipients, a single text is one recipient.
