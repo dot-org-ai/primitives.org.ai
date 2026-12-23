@@ -34,7 +34,6 @@ interface Env {
   OPENROUTER_API_KEY?: string // for sonnet
   ANTHROPIC_API_KEY?: string
   OPENAI_API_KEY?: string
-  KV_CACHE?: unknown // KVNamespace in actual Workers
   RATE_LIMIT_KV?: unknown
 }
 
@@ -71,9 +70,7 @@ interface APIResponse<T = unknown> {
  * [vars]
  * AI_GATEWAY_URL = "https://your-gateway.com"
  *
- * [[kv_namespaces]]
- * binding = "KV_CACHE"
- * id = "your-kv-namespace-id"
+ * # Secret for sonnet: wrangler secret put OPENROUTER_API_KEY
  * ```
  */
 async function handleRequest(request: Request, _env: Env): Promise<Response> {
@@ -383,6 +380,8 @@ compatibility_flags = ["nodejs_compat"]
 
 [vars]
 AI_MODEL = "sonnet"
+
+# Secret for sonnet: wrangler secret put OPENROUTER_API_KEY
 
 // src/index.ts
 import { write } from 'ai-functions'

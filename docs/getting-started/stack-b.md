@@ -35,7 +35,7 @@ Stack B is binding-driven. The shape below is what `ai-database` consumes — ev
 # wrangler.toml
 name = "my-cascade-worker"
 main = "src/worker.ts"
-compatibility_date = "2024-12-01"
+compatibility_date = "2025-04-01"    # or later: from then on, process.env has your keys
 compatibility_flags = ["nodejs_compat"]
 
 # --- Durable Object: per-cascade transactional shard ----------------------

@@ -7,4 +7,4 @@
 - `textStream` of `streamText()`, `partialObjectStream` of `streamObject()`, and all streams and the `result` of `.stream()` throw the new `BrokenStreamError`. It has the `text` until then (for an object, the start of its JSON), the `cause`, and the HTTP `status` if there is one. A lost connection threw the plain error before.
 - The time limit of `timeout` counts as such an error.
 - A stream that you abort with `abortSignal` still ends without an error, and `.stream()` gives what there is.
-- `fullStream`, the other fields and the methods of the result of `streamText()` are as before.
+- `fullStream`, the other fields and the methods of the result of `streamText()` are as before, except `toTextStreamResponse()`. Its body fails with this error after the text that there is.
