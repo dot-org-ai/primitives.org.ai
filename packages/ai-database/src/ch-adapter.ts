@@ -1245,13 +1245,19 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
    * CRUD surface.
    *
    * Note: parameter substitution is left to the caller (ClickHouse's
-   * `query_parameters` HTTP shape varies by version). Pre-format the SQL
-   * with `quote()` or use `parametrizeQuery` upstream.
+   * `query_parameters` HTTP shape varies by version), so this throws if it
+   * gets `params`. Pre-format the SQL with `quote()` or use
+   * `parametrizeQuery` upstream.
    */
   async analyticsQuery(
     query: string,
-    _params?: Record<string, unknown>
+    params?: Record<string, unknown>
   ): Promise<Array<Record<string, unknown>>> {
+    if (params && Object.keys(params).length > 0) {
+      throw new Error(
+        'analyticsQuery() of ClickHouse does not take parameters. Put them in the SQL.'
+      )
+    }
     const trimmed = query.trim().replace(/;$/, '')
     const sql = /\bFORMAT\s+\w+\s*$/i.test(trimmed) ? trimmed : `${trimmed} FORMAT JSON`
     const text = await this.fetcher(sql)

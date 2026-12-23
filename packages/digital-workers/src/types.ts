@@ -1330,7 +1330,9 @@ export interface GenerateOptions {
   schema?: SimpleSchema
   maxTokens?: number
   temperature?: number
+  /** Has no effect yet */
   format?: string
+  /** The programming language, for the type 'code' only */
   language?: string
 }
 
@@ -1356,6 +1358,7 @@ export interface GenerateResult<T = string> {
 export interface IsOptions {
   coerce?: boolean
   strict?: boolean
+  /** Has no effect yet */
   errorMessages?: Record<string, string>
 }
 

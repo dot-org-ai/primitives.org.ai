@@ -19,6 +19,7 @@ import type {
   SpaceData,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const NOTION_API_URL = 'https://api.notion.com/v1'
 const NOTION_VERSION = '2022-06-28'
@@ -486,6 +487,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
     },
 
     async updatePage(pageId: string, updates: Partial<CreatePageOptions>): Promise<PageData> {
+      refuseOptions('notion.updatePage', updates, ['content', 'parentId', 'spaceId'])
       const body: NotionUpdatePageBody = {
         properties: {},
       }
@@ -551,6 +553,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
     },
 
     async listPages(options?: PageListOptions): Promise<PaginatedResult<PageData>> {
+      refuseOptions('notion.listPages', options, ['offset'])
       // If parentId or spaceId is provided, use it; otherwise use defaults
       const parentId = options?.parentId || options?.spaceId || defaultDatabaseId
 
@@ -600,6 +603,7 @@ export function createNotionProvider(config: ProviderConfig): KnowledgeProvider 
       query: string,
       options?: PaginationOptions
     ): Promise<PaginatedResult<PageData>> {
+      refuseOptions('notion.searchPages', options, ['offset'])
       try {
         const body: NotionSearchBody = {
           query,

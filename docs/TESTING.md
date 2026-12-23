@@ -212,6 +212,8 @@ import { setProvider, createMemoryProvider } from '../src/index.js'
 
 describe('database operations', () => {
   beforeEach(() => {
+    // Clear the store of the last test first, or setProvider() warns about a second store
+    setProvider(null)
     // Use memory provider for fast, isolated tests
     setProvider(createMemoryProvider())
   })

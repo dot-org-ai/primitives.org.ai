@@ -449,6 +449,8 @@ export type {
   ExecutionPriority,
   DurablePromiseOptions,
   DurablePromiseResult,
+  DurableActionData,
+  DurableActionStore,
   BatchScheduler,
 } from './durable-promise.js'
 
@@ -707,6 +709,13 @@ export type {
   GeneratedAction,
   RejectedEntity,
 } from './cascade-orchestrator.js'
+
+// =============================================================================
+// Logging
+// =============================================================================
+
+export { createConsoleLogger, getLogger, noopLogger, setLogger } from './logger.js'
+export type { Logger, LogLevel } from './logger.js'
 
 // =============================================================================
 // DBProvider Port — SVO-shaped contract with declared capability tiers

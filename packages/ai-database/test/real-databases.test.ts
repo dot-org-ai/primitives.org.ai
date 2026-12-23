@@ -470,7 +470,8 @@ describe.runIf(chUrl)('ClickHouse', () => {
     expect(await open().get('User', 'u')).toEqual(ours)
   })
 
-  it('keeps the actions of a durable provider in their namespace', async () => {
+  /** An empty table for ClickHouseDurableProvider, and the executor for it */
+  async function durableTable() {
     // Its table differs from ours only in case, which some file systems ignore
     const name = `${NAME}_durable`
     await fetcher(`DROP DATABASE IF EXISTS ${name}`)
@@ -485,7 +486,7 @@ describe.runIf(chUrl)('ClickHouse', () => {
       createdAt String, updatedAt String,
       version DateTime64(3) MATERIALIZED parseDateTime64BestEffort(updatedAt, 3)
     ) ENGINE = ReplacingMergeTree(version) ORDER BY (ns, id)`)
-    const executor = {
+    return {
       query: async (sql: string) => JSON.parse(await database(`${sql} FORMAT JSON`)).data,
       insert: async <T>(table: string, rows: T[]) => {
         const text = rows.map((row) =>
@@ -500,6 +501,59 @@ describe.runIf(chUrl)('ClickHouse', () => {
       command: async () => {},
       close: async () => {},
     }
+  }
+
+  it('keeps the actions of durable promises, also in a batch', async () => {
+    const provider = new ClickHouseDurableProvider({
+      executor: await durableTable(),
+      namespace: 'test',
+      autoRecover: false,
+    })
+    try {
+      const work = { method: 'report.write', args: ['q3'], actor: 'ann' }
+      const direct = provider.createPromise({ ...work, executor: async () => 'direct' })
+      expect(await direct).toBe('direct')
+
+      const batch = { ...work, priority: 'batch' as const }
+      const promises = [1, 2].map((n) =>
+        provider.createPromise({ ...batch, executor: async () => n })
+      )
+      let ran = false
+      const cancelled = provider.createPromise({
+        ...batch,
+        executor: async () => {
+          ran = true
+        },
+      })
+      const outcome = expect(cancelled.then()).rejects.toThrow('Promise cancelled')
+      const flushed = provider.flush()
+      await Promise.all([cancelled.cancel(), cancelled.cancel()])
+      await Promise.all([flushed, outcome])
+      expect(await Promise.all(promises)).toEqual([1, 2])
+      expect(ran).toBe(false)
+
+      const row = { actor: 'ann', object: 'report.write' }
+      expect(await provider.getAction(direct.actionId)).toMatchObject({
+        ...{ ...row, status: 'completed', batch: '' },
+        result: JSON.stringify({ value: 'direct' }),
+      })
+      for (const [n, { actionId }] of promises.entries()) {
+        expect(await provider.getAction(actionId)).toMatchObject({
+          ...{ ...row, status: 'completed', batch: expect.stringMatching(/.+/), batchTotal: 3 },
+          result: JSON.stringify({ value: n + 1 }),
+        })
+      }
+      expect(await provider.getAction(cancelled.actionId)).toMatchObject({
+        ...row,
+        status: 'cancelled',
+      })
+    } finally {
+      await provider.close()
+    }
+  })
+
+  it('keeps the actions of a durable provider in their namespace', async () => {
+    const executor = await durableTable()
     const names = ["a' OR 1=1 --", "a\\' OR 1=1 --", 'back\\', "' OR ns != '"]
     const providers = names.map(
       (namespace) => new ClickHouseDurableProvider({ executor, namespace, autoRecover: false })

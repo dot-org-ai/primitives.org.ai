@@ -86,7 +86,7 @@ describe.each(failures)('with an AI binding that %s', (_, fails) => {
     })
     expect(await rows()).toEqual([])
     expect(warn).toHaveBeenCalledExactlyOnceWith(
-      'No embedding stored for Post/a:',
+      'No embedding stored for a record of Post:',
       expect.objectContaining({ message: expect.stringMatching(/quota|no embedding/) })
     )
 
@@ -130,7 +130,7 @@ it('a search leaves out the record that the model cannot embed', async () => {
     expect(await idsOf(await search('pasta', kind))).toEqual(['a'])
   }
   expect(warn).toHaveBeenCalledExactlyOnceWith(
-    'Records of Post that have no embedding of the model, so a search by meaning does not find them: 1. The first that failed is b:',
+    'Records of Post that have no embedding of the model, so a search by meaning does not find them: 1. The first error:',
     expect.objectContaining({ message: 'refused' })
   )
 })
@@ -382,7 +382,7 @@ describe('many records', () => {
       const query = kind === 'list' ? 0 : 1
       expect(await callsOf(read)).toBe(query + 1 + 3)
       expect(warn).toHaveBeenCalledExactlyOnceWith(
-        'Records of Post that have no embedding of the model, so a search by meaning does not find them: 300. The first that failed is secret-0:',
+        'Records of Post that have no embedding of the model, so a search by meaning does not find them: 300. The first error:',
         expect.objectContaining({ message: 'refused' })
       )
     }
@@ -710,7 +710,7 @@ it('/embeddings/generate keeps a good embedding and says what it could not embed
   const generated = await doJSON(stub, '/embeddings/generate', { type: 'Post' })
   expect(await generated.json()).toEqual({ generated: 0, errors: 1 })
   expect(warn).toHaveBeenCalledExactlyOnceWith(
-    'Records of Post that could not be embedded: 1. The first that failed is a:',
+    'Records of Post that could not be embedded: 1. The first error:',
     expect.objectContaining({ message: 'quota exceeded' })
   )
   expect(await rows()).toMatchObject([{ vector: [1, 0, 0.1], source: 'ai' }])

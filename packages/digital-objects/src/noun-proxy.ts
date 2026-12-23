@@ -73,6 +73,15 @@ function getTenantContext(): string {
 type AnyNounProvider = NounProvider | PipelineableNounProvider
 
 let globalProvider: AnyNounProvider | undefined
+/** Whether the global provider was used since it was set */
+let wasUsed = false
+let hasWarned = false
+const SECOND_STORE =
+  'setProvider() got a second store after the first one was used. There is one for the whole process, ' +
+  'so a call that still runs with the first store now uses the second. Data of one customer can go to ' +
+  'the store of another. If you have several stores, use Noun(name, definition, { provider }) instead. A ' +
+  'Durable Object that restarted causes this message too, because its new store looks like another ' +
+  'one. To replace the store on purpose, such as in a test, call setProvider(null) first.'
 
 // =============================================================================
 // Entity Registry (for $ context in after hooks)
@@ -151,9 +160,19 @@ let providerFactory: ((context?: string) => AnyNounProvider) | undefined
  *   Deal: Noun('Deal', { title: 'string' }, { provider }),
  * })
  * ```
+ *
+ * It warns once, when it gets a second store after the first was used. A Durable Object that restarts
+ * also brings a new store, which looks the same from here. To replace the store on purpose, such as
+ * in a test, pass null first.
  */
-export function setProvider(provider: AnyNounProvider): void {
-  globalProvider = provider
+export function setProvider(provider: AnyNounProvider | null): void {
+  if (provider === globalProvider) return
+  if (provider && globalProvider && wasUsed && !hasWarned) {
+    hasWarned = true
+    console.warn(`[digital-objects] ${SECOND_STORE}`)
+  }
+  globalProvider = provider ?? undefined
+  wasUsed = false
 }
 
 /**
@@ -185,6 +204,7 @@ export function getProvider(): AnyNounProvider {
   if (!globalProvider) {
     throw new Error('No NounProvider configured. Call setProvider() before using entities.')
   }
+  wasUsed = true
   return globalProvider
 }
 

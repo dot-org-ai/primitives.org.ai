@@ -7,7 +7,7 @@
  * @packageDocumentation
  */
 
-import { checkDelay, startTimer } from './delay.js'
+import { checkDelay, startTimer, withinTime } from './delay.js'
 import type { Worker, WorkerRef } from './types.js'
 
 // =============================================================================
@@ -686,9 +686,9 @@ export async function broadcastToGroup<T>(
 }
 
 /**
- * Request options
+ * Request options. There is no `correlationId`: the ID of the request finds its response.
  */
-export interface RequestOptions extends SendOptions {
+export interface RequestOptions extends Omit<SendOptions, 'correlationId'> {
   /** Request timeout in milliseconds */
   timeout?: number
 }
@@ -897,7 +897,6 @@ export async function fanOut<TReq, TRes>(
   bus: AgentMessageBus,
   options: FanOutOptions<TReq>
 ): Promise<FanOutResult<TRes>[]> {
-  const correlationId = generateCorrelationId()
   const timeout = options.timeout ?? 30000
   const fromId = resolveAgentId(options.from)
 
@@ -908,7 +907,6 @@ export async function fanOut<TReq, TRes>(
       try {
         const response = await requestFromAgent<TReq, TRes>(bus, fromId, agentId, options.payload, {
           timeout,
-          correlationId,
         })
 
         return {
@@ -941,7 +939,7 @@ export interface FanInOptions<T> {
   collector: Worker | WorkerRef | string
   /** Source agents to collect from */
   sources: (Worker | WorkerRef | string)[]
-  /** Timeout for all sources */
+  /** Milliseconds that all sources together may take. 0 or none means no limit. */
   timeout?: number
   /** Handler to get data from each source */
   onSourceMessage: (sourceId: string) => Promise<T>
@@ -951,14 +949,15 @@ export interface FanInOptions<T> {
  * Execute fan-in pattern - collect responses from multiple agents
  */
 export async function fanIn<T>(bus: AgentMessageBus, options: FanInOptions<T>): Promise<T[]> {
-  const results = await Promise.all(
+  checkDelay('timeout', options.timeout)
+  const results = Promise.all(
     options.sources.map((source) => {
       const sourceId = resolveAgentId(source)
       return options.onSourceMessage(sourceId)
     })
   )
 
-  return results
+  return withinTime(results, options.timeout, 'Fan-in timeout')
 }
 
 /**
