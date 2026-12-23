@@ -7,6 +7,7 @@ A field of an AI result works in the template of another function. `` ai`why ${b
 - **Values:** fields, fields of fields, items of a list, and objects or arrays with such values in them work in every function that takes a template, also with `stream()` and in `.map()`. `decide` takes them as options too. Several fields of one result need one call of the model.
 - **Schema:** `book.author.name` asks the model for an author with a name, and `ideas[0]` of `list` asks for a list. Before, the first asked for a text and the second for a field with the name "0".
 - **Arrays and plain objects** in a prompt are YAML. A plain object was `[object Object]`, and an array was its items with commas. This is also so for the items of `.map()`.
+- **Instances of classes, `Map` and `Set`** without a text of their own are sent as YAML too, with all their public fields. They were `[object Object]`. Objects that can hold a login, such as `Headers`, `Request`, `Response`, `FormData` and cookies, are still only `[object Headers]` and so on.
 - **Objects with a text of their own**, such as a URL or an instance of a class with `toString()`, are still that text, now also inside an array or an object. A `Date` is its ISO text. An `Error` is only its name and message, whatever its `toString()` gives.
 - **An object that contains itself** gives a clear error if it has a promise in it.
 - **`.map()`:** `do` and `decide` work in the callback. They gave no result.
@@ -16,6 +17,7 @@ A field of an AI result works in the template of another function. `` ai`why ${b
 **Breaking:** these now throw, and send nothing:
 
 - a prompt with a field that the other answer does not have. It said "undefined".
+- a promise inside an instance of a class, a `Map` or a `Set` in a prompt. Await it first.
 - a prompt with the `prompt` text of another promise that has such values. Use the promise itself.
 - `parseTemplate` and `withTemplate` with a promise as value, because they cannot wait. `createTemplateFunction` waits.
 

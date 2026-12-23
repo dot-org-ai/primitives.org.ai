@@ -39,7 +39,7 @@ import {
   type ResultRules,
 } from './ai-promise.js'
 import { generateObject, generateText } from './generate.js'
-import { Later, promisesIn, settle } from './prompt.js'
+import { jsonText, Later, orLater, promisesIn, settle } from './prompt.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
 import { completeText } from './output-limit.js'
@@ -608,8 +608,8 @@ export function decide(
     const descriptions = options.map((option) => {
       const promises = promisesIn(option)
       return promises.length > 0
-        ? new Later(async () => JSON.stringify(await settle(option)), promises)
-        : JSON.stringify(option)
+        ? new Later(async () => jsonText(await settle(option)), promises)
+        : orLater(() => jsonText(option))
     })
     const parts = [
       'Given these options:\n',
