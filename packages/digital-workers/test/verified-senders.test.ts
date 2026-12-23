@@ -1,6 +1,7 @@
 /** Anyone can write a From header, so an email decides nothing unless the host verified it. */
 import { describe, expect, it, vi } from 'vitest'
 import { createHumanRequestProcessor, InMemoryRequestStore } from '../src/runtime.js'
+import { expectFast } from './support/speed.js'
 import {
   createEmailTransportWithProvider,
   isApproved,
@@ -204,7 +205,7 @@ describe('HumanRequestProcessor', () => {
     expect(await reply({ from, verifiedDomain: 'example.com' })).toMatchObject({ success: true })
   })
 
-  it('reads long From headers in linear time', () => {
+  it('reads long From headers in linear time', async () => {
     for (const part of [
       '"',
       String.raw`\"`,
@@ -233,10 +234,11 @@ describe('HumanRequestProcessor', () => {
       '=?=',
     ]) {
       for (const start of ['', '"', '(', '@', '@.', ',=?']) {
-        const from = `${(start + part.repeat(200_000)).slice(0, 200_000)} <ann@example.com>`
-        const started = Date.now()
-        parseApprovalReply({ from, verifiedDomain: 'example.com', to: '', subject: '', text: '' })
-        expect(Date.now() - started, JSON.stringify(start + part)).toBeLessThan(10_000)
+        const fill = (length: number) =>
+          `${(start + part.repeat(length)).slice(0, length)} <ann@example.com>`
+        await expectFast(JSON.stringify(start + part), 200_000, fill, (from) =>
+          parseApprovalReply({ from, verifiedDomain: 'example.com', to: '', subject: '', text: '' })
+        )
       }
     }
   })
