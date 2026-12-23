@@ -98,6 +98,11 @@ describe.each(['run', 'stream'] as const)('AgenticLoop.%s()', (method) => {
     ['an empty string', '', 'The tool failed without a message'],
     ['nothing', undefined, 'The tool failed without a message'],
     ['an object with a message', { message: 'odd' }, 'odd'],
+    ['a plain object', { code: 7 }, '{"code":7}'],
+    ['a message that is no text', { message: { code: 7 } }, '{"message":{"code":7}}'],
+    ['an empty object', {}, 'The tool failed without a message'],
+    ['an object that JSON cannot express', { n: 1n }, 'The tool failed without a message'],
+    ['a number', 0, '0'],
   ])('counts a tool that throws %s as failed', async (_, thrown, error) => {
     const execute = async () => {
       throw thrown

@@ -304,9 +304,17 @@ export class ToolValidator {
 
 /** What a tool threw, as a text that is never empty: an empty `error` would look like a success */
 function failureMessage(thrown: unknown): string {
-  const message =
-    typeof thrown === 'object' && thrown !== null && 'message' in thrown ? thrown.message : thrown
-  return String(message ?? '') || 'The tool failed without a message'
+  const unknown = 'The tool failed without a message'
+  if (typeof thrown !== 'object' || thrown === null) return String(thrown ?? '') || unknown
+  if ('message' in thrown && typeof thrown.message === 'string' && thrown.message) {
+    return thrown.message
+  }
+  try {
+    const json = JSON.stringify(thrown) as string | undefined
+    return json && json !== '{}' ? json : unknown
+  } catch {
+    return unknown
+  }
 }
 
 /**
