@@ -20,6 +20,15 @@ export function getStub(name?: string): DurableObjectStub {
 }
 
 /**
+ * Wait until the clock has moved, so that the next timestamp is a later one.
+ * By the clock, because a timer of workerd can end early on a busy machine.
+ */
+export async function nextMillisecond(): Promise<void> {
+  const start = Date.now()
+  while (Date.now() <= start) await new Promise((resolve) => setTimeout(resolve, 10))
+}
+
+/**
  * Send a fetch request to a DO stub and return the Response.
  */
 export async function doRequest(

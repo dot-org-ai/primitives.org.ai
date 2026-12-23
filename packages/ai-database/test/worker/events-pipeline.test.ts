@@ -16,7 +16,14 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { getStub, doRequest, doJSON, insertData, insertRel } from './test-helpers.js'
+import {
+  getStub,
+  doRequest,
+  doJSON,
+  insertData,
+  insertRel,
+  nextMillisecond,
+} from './test-helpers.js'
 
 // =============================================================================
 // Events - _events Table Initialization
@@ -381,9 +388,9 @@ describe('Events - metadata', () => {
 
   it('should preserve event ordering by timestamp', async () => {
     await insertData(stub, { id: 'post-1', type: 'Post', data: { title: 'First' } })
-    await new Promise((resolve) => setTimeout(resolve, 10)) // Small delay
+    await nextMillisecond()
     await insertData(stub, { id: 'post-2', type: 'Post', data: { title: 'Second' } })
-    await new Promise((resolve) => setTimeout(resolve, 10))
+    await nextMillisecond()
     await insertData(stub, { id: 'post-3', type: 'Post', data: { title: 'Third' } })
 
     const res = await doRequest(stub, '/events?event=Post.created&order=asc')

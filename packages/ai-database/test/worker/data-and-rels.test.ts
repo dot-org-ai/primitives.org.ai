@@ -15,6 +15,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { env } from 'cloudflare:test'
+import { nextMillisecond } from './test-helpers.js'
 
 /**
  * Helper to get a stub for the DatabaseDO Durable Object.
@@ -277,8 +278,8 @@ describe('Core Schema: _data CRUD', () => {
       const original = (await getRes1.json()) as Record<string, unknown>
       const originalCreatedAt = original['created_at']
 
-      // Small delay to ensure timestamps differ
-      await new Promise((resolve) => setTimeout(resolve, 10))
+      // So that the timestamps differ
+      await nextMillisecond()
 
       await doJSON(
         stub,
