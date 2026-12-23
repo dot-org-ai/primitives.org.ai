@@ -17,11 +17,11 @@
  * - Multi-channel delivery (Slack + SMS for urgent)
  * - Delivery tracking and confirmation
  * - Priority-based channel selection
- * - Scheduled notifications
  *
  * @module
  */
 
+import { checkDelay, withinTime } from './delay.js'
 import { generateRequestId } from './utils/id.js'
 import type {
   Worker,
@@ -71,19 +71,22 @@ import {
  * // Notify via multiple channels (for urgent messages)
  * await notify(alice, 'Critical alert', { via: ['slack', 'sms'] })
  *
+ * // Try Slack for 5 seconds, and then the other channels until one works
+ * await notify(alice, 'Server down!', { via: 'slack', timeout: 5000, fallback: true })
+ *
  * // Notify a team (reaches all members via their channels)
  * await notify(engineering, 'Sprint planning tomorrow', { via: 'slack' })
  * ```
  *
  * @see {@link notify.alert} for high-priority urgent notifications
- * @see {@link notify.schedule} for delayed/scheduled notifications
  */
 export async function notify(
   target: NotifyTarget,
   message: string,
   options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> {
-  const { via, priority = 'normal', metadata } = options
+  const { via, priority = 'normal', metadata, fallback = false, timeout } = options
+  checkDelay('timeout', timeout)
   const transports = transportsOf(options)
 
   // Resolve a Role slot to its current filler before dispatching. Per
@@ -98,11 +101,16 @@ export async function notify(
   const dispatcher = getDispatcher(resolved)
   if (dispatcher?.notify) {
     const recipients = [workerToRef(resolved as Worker)]
-    const out = await dispatcher.notify({
-      message,
-      priority,
-      ...(metadata !== undefined && { metadata }),
-    })
+    const out = await withinTime(
+      dispatcher.notify({
+        message,
+        priority,
+        ...(via !== undefined && { via }),
+        ...(metadata !== undefined && { metadata }),
+      }),
+      timeout,
+      timeoutMessage(timeout)
+    )
 
     return {
       sent: out.sent,
@@ -120,7 +128,35 @@ export async function notify(
   // Determine which channels to use
   const channels = resolveChannels(via, contacts, priority)
 
-  if (channels.length === 0) {
+  const send = async (channel: ContactChannel) => {
+    try {
+      const sending = sendToChannel(channel, message, contacts, transports, {
+        priority,
+        ...(metadata !== undefined && { metadata }),
+      })
+      await withinTime(sending, timeout, timeoutMessage(timeout))
+      return { channel, status: 'sent' as const }
+    } catch (error) {
+      return {
+        channel,
+        status: 'failed' as const,
+        error: error instanceof Error ? error.message : 'Unknown error',
+      }
+    }
+  }
+
+  const delivery = await Promise.all(channels.map(send))
+
+  if (fallback && !delivery.some((d) => d.status === 'sent')) {
+    for (const channel of deliverableChannels(contacts, transports)) {
+      if (channels.includes(channel)) continue
+      const attempt = await send(channel)
+      delivery.push(attempt)
+      if (attempt.status === 'sent') break
+    }
+  }
+
+  if (delivery.length === 0) {
     return {
       sent: false,
       via: [],
@@ -130,30 +166,11 @@ export async function notify(
     }
   }
 
-  // Send to each channel
-  const delivery = await Promise.all(
-    channels.map(async (channel) => {
-      try {
-        await sendToChannel(channel, message, contacts, transports, {
-          priority,
-          ...(metadata !== undefined && { metadata }),
-        })
-        return { channel, status: 'sent' as const }
-      } catch (error) {
-        return {
-          channel,
-          status: 'failed' as const,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        }
-      }
-    })
-  )
-
   const sent = delivery.some((d) => d.status === 'sent')
 
   return {
     sent,
-    via: channels,
+    via: delivery.map((d) => d.channel),
     recipients,
     sentAt: new Date(),
     messageId: generateMessageId(),
@@ -239,31 +256,20 @@ notify.batch = async (
 }
 
 /**
- * Schedule a notification for later
+ * Not supported: always rejects, because nothing here can keep a notification until later.
  *
- * @example
- * ```ts
- * // Schedule for specific time
- * await notify.schedule(alice, 'Meeting in 15 minutes', new Date('2024-01-15T14:45:00Z'))
- *
- * // Schedule with delay
- * await notify.schedule(alice, 'Reminder', 60000)  // 1 minute
- * ```
+ * Use the scheduler of your platform, such as a workflow step that sleeps or the alarm of a
+ * Durable Object, and call `notify()` when it runs.
  */
 notify.schedule = async (
-  target: NotifyTarget,
-  message: string,
-  when: Date | number,
+  _target: NotifyTarget,
+  _message: string,
+  _when: Date | number,
   _options: NotifyOptions = {}
 ): Promise<{ scheduled: true; scheduledFor: Date; messageId: string }> => {
-  const scheduledFor = when instanceof Date ? when : new Date(Date.now() + when)
-
-  // In a real implementation, this would store the scheduled notification
-  return {
-    scheduled: true,
-    scheduledFor,
-    messageId: generateMessageId('scheduled'),
-  }
+  throw new Error(
+    'notify.schedule() is not supported, so nothing was scheduled. Call notify() at that time from a scheduler, such as a workflow step or an alarm.'
+  )
 }
 
 // ============================================================================
@@ -383,6 +389,17 @@ function resolveChannels(
   // Default to first available
   return [firstChannel]
 }
+
+/** The channels of a worker that a registered transport can deliver to */
+function deliverableChannels(contacts: Contacts, transports: Transports): ContactChannel[] {
+  return (Object.keys(contacts) as ContactChannel[]).filter(
+    (channel) =>
+      transports.has(channelToTransport(channel)) && resolveAddress(contacts, channel)?.value
+  )
+}
+
+const timeoutMessage = (timeout: number | undefined) =>
+  `Not sent within ${timeout} ms. The notification may still arrive.`
 
 /**
  * Send a notification to a specific channel

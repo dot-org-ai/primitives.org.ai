@@ -85,3 +85,86 @@ it('refuses an invalid date', async () => {
   await expect(request(asPort, new Date('soon'))).rejects.toThrow(/deadline.*valid/)
   expect(decide).not.toHaveBeenCalled()
 })
+
+/** A worker whose dispatcher runs `answer` */
+function workerThat(answer: () => Promise<unknown>) {
+  const { asPort, request } = setup()
+  asPort.dispatch = { approve: answer } as never
+  return (deadline: Date) => request(asPort, deadline)
+}
+const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+it('turns an error of the worker at or after the deadline into the timeout', async () => {
+  const expired = new Error('Request hf_1 expired')
+  const late = workerThat(async () => {
+    pass(1000)
+    throw expired
+  })
+  await expect(late(inFuture(1000))).rejects.toMatchObject({ ...timedOut, cause: expired })
+
+  const early = workerThat(async () => {
+    pass(999)
+    throw expired
+  })
+  await expect(early(inFuture(1000))).rejects.toBe(expired)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('ends at the deadline when the worker, the role or the channel never answers', async () => {
+  const never = () => new Promise<never>(() => {})
+  const { ann, send, request } = setup()
+  send.mockImplementation(never)
+  const role = { $type: 'Role', resolveWorker: never } as unknown as ApproveTarget
+  const requests = [
+    workerThat(never)(inFuture(1000)),
+    request(role, inFuture(1000)),
+    request(ann, inFuture(1000)),
+  ]
+  const results = Promise.allSettled(requests)
+  const settled = vi.fn()
+  for (const pending of requests) pending.catch(settled)
+  await vi.advanceTimersByTimeAsync(999)
+  expect(settled).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  for (const result of await results) {
+    expect(result).toMatchObject({ status: 'rejected', reason: timedOut })
+  }
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each(['approves', 'fails'])('ignores a worker that %s after the deadline', async (what) => {
+  const unhandled = vi.fn((event: Event) => event.preventDefault())
+  addEventListener('unhandledrejection', unhandled)
+  try {
+    const finished = vi.fn()
+    const ask = workerThat(async () => {
+      await after(5000)
+      finished()
+      if (what === 'fails') throw new Error('offline')
+      return { approved: true }
+    })
+    const check = expect(ask(inFuture(1000))).rejects.toMatchObject(timedOut)
+    await vi.advanceTimersByTimeAsync(1000)
+    await check
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(finished).toHaveBeenCalledOnce()
+    vi.useRealTimers()
+    await after(20)
+    expect(unhandled).not.toHaveBeenCalled()
+  } finally {
+    removeEventListener('unhandledrejection', unhandled)
+  }
+})
+
+it('waits for a deadline that is further away than a timer can be, and leaves none', async () => {
+  const day = 86_400_000
+  const ask = workerThat(async () => {
+    await after(20 * day)
+    await after(9 * day)
+    return { approved: true }
+  })
+  const pending = ask(inFuture(30 * day))
+  await vi.advanceTimersByTimeAsync(29 * day)
+  expect((await pending).approved).toBe(true)
+  expect(vi.getTimerCount()).toBe(0)
+})

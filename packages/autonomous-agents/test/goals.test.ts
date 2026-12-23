@@ -215,6 +215,24 @@ describe('Goals', () => {
       goals.markBlocked('goal1', 'Waiting on resources')
 
       expect(goals.getGoal('goal1')?.status).toBe('blocked')
+      expect(goals.getGoal('goal1')?.blockedReason).toBe('Waiting on resources')
+
+      // A later block without a reason does not keep the old one
+      goals.markBlocked('goal1')
+      expect(goals.getGoal('goal1')).not.toHaveProperty('blockedReason')
+    })
+
+    it.each<[string, (goals: ReturnType<typeof Goals>) => void]>([
+      ['markCompleted()', (goals) => goals.markCompleted('goal1')],
+      ['updateProgress() to the target', (goals) => goals.updateProgress('goal1', 100)],
+      ['updateGoal() to active', (goals) => goals.updateGoal('goal1', { status: 'active' })],
+    ])('forgets why a goal was blocked after %s', (_, unblock) => {
+      const goals = Goals({ goals: [{ id: 'goal1', description: 'Goal', target: 100 }] })
+      goals.markBlocked('goal1', 'Waiting on resources')
+      goals.updateGoal('goal1', { priority: 'high' })
+      expect(goals.getGoal('goal1')?.blockedReason).toBe('Waiting on resources')
+      unblock(goals)
+      expect(goals.getGoal('goal1')).not.toHaveProperty('blockedReason')
     })
 
     it('gets progress for a goal', () => {
