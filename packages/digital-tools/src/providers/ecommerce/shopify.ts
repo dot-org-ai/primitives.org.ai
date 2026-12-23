@@ -1,7 +1,8 @@
 /**
  * Shopify E-commerce Provider
  *
- * Concrete implementation of EcommerceProvider using Shopify Admin REST API.
+ * Concrete implementation of EcommerceProvider using the GraphQL Admin API of Shopify, and its REST
+ * Admin API for createProduct().
  *
  * @packageDocumentation
  */
@@ -24,29 +25,20 @@ import { defineProvider, withDefaults } from '../registry.js'
 import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 import { urlAt } from '../key-hosts.js'
-
-/** Shopify serves a version for about a year, and then answers with its oldest one: this until October 2027 */
-const API_VERSION = '2026-10'
+import {
+  API_VERSION,
+  createShopifyClient,
+  fromGid,
+  filterValue,
+  NESTED_PAGE,
+  page,
+  ShopifyUserError,
+  ShopMovedError,
+  toGid,
+} from './shopify-client.js'
+import type { Connection, ShopifyClient } from './shopify-client.js'
 
 const MAX_REDIRECTS = 5
-
-/** The shop answers from another address, which must not get the token. The caller must know. */
-class ShopMovedError extends Error {
-  constructor(from: URL, to: URL) {
-    super(
-      from.hostname === to.hostname
-        ? `Shopify redirects from ${from.origin} to ${to.origin}, which must not get the access token. The shopDomain is right, so look for a proxy in between.`
-        : `The Shopify shopDomain ${from.host} redirects to ${
-            to.host
-          }, which must not get the access token. ${
-            to.host.endsWith('.myshopify.com')
-              ? `If ${to.host} is your shop, set shopDomain to it.`
-              : 'Set shopDomain to the permanent myshopify.com name of the shop.'
-          }`
-    )
-    this.name = 'ShopMovedError'
-  }
-}
 
 // =============================================================================
 // Shopify API Response Types
@@ -89,6 +81,47 @@ interface ShopifyProduct {
   created_at: string
   updated_at: string
 }
+
+/** A product from GraphQL */
+interface ProductNode {
+  id: string
+  title: string
+  descriptionHtml: string
+  tags: string[]
+  status: string
+  createdAt: string
+  updatedAt: string
+  variants: Connection<VariantNode>
+  media: Connection<ImageNode>
+}
+
+interface VariantNode {
+  id: string
+  title: string
+  price?: string | null
+  compareAtPrice?: string | null
+  sku?: string | null
+  inventoryQuantity?: number | null
+}
+
+interface ImageNode {
+  id: string
+  /** Missing until Shopify has loaded the image */
+  image?: { url: string } | null
+}
+
+const VARIANT = 'id title price compareAtPrice sku inventoryQuantity'
+const IMAGE = '... on MediaImage { id image { url } }'
+const ONLY_IMAGES = ', query: "media_type:IMAGE"'
+
+/** The fields of a product, with this many of its variants and images */
+const productFields = (nested: number) =>
+  `id title descriptionHtml tags status createdAt updatedAt variants(first: ${nested}) ${page(
+    VARIANT
+  )} media(first: ${nested}${ONLY_IMAGES}) ${page(IMAGE)}`
+
+/** So many products with 10 variants and 10 images cost less than the 1000 points of a query */
+const PRODUCTS_PER_QUERY = 25
 
 /** Shopify address from API */
 interface ShopifyAddress {
@@ -169,7 +202,7 @@ export const shopifyInfo: ProviderInfo = {
   description: 'Shopify e-commerce platform',
   category: 'ecommerce',
   website: 'https://www.shopify.com',
-  docsUrl: 'https://shopify.dev/docs/api/admin-rest',
+  docsUrl: 'https://shopify.dev/docs/api/admin-graphql',
   requiredConfig: ['shopDomain', 'accessToken'],
   optionalConfig: [],
 }
@@ -181,6 +214,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
   let shopDomain: string
   let accessToken: string
   let baseUrl: string
+  let client: ShopifyClient
 
   function getHeaders(): Record<string, string> {
     return {
@@ -258,6 +292,22 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     return response
   }
 
+  /** A product with all of its variants and images */
+  async function readProduct(node: ProductNode): Promise<EcommerceProductData> {
+    const variants = await client.all(node.id, 'variants', VARIANT, node.variants)
+    const images = await client.all(node.id, 'media', IMAGE, node.media, ONLY_IMAGES)
+    return mapProductNode(node, variants, images)
+  }
+
+  async function findProduct(id: string): Promise<ProductNode> {
+    const { product } = await client.graphql<{ product: ProductNode | null }>(
+      `query ($id: ID!) { product(id: $id) { ${productFields(NESTED_PAGE)} } }`,
+      { id }
+    )
+    if (!product) throw new NotFoundError(`Shopify has no product ${fromGid(id)}`)
+    return product
+  }
+
   return {
     info: shopifyInfo,
 
@@ -283,12 +333,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         `https://${domain}/admin/api/${API_VERSION}`,
         'Shopify shopDomain'
       )
+      client = createShopifyClient(baseUrl, accessToken)
     },
 
     async healthCheck(): Promise<ProviderHealth> {
       const start = Date.now()
       try {
-        await makeRequest('/shop.json', 'GET')
+        await client.graphql('query { shop { id } }')
 
         return {
           healthy: true,
@@ -379,13 +430,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async getProduct(productId: string): Promise<EcommerceProductData | null> {
-      return orNull(async () => {
-        const response = await makeRequest<{ product: ShopifyProduct }>(
-          `/products/${productId}.json`,
-          'GET'
-        )
-        return mapShopifyProduct(response.product)
-      })
+      return orNull(async () => readProduct(await findProduct(toGid('Product', productId))))
     },
 
     async updateProduct(
@@ -399,55 +444,95 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         'inventory',
         'variants',
       ])
-      const shopifyUpdates: {
-        title?: string
-        body_html?: string
-        tags?: string
-        status?: string
-        images?: Array<{ src: string }>
-      } = {}
-
-      if (updates.title) shopifyUpdates.title = updates.title
-      if (updates.description) shopifyUpdates.body_html = updates.description
-      if (updates.tags) shopifyUpdates.tags = updates.tags.join(', ')
-      if (updates.status) shopifyUpdates.status = updates.status
-
-      // Handle images update
-      if (updates.images) {
-        shopifyUpdates.images = updates.images.map((url) => ({ src: url }))
+      const id = toGid('Product', productId)
+      const { title, description, tags, status, images } = updates
+      const product = {
+        id,
+        ...(title && { title }),
+        ...(description && { descriptionHtml: description }),
+        ...(tags && { tags }),
+        ...(status && { status: status.toUpperCase() }),
       }
 
-      const response = await makeRequest<{ product: ShopifyProduct }>(
-        `/products/${productId}.json`,
-        'PUT',
+      // The images are a new list, but Shopify only adds to the old one
+      let old: ImageNode[] = []
+      if (images) {
+        const { media } = await findProduct(id)
+        old = await client.all(id, 'media', IMAGE, media, ONLY_IMAGES)
+      }
+
+      // productSet() replaces images in one step, but its guide says that it removes left-out variants
+      const { productUpdate } = await client.graphql<{ productUpdate: { product: ProductNode } }>(
+        `mutation ($product: ProductUpdateInput!, $media: [CreateMediaInput!]) { productUpdate(product: $product, media: $media) { product { ${productFields(
+          NESTED_PAGE
+        )} } userErrors { field message } } }`,
         {
-          product: shopifyUpdates,
+          product,
+          ...(images && {
+            media: images.map((originalSource) => ({ originalSource, mediaContentType: 'IMAGE' })),
+          }),
         }
       )
 
-      return mapShopifyProduct(response.product)
+      let step = 'could not remove its old images, which are still there beside the new ones'
+      try {
+        if (old.length === 0) {
+          step = 'could not read all of it'
+          return await readProduct(productUpdate.product)
+        }
+        await client.graphql(
+          'mutation ($id: ID!, $media: [ID!]!) { productDeleteMedia(productId: $id, mediaIds: $media) { deletedMediaIds mediaUserErrors { field message } } }',
+          { id, media: old.map((image) => image.id) }
+        )
+        step = 'could not read it again'
+        return await readProduct(await findProduct(id))
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        throw new Error(`Shopify updated the product ${productId}, but ${step}: ${reason}`, {
+          cause: error,
+        })
+      }
     },
 
     async deleteProduct(productId: string): Promise<boolean> {
-      return ifFound(() => makeRequest(`/products/${productId}.json`, 'DELETE'))
+      return ifFound(async () => {
+        const id = toGid('Product', productId)
+        try {
+          await client.graphql(
+            'mutation ($input: ProductDeleteInput!) { productDelete(input: $input) { deletedProductId userErrors { field message } } }',
+            { input: { id } }
+          )
+        } catch (error) {
+          // The reference gives this text, and there is no code
+          if (error instanceof ShopifyUserError && /does not exist/i.test(error.message)) {
+            throw new NotFoundError(error.message)
+          }
+          throw error
+        }
+      })
     },
 
     async listProducts(
       options?: ProductListOptions
     ): Promise<PaginatedResult<EcommerceProductData>> {
       refuseOptions('shopify.listProducts', options, ['offset'])
-      const params = new URLSearchParams()
-
-      if (options?.status) params.append('status', options.status)
-      if (options?.vendor) params.append('vendor', options.vendor)
-      if (options?.collection) params.append('collection_id', options.collection)
-
-      const { data, ...next } = await requestPage<{ products: ShopifyProduct[] }>(
-        '/products.json',
-        params,
-        options
+      // The reference calls `active` the default, so ask for each status
+      const statuses = options?.status?.split(',') ?? ['active', 'archived', 'draft', 'unlisted']
+      const filters = [
+        `status:${statuses.map((status) => filterValue(status.trim())).join(',')}`,
+        ...(options?.vendor ? [`vendor:${filterValue(options.vendor)}`] : []),
+        ...(options?.collection ? [`collection_id:${filterValue(options.collection)}`] : []),
+      ]
+      const { items, ...next } = await client.list<ProductNode>(
+        'products',
+        productFields(10),
+        filters,
+        options,
+        PRODUCTS_PER_QUERY
       )
-      return { items: data.products.map(mapShopifyProduct), ...next }
+      const products: EcommerceProductData[] = []
+      for (const node of items) products.push(await readProduct(node))
+      return { items: products, ...next }
     },
 
     async getOrder(orderId: string): Promise<OrderData | null> {
@@ -595,6 +680,38 @@ function mapShopifyProduct(product: ShopifyProduct): EcommerceProductData {
     ...(product.admin_graphql_api_id != null && { url: product.admin_graphql_api_id }),
     createdAt: new Date(product.created_at),
     updatedAt: new Date(product.updated_at),
+  }
+}
+
+/** A product from GraphQL in our format */
+function mapProductNode(
+  node: ProductNode,
+  variants: VariantNode[],
+  images: ImageNode[]
+): EcommerceProductData {
+  const [first] = variants
+  const common = ({ price, sku, inventoryQuantity }: VariantNode) => ({
+    ...amount('price', price),
+    ...(sku != null && { sku }),
+    ...(inventoryQuantity != null && { inventory: inventoryQuantity }),
+  })
+  return {
+    id: fromGid(node.id),
+    title: node.title,
+    ...(node.descriptionHtml && { description: node.descriptionHtml }),
+    ...(first && common(first)),
+    ...(first && amount('compareAtPrice', first.compareAtPrice)),
+    images: images.flatMap(({ image }) => (image ? [image.url] : [])),
+    variants: variants.map((variant) => ({
+      id: fromGid(variant.id),
+      title: variant.title,
+      ...common(variant),
+    })),
+    tags: node.tags,
+    status: node.status.toLowerCase(),
+    url: node.id,
+    createdAt: new Date(node.createdAt),
+    updatedAt: new Date(node.updatedAt),
   }
 }
 

@@ -1,0 +1,342 @@
+/** Shopify, by the reference of its GraphQL Admin API 2026-10. Nothing here is a real answer or key. */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createShopifyProvider } from '../../src/providers/ecommerce/shopify.js'
+
+interface Sent {
+  query: string
+  variables: Record<string, any>
+}
+const at = '2026-01-02T03:00:00Z'
+const gid = (type: string, id: number | string) => `gid://shopify/${type}/${id}`
+const page = (nodes: unknown[], endCursor?: string) => ({
+  nodes,
+  pageInfo: { hasNextPage: !!endCursor, endCursor: endCursor ?? null },
+})
+const failure = (message: string, code?: string, more: object = {}) => ({
+  errors: [{ message, ...(code && { extensions: { code } }) }],
+  ...more,
+})
+
+const realFetch = globalThis.fetch
+let sent: Sent[]
+/** The answers by turn, or one for each request */
+let answer: (request: Sent, count: number) => unknown
+const fetch = vi.fn(async (url: URL | string, init: RequestInit = {}) => {
+  expect(String(url)).toBe('https://acme.myshopify.com/admin/api/2026-10/graphql.json')
+  expect(init).toMatchObject({ method: 'POST', redirect: 'manual' })
+  expect(new Headers(init.headers).get('x-shopify-access-token')).toBe('made-up')
+  expect(new Headers(init.headers).get('content-type')).toBe('application/json')
+  const request = JSON.parse(String(init.body)) as Sent
+  sent.push(request)
+  const result = await answer(request, sent.length)
+  return result instanceof Response ? result : Response.json(result)
+})
+beforeEach(() => {
+  sent = []
+  fetch.mockClear()
+  globalThis.fetch = fetch as unknown as typeof globalThis.fetch
+})
+afterEach(() => {
+  vi.useRealTimers()
+  globalThis.fetch = realFetch
+})
+
+async function shop() {
+  const provider = createShopifyProvider({})
+  await provider.initialize({ shopDomain: 'acme', accessToken: 'made-up' })
+  return provider
+}
+const errorOf = async (call: Promise<unknown>): Promise<Error & Record<string, unknown>> =>
+  call.then(
+    () => expect.fail('It did not throw'),
+    (error) => error
+  )
+
+const variant = (id: number, more: object = {}) => ({
+  ...{ id: gid('ProductVariant', id), title: `V${id}`, price: '5.10', compareAtPrice: null },
+  ...{ sku: null, inventoryQuantity: 3, ...more },
+})
+const image = (id: number, url: string | null = `https://cdn.test/${id}.png`) => ({
+  id: gid('MediaImage', id),
+  image: url && { url },
+})
+const product = (id: number, more: object = {}) => ({
+  ...{ id: gid('Product', id), title: 'Saw', descriptionHtml: '<p>Cuts</p>', tags: ['a', 'b'] },
+  ...{ status: 'ACTIVE', createdAt: at, updatedAt: at },
+  ...{
+    variants: page([variant(2, { sku: 'S', compareAtPrice: '9.00' })]),
+    media: page([image(3)]),
+  },
+  ...more,
+})
+const saw = {
+  ...{ id: '1', title: 'Saw', description: '<p>Cuts</p>', price: 5.1, compareAtPrice: 9 },
+  ...{ sku: 'S', inventory: 3, images: ['https://cdn.test/3.png'], tags: ['a', 'b'] },
+  variants: [{ id: '2', title: 'V2', price: 5.1, sku: 'S', inventory: 3 }],
+  ...{ status: 'active', url: gid('Product', 1), createdAt: new Date(at), updatedAt: new Date(at) },
+}
+
+describe('a request', () => {
+  const read = async () => (await shop()).getProduct('1')
+  const change = async () => (await shop()).deleteProduct!('1')
+  const perhaps = 'may have made the change'
+
+  it.each([
+    ['a status', () => Response.json({ errors: 'Invalid API key' }, { status: 401 }), '401 - Inv'],
+    ['a missing shop', () => Response.json({ errors: 'Not Found' }, { status: 404 }), '404 - Not'],
+    ['an error with status 200', () => failure('Access denied', 'ACCESS_DENIED'), 'Access denied'],
+    ['an error beside data', () => failure('No', undefined, { data: { product: null } }), 'No'],
+    ['no JSON', () => new Response('<html>'), 'not JSON'],
+    ['no data', () => ({}), 'no data'],
+  ])('throws for %s, and no answer is null', async (_, result, text) => {
+    answer = result
+    await expect(read()).rejects.toThrow(text)
+    expect(sent).toHaveLength(1)
+  })
+
+  it.each<[string, () => unknown, boolean]>([
+    ['the network fails', () => Promise.reject(new Error('No network')), true],
+    ['status 502', () => new Response('', { status: 502 }), true],
+    ['no JSON', () => new Response('<html>'), true],
+    ['an internal error', () => failure('Oops', 'INTERNAL_SERVER_ERROR'), true],
+    [
+      'an error while reading the result',
+      () => failure('No', 'ACCESS_DENIED', { data: { productDelete: { deletedProductId: 'x' } } }),
+      true,
+    ],
+    ['an error of the query', () => failure('Bad', 'argumentLiteralsIncompatible'), false],
+    ['status 401', () => Response.json({ errors: 'No' }, { status: 401 }), false],
+  ])('sends a change once for %s', async (_, result, isUnknown) => {
+    answer = result
+    const { message } = await errorOf(change())
+    expect(message.includes(perhaps)).toBe(isUnknown)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('waits until Shopify has room for it', async () => {
+    vi.useFakeTimers()
+    const throttleStatus = { maximumAvailable: 2000, currentlyAvailable: 100, restoreRate: 100 }
+    const extensions = { cost: { requestedQueryCost: 400, throttleStatus } }
+    answer = (_, count) =>
+      count < 3
+        ? failure('Throttled', 'THROTTLED', { extensions })
+        : { data: { productDelete: { deletedProductId: gid('Product', 1), userErrors: [] } } }
+    const done = change()
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(sent).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(3001)
+    expect(await done).toBe(true)
+    expect(sent).toHaveLength(3)
+
+    answer = () => failure('Throttled', 'THROTTLED')
+    const failed = errorOf(change())
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect((await failed).message).toBe('Shopify API error: Throttled')
+    expect(sent).toHaveLength(6)
+  })
+
+  it('throws for what Shopify refuses with status 200', async () => {
+    const userErrors = [{ field: ['id'], message: 'is locked' }, { message: 'Try later' }]
+    answer = () => ({ data: { productDelete: { deletedProductId: null, userErrors } } })
+    const { message } = await errorOf(change())
+    expect(message).toBe('Shopify API error: id: is locked; Try later')
+  })
+
+  it('throws if Shopify leaves out a filter', async () => {
+    const warnings = [{ field: 'vendor', message: 'Invalid search field' }]
+    answer = () => ({ data: { products: page([]) }, extensions: { search: [{ warnings }] } })
+    const list = (await shop()).listProducts({ vendor: 'x' })
+    await expect(list).rejects.toThrow('vendor: Invalid search field')
+  })
+
+  it('makes the shop unhealthy if it fails', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { shop: { id: gid('Shop', 1) } } })
+    expect(await provider.healthCheck()).toMatchObject({ healthy: true })
+    answer = () => failure('Access denied', 'ACCESS_DENIED')
+    expect(await provider.healthCheck()).toMatchObject({ healthy: false })
+  })
+})
+
+describe('a product', () => {
+  it('has numbers as IDs', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { product: product(1) } })
+    expect(await provider.getProduct('1')).toEqual(saw)
+    expect(sent[0]!.variables).toEqual({ id: gid('Product', 1) })
+    expect(sent[0]!.query).toMatch(/^query \(\$id: ID!\) \{ product\(id: \$id\)/)
+    answer = () => ({ data: { product: null } })
+    expect(await provider.getProduct('1')).toBeNull()
+    expect(await provider.getProduct('saw')).toBeNull()
+    expect(sent).toHaveLength(2)
+  })
+
+  it('leaves out what it does not have', async () => {
+    const empty = variant(2, { inventoryQuantity: null })
+    const media = page([image(3, null)])
+    answer = () => ({
+      data: { product: product(1, { descriptionHtml: '', variants: page([empty]), media }) },
+    })
+    const found = await (await shop()).getProduct('1')
+    for (const name of ['description', 'compareAtPrice', 'sku', 'inventory']) {
+      expect(found).not.toHaveProperty(name)
+    }
+    expect(found).toMatchObject({ images: [], variants: [{ id: '2', title: 'V2', price: 5.1 }] })
+  })
+
+  it('has all of its variants and images', async () => {
+    answer = ({ query, variables }) => {
+      if (query.includes('product(id')) {
+        const media = page([image(1)], 'm1')
+        return { data: { product: product(1, { variants: page([variant(1)], 'v1'), media }) } }
+      }
+      expect(variables['id']).toBe(gid('Product', 1))
+      if (query.includes('media(first')) {
+        expect(query).toContain('query: "media_type:IMAGE"')
+        return { data: { node: { media: page([image(2)]) } } }
+      }
+      const { after } = variables
+      return {
+        data: {
+          node: {
+            variants: page([variant(after === 'v1' ? 2 : 3)], after === 'v1' ? 'v2' : undefined),
+          },
+        },
+      }
+    }
+    const found = await (await shop()).getProduct('1')
+    expect(found!.variants!.map(({ id }) => id)).toEqual(['1', '2', '3'])
+    expect(found!.images).toHaveLength(2)
+    expect(sent).toHaveLength(4)
+  })
+
+  it('gets only the updates', async () => {
+    answer = () => ({ data: { productUpdate: { product: product(1), userErrors: [] } } })
+    const provider = await shop()
+    const updates = { title: 'Saw', description: '<p>Cuts</p>', tags: [], status: 'draft' as const }
+    expect(await provider.updateProduct('1', updates)).toEqual(saw)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.query).toMatch(
+      /^mutation .*productUpdate\(product: \$product, media: \$media\)/
+    )
+    expect(sent[0]!.variables).toEqual({
+      product: {
+        ...{ id: gid('Product', 1), title: 'Saw', descriptionHtml: '<p>Cuts</p>' },
+        ...{ tags: [], status: 'DRAFT' },
+      },
+    })
+  })
+
+  describe('that gets new images', () => {
+    const parts = (fails?: string) => {
+      let reads = 0
+      answer = ({ query }) => {
+        if (fails && query.includes(fails)) {
+          const result = { userErrors: [], mediaUserErrors: [{ message: 'Busy' }] }
+          return { data: { [fails]: result } }
+        }
+        if (query.includes('productUpdate')) {
+          return { data: { productUpdate: { product: product(1), userErrors: [] } } }
+        }
+        if (query.includes('productDeleteMedia')) {
+          return { data: { productDeleteMedia: { deletedMediaIds: [], mediaUserErrors: [] } } }
+        }
+        return { data: { product: product(1, { media: page([image(reads++ ? 9 : 3)]) }) } }
+      }
+    }
+
+    it('loses the old ones, after it has the new ones', async () => {
+      parts()
+      const found = await (await shop()).updateProduct('1', { images: ['https://a.test/9.png'] })
+      expect(found.images).toEqual(['https://cdn.test/9.png'])
+      expect(sent.map(({ query }) => /(product\w*)\(/.exec(query)![1])).toEqual([
+        'product',
+        'productUpdate',
+        'productDeleteMedia',
+        'product',
+      ])
+      expect(sent[1]!.variables).toEqual({
+        product: { id: gid('Product', 1) },
+        media: [{ originalSource: 'https://a.test/9.png', mediaContentType: 'IMAGE' }],
+      })
+      expect(sent[2]!.variables).toEqual({
+        id: gid('Product', 1),
+        media: [gid('MediaImage', 3)],
+      })
+    })
+
+    it('names what is left if the old ones stay', async () => {
+      parts('productDeleteMedia')
+      const provider = await shop()
+      const { message } = await errorOf(provider.updateProduct('1', { images: [] }))
+      expect(message).toMatch(/updated the product 1, but .*old images.*still there.*Busy/)
+    })
+
+    it('keeps the old ones if the update fails', async () => {
+      parts('productUpdate')
+      await errorOf((await shop()).updateProduct('1', { images: [] }))
+      expect(sent).toHaveLength(2)
+    })
+  })
+
+  it('is deleted, or was not there', async () => {
+    const provider = await shop()
+    const deletedProductId = gid('Product', 1)
+    answer = () => ({ data: { productDelete: { deletedProductId, userErrors: [] } } })
+    expect(await provider.deleteProduct!('1')).toBe(true)
+    expect(sent[0]!.variables).toEqual({ input: { id: gid('Product', 1) } })
+    const userErrors = [{ field: ['id'], message: 'Product does not exist' }]
+    answer = () => ({ data: { productDelete: { deletedProductId: null, userErrors } } })
+    expect(await provider.deleteProduct!('1')).toBe(false)
+  })
+})
+
+describe('a list of products', () => {
+  it('asks for each status, and quotes what a filter could misread', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { products: page([product(1)]) } })
+    expect(await provider.listProducts()).toEqual({ items: [saw], hasMore: false })
+    const vendor = 'A "B" OR status:draft'
+    await provider.listProducts({ status: 'active,draft', vendor, collection: '7' })
+    expect(sent.map(({ variables }) => variables['query'])).toEqual([
+      'status:active,archived,draft,unlisted',
+      'status:active,draft vendor:"A \\"B\\" OR status:draft" collection_id:7',
+    ])
+  })
+
+  it('goes on from its cursor with the same filters', async () => {
+    const provider = await shop()
+    let id = 0
+    answer = ({ variables: { first } }) => ({
+      data: {
+        products: page(
+          Array.from({ length: first }, () => product(++id)),
+          `c${id}`
+        ),
+      },
+    })
+    const list = await provider.listProducts({ limit: 60, status: 'draft' })
+    expect(list.items.map((item) => Number(item.id))).toEqual(
+      Array.from({ length: 60 }, (_, i) => i + 1)
+    )
+    // Each query costs less than Shopify's limit
+    expect(sent.map(({ variables }) => variables['first'])).toEqual([25, 25, 10])
+    expect(sent.map(({ variables }) => variables['after'])).toEqual([null, 'c25', 'c50'])
+    expect(list.hasMore).toBe(true)
+
+    sent = []
+    answer = () => ({ data: { products: page([]) } })
+    const last = await provider.listProducts({ limit: 5, cursor: list.nextCursor! })
+    expect(last).toEqual({ items: [], hasMore: false })
+    expect(sent[0]!.variables).toEqual({ first: 5, after: 'c60', query: 'status:draft' })
+  })
+
+  it('refuses a cursor from before, and ends if Shopify gives no new one', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { products: page([], 'same') } })
+    await expect(provider.listProducts({ cursor: 'eyJsYXN0' })).rejects.toThrow('without a cursor')
+    expect(sent).toHaveLength(0)
+    await expect(provider.listProducts({ limit: 250 })).rejects.toThrow('no new cursor')
+    expect(sent).toHaveLength(2)
+  })
+})

@@ -50,7 +50,6 @@ const reads: [name: string, read: () => Promise<unknown>][] = [
   ['Stripe getInvoice', async () => (await stripe()).getInvoice('1')],
   ['Stripe getPayment', async () => (await stripe()).getPayment('1')],
   ['Stripe getCustomer', async () => (await stripe()).getCustomer!('1')],
-  ['Shopify getProduct', async () => (await shopify()).getProduct('1')],
   ['Shopify getOrder', async () => (await shopify()).getOrder('1')],
   ['Shopify getEcommerceCustomer', async () => (await shopify()).getEcommerceCustomer!('1')],
   ['Zendesk getTicket', async () => (await zendesk()).getTicket('1')],
@@ -118,12 +117,6 @@ it('Shopify gives an order whose product is gone, and no price that is not a num
   expect(order!.lineItems).toMatchObject([{ title: 'Saw', price: 5 }, { title: 'Axe' }])
   expect(order!.lineItems[0]).not.toHaveProperty('variantId')
   expect(order!.lineItems[1]).not.toHaveProperty('price')
-
-  const variant = { id: 2, title: 'Small', price: null, sku: null, inventory_quantity: null }
-  answer({ product: { id: 1, title: 'Saw', body_html: null, ...times, variants: [variant] } })
-  const product = await provider.getProduct('1')
-  expect(product!.variants![0]).toEqual({ id: '2', title: 'Small' })
-  for (const name of ['description', 'sku', 'inventory']) expect(product).not.toHaveProperty(name)
 })
 
 it('Zendesk gives a ticket of nobody', async () => {

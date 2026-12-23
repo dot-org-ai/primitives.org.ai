@@ -64,7 +64,6 @@ const writes: [name: string, write: () => Promise<boolean>][] = [
   ['Google Sheets deleteSheet', async () => (await sheets()).deleteSheet('1', 1)],
   ['Google Sheets renameSheet', async () => (await sheets()).renameSheet!('1', 1, 'a')],
   ['Google Sheets clearRange', async () => (await sheets()).clearRange('1', 'A1')],
-  ['Shopify deleteProduct', async () => (await shopify()).deleteProduct!('1')],
   ['Shopify updateInventory', async () => (await shopify()).updateInventory!('1', '1', 1)],
   ['Stripe sendInvoice', async () => (await stripe()).sendInvoice!('1')],
   ['Stripe voidInvoice', async () => (await stripe()).voidInvoice!('1')],
@@ -161,8 +160,8 @@ it.each(writes.filter(([name]) => !/Sheet$|Inventory|sendInvoice|voidInvoice/.te
   '%s gives true for an answer without content',
   async (_name, write) => {
     fetch.mockImplementation(async (url) => before(url) ?? new Response(null, { status: 204 }))
-    // These two always answer with JSON
-    if (/Shopify|clearRange/.test(_name)) answer({})
+    // This one always answers with JSON
+    if (/clearRange/.test(_name)) answer({})
     expect(await write()).toBe(true)
   }
 )

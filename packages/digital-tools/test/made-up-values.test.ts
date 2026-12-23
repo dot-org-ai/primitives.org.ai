@@ -295,7 +295,7 @@ it('Shopify gives no price, total or count that it does not have', async () => {
     )
     return Object.assign(
       {},
-      await provider.getProduct('1'),
+      await provider.createProduct({ title: 'Saw', price: 5 }),
       await provider.getOrder('1'),
       await provider.getEcommerceCustomer!('1')
     )
