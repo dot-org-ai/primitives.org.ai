@@ -17,3 +17,13 @@ it('refuses and reports a call of a sandbox, also when the sandbox ignores the e
     "This suite is offline, but a Worker called fetch('https://other.example/path').",
   ])
 })
+
+// workerd 1.20260815.1, the one of the pool, ends with a segmentation fault here
+it('refuses a connect() of a sandbox, and the runtime goes on', async () => {
+  const script = `
+    const { connect } = await import('cloudflare:sockets')
+    return connect('other.example:443').opened.then(() => 'opened', (error) => error.message)`
+  for (let i = 0; i < 2; i++) {
+    expect((await evaluate({ script }, env)).value).toMatch(/cannot connect/)
+  }
+})

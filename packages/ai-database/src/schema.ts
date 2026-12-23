@@ -283,7 +283,12 @@ import type {
 } from './schema/types.js'
 
 // Import error handling utilities
-import { wrapDatabaseError, DatabaseError, CapabilityNotSupportedError } from './errors.js'
+import {
+  wrapDatabaseError,
+  DatabaseError,
+  PartialGenerationError,
+  CapabilityNotSupportedError,
+} from './errors.js'
 
 // Re-export linguistic utilities from linguistic.ts
 export {
@@ -1073,8 +1078,12 @@ export type TypedDB<TSchema extends DatabaseSchema> = {
   set(type: string, id: string, data: Record<string, unknown>): Promise<unknown>
 
   /**
-   * Create one record, or an array of `count` records if that is more than 1. A model gives the fields
-   * that `data` leaves out, as in `db.Post.create()`. Throws if it cannot.
+   * Create one record. A model gives the described fields and required relations that `data` leaves
+   * out, as in `db.Post.create()`. Throws if the model fails. A field with only a type, such as
+   * `'string'`, stays empty.
+   *
+   * With a `count` above 1, this creates the records one after another and returns an array. If one
+   * fails, the earlier ones stay, and a {@link PartialGenerationError} has them in `created`.
    *
    * With `mode: 'background'`, this stores a pending `generate` action and returns it. Nothing in this
    * package runs that action: a worker of the host must.
@@ -1538,7 +1547,14 @@ export function DB<TSchema extends DatabaseSchema>(
         }
       }
       const created: unknown[] = []
-      while (created.length < count) created.push(await operations.create({ ...data }))
+      while (created.length < count) {
+        try {
+          created.push(await operations.create({ ...data }))
+        } catch (error) {
+          if (created.length === 0) throw error
+          throw new PartialGenerationError(type, created, count, thrownError(error, 'The record'))
+        }
+      }
       return count === 1 ? created[0] : created
     },
 

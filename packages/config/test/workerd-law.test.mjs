@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +10,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { getPackageDirs } from '../../../scripts/packages.ts'
 
+const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const here = (path) => fileURLToPath(new URL(path, import.meta.url))
 const scratch = mkdtempSync(join(tmpdir(), 'workerd-law-'))
 after(() => rmSync(scratch, { recursive: true, force: true }))
@@ -150,18 +151,26 @@ test('the server for the storage of Workers tests keeps idle connections', async
   // computes, and uses the connection for the next change of the storage. That request is lost, and
   // the test fails with "Network connection lost" or "Stack underflow". Newer versions of Miniflare
   // keep the connections, and patches/ has that change for ours.
+  const runner = '@cloudflare/vitest-pool-workers'
   const paths = getPackageDirs().flatMap((dir) => {
-    try {
-      const pool = createRequire(join(dir, 'package.json')).resolve(
-        '@cloudflare/vitest-pool-workers/config'
-      )
-      return [createRequire(pool).resolve('miniflare')]
-    } catch {
-      return []
-    }
+    const { dependencies, devDependencies } = readJson(join(dir, 'package.json'))
+    if (!{ ...dependencies, ...devDependencies }[runner]) return []
+    // By path, because the exports of the runner differ between its versions. Throws without it.
+    const manifest = realpathSync(join(dir, 'node_modules', runner, 'package.json'))
+    return [createRequire(manifest).resolve('miniflare')]
   })
   assert.ok(paths.length > 0)
   for (const path of new Set(paths)) {
+    const contents = 'export default {}'
+    const manifest = { mainModule: 'x.js', modules: { 'x.js': { type: 'esm', contents } } }
+    const { version } = createRequire(path)('miniflare/package.json')
+    const options = version.startsWith('5.')
+      ? {
+          workers: [
+            { config: { type: 'worker', name: 'x', compatibilityDate: '2026-01-01', manifest } },
+          ],
+        }
+      : { modules: true, script: contents }
     // In a process of its own, because it watches each server that Miniflare makes
     const script = `
       import http from 'node:http'
@@ -173,7 +182,7 @@ test('the server for the storage of Workers tests keeps idle connections', async
         return servers.at(-1)
       }
       const { Miniflare } = createRequire(import.meta.url)(${JSON.stringify(path)})
-      const runtime = new Miniflare({ modules: true, script: 'export default {}' })
+      const runtime = new Miniflare(${JSON.stringify(options)})
       await runtime.ready
       console.log(servers.map((server) => server.keepAliveTimeout).join())
       await runtime.dispose()

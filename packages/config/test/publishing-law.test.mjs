@@ -1,9 +1,13 @@
 // What goes to npm must be installable from npm. `pnpm verify:installable` proves it by installing;
 // this law catches the known mistakes without a build or a network.
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, join } from 'node:path'
 import { test } from 'node:test'
 import {
   getPackageDirs,
+  inDependencyOrder,
   isPublishable,
   manifestProblems,
   readPackageJson,
@@ -62,4 +66,40 @@ test('users do not install devDependencies, so those may be unpublished', () => 
   assert.equal(only('peerDependencies').length, 1)
   assert.equal(only('optionalDependencies').length, 1)
   assert.deepEqual(only('devDependencies'), [])
+})
+
+test('each package is published after the packages that it needs', () => {
+  const dirs = getPackageDirs().filter((dir) => isPublishable(readPackageJson(dir)))
+  const ordered = inDependencyOrder(dirs)
+  assert.deepEqual([...ordered].sort(), [...dirs].sort())
+  const names = ordered.map((dir) => readPackageJson(dir).name)
+  const early = ordered.flatMap((dir, index) => {
+    const { name, dependencies, optionalDependencies, peerDependencies } = readPackageJson(dir)
+    return Object.keys({ ...dependencies, ...optionalDependencies, ...peerDependencies })
+      .filter((needed) => names.indexOf(needed) > index)
+      .map((needed) => `${name} goes before ${needed}`)
+  })
+  assert.deepEqual(early, [])
+})
+
+test('the order counts every kind of dependency but devDependencies, and refuses a cycle', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'publish-order-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const order = (manifests) => {
+    const dirs = Object.entries(manifests).map(([name, manifest]) => {
+      const dir = join(root, name)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, ...manifest }))
+      return dir
+    })
+    return inDependencyOrder(dirs).map((dir) => basename(dir))
+  }
+  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    assert.deepEqual(order({ a: { [field]: { b: '1', other: '1' } }, b: {} }), ['b', 'a'], field)
+  }
+  assert.deepEqual(order({ a: { devDependencies: { b: '1' } }, b: {} }), ['a', 'b'])
+  assert.throws(
+    () => order({ a: { dependencies: { b: '1' } }, b: { dependencies: { a: '1' } } }),
+    /depend on each other: a -> b -> a/
+  )
 })
