@@ -56,7 +56,9 @@ import {
  * @param target - The worker or team to notify (routes to their configured channels)
  * @param message - The notification message
  * @param options - Notification options (channel, priority, metadata)
- * @returns Promise resolving to NotifyResult with delivery status and metadata
+ * @returns Promise resolving to NotifyResult with delivery status and metadata. `sent` is
+ *   true if at least one channel took the message. A channel without a registered transport has
+ *   not: `delivery` gives the reason for each channel, and the message is only logged.
  *
  * @example
  * ```ts
@@ -89,8 +91,8 @@ export async function notify(
 }
 
 /**
- * `notify()`, for this package only. If `needsTransport`, a channel without a transport has
- * failed, and this throws when no transport can reach the target.
+ * `notify()`, for this package only. If `needsTransport`, this throws when no transport can
+ * reach the target.
  */
 export async function sendNotification(
   target: NotifyTarget,
@@ -151,7 +153,6 @@ export async function sendNotification(
   const send = async (channel: ContactChannel) => {
     try {
       const sending = sendToChannel(channel, message, contacts, transports, {
-        needsTransport,
         priority,
         ...(metadata !== undefined && { metadata }),
       })
@@ -440,7 +441,7 @@ async function sendToChannel(
   message: string,
   contacts: Contacts,
   transports: Transports,
-  options: { needsTransport: boolean; priority?: string; metadata?: Record<string, unknown> }
+  options: { priority?: string; metadata?: Record<string, unknown> }
 ): Promise<void> {
   const contact = contacts[channel]
 
@@ -469,17 +470,20 @@ async function sendToChannel(
     return
   }
 
-  if (options.needsTransport) throw new Error(`No transport can deliver to the ${channel} contact`)
-
-  // No transport registered - log to console for development/testing
-  // This provides visibility into what would be sent
-  console.log(`[digital-workers] Notification (${channel}):`, {
-    to: typeof contact === 'string' ? contact : JSON.stringify(contact),
-    message,
-    priority: options.priority || 'normal',
-    metadata: options.metadata,
-    note: `No transport registered for '${transport}'. Register a transport handler to enable real delivery.`,
-  })
+  if (address) {
+    // Shows in development what would be sent
+    console.log(`[digital-workers] Notification not sent (${channel}):`, {
+      to: typeof contact === 'string' ? contact : JSON.stringify(contact),
+      message,
+      priority: options.priority || 'normal',
+      metadata: options.metadata,
+    })
+  }
+  throw new Error(
+    address
+      ? `Not sent: no transport is registered for '${transport}'`
+      : `Not sent: the ${channel} contact has no address`
+  )
 }
 
 /**

@@ -286,7 +286,8 @@ export const workers: DollarExtension<WorkerContext, WorkflowContext> = {
 /**
  * Send a notification (standalone, non-durable)
  *
- * @throws When no transport can reach the target. `notify()` of this package logs instead.
+ * @throws When no transport can reach the target. `notify()` of this package
+ *   returns `sent: false` instead.
  */
 export async function notify(
   target: ActionTarget,

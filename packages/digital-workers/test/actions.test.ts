@@ -169,7 +169,7 @@ describe('Action Handlers', () => {
       expect(result.sent).toBe(true)
       expect(result.delivery).toEqual([
         { channel: 'slack', status: 'sent' },
-        { channel: 'email', status: 'failed', error: expect.stringMatching(/No transport.*email/) },
+        { channel: 'email', status: 'failed', error: expect.stringMatching(/no transport.*email/) },
       ])
     })
 

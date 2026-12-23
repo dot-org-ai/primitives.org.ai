@@ -248,6 +248,7 @@ describe('Digital Workers - All 7 Primitives', () => {
       // Step 3: Notify about the decision
       const notification = await notify(testWorker, `Decision: ${decision.choice}`, {
         via: 'slack',
+        transports: new Map([['slack', async () => ({ success: true, transport: 'slack' })]]),
       })
       expect(notification.sent).toBe(true)
     })
