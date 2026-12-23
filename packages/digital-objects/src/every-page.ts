@@ -78,6 +78,48 @@ export async function* listed<Item extends { id: string }>(
   }
 }
 
+export interface Relation {
+  subject?: string | undefined
+  verb: string
+  object?: string | undefined
+}
+
+/** Whether two actions have the same subject, verb and object. An empty id is not a missing one. */
+export const sameRelation = (a: Relation, b: Relation): boolean =>
+  a.verb === b.verb &&
+  (a.subject ?? undefined) === (b.subject ?? undefined) &&
+  (a.object ?? undefined) === (b.object ?? undefined)
+
+/** As it is after it was stored as JSON, whatever the order of the keys */
+const stored = (data: unknown): string =>
+  JSON.stringify(data ?? null, (_, value: unknown) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value
+  )
+
+/** One of the actions with exactly this subject, verb, object and data */
+export async function findAction(
+  provider: DigitalObjectsProvider,
+  action: Relation & { data?: unknown }
+): Promise<Action<unknown> | undefined> {
+  const data = stored(action.data)
+  const equal = (other: Action<unknown>) =>
+    sameRelation(other, action) && stored(other.data) === data
+  const filter = {
+    verb: action.verb,
+    ...(action.subject && { subject: action.subject }),
+    ...(action.object && { object: action.object }),
+  }
+  const page = await provider.listActions<unknown>({ ...filter, limit: MAX_LIMIT })
+  const found = page.find(equal)
+  // A page of 100 or more can be the most that a provider gives, and not the last one
+  if (found || page.length < DEFAULT_LIMIT) return found
+  for await (const other of listed((page) => provider.listActions<unknown>({ ...filter, ...page })))
+    if (equal(other)) return other
+  return undefined
+}
+
 /**
  * The actions with exactly this subject, verb and object, a page at a time. A page can be empty.
  *
@@ -98,9 +140,8 @@ async function* relationPages(
         { field, message: 'Expected a string' },
       ])
   }
-  const exact = (action: Action<unknown>) =>
-    action.subject === subject && action.verb === verb && action.object === object
   const filter = { subject, verb, object }
+  const exact = (action: Action<unknown>) => sameRelation(action, filter)
 
   if (subject && verb && object) {
     // The first page each time, as the caller has deleted the one before. An offset could skip some.
