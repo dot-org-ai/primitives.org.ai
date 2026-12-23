@@ -49,6 +49,16 @@ async function interruptAndResume(step: Step) {
 }
 
 const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
+  'no-binding-test': (step) =>
+    DurableStep.cascade<unknown, unknown>('no-binding', {
+      generative: (_input, { ai }) => ai.run('model', { messages: [] }),
+      human: (_input, { requestHumanReview }) => requestHumanReview({ type: 'approval', data: 1 }),
+    })
+      .run(step, {})
+      .then(
+        ({ tier, value }) => ({ tier, value }),
+        (error: AllTiersFailed) => error.history.map((result) => String(result.error?.message))
+      ),
   'default-retries-test': async (step) => {
     const attempts: number[] = []
     let retries: number | undefined

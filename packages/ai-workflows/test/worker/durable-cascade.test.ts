@@ -974,6 +974,14 @@ describe('DurableStep.cascade()', () => {
       expect(result.aiBindingType).toBe('function')
     })
 
+    it('fails a tier without its binding or handler, and invents nothing', async () => {
+      const instance = await getWorkflowInstance('no-binding-test-1')
+      expect(await runWorkflow(instance)).toEqual([
+        expect.stringMatching(/no AI binding/),
+        expect.stringMatching(/Nobody can review/),
+      ])
+    })
+
     it('should handle AI Gateway errors gracefully', async () => {
       const instance = await getWorkflowInstance('ai-gateway-error-test-1')
 
