@@ -22,6 +22,8 @@ import {
   extractComponentProps,
   validateMDX,
   serializeProps,
+  replaceElements,
+  replaceSelfClosing,
   createMDXCacheKey,
   MDX_CACHE_TTL,
   createParseError,
@@ -530,7 +532,9 @@ export function extractComponentSchemas(mdx: string): ComponentSchemas {
   const tagRegex = /<([A-Z][a-zA-Z0-9]*)([\s\S]*?)(?:\/>|>)/g
   let match
 
-  while ((match = tagRegex.exec(mdx)) !== null) {
+  // After the last `>` no tag ends, so nothing needs to look for the end of one
+  const tags = mdx.slice(0, mdx.lastIndexOf('>') + 1)
+  while ((match = tagRegex.exec(tags)) !== null) {
     const componentName = match[1]
     const propsStr = match[2]
     if (componentName === undefined || propsStr === undefined) continue
@@ -541,13 +545,22 @@ export function extractComponentSchemas(mdx: string): ComponentSchemas {
     }
 
     // Extract prop names and infer types
-    const propRegex = /(\w+)(?:=(?:"([^"]*)"|{([^}]*)}))?/g
+    const propRegex = /(\w+)(?:=(?:"([^"]*)"|(\{)))?/g
+    const lastBrace = propsStr.lastIndexOf('}')
     let propMatch
 
     while ((propMatch = propRegex.exec(propsStr)) !== null) {
       const propName = propMatch[1]
       const stringValue = propMatch[2]
-      const exprValue = propMatch[3]
+      let exprValue: string | undefined
+      if (propMatch[3]) {
+        const start = propRegex.lastIndex
+        const end = start <= lastBrace ? propsStr.indexOf('}', start) : -1
+        if (end >= 0) {
+          exprValue = propsStr.slice(start, end)
+          propRegex.lastIndex = end + 1
+        }
+      }
 
       // Skip if prop name doesn't start with lowercase (likely a tag attribute)
       if (!propName || !propName.match(/^[a-z]/)) continue
@@ -777,17 +790,10 @@ export async function renderMDXWithProps(
     const componentProps = componentPropsMap[componentName] || {}
     const renderer = components[componentName]
 
-    // Match component tags
-    const selfCloseRegex = new RegExp(`<${componentName}([^>]*)\\/>`, 'g')
-    const fullTagRegex = new RegExp(
-      `<${componentName}([^>]*)>([\\s\\S]*?)<\\/${componentName}>`,
-      'g'
-    )
-
     if (renderer) {
       // Use custom renderer
-      output = output.replace(selfCloseRegex, () => renderer(componentProps))
-      output = output.replace(fullTagRegex, (_, __, children) => {
+      output = replaceSelfClosing(output, componentName, () => renderer(componentProps))
+      output = replaceElements(output, componentName, (children) => {
         return renderer({ ...componentProps, children })
       })
     } else {
@@ -795,7 +801,7 @@ export async function renderMDXWithProps(
       const propsStr = serializeProps(componentProps)
 
       // For self-closing tags, inject props
-      output = output.replace(selfCloseRegex, () => {
+      output = replaceSelfClosing(output, componentName, () => {
         return `<${componentName} ${propsStr} />`
       })
     }
@@ -947,22 +953,16 @@ export async function compileMDX(
       const componentProps = props[componentName] || parsed.componentProps[componentName] || {}
       const renderer = components[componentName]
 
-      const selfCloseRegex = new RegExp(`<${componentName}([^>]*)\\/>`, 'g')
-      const fullTagRegex = new RegExp(
-        `<${componentName}([^>]*)>([\\s\\S]*?)<\\/${componentName}>`,
-        'g'
-      )
-
       if (renderer) {
-        output = output.replace(selfCloseRegex, () => renderer(componentProps))
-        output = output.replace(fullTagRegex, (_, __, children) => {
+        output = replaceSelfClosing(output, componentName, () => renderer(componentProps))
+        output = replaceElements(output, componentName, (children) => {
           return renderer({ ...componentProps, children })
         })
       } else {
         // Default: inject props
         const propsStr = serializeProps(componentProps)
 
-        output = output.replace(selfCloseRegex, () => {
+        output = replaceSelfClosing(output, componentName, () => {
           return `<${componentName} ${propsStr} />`
         })
       }

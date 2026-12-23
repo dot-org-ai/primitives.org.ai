@@ -6,11 +6,14 @@
  * @packageDocumentation
  */
 
+import { RegularExpressions, Strings } from './literals.js'
 import { blankNonCode } from './mdx-metadata.js'
 
 const NAME = String.raw`[\p{ID_Start}$_][\p{ID_Continue}$]*`
+/** Not a part of a longer name, before a pattern that would else try each part of it */
+const WHOLE_NAME = String.raw`${NAME}(?![\p{ID_Continue}$])`
 const FROM = String.raw`from\s*(?:"[^"\n]*"|'[^'\n]*')(?:\s*(?:with|assert)\s*\{[^{}]*\})?`
-const END = String.raw`[ \t]*;?[ \t]*(?:\/\/[^\n]*)?\r?(?=\n|$)`
+const END = String.raw`[ \t]*(?:;[ \t]*)?(?:\/\/[^\n]*)?\r?(?=\n|$)`
 
 /** Imports and re-exports, which a pattern can match whole */
 const WHOLE_STATEMENTS = [
@@ -22,18 +25,18 @@ const WHOLE_STATEMENTS = [
 
 /** Declarations that end with the brace that closes their body */
 const BLOCK_DECLARATION = new RegExp(
-  String.raw`export\s+(?:default\s+)?(?:(?:async\s+)?function\b\s*\*?\s*(?:${NAME}\s*)?[(<]|(?:abstract\s+)?class\b(?:\s+(?!extends\b)${NAME})?(?:\s+extends\s[^{\n]*)?\s*\{|(?:interface|enum)\s+${NAME}[^{\n]*\{)`,
+  String.raw`export\s+(?:default\s+)?(?:(?:async\s+)?function\b\s*(?:\*\s*)?(?:${NAME}\s*)?[(<]|(?:abstract\s+)?class\b(?:\s+(?!extends\b)${NAME})?(?:\s+extends\s(?:[^{\n]*[^\s{])?)?\s*\{|(?:interface|enum)\s+${WHOLE_NAME}[^{\n]*\{)`,
   'uy'
 )
 
 /** Declarations that end where their expression ends */
 const EXPRESSION_DECLARATION = new RegExp(
-  String.raw`export\s+(?:(?:const|let|var)\s*(?:[{[]|(?<=\s)${NAME}\s*(?:[=:;,]|(?=\n|$)))|type\s+${NAME}[^=\n]*=|default\s*(?:["'${'`'}{[(<\d!-]|(?<=\s)(?:(?:new|await|async|typeof)\s+)?${NAME}(?:\.${NAME})*\s*(?:[(;?]|=>|(?=\r?(?:\n\s*(?:\n|$)|$|\n(?:import|export)\b)))))`,
+  String.raw`export\s+(?:(?:const|let|var)\s*(?:[{[]|(?<=\s)${NAME}\s*(?:[=:;,]|(?=\n|$)))|type\s+${WHOLE_NAME}[^=\n]*=|default\s*(?:["'${'`'}{[(<\d!-]|(?<=\s)(?:(?:new|await|async|typeof)\s+)?${NAME}(?:\.${NAME})*\s*(?:[(;?]|=>|(?=\r?(?:\n\s*(?:\n|$)|$|\n(?:import|export)\b)))))`,
   'uy'
 )
 
-const REGEX_LITERAL = /\/(?![*/])(?:[^\\/[\n]|\\.|\[(?:[^\]\\\n]|\\.)*\])+\/[a-z]*/y
-const STRING_LITERAL = /"(?:[^"\\\n]|\\[\s\S])*"|'(?:[^'\\\n]|\\[\s\S])*'/y
+/** A string up to its closing quote, if it has one */
+const STRING = /(?:"(?:[^"\\\n]|\\[\s\S])*|'(?:[^'\\\n]|\\[\s\S])*)((?:"|')?)/y
 /** Text that cannot end an expression */
 const UNFINISHED = /(?:=>|[=,+*/%&|^?:<([{!~.-])$/
 /** A line that carries on the expression before it */
@@ -60,7 +63,13 @@ function lineEnd(text: string, position: number): number {
  *
  * @returns The end, or undefined if a bracket or template literal never closes
  */
-function declarationEnd(text: string, start: number, endsWithBlock: boolean): number | undefined {
+function declarationEnd(
+  text: string,
+  start: number,
+  endsWithBlock: boolean,
+  strings: Strings,
+  regularExpressions: RegularExpressions
+): number | undefined {
   // Open brackets. '`' stands for a template literal and '$' for a substitution inside one.
   const open: string[] = []
   // The last character that is not a space or in a comment, to tell what may follow
@@ -85,8 +94,11 @@ function declarationEnd(text: string, start: number, endsWithBlock: boolean): nu
 
     if (char === '\n' && open.length === 0 && !endsWithBlock) {
       const code = text.slice(Math.max(start, codeEnd - 2), codeEnd)
-      if (!UNFINISHED.test(code) && matchAt(CONTINUES, text, position) === undefined) {
-        return position
+      if (!UNFINISHED.test(code)) {
+        if (matchAt(CONTINUES, text, position) === undefined) return position
+        // The other line breaks before what carries on say the same
+        position = matchAt(/\s*/y, text, position)!
+        continue
       }
     }
     if (/\s/.test(char)) {
@@ -107,9 +119,9 @@ function declarationEnd(text: string, start: number, endsWithBlock: boolean): nu
     let next = position + 1
     if (char === '"' || char === "'") {
       // An apostrophe in JSX text has no partner on its line and counts as text
-      next = matchAt(STRING_LITERAL, text, position) ?? next
+      next = strings.endAt(position) ?? next
     } else if (char === '/' && !/[\w$)\]}"'`<]/.test(last)) {
-      next = matchAt(REGEX_LITERAL, text, position) ?? next
+      next = regularExpressions.endAt(position) ?? next
     } else if (char === '<' && open.length === 0 && /[=>]/.test(last) && !endsWithBlock) {
       // Bare JSX. As in MDX, the statement goes on until a blank line.
       return blankLineAfter(text, position)
@@ -147,6 +159,8 @@ export function removeStatements(mdx: string): string {
   let result = ''
   let position = 0
   let scanToEnd = true
+  const strings = new Strings(mdx, STRING)
+  const regularExpressions = new RegularExpressions(mdx)
 
   for (let match = keyword.exec(text); match; match = keyword.exec(text)) {
     const start = match.index
@@ -159,7 +173,7 @@ export function removeStatements(mdx: string): string {
       const block = matchAt(BLOCK_DECLARATION, text, start) !== undefined
       if (!block && matchAt(EXPRESSION_DECLARATION, text, start) === undefined) continue
       // Read the original from here on, because a template literal can hold a fence
-      if (scanToEnd) end = declarationEnd(mdx, start, block)
+      if (scanToEnd) end = declarationEnd(mdx, start, block, strings, regularExpressions)
       if (end === undefined) {
         // One unfinished statement means the text is broken. Scanning to the end again for each
         // later statement would make hostile input slow.

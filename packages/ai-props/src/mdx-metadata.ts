@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { Strings } from './literals.js'
 import { createParseError } from './mdx-utils.js'
 
 /** Limits recursion, so hostile input gives a parse error and not a stack overflow */
@@ -261,10 +262,49 @@ export function extractMetadata(mdx: string): {
   reader.skipSpace()
   const metadata = reader.object()
 
-  const end = /[ \t]*;?[ \t]*(?:\/\/[^\n]*|\/\*[^\n]*?\*\/[ \t]*)?(?:\r?\n|$)/y
+  const end = /[ \t]*(?:;[ \t]*)?(?:\/\/[^\n]*|\/\*[^\n]*?\*\/[ \t]*)?(?:\r?\n|$)/y
   end.lastIndex = reader.position
   if (!end.test(mdx)) reader.fail('expected nothing after the object')
   return { metadata, rest: mdx.slice(0, match.index) + mdx.slice(end.lastIndex) }
+}
+
+/**
+ * Replace each code span with blanks. As many backticks as it starts with end it, in the same paragraph.
+ * If no such run follows, a shorter part of the first run can start one.
+ */
+function blankCodeSpans(text: string): string {
+  const runs = [...text.matchAll(/`+/g)].map(({ index, 0: { length } }) => ({ index, length }))
+  /** The places of the runs of each length, and the first of them that is still ahead */
+  const byLength = new Map<number, { places: number[]; next: number }>()
+  for (const { index, length } of runs) {
+    const same = byLength.get(length) ?? { places: [], next: 0 }
+    same.places.push(index)
+    byLength.set(length, same)
+  }
+  const paragraphEnd = /\n(?=\s*\n)/g
+  let paragraph = -1
+  let result = ''
+  let position = 0
+  for (const { index, length } of runs) {
+    if (index < position) continue
+    const start = index + length
+    if (paragraph < start) {
+      paragraphEnd.lastIndex = start
+      paragraph = paragraphEnd.exec(text)?.index ?? text.length
+    }
+    for (let size = length; size > 0; size--) {
+      const same = byLength.get(size)
+      if (!same) continue
+      while (same.places[same.next]! <= start) same.next++
+      const close = same.places[same.next]
+      if (close === undefined || close > paragraph) continue
+      const from = start - size
+      result += text.slice(position, from) + blank(text.slice(from, close + size), /[^\n]+/g)
+      position = close + size
+      break
+    }
+  }
+  return result + text.slice(position)
 }
 
 /**
@@ -277,8 +317,9 @@ export function extractMetadata(mdx: string): {
  * @returns Position of the `throw`, or undefined if there is none
  */
 export function findThrowInExpression(mdx: string): number | undefined {
-  const text = blank(blankNonCode(mdx), /(`+)(?!`)(?:(?!\n\s*\n)[\s\S])*?[^`]\1(?!`)/g)
-  const token = /[{}]|\bthrow\s+(?:new\s+)?Error\b|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\/\*/g
+  const text = blankCodeSpans(blankNonCode(mdx))
+  const token = /[{}"']|\bthrow\s+(?:new\s+)?Error\b|\/\*/g
+  const strings = new Strings(text, /(?:"(?:[^"\\\n]|\\.)*|'(?:[^'\\\n]|\\.)*)((?:"|')?)/y)
   let depth = 0
   let found: number | undefined
   let commentsClose = true
@@ -294,6 +335,8 @@ export function findThrowInExpression(mdx: string): number | undefined {
     } else if (depth === 0) {
       // Quotes in prose are often apostrophes, so do not skip what is between them
       token.lastIndex = match.index + 1
+    } else if (value === '"' || value === "'") {
+      token.lastIndex = strings.endAt(match.index) ?? token.lastIndex
     } else if (value === '/*') {
       const end = commentsClose ? text.indexOf('*/', token.lastIndex) : -1
       if (end === -1) commentsClose = false

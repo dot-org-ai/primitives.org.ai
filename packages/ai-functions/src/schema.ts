@@ -69,7 +69,7 @@ function convertToZod(input: SimpleSchema): ZodTypeAny {
     }
 
     // Type hint syntax: 'description (type)'
-    const typeMatch = input.match(/^(.+?)\s*\((number|boolean|integer|date)\)$/i)
+    const typeMatch = input.match(/^(.+?)(?:(?<!\s)|(?<=^.))\s*\((number|boolean|integer|date)\)$/i)
     if (typeMatch) {
       const [, description, type] = typeMatch
       const desc = description!.trim()

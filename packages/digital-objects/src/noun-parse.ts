@@ -11,13 +11,13 @@
  * - null                  → disabled CRUD verb
  */
 
+import { defaultValueOf, splitAtOperator } from './operator-text.js'
 import type { ParsedProperty, FieldModifiers, NounDefinitionInput } from './noun-types.js'
 
-const RELATIONSHIP_REGEX = /^(.*?)\s*(<-|->|<~|~>)\s*(.+)$/
+const RELATIONSHIP_OPERATORS = ['<-', '->', '<~', '~>'] as const
 const ENUM_PIPE_REGEX = /\|/
 const PASCAL_CASE_REGEX = /^[A-Z][a-zA-Z]+$/
 const EXPLICIT_ENUM_REGEX = /^enum\(([^)]+)\)/
-const DEFAULT_VALUE_REGEX = /=\s*"?([^"]*)"?\s*$/
 
 const KNOWN_TYPES = new Set([
   'string', 'number', 'boolean', 'date', 'datetime', 'json', 'url', 'email', 'id',
@@ -59,10 +59,10 @@ export function parseFieldModifiers(value: string): {
   let defaultValue: string | undefined
 
   // Extract default value
-  const defaultMatch = remaining.match(DEFAULT_VALUE_REGEX)
-  if (defaultMatch?.[1] !== undefined) {
-    defaultValue = defaultMatch[1].trim()
-    remaining = remaining.replace(DEFAULT_VALUE_REGEX, '').trim()
+  const found = defaultValueOf(remaining)
+  if (found) {
+    defaultValue = found.value
+    remaining = remaining.slice(0, found.start).trim()
   }
 
   // Extract modifiers from the end
@@ -120,13 +120,13 @@ export function parseFieldModifiers(value: string): {
  * '<- Deal.contact[]'    → { operator: '<-', targetType: 'Deal', backref: 'contact', isArray: true }
  */
 export function parseRelationship(name: string, value: string): ParsedProperty {
-  const match = value.match(RELATIONSHIP_REGEX)
+  const match = splitAtOperator(value, RELATIONSHIP_OPERATORS)
   if (!match) {
     return { name, kind: 'field', type: 'string' }
   }
 
-  const operator = match[2]!
-  let targetPart = match[3]!.trim()
+  const { operator } = match
+  let targetPart = match.after
 
   // Check for array suffix
   const isArray = targetPart.endsWith('[]')
@@ -179,7 +179,7 @@ export function parseProperty(key: string, value: string | null): ParsedProperty
   }
 
   // Relationship: contains ->, <-, ~>, <~
-  if (RELATIONSHIP_REGEX.test(value)) {
+  if (splitAtOperator(value, RELATIONSHIP_OPERATORS)) {
     return parseRelationship(key, value)
   }
 

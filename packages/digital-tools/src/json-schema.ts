@@ -169,6 +169,16 @@ function otherNames(schema: JSONSchema): 'some' | 'none' | undefined {
 }
 
 /**
+ * What a schema refers to, if its draft ignores all that stands beside a `$ref`. Up to draft 7 it does.
+ * A schema that does not name its draft is read as a later one.
+ */
+function onlyTarget(schema: JSONSchema, root: JSONSchema): JSONSchema | undefined {
+  const { $schema } = root as Record<string, unknown>
+  if (typeof $schema !== 'string' || !/\/draft-0[3-7]\//.test($schema)) return undefined
+  return resolvePointer((schema as Record<string, unknown>)['$ref'], root)
+}
+
+/**
  * The fields that a schema declares, also in what it refers to and in its parts. Undefined if it is
  * too large to say.
  */
@@ -210,6 +220,8 @@ function collectFields(root: JSONSchema): Collected | undefined {
   }
 
   function readParts(schema: JSONSchema): Collected {
+    const only = onlyTarget(schema, root)
+    if (only) return read(only)
     const { properties, required } = schema
     const type: unknown = schema.type
     let isObject =
@@ -272,18 +284,21 @@ function collectFields(root: JSONSchema): Collected | undefined {
  *
  * Undefined for any other schema, which must become a parameter of its own. So does an object with
  * names that nobody knows, such as a dictionary, also as a choice or part, because a parameter needs a
- * name.
+ * name. Only an object with `type: 'object'` and properties always gives those, and loses other names.
  */
 export function objectFields(schema: JSONSchema): Fields | undefined {
   const { type, properties, required = [] } = schema
-  if (properties && (type === undefined || type === 'object')) {
+  const refersOnly = onlyTarget(schema, schema) !== undefined
+  const isPlain = type === undefined && otherNames(schema) !== 'some' && !refersOnly
+  if (properties && (type === 'object' || isPlain)) {
     return { properties: properties as Record<string, JSONSchema>, required }
   }
   const found = collectFields(schema)
   if (!found?.isObject) return undefined
   // It allows no field of its parts
-  if (otherNames(schema) === 'none') return { properties: properties ?? {}, required }
-  return hasNames(found) && !found.isOpen
+  if (otherNames(schema) === 'none' && !refersOnly)
+    return { properties: properties ?? {}, required }
+  return hasNames(found) && !found.hasMore && !found.isOpen
     ? { properties: found.properties, required: found.required }
     : undefined
 }
