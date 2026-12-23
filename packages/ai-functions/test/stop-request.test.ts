@@ -24,6 +24,9 @@ let sent = 0
 /** Before the provider answers at all */
 let thinks = 0
 
+/** What the provider answers an abort with, if it is not the reason of the abort */
+let refusal: Error | undefined
+
 /** A provider that sends a long answer, and stops as `fetch` does when the request is aborted */
 function answering(length = 100) {
   return new MockLanguageModelV3({
@@ -42,7 +45,9 @@ function answering(length = 100) {
       return {
         stream: new ReadableStream({
           start(controller) {
-            abortSignal?.addEventListener('abort', () => controller.error(abortSignal.reason))
+            abortSignal?.addEventListener('abort', () =>
+              controller.error(refusal ?? abortSignal.reason)
+            )
           },
           async pull(controller) {
             await wait(1)
@@ -91,6 +96,7 @@ const unhandled = vi.fn()
 beforeEach(() => {
   sent = 0
   thinks = 0
+  refusal = undefined
   fixture.model = answering()
   unhandled.mockClear()
   process.on('unhandledRejection', unhandled)
@@ -208,4 +214,104 @@ it('does not stop the request of the other stream', async () => {
   await reading
   expect(objects.at(-1)).toEqual({ a: 'word '.repeat(100) })
   expect(requests().map(({ abortSignal }) => abortSignal!.aborted)).toEqual([false, true])
+})
+
+/** The read-ahead of a map waits for a chunk when the reader stops, and the reader has seen less */
+describe.each(['text', 'object'] as const)('a part of the answer is no answer, %s', (kind) => {
+  type Asked = PromiseLike<unknown> & { a: PromiseLike<unknown>; stream(): Stream }
+  const ask = (each: unknown) =>
+    (kind === 'text' ? write`${each}` : ai`${each}`) as unknown as Asked
+  async function stopSlowly(stream: AsyncIterable<unknown>) {
+    let count = 0
+    for await (const _ of stream) {
+      await wait(5)
+      if (++count === 3) break
+    }
+    await wait(20)
+  }
+  const inMap = async (body: (promise: Asked) => unknown) =>
+    (
+      await createBatchMap(['Hi'], async (each) => {
+        const promise = ask(each)
+        if (kind === 'object') void promise.a // The model gets a schema with this field
+        const outcome = await Promise.resolve(body(promise)).then(
+          (value) => ({ value }),
+          (error: Error) => ({ error: error.message })
+        )
+        return JSON.stringify(outcome)
+      }).resolve()
+    ).map((outcome) => JSON.parse(outcome as string))
+  const stopped = [{ error: expect.stringContaining('stopped before the end') }]
+
+  describe.each([undefined, 'socket closed'])('when the provider says %s', (message) => {
+    beforeEach(() => void (refusal = message === undefined ? undefined : new Error(message)))
+
+    it('for the promise', async () => {
+      const outcome = await inMap(async (promise) => {
+        await stopSlowly(promise.stream())
+        return await promise
+      })
+      expect(outcome).toEqual(stopped)
+      expect(requests()).toHaveLength(1)
+    })
+
+    it('for a field', async () => {
+      const outcome = await inMap(async (promise) => {
+        await stopSlowly(promise.stream())
+        return await promise.a
+      })
+      expect(outcome).toEqual(stopped)
+      expect(requests()).toHaveLength(1)
+    })
+
+    it('for a prompt with it', async () => {
+      const outcome = await inMap(async (promise) => {
+        await stopSlowly(promise.stream())
+        return await write`Shorten: ${promise}`
+      })
+      expect(outcome).toEqual(stopped)
+      expect(requests()).toHaveLength(1)
+    })
+
+    it('but the other stream gets its own request', async () => {
+      const outcome = await inMap(async (promise) => {
+        const stream = promise.stream()
+        const [first, second] = [stream.textStream, stream.partialObjectStream]
+        await stopSlowly(kind === 'text' ? first : second)
+        let last: unknown
+        for await (const part of kind === 'text' ? second : first) last = part
+        return last !== undefined
+      })
+      expect(outcome).toEqual([{ value: true }])
+      expect(requests()).toHaveLength(2)
+    })
+  })
+
+  it.each(['an error part', 'a broken connection'])(
+    'when the provider fails with %s',
+    async (how) => {
+      fixture.model = new MockLanguageModelV3({
+        doStream: async () => ({
+          stream: new ReadableStream<LanguageModelV3StreamPart>({
+            async start(controller) {
+              controller.enqueue({ type: 'stream-start', warnings: [] })
+              controller.enqueue({ type: 'text-start', id: '1' })
+              controller.enqueue({ type: 'text-delta', id: '1', delta: '{"a":"part' })
+              await wait(5)
+              const error = new Error('overloaded')
+              if (how === 'a broken connection') return controller.error(error)
+              controller.enqueue({ type: 'error', error })
+              controller.close()
+            },
+          }),
+        }),
+      })
+      const outcome = await inMap(async (promise) => {
+        for await (const _ of promise.stream()) await wait(1)
+        return await promise
+      })
+      vi.mocked(console.error).mockClear() // The AI SDK logs it
+      expect(outcome).toEqual([{ error: expect.any(String) }])
+    }
+  )
 })
