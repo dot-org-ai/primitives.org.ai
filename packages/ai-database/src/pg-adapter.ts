@@ -670,9 +670,11 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     // eslint-disable-next-line no-control-regex
     if (/^[\x00-\x7f]*$/.test(query)) return false
     this.lacksCase ??= this.executor(
-      `SELECT NOT ('É' ILIKE 'é') AND getdatabaseencoding() = 'UTF8' AND EXISTS (
+      // Only ASCII, because a database with another encoding refuses a letter that it does not have
+      `SELECT getdatabaseencoding() = 'UTF8' AND datctype IN ('C', 'POSIX') AND EXISTS (
          SELECT 1 FROM pg_catalog.pg_collation WHERE collname = 'und-x-icu'
-       ) AS needs_icu`,
+       ) AS needs_icu
+       FROM pg_catalog.pg_database WHERE datname = current_database()`,
       []
     )
       .then((rows) => rows[0]?.['needs_icu'] === true)

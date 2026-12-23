@@ -760,6 +760,8 @@ describe('PostgresProvider — Tier 1 CRUD', () => {
 
     const [question, ...searches] = await search('É', { needs_icu: true })
     expect(question).toContain('pg_collation')
+    // In another encoding the database refuses a text with a letter that it does not have
+    expect(question).toMatch(/^[\x20-\x7e\s]*$/)
     expect(searches).toHaveLength(2)
     for (const sql of searches) expect(sql.match(/COLLATE "und-x-icu"/g)?.length).toBe(4)
 
