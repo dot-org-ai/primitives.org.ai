@@ -273,7 +273,7 @@ export function createJitsiProvider(config: ProviderConfig): VideoConferencingPr
       })
 
       // Apply pagination
-      const offset = parseInt(options.cursor || '0', 10)
+      const offset = options.offset ?? parseInt(options.cursor || '0', 10)
       const limit = options.limit || 50
       const paginatedItems = items.slice(offset, offset + limit)
 

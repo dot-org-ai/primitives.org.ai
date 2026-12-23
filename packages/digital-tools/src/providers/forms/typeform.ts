@@ -19,6 +19,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const TYPEFORM_API_URL = 'https://api.typeform.com'
 
@@ -34,6 +35,12 @@ export const typeformInfo: ProviderInfo = {
   docsUrl: 'https://developer.typeform.com',
   requiredConfig: ['accessToken'],
   optionalConfig: ['workspaceId'],
+}
+
+function refuseFormOptions(method: string, form: Partial<CreateFormOptions>) {
+  refuseOptions(method, form, ['description'])
+  if (form.settings?.submitOnce) refuseOptions(method, form.settings, ['submitOnce'])
+  for (const field of form.fields ?? []) refuseOptions(method, field, ['validation'])
 }
 
 /**
@@ -86,6 +93,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
     },
 
     async createForm(form: CreateFormOptions): Promise<FormData> {
+      refuseFormOptions('typeform.createForm', form)
       const body: Record<string, unknown> = {
         title: form.title,
         type: 'form',
@@ -257,6 +265,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
     },
 
     async updateForm(formId: string, updates: Partial<CreateFormOptions>): Promise<FormData> {
+      refuseFormOptions('typeform.updateForm', updates)
       const body: Record<string, unknown> = {}
 
       if (updates.title) {
@@ -395,7 +404,8 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
     async listForms(options?: PaginationOptions): Promise<PaginatedResult<FormData>> {
       const params = new URLSearchParams()
       const pageSize = options?.limit || 10
-      const page = options?.offset ? Math.floor(options.offset / pageSize) + 1 : 1
+      // The cursor is the offset of the next page
+      const page = Math.floor((options?.offset ?? Number(options?.cursor ?? 0)) / pageSize) + 1
 
       params.set('page_size', pageSize.toString())
       params.set('page', page.toString())
@@ -422,7 +432,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
           items,
           ...(data.total_items !== undefined && { total: data.total_items }),
           hasMore: data.page_count > page,
-          ...(data.page_count > page && { nextCursor: ((page + 1) * pageSize).toString() }),
+          ...(data.page_count > page && { nextCursor: (page * pageSize).toString() }),
         }
       } catch (error) {
         throw new Error(
@@ -435,6 +445,7 @@ export function createTypeformProvider(config: ProviderConfig): FormsProvider {
       formId: string,
       options?: ResponseListOptions
     ): Promise<PaginatedResult<FormResponseData>> {
+      refuseOptions('typeform.getResponses', options, ['offset'])
       const params = new URLSearchParams()
       const pageSize = options?.limit || 25
 

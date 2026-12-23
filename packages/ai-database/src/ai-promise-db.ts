@@ -236,7 +236,8 @@ export interface ForEachOptions<T = unknown> {
   resume?: string
 
   /**
-   * Filter entities before processing
+   * Filter entities before processing. Only for `db.Lead.forEach()`: a list throws, so filter it
+   * with `db.Lead.list({ where })`.
    */
   where?: Record<string, unknown>
 }
@@ -428,6 +429,8 @@ export class DBPromise<T> implements PromiseLike<T> {
 
     if (!Number.isSafeInteger(concurrency) || concurrency < 1)
       throw new RangeError('concurrency must be a positive integer')
+    if (options.where)
+      throw new Error('forEach() of a list does not take where - filter it with list({ where })')
     const actions = this._options.actionsAPI
     if ((persist || resume) && !actions)
       throw new Error(
@@ -1146,12 +1149,11 @@ export function wrapEntityOperations<T>(
         ? (callbackOrOpts as (item: T, index: number) => U | Promise<U>)
         : (callbackOrOptions as (item: T, index: number) => U | Promise<U>)
 
-      const options = isOptionsFirst
+      // The list applies the where filter
+      const { where, ...options } = isOptionsFirst
         ? (callbackOrOptions as ForEachOptions<T>)
         : ((callbackOrOpts ?? {}) as ForEachOptions<T>)
-
-      // Extract where filter and pass to list
-      const listOptions = options.where ? { where: options.where } : undefined
+      const listOptions = where ? { where } : undefined
 
       const listPromise = query(() => operations.list(listOptions))
       // The callback and options are properly typed for T, but DBPromise.forEach

@@ -97,7 +97,6 @@ interface SpawnOptions {
   type?: WorkerType
   tier?: string
   metadata?: Record<string, unknown>
-  timeout?: number
 }
 
 /**

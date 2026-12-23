@@ -18,6 +18,7 @@ import type {
   DomainInfo,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const RESEND_API_URL = 'https://api.resend.com'
 
@@ -151,6 +152,7 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
     },
 
     async send(options: SendEmailOptions): Promise<SendEmailResult> {
+      refuseOptions('resend.send', options, ['metadata', 'trackOpens', 'trackClicks'])
       const from = options.from || defaultFrom
       if (!from) {
         return {
@@ -226,6 +228,15 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
     async sendBatch(emails: SendEmailOptions[]): Promise<SendEmailResult[]> {
       // Resend has a batch endpoint
       const from = defaultFrom
+      for (const options of emails) {
+        refuseOptions('resend.sendBatch', options, [
+          'attachments',
+          'sendAt',
+          'metadata',
+          'trackOpens',
+          'trackClicks',
+        ])
+      }
       const batch = emails.map((options) => ({
         from: options.from || from,
         to: options.to,
@@ -235,6 +246,8 @@ export function createResendProvider(config: ProviderConfig): EmailProvider {
         ...(options.replyTo && { reply_to: options.replyTo }),
         ...(options.text && { text: options.text }),
         ...(options.html && { html: options.html }),
+        ...(options.headers && { headers: options.headers }),
+        ...(options.tags && { tags: options.tags.map((name) => ({ name })) }),
       }))
 
       try {

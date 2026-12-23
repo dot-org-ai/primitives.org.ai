@@ -18,6 +18,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const GRAPH_API_URL = 'https://graph.microsoft.com/v1.0'
 
@@ -356,6 +357,7 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     },
 
     async listMeetings(options: MeetingListOptions = {}): Promise<PaginatedResult<MeetingData>> {
+      refuseOptions('teams.listMeetings', options, ['type', 'offset'])
       const userId = await getUserId()
       const params = new URLSearchParams()
 

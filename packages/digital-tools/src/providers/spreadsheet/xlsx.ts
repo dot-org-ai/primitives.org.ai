@@ -23,6 +23,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 /**
  * XLSX provider info
@@ -143,6 +144,7 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
     },
 
     async create(name: string, options?: CreateSpreadsheetOptions): Promise<SpreadsheetData> {
+      refuseOptions('xlsx.create', options, ['locale', 'timeZone'])
       const id = generateId()
       const now = new Date()
 
@@ -201,6 +203,7 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
     },
 
     async list(options?: SpreadsheetListOptions): Promise<PaginatedResult<SpreadsheetData>> {
+      refuseOptions('xlsx.list', options, ['cursor'])
       let items = Array.from(spreadsheets.values()).map((wb) => ({
         id: wb.id,
         name: wb.name,
@@ -263,6 +266,7 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
       name: string,
       options?: AddSheetOptions
     ): Promise<SheetData> {
+      refuseOptions('xlsx.addSheet', options, ['rowCount', 'columnCount'])
       const workbook = spreadsheets.get(spreadsheetId)
       if (!workbook) {
         throw new Error(`Spreadsheet ${spreadsheetId} not found`)

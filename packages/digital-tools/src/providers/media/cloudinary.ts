@@ -20,6 +20,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { base64url, sha1 } from '../signing.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const CLOUDINARY_API_VERSION = 'v1_1'
 
@@ -341,6 +342,7 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
     },
 
     async list(options?: MediaListOptions): Promise<PaginatedResult<MediaAssetData>> {
+      refuseOptions('cloudinary.list', options, ['offset'])
       try {
         const resourceType = options?.resourceType || 'image'
         const params = new URLSearchParams()

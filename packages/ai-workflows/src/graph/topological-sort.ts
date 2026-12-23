@@ -151,7 +151,7 @@ function buildGraph(
  */
 export function topologicalSortKahn(
   nodes: SortableNode[],
-  options: TopologicalSortOptions = {}
+  options: Pick<TopologicalSortOptions, 'strict'> = {}
 ): TopologicalSortResult {
   const { strict = false } = options
 
@@ -215,7 +215,7 @@ export function topologicalSortKahn(
  */
 export function topologicalSortDFS(
   nodes: SortableNode[],
-  options: TopologicalSortOptions = {}
+  options: Pick<TopologicalSortOptions, 'strict'> = {}
 ): TopologicalSortResult {
   const { strict = false } = options
 

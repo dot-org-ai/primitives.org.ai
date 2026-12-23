@@ -769,7 +769,7 @@ export class MemoryProvider implements DBProvider {
    */
   private shouldEmbed(type: string): { enabled: boolean; fields?: string[] } {
     const config = this.embeddingsConfig[type]
-    if (config === false) {
+    if (config === false || config?.enabled === false) {
       return { enabled: false }
     }
     if (config && config.fields) {

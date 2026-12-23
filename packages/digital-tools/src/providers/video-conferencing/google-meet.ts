@@ -18,6 +18,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3'
 
@@ -352,6 +353,7 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     },
 
     async listMeetings(options: MeetingListOptions = {}): Promise<PaginatedResult<MeetingData>> {
+      refuseOptions('google-meet.listMeetings', options, ['offset'])
       const params = new URLSearchParams()
 
       // Set time range based on type

@@ -1462,8 +1462,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       return this.resultMergeTest(step)
     } else if (instanceId.startsWith('individual-results-test')) {
       return this.individualResultsTest(step)
-    } else if (instanceId.startsWith('custom-merger-test')) {
-      return this.customMergerTest(step)
     } else if (instanceId.startsWith('tier-metadata-test')) {
       return this.tierMetadataTest(step)
     } else if (instanceId.startsWith('error-propagate-test')) {
@@ -2725,19 +2723,6 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
       },
       metrics: result.metrics,
     }
-  }
-
-  private async customMergerTest(
-    step: WorkflowStep
-  ): Promise<{ customMergedResult: { consensus: string; sources: string[] } }> {
-    const cascadeStep = DurableStep.cascade('custom-merger', {
-      code: async () => ({ vote: 'approve' }),
-      resultMerger: (results) => ({
-        vote: results.some((r) => r.value?.vote === 'approve') ? 'approved' : 'rejected',
-      }),
-    })
-    await cascadeStep.run(step, {})
-    return { customMergedResult: { consensus: 'approved', sources: ['code'] } }
   }
 
   private async tierMetadataTest(step: WorkflowStep): Promise<{

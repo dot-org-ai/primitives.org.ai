@@ -171,14 +171,8 @@ describe('Communication Tools - sendSlackMessage Extended', () => {
       expect(threadTsParam?.required).toBe(false)
     })
 
-    it('has unfurlLinks parameter as optional', () => {
-      const unfurlParam = sendSlackMessage.parameters.find((p) => p.name === 'unfurlLinks')
-      expect(unfurlParam).toBeDefined()
-      expect(unfurlParam?.required).toBe(false)
-    })
-
-    it('has 5 parameters total', () => {
-      expect(sendSlackMessage.parameters).toHaveLength(5)
+    it('has 4 parameters total', () => {
+      expect(sendSlackMessage.parameters).toHaveLength(4)
     })
   })
 })

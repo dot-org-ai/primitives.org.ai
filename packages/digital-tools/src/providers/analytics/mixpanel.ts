@@ -19,6 +19,7 @@ import type {
   AnalyticsReportData,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const MIXPANEL_TRACK_URL = 'https://api.mixpanel.com/track'
 const MIXPANEL_ENGAGE_URL = 'https://api.mixpanel.com/engage'
@@ -234,6 +235,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
     },
 
     async runQuery(query: AnalyticsQueryOptions): Promise<AnalyticsQueryResult> {
+      refuseOptions('mixpanel.runQuery', query, ['filters', 'orderBy'])
       if (!apiSecret) {
         throw new Error('Mixpanel API secret is required for running queries')
       }

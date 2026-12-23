@@ -21,6 +21,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const API_VERSION = '2023-10'
 
@@ -246,7 +247,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         product_type: string
         tags: string
         status: string
-        variants: Array<{ title: string; price: string; sku?: string; inventory_quantity: number }>
+        variants: Array<{
+          title: string
+          price: string
+          compare_at_price?: string
+          sku?: string
+          inventory_quantity: number
+        }>
         images?: Array<{ src: string }>
       } = {
         title: product.title,
@@ -260,6 +267,8 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
 
       // Add variants
       if (product.variants && product.variants.length > 0) {
+        // It is a price of a variant, and nothing says of which
+        refuseOptions('shopify.createProduct with variants', product, ['compareAtPrice'])
         shopifyProduct.variants = product.variants.map((v) => ({
           title: v.title,
           price: v.price.toString(),
@@ -272,6 +281,9 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           {
             title: 'Default Title',
             price: product.price.toString(),
+            ...(product.compareAtPrice !== undefined && {
+              compare_at_price: product.compareAtPrice.toString(),
+            }),
             ...(product.sku !== undefined && { sku: product.sku }),
             inventory_quantity: product.inventory || 0,
           },
@@ -347,11 +359,13 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     async listProducts(
       options?: ProductListOptions
     ): Promise<PaginatedResult<EcommerceProductData>> {
+      refuseOptions('shopify.listProducts', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.limit) params.append('limit', options.limit.toString())
       if (options?.status) params.append('status', options.status)
       if (options?.vendor) params.append('vendor', options.vendor)
+      if (options?.collection) params.append('collection_id', options.collection)
       if (options?.cursor) params.append('page_info', options.cursor)
 
       const queryString = params.toString()
@@ -378,6 +392,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async listOrders(options?: OrderListOptions): Promise<PaginatedResult<OrderData>> {
+      refuseOptions('shopify.listOrders', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.limit) params.append('limit', options.limit.toString())
@@ -430,6 +445,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     async listEcommerceCustomers(
       options?: PaginationOptions
     ): Promise<PaginatedResult<EcommerceCustomerData>> {
+      refuseOptions('shopify.listEcommerceCustomers', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.limit) params.append('limit', options.limit.toString())

@@ -277,6 +277,8 @@ function calculateBackoff(attempt: number, config: RetryConfig): number {
   return delay
 }
 
+const RETRY_REFUSED = { loop: 'loop()', forEach: 'forEach()', conditional: 'a condition' }
+
 /**
  * Execute with timeout
  */
@@ -393,6 +395,8 @@ export class WorkflowBuilder<TInput = unknown, TOutput = unknown> {
   when(condition: ConditionFunction): ConditionalChain<TInput, TOutput> {
     const append = (stepDef: StepDefinition): WorkflowBuilder<TInput, TOutput> => {
       this._steps.push(stepDef)
+      this._lastOpWasConfig = false
+      this._lastConfigStepIndex = -1
       return this
     }
     return {
@@ -649,7 +653,9 @@ export class WorkflowBuilder<TInput = unknown, TOutput = unknown> {
   /**
    * Set retry configuration for the most recent step or workflow
    *
-   * When called immediately after a step, applies to that step.
+   * When called immediately after a step, applies to that step. After `parallel()`, it applies to
+   * each of its steps alone. Throws after `loop()`, `forEach()` and a condition, because that would
+   * repeat the steps inside which succeeded.
    * When no steps exist, applies as default for all steps.
    */
   retry(config: RetryConfig): WorkflowBuilder<TInput, TOutput> {
@@ -657,6 +663,13 @@ export class WorkflowBuilder<TInput = unknown, TOutput = unknown> {
       // Apply to last step
       const lastStep = this._steps[this._steps.length - 1]
       if (lastStep) {
+        if (lastStep.type !== 'step' && lastStep.type !== 'parallel') {
+          throw new Error(
+            `retry() is not supported for ${
+              RETRY_REFUSED[lastStep.type]
+            }. Set it for the steps inside, or before the first step as the default.`
+          )
+        }
         lastStep.retry = config
       }
       this._lastConfigStepIndex = this._steps.length - 1
@@ -759,14 +772,7 @@ async function executeWorkflow(
       checkWorkflowTimeout()
 
       try {
-        result = await executeStep(
-          step,
-          input,
-          result,
-          createContext,
-          defaultRetryConfig,
-          workflowTimeout ? workflowTimeout - (Date.now() - startTime) : undefined
-        )
+        result = await executeStep(step, input, result, createContext, defaultRetryConfig)
       } catch (error) {
         // Try step-level error handler first
         if (step.errorHandler) {
@@ -880,8 +886,20 @@ async function executeStep(
   input: unknown,
   currentResult: Record<string, unknown>,
   createContext: (stepName?: string) => StepContext,
-  defaultRetryConfig?: RetryConfig,
-  _remainingTimeout?: number
+  defaultRetryConfig?: RetryConfig
+): Promise<Record<string, unknown>> {
+  const run = () => runStep(step, input, currentResult, createContext, defaultRetryConfig)
+  // The others limit the time themselves: a step for each attempt
+  const isGroup = step.type !== 'step' && step.type !== 'parallel'
+  return isGroup && step.timeout ? withTimeout(run(), step.timeout, step.type) : run()
+}
+
+async function runStep(
+  step: StepDefinition,
+  input: unknown,
+  currentResult: Record<string, unknown>,
+  createContext: (stepName?: string) => StepContext,
+  defaultRetryConfig?: RetryConfig
 ): Promise<Record<string, unknown>> {
   let result = { ...currentResult }
   const retryConfig = step.retry || defaultRetryConfig
@@ -913,7 +931,8 @@ async function executeStep(
         const promises = step.parallelSteps!.map(async (ps) => {
           const ctx = createContext(ps.name)
           const stepInput = Object.keys(result).length > 0 ? result : input
-          const stepResult = await ps.fn(stepInput, ctx)
+          const run = async () => ps.fn(stepInput, ctx)
+          const stepResult = await (retryConfig ? withRetry(run, retryConfig) : run())
           return { name: ps.name, result: stepResult }
         })
 

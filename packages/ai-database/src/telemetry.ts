@@ -132,10 +132,6 @@ export function resetTelemetry(): void {
 export interface WithDatabaseTelemetryOptions {
   /** Telemetry provider to use */
   provider?: TelemetryProvider
-  /** Database system name */
-  dbSystem?: string
-  /** Database name */
-  dbName?: string
 }
 
 /**
@@ -187,7 +183,6 @@ export function recordDBQuery(params: {
   entity?: string
   durationMs: number
   success: boolean
-  rowCount?: number
 }): void {
   const metrics = getDatabaseMetrics()
   const labels = {
@@ -260,7 +255,6 @@ export function tracedDBOperation<TArgs extends unknown[], TResult>(
           entity,
           durationMs,
           success: true,
-          ...(Array.isArray(result) ? { rowCount: result.length } : {}),
         })
 
         span.setStatus('ok')

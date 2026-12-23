@@ -523,8 +523,6 @@ export interface CascadeConfig<TInput = unknown, TOutput = unknown> {
   tierConfig?: Partial<Record<CascadeTier, CascadeTierConfig>>
   /** Event callback for 5W+H audit events */
   onEvent?: (event: FiveWHEvent) => void
-  /** Custom result merger */
-  resultMerger?: (results: CascadeTierResult<TOutput>[]) => TOutput
   /** Actor identifier for audit trail */
   actor?: string
 }
