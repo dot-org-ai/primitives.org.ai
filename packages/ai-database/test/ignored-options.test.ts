@@ -50,7 +50,7 @@ describe('where of forEach()', () => {
   it('still selects the entities of a type', async () => {
     const db = await setup()
     const seen: string[] = []
-    await db.Lead.forEach({ where: { status: 'new' } }, (lead) => void seen.push(lead.$id))
+    await db.Lead.forEach((lead) => void seen.push(lead.$id), { where: { status: 'new' } })
     expect(seen).toEqual(['1'])
   })
 })
