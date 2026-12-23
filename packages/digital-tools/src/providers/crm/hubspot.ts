@@ -712,7 +712,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
           throw new Error('hubspot.logActivity() needs a dueDate for a task, so nothing was done.')
         }
       } else {
-        refuseOptions(`hubspot.logActivity for a ${type}`, activity, ['dueDate'])
+        refuseOptions('hubspot.logActivity', activity, ['dueDate'], `for the type ${type}`)
       }
 
       const names = ACTIVITIES[type]

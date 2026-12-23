@@ -314,7 +314,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       // Shopify ignores `inventory_quantity`, which apps can only read. updateInventory() sets it.
       refuseOptions('shopify.createProduct', product, ['inventory'])
       for (const variant of product.variants ?? []) {
-        refuseOptions('shopify.createProduct with variants', variant, ['inventory'])
+        refuseOptions('shopify.createProduct', variant, ['inventory'], 'in variants')
       }
       const shopifyProduct: {
         title: string
@@ -341,7 +341,12 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       // Add variants
       if (product.variants && product.variants.length > 0) {
         // It is a price of a variant, and nothing says of which
-        refuseOptions('shopify.createProduct with variants', product, ['compareAtPrice'])
+        refuseOptions(
+          'shopify.createProduct',
+          product,
+          ['compareAtPrice'],
+          'together with variants'
+        )
         shopifyProduct.variants = product.variants.map((v) => ({
           title: v.title,
           price: v.price.toString(),
