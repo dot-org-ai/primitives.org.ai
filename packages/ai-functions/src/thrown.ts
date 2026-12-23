@@ -24,7 +24,7 @@ function thrownField(thrown: unknown, field: string): unknown {
  * @param thrown - Anything that was thrown
  * @param subject - What failed, for a thrown value without a text
  */
-export function thrownMessage(thrown: unknown, subject = 'The tool'): string {
+export function thrownMessage(thrown: unknown, subject = 'The call'): string {
   const isObject = typeof thrown === 'object' || typeof thrown === 'function'
   const inner = thrownField(thrown, 'error')
   const candidates = isObject

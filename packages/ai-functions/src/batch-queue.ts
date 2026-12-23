@@ -588,7 +588,10 @@ export class BatchQueue {
  * Each provider (OpenAI, Anthropic, etc.) has its own adapter implementation.
  */
 export interface BatchAdapter {
-  /** The IDs of items that the provider accepts. The queue sends an ID of its own for any other. */
+  /**
+   * The IDs of items that the provider accepts. The queue sends an ID of its own for any other. Without
+   * the flag `g` or `y`, with which a regular expression gives changing answers for the same text.
+   */
   acceptedId?: RegExp
   /** Submit a batch to the provider */
   submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult>

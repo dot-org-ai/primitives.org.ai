@@ -357,7 +357,7 @@ export class ToolRouter {
     } catch (error) {
       return {
         success: false,
-        error: thrownMessage(error),
+        error: thrownMessage(error, 'The tool'),
         toolCall: call,
       }
     }
@@ -515,7 +515,7 @@ export class AgenticLoop {
         lastError = result.error
         retryCount = attempt + 1
       } catch (error) {
-        lastError = thrownMessage(error)
+        lastError = thrownMessage(error, 'The tool')
         if (lastError === 'Aborted') throw error
         retryCount = attempt + 1
       }
