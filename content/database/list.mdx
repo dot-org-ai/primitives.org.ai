@@ -96,6 +96,8 @@ const alphabetical = await db.Post.list({
 })
 ```
 
+Numbers come first, by value, then text, by code point. Records whose field is missing or `null` come last. `order: 'desc'` is the reverse. In a field that mixes types, `true` and `false` count as 1 and 0.
+
 ## Return Type
 
 Returns an array of entities:

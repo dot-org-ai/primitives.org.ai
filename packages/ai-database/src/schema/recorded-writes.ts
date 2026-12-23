@@ -17,6 +17,7 @@
 import { EntityAlreadyExistsError } from '../errors.js'
 import { acceptStored } from '../validation.js'
 import type { DBProvider } from './provider.js'
+import { clearKeptFields } from './remove-fields.js'
 
 const NOT_UNDONE = '. Could not undo: '
 
@@ -71,11 +72,8 @@ async function restore(
   await target.update(type, id, previous)
 
   const absent = Object.keys(previous).filter((key) => previous[key] === undefined)
-  if (absent.length === 0) return
-  const restored = await target.get(type, id)
-  const kept = absent.filter((key) => restored?.[key] !== undefined)
+  const { kept } = await clearKeptFields(target, type, id, absent)
   if (kept.length === 0) return
-  await target.update(type, id, Object.fromEntries(kept.map((key) => [key, null])))
   throw new Error(`${type}/${id} still has ${kept.join(', ')}`)
 }
 

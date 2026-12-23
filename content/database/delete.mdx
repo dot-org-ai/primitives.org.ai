@@ -10,8 +10,9 @@ Remove entities by ID.
 ```typescript
 import { DB } from 'ai-database'
 
-const { db } = DB({
-  Post: { title: 'string', status: 'string', deletedAt: 'date?' },
+const { db, events } = DB({
+  Post: { title: 'string', status: 'string', author: 'Author.posts?', deletedAt: 'date?' },
+  Author: { name: 'string' },
 })
 ```
 
@@ -19,18 +20,21 @@ const { db } = DB({
 
 ```typescript
 db.Type.delete(id)
-db.Type.delete(id, options)
 ```
 
 ## Examples
 
 ```typescript
-// Delete by ID
-await db.Post.delete('hello-world')
-
-// Delete returns the deleted entity
 const deleted = await db.Post.delete('hello-world')
-console.log(deleted.title)  // 'Hello World'
+// true, or false if there is no such post
+```
+
+To use the record afterwards, read it first:
+
+```typescript
+const post = await db.Post.get('hello-world')
+await db.Post.delete('hello-world')
+console.log(post?.title)
 ```
 
 ## Batch Delete
@@ -45,34 +49,38 @@ await Promise.all([
 
 // Delete by criteria
 const drafts = await db.Post.find({ status: 'draft' })
-await Promise.all(drafts.map(d => db.Post.delete(d.$id)))
+await Promise.all(drafts.map((draft) => db.Post.delete(draft.$id)))
 ```
 
 ## Events
 
-Delete emits a `{Type}.deleted` event:
+The memory provider emits `{Type}.deleted`:
 
 ```typescript
-await db.Post.delete('hello')
-// Emits: Post.deleted { url, timestamp }
-```
-
-## Cascade Behavior
-
-By default, relationships are nullified:
-
-```typescript
-// Post has author relationship
-await db.Author.delete('alice')
-// Posts by alice now have author: null
-```
-
-Configure cascade:
-
-```typescript
-await db.Author.delete('alice', {
-  cascade: true,  // also delete related posts
+events.on('Post.deleted', (event) => {
+  console.log(event.object) // 'Post/hello-world'
 })
+
+await db.Post.delete('hello-world')
+```
+
+## References
+
+`delete()` removes one record, and does not change those that point at it. They keep the ID, and the reference resolves to `null`:
+
+```typescript
+await db.Author.delete('alice')
+
+const post = await db.Post.get('hello-world')
+await post?.author // null
+```
+
+To delete the posts of an author as well, do so first:
+
+```typescript
+const posts = await db.Post.find({ author: 'alice' })
+await Promise.all(posts.map((post) => db.Post.delete(post.$id)))
+await db.Author.delete('alice')
 ```
 
 ## Soft Delete
@@ -81,20 +89,22 @@ For recoverable deletions:
 
 ```typescript
 // Mark as deleted instead of removing
-await db.Post.update('hello', {
-  deletedAt: new Date(),
+await db.Post.update('hello-world', {
+  deletedAt: new Date().toISOString(),
 })
 
 // Filter in code: list() also returns soft-deleted records
 const posts = await db.Post.list().filter((post) => !post.deletedAt)
-const deleted = await db.Post.list().filter((post) => post.deletedAt)
+const deleted = await db.Post.list().filter((post) => !!post.deletedAt)
 ```
 
 ## Artifacts
 
-When entity is deleted, artifacts are also removed:
+The memory provider removes the embedding and other artifacts of a record with it:
 
 ```typescript
-await db.Post.delete('hello')
-// Removes: entity, embedding, all artifacts
+await db.Post.delete('hello-world')
+await artifacts.get('Post/hello-world', 'embedding') // null
 ```
+
+`artifacts` is what `DB()` returns next to `db`.
