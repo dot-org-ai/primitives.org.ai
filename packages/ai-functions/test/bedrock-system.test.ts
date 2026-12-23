@@ -1,6 +1,10 @@
 /** The system prompt, in the form that each family of models on Bedrock wants */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { bedrockFlexAdapter, configureAWSBedrock } from '../src/batch/bedrock.js'
+import {
+  bedrockFlexAdapter,
+  configureAWSBedrock,
+  createBedrockBatchJob,
+} from '../src/batch/bedrock.js'
 
 const keys = { region: 'us-east-1', s3Bucket: 'b', accessKeyId: 'test', secretAccessKey: 'test' }
 let body: Record<string, any>
@@ -96,5 +100,39 @@ describe('limits and temperature', () => {
   ])('%s keeps a temperature of 0 as %s', async (model, least, sent) => {
     await options(model, { temperature: 0 })
     expect(sent()).toBe(least)
+  })
+})
+
+describe('a batch job through S3', () => {
+  /** What the job reads for this item */
+  async function inputOf(model: string, options: Record<string, unknown>, more = {}) {
+    configureAWSBedrock(keys)
+    const send = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ jobArn: 'arn' }))
+    vi.stubGlobal('fetch', send)
+    const item = { id: '1', prompt: 'Hi', status: 'pending' as const, options, ...more }
+    await createBedrockBatchJob([item], model, { jobName: 'job', roleArn: 'arn:role' })
+    const { recordId, modelInput } = JSON.parse(send.mock.calls[0]![1].body as string)
+    expect(recordId).toBe('1')
+    return modelInput
+  }
+
+  it.each(cases)('has the form of %s', async (model, withSystem, without) => {
+    expect(await inputOf(model, { system: 'Be brief' })).toMatchObject(withSystem)
+    const input = await inputOf(model, {})
+    expect(input).toMatchObject(without)
+    expect(input).not.toHaveProperty('system')
+  })
+
+  it.each(cases)('has the same input as a single call: %s', async (model) => {
+    const options = { system: 'Be brief', maxTokens: 9000, temperature: 0 }
+    const more = { schema: { name: 'A name' } }
+    const input = await inputOf(model, options, more)
+    vi.stubGlobal('fetch', async (_url: unknown, init: RequestInit) => {
+      body = JSON.parse(init.body as string)
+      return Response.json({ generation: '{}', stop_reason: 'stop' })
+    })
+    const item = { id: '1', prompt: 'Hi', status: 'pending' as const, options, ...more }
+    await bedrockFlexAdapter.submitFlex([item], { model })
+    expect(input).toEqual(body)
   })
 })
