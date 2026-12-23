@@ -588,6 +588,51 @@ describe('Fallback Resolution Patterns', () => {
           })
         })
 
+        const broken = (id: string, priority: number) => ({
+          id,
+          assignee: `${id}@example.com`,
+          canHandle: vi.fn((): boolean => {
+            throw new Error(`${id} has no rule for this`)
+          }),
+          timeout: 20,
+          priority,
+        })
+
+        it('looks whether a person can handle it only when it is their turn', async () => {
+          const last = broken('d', 9)
+          chain.addHandler(last)
+          expect(await run({ ask: async () => 'yes' })).toMatchObject({ handlerUsed: 'a' })
+          expect(last.canHandle).not.toHaveBeenCalled()
+        })
+
+        it('skips a handler whose canHandle throws, and reports it', async () => {
+          const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+          chain.addHandler(broken('first', -1))
+          expect(await run({ ask: async () => 'yes', maxEscalations: 0 })).toMatchObject({
+            handlerUsed: 'a',
+            escalated: false,
+            escalationPath: ['a'],
+          })
+          expect(logged).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('canHandle of first failed for request r'),
+            expect.objectContaining({ message: 'first has no rule for this' })
+          )
+          logged.mockRestore()
+        })
+
+        it('gives the error of canHandle as the cause when nobody could be asked', async () => {
+          const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+          chain.clear()
+          chain.addHandler(broken('only', 0))
+          const ask = vi.fn(async () => 'yes')
+          await expect(run({ ask })).rejects.toMatchObject({
+            message: 'All fallback handlers exhausted',
+            cause: { message: 'only has no rule for this' },
+          })
+          expect(ask).not.toHaveBeenCalled()
+          logged.mockRestore()
+        })
+
         it('asks no more people than maxEscalations allows', async () => {
           const ask = vi.fn(async () => {
             throw new Error('down')

@@ -535,8 +535,9 @@ export class FallbackChain {
    * Ask the handlers one after the other, by priority, until one answers
    *
    * The next one is asked when `ask` throws, or takes longer than the `timeout` of the handler.
-   * An answer that comes later than that is ignored. Handlers that cannot handle the context
-   * are skipped.
+   * An answer that comes later than that is ignored. `canHandle` is called when it is the turn of
+   * the handler, which is skipped if it returns false or throws. Its error goes to
+   * `console.error`.
    *
    * @throws If there is no `ask`, or nobody answers. `cause` is then the last error.
    *
@@ -569,10 +570,20 @@ export class FallbackChain {
     const audit: EscalationAudit = { requestId, escalations: [], completed: false }
     this.escalationAudits.set(requestId, audit)
 
-    const handlers = this.handlers.filter((handler) => handler.canHandle(context))
     const escalationPath: string[] = []
-    let failure: { from: string; error: unknown; reason: string } | undefined
-    for (const handler of handlers.slice(0, maxEscalations + 1)) {
+    let failure: { from: string; reason: string } | undefined
+    let cause: unknown
+    // A copy, because a handler can be added while we wait for an answer
+    for (const handler of [...this.handlers]) {
+      if (escalationPath.length > maxEscalations) break
+      try {
+        if (!handler.canHandle(context)) continue
+      } catch (error) {
+        cause = error
+        const what = `canHandle of ${handler.id} failed for request ${requestId}`
+        console.error(`[human-in-the-loop] ${what}:`, error)
+        continue
+      }
       if (failure) {
         const { from, reason } = failure
         audit.escalations.push({ from, to: handler.id, reason, timestamp: new Date() })
@@ -595,11 +606,12 @@ export class FallbackChain {
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        failure = { from: handler.id, error, reason: error === late ? 'timeout' : message }
+        failure = { from: handler.id, reason: error === late ? 'timeout' : message }
+        cause = error
       }
     }
 
-    throw new Error('All fallback handlers exhausted', failure && { cause: failure.error })
+    throw new Error('All fallback handlers exhausted', cause === undefined ? undefined : { cause })
   }
 
   /**
