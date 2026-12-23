@@ -27,12 +27,34 @@ const MIXPANEL_ENGAGE_URL = 'https://api.mixpanel.com/engage?verbose=1'
 const MIXPANEL_QUERY_URL = 'https://mixpanel.com/api/query'
 
 /** Dates and their counts, by event or by segment. A report with a breakdown nests deeper. */
-type MixpanelSeries = Record<string, Record<string, unknown>>
+type MixpanelSeries = { [key: string]: number | MixpanelSeries }
+type MixpanelRow = { metric: string } & Record<string, unknown>
 
-/** A row for each entry of the series, with a column for each date, and the sum of each metric */
-function toResult(rows: Array<{ metric: string } & Record<string, unknown>>): AnalyticsQueryResult {
+/** Mixpanel gives this name to the sum of all segments */
+const OVERALL = '$overall'
+
+/** A row for each path to dates and their counts. `names` has a column for each level of the path. */
+function toRows(series: MixpanelSeries, names: string[], path: Record<string, string> = {}) {
+  const [name = `level${Object.keys(path).length}`, ...deeper] = names
+  const rows: MixpanelRow[] = []
+  for (const [key, inner] of Object.entries(series)) {
+    if (typeof inner !== 'object' || inner === null) continue
+    const here = { ...path, [name]: key }
+    if (Object.values(inner).some((value) => value !== null && typeof value === 'object')) {
+      rows.push(...toRows(inner, deeper, here))
+    } else {
+      rows.push({ ...inner, ...here } as MixpanelRow)
+    }
+  }
+  return rows
+}
+
+/** A column for each date, and the sum of each metric */
+function toResult(rows: MixpanelRow[]): AnalyticsQueryResult {
   const totals: Record<string, number> = {}
   for (const { metric, ...columns } of rows) {
+    // The other rows have the same counts
+    if (Object.values(columns).includes(OVERALL)) continue
     for (const value of Object.values(columns)) {
       if (typeof value === 'number') totals[metric] = (totals[metric] ?? 0) + value
     }
@@ -230,21 +252,23 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           throw new Error(`Mixpanel API error: ${response.status}`)
         }
 
-        const { series, date_range } = (await response.json()) as {
+        const { headers = [], series, date_range } = (await response.json()) as {
+          headers?: string[]
           series: MixpanelSeries
           date_range: { from_date: string; to_date: string }
         }
+        // The first header is that of the events
+        const dimensions = headers.slice(1)
         return {
           id: reportId,
           // Mixpanel gives the result of a report, without its name or its dates
           name: reportId,
           query: {
             metrics: Object.keys(series),
+            ...(dimensions.length > 0 && { dimensions }),
             dateRange: { start: new Date(date_range.from_date), end: new Date(date_range.to_date) },
           },
-          result: toResult(
-            Object.entries(series).map(([metric, counts]) => ({ ...counts, metric }))
-          ),
+          result: toResult(toRows(series, ['metric', ...dimensions])),
         }
       } catch (error) {
         getLogger().error('Mixpanel getReport error:', thrownError(error, 'The request'))
@@ -287,13 +311,13 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           }
 
           const { data } = (await response.json()) as { data: { values: MixpanelSeries } }
-          return Object.entries(data.values)
+          return data.values
         }
 
-        const rows: Array<{ metric: string } & Record<string, unknown>> = []
+        const rows: MixpanelRow[] = []
         if (dimension === undefined) {
           const values = await read('events', { event: JSON.stringify(query.metrics) })
-          rows.push(...values.map(([metric, counts]) => ({ ...counts, metric })))
+          rows.push(...toRows(values, ['metric']))
         } else {
           // This endpoint takes one event at a time
           for (const metric of query.metrics) {
@@ -302,9 +326,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
               on: `properties[${JSON.stringify(dimension)}]`,
               ...(query.limit && { limit: String(query.limit) }),
             })
-            rows.push(
-              ...values.map(([segment, counts]) => ({ ...counts, metric, [dimension]: segment }))
-            )
+            rows.push(...toRows(values, [dimension], { metric }))
           }
         }
 
