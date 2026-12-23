@@ -13,7 +13,8 @@
  * @packageDocumentation
  */
 
-import { generateObject } from 'ai-functions'
+// Not from `ai-functions` itself, which would bring a sandbox and more into the Worker
+import { generateObject } from 'ai-functions/generate'
 import { getDefaultCache } from './cache.js'
 import {
   hashContent,

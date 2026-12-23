@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 // Mock the ai-functions generateObject (same pattern as other test files)
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockImplementation(async ({ schema }) => {
     const mockData: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(schema)) {
