@@ -28,7 +28,7 @@ When you call `ai.addTax({ amount, rate })` for the first time, here's what happ
 
 1. A model looks at the name and the arguments, and chooses the type of the function. For a calculation, a rule or a conversion that is `code`.
 2. A model writes the body of the function once.
-3. The code runs in the sandbox of [`ai-evaluate`](/packages/ai-evaluate), and you get its result. Later calls run the same code.
+3. The code runs in the sandbox of [`ai-evaluate`](https://github.com/dot-org-ai/primitives.org.ai/tree/main/packages/ai-evaluate), and you get its result. Later calls run the same code.
 
 By default that code can reach the network. `define()` can prevent it:
 

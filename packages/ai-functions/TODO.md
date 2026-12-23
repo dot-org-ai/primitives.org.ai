@@ -24,6 +24,7 @@ Changes from README that need implementation in tests/code.
 
 - [ ] Every function supports tagged template syntax
 - [ ] Objects/arrays in templates auto-stringify to YAML
+- [ ] Template + options chaining: ``fn`prompt`({ model: '...' })``
 
 ## Standalone Exports
 
