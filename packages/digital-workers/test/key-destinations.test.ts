@@ -313,6 +313,35 @@ describe('the error of a transport', () => {
     expect(result.error).not.toContain('made-up-secret')
   })
 
+  it.each([
+    ['https://hooks.test/run?v=1&sig=made-up%2Fsecret', '?v=1&sig=made-up%2Fsecret is refused'],
+    ['https://hooks.test/run?v=1&sig=made-up%2Fsecret', 'v=1&sig=made-up%2Fsecret is refused'],
+    ['https://hooks.test/run?v=1&sig=made-up%2Fsecret', 'sig=made-up%2Fsecret is refused'],
+    ['https://hooks.test/run?v=1&sig=made-up%2Fsecret', 'made-up/secret is refused'],
+    ['https://hooks.test?made-up%2Fsecret', 'made-up/secret is refused'],
+    ['hooks.test?key=made-up/secret ä', '?key=made-up/secret ä is refused'],
+    ['hooks.test?key=made-up/secret ä', 'key=made-up/secret%20%C3%A4 is refused'],
+  ])('does not have the query of %s: %s', async (to, error) => {
+    const payload = { to, body: 'Down' } as never
+    const transports: Transports = new Map([
+      ['webhook', async () => ({ success: false, transport: 'webhook', error })],
+    ])
+    const result = await sendViaTransport('webhook', payload, undefined, transports)
+    expect(result.error).toMatch(/\(not shown\) is refused$/)
+    expect(result.error).not.toMatch(/made-up|secret|%C3|ä/)
+  })
+
+  it('keeps the rest of an error, also if the query has short texts', async () => {
+    const error = 'status 401 after 1 try: api-version is not known'
+    const payload = { to: 'https://hooks.test/run?v=1&a&api-version=2', body: 'Down' } as never
+    const transports: Transports = new Map([
+      ['webhook', async () => ({ success: false, transport: 'webhook', error })],
+    ])
+    expect(await sendViaTransport('webhook', payload, undefined, transports)).toMatchObject({
+      error,
+    })
+  })
+
   it('has the address of a person, and stays as it is without an address', async () => {
     const error = 'ann@example.com is unknown'
     const transports: Transports = new Map([

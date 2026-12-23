@@ -424,6 +424,24 @@ export function printableAddress(transport: Transport, value: string): string {
   return transport === 'webhook' || /[/\\%]/.test(value) ? NOT_SHOWN : value
 }
 
+/** Shorter values of a query are no secret, and an error can have them for another reason */
+const MIN_SECRET = 6
+
+/** The query of an address and its parts, as they were written, encoded and decoded. The longest first. */
+function partsOfQuery(value: string, url: URL): string[] {
+  const written = /\?([^#]*)/.exec(value)?.[1] ?? ''
+  const queries = [written, url.search.slice(1)].filter(Boolean)
+  const pairs = queries.flatMap((query) => query.split('&'))
+  const values = pairs.map((pair) => pair.slice(pair.indexOf('=') + 1))
+  // A parameter without a value can be the secret itself
+  const decoded = [...url.searchParams].map(([name, text]) => text || name)
+  const secrets = [...queries, ...pairs, ...values, ...decoded]
+  return [
+    ...queries.map((query) => `?${query}`),
+    ...secrets.filter((text) => text.length >= MIN_SECRET),
+  ].sort((a, b) => b.length - a.length)
+}
+
 /** The error of a transport without the addresses that can be a secret, such as in errors of fetch() */
 function withoutAddresses(
   result: DeliveryResult,
@@ -441,6 +459,9 @@ function withoutAddresses(
     for (const text of [value, url?.href]) if (text) error = error.replaceAll(text, printable)
     if (url && path) {
       error = error.replaceAll(path + url.search, NOT_SHOWN).replaceAll(path, NOT_SHOWN)
+    }
+    for (const text of url ? partsOfQuery(value, url) : []) {
+      error = error.replaceAll(text, NOT_SHOWN)
     }
   }
   return { ...result, error }
