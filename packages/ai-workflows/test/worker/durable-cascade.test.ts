@@ -653,20 +653,6 @@ describe('DurableStep.cascade()', () => {
       expect(result.history[0]).toHaveProperty('duration')
     })
 
-    it('should support custom result merger function', async () => {
-      const instance = await getWorkflowInstance('custom-merger-test-1')
-
-      const result = await runWorkflow<{
-        customMergedResult: {
-          consensus: string
-          sources: string[]
-        }
-      }>(instance)
-
-      expect(result.customMergedResult.consensus).toBeDefined()
-      expect(result.customMergedResult.sources.length).toBeGreaterThan(0)
-    })
-
     it('should preserve tier metadata in results', async () => {
       const before = Date.now()
       const instance = await getWorkflowInstance('tier-metadata-test-1')
@@ -1078,7 +1064,6 @@ describe('CascadeConfig types', () => {
       },
       totalTimeout: 100000,
       onEvent: (event) => console.log(event),
-      resultMerger: (results) => results[results.length - 1]?.value ?? { approved: false },
     }
 
     expect(config.code).toBeDefined()

@@ -23,6 +23,7 @@ import type {
   DevCommentData,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const GITHUB_API_URL = 'https://api.github.com'
 
@@ -199,6 +200,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
     },
 
     async listRepos(options?: RepoListOptions): Promise<PaginatedResult<RepoData>> {
+      refuseOptions('github.listRepos', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.visibility) {
@@ -416,6 +418,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       repo: string,
       options?: DevIssueListOptions
     ): Promise<PaginatedResult<DevIssueData>> {
+      refuseOptions('github.listIssues', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.state) {
@@ -564,6 +567,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       repo: string,
       options?: PRListOptions
     ): Promise<PaginatedResult<PRData>> {
+      refuseOptions('github.listPullRequests', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.state) {

@@ -24,6 +24,7 @@ import type {
   CRMActivityData,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const HUBSPOT_API_URL = 'https://api.hubapi.com/crm/v3'
 
@@ -450,6 +451,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
     },
 
     async listContacts(options?: ContactListOptions): Promise<PaginatedResult<CRMContactData>> {
+      refuseOptions('hubspot.listContacts', options, ['ownerId', 'company', 'offset'])
       const params = new URLSearchParams({
         limit: String(options?.limit || 100),
       })
@@ -609,6 +611,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
     },
 
     async updateDeal(dealId: string, updates: Partial<CreateDealOptions>): Promise<DealData> {
+      refuseOptions('hubspot.updateDeal', updates, ['contactId', 'companyId'])
       const properties: Record<string, string> = {}
 
       if (updates.name !== undefined) properties['dealname'] = updates.name
@@ -644,6 +647,13 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
     },
 
     async listDeals(options?: DealListOptions): Promise<PaginatedResult<DealData>> {
+      refuseOptions('hubspot.listDeals', options, [
+        'stage',
+        'ownerId',
+        'minValue',
+        'maxValue',
+        'offset',
+      ])
       const params = new URLSearchParams({
         limit: String(options?.limit || 100),
       })
@@ -682,6 +692,7 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
       contactId: string,
       activity: CreateActivityOptions
     ): Promise<CRMActivityData> {
+      refuseOptions('hubspot.logActivity', activity, ['duration'])
       // Map activity type to HubSpot engagement type
       const engagementType =
         activity.type === 'email'

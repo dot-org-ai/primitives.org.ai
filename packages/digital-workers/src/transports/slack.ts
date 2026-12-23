@@ -119,10 +119,6 @@ export interface SlackTransportConfig extends TransportConfig {
   botToken: string
   /** Signing secret for webhook verification */
   signingSecret: string
-  /** Optional app ID */
-  appId?: string
-  /** Optional default channel for notifications */
-  defaultChannel?: string
   /** API base URL (for testing/enterprise) */
   apiUrl?: string
   /** Optional logger for error logging */

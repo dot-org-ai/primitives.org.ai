@@ -26,6 +26,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const SLACK_API_URL = 'https://slack.com/api'
 
@@ -273,6 +274,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
     },
 
     async send(options: SendMessageOptions): Promise<SendMessageResult> {
+      refuseOptions('slack.send', options, ['attachments'])
       const body: Record<string, unknown> = {
         text: options.text,
       }
@@ -401,6 +403,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
       channel: string,
       options?: MessageListOptions
     ): Promise<PaginatedResult<MessageData>> {
+      refuseOptions('slack.listMessages', options, ['offset'])
       const body: Record<string, unknown> = {
         channel,
         limit: options?.limit || 100,
@@ -414,6 +417,9 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
       }
       if (options?.until) {
         body['latest'] = (options.until.getTime() / 1000).toString()
+      }
+      if (options?.inclusive !== undefined) {
+        body['inclusive'] = options.inclusive
       }
 
       const data = await slackApi<SlackConversationsHistoryResponse>('conversations.history', body)
@@ -435,6 +441,13 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
       query: string,
       options?: MessageSearchOptions
     ): Promise<PaginatedResult<MessageData>> {
+      refuseOptions('slack.searchMessages', options, [
+        'channels',
+        'users',
+        'since',
+        'until',
+        'cursor',
+      ])
       const data = await slackApi<SlackSearchMessagesResponse>('search.messages', {
         query,
         count: options?.limit || 100,
@@ -455,6 +468,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
     },
 
     async listChannels(options?: ChannelListOptions): Promise<PaginatedResult<ChannelData>> {
+      refuseOptions('slack.listChannels', options, ['offset'])
       const body: Record<string, unknown> = {
         limit: options?.limit || 100,
         exclude_archived: options?.excludeArchived !== false,
@@ -546,6 +560,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
     },
 
     async listMembers(options?: MemberListOptions): Promise<PaginatedResult<MemberData>> {
+      refuseOptions('slack.listMembers', options, ['offset'])
       const body: Record<string, unknown> = {
         limit: options?.limit || 100,
       }

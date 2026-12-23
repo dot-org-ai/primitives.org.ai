@@ -189,12 +189,6 @@ describe('Web Tools - parseHtml', () => {
       expect(htmlParam).toBeDefined()
       expect(htmlParam?.required).toBe(true)
     })
-
-    it('has selector parameter', () => {
-      const selectorParam = parseHtml.parameters.find((p) => p.name === 'selector')
-      expect(selectorParam).toBeDefined()
-      expect(selectorParam?.required).toBe(false)
-    })
   })
 
   describe('handler - text extraction', () => {

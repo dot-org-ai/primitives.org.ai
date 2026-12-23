@@ -19,6 +19,7 @@ import type {
   SupportUserData,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 // =============================================================================
 // Zendesk API Response Types
@@ -161,6 +162,7 @@ interface ZendeskTicketUpdateBody {
   subject?: string
   priority?: string
   type?: string
+  requester_id?: string
   assignee_id?: string
   tags?: string[]
   custom_fields?: ZendeskCustomField[]
@@ -309,6 +311,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         ...(updates.subject && { subject: updates.subject }),
         ...(updates.priority && { priority: updates.priority }),
         ...(updates.type && { type: updates.type }),
+        ...(updates.requesterId && { requester_id: updates.requesterId }),
         ...(updates.assigneeId && { assignee_id: updates.assigneeId }),
         ...(updates.tags && { tags: updates.tags }),
         ...(updates.customFields && { custom_fields: toCustomFields(updates.customFields) }),
@@ -341,6 +344,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
     },
 
     async listTickets(options?: TicketListOptions): Promise<PaginatedResult<TicketData>> {
+      refuseOptions('zendesk.listTickets', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.limit) params.append('per_page', options.limit.toString())

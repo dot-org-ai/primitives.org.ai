@@ -160,6 +160,10 @@ export async function generate<T = string>(
   }
 
   const { type = 'text', schema, instructions, model = 'sonnet' } = options
+  const limits = {
+    ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
+    ...(options.temperature !== undefined && { temperature: options.temperature }),
+  }
 
   const startTime = Date.now()
 
@@ -173,6 +177,7 @@ export async function generate<T = string>(
         model,
         prompt,
         system: systemPrompt,
+        ...limits,
       })
 
       return {
@@ -200,6 +205,7 @@ export async function generate<T = string>(
         schema,
         prompt,
         system: systemPrompt,
+        ...limits,
       })
 
       return {
@@ -226,7 +232,10 @@ export async function generate<T = string>(
           explanation: 'Brief explanation of the code',
         },
         prompt,
-        system: systemPrompt,
+        system: options.language
+          ? `${systemPrompt} Write it in ${options.language}.`
+          : systemPrompt,
+        ...limits,
       })
 
       const codeResult = result.object as {

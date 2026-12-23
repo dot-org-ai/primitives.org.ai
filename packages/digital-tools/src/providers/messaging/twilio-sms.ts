@@ -19,6 +19,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const TWILIO_API_URL = 'https://api.twilio.com/2010-04-01'
 
@@ -135,6 +136,8 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
         body.append('From', from)
       }
 
+      for (const url of options.mediaUrls ?? []) body.append('MediaUrl', url)
+
       if (options.statusCallback) {
         body.append('StatusCallback', options.statusCallback)
       }
@@ -240,6 +243,7 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
     },
 
     async list(options?: SmsListOptions): Promise<PaginatedResult<SmsData>> {
+      refuseOptions('twilio-sms.list', options, ['offset'])
       const params = new URLSearchParams()
 
       if (options?.limit) {
@@ -264,7 +268,10 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
         }
       }
 
-      const queryString = params.toString()
+      // The cursor is the path of the next page, which has the filters already
+      const queryString = options?.cursor
+        ? new URL(options.cursor, TWILIO_API_URL).searchParams.toString()
+        : params.toString()
       const path = `/Messages.json${queryString ? `?${queryString}` : ''}`
 
       const data = await twilioApi(path)

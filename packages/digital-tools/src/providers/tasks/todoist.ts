@@ -19,6 +19,7 @@ import type {
   CommentData,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const TODOIST_API_URL = 'https://api.todoist.com/rest/v2'
 
@@ -273,6 +274,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
     },
 
     async updateTask(taskId: string, updates: Partial<CreateTaskOptions>): Promise<TaskData> {
+      refuseOptions('todoist.updateTask', updates, ['projectId', 'parentId'])
       const body: Record<string, unknown> = {}
 
       if (updates.content !== undefined) {
@@ -345,6 +347,7 @@ export function createTodoistProvider(config: ProviderConfig): TaskProvider {
     },
 
     async listTasks(options?: TaskListOptions): Promise<PaginatedResult<TaskData>> {
+      refuseOptions('todoist.listTasks', options, ['cursor'])
       const params = new URLSearchParams()
 
       if (options?.projectId) {

@@ -19,6 +19,7 @@ import type {
   MeetingRecordingData,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const ZOOM_API_URL = 'https://api.zoom.us/v2'
 
@@ -350,6 +351,7 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
     },
 
     async listMeetings(options: MeetingListOptions = {}): Promise<PaginatedResult<MeetingData>> {
+      refuseOptions('zoom.listMeetings', options, ['offset'])
       const params = new URLSearchParams()
 
       // Map type option to Zoom API parameter
