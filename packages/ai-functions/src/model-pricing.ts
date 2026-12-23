@@ -58,10 +58,17 @@ const normalize = (model: string): string => spell(model).replace(/^([^/:]+):/, 
 
 /**
  * A Bedrock ID or ARN of a Claude or Nova model, such as `us.anthropic.claude-opus-4-5-20251101-v1:0`
- * or `amazon.nova-pro-v1:0:300k`. Other vendors have different prices on Bedrock than in the catalog.
+ * or `amazon.nova-pro-v1:0:300k`. For other vendors, the catalog may have the price of another host.
  */
 const BEDROCK =
   /^(?:arn:aws[\w-]*:bedrock:[^/]*:(?:foundation-model|inference-profile)\/|(?:amazon-)?bedrock[/:])?(?:([a-z-]+)\.)?(anthropic|amazon)\.([^:]+)(?::\w+)*$/
+
+/**
+ * An ID or ARN of another vendor on Bedrock, such as `us.mistral.pixtral-large-2502-v1:0`, without its
+ * region. The prices differ outside of the US.
+ */
+const OTHER_BEDROCK =
+  /^(?:arn:aws:bedrock:us-[^/]*:(?:foundation-model|inference-profile)\/|(?:amazon-)?bedrock[/:])?(?:(?:us|global)\.)?([a-z0-9]+\.[^/]+)$/
 
 /** The path or URL of a Claude model on Google Cloud, which has the region. Its bare ID has none. */
 const GOOGLE_CLOUD =
@@ -81,6 +88,9 @@ const SOLE_HOSTS = new Set(['openai', 'anthropic'])
 
 /** Catalog prices by normalized id and by the ID that the provider itself uses, with and without the provider. */
 let catalog: Map<string, ModelPricing> | undefined
+
+/** The prices of Bedrock itself, by the ID there without a region */
+const bedrock = new Map<string, ModelPricing>()
 
 /** Normalized: `gpt-5-6` -> `openai/gpt-5-6-sol` */
 const aliases = new Map(Object.entries(ALIASES).map(([name, id]) => [spell(name), normalize(id)]))
@@ -129,6 +139,11 @@ function readCatalog(): Map<string, ModelPricing> {
     prices.set(name, price)
     if (!prices.has(withoutProvider(name))) prices.set(withoutProvider(name), price)
 
+    if (nativeId && provider === 'amazon-bedrock') {
+      const [, key] = OTHER_BEDROCK.exec(nativeId.toLowerCase()) ?? []
+      if (key) bedrock.set(key, price)
+    }
+
     // The models of other vendors have several hosts, so this price may not be that of the vendor
     const vendor = id.slice(0, id.indexOf('/'))
     if (nativeId && SOLE_HOSTS.has(vendor) && provider?.split('/')[0] === vendor) {
@@ -170,8 +185,9 @@ function catalogPricing(name: string): ModelPricing | undefined {
  * alias (`'opus'`). Case, `provider:` instead of `provider/`, a missing provider, dashes for dots
  * and a release date at the end (`'claude-opus-4-5-20251101'`) do not matter. The ID that OpenAI or
  * Anthropic itself uses and `-latest` after a Claude version are known, and so are a few older models
- * outside the catalog. The Bedrock IDs and ARNs of Claude and Nova are known too, but not the ARN of an
- * application inference profile, which does not name its model. Of Google Cloud, the path of a Claude
+ * outside the catalog. The Bedrock IDs and ARNs of Claude and Nova are known too, and in the US those of the
+ * models of other vendors for which the catalog has the price of Bedrock. The ARN of an application
+ * inference profile is not, because it does not name its model. Of Google Cloud, the path of a Claude
  * model with its location is known.
  */
 export function findModelPricing(model: string): ModelPricing | undefined {
@@ -180,7 +196,11 @@ export function findModelPricing(model: string): ModelPricing | undefined {
   const [, region, vendor, id] = claude
     ? [undefined, location, 'anthropic', claude]
     : BEDROCK.exec(name) ?? []
-  if (!vendor || !id) return listPrice(model)
+  if (!vendor || !id) {
+    const [, other] = OTHER_BEDROCK.exec(name) ?? []
+    catalog ??= readCatalog()
+    return (other && bedrock.get(other)) || listPrice(model)
+  }
 
   const price = listPrice(
     `${vendor}/${vendor === 'anthropic' ? id.replace(/(\d)-v\d+$/, '$1') : id}`
