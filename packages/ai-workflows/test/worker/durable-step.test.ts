@@ -36,6 +36,9 @@ import { DurableStep, type StepMetadata, type StepConfig } from '../../src/worke
 // Helper Functions
 // ============================================================================
 
+/** What the runtime says of a step that took too long, and of no other failure */
+const TIMED_OUT = /WorkflowTimeoutError/
+
 /**
  * Get a workflow instance from the binding.
  * This creates a new workflow instance for testing.
@@ -422,7 +425,7 @@ describe('StepContext', () => {
     it('respects timeout configuration', async () => {
       const instance = await getWorkflowInstance('timeout-test-1')
 
-      // A step that exceeds its timeout should error
+      // A step that exceeds its timeout should error. With another error, this workflow completes.
       await expect(runWorkflow(instance)).rejects.toThrow()
     })
 
@@ -560,21 +563,20 @@ describe('DurableStep: Timeout Handling', () => {
     const instance = await getWorkflowInstance('graceful-timeout-test-1')
 
     // The workflow should handle the timeout and return a timeout error
-    const result = await runWorkflow<{ timedOut: boolean; error: string }>(instance)
+    const result = await runWorkflow<{ error: string }>(instance)
 
-    expect(result.timedOut).toBe(true)
-    expect(result.error).toContain('timeout')
+    expect(result.error).toMatch(TIMED_OUT)
   })
 
   it('allows subsequent steps after timeout handling', async () => {
     const instance = await getWorkflowInstance('after-timeout-test-1')
 
     const result = await runWorkflow<{
-      step1TimedOut: boolean
+      error: string
       step2Completed: boolean
     }>(instance)
 
-    expect(result.step1TimedOut).toBe(true)
+    expect(result.error).toMatch(TIMED_OUT)
     expect(result.step2Completed).toBe(true)
   })
 
@@ -583,11 +585,11 @@ describe('DurableStep: Timeout Handling', () => {
 
     const result = await runWorkflow<{
       fastStepCompleted: boolean
-      slowStepTimedOut: boolean
+      error: string
     }>(instance)
 
     expect(result.fastStepCompleted).toBe(true)
-    expect(result.slowStepTimedOut).toBe(true)
+    expect(result.error).toMatch(TIMED_OUT)
   })
 })
 

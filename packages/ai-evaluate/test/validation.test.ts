@@ -548,3 +548,28 @@ describe('validation', () => {
     })
   })
 })
+
+describe('sdk.aiGatewayUrl', () => {
+  const check = (aiGatewayUrl: unknown) => () =>
+    validateOptions({ script: 'return 1', sdk: { aiGatewayUrl } } as never)
+
+  it.each([
+    'user:s3cret@gateway.test',
+    'ftp://user:s3cret@gateway.test',
+    'https://user:s3cret@',
+    ' https://user:s3cret@gateway.test',
+    'https://gateway.test/s3cret\n',
+    { url: 's3cret' },
+    5,
+  ])('refuses %j, and does not repeat it', (url) => {
+    expect(check(url)).toThrow(ValidationError)
+    expect(check(url)).toThrow(/^sdk\.aiGatewayUrl must be an http\(s\) URL$/)
+  })
+
+  it.each(['https://gateway.test/v1/a/b', "http://127.0.0.1:80/it's", '', undefined])(
+    'accepts %j',
+    (url) => {
+      expect(check(url)).not.toThrow()
+    }
+  )
+})
