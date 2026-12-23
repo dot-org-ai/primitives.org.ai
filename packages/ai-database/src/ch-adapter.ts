@@ -458,8 +458,8 @@ function fieldText(field: string, bind: Bind): string {
 }
 
 /**
- * Sorts as JavaScript does: numbers by value and text by code point. A missing or null field comes
- * last, or first when descending.
+ * Sorts as DatabaseDO does: numbers by value, with true and false as 1 and 0, then text by code
+ * point. A missing or null field comes last. Descending is the reverse.
  */
 function orderByTerms({ orderBy, order }: ListOptions = {}, bind: Bind): string[] {
   if (!orderBy) return []
@@ -467,11 +467,13 @@ function orderByTerms({ orderBy, order }: ListOptions = {}, bind: Bind): string[
   const text = fieldText(orderBy, bind)
   if (orderBy === '$id' || orderBy === '$type') return [`${text} ${direction}`]
   const raw = `JSONExtractRaw(data, ${bind(orderBy)})`
+  const missing = `${raw} IN ('', 'null')`
+  const number = `toFloat64OrNull(transform(${raw}, ['true', 'false'], ['1', '0'], ${raw}))`
   return [
-    `${raw} IN ('', 'null') ${direction}`,
-    `isNull(toFloat64OrNull(${raw})) ${direction}`,
-    `toFloat64OrNull(${raw}) ${direction}`,
-    `${text} ${direction}`,
+    `${missing} ${direction}`,
+    `isNull(${number}) ${direction}`,
+    `${number} ${direction}`,
+    `if(${missing} OR isNotNull(${number}), '', ${text}) ${direction}`,
   ]
 }
 

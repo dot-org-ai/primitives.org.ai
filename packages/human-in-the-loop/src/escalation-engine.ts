@@ -14,6 +14,7 @@
  *   - Pure: no side effects — the caller is responsible for applying the decision.
  */
 
+import { dateAfter } from 'digital-workers/delay'
 import type { LifecycleItem, LifecyclePriority } from './request-lifecycle.js'
 
 // ============================================================================
@@ -435,7 +436,7 @@ export function buildEscalatedItem(
 ): LifecycleItem {
   // Preserve original SLA duration for the new item's deadline
   const originalSlaDuration = original.slaDeadline.getTime() - original.createdAt.getTime()
-  const newSlaDeadline = new Date(now.getTime() + originalSlaDuration)
+  const newSlaDeadline = dateAfter(now, originalSlaDuration)
 
   // Strip optional fields that must not carry over (exactOptionalPropertyTypes compliance)
   const {

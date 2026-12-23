@@ -231,7 +231,8 @@ Statuses are those of `digital-objects/action-status`. Only a provider receipt o
 `completed`. A reply without a usable receipt, or one that costs more than was reserved, also awaits
 evidence. A `waiting` grant leaves the effect `pending`. A denied grant makes a pending effect
 `refused` and releases its reservation. If the provider may already have acted, denial stops further
-calls and the effect awaits evidence.
+calls and the effect awaits evidence. The one exception is a caller that is denied while another
+one starts the effect: it gets the effect as it is, and the next retry checks the grant again.
 
 If a receipt arrives after an effect was recorded as `failed`, `run` throws `outcome_conflict` and
 keeps the receipt in `conflict`. The budget is not adjusted. A person has to resolve it.

@@ -18,11 +18,14 @@ declare const scheduler: { wait(milliseconds: number): Promise<void> }
 
 declare module 'cloudflare:test' {
   export function createExecutionContext(): ExecutionContext
+  interface Namespace {
+    idFromName(name: string): DurableObjectId
+    get(id: DurableObjectId): DurableObjectStub
+  }
   export const env: {
-    DATABASE: {
-      idFromName(name: string): DurableObjectId
-      get(id: DurableObjectId): DurableObjectStub
-    }
+    DATABASE: Namespace
+    /** Of digital-objects. The live suite does not bind it. */
+    NS?: Namespace
   }
   export const SELF: { fetch(input: string | Request, init?: RequestInit): Promise<Response> }
 }

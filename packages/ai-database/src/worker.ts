@@ -1980,33 +1980,28 @@ export class DatabaseDO extends DurableObjectBase {
     const relations = relationParam ? relationParam.split(',') : []
     const maxDepth = readCount(maxDepthParam, 'maxDepth') ?? relations.length
 
-    // Bidirectional traversal: id + relation + direction=both
-    if (id && relations.length > 0 && direction === 'both') {
-      return this.handleBidirectionalTraverse(id, relations[0]!, typeFilter, includeMetadata)
-    }
+    // `relation=` names no relation, so it matches nothing. Without it, every relation counts.
+    if (relationParam === '') return Response.json([])
+    const relation = relations[0]
 
-    // Forward traversal with from_id and direction=out or no direction
-    if (from_id && relations.length > 0 && direction !== 'in') {
-      return this.handleForwardTraverse(from_id, relations, typeFilter, maxDepth, includeMetadata)
-    }
+    const start = from_id || to_id || id
+    if (!start) return Response.json([])
+    const wanted = direction ?? (from_id ? 'out' : to_id ? 'in' : null)
 
-    // Reverse traversal: to_id + relation (with direction=in)
-    if (to_id && relations.length > 0) {
-      return this.handleReverseTraverse(to_id, relations[0]!, typeFilter, includeMetadata)
+    if (wanted === 'both') {
+      return this.handleBidirectionalTraverse(id || start, relation, typeFilter, includeMetadata)
     }
-
-    // Forward traversal with from_id (no relation means all outgoing)
-    if (from_id && relationParam === null) {
-      const rows = this.sql.exec('SELECT to_id FROM _rels WHERE from_id = ?', from_id).toArray()
+    if (wanted === 'in') {
+      return this.handleReverseTraverse(to_id || start, relation, typeFilter, includeMetadata)
+    }
+    if (wanted === 'out' && relation !== undefined) {
+      return this.handleForwardTraverse(start, relations, typeFilter, maxDepth, includeMetadata)
+    }
+    if (wanted === 'out') {
+      const rows = this.sql.exec('SELECT to_id FROM _rels WHERE from_id = ?', start).toArray()
       const toIds: string[] = [...new Set(rows.map((r) => (r as RelRow).to_id))]
-
-      if (toIds.length === 0) {
-        return Response.json([])
-      }
-
-      return this.fetchEntitiesByIds(toIds, typeFilter, includeMetadata ? from_id : undefined)
+      return this.fetchEntitiesByIds(toIds, typeFilter)
     }
-
     return Response.json([])
   }
 
@@ -2015,26 +2010,21 @@ export class DatabaseDO extends DurableObjectBase {
    */
   private handleBidirectionalTraverse(
     entityId: string,
-    relation: string,
+    relation: string | undefined,
     typeFilter: string | null,
     includeMetadata: boolean
   ): Response {
+    const [andRelation, names] =
+      relation === undefined ? ['', []] : [' AND relation = ?', [relation]]
+
     // Get outgoing relationships (entity -> X)
     const outgoing = this.sql
-      .exec(
-        'SELECT to_id, metadata FROM _rels WHERE from_id = ? AND relation = ?',
-        entityId,
-        relation
-      )
+      .exec(`SELECT to_id, metadata FROM _rels WHERE from_id = ?${andRelation}`, entityId, ...names)
       .toArray()
 
     // Get incoming relationships (X -> entity)
     const incoming = this.sql
-      .exec(
-        'SELECT from_id, metadata FROM _rels WHERE to_id = ? AND relation = ?',
-        entityId,
-        relation
-      )
+      .exec(`SELECT from_id, metadata FROM _rels WHERE to_id = ?${andRelation}`, entityId, ...names)
       .toArray()
 
     const resultIds = new Set<string>()
@@ -2146,12 +2136,14 @@ export class DatabaseDO extends DurableObjectBase {
    */
   private handleReverseTraverse(
     toId: string,
-    relation: string,
+    relation: string | undefined,
     typeFilter: string | null,
     includeMetadata: boolean
   ): Response {
+    const [andRelation, names] =
+      relation === undefined ? ['', []] : [' AND relation = ?', [relation]]
     const rows = this.sql
-      .exec('SELECT from_id, metadata FROM _rels WHERE to_id = ? AND relation = ?', toId, relation)
+      .exec(`SELECT from_id, metadata FROM _rels WHERE to_id = ?${andRelation}`, toId, ...names)
       .toArray()
 
     const fromIds: string[] = []

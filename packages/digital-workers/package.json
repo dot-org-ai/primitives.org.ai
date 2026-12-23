@@ -29,12 +29,17 @@
     "./deprecation": {
       "import": "./dist/deprecation.js",
       "types": "./dist/deprecation.d.ts"
+    },
+    "./delay": {
+      "import": "./dist/delay.js",
+      "types": "./dist/delay.d.ts"
     }
   },
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
     "test": "vitest run && vitest run --config vitest.node.config.ts",
+    "test:live": "AI_LIVE_TESTS=true vitest run",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "clean": "rm -rf dist",

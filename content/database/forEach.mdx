@@ -106,7 +106,7 @@ await db.forEach(
 
 ```typescript
 let processed = 0
-const total = await db.Post.count()
+const total = await db.count('Post')
 
 await db.forEach({ type: 'Post' }, async (post) => {
   await processPost(post)

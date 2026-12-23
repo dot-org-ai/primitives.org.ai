@@ -442,13 +442,22 @@ function readAttributes(source: string): Map<string, string> {
 function isHidden(name: string, attributes: Map<string, string>): boolean {
   if (STRUCK.has(name) || FIELDS.has(name) || attributes.has('hidden')) return true
   const style = attributes.get('style') ?? ''
-  // A backslash can spell any letter, as in `d\69splay:none`
-  if (style.length > MAX_STYLE_LENGTH || style.includes('\\') || hasEntity(style)) return true
-  return HIDING_STYLE.test(
-    style
-      .replace(/\/\*[\s\S]*?\*\//g, '')
-      .replace(/\s+/g, '')
-      .toLowerCase()
+  if (style.length > MAX_STYLE_LENGTH || hasEntity(style)) return true
+  // Inside a string, a url() or an escape, the sign of a comment does not start one. Rather
+  // than find out, do not trust such a style.
+  if (style.includes('/*') && /["'(\\]/.test(style)) return true
+  const plain = style.replace(/\/\*[\s\S]*?\*\//g, '')
+  // A client that knows no escapes may drop the backslash
+  return [decodeCssEscapes(plain), plain.replace(/\\/g, '')].some((reading) =>
+    HIDING_STYLE.test(reading.replace(/\s+/g, '').toLowerCase())
+  )
+}
+
+/** Decode escapes such as `\69` and `\;`. An escaped sign then counts as a sign, to be safe. */
+function decodeCssEscapes(style: string): string {
+  return style.replace(
+    /\\(?:([0-9a-f]{1,6})(?:\r\n|\s)?|([\s\S]))/gi,
+    (_, hex?: string, sign?: string) => sign ?? fromCode(parseInt(hex!, 16)) ?? '\ufffd'
   )
 }
 

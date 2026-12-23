@@ -1,6 +1,7 @@
 /** Calls DatabaseService through a service binding, so every call crosses real Workers RPC. */
 import { createExecutionContext, SELF } from 'cloudflare:test'
 import { describe, expect, it, vi } from 'vitest'
+import { runMigrations } from '../../src/schema/migration.js'
 import { DatabaseService, type DatabaseServiceCore } from '../../src/worker.js'
 import { createWorkerProvider } from '../../src/worker/db-provider.js'
 
@@ -12,6 +13,18 @@ describe('DatabaseService over a service binding', () => {
     const service = (await binding.open()) as DatabaseServiceCore
     const post = await service.create('Post', { title: 'Hello' })
     expect(await service.get('Post', post.$id)).toMatchObject({ title: 'Hello' })
+  })
+
+  it('createWorkerProvider() reads a record with its id and type, and can remove a field', async () => {
+    const provider = createWorkerProvider(await binding.open())
+    await provider.create('Memo', 'a', { title: 'Hello', old: 1 })
+    expect(await provider.get('Memo', 'a')).toMatchObject({ $id: 'a', $type: 'Memo', old: 1 })
+    expect(await provider.get('Memo', 'a')).toEqual((await provider.list('Memo'))[0])
+    expect(await provider.get('Memo', 'none')).toBeNull()
+
+    const up = [{ type: 'removeField' as const, entityName: 'Memo', fieldName: 'old' }]
+    await runMigrations(provider, [{ version: 1, description: 'Remove old', up, down: [] }])
+    expect(await provider.get('Memo', 'a')).not.toHaveProperty('old')
   })
 
   it('accepts calls on open() before it resolves', async () => {
