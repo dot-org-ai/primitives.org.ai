@@ -188,6 +188,13 @@ export function splitStatements(code: string): Statement[] {
       }
     }
   }
+  // These only move forward, so that many blank lines are not read again for each of them
+  /** After the last character before `i` that is not blank */
+  let textEnd = 0
+  let looked = 0
+  /** The first character after `i` that is not blank */
+  let nextText = 0
+  const isBlank = (at: number) => /\s/.test(code[at]!)
   for (; i < code.length; i++) {
     const c = code[i]!
     if (c === "'" || c === '"') skipString(c)
@@ -202,19 +209,15 @@ export function splitStatements(code: string): Statement[] {
     else if (c === ')' || c === ']' || c === '}') depth = Math.max(0, depth - 1)
     else if (depth === 0 && c === ';') push(i)
     else if (depth === 0 && c === '\n') {
-      const before = code.slice(start, i).trimEnd()
-      const after = code.slice(i + 1).trimStart()
-      const last = before[before.length - 1]
-      const next = after[0]
+      for (; looked < i; looked++) if (!isBlank(looked)) textEnd = looked + 1
+      nextText = Math.max(nextText, i + 1)
+      while (nextText < code.length && isBlank(nextText)) nextText++
+      const before = code.slice(Math.max(start, textEnd - 2), Math.max(start, textEnd))
+      const after = code.slice(nextText, nextText + 2)
+      const isStep = (text: string) => text === '++' || text === '--'
       const continues =
-        (last !== undefined &&
-          CONTINUES_AFTER.has(last) &&
-          !before.endsWith('++') &&
-          !before.endsWith('--')) ||
-        (next !== undefined &&
-          CONTINUES_BEFORE.has(next) &&
-          !after.startsWith('++') &&
-          !after.startsWith('--'))
+        (CONTINUES_AFTER.has(before.slice(-1)) && !isStep(before)) ||
+        (CONTINUES_BEFORE.has(after.slice(0, 1)) && !isStep(after))
       if (!continues) push(i)
     }
   }

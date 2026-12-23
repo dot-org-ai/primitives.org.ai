@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { expectFast } from '../../digital-workers/test/support/speed.js'
-import { declaredNames } from '../src/repl.js'
+import { declaredNames, splitStatements } from '../src/repl.js'
 import { hoistImports } from '../src/worker-template/code-transforms.js'
 
 it.each<[string, (length: number) => string]>([
@@ -28,4 +28,22 @@ it('finds the names that a long line declares in linear time', async () => {
     'd',
     'f',
   ])
+})
+
+it.each<[string, (length: number) => string]>([
+  ['blank lines', (n) => '\n'.repeat(n)],
+  ['blank lines in an expression', (n) => `a =${'\n'.repeat(n)}b`],
+  ['blank lines after a statement', (n) => `a${'\n'.repeat(n)}+b`],
+  ['short statements', (n) => 'a\n'.repeat(n / 2)],
+  ['lines of an expression', (n) => 'a +\n'.repeat(n / 4)],
+])('splits code with many %s in linear time', async (label, fill) => {
+  await expectFast(label, 200_000, fill, splitStatements)
+})
+
+it('splits at a line break unless an expression goes on', () => {
+  const texts = (code: string) => splitStatements(code).map(({ text }) => text.trim())
+  expect(texts('a =\n\n b\n\n + c\n\nd')).toEqual(['a =\n\n b\n\n + c', 'd'])
+  expect(texts('a++\n\nb\n--c')).toEqual(['a++', 'b', '--c'])
+  // The operator before `;` is of another statement
+  expect(texts('a +;\nb')).toEqual(['a +', 'b'])
 })

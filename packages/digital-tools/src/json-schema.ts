@@ -289,7 +289,8 @@ function collectFields(root: JSONSchema): Collected | undefined {
 export function objectFields(schema: JSONSchema): Fields | undefined {
   const { type, properties, required = [] } = schema
   const refersOnly = onlyTarget(schema, schema) !== undefined
-  const isPlain = type === undefined && otherNames(schema) !== 'some' && !refersOnly
+  const hasParts = ['$ref', 'allOf', 'anyOf', 'oneOf'].some((key) => key in schema)
+  const isPlain = type === undefined && otherNames(schema) !== 'some' && !hasParts
   if (properties && (type === 'object' || isPlain)) {
     return { properties: properties as Record<string, JSONSchema>, required }
   }

@@ -42,6 +42,22 @@ export function createParseError(
   return error
 }
 
+/** What can follow the first letter in the name of a component, such as `Card.Title` or `Card-2` */
+const COMPONENT_NAME_PART = String.raw`[\p{ID_Continue}$.:\-]`
+
+/** The whole name of a component, for a pattern with the flag `u` */
+export const COMPONENT_NAME = `[A-Z]${COMPONENT_NAME_PART}*(?!${COMPONENT_NAME_PART})`
+
+/** Puts the values of the frontmatter in the places with their names, such as `{title}` */
+export function fillFrontmatter(text: string, frontmatter: Record<string, unknown>): string {
+  let filled = text
+  for (const [name, value] of Object.entries(frontmatter)) {
+    // By a function, because `$&` in a value is no reference to the place
+    filled = filled.replaceAll(`{${name}}`, () => String(value))
+  }
+  return filled
+}
+
 /**
  * Reject a key that would set the prototype of the object it is assigned to
  *
@@ -68,7 +84,11 @@ export function assertSafeKey(key: string, where: string): void {
  */
 export function parseYAML(yaml: string): Record<string, unknown> {
   const result: Record<string, unknown> = {}
-  const lines = yaml.trim().split('\n')
+  // A key looks at the line after it, which must not be a blank one or a comment
+  const lines = yaml
+    .trim()
+    .split('\n')
+    .filter((line) => !/^\s*(?:#|$)/.test(line))
 
   // Stack for tracking nested objects
   // Each entry stores: the parent object, the parent indent level, and the current object's indent
@@ -82,9 +102,6 @@ export function parseYAML(yaml: string): Record<string, unknown> {
   let currentArray: unknown[] | null = null
 
   for (const [index, line] of lines.entries()) {
-    // Skip empty lines
-    if (!line.trim()) continue
-
     // Calculate indentation
     const indentMatch = line.match(/^(\s*)/)
     const indent = indentMatch && indentMatch[1] !== undefined ? indentMatch[1].length : 0
@@ -193,7 +210,7 @@ export function extractComponents(content: string): string[] {
   // Match JSX component tags (PascalCase)
   // Self-closing: <Component />
   // Opening: <Component>
-  const tagRegex = /<([A-Z][a-zA-Z0-9]*)(?:\s|>|\/)/g
+  const tagRegex = new RegExp(`<(${COMPONENT_NAME})(?:\\s|>|/)`, 'gu')
   let match
 
   while ((match = tagRegex.exec(content)) !== null) {
@@ -279,7 +296,7 @@ export function extractComponentProps(content: string): Record<string, Record<st
   const componentProps: Record<string, Record<string, unknown>> = {}
 
   // Match full component tags (including multi-line)
-  const tagRegex = /<([A-Z][a-zA-Z0-9]*)([\s\S]*?)(?:\/>|>)/g
+  const tagRegex = new RegExp(`<(${COMPONENT_NAME})([^]*?)/?>`, 'gu')
   let match
 
   // After the last `>` no tag ends, so nothing needs to look for the end of one
@@ -311,7 +328,7 @@ export function extractComponentProps(content: string): Record<string, Record<st
 export function validateMDX(content: string): void {
   // Check for incomplete tags at the end of content
   const tagStarts: Array<{ name: string; index: number }> = []
-  const tagStartRegex = /<([A-Z][a-zA-Z0-9]*)/g
+  const tagStartRegex = new RegExp(`<(${COMPONENT_NAME})`, 'gu')
   let match
 
   while ((match = tagStartRegex.exec(content)) !== null) {
@@ -345,7 +362,7 @@ export function validateMDX(content: string): void {
   }
 
   // Validate matching open/close tags
-  const allTagsRegex = /<\/?([A-Z][a-zA-Z0-9]*)[\s\S]*?>/g
+  const allTagsRegex = new RegExp(`</?(${COMPONENT_NAME})[^]*?>`, 'gu')
   const tagMatches: Array<{ name: string; type: 'open' | 'close' | 'selfClose'; full: string }> = []
 
   const complete = content.slice(0, content.lastIndexOf('>') + 1)
@@ -385,10 +402,13 @@ export function validateMDX(content: string): void {
   }
 }
 
+/** Starts a tag of this component, and not one of a component whose name starts with this name */
+const tagOf = (name: string) => `<${name.replace(/[$.]/g, '\\$&')}(?!${COMPONENT_NAME_PART})[^>]*`
+
 /** Replaces each `<Name … />` */
 export function replaceSelfClosing(text: string, name: string, replacement: () => string): string {
   // Also takes a tag without an end, so that the text is not read again for each of them
-  return text.replace(new RegExp(`<${name}[^>]*>?`, 'g'), (tag) =>
+  return text.replace(new RegExp(`${tagOf(name)}>?`, 'gu'), (tag) =>
     tag.endsWith('/>') ? replacement() : tag
   )
 }
@@ -399,7 +419,7 @@ export function replaceElements(
   name: string,
   replacement: (children: string) => string
 ): string {
-  const open = new RegExp(`<${name}[^>]*>`, 'g')
+  const open = new RegExp(`${tagOf(name)}>`, 'gu')
   const tags = text.slice(0, text.lastIndexOf('>') + 1)
   const close = `</${name}>`
   let result = ''
