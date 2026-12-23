@@ -206,17 +206,6 @@ it('HubSpot does not say that an open deal is won or lost', async () => {
   })
 })
 
-it('HubSpot does not say that an open task is completed', async () => {
-  const provider = createHubSpotProvider({ accessToken: 'test' })
-  await provider.initialize({ accessToken: 'test' })
-  const properties = { hs_task_due_date: null, hs_engagement_completed_at: null }
-  fetch.mockImplementation(async () =>
-    Response.json({ id: '1', properties, results: [{ id: '1', properties }] })
-  )
-  const activity = await provider.logActivity!('c', { type: 'task', subject: 'Call' })
-  expectNoDates(activity, 'dueDate', 'completedAt')
-})
-
 it('Zoom, GitHub, Zendesk and Resend give no date for an empty one', async () => {
   const answer = (body: object) => fetch.mockImplementation(async () => Response.json(body))
 

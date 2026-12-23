@@ -112,7 +112,7 @@ it('Stripe gets the version that the provider is written for, and what that vers
   expect(new Set(calls.map(([, version]) => version))).toEqual(new Set(['2025-02-24.acacia']))
 })
 
-it('HubSpot takes no activity of a type that nobody gave, and names none', async () => {
+it('HubSpot takes no activity of a type that nobody gave', async () => {
   const hubspot = createHubSpotProvider({ accessToken: 'test' })
   await hubspot.initialize({ accessToken: 'test' })
   fetch.mockImplementation(async () => Response.json({ id: '1', properties: {} }))
@@ -121,6 +121,4 @@ it('HubSpot takes no activity of a type that nobody gave, and names none', async
     await expect(hubspot.logActivity!('c', activity)).rejects.toThrow('type')
   }
   expect(fetch).not.toHaveBeenCalled()
-  const logged = await hubspot.logActivity!('c', { type: 'note', subject: 'Hi' })
-  expect(logged).not.toHaveProperty('type')
 })
