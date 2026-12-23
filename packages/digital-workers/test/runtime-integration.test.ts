@@ -265,6 +265,7 @@ describe('HumanRequestProcessor', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -308,6 +309,7 @@ describe('HumanRequestProcessor', () => {
     })
 
     it('should store request with timeout', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
       const timeout = 30000 // 30 seconds
 
       const result = await processor.submitRequest({
@@ -320,12 +322,7 @@ describe('HumanRequestProcessor', () => {
       })
 
       const stored = await store.get(result.requestId!)
-      expect(stored?.expiresAt).toBeDefined()
-
-      // Should expire roughly at timeout time
-      const expectedExpiry = Date.now() + timeout
-      const actualExpiry = stored!.expiresAt!.getTime()
-      expect(Math.abs(actualExpiry - expectedExpiry)).toBeLessThan(1000)
+      expect(stored?.expiresAt).toEqual(new Date(Date.now() + timeout))
     })
 
     it('should handle transport failure', async () => {
@@ -628,6 +625,7 @@ describe('HumanRequestProcessor', () => {
     })
 
     it('should track expiration time correctly', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
       processor = createHumanRequestProcessor({
         store,
         transports: { slack: slackTransport },
@@ -646,12 +644,7 @@ describe('HumanRequestProcessor', () => {
       })
 
       const stored = await store.get(submitResult.requestId!)
-      expect(stored?.expiresAt).toBeDefined()
-
-      // Should expire roughly at timeout time
-      const expectedExpiry = Date.now() + timeout
-      const actualExpiry = stored!.expiresAt!.getTime()
-      expect(Math.abs(actualExpiry - expectedExpiry)).toBeLessThan(1000)
+      expect(stored?.expiresAt).toEqual(new Date(Date.now() + timeout))
 
       processor.destroy()
     })

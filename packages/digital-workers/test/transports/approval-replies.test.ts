@@ -249,10 +249,12 @@ describe('quoted text', () => {
 it('stays fast on hostile input', () => {
   const started = Date.now()
   for (const part of ['\n', ' ', 'On 1 a\n', 'From: a\n', '_', 'no ', ', ', ' thanks']) {
-    parse(`APPROVED\n${part.repeat(50_000)}x`)
-    parse(`APPROVED${part.repeat(50_000)}x`)
-    parse(`Hi ${part.repeat(50_000)}x`)
-    parseHtml(`<s>${part.repeat(50_000)}`)
+    // Almost the longest body that is read. A longer one is refused unread, which proves nothing.
+    const many = part.repeat(Math.floor(199_000 / part.length))
+    for (const text of [`APPROVED\n${many}x`, `APPROVED${many}x`, `Hi ${many}x`]) {
+      expect(parse(text).rawContent).toHaveLength(text.length)
+    }
+    parseHtml(`<s>${many}`)
   }
   expect(Date.now() - started).toBeLessThan(10_000)
 })
