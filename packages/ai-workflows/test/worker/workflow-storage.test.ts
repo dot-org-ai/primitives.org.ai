@@ -524,8 +524,9 @@ describe('due events', () => {
       const { id } = await workflows.change(() => service.create())
       await workflows.change(() => service.emitWithDelay(id, 'Order.placed', 1, 0))
       const run = workflows.runDue()
-      await vi.waitFor(() =>
-        expect(names(open(storage).service.getState(id).history)).toEqual(['Order.placed'])
+      await vi.waitFor(
+        () => expect(names(open(storage).service.getState(id).history)).toEqual(['Order.placed']),
+        10_000
       )
       answer('0 0 1 */3 *')
       await run

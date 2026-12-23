@@ -184,6 +184,7 @@ import {
   dropDraftText,
   dropFields,
   markPlaceholders,
+  type KnownRecords,
 } from './schema/cascade.js'
 import {
   checkMaxGenerated,
@@ -208,6 +209,7 @@ import {
   createVerbEntityOperations,
 } from './schema/entity-operations.js'
 import { relationsOfGivenIds } from './schema/union-types.js'
+import { lookupReference, matchedType } from './dataloader.js'
 
 import {
   providerFor,
@@ -223,6 +225,7 @@ import {
   createRelationHydrator,
   hydrateEntity,
   isPromptField,
+  knownKey,
   resolveNestedPending,
 } from './schema/resolve.js'
 import { countRequired, refuseRequiredCycle } from './schema/required-cycle.js'
@@ -1764,6 +1767,7 @@ async function resolveForwardExact(
  * @param depth - Current recursion depth
  * @param progress - Progress tracking object (mutated)
  * @param errors - Collects the failures that `stopOnError: false` steps over (mutated)
+ * @param knownBefore - The records that the prompts of the children may have, if $context names them
  */
 async function cascadeGenerate(
   entity: Record<string, unknown>,
@@ -1774,6 +1778,7 @@ async function cascadeGenerate(
   depth: number,
   progress: CascadeProgress,
   errors: CascadeError[],
+  knownBefore: KnownRecords,
   generation?: AIGenerationConfig
 ): Promise<void> {
   const maxDepth = options.maxDepth ?? 3
@@ -1790,6 +1795,8 @@ async function cascadeGenerate(
   options.onProgress?.({ ...progress, phase: 'generating' })
 
   const entityId = (entity['$id'] || entity['id']) as string
+  // A copy, so that a prompt does not depend on the fields that were generated before
+  const known = new Map(knownBefore).set(knownKey(entityDef.name, entityId), entity)
 
   for (const [fieldName, field] of entityDef.fields) {
     // Only cascade through forward relationships (-> or ~>) that are arrays
@@ -1800,9 +1807,17 @@ async function cascadeGenerate(
     if (!isGeneratableRelation) continue
 
     // Check if this type should be cascaded (if cascadeTypes filter is set)
-    if (options.cascadeTypes && !options.cascadeTypes.includes(field.relatedType!)) {
-      continue
-    }
+    const isIncluded = (type: string) =>
+      !options.cascadeTypes || options.cascadeTypes.includes(type)
+    const types = field.unionTypes?.length ? field.unionTypes : [field.relatedType!]
+    const value = entity[fieldName]
+    const given: string[] = Array.isArray(value)
+      ? value
+      : typeof value === 'string' && value
+      ? [value]
+      : []
+    // What is generated has the first type of a union
+    if (!(given.length > 0 ? types : [field.relatedType!]).some(isIncluded)) continue
 
     // Report progress for this type
     progress.currentDepth = depth
@@ -1815,57 +1830,43 @@ async function cascadeGenerate(
     const { provider, undo } = recordWrites(store)
     const existing = entity[fieldName]
     try {
+      // Cascade into the records that are there already
+      for (const [index, childId] of given.entries()) {
+        const match = matchedType(entity, fieldName, types, field.isArray ? index : undefined)
+        const found = await lookupReference(childId, types, match, provider.get.bind(provider))
+        const definition = found && schema.entities.get(found.type)
+        if (!definition || !isIncluded(found.type)) continue
+        await cascadeGenerate(
+          found.row,
+          definition,
+          schema,
+          provider,
+          options,
+          depth + 1,
+          progress,
+          errors,
+          known,
+          generation
+        )
+      }
+      if (given.length > 0) continue
+
       const relatedEntityDef = schema.entities.get(field.relatedType!)
       if (!relatedEntityDef) continue
 
-      // Check if field already has values (from existing resolution)
-      const existingValue = entity[fieldName]
-      if (existingValue && Array.isArray(existingValue) && existingValue.length > 0) {
-        // Already has values, cascade into each child
-        for (const childId of existingValue) {
-          const childData = await provider.get(field.relatedType!, childId as string)
-          if (childData) {
-            await cascadeGenerate(
-              childData,
-              relatedEntityDef,
-              schema,
-              provider,
-              options,
-              depth + 1,
-              progress,
-              errors,
-              generation
-            )
-          }
-        }
-        continue
-      } else if (existingValue && typeof existingValue === 'string') {
-        // Single reference already populated, cascade into it
-        const childData = await provider.get(field.relatedType!, existingValue)
-        if (childData) {
-          await cascadeGenerate(
-            childData,
-            relatedEntityDef,
-            schema,
-            provider,
-            options,
-            depth + 1,
-            progress,
-            errors,
-            generation
-          )
-        }
-        continue
-      }
-
       // Generate new related entities
+      const parentContext = {
+        ...{ parent: entityDef.name, parentData: entity, parentId: entityId },
+        // One for a `~>` or a required `->` gets only its parent, as outside of a cascade
+        ...(field.operator === '->' && (field.isArray || field.isOptional) && { known }),
+      }
       if (field.isArray) {
         countGenerated(provider, field.relatedType!, schema)
         // Generate array of related entities using AI-enabled generation
         const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
-          { parent: entityDef.name, parentData: entity, parentId: entityId },
+          parentContext,
           schema,
           0,
           generation
@@ -1907,6 +1908,7 @@ async function cascadeGenerate(
           depth + 1,
           progress,
           errors,
+          known,
           generation
         )
       } else {
@@ -1915,7 +1917,7 @@ async function cascadeGenerate(
         const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
-          { parent: entityDef.name, parentData: entity, parentId: entityId },
+          parentContext,
           schema,
           0,
           generation
@@ -1946,6 +1948,7 @@ async function cascadeGenerate(
           depth + 1,
           progress,
           errors,
+          known,
           generation
         )
       }
@@ -2072,6 +2075,7 @@ function createSchemaOperations(
 
       // Generate AI fields for entities with $context dependencies
       // This handles prompt fields like 'string (compelling title)' that need context
+      const known: KnownRecords = new Map()
       const finalData = await generateAIFields(
         backwardResolvedData,
         typeName,
@@ -2079,7 +2083,7 @@ function createSchemaOperations(
         schema,
         provider,
         generation,
-        { preserveProvided: true }
+        { preserveProvided: true, known }
       )
 
       let result: Record<string, unknown>
@@ -2125,6 +2129,7 @@ function createSchemaOperations(
             0,
             progress,
             errors,
+            known,
             generation
           )
 

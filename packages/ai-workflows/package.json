@@ -36,7 +36,7 @@
     "test:workers": "vitest --config vitest.workers.config.ts",
     "test:workers:coverage": "vitest run --config vitest.workers.config.ts --coverage",
     "test:sm-workers": "vitest run --config vitest.sm-workers.config.ts && vitest run --config vitest.sm-kv-workers.config.ts",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.types.json",
     "lint": "eslint .",
     "clean": "rm -rf dist"
   },

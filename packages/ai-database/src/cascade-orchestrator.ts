@@ -48,6 +48,7 @@
  */
 
 import { sha256 } from './content-hash.js'
+import { withoutLogins } from './schema/context-text.js'
 import type { DBProvider } from './schema/provider.js'
 import type {
   ActionQuery,
@@ -555,7 +556,7 @@ export async function generateCascade(options: GenerateCascadeOptions): Promise<
     const text = buildEmbedText(rootGen.data)
     if (text) {
       try {
-        const vec = await options.embedder(text)
+        const vec = await options.embedder(withoutLogins(text))
         rootGen.data['$embedding'] = vec
         embedded += 1
       } catch (err) {
@@ -984,7 +985,7 @@ async function generateOneSibling(args: {
     const text = buildEmbedText(result.data)
     if (text) {
       try {
-        const vec = await args.embedder(text)
+        const vec = await args.embedder(withoutLogins(text))
         result.data['$embedding'] = vec
         args.onEmbed()
       } catch (err) {
@@ -1152,6 +1153,13 @@ function stableData(data: Record<string, unknown>): Record<string, unknown> {
   return out
 }
 
+/** An entity for a prompt, without the logins of URLs. Custom generators get the entity as it is. */
+function promptData(data: Record<string, unknown>): string {
+  return JSON.stringify(JSON.parse(stableStringify(stableData(data))), (_key, value: unknown) =>
+    typeof value === 'string' ? withoutLogins(value) : value
+  )
+}
+
 /**
  * Resolve `'$parent'`/`'$root'` tokens in role assignments.
  */
@@ -1294,9 +1302,7 @@ const defaultGenerator: CascadeGenerator = async (input) => {
   const promptParts: string[] = [`Generate a ${input.noun} entity for cascade ${input.cascadeId}.`]
   if (input.parentNoun) {
     promptParts.push(
-      `Parent: ${input.parentNoun}${
-        input.parentData ? ` — ${stableStringify(stableData(input.parentData))}` : ''
-      }`
+      `Parent: ${input.parentNoun}${input.parentData ? ` — ${promptData(input.parentData)}` : ''}`
     )
   }
   if (input.siblingCount && input.siblingCount > 1 && input.siblingIndex !== undefined) {
@@ -1343,8 +1349,8 @@ const defaultValidator: CascadeValidator = async (input) => {
 
   const prompt = [
     `Evaluate this ${input.noun} against the rubric. Return a numeric score 0..1 for each criterion, and brief feedback.`,
-    `Entity: ${stableStringify(stableData(input.data))}`,
-    input.parentData ? `Parent context: ${stableStringify(stableData(input.parentData))}` : '',
+    `Entity: ${promptData(input.data)}`,
+    input.parentData ? `Parent context: ${promptData(input.parentData)}` : '',
     `Criteria: ${input.rubric.criteria.map((c) => `- ${c.name}: ${c.description}`).join('\n')}`,
   ]
     .filter(Boolean)

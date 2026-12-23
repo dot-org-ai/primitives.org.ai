@@ -524,8 +524,8 @@ export interface Tool<TInput = unknown, TOutput = unknown> {
   parameters: ToolParameter[]
 
   /**
-   * What the JSON Schema of the input says beside `properties` and `required`, such as `anyOf` or
-   * `$defs`. `defineTool()` sets it.
+   * What the JSON Schema of the input says beside `parameters`, such as `anyOf` or `$defs`. Its
+   * `required` has the names that are no parameter. `defineTool()` sets it.
    */
   inputRules?: JSONSchema
 

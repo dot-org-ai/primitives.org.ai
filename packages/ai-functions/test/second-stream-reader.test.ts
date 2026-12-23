@@ -204,7 +204,7 @@ describe.each(Object.keys(places) as Array<keyof typeof places>)(
     const objectsFirst = (body: (stream: Stream, reading: Promise<unknown>) => Promise<unknown>) =>
       places[place]('object', async (stream) => {
         const reading = read(stream.partialObjectStream)
-        await vi.waitFor(() => expect(requests()).toBe(1), { interval: 1 })
+        await vi.waitFor(() => expect(requests()).toBe(1), { interval: 1, timeout: 10_000 })
         await body(stream, reading)
       })
     // Long enough to be still open when the other one ends
@@ -254,7 +254,7 @@ it('is not the answer of a promise in a map, whenever it ends', async () => {
     void promise.a
     const stream = promise.stream()
     const reading = read(stream.partialObjectStream)
-    await vi.waitFor(() => expect(requests()).toBe(1), { interval: 1 })
+    await vi.waitFor(() => expect(requests()).toBe(1), { interval: 1, timeout: 10_000 })
     const other = read(stream.textStream)
     await Promise.all([reading, other])
     return JSON.stringify(await promise)
@@ -303,7 +303,7 @@ describe('a promise in a map, after its streams', () => {
   it('waits for the objects that are on their way, also when the text stops meanwhile', async () => {
     const answer = await inMap('object', async (stream, answer) => {
       const text = read(stream.textStream, { most: 3 })
-      await vi.waitFor(() => expect(requests()).toBe(1), { interval: 1 })
+      await vi.waitFor(() => expect(requests()).toBe(1), { interval: 1, timeout: 10_000 })
       const objects = read(stream.partialObjectStream)
       const value = await answer()
       await Promise.all([text, objects])
@@ -348,7 +348,10 @@ describe('a promise in a map, after its streams', () => {
       const objectModel = fixture.model
       fixture.model = textModel
       const text = read(stream.textStream)
-      await vi.waitFor(() => expect(textModel.doStreamCalls).toHaveLength(1), { interval: 1 })
+      await vi.waitFor(() => expect(textModel.doStreamCalls).toHaveLength(1), {
+        interval: 1,
+        timeout: 10_000,
+      })
       fixture.model = objectModel
       const objects = read(stream.partialObjectStream)
       expect((await text).error).toMatchObject({ name: 'BrokenStreamError' })

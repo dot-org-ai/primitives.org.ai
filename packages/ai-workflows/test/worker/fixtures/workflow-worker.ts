@@ -3,13 +3,13 @@ import type { Scope } from 'digital-objects/scope'
 import { TestWorkflow as Workflow, WorkflowServiceSession, type Env } from '../../../src/worker.js'
 import { createCloudflareWorkflowsDurableExecution } from '../../../src/durable-execution-cloudflare.js'
 import {
-  AllTiersFailed,
-  CascadeTimeout,
+  type AllTiersFailed,
   DurableStep,
   type StepConfig,
 } from '../../../src/worker/durable-step.js'
 import { DurableGraph, TopologicalExecutor } from '../../../src/worker/topological-executor.js'
 import { WorkflowBuilder } from '../../../src/worker/workflow-builder.js'
+import { durableScenarios } from './durable-scenarios.js'
 
 type Step = Parameters<Workflow['run']>[1]
 
@@ -79,7 +79,8 @@ async function callsOf(step: Step, name: string, config: StepConfig) {
   return { ...calls, messages: [...messages] }
 }
 
-const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
+const scenarios: Record<string, (step: Step) => Promise<unknown>> = {
+  ...durableScenarios,
   'short-durations-test': async (step) => {
     const elapsed = async (wait: () => Promise<unknown>) => {
       const started = Date.now()
@@ -285,21 +286,21 @@ export { NS, DigitalObjectsWorker } from 'digital-objects/worker'
 // Record the actual exception in local test storage and propagate it to the runtime.
 export class TestWorkflow extends Workflow {
   override async run(...args: Parameters<Workflow['run']>) {
-    const scenario = Object.keys(topologicalScenarios).find((prefix) =>
-      args[0].instanceId.startsWith(prefix)
-    )
-    if (scenario) return topologicalScenarios[scenario]!(args[1])
+    const scenario = Object.keys(scenarios).find((prefix) => args[0].instanceId.startsWith(prefix))
+    if (scenario) return scenarios[scenario]!(args[1])
 
     try {
       return await super.run(...args)
     } catch (error) {
-      if (error instanceof AllTiersFailed || error instanceof CascadeTimeout) {
-        const { CASCADE_FAILURES } = this.env as Env & { CASCADE_FAILURES: KVNamespace }
-        await CASCADE_FAILURES.put(
-          args[0].instanceId,
-          JSON.stringify({ ...error, name: error.name, message: error.message })
-        )
-      }
+      const { CASCADE_FAILURES } = this.env as Env & { CASCADE_FAILURES: KVNamespace }
+      await CASCADE_FAILURES.put(
+        args[0].instanceId,
+        JSON.stringify({
+          ...(error as Error),
+          name: (error as Error).name,
+          message: (error as Error).message,
+        })
+      )
       throw error
     }
   }

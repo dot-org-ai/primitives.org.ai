@@ -189,6 +189,18 @@ describe('fromMermaid - guarded transitions', () => {
     expect(states.open.on).toEqual({ CLOSE: { target: 'closed', guard: 'canClose' } })
   })
 
+  it('reads a label with many blanks in linear time', () => {
+    const start = performance.now()
+    const config = fromMermaid(`
+      stateDiagram-v2
+        [*] --> open
+        open --> closed : CLOSE${' '.repeat(200_000)}IT  [canClose]
+    `)
+    expect(performance.now() - start).toBeLessThan(10_000)
+    const states = config.states as Record<string, { on?: Record<string, unknown> }>
+    expect(Object.values(states.open.on ?? {})).toEqual([{ target: 'closed', guard: 'canClose' }])
+  })
+
   it('a guarded transition fires only when the provided guard passes', async () => {
     const config = fromMermaid(`
       stateDiagram-v2

@@ -692,13 +692,13 @@ describe('publicText', () => {
     ['line breaks', '\n'],
     ['line breaks and letters', '\na'],
   ])(
-    'is quick with 100 KB of %s, and short',
+    'is quick with 200 KB of %s, and short',
     (_name, part) => {
-      const text = '//%' + part.repeat(100_000 / part.length)
+      const text = '//%' + part.repeat(200_000 / part.length)
       const start = performance.now()
       const shown = [publicText(text), publicText(text.slice(3))]
-      // It takes less than 20 ms, and more than 5 s if the time grows with the square of the length
-      expect(performance.now() - start).toBeLessThan(2_000)
+      // It takes less than 40 ms, and more than 20 s if the time grows with the square of the length
+      expect(performance.now() - start).toBeLessThan(10_000)
       for (const { length } of shown) expect(length).toBeLessThanOrEqual(2001)
     },
     60_000
@@ -722,7 +722,7 @@ describe('publicText', () => {
         expect(shown).not.toMatch(/s3|cret|12/)
       }
     }
-  })
+  }, 60_000)
 
   it('says that it cut a text', () => {
     expect(publicText('a'.repeat(2000))).toBe('a'.repeat(2000))

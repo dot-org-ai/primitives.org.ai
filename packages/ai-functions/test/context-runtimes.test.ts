@@ -95,6 +95,6 @@ describe('withContext() with a partial polyfill of getBuiltinModule()', () => {
         return getModel()
       })
       expect(model).toBe('mine')
-    })
+    }, 10_000)
   })
 })

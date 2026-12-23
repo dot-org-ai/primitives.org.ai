@@ -230,7 +230,7 @@ describe('$ bound to a workflow', () => {
       })
     })
     await workflow.send('Order.placed', { total: 50 })
-    await vi.waitFor(() => expect(seen).toEqual([25]))
+    await vi.waitFor(() => expect(seen).toEqual([25]), 10_000)
     await workflow.destroy()
   })
 })

@@ -74,6 +74,7 @@ import type {
   GeneratePropsResult,
   AIPropsConfig,
   PropsCacheEntry,
+  ValidationError,
   ValidationResult,
 } from './types.js'
 import {
@@ -105,6 +106,15 @@ export interface Env {
 }
 
 /**
+ * What `unknown` is in the result of a method, because `Service<PropsService>` makes a method
+ * `never` if its result has `unknown` in it. It takes the last signature of a method, so that is
+ * the one with this type.
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+type Unknown = {} | null | undefined
+type SentProps = Record<string, Unknown>
+
+/**
  * PropsServiceCore - RpcTarget wrapper for AI props functionality
  *
  * Exposes all required methods as RPC-callable methods.
@@ -134,6 +144,10 @@ export class PropsServiceCore extends RpcTarget {
    * })
    * ```
    */
+  generate<T = Record<string, unknown>>(
+    options: GeneratePropsOptions
+  ): Promise<GeneratePropsResult<T>>
+  generate(options: GeneratePropsOptions): Promise<GeneratePropsResult<SentProps>>
   async generate<T = Record<string, unknown>>(
     options: GeneratePropsOptions
   ): Promise<GeneratePropsResult<T>> {
@@ -145,6 +159,16 @@ export class PropsServiceCore extends RpcTarget {
    *
    * @throws {Error} If props are not in cache
    */
+  getSync<T = Record<string, unknown>>(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): T
+  getSync(
+    schema: PropSchema,
+    context?: Record<string, unknown>,
+    options?: PropsCacheKeyOptions
+  ): SentProps
   getSync<T = Record<string, unknown>>(
     schema: PropSchema,
     context?: Record<string, unknown>,
@@ -163,6 +187,10 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Generate multiple prop sets in parallel
    */
+  generateMany<T = Record<string, unknown>>(
+    requests: GeneratePropsOptions[]
+  ): Promise<GeneratePropsResult<T>[]>
+  generateMany(requests: GeneratePropsOptions[]): Promise<GeneratePropsResult<SentProps>[]>
   async generateMany<T = Record<string, unknown>>(
     requests: GeneratePropsOptions[]
   ): Promise<GeneratePropsResult<T>[]> {
@@ -174,6 +202,16 @@ export class PropsServiceCore extends RpcTarget {
    *
    * Generates only the missing props, keeping provided ones.
    */
+  mergeWithGenerated<T extends Record<string, unknown>>(
+    schema: PropSchema,
+    partialProps: Partial<T>,
+    options?: Omit<GeneratePropsOptions, 'schema' | 'context'>
+  ): Promise<T>
+  mergeWithGenerated(
+    schema: PropSchema,
+    partialProps: Record<string, unknown>,
+    options?: Omit<GeneratePropsOptions, 'schema' | 'context'>
+  ): Promise<SentProps>
   async mergeWithGenerated<T extends Record<string, unknown>>(
     schema: PropSchema,
     partialProps: Partial<T>,
@@ -210,6 +248,8 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Get cached props by key
    */
+  getCached<T>(key: string): PropsCacheEntry<T> | undefined
+  getCached(key: string): PropsCacheEntry<SentProps> | undefined
   getCached<T>(key: string): PropsCacheEntry<T> | undefined {
     return this.cache.get<T>(key)
   }
@@ -266,6 +306,11 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Validate props against a schema
    */
+  validate(props: Record<string, unknown>, schema: PropSchema): ValidationResult
+  validate(
+    props: Record<string, unknown>,
+    schema: PropSchema
+  ): { valid: boolean; errors: Array<Omit<ValidationError, 'received'> & { received?: Unknown }> }
   validate(props: Record<string, unknown>, schema: PropSchema): ValidationResult {
     return validateProps(props, schema)
   }
@@ -294,6 +339,8 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Sanitize props by removing unknown keys
    */
+  sanitize<T extends Record<string, unknown>>(props: T, schema: PropSchema): Partial<T>
+  sanitize(props: Record<string, unknown>, schema: PropSchema): SentProps
   sanitize<T extends Record<string, unknown>>(props: T, schema: PropSchema): Partial<T> {
     return sanitizeProps(props, schema)
   }
@@ -301,6 +348,16 @@ export class PropsServiceCore extends RpcTarget {
   /**
    * Merge props with default values
    */
+  mergeDefaults<T extends Record<string, unknown>>(
+    props: Partial<T>,
+    defaults: Partial<T>,
+    schema: PropSchema
+  ): Partial<T>
+  mergeDefaults(
+    props: Record<string, unknown>,
+    defaults: Record<string, unknown>,
+    schema: PropSchema
+  ): SentProps
   mergeDefaults<T extends Record<string, unknown>>(
     props: Partial<T>,
     defaults: Partial<T>,

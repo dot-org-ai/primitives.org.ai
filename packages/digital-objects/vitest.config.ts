@@ -26,7 +26,7 @@ export default defineWorkersConfig({
     setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     // Needs a real clock: see vitest.benchmark.config.ts
-    exclude: [...configDefaults.exclude, 'test/benchmark.test.ts'],
+    exclude: [...configDefaults.exclude, 'test/benchmark.test.ts', 'test/long-definitions.test.ts'],
 
     // Coverage configuration
     coverage: {
