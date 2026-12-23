@@ -474,6 +474,30 @@ topologicalSort(buildDependencyGraph(optionalSchema), 'A', true)
 // Works! Optional deps are ignored
 ```
 
+#### Lists, Unions and Optional Fields
+
+| Field | In the node | In the order | Can make a cycle |
+| --- | --- | --- | --- |
+| `->Person`, required | `dependsOn` | its type comes first | yes |
+| `->Person[]`, a list | `softDependsOn` | its type comes first where possible | no, it can be empty |
+| `->Person\|Company`, a union | `softDependsOn` | its types come first where possible | no, one of them is enough |
+| `->Person?`, `~>Person` | `softDependsOn` | no effect | no |
+| `<-Person` | not in `dependsOn` | no effect | no |
+| the list of a back reference: `deals` in `Person` for `->Person.deals` | not in `dependsOn` | no effect: `Person` comes first | no |
+
+"Where possible" means that a type is left out of the result if it can lead back to the record, also through another list or union, or if its own required types have a cycle. If several fields have the same type, one required field is enough to need it. An edge shows why it is soft: `isArray` for a list, `isUnion` for a union, `isBackReference` for the list of a back reference, a `fieldName` that ends with `?` for an optional field, and the `operator` for a fuzzy one.
+
+```typescript
+const team = buildDependencyGraph(
+  Graph({
+    User: { reports: ['->User'], team: '->Team.members' },
+    Team: { name: 'string' },
+  })
+)
+detectCycles(team)             // => []
+topologicalSort(team, 'User')  // => ['Team', 'User']
+```
+
 #### Unions
 
 A union such as `->Person|Company` has an edge to each of its types, with `isUnion: true`. They are soft dependencies, because a record needs only one of them. So a union alone never makes a cycle.
@@ -489,7 +513,7 @@ const graph = buildDependencyGraph(unionSchema)
 graph.nodes['Deal'].softDependsOn  // => ['Person', 'Company']
 detectCycles(graph)                // => []
 
-// Its types come first, but not one that would make a cycle
+// Its types come first, but not one that can lead back to the record
 topologicalSort(graph, 'Deal')     // => ['Person', 'Deal']
 topologicalSort(graph, 'Company')  // => ['Person', 'Deal', 'Company']
 

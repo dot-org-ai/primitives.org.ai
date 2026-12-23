@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import type { ParsedGraph, RelationshipOperator } from './types.js'
+import type { ParsedField, ParsedGraph, RelationshipOperator } from './types.js'
 
 // =============================================================================
 // Types
@@ -26,7 +26,7 @@ export interface DependencyNode {
   dependsOn: string[]
   /** Types that depend on this node */
   dependedOnBy: string[]
-  /** Types this node softly depends on: from ~> and <~, optional fields, and unions of several types */
+  /** Types this node softly depends on: from ~> and <~, optional fields, lists, and unions of several types */
   softDependsOn: string[]
 }
 
@@ -46,6 +46,8 @@ export interface DependencyEdge {
   fieldName: string
   /** Set if the field can have one of several types, so that a record needs only one of them */
   isUnion?: true
+  /** Set for the other side of a reference: `Person.deals` for `owner: '->Person.deals'` in `Deal` */
+  isBackReference?: true
 }
 
 /**
@@ -141,10 +143,25 @@ export class CircularDependencyError extends Error {
 // =============================================================================
 
 /**
+ * Whether a list is only the other side of a reference, as `Person.deals` for `'->Person.deals'`.
+ * The record with the reference needs the other one, and not the other way round.
+ */
+function isBackReference(schema: ParsedGraph, type: string, field: ParsedField): boolean {
+  if (field.operator || !field.isArray || !field.relatedType || !field.backref) return false
+  const reference = schema.entities.get(field.relatedType)?.fields.get(field.backref)
+  if (reference?.backref !== field.name) return false
+  if (!(reference.unionTypes ?? [reference.relatedType]).includes(type)) return false
+  // Two lists without an operator do not show which one is the reference
+  if (!reference.operator) return !reference.isArray
+  return reference.operator === '->' || reference.operator === '~>'
+}
+
+/**
  * Build a dependency graph from a parsed graph schema
  *
  * A union such as `->Person|Company` has an edge to each of its types. They are soft dependencies,
- * because a record needs only one of them.
+ * because a record needs only one of them. A `->` list is a soft one too, because it can be empty.
+ * The list of a back reference is no dependency: `Person.deals` for `'->Person.deals'` in `Deal`.
  *
  * @param schema - The parsed graph from Graph()
  * @returns The dependency graph with nodes and edges
@@ -173,9 +190,10 @@ export function buildDependencyGraph(schema: ParsedGraph): DependencyGraph {
       const isUnion = targets.length > 1
       const operator = field.operator ?? '->'
       const isArray = field.isArray
-      const isSoft = operator === '~>' || operator === '<~' || isUnion
+      const isSoft = operator === '~>' || operator === '<~'
       const isBackward = operator === '<-' || operator === '<~'
       const isOptionalField = field.isOptional
+      const isInverse = isBackReference(schema, typeName, field)
 
       for (const target of targets) {
         // Skip primitive types
@@ -189,6 +207,7 @@ export function buildDependencyGraph(schema: ParsedGraph): DependencyGraph {
           operator,
           fieldName: isOptionalField ? `${fieldName}?` : fieldName,
           ...(isUnion && { isUnion }),
+          ...(isInverse && { isBackReference: isInverse }),
         })
 
         // Ensure target node exists (might be external/not in schema)
@@ -206,10 +225,10 @@ export function buildDependencyGraph(schema: ParsedGraph): DependencyGraph {
         // targetNode is guaranteed to exist from the check above
         const sourceNode = nodes[typeName]
         const targetNode = nodes[target]
-        if (!sourceNode || !targetNode) continue
+        if (!sourceNode || !targetNode || isInverse) continue
 
-        if (isSoft || isOptionalField) {
-          // Soft dependency (fuzzy search), optional field, or one of several types
+        if (isSoft || isOptionalField || (!isBackward && isArray) || isUnion) {
+          // Soft dependency (fuzzy search), optional field, list (can be empty), or one of several types
           if (!sourceNode.softDependsOn.includes(target)) {
             sourceNode.softDependsOn.push(target)
           }
@@ -235,41 +254,42 @@ export function buildDependencyGraph(schema: ParsedGraph): DependencyGraph {
 // Order
 // =============================================================================
 
-/** Whether the edge is from a `->` union that is not optional */
-function isRequiredUnion({ isUnion, operator, fieldName }: DependencyEdge): boolean {
-  return !!isUnion && operator === '->' && !fieldName.endsWith('?')
+/** Whether the edge is from a `->` list or union, whose type comes first only where possible */
+function isFirstIfPossible(edge: DependencyEdge): boolean {
+  if (edge.isBackReference || edge.operator !== '->' || edge.fieldName.endsWith('?')) return false
+  return edge.isArray || !!edge.isUnion
 }
 
-/** The first edge between two types, without the unions that need none of their types first */
-function orderingEdge(graph: DependencyGraph, from: string, to: string) {
-  return graph.edges.find(
-    (edge) => edge.from === from && edge.to === to && (!edge.isUnion || isRequiredUnion(edge))
-  )
+/** Whether each field between two types is optional. One required field is enough to need the type. */
+function isOnlyOptional(graph: DependencyGraph, from: string, to: string): boolean {
+  const edges = graph.edges.filter((edge) => edge.from === from && edge.to === to)
+  return edges.length > 0 && edges.every((edge) => edge.fieldName.endsWith('?'))
 }
 
-/** The types of the required `->` unions of each type */
-function unionDependencies(graph: DependencyGraph): Map<string, Set<string>> {
-  const unions = new Map<string, Set<string>>()
+/** The types of the `->` lists and unions of each type */
+function listAndUnionDependencies(graph: DependencyGraph): Map<string, Set<string>> {
+  const types = new Map<string, Set<string>>()
   for (const edge of graph.edges) {
-    if (!isRequiredUnion(edge)) continue
-    unions.set(edge.from, (unions.get(edge.from) ?? new Set()).add(edge.to))
+    if (!isFirstIfPossible(edge)) continue
+    types.set(edge.from, (types.get(edge.from) ?? new Set()).add(edge.to))
   }
-  return unions
+  return types
 }
 
 /**
- * The types that come before each type: its hard dependencies, and the types of its unions. A type of
- * a union is left out where it would make a cycle, or where its own dependencies have one.
+ * The types that come before each type: its hard dependencies, and the types of its lists and
+ * unions. A type of a list or union is left out where it would make a cycle, or where its own
+ * dependencies have one.
  */
 function orderedDependencies(graph: DependencyGraph): (type: string) => string[] {
   const hard = (type: string) => graph.nodes[type]?.dependsOn ?? []
-  const unions = unionDependencies(graph)
-  if (unions.size === 0) return hard
+  const listsAndUnions = listAndUnionDependencies(graph)
+  if (listsAndUnions.size === 0) return hard
 
   // In the order of the fields
   const all = new Map(Object.keys(graph.nodes).map((type) => [type, new Set<string>()]))
-  for (const { from, to, operator, fieldName } of graph.edges) {
-    if (operator === '->' && !fieldName.endsWith('?')) all.get(from)?.add(to)
+  for (const { from, to } of graph.edges) {
+    if (listsAndUnions.get(from)?.has(to) || hard(from).includes(to)) all.get(from)?.add(to)
   }
   for (const [type, types] of all) for (const to of hard(type)) types.add(to)
 
@@ -349,7 +369,7 @@ function cycles(dependencies: Map<string, Set<string>>): Map<string, number> {
  * This is essential for cascade generation - we need to create referenced
  * entities before the entities that reference them.
  *
- * The types of a union come first too, except where that would make a cycle.
+ * The types of a list or union come first too, except where that would make a cycle.
  *
  * @param graph - The dependency graph
  * @param rootType - The root type to start from
@@ -381,15 +401,7 @@ export function topologicalSort(
 
     if (graph.nodes[typeName]) {
       for (const dep of dependenciesOf(typeName)) {
-        // Check if this dependency is optional and should be ignored
-        if (ignoreOptional) {
-          const edge = orderingEdge(graph, typeName, dep)
-          if (edge && graph.nodes[dep]) {
-            // Check if field has optional marker
-            const fieldIsOptional = edge.fieldName.endsWith('?')
-            if (fieldIsOptional) continue
-          }
-        }
+        if (ignoreOptional && graph.nodes[dep] && isOnlyOptional(graph, typeName, dep)) continue
         visit(dep, [...path, typeName])
       }
     }
@@ -419,7 +431,8 @@ export interface DetectCyclesOptions {
 /**
  * Detect all cycles in the dependency graph
  *
- * A union of several types makes no cycle, because a record needs only one of them.
+ * A list or a union of several types alone makes no cycle: a list can be empty, and a record needs
+ * only one type of a union.
  *
  * @param graph - The dependency graph to check
  * @param options - Detection options
@@ -451,14 +464,7 @@ export function detectCycles(
     const nodeInfo = graph.nodes[node]
     if (nodeInfo) {
       for (const dep of nodeInfo.dependsOn) {
-        // Skip optional dependencies if configured
-        if (options.ignoreOptional) {
-          const edge = orderingEdge(graph, node, dep)
-          if (edge) {
-            // Check if fieldName ends with ?
-            if (edge.fieldName.endsWith('?')) continue
-          }
-        }
+        if (options.ignoreOptional && isOnlyOptional(graph, node, dep)) continue
         dfs(dep, [...path, node])
       }
     }
@@ -554,7 +560,7 @@ export function getParallelGroups(graph: DependencyGraph, rootType: string): str
 // =============================================================================
 
 /**
- * Get all dependencies for a specific type (including transitive), with every type of a union
+ * Get all dependencies for a specific type (including transitive), with those of lists and every type of a union
  *
  * @param graph - The dependency graph
  * @param typeName - The type to get dependencies for
@@ -562,13 +568,13 @@ export function getParallelGroups(graph: DependencyGraph, rootType: string): str
  */
 export function getAllDependencies(graph: DependencyGraph, typeName: string): Set<string> {
   const deps = new Set<string>()
-  const unions = unionDependencies(graph)
+  const listsAndUnions = listAndUnionDependencies(graph)
 
   function collect(node: string): void {
     const nodeInfo = graph.nodes[node]
     if (!nodeInfo) return
 
-    for (const dep of [...nodeInfo.dependsOn, ...(unions.get(node) ?? [])]) {
+    for (const dep of [...nodeInfo.dependsOn, ...(listsAndUnions.get(node) ?? [])]) {
       if (!deps.has(dep)) {
         deps.add(dep)
         collect(dep)
