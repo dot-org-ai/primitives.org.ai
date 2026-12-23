@@ -211,22 +211,28 @@ export function createBatchBackend(options: {
   send: (events: TrackingEvent[]) => Promise<void>
 }): TrackingBackend {
   const { batchSize, flushInterval, send } = options
-  const batch: TrackingEvent[] = []
+  let batch: TrackingEvent[] = []
   let flushTimer: NodeJS.Timeout | null = null
 
   const flush = async () => {
     if (batch.length === 0) return
 
-    const eventsToSend = [...batch]
-    batch.length = 0
+    const eventsToSend = batch
+    batch = []
 
     try {
       await send(eventsToSend)
     } catch (error) {
       console.error(`Error sending batch: ${errorText(error)}`)
-      // Re-add failed events to batch (simple retry strategy)
-      batch.unshift(...eventsToSend)
+      // Re-add failed events to batch (simple retry strategy). There can be too many of them for
+      // the arguments of unshift().
+      batch = [...eventsToSend, ...batch]
     }
+  }
+
+  /** Nobody waits for this one, and a rejection would end the process */
+  const flushInBackground = () => {
+    flush().catch((error) => console.error(`Error sending batch: ${errorText(error)}`))
   }
 
   const scheduleFlush = () => {
@@ -235,7 +241,7 @@ export function createBatchBackend(options: {
     }
     if (flushInterval) {
       flushTimer = setTimeout(() => {
-        void flush()
+        flushInBackground()
       }, flushInterval)
     }
   }
@@ -246,7 +252,7 @@ export function createBatchBackend(options: {
 
       // Auto-flush if batch is full
       if (batch.length >= batchSize) {
-        void flush()
+        flushInBackground()
       } else {
         scheduleFlush()
       }
