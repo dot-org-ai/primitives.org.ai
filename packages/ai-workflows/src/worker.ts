@@ -1286,6 +1286,9 @@ async function waitByClock(ms: number): Promise<void> {
   while (Date.now() - start < ms) await new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+/** For a step that times out at once. Workflows would try it again 5 times, a second apart. */
+const ONE_SHORT_TRY = { timeout: '10ms', retries: { limit: 0, delay: 0 } }
+
 /**
  * TestWorkflow - A Cloudflare Workflow class for testing DurableStep
  *
@@ -1817,13 +1820,20 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   /**
    * Timeout test - verifies timeout behavior
    */
-  private async timeoutTest(step: WorkflowStep): Promise<never> {
-    const durableStep = new DurableStep('timeout-step', { timeout: '10ms' }, async () => {
+  private async timeoutTest(step: WorkflowStep): Promise<{ otherError: string }> {
+    const durableStep = new DurableStep('timeout-step', ONE_SHORT_TRY, async () => {
       // This will take longer than the timeout
-      await new Promise((r) => setTimeout(r, 5000))
+      await new Promise((r) => setTimeout(r, 1000))
       return { done: true }
     })
-    return durableStep.run(step, undefined as void) as Promise<never>
+    try {
+      await durableStep.run(step, undefined as void)
+      return { otherError: 'none' }
+    } catch (error) {
+      // The status of a failed workflow does not say why it failed, so only a time-out may fail it
+      if (/WorkflowTimeoutError/.test(String(error))) throw error
+      return { otherError: String(error) }
+    }
   }
 
   /**
@@ -2042,19 +2052,17 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   /**
    * Graceful timeout test - verifies timeout is handled gracefully
    */
-  private async gracefulTimeoutTest(
-    step: WorkflowStep
-  ): Promise<{ timedOut: boolean; error: string }> {
-    const durableStep = new DurableStep('graceful-timeout-step', { timeout: '10ms' }, async () => {
-      await new Promise((r) => setTimeout(r, 5000))
+  private async gracefulTimeoutTest(step: WorkflowStep): Promise<{ error: string }> {
+    const durableStep = new DurableStep('graceful-timeout-step', ONE_SHORT_TRY, async () => {
+      await new Promise((r) => setTimeout(r, 1000))
       return { done: true }
     })
 
     try {
       await durableStep.run(step, undefined as void)
-      return { timedOut: false, error: '' }
-    } catch {
-      return { timedOut: true, error: 'timeout' }
+      return { error: '' }
+    } catch (error) {
+      return { error: String(error) }
     }
   }
 
@@ -2063,11 +2071,11 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
    */
   private async afterTimeoutTest(
     step: WorkflowStep
-  ): Promise<{ step1TimedOut: boolean; step2Completed: boolean }> {
-    let step1TimedOut = false
+  ): Promise<{ error: string; step2Completed: boolean }> {
+    let failure = ''
 
-    const step1 = new DurableStep('timeout-step-1', { timeout: '10ms' }, async () => {
-      await new Promise((r) => setTimeout(r, 5000))
+    const step1 = new DurableStep('timeout-step-1', ONE_SHORT_TRY, async () => {
+      await new Promise((r) => setTimeout(r, 1000))
       return { done: true }
     })
 
@@ -2077,13 +2085,13 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
 
     try {
       await step1.run(step, undefined as void)
-    } catch {
-      step1TimedOut = true
+    } catch (error) {
+      failure = String(error)
     }
 
     await step2.run(step, undefined as void)
 
-    return { step1TimedOut, step2Completed: true }
+    return { error: failure, step2Completed: true }
   }
 
   /**
@@ -2091,26 +2099,26 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
    */
   private async perStepTimeoutTest(
     step: WorkflowStep
-  ): Promise<{ fastStepCompleted: boolean; slowStepTimedOut: boolean }> {
+  ): Promise<{ fastStepCompleted: boolean; error: string }> {
     const fastStep = new DurableStep('fast-step', { timeout: '1 second' }, async () => {
       return { done: true }
     })
 
-    const slowStep = new DurableStep('slow-step', { timeout: '10ms' }, async () => {
-      await new Promise((r) => setTimeout(r, 5000))
+    const slowStep = new DurableStep('slow-step', ONE_SHORT_TRY, async () => {
+      await new Promise((r) => setTimeout(r, 1000))
       return { done: true }
     })
 
     const fastResult = await fastStep.run(step, undefined as void)
-    let slowTimedOut = false
+    let failure = ''
 
     try {
       await slowStep.run(step, undefined as void)
-    } catch {
-      slowTimedOut = true
+    } catch (error) {
+      failure = String(error)
     }
 
-    return { fastStepCompleted: fastResult.done, slowStepTimedOut: slowTimedOut }
+    return { fastStepCompleted: fastResult.done, error: failure }
   }
 
   /**
