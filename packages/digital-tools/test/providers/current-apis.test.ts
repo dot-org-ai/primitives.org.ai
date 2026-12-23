@@ -1,8 +1,10 @@
 /** What the services require of every request today, by their documentation */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createHubSpotProvider } from '../../src/providers/crm/hubspot.js'
 import { createGitHubProvider } from '../../src/providers/development/github.js'
 import { createShopifyProvider } from '../../src/providers/ecommerce/shopify.js'
 import { createResendProvider } from '../../src/providers/email/resend.js'
+import { createStripeProvider } from '../../src/providers/finance/stripe.js'
 import { createSlackProvider } from '../../src/providers/messaging/slack.js'
 
 const realFetch = globalThis.fetch
@@ -72,4 +74,53 @@ it('Slack gets a form where it ignores JSON', async () => {
   expect(last().slice(0, 2)).toEqual(['conversations.members', form])
   await provider.send({ channel: 'C1', text: 'x' })
   expect(last()[1]).toMatch('application/json')
+})
+
+it('Stripe gets the version that the provider is written for, and what that version needs', async () => {
+  const stripe = createStripeProvider({ apiKey: 'sk_test_1' })
+  await stripe.initialize({ apiKey: 'sk_test_1' })
+  const calls: [path: string, version: string | null, body: URLSearchParams][] = []
+  fetch.mockImplementation(async (url, init) => {
+    const version = new Headers(init?.headers).get('Stripe-Version')
+    calls.push([
+      new URL(String(url)).pathname,
+      version,
+      new URLSearchParams(String(init?.body ?? '')),
+    ])
+    return Response.json({ id: 'x', currency: 'eur', created: 1 })
+  })
+  const bodyOf = (path: string) => calls.find(([called]) => called === path)![2]
+
+  // Only an invoice that is sent to the customer can have a date on which it is due
+  const lineItems = [{ description: 'Saw', quantity: 1, unitPrice: 5 }]
+  const dueDate = new Date('2027-01-01T00:00:00Z')
+  await stripe.createInvoice({ customerId: 'c', currency: 'eur', lineItems, dueDate })
+  expect(bodyOf('/v1/invoices').get('collection_method')).toBe('send_invoice')
+  expect(bodyOf('/v1/invoices').get('due_date')).toBe(String(dueDate.getTime() / 1000))
+  await stripe.updateInvoice('x', { dueDate })
+  expect(calls.at(-1)![2].get('collection_method')).toBe('send_invoice')
+  await stripe.updateInvoice('x', { memo: 'Thanks' })
+  expect(calls.at(-1)![2].get('collection_method')).toBeNull()
+
+  // A method that sends the customer to another page would need a URL to come back to
+  await stripe.createPayment({ amount: 5, currency: 'eur', paymentMethod: 'pm_1' })
+  const payment = bodyOf('/v1/payment_intents')
+  expect(payment.get('automatic_payment_methods[enabled]')).toBe('true')
+  expect(payment.get('automatic_payment_methods[allow_redirects]')).toBe('never')
+
+  await stripe.getCustomer('c')
+  expect(new Set(calls.map(([, version]) => version))).toEqual(new Set(['2025-02-24.acacia']))
+})
+
+it('HubSpot takes no activity of a type that nobody gave, and names none', async () => {
+  const hubspot = createHubSpotProvider({ accessToken: 'test' })
+  await hubspot.initialize({ accessToken: 'test' })
+  fetch.mockImplementation(async () => Response.json({ id: '1', properties: {} }))
+  for (const type of [undefined, 'lunch']) {
+    const activity = { type: type as 'note', subject: 'Hi' }
+    await expect(hubspot.logActivity!('c', activity)).rejects.toThrow('type')
+  }
+  expect(fetch).not.toHaveBeenCalled()
+  const logged = await hubspot.logActivity!('c', { type: 'note', subject: 'Hi' })
+  expect(logged).not.toHaveProperty('type')
 })

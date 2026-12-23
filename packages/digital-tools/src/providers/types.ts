@@ -1212,7 +1212,8 @@ export interface CreateActivityOptions {
 
 export interface CRMActivityData {
   id: string
-  type: string
+  /** Missing if the provider does not give it */
+  type?: string
   subject: string
   body?: string
   contactId: string

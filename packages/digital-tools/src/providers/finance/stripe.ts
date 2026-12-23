@@ -28,6 +28,13 @@ import { refuseOptions } from '../refuse-options.js'
 
 const STRIPE_API_URL = 'https://api.stripe.com/v1'
 
+/**
+ * The version that this provider is written for. Without one, Stripe uses that of the account. It is
+ * the last whose invoices have `tax` and whose payments have `invoice`.
+ * Source: https://docs.stripe.com/api/invoices/object?api-version=2025-02-24.acacia
+ */
+const STRIPE_VERSION = '2025-02-24.acacia'
+
 // =============================================================================
 // Stripe API Response Types
 // =============================================================================
@@ -95,6 +102,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${apiKey}`,
+      'Stripe-Version': STRIPE_VERSION,
     }
 
     let requestBody: string | undefined
@@ -179,6 +187,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${apiKey}`,
+      'Stripe-Version': STRIPE_VERSION,
     }
 
     let requestBody: string | undefined
@@ -253,6 +262,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       }
 
       if (invoice.dueDate) {
+        // Only an invoice that Stripe sends to the customer can have one
+        data['collection_method'] = 'send_invoice'
         data['due_date'] = Math.floor(invoice.dueDate.getTime() / 1000)
       }
 
@@ -306,6 +317,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
       const data: Record<string, unknown> = {}
 
       if (updates.dueDate) {
+        // Only an invoice that Stripe sends to the customer can have one
+        data['collection_method'] = 'send_invoice'
         data['due_date'] = Math.floor(updates.dueDate.getTime() / 1000)
       }
 
@@ -391,6 +404,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         currency: payment.currency,
         payment_method: payment.paymentMethod,
         confirm: true,
+        // A method that sends the customer to another page would need a URL to come back to
+        automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
       }
 
       if (payment.customerId) {

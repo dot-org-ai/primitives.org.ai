@@ -193,7 +193,7 @@ function mapActivityFromHubSpot(engagement: HubSpotEngagement, contactId: string
   const props = engagement.properties || {}
   return {
     id: engagement.id,
-    type: props['hs_engagement_type'] || 'note',
+    ...(props['hs_engagement_type'] && { type: props['hs_engagement_type'] }),
     subject: props['hs_engagement_subject'] || '',
     body: props['hs_note_body'] || props['hs_email_text'] || '',
     contactId,
@@ -690,6 +690,11 @@ export function createHubSpotProvider(config: ProviderConfig): CRMProvider {
       activity: CreateActivityOptions
     ): Promise<CRMActivityData> {
       refuseOptions('hubspot.logActivity', activity, ['duration'])
+      if (!['call', 'email', 'meeting', 'task', 'note'].includes(activity.type)) {
+        throw new Error(
+          'hubspot.logActivity() needs a type: call, email, meeting, task or note. Nothing was done.'
+        )
+      }
       // Map activity type to HubSpot engagement type
       const engagementType =
         activity.type === 'email'
