@@ -70,6 +70,7 @@ import {
   SANDBOX_URL,
   PACKAGE_JSON_MODULE,
   workerCodeId,
+  withoutUrlSecrets,
   normalizeImport,
   extractPackageName,
   parseImportSpecifier,
@@ -270,6 +271,8 @@ export async function evaluate(
   env?: SandboxEnv
 ): Promise<EvaluateResult> {
   const start = Date.now()
+  // Outside the `try`, because they often say why it failed
+  const warnings: string[] = []
 
   try {
     // Reject malformed options (sizes, timeout, limits, compatibility flags and
@@ -294,15 +297,38 @@ export async function evaluate(
     // source that actually runs, and local and production see the same bytes.
     const options = transformOptions(rawOptions)
 
-    return await runWorker(options, loader, env?.test, start)
+    return await runWorker(options, loader, env?.test, start, warnings)
   } catch (error) {
     return {
       success: false,
-      logs: [],
-      error: error instanceof Error ? error.message : String(error),
+      logs: warningLogs(warnings, start),
+      error: withInstallFailure(error instanceof Error ? error.message : String(error), warnings),
       duration: Date.now() - start,
     }
   }
+}
+
+/** Import-resolution warnings (of the bundler, the esm.sh fallback, undeclared packages) as logs */
+function warningLogs(warnings: string[], timestamp: number): LogEntry[] {
+  return warnings.map((message) => ({
+    level: 'warn',
+    message: `[ai-evaluate] ${message}`,
+    timestamp,
+  }))
+}
+
+const BUNDLER_WARNING = 'bundler: '
+
+/**
+ * The bundler leaves the import of a package that it could not install in the code, so the runtime
+ * says only that there is no such module. This adds what the bundler said.
+ */
+function withInstallFailure(message: string, warnings: string[]): string {
+  if (!message.includes('No such module')) return message
+  const reasons = warnings
+    .filter((warning) => warning.startsWith(BUNDLER_WARNING))
+    .map((warning) => warning.slice(BUNDLER_WARNING.length))
+  return reasons.length > 0 ? `${message.trimEnd()}\n${reasons.join('\n')}` : message
 }
 
 const ESM_SH = 'https://esm.sh'
@@ -603,7 +629,9 @@ export async function buildWorkerCode(
 /** `buildWorkerCode`, with the import-resolution warnings it produced */
 export async function buildWorkerCodeWithWarnings(
   options: EvaluateOptions,
-  testService?: unknown
+  testService?: unknown,
+  /** Gets the warnings as they come, for a caller that needs them also when this throws */
+  warnings: string[] = []
 ): Promise<BuiltWorkerCode> {
   const useSimpleWorker = !options.tests && !options.sdk
   const env = buildSandboxEnv(options)
@@ -624,7 +652,7 @@ export async function buildWorkerCodeWithWarnings(
   }
 
   const plan = planImports(options)
-  const warnings = [...plan.warnings]
+  warnings.push(...plan.warnings)
   const externalModules = plan.urls.length > 0 ? await prefetchModules(plan.urls) : {}
   // Caller-supplied modules (`options.modules`, validated): files for the
   // bundler, so the entry can import them, and siblings of the worker either
@@ -827,7 +855,9 @@ async function assembleWorker(
         files: { ...externalModules, ...extraModules },
         externals: Object.keys(siblings),
       })
-      warnings.push(...bundled.warnings.map((warning) => `bundler: ${warning}`))
+      warnings.push(
+        ...bundled.warnings.map((warning) => BUNDLER_WARNING + withoutUrlSecrets(warning))
+      )
       return {
         mainModule: bundled.mainModule,
         modules: { ...bundled.modules, ...extraModules, ...siblings },
@@ -835,7 +865,7 @@ async function assembleWorker(
     } catch (error) {
       const mistake = sourceError(error)
       if (mistake) throw mistake
-      const reason = error instanceof Error ? error.message : String(error)
+      const reason = withoutUrlSecrets(error instanceof Error ? error.message : String(error))
       warnings.push(
         error instanceof BundlerUnavailableError
           ? `${reason}; dependencies resolved from esm.sh instead`
@@ -896,9 +926,10 @@ async function runWorker(
   options: EvaluateOptions,
   loader: WorkerLoader,
   testService: unknown,
-  start: number
+  start: number,
+  warnings: string[]
 ): Promise<EvaluateResult> {
-  const { code, warnings, release, facet } = await buildWorkerCodeWithWarnings(options, testService)
+  const { code, release, facet } = await buildWorkerCodeWithWarnings(options, testService, warnings)
   const timeout = options.timeout ?? DEFAULT_TIMEOUT
   let result: EvaluateResult
   try {
@@ -923,17 +954,9 @@ async function runWorker(
     release()
   }
 
-  // Import-resolution warnings (bundler warnings, the esm.sh fallback being
-  // taken, undeclared dependencies) precede the worker's own console output.
-  const hostLogs: LogEntry[] = warnings.map((message) => ({
-    level: 'warn',
-    message: `[ai-evaluate] ${message}`,
-    timestamp: start,
-  }))
-
   return {
     ...result,
-    logs: [...hostLogs, ...result.logs],
+    logs: [...warningLogs(warnings, start), ...result.logs],
     duration: Date.now() - start,
   }
 }

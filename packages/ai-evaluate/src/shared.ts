@@ -158,6 +158,18 @@ export const SANDBOX_URL = 'http://sandbox/execute'
  */
 export const EVALUATE_PATH = '/evaluate'
 
+/**
+ * A text without the user name, password, query and fragment of each web address in it. A registry
+ * can sign the address of a package archive.
+ */
+export function withoutUrlSecrets(text: string): string {
+  return text.replace(/https?:\/\/[^\s"<>]+/gi, (address) => {
+    if (!URL.canParse(address)) return '(address)'
+    const { origin, pathname } = new URL(address)
+    return origin + pathname
+  })
+}
+
 /** The first 32 bits of the fractional parts of `root` of the first `count` primes */
 function primeConstants(count: number, root: (prime: number) => number): Uint32Array {
   const primes: number[] = []

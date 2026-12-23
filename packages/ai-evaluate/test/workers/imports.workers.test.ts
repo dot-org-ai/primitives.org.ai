@@ -237,7 +237,10 @@ describe('dependencies (workerd, @cloudflare/worker-bundler)', () => {
       reply(asked.at(-1)!, () => new Response('down', { status: 503 }))
       const failed = await evaluate(options, env)
       expect(failed.success).toBe(false)
-      expect(failed.error).toMatch(/No such module "lodash"/)
+      expect(failed.error).toMatch(/No such module "lodash"[^]*Failed to install lodash: .*503/)
+      expect(warnings(failed)).toEqual([
+        expect.stringMatching(/^\[ai-evaluate\] bundler: Failed to install lodash: .*503/),
+      ])
       expect(requests).toEqual(asked)
 
       requests.length = 0
@@ -262,12 +265,28 @@ describe('dependencies (workerd, @cloudflare/worker-bundler)', () => {
     expect(requests).toEqual([METADATA, TARBALL, METADATA, TARBALL])
   }, 60000)
 
+  it('leaves out the secrets of an address when it says why an install failed', async () => {
+    const archive = 'https://me:secret1@registry.npmjs.org/files/lodash.tgz?token=secret2'
+    const version = { name: 'lodash', version: '4.17.21', dist: { tarball: archive } }
+    reply(METADATA, () => Response.json({ name: 'lodash', versions: { '4.17.21': version } }))
+    reply(archive, () => new Response('down', { status: 503 }))
+    const result = await evaluate({ script: "import 'lodash'", dependencies: LODASH }, env)
+    expect(requests).toEqual([METADATA, archive])
+    expect(result.error).toMatch(/Failed to install lodash: .*503/)
+    expect(JSON.stringify(result)).not.toMatch(/secret/)
+  }, 60000)
+
   it.each([
-    ['a package', 'this-package-does-not-exist-ai-evaluate', '1.0.0'],
-    ['a version', 'fixture-versions', '9.9.9'],
+    ['a package', 'this-package-does-not-exist-ai-evaluate', '1.0.0', /returned 404/],
+    [
+      'a version',
+      'fixture-versions',
+      '9.9.9',
+      /Could not resolve version|Version 9\.9\.9 not found/,
+    ],
   ])(
     'reports %s that does not exist as an error result',
-    async (_name, name, version) => {
+    async (_name, name, version, reason) => {
       const options = {
         script: `import x from '${name}'; return x`,
         dependencies: { [name]: version },
@@ -275,6 +294,8 @@ describe('dependencies (workerd, @cloudflare/worker-bundler)', () => {
       const result = await evaluate(options, env)
       expect(result.success).toBe(false)
       expect(result.error).toContain(`No such module "${name}"`)
+      expect(result.error).toMatch(reason)
+      expect(warnings(result)).toEqual([expect.stringMatching(reason)])
       expect(requests).toEqual([`https://registry.npmjs.org/${name}`])
 
       const fallback = await evaluate({ ...options, bundler: false }, env)
