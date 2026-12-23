@@ -833,10 +833,12 @@ const __wordsOf__ = (label, flags) => {
   const starts = new RegExp('^' + __unspaced__, 'u').test(label);
   const ends = new RegExp(__unspaced__ + '$', 'u').test(label);
   return new RegExp(
-    // "stock" is no word in "in_stock", but "good" is one in "_good_"
+    // "stock" is no word in "in_stock", but "good" is one in "_good_". "3.5" has no "5" in it.
+    '(?<!\\\\p{N}[.,](?=\\\\p{N}))' +
     (starts ? '' : '(?<!' + letter + '[_-]*)') +
       label.replace(/[\\\\^$.*+?()[\\]{}|]/g, '\\\\$&') +
-      (ends ? '' : '(?![_-]*' + letter + ')'),
+      (ends ? '' : '(?![_-]*' + letter + ')') +
+      '(?!(?<=\\\\p{N})[.,]\\\\p{N})',
     flags
   );
 };
@@ -845,7 +847,8 @@ const __wordsOf__ = (label, flags) => {
 const __labelsIn__ = (text, labels) => {
   // The same letter can have two forms, such as "é" and "e" with an accent
   const form = (value) => value.trim().normalize('NFC');
-  const fold = (value) => form(value).toLowerCase().normalize('NFC');
+  // The small letter of "İ" is an "i" with a dot of its own
+  const fold = (value) => form(value).toLowerCase().replace(/i\\u0307/g, 'i').normalize('NFC');
   const answer = form(text);
   const equal = labels.filter((label) => form(label) === answer);
   if (equal.length === 1) return equal;

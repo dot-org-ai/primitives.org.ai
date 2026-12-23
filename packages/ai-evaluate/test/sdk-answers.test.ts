@@ -113,6 +113,11 @@ describe('with aiGatewayUrl', () => {
     [['OK', 'NG'], '结果是OK的', 'OK'],
     [['İstanbul', 'Ankara'], 'It is İstanbul', 'İstanbul'],
     [['İstanbul', 'Ankara'], 'It is İSTANBUL', 'İstanbul'],
+    [['İstanbul', 'Ankara'], 'It is istanbul', 'İstanbul'],
+    [['istanbul', 'ankara'], 'It is İstanbul', 'istanbul'],
+    [['3', '5'], 'It is 5. Good', '5'],
+    [['3.5', '5'], 'It is 3.5.', '3.5'],
+    [['good', 'bad'], '1.good', 'good'],
     [['caf\u00e9', 'bar'], 'It is a cafe\u0301', 'caf\u00e9'],
     [['cafe\u0301', 'bar'], 'Caf\u00e9', 'cafe\u0301'],
   ])('classify() of %j with the answer %j', async (labels, text, label) => {
@@ -128,6 +133,7 @@ describe('with aiGatewayUrl', () => {
     [['happy', 'sad'], 'unhappy', /none of the labels/],
     [['happy', 'sad'], 'non-happy', /none of the labels/],
     [['happy', ''], '?', /none of the labels/],
+    [['3', '5'], 'It is 3.5', /none of the labels/],
     [['stock', 'sold'], 'It is in_stock', /none of the labels/],
     [['cafe', 'bar'], 'It is a cafe\u0301', /none of the labels/],
     [['正面', '负面'], '有正面也有负面', /more than one.*正面, 负面/],
@@ -304,6 +310,20 @@ describe('errors in the logs', () => {
       `Unhandled rejection: ${text}`,
       'Unhandled rejection: last',
     ])
+  })
+
+  it.each([
+    ['globalThis.Promise = undefined', ['before', 'Unhandled rejection: lost']],
+    ['globalThis.setTimeout = undefined', ['before', 'Unhandled rejection: lost']],
+    // The report needs this, so there is none
+    ['Map.prototype.values = undefined', ['before']],
+  ])('a script with %s keeps its result', async (code, messages) => {
+    const script = `console.log('before'); ${code}
+      ;(async () => { throw 'lost' })()
+      return 42`
+    const { success, value, logs } = await run(script)
+    expect({ success, value }).toEqual({ success: true, value: 42 })
+    expect(logs.map(({ message }) => message)).toEqual(messages)
   })
 
   it('a rejection that is handled, also later, is not reported', async () => {

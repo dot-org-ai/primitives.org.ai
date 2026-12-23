@@ -199,17 +199,20 @@ ${
 // tells of none in the module code, which runs before the first request.
 const __rejections__ = new Map();
 const __nextTurn__ = setTimeout.bind(globalThis);
+const __Promise__ = Promise;
 addEventListener('unhandledrejection', ({ promise, reason }) => __rejections__.set(promise, reason));
 addEventListener('rejectionhandled', ({ promise }) => __rejections__.delete(promise));
 const __logError__ = console.error;
-// Never throws: the script has its result by now. It can have replaced console.error, so not that.
+// Never throws: the script has its result by now. It can have replaced any global, such as Promise.
 const __reportRejections__ = async () => {
-  // The runtime tells of them only after the current turn
-  await new Promise((resolve) => __nextTurn__(resolve, 0));
-  for (const reason of __rejections__.values()) {
-    try { __logError__('Unhandled rejection:', reason); } catch {}
-  }
-  __rejections__.clear();
+  try {
+    // The runtime tells of them only after the current turn
+    await new __Promise__((resolve) => __nextTurn__(resolve, 0));
+    for (const reason of __rejections__.values()) {
+      try { __logError__('Unhandled rejection:', reason); } catch {}
+    }
+    __rejections__.clear();
+  } catch {}
 };
 `
     : ''
