@@ -329,17 +329,25 @@ export function createResendProvider(config: { apiKey: string; apiUrl?: string }
 // Threads
 // =============================================================================
 
-const MESSAGE_ID = /^<[^<>\s]+@[^<>\s]+>$/
-const notAnEmail = (id: string) =>
-  `the threadId ${JSON.stringify(
-    id
-  )} is not the Message-ID of an email, such as <abc@mail.example.com>`
+/** One @, and no spaces or control characters, which could end the header */
+const MESSAGE_ID = /^<[^<>@\s\p{Cc}]+@[^<>@\s\p{Cc}]+>$/u
+
+/** The result for an ID that no email can have, and nothing for any other */
+function notAnswered(inReplyTo: string | undefined): DeliveryResult | undefined {
+  if (inReplyTo === undefined || MESSAGE_ID.test(inReplyTo)) return undefined
+  const id = JSON.stringify(inReplyTo)
+  return {
+    success: false,
+    transport: 'email',
+    error: `Not sent, because the threadId ${id} is not the Message-ID of an email, such as <abc@mail.example.com>`,
+  }
+}
 
 /** The headers of an answer to an email: https://www.rfc-editor.org/rfc/rfc5322#section-3.6.4 */
-function threadHeaders(inReplyTo: string): Record<string, string> {
-  if (!MESSAGE_ID.test(inReplyTo)) throw new Error(notAnEmail(inReplyTo))
-  return { 'In-Reply-To': inReplyTo, References: inReplyTo }
-}
+const threadHeaders = (inReplyTo: string): Record<string, string> => ({
+  'In-Reply-To': inReplyTo,
+  References: inReplyTo,
+})
 
 // =============================================================================
 // Email Templates
@@ -853,6 +861,9 @@ export class EmailTransport {
     /** The Message-ID of the email to answer to, such as `<abc@mail.example.com>` */
     inReplyTo?: string
   }): Promise<DeliveryResult> {
+    const refusal = notAnswered(options.inReplyTo)
+    if (refusal) return refusal
+
     const templateOptions: {
       subject?: string
       priority?: 'low' | 'normal' | 'high' | 'urgent'
@@ -974,6 +985,9 @@ export class EmailTransport {
     /** The Message-ID of the email to answer to, such as `<abc@mail.example.com>` */
     inReplyTo?: string
   }): Promise<DeliveryResult> {
+    const refusal = notAnswered(options.inReplyTo)
+    if (refusal) return refusal
+
     const requestData: ApprovalRequestData = {
       requestId: options.requestId,
       request: options.request,
@@ -1104,13 +1118,6 @@ export class EmailTransport {
       const ofRequest =
         payload.type !== 'notification' && payload.threadId === payload.metadata?.['requestId']
       const inReplyTo = ofRequest ? undefined : payload.threadId
-      if (inReplyTo !== undefined && !MESSAGE_ID.test(inReplyTo)) {
-        return {
-          success: false,
-          transport: 'email',
-          error: `Not sent, because ${notAnEmail(inReplyTo)}`,
-        }
-      }
 
       if (payload.type === 'notification') {
         const notifyOptions: {

@@ -719,7 +719,14 @@ describe('EmailTransport', () => {
       }
     )
 
-    it.each(['1700000000.000100', '<a@b>\r\nBcc: <eve@example.com>', ''])(
+    const notEmails = [
+      '1700000000.000100',
+      '<a@b>\r\nBcc: <eve@example.com>',
+      '',
+      '<a\0b@c>',
+      '<a@b@c>',
+    ]
+    it.each(notEmails)(
       'does not send if the threadId is not the Message-ID of an email: %j',
       async (threadId) => {
         const message = { to: 'ann@example.com', body: 'Hello', type: 'notification' as const }
@@ -733,6 +740,18 @@ describe('EmailTransport', () => {
         expect(mockProvider.send).not.toHaveBeenCalled()
       }
     )
+
+    it.each(notEmails)('gives a result also without the handler: %j', async (inReplyTo) => {
+      const to = 'ann@example.com'
+      for (const result of [
+        await transport.sendNotification({ to, message: 'Hello', inReplyTo }),
+        await transport.sendApprovalRequest({ to, request: 'Deploy', requestId: 'r1', inReplyTo }),
+      ]) {
+        expect(result).toMatchObject({ success: false, transport: 'email' })
+        expect(result.error).toContain('is not the Message-ID of an email')
+      }
+      expect(mockProvider.send).not.toHaveBeenCalled()
+    })
   })
 
   describe('register', () => {
