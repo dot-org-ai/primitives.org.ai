@@ -16,6 +16,7 @@ import type {
   ThingSearchOptions,
   ActionOptions,
   ExportPage,
+  ExportFilter,
 } from './types.js'
 import { validateExportKind } from './types.js'
 import { NotFoundError, ServerError, NetworkError } from './errors.js'
@@ -40,6 +41,22 @@ export interface NSClientOptions {
   namespace?: string
   /** Custom fetch function, for Workers Service Bindings or to send the caller's credentials */
   fetch?: typeof fetch
+}
+
+/** Older namespaces ignore some filters. Keep unrelated rows out of their responses. */
+function meets({ noun, data }: Thing<unknown>, filter: ExportFilter = {}): boolean {
+  return (
+    (filter.noun === undefined || noun === filter.noun) &&
+    Object.entries(filter.where ?? {}).every(
+      ([key, value]) => (data as Record<string, unknown>)[key] === value
+    )
+  )
+}
+
+function setWhere(params: URLSearchParams, where: Record<string, unknown> = {}): void {
+  for (const [key, value] of Object.entries(where)) {
+    params.set(`where.${key}`, JSON.stringify(value) ?? '')
+  }
 }
 
 /**
@@ -217,22 +234,22 @@ export class NSClient implements DigitalObjectsProvider {
     if (options?.orderBy) params.set('orderBy', options.orderBy)
     if (options?.order) params.set('order', options.order)
     if (options?.noun !== undefined) params.set('noun', options.noun)
-    const filters = Object.entries(options?.where ?? {})
-    for (const [key, value] of filters) {
-      params.set(`where.${key}`, JSON.stringify(value) ?? '')
-    }
+    setWhere(params, options?.where)
 
     const results = await this.request<Thing<T>[]>(path, undefined, params)
-    // Older namespaces ignore some filters. Keep unrelated rows out of their responses.
-    return results.filter(
-      ({ noun, data }) =>
-        (options?.noun === undefined || noun === options.noun) &&
-        filters.every(([key, value]) => (data as Record<string, unknown>)[key] === value)
-    )
+    return results.filter((thing) => meets(thing, options))
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
-    return this.list<T>(noun, { where: where as Record<string, unknown> })
+    const filter = { noun, where: where as Record<string, unknown> }
+    const things: Thing<T>[] = []
+    let after: number | undefined
+    do {
+      const page = await this.exportPage('things', after, filter)
+      things.push(...(page.items as Thing<T>[]))
+      after = page.next
+    } while (after !== undefined)
+    return things
   }
 
   async update<T>(id: string, data: Partial<T>): Promise<Thing<T>> {
@@ -340,17 +357,32 @@ export class NSClient implements DigitalObjectsProvider {
 
   // ==================== Export ====================
 
-  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(
+    kind: 'things',
+    after?: number,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown>>>
   async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
   async exportPage(
     kind: 'things' | 'actions',
-    after?: number
+    after?: number,
+    filter?: ExportFilter
   ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
-    validateExportKind(kind)
+    validateExportKind(kind, filter)
     const params = new URLSearchParams()
     if (after !== undefined) params.set('after', String(after))
+    if (filter?.noun !== undefined) params.set('noun', filter.noun)
+    if (filter?.query !== undefined) params.set('q', filter.query)
+    setWhere(params, filter?.where)
     try {
-      if (kind === 'things') return await this.request(`/export/things`, undefined, params)
+      if (kind === 'things') {
+        const page = await this.request<ExportPage<Thing<unknown>>>(
+          '/export/things',
+          undefined,
+          params
+        )
+        return { ...page, items: page.items.filter((thing) => meets(thing, filter)) }
+      }
       const page = await this.request<ExportPage<ActionJSON<unknown>>>(
         '/export/actions',
         undefined,

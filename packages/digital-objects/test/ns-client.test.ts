@@ -759,23 +759,30 @@ describe('NSClient', () => {
       expect(posts[0].data.status).toBe('draft')
     })
 
-    it('should find things by criteria', async () => {
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => [
-          {
-            id: 'post-1',
-            noun: 'Post',
-            data: { status: 'published' },
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-        ],
+    it('should find things by criteria, page after page', async () => {
+      const thing = (id: string, status: string) => ({
+        id,
+        noun: 'Post',
+        data: { status },
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       })
+      for (const page of [
+        { items: [thing('post-1', 'published'), thing('post-2', 'draft')], next: 7 },
+        { items: [thing('post-3', 'published')] },
+      ])
+        mockFetch.mockResolvedValueOnce({ ok: true, json: async () => page })
 
       const posts = await client.find<{ status: string }>('Post', { status: 'published' })
 
-      expect(posts).toHaveLength(1)
+      expect(posts.map(({ id }) => id)).toEqual(['post-1', 'post-3'])
+      const urls = mockFetch.mock.calls.map(([url]) => new URL(url as string))
+      expect(urls.map(({ pathname }) => pathname)).toEqual([
+        '/ns/export/things',
+        '/ns/export/things',
+      ])
+      expect(urls.map(({ searchParams }) => searchParams.get('after'))).toEqual([null, '7'])
+      expect(urls[0]!.searchParams.get('noun')).toBe('Post')
     })
 
     it('should update a thing', async () => {

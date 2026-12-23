@@ -6,7 +6,7 @@
  */
 
 import { ConflictError } from './errors.js'
-import { everyPage, relationActions } from './every-page.js'
+import { everyPage, everyThing, relationActions } from './every-page.js'
 import type { DigitalObjectsProvider, Thing, ListOptions as DOListOptions } from './types.js'
 
 // These types match ai-database's DBProvider interface
@@ -98,6 +98,14 @@ function entityToData(entity: Record<string, unknown>): Record<string, unknown> 
   return data
 }
 
+function containsText(entity: Record<string, unknown>, field: string, text: string): boolean {
+  // Object.hasOwn() keeps names such as __proto__ and constructor out
+  const value = Object.hasOwn(entity, field) ? entity[field] : undefined
+  if (value === undefined || value === null) return false
+  const content = typeof value === 'object' ? JSON.stringify(value) : String(value)
+  return content.toLowerCase().includes(text)
+}
+
 function exists(type: string, id: string): Error {
   return new ConflictError(`create ${type}/${id}: Entity already exists`)
 }
@@ -117,6 +125,11 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     return entity
   }
 
+  const listThings = (type: string, options: ListOptions = {}) =>
+    everyThing(provider, { noun: type, where: { ...options.where } }, options, (page) =>
+      provider.list<unknown>(type, { ...options, ...page } as DOListOptions)
+    )
+
   return {
     async get(type: string, id: string): Promise<Record<string, unknown> | null> {
       const thing = await provider.get(id)
@@ -125,11 +138,7 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
     },
 
     async list(type: string, options?: ListOptions): Promise<Record<string, unknown>[]> {
-      const things = await everyPage(
-        (page) => provider.list(type, { ...options, ...page } as DOListOptions),
-        options
-      )
-      return things.map(thingToEntity)
+      return (await listThings(type, options)).map(thingToEntity)
     },
 
     async search(
@@ -137,10 +146,19 @@ export function createDBProviderAdapter(provider: DigitalObjectsProvider): DBPro
       query: string,
       options?: SearchOptions
     ): Promise<Record<string, unknown>[]> {
-      const where = { ...options?.where }
-      const things = await everyPage(
-        (page) => provider.search(query, { ...options, ...page, where, noun: type }),
-        options
+      const { fields, ...paging } = options ?? {}
+      if (fields && !fields.includes('$all')) {
+        // No provider can search in some fields only, so look through the type here
+        const { limit = Infinity, offset = 0, ...matching } = paging
+        const text = query.toLowerCase()
+        return (await listThings(type, matching))
+          .map(thingToEntity)
+          .filter((entity) => fields.some((field) => containsText(entity, field, text)))
+          .slice(offset, offset + limit)
+      }
+      const where = { ...paging.where }
+      const things = await everyThing(provider, { noun: type, where, query }, paging, (page) =>
+        provider.search<unknown>(query, { ...paging, ...page, where, noun: type })
       )
       // Not every provider knows the noun option
       return things.filter((t) => t.noun === type).map(thingToEntity)

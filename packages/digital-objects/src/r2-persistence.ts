@@ -6,15 +6,20 @@
  */
 
 import { putThing } from './put-thing.js'
+import { ReplayGapError, ValidationError } from './errors.js'
 import { DEFAULT_LIMIT } from './types.js'
 import type { DigitalObjectsProvider, ExportPage, Noun, Verb, Thing, Action } from './types.js'
 
 // The root entry point also serves ordinary Node consumers. Expose only
 // the operations used here so it works without ambient Worker declarations.
 interface SnapshotBucket {
-  put(key: string, value: string): Promise<unknown>
-  get(key: string): Promise<{ text(): Promise<string>; json<T>(): Promise<T> } | null>
-  list(options: { prefix: string; cursor?: string }): Promise<{
+  /** Gives null if the condition fails */
+  put(key: string, value: string, options?: { onlyIf: object }): Promise<unknown>
+  get(
+    key: string,
+    options?: { range: { offset: number; length: number } }
+  ): Promise<{ text(): Promise<string>; json<T>(): Promise<T> } | null>
+  list(options: { prefix: string; cursor?: string; startAfter?: string }): Promise<{
     objects: readonly { key: string }[]
     truncated?: boolean
     cursor?: string
@@ -28,6 +33,8 @@ interface SnapshotBucket {
 export interface Snapshot {
   version: number
   timestamp: number
+  /** The position in the WAL up to which the snapshot covers it. Earlier versions left it out. */
+  wal?: string
   namespace: string
   nouns: Noun[]
   verbs: Verb[]
@@ -46,6 +53,8 @@ export type WALEntry =
   | { type: 'delete'; id: string; timestamp: number }
   | {
       type: 'perform'
+      /** The ID of the action. Without it, a replay can perform the action a second time. */
+      id?: string
       verb: string
       subject?: string
       object?: string
@@ -62,6 +71,8 @@ export interface SnapshotResult {
   key: string
   size: number
   timestamp: number
+  /** The position in the WAL up to which the snapshot covers it */
+  wal: string
 }
 
 type Kinds = { things: Thing<unknown>; actions: Action<unknown> }
@@ -114,28 +125,111 @@ async function collect<Item>(items: AsyncIterable<Item>): Promise<Item[]> {
   return all
 }
 
-/** The WAL entries of a namespace, oldest first */
-async function listWAL(r2: SnapshotBucket, namespace: string) {
-  const entries: { key: string; timestamp: number }[] = []
+/** A place in the WAL: a time, and a count for entries that cannot have a time of their own */
+interface Position {
+  time: number
+  count: number
+}
+
+interface WALObject extends Position {
+  key: string
+  /** Left by compaction. It holds the position of the last entry that is gone. */
+  compacted: boolean
+}
+
+const START: Position = { time: 0, count: 0 }
+const LAST_COUNT = 999_999
+/** Keys have 13 digits for the time, enough until the year 2286. More would sort wrongly. */
+const LAST_TIME = 9_999_999_999_999
+
+const comparePositions = (a: Position, b: Position) => a.time - b.time || a.count - b.count
+
+// Text of positions sorts like the positions, and after `<time>.json`, the key of earlier versions
+const formatPosition = ({ time, count }: Position) =>
+  `${String(time).padStart(13, '0')}_${String(count).padStart(6, '0')}`
+
+function parsePosition(text: string): Position | undefined {
+  const [, time, count] = /^(\d+(?:\.\d+)?)(?:_(\d+))?/.exec(text) ?? []
+  if (time === undefined) return undefined
+  // Earlier versions took a time in microseconds too. As text it sorts within its millisecond.
+  const milliseconds = /^\d{14}/.test(time)
+    ? `${time.slice(0, 13)}.${time.slice(13).replace('.', '')}`
+    : time
+  return { time: Number(milliseconds), count: Number(count ?? 0) }
+}
+
+/** What the WAL of a namespace holds, in the order of writing. With `from`, at least all since then. */
+async function listWAL(r2: SnapshotBucket, namespace: string, from?: number): Promise<WALObject[]> {
+  const prefix = `wal/${namespace}/`
+  const objects: WALObject[] = []
   let cursor: string | undefined
   do {
     // R2 lists at most 1,000 objects at a time
-    const page = await r2.list({ prefix: `wal/${namespace}/`, ...(cursor && { cursor }) })
+    const page = await r2.list({
+      prefix,
+      ...(from !== undefined && { startAfter: prefix + String(from).padStart(13, '0') }),
+      ...(cursor && { cursor }),
+    })
     for (const { key } of page.objects) {
-      entries.push({
-        key,
-        timestamp: parseInt(key.split('/').pop()?.replace('.json', '') ?? '0'),
-      })
+      const name = key.slice(prefix.length)
+      const position = parsePosition(name)
+      // A slash means another namespace, such as shop/eu for shop
+      if (position && !name.includes('/'))
+        objects.push({ ...position, key, compacted: name.endsWith('_compacted.json') })
     }
     cursor = page.truncated ? page.cursor : undefined
   } while (cursor)
-  return entries.sort((a, b) => a.timestamp - b.timestamp)
+  return objects.sort(
+    (a, b) =>
+      comparePositions(a, b) ||
+      Number(a.compacted) - Number(b.compacted) ||
+      (a.key < b.key ? -1 : 1)
+  )
+}
+
+function requireNamespace(actual: string, namespace: string): void {
+  if (actual !== namespace)
+    throw new ValidationError(
+      'The snapshot is of another namespace, so it does not cover this WAL',
+      [{ field: 'namespace', message: `Expected ${namespace}, not ${actual}` }]
+    )
+}
+
+/** Which entries a stored snapshot covers. Undefined if there is none, or if it does not say. */
+async function readCoverage(
+  r2: SnapshotBucket,
+  namespace: string,
+  key: string
+): Promise<{ timestamp: number; wal: Position } | undefined> {
+  // createSnapshot() writes these fields first, so the rest can stay in R2. A name in R2 has at most
+  // 1,024 bytes, and JSON can need six for one of them.
+  const head = await (await r2.get(key, { range: { offset: 0, length: 8_192 } }))?.text()
+  const [, timestamp, wal, name] =
+    /"timestamp":\s*(\d+),\s*"wal":\s*"([\d._]+)",\s*"namespace":\s*("(?:[^"\\]|\\.)*")/.exec(
+      head ?? ''
+    ) ?? []
+  if (!wal || !name) return undefined
+  requireNamespace(JSON.parse(name) as string, namespace)
+  return { timestamp: Number(timestamp), wal: parsePosition(wal)! }
+}
+
+const latestSnapshot = (namespace: string) => `snapshots/${namespace}/latest.json`
+
+/** The stored snapshot that was made at this time, and which entries it covers */
+async function snapshotAt(r2: SnapshotBucket, namespace: string, timestamp: number, wal?: string) {
+  for (const key of [`snapshots/${namespace}/${timestamp}.json`, latestSnapshot(namespace)]) {
+    const coverage = await readCoverage(r2, namespace, key)
+    if (coverage?.timestamp !== timestamp) continue
+    if (wal === undefined || formatPosition(coverage.wal) === wal) return { key, wal: coverage.wal }
+  }
+  return undefined
 }
 
 /**
  * Create a complete snapshot of all data
  *
  * It is not a moment in time: what is written meanwhile may be in it or not. See `exportLines()`.
+ * It covers the WAL entries that were there when it started.
  */
 export async function createSnapshot(
   provider: DigitalObjectsProvider,
@@ -144,6 +238,7 @@ export async function createSnapshot(
   options?: SnapshotOptions
 ): Promise<SnapshotResult> {
   const timestamp = Date.now()
+  const wal = formatPosition((await listWAL(r2, namespace)).at(-1) ?? START)
 
   // Collect all data
   const [nouns, verbs] = await Promise.all([provider.listNouns(), provider.listVerbs()])
@@ -154,6 +249,7 @@ export async function createSnapshot(
   const snapshot: Snapshot = {
     version: 1,
     timestamp,
+    wal,
     namespace,
     nouns,
     verbs,
@@ -162,16 +258,24 @@ export async function createSnapshot(
   }
 
   const content = JSON.stringify(snapshot, null, 2)
-  const key = options?.timestamp
-    ? `snapshots/${namespace}/${timestamp}.json`
-    : `snapshots/${namespace}/latest.json`
-
-  await r2.put(key, content)
+  let key = latestSnapshot(namespace)
+  if (options?.timestamp) {
+    key = `snapshots/${namespace}/${timestamp}.json`
+    // Another snapshot of the same millisecond stays
+    const onlyIf = new Headers({ 'If-None-Match': '*' })
+    if ((await r2.put(key, content, { onlyIf })) === null) {
+      key = `snapshots/${namespace}/${timestamp}_${crypto.randomUUID()}.json`
+      await r2.put(key, content)
+    }
+  } else {
+    await r2.put(key, content)
+  }
 
   return {
     key,
     size: content.length,
     timestamp,
+    wal,
   }
 }
 
@@ -184,7 +288,7 @@ export async function restoreSnapshot(
   namespace: string,
   snapshotKey?: string
 ): Promise<void> {
-  const key = snapshotKey ?? `snapshots/${namespace}/latest.json`
+  const key = snapshotKey ?? latestSnapshot(namespace)
   const obj = await r2.get(key)
 
   if (!obj) {
@@ -229,38 +333,153 @@ export async function restoreSnapshot(
   }
 }
 
+/** Tells the entries of this process from others. Workers have no random numbers at load time. */
+let writer: string | undefined
+let appended = 0
+
+/**
+ * The last appends of this process, in the order of the calls. R2 can answer a later one first, and
+ * neither then finds the other in the WAL. Limited, since a request that is cancelled never ends.
+ */
+const recent: {
+  r2: SnapshotBucket
+  namespace: string
+  time: number
+  position?: Position
+}[] = []
+const MAX_RECENT = 1_000
+
 /**
  * Append an operation to the WAL
+ *
+ * Call it after the write itself is stored. An entry sorts after every entry whose append had
+ * finished before, whoever wrote it and whatever the clocks say, so await each append before the
+ * next write to the same records. Appends that run at the same time sort by timestamp, and those of
+ * one process and one millisecond by the order of the calls.
+ *
+ * Each append first lists the entries that are later than its timestamp: one list for each 1,000 of
+ * them, and at least one.
  */
 export async function appendWAL(
   r2: SnapshotBucket,
   namespace: string,
   entry: WALEntry
 ): Promise<void> {
-  const key = `wal/${namespace}/${entry.timestamp}.json`
-  await r2.put(key, JSON.stringify(entry))
+  const time = Math.trunc(entry.timestamp)
+  if (!(time >= 0 && time <= LAST_TIME))
+    throw new ValidationError('A WAL entry needs a timestamp', [
+      { field: 'timestamp', message: 'Expected milliseconds since 1970, with at most 13 digits' },
+    ])
+  writer ??= crypto.randomUUID()
+  const own = `_${writer}_`
+  const call = String(++appended).padStart(12, '0')
+  const current: (typeof recent)[number] = { r2, namespace, time }
+  recent.push(current)
+  if (recent.length > MAX_RECENT) recent.shift()
+
+  let position: Position = { time, count: 0 }
+  for (const last of await listWAL(r2, namespace, time)) {
+    // A later call of this process that was faster
+    const [, theirs] = last.key.split(own)
+    if (theirs && theirs > call) continue
+    if (comparePositions(last, position) < 0) continue
+    position =
+      last.count < LAST_COUNT && Number.isInteger(last.time)
+        ? { time: last.time, count: last.count + 1 }
+        : { time: Math.floor(last.time) + 1, count: 0 }
+  }
+
+  // Not before an earlier call of the same millisecond, and not after a later one. At the same
+  // position, the number of the call decides.
+  let later = !recent.includes(current)
+  for (const other of recent) {
+    if (other === current) later = true
+    else if (
+      other.position &&
+      other.time === time &&
+      other.namespace === namespace &&
+      other.r2 === r2 &&
+      (later
+        ? comparePositions(other.position, position) < 0
+        : comparePositions(other.position, position) > 0)
+    )
+      position = other.position
+  }
+  current.position = position
+  await r2.put(
+    `wal/${namespace}/${formatPosition(position)}${own}${call}.json`,
+    JSON.stringify(entry)
+  )
+}
+
+/** A snapshot, or what createSnapshot() returned for it */
+type ReplayStart = Pick<Snapshot, 'timestamp' | 'wal'> &
+  Partial<Pick<Snapshot, 'namespace' | 'actions'> & Pick<SnapshotResult, 'key'>>
+
+/**
+ * The IDs of the actions in a snapshot. It can hold some that were logged after it started. None if
+ * it is not stored any more: then an action can be performed twice, which is better than never.
+ */
+async function snapshotActions(
+  r2: SnapshotBucket,
+  namespace: string,
+  { timestamp, wal, key, actions }: ReplayStart
+): Promise<Set<string>> {
+  if (!actions) {
+    // latest.json can be another snapshot by now
+    const stored = key ?? (await snapshotAt(r2, namespace, timestamp, wal))?.key
+    const snapshot = stored && (await (await r2.get(stored))?.json<Snapshot>())
+    if (snapshot && snapshot.timestamp === timestamp && (!wal || snapshot.wal === wal))
+      actions = snapshot.actions
+  }
+  return new Set(actions?.map(({ id }) => id))
 }
 
 /**
- * Replay WAL entries on top of current state
+ * Replay WAL entries on top of current state, in the order of writing
+ *
+ * Pass the restored snapshot, or its timestamp, as `after` to replay what it does not cover. Any
+ * other timestamp replays the entries whose time is later.
+ *
+ * An action that the snapshot holds already is not performed again, if its entry has an `id`.
+ *
+ * A snapshot that ran while a thing was changed and then deleted does not hold it, so the replay
+ * skips the change. If no later entry deletes or replaces the thing, an entry must be lost.
+ *
+ * @returns How many entries were replayed or skipped
+ * @throws ReplayGapError at the end, after all other entries, if an entry is lost
  */
 export async function replayWAL(
   provider: DigitalObjectsProvider,
   r2: SnapshotBucket,
   namespace: string,
-  afterTimestamp?: number
+  after?: number | ReplayStart
 ): Promise<number> {
+  const start: Partial<ReplayStart> = typeof after === 'number' ? { timestamp: after } : after ?? {}
+  const { timestamp, wal } = start
+  if (start.namespace !== undefined) requireNamespace(start.namespace, namespace)
+  else if (start.key) await readCoverage(r2, namespace, start.key)
+  const covered = wal
+    ? parsePosition(wal)
+    : timestamp && (await snapshotAt(r2, namespace, timestamp))?.wal
   const entries = (await listWAL(r2, namespace)).filter(
-    (e) => !afterTimestamp || e.timestamp > afterTimestamp
+    (entry) =>
+      !entry.compacted &&
+      (covered ? comparePositions(entry, covered) > 0 : !timestamp || entry.time > timestamp)
   )
 
+  let performed: Set<string> | undefined
   let replayed = 0
+  let missing: ReplayGapError['missing'] = []
 
   for (const { key } of entries) {
     const obj = await r2.get(key)
     if (!obj) continue
 
     const entry = await obj.json<WALEntry>()
+    // This settles what the thing is, whatever came before
+    if (entry.type === 'delete' || entry.type === 'create')
+      missing = missing.filter(({ id }) => id !== entry.id)
 
     switch (entry.type) {
       case 'defineNoun':
@@ -273,12 +492,25 @@ export async function replayWAL(
         await putThing(provider, entry.noun, entry.data, entry.id)
         break
       case 'update':
-        await provider.update(entry.id, entry.data as Record<string, unknown>)
+        try {
+          await provider.update(entry.id, entry.data as Record<string, unknown>)
+        } catch (error) {
+          // An error that comes over RPC has lost its class
+          if (await provider.get(entry.id)) throw error
+          missing.push({ id: entry.id, key })
+        }
         break
       case 'delete':
         await provider.delete(entry.id)
         break
       case 'perform':
+        if (entry.id) {
+          performed ??= covered
+            ? await snapshotActions(r2, namespace, start as ReplayStart)
+            : new Set()
+          if (performed.has(entry.id)) break
+          performed.add(entry.id)
+        }
         await provider.perform(entry.verb, entry.subject, entry.object, entry.data)
         break
     }
@@ -286,25 +518,61 @@ export async function replayWAL(
     replayed++
   }
 
+  if (missing.length) throw new ReplayGapError(replayed, missing)
   return replayed
 }
 
 /**
- * Compact WAL by deleting entries older than the latest snapshot
+ * Compact WAL by deleting the entries that a stored snapshot covers
+ *
+ * The snapshot is the one given, by result or by timestamp, or else the latest. With any other
+ * timestamp, it deletes the entries before that time that the latest snapshot covers. Without a
+ * snapshot, or with one of an earlier version, which does not say what it covers, it deletes nothing.
+ * It refuses a snapshot of another namespace.
  */
 export async function compactWAL(
   r2: SnapshotBucket,
   namespace: string,
-  beforeTimestamp?: number
+  before?: number | Pick<SnapshotResult, 'key'>
 ): Promise<number> {
-  const toDelete = (await listWAL(r2, namespace))
-    .filter(({ timestamp }) => !beforeTimestamp || timestamp < beforeTimestamp)
-    .map(({ key }) => key)
+  let covered: Position | undefined
+  let time = Infinity
+  if (typeof before === 'object') {
+    covered = (await readCoverage(r2, namespace, before.key))?.wal
+  } else {
+    if (before) covered = (await snapshotAt(r2, namespace, before))?.wal
+    if (!covered) {
+      covered = (await readCoverage(r2, namespace, latestSnapshot(namespace)))?.wal
+      if (before) time = before
+    }
+  }
+  if (!covered) return 0
+
+  const objects = await listWAL(r2, namespace)
+  const old = objects.filter(
+    (object) => comparePositions(object, covered) <= 0 && object.time < time
+  )
+  const last = old.at(-1)
+  if (!last) return 0
+  if (old.length === objects.length) {
+    // Something must stay to tell a writer whose clock is behind where the WAL ended. A marker comes
+    // after the entries of its position, so one that is not last has a later object to replace it.
+    if (last.compacted) {
+      old.pop()
+    } else {
+      // z: after every writer, so that a list that is under way finds the marker or the entry
+      await r2.put(
+        `wal/${namespace}/${formatPosition(last)}_z_compacted.json`,
+        JSON.stringify({ type: 'compacted' })
+      )
+    }
+  }
 
   // R2 deletes at most 1,000 objects at a time
-  for (let i = 0; i < toDelete.length; i += 1000) await r2.delete(toDelete.slice(i, i + 1000))
+  for (let i = 0; i < old.length; i += 1000)
+    await r2.delete(old.slice(i, i + 1000).map(({ key }) => key))
 
-  return toDelete.length
+  return old.filter(({ compacted }) => !compacted).length
 }
 
 /**

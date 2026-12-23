@@ -66,6 +66,24 @@ export class NetworkError extends DigitalObjectsError {
 }
 
 /**
+ * Thrown by `replayWAL()` after it has replayed everything it could, if the WAL changes a thing
+ * that does not exist and no later entry deletes or replaces it. An entry before it is lost.
+ */
+export class ReplayGapError extends DigitalObjectsError {
+  constructor(
+    /** How many entries were replayed or skipped */
+    public replayed: number,
+    /** The updates that were skipped, and the WAL objects that hold them */
+    public missing: Array<{ id: string; key: string }>
+  ) {
+    const ids = [...new Set(missing.map(({ id }) => id))]
+    const shown = ids.slice(0, 10).join(', ') + (ids.length > 10 ? ', …' : '')
+    super(`The WAL updates things that do not exist: ${shown}. The rest is replayed.`, 'REPLAY_GAP')
+    this.name = 'ReplayGapError'
+  }
+}
+
+/**
  * Thrown when a mutation violates a field's TokenStratum.
  *
  * Examples:
