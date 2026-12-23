@@ -31,7 +31,10 @@ export type NounEntity = {
 /** What `db.Verb` has for each standard verb. Its id is the action, such as `'create'`. */
 export type VerbEntity = { [K in keyof Verb]: Verb[K] } & { $id: string; $type: 'Verb' }
 
-/** What `db.Edge` has for each relation of the schema. Its id is such as `'Post:author'`. */
+/**
+ * What `db.Edge` has for each relation of the schema. Its id is such as `'Post:author'`. A union has
+ * one for each type, and those after the first have an id such as `'Post:author:Company'`.
+ */
 export type EdgeEntity = {
   $id: string
   $type: 'Edge'

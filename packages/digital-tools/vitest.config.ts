@@ -15,7 +15,8 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.jsonc' },
+        // Not wrangler.jsonc: with it, the tests get what is in .dev.vars
+        main: './dist/worker.js',
         miniflare: {
           outboundService: site,
           compatibilityDate: '2025-01-20',

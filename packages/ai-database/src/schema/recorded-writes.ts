@@ -244,7 +244,12 @@ export function recordWrites(target: DBProvider, maxGenerated?: number): Recorde
     if (row && target.undoCreate) return target.undoCreate(type, id, row)
     // delete() also takes the relations, and those of a chosen id can be older than the record
     if (!isNew(id)) throw new Error(`Cannot prove that ${type}/${id} was created here`)
-    await target.delete(type, id)
+    try {
+      await target.delete(type, id)
+    } catch (error) {
+      // A handler of the deletion can throw after the record is gone
+      if (await target.get(type, id)) throw error
+    }
   }
 
   const recorded: Pick<DBProvider, 'create' | 'update' | 'relate'> = {

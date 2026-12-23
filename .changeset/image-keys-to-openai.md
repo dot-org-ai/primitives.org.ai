@@ -12,4 +12,4 @@ What you must do:
 - **`AI_GATEWAY_TOKEN` goes only to the host of `AI_GATEWAY_URL`** if that is set. A `gatewayUrl` option on another host no longer gets it.
 - **Set the final address of your gateway.** `image()` follows no redirect of it, because the other host would get the token.
 
-`notify()` prints a notification that it could not send for lack of a transport. The line no longer has the `secret` of a webhook contact or the `botToken` of a Slack contact, only the address. If you keep such logs, replace those secrets.
+`notify()` prints a notification that it could not send for lack of a transport. The line no longer has the `secret` of a webhook contact or the `botToken` of a Slack contact, only the address, and of a web address only the host. If you keep such logs, replace those secrets.

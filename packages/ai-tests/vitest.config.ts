@@ -18,7 +18,9 @@ export default defineWorkersConfig({
 
     poolOptions: {
       workers: {
-        wrangler: { configPath: './wrangler.toml' },
+        // Not wrangler.toml: with it, the tests get what is in .dev.vars
+        main: './dist/worker.js',
+        miniflare: { compatibilityDate: '2024-12-01' },
       },
     },
 

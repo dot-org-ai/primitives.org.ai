@@ -215,6 +215,48 @@ export async function followsTheTypeOfAnId(store: DBProvider): Promise<void> {
   expect(await related()).toEqual(expected('Topic'))
 }
 
+/** create() stores the ids of records that do not exist, and writes relations to the others only */
+const createsWithMissingTargets = (path: 'DB' | 'standalone') => async (real: DBProvider) => {
+  const reads: string[] = []
+  const store = new Proxy(real, {
+    get(target, key) {
+      const value: unknown = Reflect.get(target, key, target)
+      if (typeof value !== 'function') return value
+      return (...args: unknown[]) => {
+        if (key === 'get') reads.push(args.join('/'))
+        return value.apply(target, args) as unknown
+      }
+    },
+  })
+  const { posts, all } = await openPosts(store, path)
+  const ids = {
+    ...{ author: 'none', owner: 'none', topic: 'none' },
+    ...{ readers: ['ada', 'none', 'bob'], about: ['none', 'core'] },
+  }
+  reads.length = 0
+  await posts.create('p', { title: 'P', ...ids })
+  // A union has looked for the type of `core` already. `none` can be of any type.
+  // With a transaction the last reads are not among these.
+  for (const id of ['Author/ada', 'Author/bob', 'Team/core'])
+    expect(reads.filter((read) => read === id).length).toBeLessThanOrEqual(1)
+  expect(await store.get('Post', 'p')).toMatchObject(ids)
+  expect(await all('p')).toEqual({
+    ...{ author: [], owner: [], topic: [], readers: ['Author/ada', 'Author/bob'] },
+    ...{ about: ['Team/core'], edges: ['about Team/core'] },
+  })
+}
+
+/** A record can refer to itself, because it is there when the relations are written */
+async function createsReferenceToItself(store: DBProvider): Promise<void> {
+  const { db } = dynamicDB(
+    { Page: { title: 'string', next: ['->Page'], like: ['~>Page'] } },
+    { provider: store, aiGeneration: { enabled: false } }
+  )
+  await db.Page.create('a', { title: 'A', next: ['a', 'b'], like: ['a', 'b'] } as never)
+  for (const field of ['next', 'like'])
+    expect((await store.related('Page', 'a', field)).map((row) => row['$id'])).toEqual(['a'])
+}
+
 type Open = () => Promise<DBProvider>
 const once = (check: (store: DBProvider) => Promise<void>) => async (open: Open) =>
   check(await open())
@@ -226,5 +268,11 @@ export const followsIds: [name: string, check: (open: Open) => Promise<void>][] 
   ['a relation from relate() stays', once(keepsOtherRelations)],
   ['no relation is written without the target', once(skipsTargetsWithoutARecord)],
   ['create() takes the id of a later record', once(createsWithoutTheTarget)],
+  ['create() of DB() takes ids of no record', once(createsWithMissingTargets('DB'))],
+  [
+    'create() of createEntityOperations() takes them too',
+    once(createsWithMissingTargets('standalone')),
+  ],
+  ['create() relates a record to itself', once(createsReferenceToItself)],
   ['an update takes its writes back if one fails', takesARelationBack],
 ]

@@ -12,17 +12,17 @@
 
 import type { EmbeddingModel, LanguageModel } from 'ai'
 import { workersAIName } from 'language-models/workers-ai'
+import { CLOUDFLARE_GATEWAY } from '../gateway-address.js'
 import { BLANK_TOKEN, isBlankToken, NO_KEY_HINT } from '../keys.js'
 import { sameHostFetch } from '../same-host-fetch.js'
+
+export { CLOUDFLARE_GATEWAY }
 
 /**
  * Default Cloudflare embedding model
  */
 export const DEFAULT_CF_EMBEDDING_MODEL = '@cf/baai/bge-m3'
 export const DEFAULT_CF_LANGUAGE_MODEL = '@cf/openai/gpt-oss-120b'
-
-/** The host of the gateway that `gateway` names */
-export const CLOUDFLARE_GATEWAY = 'https://gateway.ai.cloudflare.com'
 
 const NO_CREDENTIALS = `Cloudflare credentials required. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN environment variables, or \`accountId\` and \`apiToken\` (in a registry \`cloudflareAccountId\` and \`cloudflareApiToken\`). ${NO_KEY_HINT}`
 
@@ -36,6 +36,11 @@ export interface CloudflareConfig {
   apiToken?: string | undefined
   /** AI Gateway (optional) */
   gateway?: string | undefined
+  /**
+   * Name of an AI Gateway of the account, through which `api.cloudflare.com` sends the calls of a
+   * language model. It needs no `gatewayToken`. With `gateway` it has no effect.
+   */
+  gatewayId?: string | undefined
   /** Base URL override */
   baseUrl?: string | undefined
   /** Token of an AI Gateway with authentication. A language model needs `gateway` with it. */
@@ -222,7 +227,7 @@ export async function cloudflareLanguageModel(
   config: CloudflareConfig = {}
 ): Promise<LanguageModel> {
   const mergedConfig = { ...getCloudflareConfig(), ...config }
-  const { accountId, apiToken, gateway, gatewayToken } = mergedConfig
+  const { accountId, apiToken, gateway, gatewayId, gatewayToken } = mergedConfig
 
   if (!accountId || !apiToken?.trim()) throw new Error(NO_CREDENTIALS)
   if (gateway && isBlankToken(gatewayToken)) throw new Error(BLANK_TOKEN)
@@ -241,6 +246,8 @@ export async function cloudflareLanguageModel(
     fetch: sameHostFetch,
     ...(gateway &&
       gatewayToken && { headers: { 'cf-aig-authorization': `Bearer ${gatewayToken}` } }),
+    // https://developers.cloudflare.com/ai-gateway/usage/rest-api/
+    ...(!gateway && gatewayId && { headers: { 'cf-aig-gateway-id': gatewayId } }),
   })
 
   // Return the language model - model ID should be the Cloudflare model name

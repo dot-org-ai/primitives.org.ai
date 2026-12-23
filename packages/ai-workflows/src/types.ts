@@ -121,9 +121,12 @@ export interface ArtifactData {
 /**
  * Event handler proxy for a specific noun
  * Allows $.on.Noun.event(handler) pattern
+ *
+ * A handler can give its data a type, as in `(order: Order) => …`. That is a claim of the handler:
+ * nothing checks the data when an event comes. Without a type it is `unknown`.
  */
 export type NounEventProxy = {
-  [event: string]: (handler: EventHandler) => void
+  [event: string]: <TInput = unknown>(handler: EventHandler<unknown, TInput>) => void
 }
 
 /**
