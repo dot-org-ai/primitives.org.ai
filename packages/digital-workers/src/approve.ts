@@ -233,6 +233,10 @@ approve.batch = async (
  * On a channel, such as Slack, this returns when the request is sent, as `approve()` does. Who
  * handles the answer must then compare it with the deadline, which is in the context.
  *
+ * The answer must be here before the deadline, not only in the store. If a worker, such as one
+ * from `personAsWorker()`, records an approval in time but its store returns after the deadline,
+ * this throws while the store says approved. Before you ask again, look in the store.
+ *
  * @throws {Error} With the name `TimeoutError`, when the deadline has passed. If the worker or
  *   the channel failed after the deadline, `cause` is that error. An earlier one is thrown as is.
  * @throws {RangeError} When the deadline is not a valid date

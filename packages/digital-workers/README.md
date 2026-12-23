@@ -284,7 +284,11 @@ Timeouts are in milliseconds, in this package and in human-in-the-loop:
 | `0`               | No limit. `submitRequest()` refuses it, because the time left until a deadline is 0 when it has passed |
 | `NaN` or negative | Refused with an error                                                                                  |
 
-If you have a date, use `approve.withDeadline(request, target, date)`. It waits no longer than that date, throws a `TimeoutError` when the date has passed, and asks nobody then. If the worker failed after the date, `cause` is its error. For a delay, an interval, a grace period or a target such as `slaMs`, `0` means at once.
+If you have a date, use `approve.withDeadline(request, target, date)`. It waits no longer than that date, throws a `TimeoutError` when the date has passed, and asks nobody then. If the worker failed after the date, `cause` is its error.
+
+The approval must be back before the date. If the store of a person from `personAsWorker()` records it in time, but its `complete()` returns after the date, you get a `TimeoutError` while the store says approved. So look in the store before you ask again, and act on the result of the call, not on the store alone.
+
+For a delay, an interval, a grace period or a target such as `slaMs`, `0` means at once.
 
 ### Email senders
 
