@@ -5,8 +5,11 @@
 ### Minor Changes
 
 - **Security, Breaking:** the name of a model can no longer change the address of a request. The batches of Google and
-  Bedrock refuse a name with `.` or `..` as a part, a control character, or one of `\`, `?`, `#` and `%`, before any
-  request. No model has such a name. Update if users of your app can choose the model.
+  Bedrock, which have the name in the address, refuse one with `.` or `..` as a part, a control character, or one of
+  `\`, `?`, `#` and `%`, before any request.
+
+  Update if others can choose the model in your app. If they could before, also replace the token of your gateway and
+  the keys of your providers.
 
 - 0877fd9: **Breaking:** `decide` throws when the model does not give the number of one of the options. It returned `undefined`. Its stream now also ends with the option, not with the raw answer of the model.
 

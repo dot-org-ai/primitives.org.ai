@@ -4,9 +4,13 @@
 
 ### Minor Changes
 
-- **Security, Breaking:** the name of a model can no longer change the address of a request. The registry, the
-  worker and the Cloudflare models refuse a name with `.` or `..` as a part, a control character, or one of `\`,
-  `?`, `#` and `%`, before any request. No model has such a name. Update if users of your app can choose the model.
+- **Security, Breaking:** the name of a model can no longer change the address of a request. Google, Bedrock and
+  Cloudflare get the name in the address, so for them a name with `.` or `..` as a part, a control character, or one
+  of `\`, `?`, `#` and `%` is refused before any request. OpenAI, Anthropic and OpenRouter get it only in the body, so
+  a server of your own can still have names such as `./models/llama`.
+
+  Update if others can choose the model in your app. If they could before, also replace the token of your gateway and
+  the keys of your providers.
 
 - c770190: Declarations now type-check for users who turn `skipLibCheck` off.
 

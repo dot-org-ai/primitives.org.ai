@@ -1,5 +1,6 @@
 /** Which names of models are refused before a request. The keys are made up, and `fetch` is a stub. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createOpenAI } from '@ai-sdk/openai'
 import { list } from 'language-models'
 import { cloudflareEmbedding, cloudflareLanguageModel } from '../src/providers/cloudflare.js'
 import { createRegistry, model, type ProviderConfig } from '../src/registry.js'
@@ -7,7 +8,10 @@ import { ProviderServiceCore } from '../src/worker.js'
 
 const REFUSED = ['..', 'x/./y', 'x/../y', 'x/.. ', 'x\\y', 'x?y', 'x#y', 'x%2Fy', 'x/\n/y']
 const MESSAGE = 'is not the name of a model'
-const PROVIDERS = ['openai', 'anthropic', 'google', 'openrouter', 'cloudflare', 'bedrock'] as const
+/** The providers with the name in the address */
+const PROVIDERS = ['google', 'cloudflare', 'bedrock'] as const
+/** Names on a server with a custom base URL, which gets them only in the body */
+const PATHS = ['./models/llama', '../llama', 'C:\\models\\x.gguf', 'model#deployment', 'x?y%2F']
 const env = {
   OPENAI_API_KEY: 'made-up',
   ANTHROPIC_API_KEY: 'made-up',
@@ -62,10 +66,11 @@ it('no other way in takes such a name', async () => {
     const embed = async () => (cloudflareEmbedding(name) as any).doEmbed({ values: ['Hi'] })
     await expect(embed()).rejects.toThrow(MESSAGE)
     await expect(cloudflareLanguageModel(name)).rejects.toThrow(MESSAGE)
-    for (const id of [`google:${name}`, `cloudflare:${name}`, `openai/${name}`]) {
+    for (const id of [`google:${name}`, `bedrock:${name}`]) {
       await expect(model(id)).rejects.toThrow(MESSAGE)
       await expect(service.model(id)).rejects.toThrow(MESSAGE)
     }
+    await expect(model(`cloudflare:${name}`)).rejects.toThrow(MESSAGE)
     for (const id of [`google:${name}`, `cloudflare:${name}`]) {
       await expect(service.embeddingModel(id)).rejects.toThrow(MESSAGE)
       await expect(withBinding.embeddingModel(id)).rejects.toThrow(MESSAGE)
@@ -73,6 +78,60 @@ it('no other way in takes such a name', async () => {
   }
   expect(fetchMock).not.toHaveBeenCalled()
   expect(run).not.toHaveBeenCalled()
+})
+
+/** The address of the only request, and the name of the model in its body */
+async function sentBy(ask: Promise<unknown>): Promise<[string, unknown]> {
+  await ask.catch(() => undefined)
+  expect(fetchMock).toHaveBeenCalledOnce()
+  const [address, { body }] = fetchMock.mock.lastCall as [string, { body: string | FormData }]
+  fetchMock.mockClear()
+  return [address, typeof body === 'string' ? JSON.parse(body).model : body.get('model')]
+}
+
+describe('a name that is only in the body is sent as it is', () => {
+  const base = 'https://models.test/v1'
+  const image = { prompt: 'x', n: 1, providerOptions: {} }
+  const speech = { text: 'Hi', providerOptions: {} }
+  const audio = { audio: new Uint8Array(1), mediaType: 'audio/wav', providerOptions: {} }
+
+  it.each(PATHS)('%s', async (name) => {
+    const baseUrls = { openai: base, anthropic: base, openrouter: base }
+    const registry = (await createRegistry({ baseUrls })) as any
+    for (const provider of ['openai', 'openrouter']) {
+      const id = `${provider}:${name}`
+      const kinds: [string, () => Promise<unknown>][] = [
+        ['/responses', () => registry.languageModel(id).doGenerate({ prompt })],
+        ['/embeddings', () => registry.textEmbeddingModel(id).doEmbed({ values: ['Hi'] })],
+        ['/images/generations', () => registry.imageModel(id).doGenerate(image)],
+        ['/audio/speech', () => registry.speechModel(id).doGenerate(speech)],
+        ['/audio/transcriptions', () => registry.transcriptionModel(id).doGenerate(audio)],
+      ]
+      for (const [path, ask] of kinds) {
+        expect(await sentBy(ask())).toEqual([base + path, name])
+      }
+    }
+    const messages = registry.languageModel(`anthropic:${name}`).doGenerate({ prompt })
+    expect(await sentBy(messages)).toEqual([`${base}/messages`, name])
+
+    // The other two kinds of the SDK, which the registry does not have
+    const sdk = createOpenAI({ apiKey: 'made-up', baseURL: base }) as any
+    const chat = sdk.chat(name).doGenerate({ prompt })
+    expect(await sentBy(chat)).toEqual([`${base}/chat/completions`, name])
+    const completion = sdk.completion(name).doGenerate({ prompt })
+    expect(await sentBy(completion)).toEqual([`${base}/completions`, name])
+  })
+
+  it.each(PATHS)('%s without the registry', async (name) => {
+    const openRouter = 'https://openrouter.ai/api/v1/responses'
+    const service = new ProviderServiceCore({ ...env } as never)
+    for (const id of [name, `openai/${name}`]) {
+      for (const from of [model, (id: string) => service.model(id)]) {
+        const asked = ((await from(id)) as any).doGenerate({ prompt })
+        expect(await sentBy(asked)).toEqual([openRouter, id])
+      }
+    }
+  })
 })
 
 it('takes each name of the model list, and the forms of other providers', async () => {

@@ -4,9 +4,12 @@
 
 ### Minor Changes
 
-- **Security, Breaking:** the name of a model can no longer change the address of a request. `ai` in the sandbox refuses
-  a name with `.` or `..` as a part, a control character, or one of `\`, `?`, `#` and `%`, before any request. No model
-  has such a name. Update if users of your app can choose the model.
+- **Security, Breaking:** the name of a model can no longer change the address of a request. `ai` in the sandbox asks
+  Bedrock, which has the name in the address. It refuses a name with `.` or `..` as a part, a control character, or one
+  of `\`, `?`, `#` and `%`, before any request.
+
+  Update if others can choose the model, or the code that you evaluate. If they could before, also replace the token of
+  your gateway and the keys of your providers.
 
 - `ai-evaluate/node` uses exactly `miniflare@5.20261217.1`, the version that it is tested with. The range `^5.20260907.0-alpha` of 3.0 also allowed the stable versions of Miniflare 5, and these refuse the options of that alpha, so every local evaluation failed with `Unrecognized key: "type"`.
 
