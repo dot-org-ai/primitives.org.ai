@@ -6948,3 +6948,12 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `a48416eea2bb60ae0cacb9672a2a2fea5c6b684c` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all earlier 12 held files unchanged from `94cc5a5de30d457925198aa60154130d24252b50`. Independent archived Node/Bun **3/3** each across two files, zero skips; no broad.
 - Exact authored wrapper now accepted only at first readonly numeric initializer of the named mixed-branch choose role. Strict actual emit, archived erasure and typed authored inputs preserve the old /2 bytes. Actual neutral/socketless read provider live4, install readonly prior and match native [7]/7 with live5/spare4; twin remains spare. Wider targets, wrong positions/owners and mutable slot inert exclusions. Source-only guard, no new instruction, decoder/runtime/typechecker claim.
+
+### Numeric satisfies broad provenance
+
+- Exact R `a48416eea2bb60ae0cacb9672a2a2fea5c6b684c` / P `94631873d0b1022295afb098c8ff3faac95d6964` scoped broad **1722/1723** across 710 files (477.40s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Finite abstract owner-write prefixes
+
+- Exact R `a91ed69d9faf582e560d374135659be3f58baea1` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: both held files match `1bb35dad52fc9e3e0055022ab1301920c01f63ea`. Independently archived Node/Bun **3/3** each across two files, no skips/no broad.
+- Rust transition and independent JS closed form agree on seven fixed owner-write trajectories. Protected comma holds retained prefix and catch/body origin; ordered nested call commits combine only with full vector and never publishes after either abrupt argument. Same terminal/state is not evidence of prefix identity; abstract owner and scalar publication only, no actual runtime receipt or production change.
