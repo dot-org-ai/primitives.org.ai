@@ -188,6 +188,7 @@ it.each(names.slice(2))('%s rejects its result with the same error', async (name
 it.each([
   [{ type: 'error', error: { message: 'Server error' } }, 'Server error'],
   [{ type: 'overloaded_error' }, 'overloaded_error'],
+  [{ type: 'error', error: 'plain text' }, 'plain text'],
   [{ code: 7 }, 'unknown reason'],
   [
     {

@@ -119,7 +119,7 @@ const cases: Array<
   [
     'Bedrock Titan',
     'LENGTH',
-    'FINISH',
+    'FINISHED',
     (completionReason) => [{ results: [{ outputText: text, tokenCount: 2, completionReason }] }],
     bedrock('amazon.titan'),
   ],
@@ -168,10 +168,15 @@ it.each(cases.filter(([name]) => name !== 'Bedrock Llama'))(
       expect(await results()).toMatchObject([{ status: 'completed', result: '' }])
     }
     // Not a normal end
-    answers(...without(bodies('content_filter'), undefined))
-    expect(await results()).toMatchObject([
-      { status: 'failed', error: "The provider gave no answer (it stopped with 'content_filter')" },
-    ])
+    for (const nothing of ['', undefined]) {
+      answers(...without(bodies('content_filter'), nothing))
+      expect(await results()).toMatchObject([
+        {
+          status: 'failed',
+          error: "The provider gave no answer (it stopped with 'content_filter')",
+        },
+      ])
+    }
   }
 )
 
@@ -190,6 +195,17 @@ it('has the parts of an answer that are empty in Claude and Gemini', async () =>
   answers({ candidates: [{ content: { role: 'model' }, finishReason: 'STOP' }] })
   const gemini = await googleFlexAdapter.submitFlex([item], { model: 'gemini-2.5-flash' })
   expect(gemini).toMatchObject([{ status: 'completed', result: '' }])
+})
+
+it.each([
+  ['FINISHED', 'completed'],
+  ['STOP_CRITERIA_MET', 'completed'],
+  [undefined, 'completed'],
+  ['CONTENT_FILTERED', 'failed'],
+  ['RAG_QUERY_WHEN_RAG_DISABLED', 'failed'],
+])('an empty text of Titan that ends with %s is %s', async (completionReason, status) => {
+  answers({ results: [{ outputText: '', tokenCount: 0, completionReason }] })
+  expect(await bedrock('amazon.titan')()).toMatchObject([{ status, result: '' }])
 })
 
 it('fails an empty answer when there is a schema', async () => {

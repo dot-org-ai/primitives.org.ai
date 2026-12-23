@@ -13,11 +13,12 @@ function fieldOf(value: unknown, key: string): unknown {
   }
 }
 
-/** Providers send errors as plain objects too: `{ type, message }`, or `{ type, error: { message } }` */
+/** Providers send errors as plain objects too: `{ type, message }`, `{ type, error: { message } }` or `{ error }` */
 function messageOf(cause: unknown): string {
   const candidates = [
     fieldOf(cause, 'message'),
     fieldOf(fieldOf(cause, 'error'), 'message'),
+    fieldOf(cause, 'error'),
     fieldOf(cause, 'type'),
   ]
   const text = candidates.find((each) => typeof each === 'string' && each !== '')

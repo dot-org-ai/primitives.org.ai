@@ -160,7 +160,8 @@ export function failedResult(item: BatchItem, error: unknown): BatchResult {
 }
 
 /** Where a provider says that the answer has its normal end */
-const NORMAL_END = /^(stop|end_turn|stop_sequence|finish|complete|completed)$/i
+const NORMAL_END =
+  /^(stop|end_turn|stop_sequence|finish|finished|stop_criteria_met|complete|completed)$/i
 
 /**
  * The text of an answer. Models can answer with nothing, for example when there is no problem to report:
@@ -180,7 +181,7 @@ export function textOf(
  * also stops when its context window is full.
  *
  * A result without an answer fails too: the model refused, or the response has a form that the adapter
- * does not know. An empty text is an answer, unless there is a schema.
+ * does not know. An empty text with a normal end is an answer, unless there is a schema.
  */
 export function checkAnswer(
   result: BatchResult,
@@ -191,7 +192,10 @@ export function checkAnswer(
   const isFull = stopReason === CONTEXT_FULL
   if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) {
     if (refusal) return { ...result, status: 'failed', error: `The model refused: ${refusal}` }
-    if (result.result !== undefined && !(hasSchema && result.result === '')) return result
+    // Without any reason, an empty text stays an answer
+    const isBadlyEmpty =
+      result.result === '' && (hasSchema || (!!stopReason && !NORMAL_END.test(stopReason)))
+    if (result.result !== undefined && !isBadlyEmpty) return result
     const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
     return { ...result, status: 'failed', error: `${NO_ANSWER}${why}` }
   }
