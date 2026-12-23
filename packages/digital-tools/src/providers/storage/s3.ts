@@ -29,7 +29,41 @@ export const s3Info: ProviderInfo = {
   website: 'https://aws.amazon.com/s3/',
   docsUrl: 'https://docs.aws.amazon.com/s3/',
   requiredConfig: ['accessKeyId', 'secretAccessKey', 'bucket', 'region'],
-  optionalConfig: ['endpoint', 'baseUrl'],
+  optionalConfig: ['endpoint', 'baseUrl', 'sessionToken'],
+}
+
+/** RFC 3986 encoding, which Signature Version 4 requires. `encodeURIComponent` leaves `!'()*`. */
+function encode(text: string): string {
+  return encodeURIComponent(text).replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+  )
+}
+
+/** A URL turns `a/../b` into `b`, so a key with such a part would reach another object. */
+function encodeKey(key: string): string {
+  const parts = key.split('/')
+  if (parts.includes('.') || parts.includes('..')) {
+    throw new Error(`S3 key "${key}" must not have a "." or ".." part`)
+  }
+  return parts.map(encode).join('/')
+}
+
+function encodeQuery(params: Record<string, string>): string {
+  return Object.keys(params)
+    .sort()
+    .map((name) => `${encode(name)}=${encode(params[name]!)}`)
+    .join('&')
+}
+
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+
+function decodeXml(text: string): string {
+  return text.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(amp|lt|gt|quot|apos));/gi, (_, hex, dec, name) =>
+    name
+      ? XML_ENTITIES[name.toLowerCase()]!
+      : String.fromCodePoint(parseInt(hex ?? dec, hex ? 16 : 10))
+  )
 }
 
 /**
@@ -40,12 +74,12 @@ class AwsSignatureV4 {
     private accessKeyId: string,
     private secretAccessKey: string,
     private region: string,
-    private service: string = 's3'
+    private sessionToken?: string
   ) {}
 
-  private async sha256(data: string): Promise<ArrayBuffer> {
-    const encoder = new TextEncoder()
-    return await crypto.subtle.digest('SHA-256', encoder.encode(data))
+  private async sha256(data: string | Uint8Array): Promise<string> {
+    const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
+    return this.toHex(await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>))
   }
 
   private async hmac(key: ArrayBuffer | string, data: string): Promise<ArrayBuffer> {
@@ -66,85 +100,87 @@ class AwsSignatureV4 {
       .join('')
   }
 
-  private getCanonicalQueryString(params: Record<string, string>): string {
-    return Object.keys(params)
-      .sort()
-      .map((key) => `${encodeURIComponent(key)}=${encodeURIComponent(params[key] ?? '')}`)
-      .join('&')
+  private now(): { amzDate: string; scope: string } {
+    const amzDate = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '')
+    return { amzDate, scope: `${amzDate.slice(0, 8)}/${this.region}/s3/aws4_request` }
   }
 
-  async sign(
+  /** @param headers - Every header to sign, with a lowercase name */
+  private async signature(
     method: string,
-    path: string,
+    url: URL,
     headers: Record<string, string>,
-    body: string | Buffer | null,
-    queryParams: Record<string, string> = {}
-  ): Promise<Record<string, string>> {
-    const now = new Date()
-    const dateStamp = now.toISOString().slice(0, 10).replace(/-/g, '')
-    const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '')
-
-    // Ensure required headers
-    const signedHeaders: Record<string, string> = {
-      ...headers,
-      'x-amz-date': amzDate,
-    }
-
-    if (!signedHeaders['host']) {
-      signedHeaders['host'] = `${this.service}.${this.region}.amazonaws.com`
-    }
-
-    // Calculate payload hash
-    const payloadHash = this.toHex(
-      await this.sha256(body ? (typeof body === 'string' ? body : body.toString()) : '')
-    )
-    signedHeaders['x-amz-content-sha256'] = payloadHash
-
-    // Create canonical request
-    const canonicalHeaders = Object.keys(signedHeaders)
-      .sort()
-      .map((key) => `${key.toLowerCase()}:${signedHeaders[key]!.trim()}`)
-      .join('\n')
-
-    const signedHeadersList = Object.keys(signedHeaders)
-      .sort()
-      .map((k) => k.toLowerCase())
-      .join(';')
-
-    const canonicalQueryString = this.getCanonicalQueryString(queryParams)
-
+    payloadHash: string,
+    { amzDate, scope }: { amzDate: string; scope: string }
+  ): Promise<string> {
+    const names = Object.keys(headers).sort()
     const canonicalRequest = [
       method,
-      path,
-      canonicalQueryString,
-      canonicalHeaders,
+      url.pathname,
+      url.search.slice(1),
+      ...names.map((name) => `${name}:${headers[name]!.trim().replace(/ +/g, ' ')}`),
       '',
-      signedHeadersList,
+      names.join(';'),
       payloadHash,
     ].join('\n')
-
-    // Create string to sign
-    const credentialScope = `${dateStamp}/${this.region}/${this.service}/aws4_request`
     const stringToSign = [
       'AWS4-HMAC-SHA256',
       amzDate,
-      credentialScope,
-      this.toHex(await this.sha256(canonicalRequest)),
+      scope,
+      await this.sha256(canonicalRequest),
     ].join('\n')
 
-    // Calculate signature
-    let key = await this.hmac(`AWS4${this.secretAccessKey}`, dateStamp)
-    key = await this.hmac(key, this.region)
-    key = await this.hmac(key, this.service)
-    key = await this.hmac(key, 'aws4_request')
-    const signature = this.toHex(await this.hmac(key, stringToSign))
+    let key: ArrayBuffer | string = `AWS4${this.secretAccessKey}`
+    for (const part of scope.split('/')) key = await this.hmac(key, part)
+    return this.toHex(await this.hmac(key, stringToSign))
+  }
 
-    // Add authorization header
-    signedHeaders['Authorization'] =
-      `AWS4-HMAC-SHA256 Credential=${this.accessKeyId}/${credentialScope}, ` +
-      `SignedHeaders=${signedHeadersList}, Signature=${signature}`
+  /** The headers of a signed request */
+  async sign(
+    method: string,
+    url: URL,
+    headers: Record<string, string> = {},
+    body: Uint8Array | string = ''
+  ): Promise<Record<string, string>> {
+    const time = this.now()
+    const payloadHash = await this.sha256(body)
+    const signed: Record<string, string> = {
+      host: url.host,
+      'x-amz-date': time.amzDate,
+      'x-amz-content-sha256': payloadHash,
+      ...(this.sessionToken && { 'x-amz-security-token': this.sessionToken }),
+    }
+    for (const [name, value] of Object.entries(headers)) signed[name.toLowerCase()] = value
 
-    return signedHeaders
+    const signature = await this.signature(method, url, signed, payloadHash, time)
+    return {
+      ...signed,
+      Authorization:
+        `AWS4-HMAC-SHA256 Credential=${this.accessKeyId}/${time.scope}, ` +
+        `SignedHeaders=${Object.keys(signed).sort().join(';')}, Signature=${signature}`,
+    }
+  }
+
+  /** A URL that needs no headers. Whoever opens it sends only `host`, so only that is signed. */
+  async presign(method: string, url: URL, expiresIn: number): Promise<string> {
+    const time = this.now()
+    const signed = new URL(url)
+    signed.search = encodeQuery({
+      'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
+      'X-Amz-Credential': `${this.accessKeyId}/${time.scope}`,
+      'X-Amz-Date': time.amzDate,
+      'X-Amz-Expires': expiresIn.toString(),
+      'X-Amz-SignedHeaders': 'host',
+      ...(this.sessionToken && { 'X-Amz-Security-Token': this.sessionToken }),
+    })
+    const signature = await this.signature(
+      method,
+      signed,
+      { host: url.host },
+      'UNSIGNED-PAYLOAD',
+      time
+    )
+    return `${signed.href}&X-Amz-Signature=${signature}`
   }
 }
 
@@ -159,6 +195,8 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
   let endpoint: string
   let signer: AwsSignatureV4
 
+  const objectUrl = (key: string) => new URL(`${endpoint}/${encodeKey(key)}`)
+
   return {
     info: s3Info,
 
@@ -167,26 +205,29 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
       secretAccessKey = cfg['secretAccessKey'] as string
       bucket = cfg['bucket'] as string
       region = cfg['region'] as string
-      endpoint = (cfg['endpoint'] as string) || `https://${bucket}.s3.${region}.amazonaws.com`
+      endpoint = (
+        (cfg['endpoint'] as string) || `https://${bucket}.s3.${region}.amazonaws.com`
+      ).replace(/\/+$/, '')
 
       if (!accessKeyId || !secretAccessKey || !bucket || !region) {
         throw new Error('S3 requires accessKeyId, secretAccessKey, bucket, and region')
       }
 
-      signer = new AwsSignatureV4(accessKeyId, secretAccessKey, region, 's3')
+      signer = new AwsSignatureV4(
+        accessKeyId,
+        secretAccessKey,
+        region,
+        cfg['sessionToken'] as string | undefined
+      )
     },
 
     async healthCheck(): Promise<ProviderHealth> {
       const start = Date.now()
       try {
-        const headers = await signer.sign(
-          'HEAD',
-          '/',
-          { host: `${bucket}.s3.${region}.amazonaws.com` },
-          null
-        )
+        const url = objectUrl('')
+        const headers = await signer.sign('HEAD', url)
 
-        const response = await fetch(`${endpoint}/`, {
+        const response = await fetch(url.href, {
           method: 'HEAD',
           headers,
         })
@@ -219,7 +260,6 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
       try {
         const buffer = typeof content === 'string' ? Buffer.from(content) : content
         const headers: Record<string, string> = {
-          host: `${bucket}.s3.${region}.amazonaws.com`,
           'content-type': options?.contentType || 'application/octet-stream',
           'content-length': buffer.length.toString(),
         }
@@ -234,9 +274,10 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
           })
         }
 
-        const signedHeaders = await signer.sign('PUT', `/${path}`, headers, buffer)
+        const url = objectUrl(path)
+        const signedHeaders = await signer.sign('PUT', url, headers, buffer)
 
-        const response = await fetch(`${endpoint}/${path}`, {
+        const response = await fetch(url.href, {
           method: 'PUT',
           headers: signedHeaders,
           body: buffer,
@@ -257,7 +298,7 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
           ...(etag !== undefined && { etag }),
           lastModified: new Date(),
           isFolder: false,
-          url: `${endpoint}/${path}`,
+          url: url.href,
         }
       } catch (error) {
         throw new Error(
@@ -268,14 +309,10 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
 
     async download(path: string): Promise<Buffer> {
       try {
-        const headers = await signer.sign(
-          'GET',
-          `/${path}`,
-          { host: `${bucket}.s3.${region}.amazonaws.com` },
-          null
-        )
+        const url = objectUrl(path)
+        const headers = await signer.sign('GET', url)
 
-        const response = await fetch(`${endpoint}/${path}`, {
+        const response = await fetch(url.href, {
           method: 'GET',
           headers,
         })
@@ -295,14 +332,10 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
 
     async delete(path: string): Promise<boolean> {
       try {
-        const headers = await signer.sign(
-          'DELETE',
-          `/${path}`,
-          { host: `${bucket}.s3.${region}.amazonaws.com` },
-          null
-        )
+        const url = objectUrl(path)
+        const headers = await signer.sign('DELETE', url)
 
-        const response = await fetch(`${endpoint}/${path}`, {
+        const response = await fetch(url.href, {
           method: 'DELETE',
           headers,
         })
@@ -340,19 +373,11 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
           queryParams['continuation-token'] = options.cursor
         }
 
-        const headers = await signer.sign(
-          'GET',
-          '/',
-          { host: `${bucket}.s3.${region}.amazonaws.com` },
-          null,
-          queryParams
-        )
+        const url = objectUrl('')
+        url.search = encodeQuery(queryParams)
+        const headers = await signer.sign('GET', url)
 
-        const queryString = Object.keys(queryParams)
-          .map((key) => `${key}=${encodeURIComponent(queryParams[key] ?? '')}`)
-          .join('&')
-
-        const response = await fetch(`${endpoint}/?${queryString}`, {
+        const response = await fetch(url.href, {
           method: 'GET',
           headers,
         })
@@ -374,16 +399,16 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
           const lastModifiedMatch = content.match(/<LastModified>(.*?)<\/LastModified>/)
           const etagMatch = content.match(/<ETag>(.*?)<\/ETag>/)
 
-          const pathValue = keyMatch?.[1]
+          const pathValue = keyMatch?.[1] && decodeXml(keyMatch[1])
           if (pathValue) {
             items.push({
               path: pathValue,
               name: pathValue.split('/').pop() || pathValue,
               size: sizeMatch?.[1] ? parseInt(sizeMatch[1], 10) : 0,
-              ...(etagMatch?.[1] && { etag: etagMatch[1].replace(/"/g, '') }),
+              ...(etagMatch?.[1] && { etag: decodeXml(etagMatch[1]).replace(/"/g, '') }),
               lastModified: lastModifiedMatch?.[1] ? new Date(lastModifiedMatch[1]) : new Date(),
               isFolder: false,
-              url: `${endpoint}/${pathValue}`,
+              url: `${endpoint}/${pathValue.split('/').map(encode).join('/')}`,
             })
           }
         }
@@ -393,8 +418,8 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
           /<CommonPrefixes>.*?<Prefix>(.*?)<\/Prefix>.*?<\/CommonPrefixes>/gs
         )
         for (const match of prefixMatches) {
-          const folderPath = match[1]
-          if (!folderPath) continue
+          if (!match[1]) continue
+          const folderPath = decodeXml(match[1])
           items.push({
             path: folderPath,
             name: folderPath.split('/').filter(Boolean).pop() || folderPath,
@@ -412,7 +437,7 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
         return {
           items,
           hasMore: isTruncated,
-          ...(nextTokenMatch?.[1] !== undefined && { nextCursor: nextTokenMatch[1] }),
+          ...(nextTokenMatch?.[1] !== undefined && { nextCursor: decodeXml(nextTokenMatch[1]) }),
         }
       } catch (error) {
         throw new Error(
@@ -423,14 +448,10 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
 
     async getMetadata(path: string): Promise<StorageFileData | null> {
       try {
-        const headers = await signer.sign(
-          'HEAD',
-          `/${path}`,
-          { host: `${bucket}.s3.${region}.amazonaws.com` },
-          null
-        )
+        const url = objectUrl(path)
+        const headers = await signer.sign('HEAD', url)
 
-        const response = await fetch(`${endpoint}/${path}`, {
+        const response = await fetch(url.href, {
           method: 'HEAD',
           headers,
         })
@@ -455,7 +476,7 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
           ...(etag && { etag }),
           lastModified: lastModified ? new Date(lastModified) : new Date(),
           isFolder: false,
-          url: `${endpoint}/${path}`,
+          url: url.href,
         }
       } catch (error) {
         throw new Error(
@@ -466,17 +487,12 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
 
     async copy(source: string, destination: string): Promise<StorageFileData> {
       try {
-        const headers = await signer.sign(
-          'PUT',
-          `/${destination}`,
-          {
-            host: `${bucket}.s3.${region}.amazonaws.com`,
-            'x-amz-copy-source': `/${bucket}/${source}`,
-          },
-          null
-        )
+        const url = objectUrl(destination)
+        const headers = await signer.sign('PUT', url, {
+          'x-amz-copy-source': `/${bucket}/${encodeKey(source)}`,
+        })
 
-        const response = await fetch(`${endpoint}/${destination}`, {
+        const response = await fetch(url.href, {
           method: 'PUT',
           headers,
         })
@@ -517,39 +533,7 @@ export function createS3Provider(_config: ProviderConfig): StorageProvider {
 
     async getSignedUrl(path: string, expiresIn: number = 3600): Promise<string> {
       try {
-        const queryParams: Record<string, string> = {
-          'X-Amz-Algorithm': 'AWS4-HMAC-SHA256',
-          'X-Amz-Credential': `${accessKeyId}/${new Date()
-            .toISOString()
-            .slice(0, 10)
-            .replace(/-/g, '')}/${region}/s3/aws4_request`,
-          'X-Amz-Date': new Date().toISOString().replace(/[:-]|\.\d{3}/g, ''),
-          'X-Amz-Expires': expiresIn.toString(),
-          'X-Amz-SignedHeaders': 'host',
-        }
-
-        const headers = await signer.sign(
-          'GET',
-          `/${path}`,
-          { host: `${bucket}.s3.${region}.amazonaws.com` },
-          null,
-          queryParams
-        )
-
-        // Extract signature from Authorization header
-        const authHeader = headers['Authorization']
-        if (authHeader) {
-          const signatureMatch = authHeader.match(/Signature=([a-f0-9]+)/)
-          if (signatureMatch?.[1]) {
-            queryParams['X-Amz-Signature'] = signatureMatch[1]
-          }
-        }
-
-        const queryString = Object.keys(queryParams)
-          .map((key) => `${key}=${encodeURIComponent(queryParams[key] ?? '')}`)
-          .join('&')
-
-        return `${endpoint}/${path}?${queryString}`
+        return await signer.presign('GET', objectUrl(path), expiresIn)
       } catch (error) {
         throw new Error(
           `Failed to generate signed URL: ${

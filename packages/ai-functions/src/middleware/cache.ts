@@ -112,6 +112,24 @@ class MemoryStore implements CacheMiddlewareStore {
   }
 }
 
+/** Restores the dates and bytes of an entry, which JSON turned into strings and plain objects. */
+function revive(entry: CacheEntry): CacheEntry {
+  const { generateResult, streamChunks } = entry
+  const metadata = [
+    generateResult?.response,
+    ...(streamChunks?.filter((chunk) => chunk.type === 'response-metadata') ?? []),
+  ]
+  for (const item of metadata) {
+    if (item?.timestamp !== undefined) item.timestamp = new Date(item.timestamp)
+  }
+  for (const part of [...(generateResult?.content ?? []), ...(streamChunks ?? [])]) {
+    if (part.type === 'file' && typeof part.data !== 'string') {
+      part.data = Uint8Array.from(Object.values(part.data))
+    }
+  }
+  return entry
+}
+
 /**
  * Disk-backed store. Best-effort — JSON parse / write errors fall through
  * silently so a corrupt cache file never blocks an LLM call. The whole map
@@ -135,7 +153,7 @@ class DiskStore implements CacheMiddlewareStore {
         const raw = fs.readFileSync(this.path, 'utf-8')
         const parsed = JSON.parse(raw) as Record<string, CacheEntry>
         for (const [k, v] of Object.entries(parsed)) {
-          this.cache.set(k, v)
+          this.cache.set(k, revive(v))
         }
       }
     } catch {

@@ -49,7 +49,7 @@ jobs:
       - name: Check primitive contracts and replay the approved tables
         if: matrix.suite == 'contracts'
         run: |
-          pnpm --filter @graphdl/core --filter digital-objects --filter @org.ai/types build
+          pnpm --filter @graphdl/core --filter digital-objects --filter @org.ai/types --filter language-models build
           pnpm --filter digital-specs test
           pnpm --silent verify:primitives --json > "$RUNNER_TEMP/primitives.json"
           node packages/digital-specs/bin/replay.mjs "$RUNNER_TEMP/primitives.json" --profile verification/primitives.feature

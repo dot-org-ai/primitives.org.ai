@@ -749,15 +749,17 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
   }
 
   /**
-   * Get all recent function calls
+   * Get the latest calls of all functions, the newest first.
+   *
+   * Providers list the oldest call first and cannot count, so this reads every call.
    */
   async getRecentCalls(limit = 10): Promise<Action<FunctionCallData>[]> {
     await this.ensureInitialized()
 
-    return this.provider.listActions<FunctionCallData>({
-      verb: FUNCTION_VERBS.CALL,
-      limit,
-    })
+    const calls = await readAll((page) =>
+      this.provider.listActions<FunctionCallData>({ verb: FUNCTION_VERBS.CALL, ...page })
+    )
+    return calls.reverse().slice(0, Math.max(0, limit))
   }
 
   /**
