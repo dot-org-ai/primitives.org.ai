@@ -410,6 +410,9 @@ export interface ProcessorConfig {
    * seconds by default). After that, `handleWebhook()` and `cancelRequest()` return
    * `success: false`. If the write had started, it may still arrive: this processor then
    * accepts no other decision until the store answers, and calls `onComplete` when it does.
+   *
+   * It also limits the read before `onComplete`, for every store. If that read fails or takes
+   * longer, `onComplete` gets the request as it was read before, with the decision added.
    */
   storeTimeoutMs?: number
 }
@@ -713,13 +716,10 @@ export class HumanRequestProcessor {
     }
 
     let noticeError: string | undefined
-    const error = await this.close(
-      requestId,
-      { status: 'completed', result, completedAt: new Date() },
-      async () => {
-        noticeError = await this.announce(request, result)
-      }
-    )
+    const completion: Completion = { status: 'completed', result, completedAt: new Date() }
+    const error = await this.close(requestId, completion, async () => {
+      noticeError = await this.announce(request, completion)
+    })
     if (error !== undefined) return { success: false, requestId, error }
     return { success: true, requestId, ...(noticeError !== undefined && { noticeError }) }
   }
@@ -950,25 +950,44 @@ export class HumanRequestProcessor {
    */
   private async announce(
     request: HumanRequest,
-    result: RequestResult
+    completion: Completion
   ): Promise<string | undefined> {
+    const { result } = completion
     const noticeError = await this.notifyRequestorOfResult(request, result)
     if (this.onCompleteCallback) {
-      const updatedRequest = await this.store.get(request.id)
-      if (updatedRequest) {
-        try {
-          await this.onCompleteCallback({
-            requestId: request.id,
-            request: updatedRequest,
-            result,
-            ...(noticeError !== undefined && { noticeError }),
-          })
-        } catch {
-          // Swallow callback errors
-        }
+      const recorded = await this.readRecorded(request.id)
+      try {
+        await this.onCompleteCallback({
+          requestId: request.id,
+          request: recorded ?? { ...request, ...completion },
+          result,
+          ...(noticeError !== undefined && { noticeError }),
+        })
+      } catch {
+        // Swallow callback errors
       }
     }
     return noticeError
+  }
+
+  /**
+   * Read a request whose decision is recorded, so that a store that fails or hangs cannot
+   * hide the decision
+   *
+   * @returns undefined if the store did not return the request in time
+   */
+  private async readRecorded(id: string): Promise<HumanRequest | undefined> {
+    let timer: ReturnType<typeof setTimeout>
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), this.storeTimeoutMs)
+    })
+    try {
+      return (await Promise.race([this.store.get(id), timeout])) ?? undefined
+    } catch {
+      return undefined
+    } finally {
+      clearTimeout(timer!)
+    }
   }
 
   /** @returns Why the requestor could not be told, if so */
@@ -1016,6 +1035,9 @@ export class HumanRequestProcessor {
     }, this.checkIntervalMs)
   }
 }
+
+/** What the store records about a decision */
+type Completion = Required<Pick<HumanRequest, 'result' | 'completedAt'>> & { status: 'completed' }
 
 /** Leaves most of a notice to the answer or notes */
 const MAX_REQUEST_LENGTH = 1000
