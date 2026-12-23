@@ -207,6 +207,7 @@ import {
   hasSemanticSearch,
   hasEmbeddingsConfig,
   type DBProvider,
+  knownProvider,
 } from './schema/provider.js'
 import {
   createRelationHydrator,
@@ -274,6 +275,7 @@ import type {
   SearchOptions,
   SemanticSearchOptions,
   HybridSearchOptions,
+  DBEvent,
   EventsAPI,
   ActionsAPI,
   ArtifactsAPI,
@@ -1117,16 +1119,21 @@ export type TypedDB<TSchema extends DatabaseSchema> = {
   ): Promise<Array<{ $id: string; $type: string; $score: number; [key: string]: unknown }>>
 
   /**
-   * Subscribe to database events (draft, resolve, create, update, delete)
+   * Subscribe to `draft` and `resolve`, or to the events of the store, as `events.on()` does:
+   * `Post.created`, `Post.updated` and `Post.deleted`, with patterns such as `Post.*` and `*.created`.
+   *
+   * Throws for a store without events, such as Postgres, ClickHouse or DO SQLite. If the store is not
+   * there yet, because `provider` is a function, that is an error in the log instead.
    *
    * @example
    * ```ts
    * db.on('draft', (entity) => console.log('Draft created:', entity.$type))
    * db.on('resolve', (entity) => console.log('Entity resolved:', entity.$type))
-   * db.on('Post.created', (event) => console.log('Post created'))
+   * db.on('Post.created', (event) => console.log('Post created:', event.object))
    * ```
    */
-  on(event: string, handler: (data: unknown) => void): () => void
+  on(event: 'draft' | 'resolve', handler: (entity: unknown) => void): () => void
+  on(event: string, handler: (event: DBEvent) => void | Promise<void>): () => void
 }
 
 // =============================================================================
@@ -1430,8 +1437,10 @@ export function DB<TSchema extends DatabaseSchema>(
   // Build noun and verb definition caches
   const { nounDefinitions, verbDefinitions } = buildDefinitionCaches(parsedSchema)
 
-  // Use the event handlers defined earlier for entity operations
-  function onInternal(eventType: string, handler: (data: unknown) => void): () => void {
+  // Drafts have events of this DB() only. All others come from the store
+  function onInternal(eventType: string, given: (data: never) => void): () => void {
+    const handler = given as (data: unknown) => void
+    if (eventType !== 'draft' && eventType !== 'resolve') return events.on(eventType, handler)
     if (!eventHandlersForOps.has(eventType)) {
       eventHandlersForOps.set(eventType, new Set())
     }
@@ -1564,7 +1573,7 @@ export function DB<TSchema extends DatabaseSchema>(
   } as TypedDB<TSchema>
 
   // Create sub-APIs using extracted factory functions
-  const events = createEventsAPI(getProvider)
+  const events = createEventsAPI(getProvider, () => knownProvider(parsedSchema))
   const artifacts = createArtifactsAPI(getProvider)
   const nouns = createNounsAPI(nounDefinitions)
   const verbs = createVerbsAPI(verbDefinitions)

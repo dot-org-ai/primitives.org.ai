@@ -78,6 +78,8 @@ const action = await actions.create({ actor: 'system', action: 'generate', total
 const embedding = await artifacts.get('Post/hello', 'embedding')
 ```
 
+`db.on('Post.created', handler)` does the same as `events.on()`. Stores without events, such as Postgres and ClickHouse, refuse both with a `CapabilityNotSupportedError`.
+
 ## Schema Types
 
 | Type | Description |

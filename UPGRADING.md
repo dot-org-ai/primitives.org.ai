@@ -393,6 +393,7 @@ Except for `allowNetwork`, these calls are for code in the sandbox with `sdk`.
 | `.list().forEach(` with `where`, `orderBy`, `order`, `limit` or `offset` | **Next:** It throws. It ignored them and called your function for every entity. Use `db.Lead.list({ where })` or `db.Lead.forEach({ where }, …)`.                                                                                                                 |
 | `analyticsQuery(` of ClickHouse with parameters                          | **Next:** It throws. Put them in the SQL.                                                                                                                                                                                                                         |
 | an empty text as an id in `create(`                                      | **Next:** It throws for a single `->` field too. Leave the field out.                                                                                                                                                                                             |
+| `db.on(`, `events.on(`                                                   | **Next:** They throw if the store has no events, such as Postgres, ClickHouse and `DOSqliteAdapter`. The handler never ran there. Call your code after the write.                                                                                                 |
 
 ### digital-objects
 

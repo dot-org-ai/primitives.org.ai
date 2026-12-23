@@ -602,6 +602,8 @@ events.on('*.updated', event => {
 })
 ```
 
+`db.on('Lead.created', …)` does the same. The memory store and the `ai-database` service have events. Other stores, such as Postgres, ClickHouse and `DOSqliteAdapter`, have none, so `on()` throws a `CapabilityNotSupportedError`.
+
 ---
 
 ## forEach - Large-Scale Processing

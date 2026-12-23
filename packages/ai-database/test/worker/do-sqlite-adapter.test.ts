@@ -6,6 +6,7 @@ import { DB } from '../../src/index.js'
 import { recordWrites } from '../../src/schema/recorded-writes.js'
 import { filtersActions } from '../action-filters.js'
 import { linksEqualText } from '../exact-references.js'
+import { refusesHandlers } from '../db-on.js'
 import { storesCopiesOfRecords } from '../record-copies.js'
 import {
   acceptsTheWrongType,
@@ -43,6 +44,8 @@ it('search() filters before it applies offset and limit', async () => {
 })
 
 it('sorts as every provider does', () => sortsRecords(open()))
+
+it('refuses a handler of db.on(), because it has no events', () => refusesHandlers(open()))
 
 it('stores copies of records', () => storesCopiesOfRecords(open()), 60_000)
 

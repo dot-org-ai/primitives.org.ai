@@ -50,6 +50,7 @@ import {
   updatesFromACopy,
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
+import { refusesHandlers } from './db-on.js'
 import { storesCopiesOfRecords } from './record-copies.js'
 import { findsRelationsOfOlderVersions, storesRelationsOnce } from './repeated-cascade.js'
 import { sortsRecords } from './sort-order.js'
@@ -106,6 +107,7 @@ function createQueryParitySuite(
   setData: (json: string) => Promise<unknown>
 ) {
   it('stores the relations of a repeated cascade once', () => storesRelationsOnce(open()), 60_000)
+  it('refuses a handler of db.on(), because it has no events', () => refusesHandlers(open()))
   it('commits many actions with an id once', async () => {
     const actions = Array.from({ length: 1000 }, (_, n) => ({
       id: `${'i'.repeat(200)}${n}`,

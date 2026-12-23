@@ -229,6 +229,7 @@ function lazyProvider(factory: () => DBProvider | Promise<DBProvider>): Provider
 }
 
 const injected = new WeakMap<ParsedSchema, ProviderResolver>()
+const injectedStores = new WeakMap<ParsedSchema, DBProvider>()
 let defaultProvider = lazyProvider(loadProvider)
 
 /** What setProvider() got last, and whether it was used since */
@@ -253,7 +254,13 @@ export function bindProvider(
   if (!source) return resolveProvider
   const get = typeof source === 'function' ? lazyProvider(source) : () => Promise.resolve(source)
   injected.set(schema, get)
+  if (typeof source !== 'function') injectedStores.set(schema, source)
   return get
+}
+
+/** The store that a schema uses, if that is known without waiting for one */
+export function knownProvider(schema: ParsedSchema): DBProvider | null {
+  return injected.has(schema) ? injectedStores.get(schema) ?? null : given
 }
 
 /** File count threshold for suggesting ClickHouse upgrade */
