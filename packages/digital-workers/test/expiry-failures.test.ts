@@ -27,7 +27,7 @@ async function setup(atomic: boolean, first: () => Promise<never>, options = {})
     })
     ids.push(id)
   }
-  const state = { isBroken: true, listFails: false }
+  const state = { isBroken: true, listFails: false, listHangs: false }
   const broken = (id: string) => state.isBroken && id === ids[0]
   const store: HumanRequestStore = {
     create: (data) => memory.create(data),
@@ -38,7 +38,10 @@ async function setup(atomic: boolean, first: () => Promise<never>, options = {})
     }),
     findByExternalId: (id) => memory.findByExternalId(id),
     listPending: () => memory.listPending(),
-    listExpired: () => (state.listFails ? Promise.reject(offline) : memory.listExpired()),
+    listExpired: () => {
+      if (state.listHangs) return hangs()
+      return state.listFails ? Promise.reject(offline) : memory.listExpired()
+    },
   }
   const onTimeout = vi.fn()
   const error = vi.fn()
@@ -197,4 +200,32 @@ it('does not blame the store when onTimeout takes long', async () => {
   await vi.advanceTimersByTimeAsync(20 * SECOND)
   expect(error).not.toHaveBeenCalled()
   processor.destroy()
+})
+
+it('reports a listExpired() that hangs, and goes on with the next check', async () => {
+  const { processor, state, error, statuses } = await setup(true, fails, {
+    checkIntervalMs: 10 * SECOND,
+    storeTimeoutMs: 5 * SECOND,
+  })
+  state.isBroken = false
+  state.listHangs = true
+  await vi.advanceTimersByTimeAsync(14 * SECOND)
+  expect(error).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect(error.mock.calls).toEqual([[expect.stringMatching(/look for expired/), expect.any(Error)]])
+  expect(error.mock.calls[0]![1].message).toMatch(/not answered for 5000 ms/)
+
+  state.listHangs = false
+  await vi.advanceTimersByTimeAsync(5 * SECOND)
+  expect(await statuses()).toEqual(['expired', 'expired', 'expired'])
+  processor.destroy()
+})
+
+it('reports nothing about listExpired() after destroy()', async () => {
+  const { processor, state, error } = await setup(true, fails, { storeTimeoutMs: 5 * SECOND })
+  state.listHangs = true
+  await vi.advanceTimersByTimeAsync(SECOND)
+  processor.destroy()
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(error).not.toHaveBeenCalled()
 })
