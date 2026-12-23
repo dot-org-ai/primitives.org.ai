@@ -36,6 +36,21 @@ describe('estimateCostFromSteps', () => {
 })
 
 describe('estimateCostFromUsage', () => {
+  it('charges the tier for a model whose price it assumes or does not know too', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const usage = { inputTokens: 1000, outputTokens: 100 }
+    const claude = { anthropic: { usage: { input_tokens: 1000, speed: 'fast' } } }
+    const openai = { openai: { responseId: 'r', serviceTier: 'priority' } }
+    for (const [model, metadata, factor] of [
+      ['claude-opus', claude, 2],
+      ['gpt-6', openai, 2],
+      ['my-model', openai, 2.5],
+    ] as const) {
+      const list = estimateCostFromUsage(usage, model)
+      expect(estimateCostFromUsage(usage, model, metadata), model).toBeCloseTo(list * factor, 9)
+    }
+  })
+
   it('charges what the answer of Claude says about its speed, region and cache', () => {
     const usage = { inputTokens: 1000, outputTokens: 100 }
     const raw = {

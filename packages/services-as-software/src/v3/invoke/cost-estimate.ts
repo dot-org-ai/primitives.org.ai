@@ -37,6 +37,7 @@ import {
   cacheTokens,
   findModelPricing,
   reportedCost,
+  surcharge,
   type ModelPricing,
 } from 'ai-functions'
 
@@ -117,24 +118,18 @@ export function estimateCostFromUsage(
   }
 
   const name = model ?? 'sonnet'
-  const known = findModelPricing(name)
-  let pricing = known
+  let pricing = findModelPricing(name)
   if (!pricing) {
     warnUnknownModelOnce(name)
     pricing = SONNET_PRICING
   } else if (pricing.assumedModel) {
     warnUnknownModelOnce(name, pricing.assumedModel)
   }
-  // The tracker finds the price of a known model itself, and adds what a faster tier or a region costs
-  const isKnown = known && !known.assumedModel
-  const tracker = new BudgetTracker(isKnown ? {} : { customPricing: { [name]: pricing } })
-  tracker.recordUsage({
-    inputTokens: inT,
-    ...cacheTokens({ usage, providerMetadata }),
-    outputTokens: outT,
-    model: name,
-  })
-  return tracker.getTotalCost()
+  const tracker = new BudgetTracker({ customPricing: { [name]: pricing } })
+  const cache = cacheTokens({ usage, providerMetadata })
+  tracker.recordUsage({ inputTokens: inT, ...cache, outputTokens: outT, model: name })
+  // A tracker takes a custom price as it is
+  return tracker.getTotalCost() * surcharge(pricing.assumedModel ?? name, cache)
 }
 
 /**
