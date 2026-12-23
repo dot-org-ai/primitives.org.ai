@@ -158,6 +158,49 @@ export const SANDBOX_URL = 'http://sandbox/execute'
  */
 export const EVALUATE_PATH = '/evaluate'
 
+/**
+ * Header of a request for `EVALUATE_PATH`: how many milliseconds the work before the script may
+ * take. A duration, because the clocks of two processes can differ. Without it there is no limit.
+ */
+export const START_LIMIT_HEADER = 'x-ai-evaluate-start-limit-ms'
+
+/** Characters that break a line or change how a terminal shows a text */
+const CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu
+
+/** `https:` or another scheme with two slashes, also percent-encoded once or more, or no scheme */
+const ADDRESS = /(?:[a-z][a-z0-9+.-]*(?::|%(?:25)*3a))?(?:[\\/]|%(?:25)*2f){2}[^\s"<>]+/gi
+
+/**
+ * A text that is safe to show: on one line, and without the user name, password, query and fragment
+ * of each address in it. A registry can sign the address of a package archive.
+ */
+export function publicText(text: string): string {
+  return withoutUrlSecrets(text).replace(CONTROL, ' ')
+}
+
+function withoutUrlSecrets(text: string): string {
+  return text.replace(ADDRESS, (address) => {
+    const [, scheme = '', rest = ''] = /^([^\\/]*)[\\/]{2}(.*)$/.exec(decoded(address)) ?? []
+    const shown = rest.replace(/[?#].*$/, '')
+    const path = shown.search(/[\\/]/)
+    const authority = path < 0 ? shown : shown.slice(0, path)
+    const host = authority.slice(authority.lastIndexOf('@') + 1)
+    // Something else after the colon is a password with a character that ends the host
+    if (/:(?!\d*$)/.test(host.replace(/^\[[^\]]*\]/, ''))) return '(address)'
+    // An address can have another one in its path
+    return `${scheme}//${host}${path < 0 ? '' : withoutUrlSecrets(shown.slice(path))}`
+  })
+}
+
+/** Without percent-encoding, however often it was applied */
+function decoded(text: string): string {
+  for (let previous = ''; previous !== text; ) {
+    previous = text
+    text = text.replace(/%[2-7][0-9a-f]/gi, (code) => decodeURIComponent(code))
+  }
+  return text
+}
+
 /** The first 32 bits of the fractional parts of `root` of the first `count` primes */
 function primeConstants(count: number, root: (prime: number) => number): Uint32Array {
   const primes: number[] = []

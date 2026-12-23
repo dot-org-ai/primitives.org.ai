@@ -233,8 +233,12 @@ stalls the host's own timers. The Node side is the local contract for that case:
   retried.
 - `dispose()` while evaluations are in flight fails them with
   `DISPOSED_HOST_ERROR`; the runtime is reusable afterwards.
-- Host startup never counts against `timeout`: both clocks start once the host
-  is ready.
+- The time before the script starts never counts against `timeout`. The start
+  of the host has its own limit of 60 seconds, and so has what the host does
+  before each script, such as the download of packages. After that limit the
+  downloads end and the script never starts, so you can safely try again. If
+  the host does not say so within a few seconds, it is replaced, and `error`
+  says that the script may have run.
 
 The backstop only exists on the Node side. When `evaluate()` from `ai-evaluate`
 is called directly inside a local workerd with a loader binding (e.g. under
@@ -533,7 +537,9 @@ generated entry (esbuild-wasm) into one module - real packages, CommonJS
 interop, no CDN in the loop. The bundler runs only inside workerd with package
 resolution (a wrangler-bundled deployment, `@cloudflare/vitest-pool-workers`);
 its warnings (an install failure, a package it could not fully resolve)
-appear in `result.logs` at `warn` level. Resolved bundles are cached per
+appear in `result.logs` at `warn` level, also when the evaluation fails. If npm
+does not deliver a package (404, 503, no such version), `error` names the
+missing module and gives the reason; esm.sh is not asked then. Resolved bundles are cached per
 isolate by their input, and installed `node_modules` per set of dependencies,
 so repeated evaluations over the same packages do not touch the registry. The
 caches hold at most 48 MiB, and nothing that came with a warning. An install
@@ -543,7 +549,7 @@ installed again only for a script that imports one.
 
 **esm.sh is the fallback, not the path.** Where the bundler cannot load -
 the local Miniflare host of `ai-evaluate/node`, which runs `evaluate()` as a
-plain module graph - or when it fails on a package, or with `bundler: false`, each
+plain module graph - or when it cannot bundle a package, or with `bundler: false`, each
 dependency is fetched from `https://esm.sh/<name>@<version>` as a single
 bundled module and registered under its bare name, so the same `import`
 syntax keeps working. A syntax error in your own code is reported at once

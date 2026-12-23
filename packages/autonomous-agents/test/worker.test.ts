@@ -592,6 +592,7 @@ describe('AgentServiceCore via connect()', () => {
       it.each([
         ['there is no model', undefined, /AI binding/],
         ['the model says nothing', async () => ({ response: '' }), /no answer/],
+        ['the model says only spaces', async () => ({ response: ' \n' }), /no answer/],
       ])('fails when %s', async (_name, run, error) => {
         const { AgentServiceCore } = await import('../src/worker.js')
         const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
@@ -826,6 +827,22 @@ describe('AgentServiceCore via connect()', () => {
         expect(result.pattern.type).toBe('sequential')
         expect(result.status).toBe('completed')
         expect(result.duration).toBeGreaterThan(0)
+      })
+
+      it.each(['sequential', 'parallel'] as const)(
+        'fails when an agent of a %s team does not exist',
+        async (type) => {
+          const agents = ['nobody', agent1Id]
+          const result = await service.coordinate({ type, agents, goal: 'Go' })
+          expect(result.status).toBe('failed')
+          expect(result.errors).toEqual({ nobody: 'Agent not found: nobody' })
+          expect(Object.keys(result.results)).toEqual([agent1Id])
+        }
+      )
+
+      it('refuses to find an agreement of nobody', async () => {
+        const team = service.coordinate({ type: 'collaborative', agents: [], goal: 'Agree' })
+        await expect(team).rejects.toThrow(/at least one agent/)
       })
 
       it('should coordinate agents in parallel', async () => {

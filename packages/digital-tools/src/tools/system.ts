@@ -776,7 +776,8 @@ export type SystemToolHandlers = {
 
 /**
  * The system tools of one host. A tool without a handler throws a `ToolNotConfiguredError`.
- * The handler decides what may run: these tools check nothing.
+ * A handler gets only the fields that the tool describes. It decides what may run: these tools
+ * do not check the values.
  *
  * @example
  * ```ts
@@ -784,8 +785,19 @@ export type SystemToolHandlers = {
  * ```
  */
 export function createSystemTools(handlers: SystemToolHandlers = {}): AnyTool[] {
-  return Object.entries(byName).map(([name, tool]) => ({
-    ...tool,
-    handler: handlers[name as keyof SystemToolHandlers] ?? tool.handler,
-  })) as AnyTool[]
+  return (Object.entries(byName) as Array<[keyof SystemToolHandlers, AnyTool]>).map(
+    ([name, tool]) => {
+      const handler = handlers[name] as AnyTool['handler'] | undefined
+      if (!handler) return tool
+      const described = new Set(tool.parameters.map((parameter) => parameter.name))
+      return {
+        ...tool,
+        handler: async (input: object, ...context) =>
+          handler(
+            Object.fromEntries(Object.entries(input).filter(([key]) => described.has(key))),
+            ...context
+          ),
+      }
+    }
+  )
 }

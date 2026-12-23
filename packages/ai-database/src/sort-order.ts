@@ -5,10 +5,13 @@ type Entity = Record<string, unknown>
 /** The value as SQLite reads it from JSON: true and false are 1 and 0, and a list is its JSON text */
 function sortKey(value: unknown): number | bigint | string | null {
   if (typeof value === 'boolean') return Number(value)
-  if (typeof value === 'number') return Number.isNaN(value) ? null : value
+  // JSON has no NaN and no Infinity
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
   if (typeof value === 'string' || typeof value === 'bigint') return value
   if (value instanceof Date) return value.toJSON()
-  return value === null ? null : JSON.stringify(value) ?? null
+  if (value === null) return null
+  // JSON has no BigInt either, but a provider in memory can hold a list with one
+  return JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? Number(v) : v)) ?? null
 }
 
 /** Compares by code point. `<` compares UTF-16 units, which puts U+1F600 before U+FF5E. */

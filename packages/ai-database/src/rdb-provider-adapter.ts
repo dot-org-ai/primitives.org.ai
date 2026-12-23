@@ -143,6 +143,11 @@ function paginate(entities: Entity[], { offset = 0, limit }: ListOptions = {}): 
  * `where` and `orderBy` reads just the rows it returns.
  */
 export class RDBProviderAdapter implements DBProvider {
+  /** The columns that RDB returns next to the data. See normalizeEntity(). */
+  readonly reservedFields = ['id', 'type', '_created_at', '_updated_at']
+
+  readonly searchReadsAll = true
+
   private rdb: RDBProvider
 
   /**

@@ -78,3 +78,13 @@ it('throws when nobody could be asked, or nobody was named', async () => {
   await expect(all(tim, tim)).rejects.toThrow(/no contact/)
   await expect(all()).rejects.toThrow('at least one approver')
 })
+
+it('does not count a default as the rejection of a person', async () => {
+  const bot = answers('bot', false)
+  bot.dispatch!.approve = async () => ({ approved: false, byDefault: true })
+  const result = await all(bot, answers('ann', true))
+  expect(result).toMatchObject({ approved: false, byDefault: true, notes: '1 by default' })
+  const refused = await all(bot, answers('ann', false))
+  expect(refused.notes).toBe('1 rejection(s), 1 by default')
+  expect(refused.byDefault).toBeUndefined()
+})

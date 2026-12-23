@@ -16,7 +16,7 @@ import type {
   CommunicationChannel,
 } from './types.js'
 import type { WorkerNotifyOutput } from 'digital-workers'
-import { ONLY_LOGGED } from './actions.js'
+import { ONLY_LOGGED } from './only-logged.js'
 
 /**
  * Create a team

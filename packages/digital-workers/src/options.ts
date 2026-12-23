@@ -7,10 +7,14 @@
 /** What to ask the model for in a schema, next to a prompt with `numbered()` options */
 export const CHOICE_INDEX = 'The number in front of the chosen option (number)'
 
-/** The options for a prompt, each with its index in front */
+/**
+ * The options for a prompt, each on one line with its index in front. A text is JSON too, so
+ * that a line break in it cannot start another option.
+ */
 export function numbered(options: readonly unknown[]): string {
+  const isJson = (option: unknown) => typeof option === 'object' || typeof option === 'string'
   return options
-    .map((option, i) => `${i}. ${typeof option === 'object' ? JSON.stringify(option) : option}`)
+    .map((option, i) => `${i}. ${isJson(option) ? JSON.stringify(option) : String(option)}`)
     .join('\n')
 }
 
@@ -28,7 +32,7 @@ export function optionAt<T>(options: readonly T[], index: unknown, who: string):
 export const textOf = (value: unknown) => (typeof value === 'string' ? value : jsonOf(value))
 
 /** The JSON of a value, the same for a copy, also when its keys have another order */
-function jsonOf(value: unknown): string | undefined {
+export function jsonOf(value: unknown): string | undefined {
   return JSON.stringify(value, (_key, part: unknown) =>
     typeof part === 'object' && part !== null && !Array.isArray(part)
       ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1)))

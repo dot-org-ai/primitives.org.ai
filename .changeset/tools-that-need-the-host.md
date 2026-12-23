@@ -12,3 +12,5 @@
 - `bashAnalyze` never returns `safe: true`. It only searches for a few patterns, so a command without a match now has the risk level `medium` and a warning that it was not analyzed.
 
 The names, IDs and schemas of the tools are the same.
+
+The email tool passes on only the fields that it describes, so an agent cannot set `from`. The handlers of `createSystemTools()` also get only those. Where a tool takes a list of recipients, a single text is one recipient.

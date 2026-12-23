@@ -452,7 +452,7 @@ describe('decide() - Decision Making Primitive', () => {
       expect(generateObject).toHaveBeenCalledOnce()
       const { prompt } = vi.mocked(generateObject).mock.calls[0]![0]
       expect(prompt).toContain('Pick a supplier')
-      expect(prompt).toMatch(/Options:\n.*A\n.*B\n/)
+      expect(prompt).toMatch(/Options:\n.*"A"\n.*"B"\n/)
       expect(ask).not.toHaveBeenCalled()
     })
   })

@@ -3,21 +3,25 @@ import { expect, it, vi } from 'vitest'
 
 interface FakeHost {
   dispose: ReturnType<typeof vi.fn>
-  /** End the requests that hang, in the order in which they came */
+  /** End the checks that hang, in the order in which they came */
   fail: Array<() => void>
 }
 
 const hosts = vi.hoisted((): FakeHost[] => [])
 
 vi.mock('miniflare', () => ({
-  /** The first host hangs, and its requests fail only when the test says so. Later hosts work. */
+  /**
+   * The first host answers nothing. The checks whether it still runs fail only when the test says so.
+   * Later hosts work.
+   */
   Miniflare: class {
     ready = Promise.resolve()
     dispose = vi.fn(async () => {})
     fail: Array<() => void> = []
     isFirst = hosts.push(this) === 1
-    dispatchFetch(): Promise<Response> {
+    dispatchFetch(_url: string, { method }: { method?: string }): Promise<Response> {
       if (!this.isFirst) return Promise.resolve(Response.json({ success: true, logs: [] }))
+      if (method === 'POST') return new Promise(() => {})
       return new Promise((_, reject) => this.fail.push(() => reject(new Error('aborted'))))
     }
   },

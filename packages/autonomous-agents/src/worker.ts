@@ -610,7 +610,7 @@ Only output the JSON, nothing else.`,
         { role: 'user', content },
       ],
     })) as { response?: string } | undefined
-    if (!answer?.response) throw new Error('The model gave no answer')
+    if (!answer?.response?.trim()) throw new Error('The model gave no answer')
     return answer.response
   }
 
@@ -772,27 +772,19 @@ Only output the JSON, nothing else.`,
     }
     let consensus: unknown
     const owner = await this.#owner()
+    const think = async (agentId: string) => {
+      if (!(await owner.get(agentId))) errors[agentId] = `Agent not found: ${agentId}`
+      else record(agentId, await this.execute(agentId, 'think', { about: pattern.goal }))
+    }
 
     if (pattern.type === 'sequential') {
       // Execute agents in sequence
       for (const agentId of pattern.agents) {
-        const agent = await owner.get(agentId)
-        if (agent && pattern.goal) {
-          const result = await this.execute(agentId, 'think', { about: pattern.goal })
-          record(agentId, result)
-        }
+        await think(agentId)
       }
     } else if (pattern.type === 'parallel') {
       // Execute agents in parallel
-      await Promise.all(
-        pattern.agents.map(async (agentId) => {
-          const agent = await owner.get(agentId)
-          if (agent && pattern.goal) {
-            const result = await this.execute(agentId, 'think', { about: pattern.goal })
-            record(agentId, result)
-          }
-        })
-      )
+      await Promise.all(pattern.agents.map(think))
     } else if (pattern.type === 'hierarchical') {
       // Lead agent coordinates others
       const leadId = (pattern.config?.['lead'] as string) || pattern.agents[0]
@@ -811,6 +803,9 @@ Only output the JSON, nothing else.`,
       }
     } else if (pattern.type === 'collaborative') {
       // All agents contribute, and then the model compares what they said
+      if (pattern.agents.length === 0) {
+        throw new Error('A collaborative team needs at least one agent')
+      }
       for (const agentId of pattern.agents) {
         const result = await this.execute(agentId, 'think', { about: pattern.goal })
         record(agentId, result)
@@ -1160,7 +1155,11 @@ function agentDispatcher(
           : undefined
       const opts = composeOptions()
       const { options } = input
-      const decision = options.every((option) => typeof option === 'string')
+      // A text with a line break or a bar could look like several options
+      const areWords = options.every(
+        (option) => typeof option === 'string' && !/[\r\n]| \| /.test(option)
+      )
+      const decision = areWords
         ? ((await runDecide<string>(options as string[], ctx, opts)) as T)
         : await runDecideByNumber(options, ctx, opts)
       return { decision, decidedBy: agentRef }

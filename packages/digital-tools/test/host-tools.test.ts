@@ -141,6 +141,46 @@ describe('with the providers of the host', () => {
     expect(sent.mock.calls).toEqual(recipients.map((to) => [{ to: [to], subject: 'T', text: 'M' }]))
   })
 
+  it('takes a text as one recipient', async () => {
+    const result = await run('communication.notify', { ...notification, recipients: 'a@b.example' })
+    expect(result).toMatchObject({ success: true, delivered: ['a@b.example'] })
+    expect(sent).toHaveBeenCalledTimes(1)
+
+    const email = { to: 'a@b.example', cc: 'c@d.example', subject: 'S', body: 'B' }
+    await run('communication.email.send', email)
+    expect(sent).toHaveBeenCalledWith({
+      to: ['a@b.example'],
+      cc: ['c@d.example'],
+      subject: 'S',
+      text: 'B',
+    })
+  })
+
+  it.each([undefined, null, 5, {}, [5], ['a@b.example', ''], ''])(
+    'sends nothing to recipients that are no text: %j',
+    async (recipients) => {
+      const notify = run('communication.notify', { ...notification, recipients })
+      await expect(notify).rejects.toThrow(/recipients.*nothing was sent/i)
+      const email = run('communication.email.send', { to: recipients, subject: 'S', body: 'B' })
+      await expect(email).rejects.toThrow(/to.*nothing was sent/i)
+      expect(sent).not.toHaveBeenCalled()
+    }
+  )
+
+  it('passes on only what the tool describes', async () => {
+    const attachment = { filename: 'a.txt', content: 'aGk=' }
+    const email = { to: ['a@b.example'], subject: 'S' }
+    await run('communication.email.send', {
+      ...email,
+      body: 'B',
+      from: 'ceo@b.example',
+      replyTo: 'x@y.example',
+      headers: { a: 'b' },
+      attachments: [{ ...attachment, path: '/etc/passwd' }],
+    })
+    expect(sent).toHaveBeenCalledWith({ ...email, text: 'B', attachments: [attachment] })
+  })
+
   it('names the recipients it did not reach', async () => {
     const push = {
       send: async ({ to }: { to: string }) => {
@@ -177,6 +217,9 @@ describe('with the handlers of the host', () => {
       data: { content: 'hi' },
     })
     expect(fsRead).toHaveBeenCalledWith({ path: 'a' })
+    // A handler gets only what the tool describes
+    await agent.execute('system.fs.read', { path: 'b', encoding: 'base64', root: '/' })
+    expect(fsRead).toHaveBeenLastCalledWith({ path: 'b', encoding: 'base64' })
     expect(await agent.execute('system.fs.write', { path: 'a', content: '' })).toMatchObject({
       success: false,
     })

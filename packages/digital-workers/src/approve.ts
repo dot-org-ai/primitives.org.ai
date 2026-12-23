@@ -311,13 +311,16 @@ async function beforeDeadline<T>(pending: Promise<T>, deadline: Date): Promise<T
 /**
  * Request approval from multiple approvers (any one can approve)
  *
- * Returns the first approval. A refusal, a pending answer or an error does not stop
- * another approver from approving, so without an approval this waits for every approver.
- * Then the result is:
+ * Returns the first approval that is not by default. A refusal, a default, a pending answer or
+ * an error does not stop another approver from approving, so without such an approval this
+ * waits for every approver. Then the result is:
  *
  * - the first request that was sent, with `pending`, while somebody can still approve
- * - otherwise the first refusal. `notes` name who could not be reached.
+ * - otherwise the first refusal that is not by default
+ * - otherwise a default, with `byDefault`: an approval before a refusal
  * - otherwise `pending` with `sent: false`: nobody will see the request
+ *
+ * `notes` of a refusal or a default name who could not be reached.
  *
  * `approvals` has what each approver answered so far, in the order of `targets`, without those
  * whose request failed. Several people can have a request, each with its own `requestId`.
@@ -348,7 +351,7 @@ approve.any = async (
     try {
       const result = await approve(request, target, options)
       byTarget[i] = result
-      if (result.approved) return result
+      if (result.approved && !result.byDefault) return result
       answers.push(result)
       if (result.pending?.sent === false) missed.push(notReached(target, result.pending.reason))
     } catch (error) {
@@ -361,10 +364,14 @@ approve.any = async (
     const approval = await Promise.any(requests)
     return { ...approval, approvals: approvals() }
   } catch (error) {
-    const refusal = answers.find((answer) => !answer.pending)
-    const answer = answers.find((answer) => answer.pending?.sent) ?? refusal ?? answers[0]
+    const decided = answers.filter((answer) => !answer.pending)
+    const verdict =
+      decided.find((answer) => !answer.byDefault) ??
+      decided.find((answer) => answer.approved) ??
+      decided[0]
+    const answer = answers.find((answer) => answer.pending?.sent) ?? verdict ?? answers[0]
     if (!answer) throw (error as AggregateError).errors[0]
-    if (answer !== refusal || missed.length === 0) {
+    if (answer !== verdict || missed.length === 0) {
       return { ...answer, approvals: approvals() }
     }
     const notes = [answer.notes, `not reached: ${missed.join(', ')}`].filter(Boolean).join('; ')

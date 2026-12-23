@@ -59,6 +59,15 @@ function needed<K extends keyof CommunicationProviders>(
   )
 }
 
+/** The recipients as a list. A single text is one recipient, not one for each character. */
+function recipientsOf(value: unknown, toolId: string, field: string): string[] {
+  const list: unknown[] = Array.isArray(value) ? value : [value]
+  if (list.every((item): item is string => typeof item === 'string' && item.trim() !== '')) {
+    return list
+  }
+  throw new Error(`${toolId}: "${field}" must be a list of texts. Nothing was sent.`)
+}
+
 /**
  * Email input type
  */
@@ -78,9 +87,25 @@ interface EmailInput {
 
 const emailHandler =
   (providers: CommunicationProviders) =>
-  async ({ body, ...input }: EmailInput) => {
-    const provider = needed('communication.email.send', providers, 'email')
-    const result = await provider.send({ ...input, text: body })
+  async ({ to, cc, bcc, subject, body, html, attachments }: EmailInput) => {
+    const id = 'communication.email.send'
+    const provider = needed(id, providers, 'email')
+    // Only what the tool describes, so that an agent cannot choose the sender
+    const result = await provider.send({
+      to: recipientsOf(to, id, 'to'),
+      ...(cc && { cc: recipientsOf(cc, id, 'cc') }),
+      ...(bcc && { bcc: recipientsOf(bcc, id, 'bcc') }),
+      subject,
+      text: body,
+      ...(html !== undefined && { html }),
+      ...(attachments && {
+        attachments: attachments.map(({ filename, content, contentType }) => ({
+          filename,
+          content,
+          ...(contentType !== undefined && { contentType }),
+        })),
+      }),
+    })
     if (!result.success) return { success: false, error: failure(result.error) }
     return {
       success: true,
@@ -241,10 +266,11 @@ const notificationHandler =
       }
     }
     needed(id, providers, channel)
+    const recipients = recipientsOf(input.recipients, id, 'recipients')
 
     const delivered: string[] = []
     const failed: Array<{ recipient: string; error: string }> = []
-    for (const recipient of input.recipients) {
+    for (const recipient of recipients) {
       try {
         const result = await send(recipient)
         if (result.success) delivered.push(recipient)
@@ -354,6 +380,7 @@ export const sendSms = defineTool<
  *
  * @example
  * ```ts
+ * registerAllProviders()
  * const email = await createProvider<EmailProvider>('email.resend', { apiKey, defaultFrom })
  * const support = $.extend(tools(createCommunicationTools({ email })))
  * ```

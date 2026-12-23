@@ -110,4 +110,37 @@ describe('approve.any', () => {
     )
     expect(approved).toMatchObject({ approved: true, approvals: [{ pending: { sent: true } }, {}] })
   })
+
+  describe('with somebody whose answer is only a default', () => {
+    const byDefault = (id: string, approved: boolean, afterMs = 0): Worker => ({
+      ...approver(id, approved, afterMs),
+      dispatch: {
+        ...approver(id, approved).dispatch!,
+        approve: async () => ({ approved, byDefault: true }),
+      },
+    })
+
+    it.each([true, false])('takes a real approval or refusal before the default %s', async (d) => {
+      const approved = await approve.any('Fix', [byDefault('bot', d), approver('ann', true, 10)])
+      expect(approved).toMatchObject({ approved: true, approvedBy: { id: 'ann' } })
+      expect(approved.byDefault).toBeUndefined()
+
+      const refused = await approve.any('Fix', [byDefault('bot', d), approver('ann', false, 10)])
+      expect(refused).toMatchObject({ approved: false, approvedBy: { id: 'ann' } })
+      expect(refused.byDefault).toBeUndefined()
+    })
+
+    it('waits for a person who can still answer', async () => {
+      const people = [byDefault('bot', true), over('bob', { slack: '@bob' })]
+      const result = await approve.any('Fix', people, { transports })
+      expect(result).toMatchObject({ approved: false, pending: { sent: true } })
+    })
+
+    it('returns the default when nobody answers', async () => {
+      const people = [byDefault('no', false), byDefault('yes', true), over('tim', {})]
+      const result = await approve.any('Fix', people)
+      expect(result).toMatchObject({ approved: true, byDefault: true })
+      expect(result.notes).toMatch(/not reached: tim/)
+    })
+  })
 })
