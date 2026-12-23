@@ -161,6 +161,31 @@ i:
     expect(parseYAML(yaml)).toEqual({ a: '&b', f: '!!str |', h: ['!i', 5], k: 6 })
   })
 
+  it.each<[string, unknown]>([
+    ['Infinity', 'Infinity'],
+    ['-Infinity', '-Infinity'],
+    ['.inf', Infinity],
+    ['-.Inf', -Infinity],
+    ['.NaN', NaN],
+    ['1e999', '1e999'],
+    ['9007199254740991', 9007199254740991],
+    ['9007199254740993', '9007199254740993'],
+    ['-12345678901234567890', '-12345678901234567890'],
+    ['0xffffffffffffffff', '0xffffffffffffffff'],
+    ['007', 7],
+    ['+5', 5],
+    ['0.1', 0.1],
+    ['1e3', 1000],
+  ])('reads the number %s', (text, value) => {
+    expect(parseYAML(`a: ${text}\nb: [${text}]`)).toEqual({ a: value, b: [value] })
+  })
+
+  it('keeps a list at the indent of its key with a tag out of the fields around it', () => {
+    const yaml =
+      'a: !!seq\n- b: 1\n  c: 2\n- d: |\n    e: 3\nf:\n  - g: &h\n    - i: 4\n      j: 5\n    k: 6\n  - !l\n  - m\nn: 7'
+    expect(parseYAML(yaml)).toEqual({ a: '!!seq', f: [{ g: '&h', k: 6 }, '!l', 'm'], n: 7 })
+  })
+
   it('fills the values in', async () => {
     const mdx = '---\ntags: [a, b] # c\ntitle: "x\\ty" # z\n---\n{tags}: {title}'
     expect(await renderMDXWithProps(mdx, {}, {})).toBe('a,b: x\ty')

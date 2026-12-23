@@ -63,12 +63,25 @@ export function readQuoted(source: string, start = 0): { value: string; end: num
   return { value, end: start + full.length }
 }
 
+/** Whether a number shows the digits that it was read from */
+function isSameWhole(text: string, number: number): boolean {
+  return String(number) === text.replace(/^(-?)\+?0*/, '$1')
+}
+
 /** A text without quotes, as the type that it looks like */
 export function plainValue(text: string): string | number | boolean {
   if (text === 'true') return true
   if (text === 'false') return false
+  if (/^[-+]?\.(?:inf|Inf|INF)$/.test(text)) return text.startsWith('-') ? -Infinity : Infinity
+  if (/^\.(?:nan|NaN|NAN)$/.test(text)) return NaN
   const number = Number(text)
-  return text !== '' && !isNaN(number) ? number : text
+  if (text === '' || !isFinite(number)) return text
+  // A long whole number is often an ID, which other digits would make wrong
+  const isExact =
+    Number.isSafeInteger(number) ||
+    !/^(?:[-+]?\d+|0[xob].*)$/i.test(text) ||
+    isSameWhole(text, number)
+  return isExact ? number : text
 }
 
 /** What is not read here, though it can be valid: anchors, tags, and lists as keys */
