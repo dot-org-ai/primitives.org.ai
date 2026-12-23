@@ -1,5 +1,6 @@
 import { ALIASES, get } from 'language-models'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { OTHER_PRICING } from '../src/model-pricing.js'
 import { BudgetTracker, configureLogger, findModelPricing, resetLogger } from '../src/index.js'
 
 const catalog = (id: string) => {
@@ -34,13 +35,44 @@ describe('findModelPricing', () => {
     ['openai:gpt-4o:extended', 'openai/gpt-4o:extended'],
     ['gpt-4-0613', 'openai/gpt-4'],
     ['claude-3-7-sonnet-latest', 'anthropic/claude-3.7-sonnet'],
-    ['anthropic.claude-opus-4-5-20251101-v1:0', 'anthropic/claude-opus-4.5'],
-    ['us.anthropic.claude-haiku-4-5-20251001-v1:0', 'anthropic/claude-haiku-4.5'],
+    ['claude-3-5-haiku-latest', 'anthropic/claude-3.5-haiku'],
+    ['claude-opus-4.5-2025-01-01', 'anthropic/claude-opus-4.5'],
+    ['anthropic/claude-opus-4.5-2025-01-01', 'anthropic/claude-opus-4.5'],
+    ['anthropic.claude-3-haiku-20240307-v1:0:48k', 'anthropic/claude-3-haiku'],
+    ['us.anthropic.claude-opus-4-1-20250805-v1:0', 'anthropic/claude-opus-4.1'],
+    [
+      'arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-lite-v1:0:300k',
+      'amazon/nova-lite-v1',
+    ],
+    [
+      'arn:aws:bedrock:us-east-1:123456789012:inference-profile/global.anthropic.claude-opus-4-5-20251101-v1:0',
+      'anthropic/claude-opus-4.5',
+    ],
     ['bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0', 'anthropic/claude-sonnet-4.5'],
     ['amazon.nova-pro-v1:0', 'amazon/nova-pro-v1'],
     ['bedrock:anthropic.claude-3-haiku-20240307-v1:0', 'anthropic/claude-3-haiku'],
   ])('gives %s the catalog price of %s', (name, id) => {
     expect(findModelPricing(name)).toEqual(catalog(id))
+  })
+
+  // https://platform.claude.com/docs/en/about-claude/pricing#cloud-platform-pricing
+  it.each([
+    'anthropic.claude-opus-4-5-20251101-v1:0',
+    'us.anthropic.claude-opus-4-5-20251101-v1:0',
+    'us.anthropic.claude-opus-4.5',
+    'arn:aws:bedrock:eu-west-1:123456789012:inference-profile/eu.anthropic.claude-opus-4-5-20251101-v1:0',
+  ])('adds the 10%% that Bedrock charges outside its global endpoint to %s', (name) => {
+    const price = findModelPricing(name)!
+    expect(price.inputPricePerMillion).toBeCloseTo(5.5)
+    expect(price.outputPricePerMillion).toBeCloseTo(27.5)
+  })
+
+  it('has no price of its own that differs from the catalog', () => {
+    for (const [name, price] of Object.entries(OTHER_PRICING)) {
+      const found = findModelPricing(name)!
+      expect(found.inputPricePerMillion, name).toBeCloseTo(price.inputPricePerMillion)
+      expect(found.outputPricePerMillion, name).toBeCloseTo(price.outputPricePerMillion)
+    }
   })
 
   it('knows older models that the catalog lacks', () => {
@@ -59,6 +91,7 @@ describe('findModelPricing', () => {
     'mistral-large-latest',
     'kimi-k2-0905-preview',
     'anthropic.claude-v2:1',
+    'arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123',
     'deepseek.r1-v1:0',
     'gpt-4o:unheard-of',
     'constructor',

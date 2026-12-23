@@ -15,9 +15,16 @@
  * ```
  */
 
-import { describe, it, expect, expectTypeOf, beforeEach, afterEach } from 'vitest'
-import { createBatch, withBatchQueue, generateObject, generateText } from '../src/index.js'
-import type { BatchQueue, BatchResult } from '../src/index.js'
+import { describe, it, expect, expectTypeOf, beforeEach, afterEach, vi } from 'vitest'
+import {
+  createBatch,
+  withBatchQueue,
+  generateObject,
+  generateText,
+  getBatchAdapter,
+  registerBatchAdapter,
+} from '../src/index.js'
+import type { BatchItem, BatchQueue, BatchResult } from '../src/index.js'
 import { z } from 'zod'
 
 // Memory adapter for testing - simulates batch processing locally
@@ -180,6 +187,88 @@ describe('Batch Queue Mechanics', () => {
       expect(results.map(({ result }) => result)).toEqual(['about b', 'about a'])
       expect(queue.getItems().map(({ result }) => result)).toEqual(['about a', 'about b'])
       expect(queue.getItems().map(({ status }) => status)).toEqual(['completed', 'completed'])
+    })
+
+    describe('with a provider that answers in its own way', () => {
+      const memory = getBatchAdapter('openai')
+      afterEach(() => registerBatchAdapter('openai', memory))
+
+      /** Answers what `answer` makes of the results, and remembers the IDs that it got */
+      function provider(answer: (results: BatchResult[]) => BatchResult[]) {
+        const ids: string[] = []
+        const complete = (items: BatchItem[]) =>
+          answer(
+            items.map(({ id, prompt }) => ({
+              id,
+              customId: id,
+              status: 'completed',
+              result: `about ${prompt}`,
+            }))
+          )
+        let results: BatchResult[] = []
+        registerBatchAdapter('openai', {
+          ...memory,
+          async submit(items, options) {
+            ids.push(...items.map(({ id }) => id))
+            results = complete(items)
+            const { job } = await memory.submit(items, options)
+            return { job, completion: Promise.resolve(results) }
+          },
+          waitForCompletion: async () => results,
+        })
+        return ids
+      }
+
+      const queueOf = (customIds: (string | undefined)[]) => {
+        const batch = createBatch()
+        customIds.forEach((customId, i) =>
+          batch.add(`${i}`, { ...(customId !== undefined && { customId }) })
+        )
+        return batch
+      }
+
+      it('gives each item its result in any order, under the customId of the caller', async () => {
+        const ids = provider((results) => results.reverse())
+        const given = [
+          'same',
+          'same',
+          'same_2',
+          'x'.repeat(64),
+          'x'.repeat(64),
+          'item_1',
+          undefined,
+        ]
+        const batch = queueOf(given)
+        const { completion } = await batch.submit()
+        expect(new Set(ids).size).toBe(given.length)
+        expect(ids.every((id) => /^[\w-]{1,64}$/.test(id))).toBe(true)
+        expect(ids.filter((id) => given.includes(id)).sort()).toEqual(
+          ['item_1', 'same', 'same_2', 'x'.repeat(64)].sort()
+        )
+
+        const expected = batch
+          .getItems()
+          .map(({ id }, i) => ({ id, customId: id, status: 'completed', result: `about ${i}` }))
+        expect(expected.map(({ id }) => id)).toEqual([...given.slice(0, -1), 'item_1'])
+        expect(await completion).toEqual(expected)
+        expect(await batch.wait()).toEqual(expected)
+        expect(batch.getItems()).toMatchObject(
+          expected.map(({ id, status, result }) => ({ id, status, result }))
+        )
+      })
+
+      it('fails an item without a result, and only that one', async () => {
+        provider((results) => results.slice(1))
+        const batch = queueOf(['same', 'same'])
+        const failures = vi.fn()
+        batch.on('partial-failure', failures)
+        const { completion } = await batch.submit()
+        const missing = { id: 'same', status: 'failed', error: 'The batch returned no result' }
+        expect(await completion).toMatchObject([missing, { id: 'same', result: 'about 1' }])
+        expect(batch.getItems()).toMatchObject([missing, { status: 'completed' }])
+        expect(batch.getFailedItems()).toHaveLength(1)
+        expect(failures).toHaveBeenCalledWith([expect.objectContaining(missing)])
+      })
     })
 
     it('returns every result if the function returns something else', async () => {
