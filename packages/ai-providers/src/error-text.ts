@@ -2,17 +2,24 @@
 const MAX_LENGTH = 1_000
 
 /**
- * The login of an address. If the address is in quotes or `<>`, it ends there. A password that is not
- * encoded can have an `@`, `/` or space in it, so otherwise, without a port after the colon, all up to
- * the last `@` within 500 characters of the line goes.
+ * The login of an address. A password that is not encoded can have an `@`, `/` or space in it, so
+ * without a port after the colon, all up to the last `@` within 500 characters of the line goes.
+ *
+ * An address in quotes or `<>` ends at the same quote, if a comma, a bracket or the like follows. If a
+ * login has exactly that in it, the rest of the login stays: `"https://me:12",secret@host"` cannot be
+ * told from `"https://localhost:80","me@host"`.
  */
 const LOGIN = new RegExp(
-  // In quotes, also without a login, so that the other forms do not look behind the quote
-  /(?<=["'`<][\w+.-]{0,30}:?)\/\/(?:[^\s/"'`<>]*@)?(?=[^\s/?#@:"'`<>]+(?::\d+)?\\?(?:[/?#][^\s@"'`<>]*)?["'`>](?:[\s,;:)\]}\\]|$))/
-    .source +
-    // The usual form of an address for git has a path after the colon
-    /|(?<=ssh:)\/\/git@(?=[^\s/:@]+:)/.source +
-    /|\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/.source,
+  [
+    // In quotes, also without a login, so that the last form does not look behind the quote
+    /(?<=(?<!\\)(\\{0,9})(["'`])[\w+.-]{0,30}:?)\/\/(?:[^\s/"'`<>\\]*@)?(?=[^\s/?#@:"'`<>\\]+(?::\d+)?(?:[/?#][^\s@"'`<>\\]*)?\1\2(?:[\s,;:)\]}]|$))/,
+    /(?<=<[\w+.-]{0,30}:?)\/\/(?:[^\s/"'`<>\\]*@)?(?=[^\s/?#@:"'`<>\\]+(?::\d+)?(?:[/?#][^\s@"'`<>\\]*)?>(?:[\s,;:)\]}]|$))/,
+    // The address of a repository. Any other path after the colon can be a password.
+    /(?<=ssh:)\/\/git@(?=[^\s/:@\\]+:[^\s/@]+\/[^\s@]{1,300}?\.git(?:#[^\s@]{0,100})?(?:\s|$))/,
+    /\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/,
+  ]
+    .map((form) => form.source)
+    .join('|'),
   'g'
 )
 

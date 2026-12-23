@@ -113,6 +113,25 @@ it('passes only the message, code and status of a thrown object on', async () =>
   expect(logs[0]!.message).toContain('"status":403')
 })
 
+it.each([
+  // Only the quote that opened the address closes it
+  [`{"url":"https://tok')s3cret@h"}`, '{"url":"https://h"}'],
+  [`"https://me:12',s3cret@h"`, '"https://h"'],
+  [`{"url":"https://me:p@ss'),s3cret@h"}`, '{"url":"https://h"}'],
+  ['{"url":"https://me:12\\"\\"s3cret@h"}', '{"url":"https://h"}'],
+  ['{\\"url\\":\\"https://me:12\\"\\"s3cret@h\\"}', '{\\"url\\":\\"https://h\\"}'],
+  ['{\\"url\\":\\"https://me:12",s3cret@h\\"}', '{\\"url\\":\\"https://h\\"}'],
+  // A password after git@, which is no path
+  ['ssh://git@x.com:s3cret@h/a', 'ssh://h/a'],
+  ['git+ssh://git@x.com:s3/cret@h', 'git+ssh://h'],
+  ['git+ssh://git@x.com:a/b s3cret@h', 'git+ssh://h'],
+  ['ssh://git@x.com:s3 cret@h', 'ssh://h'],
+])('passes no login on for %s', (text, shown) => {
+  const { host, sandbox } = capture()
+  sandbox.error(Object.assign(new Error('a'), { stack: text }))
+  expect(host.error).toHaveBeenCalledExactlyOnceWith(shown)
+})
+
 it.each(['scaffold.mjs', 'index.mjs'])('is the same in the published %s', async (file) => {
   const text = await readFile(new URL(`../public/${file}`, import.meta.url), 'utf8')
   expect(text).toContain(CONSOLE_CAPTURE)
