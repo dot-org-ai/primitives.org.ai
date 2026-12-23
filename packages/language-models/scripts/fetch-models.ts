@@ -7,8 +7,8 @@
  * - /api/frontend/v1/catalog/models - The host that serves each model, and its native model ID there.
  *   This address is public but not documented, so it can change without notice.
  *
- * Writes nothing if the native IDs cannot be read, or if a model would lose the one it has.
- * `--allow-lost` accepts the latter.
+ * Writes nothing if the native IDs cannot be read, if a model would lose the one it has, or if more
+ * than a fifth of the known models are missing. `--allow-lost` accepts the last two.
  *
  * Usage: npx tsx scripts/fetch-models.ts [--allow-lost]
  */
@@ -21,6 +21,9 @@ const CATALOG_URL = 'https://openrouter.ai/api/frontend/v1/catalog/models'
 const OUTPUT_PATH = fileURLToPath(new URL('../data/models.js', import.meta.url))
 const HEADER =
   '// Written by scripts/fetch-models.ts. A module and not JSON, because every runtime and bundler can import it.'
+
+/** Models retire, but a list without more than this part of the known ones is probably incomplete */
+const MAX_MISSING = 0.2
 
 export interface Model {
   id: string
@@ -113,11 +116,20 @@ export async function fetchModels(options: {
   const lost = options.current
     .filter(({ id, provider_model_id }) => provider_model_id && offered.has(id) && !native.has(id))
     .map(({ id }) => id)
-  if (lost.length > 0 && !options.allowLost) {
-    throw new Error(
-      `${lost.length} models would lose their native ID: ${lost.join(', ')}. ` +
-        'Run again with --allow-lost if that is right.'
+  const missing = options.current.filter(({ id }) => !offered.has(id)).map(({ id }) => id)
+
+  const problems: string[] = []
+  if (missing.length > options.current.length * MAX_MISSING) {
+    problems.push(
+      `${missing.length} of the ${options.current.length} known models are missing: ` +
+        `${missing.join(', ')}.`
     )
+  }
+  if (lost.length > 0) {
+    problems.push(`${lost.length} models would lose their native ID: ${lost.join(', ')}.`)
+  }
+  if (problems.length > 0 && !options.allowLost) {
+    throw new Error(`${problems.join(' ')} Run again with --allow-lost if that is right.`)
   }
 
   // Newest first
