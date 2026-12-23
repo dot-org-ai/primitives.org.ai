@@ -1371,7 +1371,7 @@ console.log(await lead)
 ```
 
 - **Work that waits for another batch promise** keeps its place. If such work takes all places, it waits forever. Name the other promise in `dependsOn` instead, because that wait takes no place.
-- **End of the process:** on SIGINT or SIGTERM the queue does the work of the batch first, without a time limit. A second signal ends the process at once. With `flushOnExit: false` the queue does not handle signals.
+- **End of the process:** on SIGINT or SIGTERM the queue first does the work of the batch, and waits for batches that run already, without a time limit. A second signal ends the process at once. With `flushOnExit: false` the queue does not handle signals.
 
 #### Rate Limit Patterns by Provider
 

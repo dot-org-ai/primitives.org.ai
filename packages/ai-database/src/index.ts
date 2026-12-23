@@ -711,6 +711,13 @@ export type {
 } from './cascade-orchestrator.js'
 
 // =============================================================================
+// Logging
+// =============================================================================
+
+export { createConsoleLogger, getLogger, noopLogger, setLogger } from './logger.js'
+export type { Logger, LogLevel } from './logger.js'
+
+// =============================================================================
 // DBProvider Port — SVO-shaped contract with declared capability tiers
 // =============================================================================
 // Per ADR-0003: Tier 1+2 are universal (shape unchanged from `schema/provider`);

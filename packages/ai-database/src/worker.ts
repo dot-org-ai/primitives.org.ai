@@ -3882,8 +3882,9 @@ export class DatabaseDO extends DurableObjectBase {
     try {
       await this.generateEmbeddingForEntity(entityType, entityId, data)
     } catch (error) {
+      // Without the ID, because warnings go to the console, and an ID can be personal data
       logWarn(
-        `No embedding stored for ${entityType}/${entityId}:`,
+        `No embedding stored for a record of ${entityType}:`,
         thrownError(error, 'The AI binding')
       )
     }
@@ -3967,7 +3968,7 @@ export class DatabaseDO extends DurableObjectBase {
   ): Promise<{ made: number; errors: number }> {
     let made = 0
     let failures = 0
-    let firstFailure: { id: string; error: unknown } | undefined
+    let firstFailure: { error: unknown } | undefined
 
     for (let i = 0; i < ids.length && failures < failuresInARow; i += EMBEDDINGS_PER_REQUEST) {
       const records: { id: string; text: string }[] = []
@@ -3999,7 +4000,7 @@ export class DatabaseDO extends DurableObjectBase {
           failures = 0
         } catch (error) {
           failures++
-          firstFailure ??= { id, error }
+          firstFailure ??= { error }
           this.deleteOldEmbedding(entityType, id, text)
           this.refusedTexts.set(`${entityType}/${id}`, {
             hash: this.hashContent(text),
@@ -4017,7 +4018,7 @@ export class DatabaseDO extends DurableObjectBase {
           ? 'could not be embedded'
           : 'have no embedding of the model, so a search by meaning does not find them'
       logWarn(
-        `Records of ${entityType} that ${problem}: ${errors}. The first that failed is ${firstFailure.id}:`,
+        `Records of ${entityType} that ${problem}: ${errors}. The first error:`,
         thrownError(firstFailure.error, 'The AI binding')
       )
     }

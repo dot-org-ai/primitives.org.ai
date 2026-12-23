@@ -15,8 +15,6 @@ import {
   type BatchScheduler,
 } from './durable-promise.js'
 import { outsideContext } from './execution-context.js'
-import { logError, logInfo } from './logger.js'
-import { thrownError } from '@org.ai/types'
 
 // =============================================================================
 // Types
@@ -45,7 +43,7 @@ export interface ExecutionQueueOptions {
 
   /**
    * Flush when the process ends (default true). On SIGINT or SIGTERM the process then ends when the
-   * work of the batch has ended. There is no time limit: a second signal ends it at once.
+   * work of all batches has ended. There is no time limit: a second signal ends it at once.
    */
   flushOnExit?: boolean
 }
@@ -77,9 +75,8 @@ export interface BatchSubmission {
 /**
  * Provider interface for batch submission
  *
- * Not finished: the queue submits the requests without their arguments and does not read the results
- * back, so the promises of a submitted batch stay pending. Without a provider for their method, or if
- * it refuses the batch, the queue does the work itself.
+ * Not finished: `registerProvider()` refuses one with `supportsBatch: true`, and the queue does the work of
+ * every promise itself.
  */
 export interface BatchProvider {
   /** Provider name */
@@ -178,10 +175,6 @@ interface QueueItem {
  *   batchWindow: 60000, // 1 minute
  * })
  *
- * // Register batch providers
- * queue.registerProvider(openaiProvider)
- * queue.registerProvider(claudeProvider)
- *
  * // Queue operations
  * queue.enqueue(durablePromise)
  *
@@ -198,6 +191,8 @@ export class ExecutionQueue implements BatchScheduler {
   private batchTimer: ReturnType<typeof setTimeout> | null = null
   /** Promises that are not in the batch yet, because their store still saves them */
   private readonly joining = new Set<Promise<void>>()
+  /** The batches whose work has not ended */
+  private readonly running = new Set<Promise<void>>()
   private completedCount = 0
   private failedCount = 0
   private isProcessing = false
@@ -239,6 +234,8 @@ export class ExecutionQueue implements BatchScheduler {
     if (this.options.flushOnExit && typeof process !== 'undefined') {
       const exitHandler = async () => {
         await this.flush()
+        // flush() does not wait for a batch that runs already
+        while (this.running.size > 0) await Promise.allSettled(this.running)
       }
 
       let isEnding = false
@@ -261,9 +258,16 @@ export class ExecutionQueue implements BatchScheduler {
   // ===========================================================================
 
   /**
-   * Register a batch provider
+   * Register a provider. One with `supportsBatch: true` is refused: the queue cannot send the arguments
+   * of a promise in a batch, or read the results back, so the promise would never end.
    */
   registerProvider(provider: BatchProvider): void {
+    if (provider.supportsBatch) {
+      throw new Error(
+        `Cannot register ${provider.name}: batches of a provider are not supported yet, so its promises ` +
+          'would never get a result. Without it, the queue does the work of each promise itself.'
+      )
+    }
     this.providers.set(provider.name, provider)
   }
 
@@ -324,7 +328,7 @@ export class ExecutionQueue implements BatchScheduler {
     this.batchTimer = outsideContext(() =>
       setTimeout(async () => {
         this.batchTimer = null
-        await this.flush()
+        await this.runBatch()
       }, this.options.batchWindow)
     )
   }
@@ -362,16 +366,19 @@ export class ExecutionQueue implements BatchScheduler {
   // ===========================================================================
 
   /**
-   * Do the work of all promises made before, or submit it to their batch provider. Returns when the
-   * work is done or submitted.
+   * Do the work of all promises made before. Returns when it is done. One with a `deferUntil` that is
+   * still to come is not in the batch yet. It does not wait for a batch that runs already, so work can
+   * call it.
    *
    * At most `concurrency.standard` of them work at the same time. Work that waits for another batch
    * promise keeps its place, so if such work takes all places, it can wait forever. Name the other
    * promise in `dependsOn` instead: that wait takes no place.
    */
   async flush(): Promise<void> {
+    // First those that are ready, because a store can take long to save another, or never answer
+    const ready = this.runBatch()
     await Promise.allSettled(this.joining)
-    await this.runBatch()
+    await Promise.all([ready, this.runBatch()])
   }
 
   private async runBatch(): Promise<void> {
@@ -386,79 +393,16 @@ export class ExecutionQueue implements BatchScheduler {
 
     if (batchItems.length === 0) return
 
-    // Group by method/provider
-    const groups = this.groupByProvider(batchItems)
-
-    // Submit each group to its provider
-    const submissions = await Promise.all(
-      Array.from(groups.entries()).map(async ([providerName, items]) => {
-        const provider = this.providers.get(providerName)
-        if (!provider) {
-          // Fallback to standard execution if no provider
-          return this.executeFallback(items)
-        }
-
-        return this.submitToBatchProvider(provider, items)
-      })
-    )
-
-    // Wait for all batch results
-    await Promise.all(
-      submissions.map((submission) => {
-        if (submission && 'batchId' in submission) {
-          return this.pollBatchCompletion(submission)
-        }
-        return Promise.resolve()
-      })
-    )
-  }
-
-  private groupByProvider(items: QueueItem[]): Map<string, QueueItem[]> {
-    const groups = new Map<string, QueueItem[]>()
-
-    for (const item of items) {
-      // Determine provider from method prefix
-      const providerName = this.getProviderFromMethod(item.promise.method)
-      const existing = groups.get(providerName) || []
-      existing.push(item)
-      groups.set(providerName, existing)
-    }
-
-    return groups
-  }
-
-  private getProviderFromMethod(method: string): string {
-    // Extract provider from method like 'openai.chat' -> 'openai'
-    const parts = method.split('.')
-    return parts[0] || 'default'
-  }
-
-  private async submitToBatchProvider(
-    provider: BatchProvider,
-    items: QueueItem[]
-  ): Promise<BatchSubmission | null> {
-    if (!provider.supportsBatch) {
-      await this.executeFallback(items)
-      return null
-    }
-
-    const requests: BatchRequest[] = items.map((item) => ({
-      customId: crypto.randomUUID(),
-      actionId: item.promise.actionId,
-      method: item.promise.method,
-      params: {}, // Would need to extract from promise
-    }))
-
+    const batch = this.execute(batchItems)
+    this.running.add(batch)
     try {
-      return await provider.submitBatch(requests)
-    } catch (error) {
-      logError(`Batch submission failed for ${provider.name}:`, thrownError(error, 'The batch'))
-      await this.executeFallback(items)
-      return null
+      await batch
+    } finally {
+      this.running.delete(batch)
     }
   }
 
-  private async executeFallback(items: QueueItem[]): Promise<void> {
+  private async execute(items: QueueItem[]): Promise<void> {
     await Promise.all(
       items.map(async ({ promise }) => {
         await promise.run((work) => this.semaphores.standard.run(work))
@@ -468,14 +412,6 @@ export class ExecutionQueue implements BatchScheduler {
         )
       })
     )
-  }
-
-  private async pollBatchCompletion(submission: BatchSubmission): Promise<void> {
-    // This would be implemented by the specific provider
-    // For now, just log
-    logInfo(`Batch ${submission.batchId} submitted with ${submission.count} requests`)
-
-    // In production, this would poll getBatchStatus and stream results
   }
 
   // ===========================================================================

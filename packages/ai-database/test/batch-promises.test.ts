@@ -1,8 +1,14 @@
 /** DurablePromises with priority `batch`: the scheduler must run their work */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClickHouseDurableProvider } from '../src/durable-clickhouse.js'
-import { DurablePromise, getCurrentContext, withContext } from '../src/durable-promise.js'
-import { createExecutionQueue, type BatchProvider } from '../src/execution-queue.js'
+import {
+  DurablePromise,
+  getCurrentContext,
+  setBatchScheduler,
+  withContext,
+  type DurableActionStore,
+} from '../src/durable-promise.js'
+import { createExecutionQueue } from '../src/execution-queue.js'
 import { createMemoryProvider } from '../src/memory-provider.js'
 
 const later = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -131,6 +137,49 @@ describe('batch promises in an ExecutionQueue', () => {
     }
   })
 
+  it('lets the work of a running batch end before the process does', async () => {
+    const on = vi.spyOn(process, 'on').mockReturnValue(process)
+    const exit = vi.spyOn(process, 'exit').mockReturnValue(undefined as never)
+    try {
+      queue = createExecutionQueue()
+      const handlers = new Map(on.mock.calls as unknown as [string, () => void][])
+      const provider = createMemoryProvider()
+      let end = () => {}
+      const promise = make(provider, () => new Promise<void>((resolve) => (end = resolve)))
+      const running = queue.flush()
+      await later(5)
+      // Another flush() returns before that work ends, so that work can call it
+      await queue.flush()
+      expect(promise.status).toBe('active')
+
+      handlers.get('SIGTERM')!()
+      await later(10)
+      expect(exit).not.toHaveBeenCalled()
+      end()
+      await running
+      await later(5)
+      expect(exit).toHaveBeenCalledOnce()
+      expect((await provider.getAction(promise.actionId))?.status).toBe('completed')
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
+  it.each(['window', 'flush'])('runs the others if a store never answers: %s', async (start) => {
+    queue = open(start === 'window' ? 20 : 60_000)
+    const store = hanging()
+    make(store)
+    const promises = [make(), make(store)]
+    await later(5)
+    if (start === 'flush') void queue.flush()
+    expect(await Promise.all(promises)).toEqual([1, 1])
+    // Those saved later get a window of their own
+    const next = make()
+    await later(5)
+    if (start === 'flush') void queue.flush()
+    expect(await next).toBe(1)
+  })
+
   it('waits for dependencies without taking the place of the work they need', async () => {
     queue = open()
     const provider = createMemoryProvider()
@@ -162,40 +211,35 @@ describe('batch promises in an ExecutionQueue', () => {
     expect(order).toEqual(['free', 'after', 'after'])
   })
 
-  it('runs them itself if the batch provider refuses them or has no batches', async () => {
+  it('does the work itself for a provider without batches', async () => {
     queue = open()
-    const provider = (name: string, supportsBatch: boolean): BatchProvider => ({
-      name,
-      supportsBatch,
+    queue.registerProvider({
+      name: 'test',
+      supportsBatch: false,
       supportsFlex: false,
-      submitBatch: async () => {
-        throw new Error('refused')
-      },
-      getBatchStatus: async () => {
-        throw new Error('not used')
-      },
+      submitBatch: () => Promise.reject(new Error('not used')),
+      getBatchStatus: () => Promise.reject(new Error('not used')),
       async *streamResults() {},
     })
-    queue.registerProvider(provider('refuses', true))
-    queue.registerProvider(provider('none', false))
-    const promises = ['refuses.a', 'none.a'].map(
-      (method) =>
-        new DurablePromise({
-          method,
-          priority: 'batch',
-          provider: createMemoryProvider(),
-          executor: async () => method,
-        })
-    )
+    const promise = make()
     await later(5)
     await queue.flush()
-    expect(await Promise.all(promises)).toEqual(['refuses.a', 'none.a'])
+    expect(await promise).toBe(1)
   })
 })
 
+/** Saves its first action never, and the others at once */
+function hanging() {
+  const provider = createMemoryProvider()
+  const create = provider.createAction.bind(provider)
+  let calls = 0
+  provider.createAction = (...given) => (calls++ ? create(...given) : new Promise<never>(() => {}))
+  return provider
+}
+
 describe('batch promises in ClickHouseDurableProvider', () => {
   type Row = Record<string, unknown>
-  function open(namespace: string) {
+  function open(namespace: string, batch = 1000, batchWindow = 60_000) {
     const rows = new Map<string, Row>()
     let isAway = false
     let delays: number[] = []
@@ -215,6 +259,8 @@ describe('batch promises in ClickHouseDurableProvider', () => {
         close: async () => {},
       },
       namespace,
+      concurrency: { batch },
+      batchWindow,
       autoRecover: false,
     })
     return {
@@ -258,6 +304,49 @@ describe('batch promises in ClickHouseDurableProvider', () => {
     })
     await provider.close()
     expect(rows.get(promise.actionId)).toMatchObject({ status: 'completed', batchTotal: 1 })
+  })
+
+  it.each(['window', 'flush'])('runs the others if a store never answers: %s', async (start) => {
+    const { provider } = open('a', 1000, start === 'window' ? 20 : 60_000)
+    const make = (store: DurableActionStore, executor: () => Promise<unknown>) =>
+      new DurablePromise({ method: 'test.work', priority: 'batch', provider: store, executor })
+    make(hanging(), async () => 'never')
+    // A store that is no scheduler itself uses the one of the process
+    const promises = [createMemoryProvider(), provider].map((store) => make(store, async () => 1))
+    await later(5)
+    if (start === 'flush') void provider.flush()
+    expect(await Promise.all(promises)).toEqual([1, 1])
+    setBatchScheduler(null)
+  })
+
+  it('waits in close() for a running batch', async () => {
+    const { provider, rows } = open('a')
+    const make = (executor: () => Promise<unknown>) =>
+      provider.createPromise({ method: 'test.work', priority: 'batch', executor })
+    const slow = make(() => later(30))
+    const running = provider.flush()
+    await later(5)
+    await provider.close()
+    expect(rows.get(slow.actionId)).toMatchObject({ status: 'completed' })
+    await running
+  })
+
+  // Two of them, which would also wait for each other, and for a place if there is only one
+  it.each([1, 1000])('does not hang if work calls close(), with %i places', async (places) => {
+    const { provider } = open('a', places)
+    const make = (executor: () => Promise<unknown>) =>
+      provider.createPromise({ method: 'test.work', priority: 'batch', executor })
+    let last: DurablePromise<unknown> | undefined
+    const closing = [1, 2].map((n) =>
+      make(async () => {
+        await later(5)
+        if (n === 1) last = make(async () => 'last')
+        await provider.close()
+        return n
+      })
+    )
+    await provider.flush()
+    expect(await Promise.all([...closing, last])).toEqual([1, 2, 'last'])
   })
 
   it('does not write back an old row over a cancel()', async () => {

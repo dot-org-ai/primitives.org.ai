@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 vi.mock('../src/async-local.js', () => ({ asyncLocal: () => ({ storage: null }) }))
 
 import {
+  ClickHouseDurableProvider,
   createMemoryProvider,
   DurablePromise,
   getCurrentContext,
@@ -136,6 +137,31 @@ describe('withContext() without AsyncLocalStorage', () => {
       await Promise.all(calls)
     })
     expect(await saved(own)).toEqual([['of.x', 'x']])
+  })
+
+  it('does not hang when the work of a batch closes its store', async () => {
+    const provider = new ClickHouseDurableProvider({
+      executor: {
+        query: async () => [],
+        insert: async () => {},
+        command: async () => {},
+        close: async () => {},
+      },
+      autoRecover: false,
+    })
+    const promise = new DurablePromise({
+      method: 'of.x',
+      provider: createMemoryProvider(),
+      actor: 'x',
+      priority: 'batch',
+      executor: async () => {
+        await later(5)
+        await provider.close()
+        return 'closed'
+      },
+    })
+    await provider.flush()
+    expect(await promise).toBe('closed')
   })
 
   it('ends the context when the work throws, at once or later', async () => {
