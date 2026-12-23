@@ -12,6 +12,7 @@ import { transformModuleCode } from './code-transforms.js'
 import { generateSDKCode, generateShouldCode } from './sdk-generator.js'
 import { generateTestFrameworkCode, generateTestRunnerCode } from './test-generator.js'
 import { SANDBOX_ENV_FUNCTION, facetEnvSource } from '../facets.js'
+import { SDK_BINDING_KEY } from '../shared.js'
 
 /**
  * Which test runner the generated worker uses for `/execute`.
@@ -419,6 +420,7 @@ ${script}
 
 export default {
   fetch(request, __env__) {
+    ${sdkConfig ? `__sdkHost__ = __env__[${JSON.stringify(SDK_BINDING_KEY)}] ?? null;` : ''}
     return __handleRequest__(request, ${SANDBOX_ENV_FUNCTION}(__env__)${
     embedded ? '' : ', __env__.TEST'
   });

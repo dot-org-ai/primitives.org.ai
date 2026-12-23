@@ -10,6 +10,9 @@ import type { SDKConfig } from '../types.js'
 
 /**
  * Generate SDK code for injection into sandbox
+ *
+ * A token in `config` becomes a part of the code, which the script can read. `evaluate()` passes
+ * none: its host adds them (see `../sdk-credential.ts`).
  */
 export function generateSDKCode(config: SDKConfig = {}): string {
   const code =
@@ -33,6 +36,9 @@ const __thrown__ = (value) => {
  * and with an old compatibility date also in `authorization`. The body must be a text.
  */
 const SAME_HOST_FETCH = `
+// The binding that adds the token, when evaluate() has one. Set with each request.
+let __sdkHost__ = null;
+const __sdkFetch__ = (to, init) => __sdkHost__ ? __sdkHost__.fetch(to, init) : fetch(to, init);
 const __sameHostFetch__ = async (address, init, setting, send = fetch) => {
   let url = new URL(address);
   let request = { ...init, redirect: 'manual' };
@@ -798,7 +804,7 @@ const __aiGateway__ = {
     if (__SDK_CONFIG__.aiGatewayToken) {
       headers['cf-aig-authorization'] = 'Bearer ' + __SDK_CONFIG__.aiGatewayToken;
     }
-    const send = (to, init) => fetch(to, init).catch((error) => {
+    const send = (to, init) => __sdkFetch__(to, init).catch((error) => {
       throw new Error('AI Gateway: no answer from ' + new URL(to).origin + ': ' + error.message, { cause: error });
     });
     const response = await __sameHostFetch__(url, {
@@ -2436,7 +2442,7 @@ const __rpc__ = {
       method: 'POST',
       headers,
       body: JSON.stringify({ method: 'do', path, args: serializedArgs })
-    }, 'rpcUrl');
+    }, 'rpcUrl', __sdkFetch__);
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));

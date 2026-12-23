@@ -462,6 +462,11 @@ describe('evaluate', () => {
       await expect(buildWorkerCode({ script: '1', outboundRpc: () => null })).rejects.toThrow(
         OUTBOUND_GATEWAY_UNAVAILABLE_ERROR
       )
+      // Nor does the token of the SDK go into the worker instead
+      const sdk = { aiGatewayUrl: 'https://gate.test', aiGatewayToken: 'made-up' }
+      await expect(buildWorkerCode({ script: '1', sdk })).rejects.toThrow(
+        OUTBOUND_GATEWAY_UNAVAILABLE_ERROR
+      )
       // ... and evaluate() reports it as an error result, before any load
       const loader: WorkerLoader = {
         get: () => {

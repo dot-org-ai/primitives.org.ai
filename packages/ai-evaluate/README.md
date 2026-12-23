@@ -317,8 +317,8 @@ With `sdk: true`, the script has its own `db`, `on`, `send`, `queue`, `actions`,
   AI Gateway, and throw without it. They also throw when the gateway fails or gives no usable answer.
   A login in the address (`https://user:password@…`) is refused, because it would not be sent: use
   `aiGatewayToken`. A redirect to another host is refused too, so set the final address.
-- The code in the sandbox can read `aiGatewayToken` and `token`: see
-  [What the code can read](#what-the-code-can-read).
+- With `aiGatewayToken` or `token`, your Worker must export `OutboundGateway`, which adds it: see
+  [What the code can read](#what-the-code-can-read). Without the export, the evaluation fails.
 - `ai.classify()` throws when the model names none of the labels, or more than one.
 - `ai.extract()` throws when the answer is not JSON. It does not check the JSON against the schema.
 - `db.generate()` and `actor().send()` throw, because the local SDK does not have them.
@@ -497,8 +497,8 @@ spec into an isolate:
 | `'cached'`          | `loader.get(workerCodeId(spec), factory)` | Identical specs share one isolate, and its module-scope state. Dynamic Workers are billed per unique worker per day, so this is the opt-in cost control for code that is safe to re-enter. The isolate keeps the `env`, `bindings` and `tails` of the call that loaded it (none is part of the id): a later call with the same spec but other values is served by that isolate, and its own values are ignored. Do not pass per-caller secrets or stubs with `'cached'`. |
 
 `workerCodeId(spec)` content-addresses the spec - `mainModule`, `modules`,
-`compatibilityDate`, `compatibilityFlags`, `allowExperimental`, `limits`, and
-whether outbound fetch is blocked - with SHA-256. Bindings (`env`, `tails`, a `globalOutbound`
+`compatibilityDate`, `compatibilityFlags`, `allowExperimental`, `limits`,
+whether outbound fetch is blocked, and the token of `sdk` - with SHA-256. Bindings (`env`, `tails`, a `globalOutbound`
 service) never change the id, so the same code with different bindings is still
 one unique worker. What must not be shared across callers goes into `modules`
 instead, where it is hashed: the fetch allowlist as `outbound.json`, and with a
@@ -985,8 +985,7 @@ console.log(result.value) // 7
 The code in the sandbox runs next to the clients of `sdk`, in the same scope. **Whatever you pass to
 `evaluate()`, it can read, and send away if it has network access:**
 
-- **The tokens of `sdk`: `aiGatewayToken` and `token`**, and the addresses `aiGatewayUrl` and `rpcUrl`.
-  This also holds for `sdk` of a REPL session.
+- **The addresses in `sdk`: `aiGatewayUrl` and `rpcUrl`.** Not the tokens: see below.
 - **All values in `env` and `bindings`.** An RPC stub does not show its code, but the script can call
   each of its methods.
 - **The text of `module`, `tests`, `script` and `modules`**, and the hosts of a `fetch` allowlist.
@@ -996,9 +995,20 @@ The code in the sandbox runs next to the clients of `sdk`, in the same scope. **
 It does not get the environment variables of the Worker or the Node process that calls `evaluate()`,
 or the headers of a request there. `auth` of a REPL session is not passed on.
 
-For code that others wrote or that a model wrote, leave the tokens out. If the code needs `ai`, give a
-token of its own that can do nothing else, with a limit on what it can spend. For other secrets, pass
-an RPC stub in `bindings` that does only what the code may do.
+**The tokens of `sdk`, `aiGatewayToken` and `token`, stay on the host.** The `OutboundGateway` of the
+host adds them to the requests of the SDK:
+
+- It takes only what `ai` and the RPC client send: a POST to their own addresses under `aiGatewayUrl`,
+  or to `rpcUrl` + `/rpc`. Headers that the script adds are not sent.
+- It follows no redirect to another host, and leaves the token out of the answer if a server repeats it.
+- `fetch()` of the script to the same address gets no token.
+- The `fetch` option holds for these requests too, so with an allowlist, name the host of the gateway.
+  `outboundRpc` sees them with the token, because it is your code on the host.
+
+The code can still use the tokens: it can spend money with `ai`, and call all that `token` allows. For
+code that others wrote or that a model wrote, give a token of its own, with a limit. For other secrets,
+pass an RPC stub in `bindings` that does only what the code may do. The builders of
+`ai-evaluate/static` have no host: a token that you give them is in the code, where it can be read.
 
 ### Network Access Control
 
@@ -1045,7 +1055,7 @@ every subdomain and `example.com` itself. The gateway forwards with
 the sandbox's own `fetch()` - through the gateway again - never by the
 gateway: the allowlist applies to every hop.
 
-An allowlist (and `outboundRpc`) is served by the **`OutboundGateway`
+An allowlist (and `outboundRpc`, and a token in `sdk`) is served by the **`OutboundGateway`
 entrypoint of the host worker** - the Worker that calls `evaluate()`. Its main
 module must export it (`export { OutboundGateway } from 'ai-evaluate/worker'`)
 and run on a compatibility date of `2025-11-17` or later, so `evaluate()` can

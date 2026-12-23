@@ -8,6 +8,20 @@
 import type { EvaluateResult, WorkerCode } from './types.js'
 
 /**
+ * The key under which the loaded worker gets the binding that sends the requests of the SDK with
+ * their token (see `./sdk-credential.ts`). Reserved, like `TEST`.
+ */
+export const SDK_BINDING_KEY = '__ai_evaluate_sdk__'
+
+/** The token of each such binding, for the ID of the worker. The binding does not tell it. */
+const tokens = new WeakMap<object, string>()
+
+/** Note the token of a binding, so that a `'cached'` worker is never reused with another token */
+export function noteToken(binding: object, token: string): void {
+  tokens.set(binding, token)
+}
+
+/**
  * Compatibility date for dynamic workers (2026)
  */
 export const COMPATIBILITY_DATE = '2026-01-01'
@@ -391,10 +405,16 @@ function workerIdentity(spec: WorkerCode) {
  * (`SANDBOX_JSON_MODULE`) - a `'cached'` isolate whose env holds sandbox A's
  * `SandboxHost` stub is never handed sandbox B's script.
  *
+ * The token of `sdk` must not be in `modules`, which the sandbox can read. It counts through the
+ * binding that has it (`noteToken`).
+ *
  * Uses a stable (sorted-key) JSON serialization hashed with SHA-256.
  */
-export const workerCodeId = (spec: WorkerCode): string =>
-  `sandbox-${sha256(stableStringify(workerIdentity(spec)))}`
+export const workerCodeId = (spec: WorkerCode): string => {
+  const binding = spec.env?.[SDK_BINDING_KEY]
+  const token = Object(binding) === binding ? tokens.get(binding as object) : undefined
+  return `sandbox-${sha256(stableStringify({ ...workerIdentity(spec), token }))}`
+}
 
 /**
  * Create an error result with consistent structure

@@ -113,7 +113,7 @@ it('goes on with a GET without a body where fetch() does', async () => {
 it('ends when a host redirects in a circle', async () => {
   redirect = { status: 307, location: '/from' }
   const { error } = await run("return ai.generate('Hi')", 'local')
-  expect(error).toBe(`${new URL(hostUrl).host} redirects too many times`)
+  expect(error).toContain(`${new URL(hostUrl).host} redirects too many times`)
   expect(calls).toHaveLength(6)
 })
 

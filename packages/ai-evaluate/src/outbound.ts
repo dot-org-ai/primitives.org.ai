@@ -22,13 +22,14 @@
  */
 
 import type { EvaluateOptions } from './types.js'
+import { sendForSdk, type SdkCredential } from './sdk-credential.js'
 import { isDomainAllowed } from './shared.js'
 import { loopbackExport } from './loopback.js'
 import { INVALID_FETCH_ERROR, isFetchConfig, ValidationError } from './validation.js'
 
 /**
  * Name of the entrypoint the host worker's main module must export for
- * `fetch: string[]` and `outboundRpc` to work: `ctx.exports.OutboundGateway`.
+ * `fetch: string[]`, `outboundRpc` and the tokens of `sdk` to work: `ctx.exports.OutboundGateway`.
  */
 export const OUTBOUND_GATEWAY_EXPORT = 'OutboundGateway'
 
@@ -45,7 +46,7 @@ export const OUTBOUND_JSON_MODULE = 'outbound.json'
  * export it (or runs on a compatibility date without `ctx.exports`).
  */
 export const OUTBOUND_GATEWAY_UNAVAILABLE_ERROR =
-  'fetch allowlist and outboundRpc need the OutboundGateway entrypoint of the host worker: ' +
+  'fetch allowlist, outboundRpc and the tokens in sdk need the OutboundGateway entrypoint of the host worker: ' +
   "add `export { OutboundGateway } from 'ai-evaluate/worker'` to the main module of the Worker " +
   'that calls evaluate() (compatibility date 2025-11-17 or later, for ctx.exports); ' +
   'the local host of ai-evaluate/node exports it already'
@@ -95,6 +96,8 @@ export interface OutboundGatewayProps {
   allowlist: string[] | null
   /** Registry id of the host-side `outboundRpc` interceptor, when one is set */
   interceptor?: string
+  /** The token of `sdk`: the gateway then takes only requests of the SDK, and adds it */
+  credential?: SdkCredential
 }
 
 /**
@@ -196,7 +199,13 @@ export function gatewayFromProps(props: OutboundGatewayProps): OutboundGateway {
     interceptor = interceptors.get(props.interceptor)
     if (!interceptor) throw new Error(INTERCEPTOR_UNAVAILABLE_ERROR)
   }
-  return createOutboundGateway(props.allowlist, interceptor)
+  const gateway = createOutboundGateway(props.allowlist, interceptor)
+  const { credential } = props
+  if (!credential) return gateway
+  return {
+    fetch: async (input, init) =>
+      sendForSdk(credential, new Request(input, init), (request) => gateway.fetch(request)),
+  }
 }
 
 /**
