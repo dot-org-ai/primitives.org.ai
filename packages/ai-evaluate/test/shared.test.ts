@@ -559,9 +559,26 @@ describe('publicText', () => {
       'https://proxy.test/https://npm.test/a',
     ],
     ['https://me:s3cret%40npm.test/a', 'https://npm.test/a'],
-    ['https://me:s3c@cret@npm.test/a', 'https://npm.test/a'],
-    ['https://me:s3/cret@npm.test/a', '(address)'],
-    ['https://me:s3#cret@npm.test/a', '(address)'],
+    ['https://me:s3c@cret@npm.test/a now', 'https://(address) now'],
+    ['https://me:s3c@c"r et@npm.test/a now', 'https://(address) now'],
+    ['https://me:s3cret@npm.test/@scope/a', 'https://npm.test/@scope/a'],
+    ['https://me:s3/cret@npm.test/a', 'https://npm.test/a'],
+    ['https://me:s3#cret@npm.test/a', 'https://npm.test/a'],
+    ['https:/me:s3cret@npm.test/a', 'https:/npm.test/a'],
+    ['https%3A%2Fme%3As3cret%40npm.test%2Fa', 'https:/npm.test/a'],
+    ['https:/s3cret@npm.test/a', 'https:/npm.test/a'],
+    ['https://me:s3"cret@npm.test/a', 'https://npm.test/a'],
+    ['https://me:s3<cret@npm.test/a', 'https://npm.test/a'],
+    ['https://me:s3>cret@npm.test/a', 'https://npm.test/a'],
+    ['https://me:s3 cret@npm.test/a', 'https://npm.test/a'],
+    ['https://me:s3%20c%22ret@npm.test/a', 'https://npm.test/a'],
+    ['https://me:12 34"5@npm.test/a', 'https://npm.test/a'],
+    ['https://me:12345@npm.test/a', 'https://npm.test/a'],
+    ['https://s3cret@npm.test/a', 'https://npm.test/a'],
+    ['https://npm.test/a?token=s3"cret end', 'https://npm.test/a end'],
+    ['https://npm.test:443: 404 for "@scope/name"', 'https://npm.test:443: 404 for "@scope/name"'],
+    ['https://npm.test/a: 404 for @scope/name', 'https://npm.test/a: 404 for @scope/name'],
+    ['at C:/a/b and file:///a/b.js:1:2', 'at C:/a/b and file:///a/b.js:1:2'],
     ['https:\\\\me:s3cret@npm.test/a', 'https://npm.test/a'],
     ['http://[::1]:80/a?s3cret', 'http://[::1]:80/a'],
     [
@@ -571,4 +588,45 @@ describe('publicText', () => {
     ['no address: a/b, 1.0.0 // 50%', 'no address: a/b, 1.0.0 // 50%'],
     ['one\r\ntwo\u001b[31mred\u2028three\u202efour', 'one two [31mred three four'],
   ])('shows %j as %j', (text, shown) => expect(publicText(text)).toBe(shown))
+
+  it.each([
+    ['letters', 'a'],
+    ['slashes', '/'],
+    ['addresses', '//'],
+    ['addresses in addresses', '//a'],
+    ['user names', '//a:'],
+    ['user names with a password', '//a:b@'],
+    ['colons', ':/'],
+    ['escapes', '%25'],
+    ['escaped addresses', '%2525252F'],
+    ['line breaks', '\n'],
+  ])('is quick with a megabyte of %s, and short', (_name, part) => {
+    const start = performance.now()
+    const shown = publicText(part.repeat(2 ** 20 / part.length))
+    expect(performance.now() - start).toBeLessThan(500)
+    expect(shown.length).toBeLessThanOrEqual(2100)
+  })
+
+  it('shows no part of a secret, wherever it cuts the text', () => {
+    for (const address of [
+      'https://user:s3cret-s3cret@npm.test/a',
+      'https://s3cret-s3cret@npm.test/a',
+      'https://user:s3cret "s3cret@npm.test/a',
+      'https://user:12345678@npm.test/a',
+      'https://user:123 45@npm.test/a',
+      'https://user:12"345@npm.test/a',
+      'https%3A%2F%2Fuser%3As3cret%40npm.test%2Fa',
+      'https://npm.test/a?token=s3cret-s3cret',
+    ]) {
+      for (let before = 1900; before < 2001; before++) {
+        const shown = publicText('-'.repeat(before) + ' ' + address + ' '.repeat(2000))
+        expect(shown).not.toMatch(/s3|cret|12/)
+      }
+    }
+  })
+
+  it('says that it cut a text', () => {
+    expect(publicText('a'.repeat(2000))).toBe('a'.repeat(2000))
+    expect(publicText('a'.repeat(2001))).toBe('a'.repeat(2000) + '…')
+  })
 })
