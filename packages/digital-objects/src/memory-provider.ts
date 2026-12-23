@@ -47,16 +47,22 @@ function effectiveLimit(requestedLimit?: number): number {
   return Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT)
 }
 
-/** The things whose fields equal those in `where` */
-function matchingWhere<T>(things: Thing<T>[], where?: Record<string, unknown>): Thing<T>[] {
-  if (!where) return things
+/** The things or actions whose fields equal those in `where` */
+function matchingWhere<Item extends { data?: unknown }>(
+  items: Item[],
+  where?: Record<string, unknown>
+): Item[] {
+  if (!where) return items
   // Use Object.getOwnPropertyNames to also catch __proto__ which is not enumerable with Object.keys
   const keys = Object.getOwnPropertyNames(where)
   // Validate all field names before filtering
   for (const key of keys) validateWhereField(key)
-  return things.filter(({ data }) =>
-    keys.every((key) => (data as Record<string, unknown>)[key] === where[key])
-  )
+  return items.filter(({ data }) => {
+    const fields = (data ?? {}) as Record<string, unknown>
+    return keys.every(
+      (key) => (Object.hasOwn(fields, key) ? fields[key] : undefined) === where[key]
+    )
+  })
 }
 
 /** The records from the offset to the limit, with safety bounds */
@@ -66,8 +72,8 @@ function paged<Item>(items: Item[], options?: ListOptions): Item[] {
 }
 
 /** Applies `where`, then the order, the offset and the limit */
-function selected<T>(things: Thing<T>[], options?: ListOptions): Thing<T>[] {
-  const results = matchingWhere(things, options?.where)
+function selected<Item extends { data?: unknown }>(items: Item[], options?: ListOptions): Item[] {
+  const results = matchingWhere(items, options?.where)
   return paged(
     options?.orderBy ? sortByField(results, options.orderBy, options.order) : results,
     options
@@ -443,8 +449,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
       results = results.filter((a) => statuses.includes(a.status))
     }
 
-    const offset = Math.max(0, options?.offset ?? 0)
-    return results.slice(offset, offset + effectiveLimit(options?.limit))
+    return selected(results, options)
   }
 
   async deleteAction(id: string): Promise<boolean> {
@@ -478,7 +483,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     }
 
     // Use batch query instead of N individual get() calls (fixes N+1 pattern)
-    return paged(await this.getMany<T>([...relatedIds]), options)
+    return selected(await this.getMany<T>([...relatedIds]), options)
   }
 
   private matchingEdges(id: string, verb: string | undefined, direction: Direction): Action[] {
@@ -497,7 +502,7 @@ export class MemoryProvider implements DigitalObjectsProvider {
     options?: ListOptions
   ): Promise<Action<T>[]> {
     const validDirection = validateDirection(direction)
-    return paged(this.matchingEdges(id, verb, validDirection) as Action<T>[], options)
+    return selected(this.matchingEdges(id, verb, validDirection) as Action<T>[], options)
   }
 
   // ==================== Batch Operations ====================

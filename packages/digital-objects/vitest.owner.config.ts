@@ -35,6 +35,7 @@ export default defineWorkersConfig({
       'test/unrelating.integration.ts',
       'test/verbs.integration.ts',
       'test/sorting.integration.ts',
+      'test/selecting.integration.ts',
       'test/removing.integration.ts',
       'test/searching.integration.ts',
       'test/limits.integration.ts',

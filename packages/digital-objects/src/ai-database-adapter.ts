@@ -22,17 +22,6 @@ export interface SearchOptions extends ListOptions {
   fields?: string[]
 }
 
-export interface SemanticSearchOptions extends SearchOptions {
-  embedding?: number[]
-  minScore?: number
-}
-
-export interface HybridSearchOptions extends SearchOptions {
-  semanticWeight?: number
-  ftsWeight?: number
-  minScore?: number
-}
-
 /**
  * ai-database DBProvider interface (simplified)
  */
