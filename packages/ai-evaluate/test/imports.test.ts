@@ -13,7 +13,7 @@
  * - `evaluate()` falls back to esm.sh when the bundler is unavailable or
  *   throws, and with `bundler: false`, with a fetch spy on the URL.
  */
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach, afterAll } from 'vitest'
 import type {
   CreateWorkerOptions,
   CreateWorkerResult,
@@ -318,6 +318,7 @@ describe('evaluate(): esm.sh fallback', () => {
     vi.restoreAllMocks()
     overrideBundler(null)
   })
+  beforeAll(() => bridge.start(), 60_000)
   afterAll(() => bridge.dispose())
 
   const esmShUrls = () =>
