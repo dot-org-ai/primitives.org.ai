@@ -31,6 +31,7 @@
  */
 
 import { generateObject, streamObject, streamText } from './generate.js'
+import { completeText, streamEnd } from './output-limit.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
 import {
@@ -1075,6 +1076,8 @@ function createStreamingAIPromise<T>(
         yield chunk
       }
 
+      const finishReason = await streamEnd(result.finishReason)
+      completeText({ text: fullText, finishReason }, promiseOptions.maxTokens)
       finalValue = finish(fullText, true) as T
       resultResolve!(finalValue)
     } catch (error) {

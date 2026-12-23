@@ -42,6 +42,7 @@ import { generateObject, generateText } from './generate.js'
 import { Later, promisesIn, settle } from './prompt.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
+import { completeText } from './output-limit.js'
 import type {
   AgenticFunctionDefinition,
   AutoDefineResult,
@@ -153,7 +154,7 @@ async function generateTextContent(
     ...(options.temperature !== undefined && { temperature: options.temperature }),
     ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   })
-  return result.text
+  return completeText(result, options.maxTokens)
 }
 
 async function generateJsonContent(

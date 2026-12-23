@@ -30,6 +30,7 @@ import {
 import { getLogger } from './logger.js'
 import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
 import { generateObject, generateText } from './generate.js'
+import { completeText } from './output-limit.js'
 import type { SimpleSchema } from './schema.js'
 import { assertFilled, createPlaceholder, promptText } from './prompt.js'
 
@@ -336,7 +337,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
           prompt,
           ...(op.system !== undefined && { system: op.system }),
         })
-        return textResult.text
+        return completeText(textResult)
       }
 
       case 'boolean': {

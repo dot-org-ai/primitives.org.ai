@@ -18,6 +18,7 @@ import {
 import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
+import { completeText, cutOffMessage, streamEnd } from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
 
 type ModelArg = string | LanguageModel
@@ -37,54 +38,77 @@ const checkPrompts = ({
 }: Pick<GenerateTextOptions, 'prompt' | 'system' | 'messages'>): void =>
   assertFilled(prompt, system, ...messages.flatMap(({ content }) => textsOf(content)))
 
-interface GenerateObjectOptions<T> {
+type SdkOptions = Parameters<typeof sdkGenerateText>[0]
+
+/** The settings of a call that the AI SDK reads under the same name */
+type CallSettings = Pick<
+  SdkOptions,
+  | 'maxOutputTokens'
+  | 'temperature'
+  | 'topP'
+  | 'topK'
+  | 'presencePenalty'
+  | 'frequencyPenalty'
+  | 'stopSequences'
+  | 'seed'
+  | 'maxRetries'
+  | 'abortSignal'
+  | 'timeout'
+  | 'headers'
+  | 'providerOptions'
+  | 'experimental_telemetry'
+>
+
+interface GenerateOptions extends CallSettings {
   model: ModelArg
-  schema: T
   prompt?: string
   messages?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>
   system?: string
-  mode?: 'auto' | 'json' | 'tool'
+  /**
+   * The most tokens that the model may generate in one call. Thinking counts too, so a low limit
+   * can leave no room for the answer. The same as `maxOutputTokens`, which wins if both are there.
+   */
   maxTokens?: number
-  temperature?: number
-  topP?: number
-  topK?: number
-  presencePenalty?: number
-  frequencyPenalty?: number
-  seed?: number
-  maxRetries?: number
-  abortSignal?: AbortSignal
-  headers?: Record<string, string>
-  experimental_telemetry?: {
-    isEnabled?: boolean
-    functionId?: string
-    metadata?: Record<string, string>
+}
+
+interface GenerateObjectOptions<T> extends GenerateOptions {
+  schema: T
+  /** Has no effect: the provider chooses how it makes an object */
+  mode?: 'auto' | 'json' | 'tool'
+}
+
+interface GenerateTextOptions
+  extends GenerateOptions,
+    Pick<SdkOptions, 'stopWhen' | 'onStepFinish'> {
+  tools?: Record<string, unknown>
+  toolChoice?: 'auto' | 'none' | 'required' | { type: 'tool'; toolName: string }
+  /**
+   * The most calls of the model, for `tools` whose results go back to the model. Without this and
+   * `stopWhen` there is one call: tools run, but the model does not see their results.
+   */
+  maxSteps?: number
+}
+
+/** The options under the names that the AI SDK reads */
+function toSdkOptions<T extends { maxTokens?: number; maxSteps?: number } & CallSettings>({
+  maxTokens,
+  maxSteps,
+  ...options
+}: T) {
+  const { stopWhen } = options as Pick<GenerateTextOptions, 'stopWhen'>
+  const limit = options.maxOutputTokens ?? maxTokens
+  return {
+    ...options,
+    ...(limit !== undefined && { maxOutputTokens: limit }),
+    ...(maxSteps !== undefined &&
+      stopWhen === undefined && {
+        stopWhen: ({ steps }: { steps: unknown[] }) => !(steps.length < maxSteps),
+      }),
   }
 }
 
-interface GenerateTextOptions {
-  model: ModelArg
-  prompt?: string
-  messages?: Array<{ role: 'user' | 'assistant' | 'system'; content: string }>
-  system?: string
-  maxTokens?: number
-  temperature?: number
-  topP?: number
-  topK?: number
-  presencePenalty?: number
-  frequencyPenalty?: number
-  seed?: number
-  maxRetries?: number
-  abortSignal?: AbortSignal
-  headers?: Record<string, string>
-  tools?: Record<string, unknown>
-  toolChoice?: 'auto' | 'none' | 'required' | { type: 'tool'; toolName: string }
-  maxSteps?: number
-  experimental_telemetry?: {
-    isEnabled?: boolean
-    functionId?: string
-    metadata?: Record<string, string>
-  }
-}
+/** The limit that the caller gave, for an error */
+const limitOf = ({ maxOutputTokens, maxTokens }: GenerateOptions) => maxOutputTokens ?? maxTokens
 
 /**
  * Resolve model string to LanguageModel instance
@@ -116,6 +140,8 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  *
  * Automatically resolves model aliases and routes to the best provider.
  * Supports both Zod schemas and simplified schema syntax.
+ *
+ * Throws an `OutputLimitError` if the model reached its limit of output tokens.
  *
  * @example
  * ```ts
@@ -153,13 +179,14 @@ export async function generateObject<T>(
   checkPrompts(options)
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
-  const { schema: _schema, mode: _mode, ...rest } = options
+  const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   const result = await sdkGenerateText({
     ...rest,
     model,
     output: Output.object({ schema }),
   } as unknown as Parameters<typeof sdkGenerateText>[0])
+  completeText(result, limitOf(options))
   return { object: result.output as T, usage: result.usage, warnings: result.warnings }
 }
 
@@ -167,6 +194,9 @@ export async function generateObject<T>(
  * Generate text from a prompt using AI
  *
  * Automatically resolves model aliases and routes to the best provider.
+ *
+ * If the model reached its limit of output tokens, `finishReason` is `'length'`, the text is cut
+ * off, and a warning goes to the console.
  *
  * @example
  * ```ts
@@ -177,8 +207,8 @@ export async function generateObject<T>(
  *   prompt: 'Write a haiku about programming.',
  * })
  *
- * // With tools
- * const { text, toolResults } = await generateText({
+ * // With tools: at most 5 calls of the model. For another condition, use `stopWhen`.
+ * const { text, steps } = await generateText({
  *   model: 'gpt-4o',  // → openai/gpt-4o
  *   prompt: 'What is the weather in San Francisco?',
  *   tools: { ... },
@@ -191,14 +221,18 @@ export async function generateText(
 ): Promise<Awaited<ReturnType<typeof sdkGenerateText>>> {
   checkPrompts(options)
   const model = await resolveModel(options.model)
-  return sdkGenerateText({
-    ...options,
+  const result = await sdkGenerateText({
+    ...toSdkOptions(options),
     model,
   } as Parameters<typeof sdkGenerateText>[0])
+  if (result.finishReason === 'length') console.warn(cutOffMessage(limitOf(options)))
+  return result
 }
 
 /**
  * Stream a typed object from a prompt using AI
+ *
+ * The stream throws an `OutputLimitError` at its end if the model reached its limit of output tokens.
  *
  * @example
  * ```ts
@@ -221,20 +255,26 @@ export async function streamObject<T>(
   checkPrompts(options)
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
-  const { schema: _schema, mode: _mode, ...rest } = options
+  const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   const result = await sdkStreamText({
     ...rest,
     model,
     output: Output.object({ schema }),
   } as unknown as Parameters<typeof sdkStreamText>[0])
-  return {
-    partialObjectStream: result.partialOutputStream as AsyncIterable<T>,
+  async function* partialObjectStream(): AsyncGenerator<T> {
+    yield* result.partialOutputStream as AsyncIterable<T>
+    const finishReason = await streamEnd(result.finishReason)
+    completeText({ text: '', finishReason }, limitOf(options))
   }
+  return { partialObjectStream: partialObjectStream() }
 }
 
 /**
  * Stream text from a prompt using AI
+ *
+ * If the model reached its limit of output tokens, `finishReason` is `'length'` and a warning goes
+ * to the console.
  *
  * @example
  * ```ts
@@ -255,8 +295,13 @@ export async function streamText(
 ): Promise<ReturnType<typeof sdkStreamText>> {
   checkPrompts(options)
   const model = await resolveModel(options.model)
+  type SdkStreamOptions = Parameters<typeof sdkStreamText>[0]
+  const sdkOptions = { ...toSdkOptions(options), model } as SdkStreamOptions
   return sdkStreamText({
-    ...options,
-    model,
-  } as Parameters<typeof sdkStreamText>[0])
+    ...sdkOptions,
+    onFinish: (event) => {
+      if (event.finishReason === 'length') console.warn(cutOffMessage(limitOf(options)))
+      return sdkOptions.onFinish?.(event)
+    },
+  })
 }
