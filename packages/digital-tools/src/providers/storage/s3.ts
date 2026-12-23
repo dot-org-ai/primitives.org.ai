@@ -511,8 +511,11 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
           headers,
         })
 
-        if (!response.ok) {
-          throw new Error(`S3 copy failed: ${response.status}`)
+        // S3 can send the status 200 before it copies, and then an <Error>
+        const text = await response.text()
+        if (!response.ok || !/<CopyObjectResult[\s/>]/.test(text)) {
+          const code = text.match(/<Code>([^<]+)<\/Code>/)?.[1]
+          throw new Error(`S3 copy failed: ${code ?? response.status}`)
         }
 
         // Get metadata of the new file

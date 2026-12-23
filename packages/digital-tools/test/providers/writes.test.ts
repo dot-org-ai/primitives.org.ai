@@ -189,6 +189,35 @@ it('Google Sheets finds a sheet by its name before it takes the name for a numbe
   expect(await deleted(9)).toBe(false)
 })
 
+it('S3 moves nothing if the copy failed, which it can say with the status 200', async () => {
+  const provider = await ready(createS3Provider, s3Config)
+  const copyGives = (text: string, status = 200) =>
+    fetch.mockImplementation(async (_url, init) =>
+      init!.method === 'PUT' ? new Response(text, { status }) : new Response(null, { status: 200 })
+    )
+  const methods = () => fetch.mock.calls.map(([, init]) => init!.method)
+  const xml = '<?xml version="1.0" encoding="UTF-8"?>\n'
+  const failed = `${xml}<Error><Code>InternalError</Code><Message>Try again</Message></Error>`
+
+  for (const [text, status, reason] of [
+    [failed, 200, 'InternalError'],
+    [failed, 500, 'InternalError'],
+    ['', 503, '503'],
+    // The connection can end before the result
+    [xml, 200, '200'],
+  ] as const) {
+    fetch.mockClear()
+    copyGives(text, status)
+    await expect(provider.move!('a', 'b')).rejects.toThrow(`S3 copy failed: ${reason}`)
+    expect(methods()).toEqual(['PUT'])
+  }
+
+  fetch.mockClear()
+  copyGives(`${xml}<CopyObjectResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"/>`)
+  expect(await provider.move!('a', 'b')).toMatchObject({ path: 'b' })
+  expect(methods()).toEqual(['PUT', 'HEAD', 'DELETE'])
+})
+
 it('Linear gives false only for an issue that it does not know', async () => {
   const provider = await linear()
   for (const write of [
