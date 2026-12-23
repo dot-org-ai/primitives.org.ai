@@ -239,7 +239,7 @@ pnpm --filter ai-functions test:evals
 MODEL=sonnet pnpm --filter ai-functions test:evals:primitives
 
 # Run evals for specific tiers
-EVAL_TIERS=fast,standard pnpm --filter ai-functions test:evals
+EVAL_TIERS=fast,cheap pnpm --filter ai-functions test:evals
 ```
 
 ## Package-Specific Notes

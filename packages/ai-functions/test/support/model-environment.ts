@@ -86,13 +86,15 @@ export function liveEnvironment(...names: string[]): Record<string, string> {
   )
 }
 
+const OFFLINE = 'set AI_LIVE_TESTS=true to call a real model'
+
 /**
  * Why a live suite cannot run, or `false` when it can.
  *
  * @param anyOf - Alternatives, each a variable name or several joined with `+`
  */
 export function liveSkipReason(...anyOf: string[]): string | false {
-  if (!liveTestsRequested()) return 'set AI_LIVE_TESTS=true to call a real model'
+  if (!liveTestsRequested()) return OFFLINE
   const usable = anyOf.some((names) => names.split('+').every((name) => !!process.env[name]))
   return usable ? false : `needs ${anyOf.join(' or ')}`
 }
@@ -114,6 +116,7 @@ export type LiveProvider = keyof typeof ACCESS
 
 /** Why a live suite that calls all these providers cannot run, or `false` when it can. */
 export function liveProviderSkipReason(...providers: LiveProvider[]): string | false {
+  if (!liveTestsRequested()) return OFFLINE
   const reasons = providers.map((provider) => liveSkipReason(...ACCESS[provider])).filter(Boolean)
   return [...new Set(reasons)].join(', and ') || false
 }

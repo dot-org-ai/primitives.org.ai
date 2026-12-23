@@ -1,5 +1,5 @@
 import { model } from 'ai-providers'
-import { EVAL_MODELS, type EvalModel, type ModelTier } from '../../src/eval/models.js'
+import { EVAL_MODELS, type EvalModel } from '../../src/eval/models.js'
 import { liveProviderSkipReason, type LiveProvider } from './model-environment.js'
 
 /** Where the calls to a model go */
@@ -18,8 +18,8 @@ export const liveModelSkipReason = async (id: string): Promise<string | false> =
 function chosenModels(): EvalModel[] {
   const { MODEL: single, EVAL_TIERS: tiers } = process.env
   if (!single) {
-    const chosen = (tiers?.split(',') as ModelTier[] | undefined) ?? ['fast']
-    return EVAL_MODELS.filter(({ tier }) => chosen.includes(tier))
+    const chosen = new Set((tiers ?? 'fast').split(',').map((name) => name.trim()))
+    return EVAL_MODELS.filter(({ tier }) => chosen.has(tier))
   }
   const found = EVAL_MODELS.find(
     ({ id, name }) => id === single || name.toLowerCase().includes(single.toLowerCase())
@@ -32,6 +32,12 @@ export async function evalModels(): Promise<{ models: EvalModel[]; skipReason: s
   const chosen = await Promise.all(
     chosenModels().map(async (model) => ({ model, reason: await liveModelSkipReason(model.id) }))
   )
+  if (chosen.length === 0) {
+    return {
+      models: [],
+      skipReason: liveProviderSkipReason() || 'EVAL_TIERS names no tier: best, fast, cheap',
+    }
+  }
   const usable = chosen.filter(({ reason }) => !reason)
   if (usable.length === 0) {
     const reasons = [...new Set(chosen.map(({ reason }) => reason))]
