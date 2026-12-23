@@ -36,7 +36,22 @@ The keys come from the environment, such as `ANTHROPIC_API_KEY` or `OPENROUTER_A
 | `configureRegistry` | Configure the registry that `model()` uses |
 | `getRegistry` | The registry that `model()` uses |
 
-OpenAI, Anthropic and Google are called directly. Other language models go through OpenRouter.
+## Which provider is called
+
+`model()` calls OpenAI, Anthropic or Google directly only if the catalog of [language-models](/packages/language-models) names that company as the provider of the model. All other models go through OpenRouter:
+
+| Name | Goes to |
+|------|---------|
+| `opus`, `haiku` | Anthropic |
+| `gpt` | OpenAI |
+| `sonnet`, `gemini`, `flash`, `llama` | OpenRouter |
+
+Put the provider and a colon before its own model ID to choose it yourself:
+
+```typescript
+const sonnet = await model('anthropic:claude-sonnet-4-5')
+const flash = await model('google:gemini-2.5-flash')
+```
 
 ## Related
 
