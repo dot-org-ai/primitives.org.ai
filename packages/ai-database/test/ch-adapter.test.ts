@@ -1058,6 +1058,24 @@ describe('ClickHouseProvider — commitBatch (JSONEachRow write path)', () => {
     expect(store.actions.size).toBe(1)
   })
 
+  it('looks for stored actions in queries that ClickHouse accepts', async () => {
+    // Quotes and é need two bytes each
+    const long = (n: number, text: string) => `${n}`.padEnd(1000, text)
+    const actions = Array.from({ length: 450 }, (_, n) => ({
+      id: long(n, "'"),
+      verb: 'sent',
+      subject: long(n, 'é'),
+    }))
+    const huge = { id: 'huge', verb: 'sent', subject: 'x'.repeat(300_000) }
+    const result = await adapter.commitBatch({ actions: [...actions, huge] })
+    expect(result.actionsInserted).toBe(451)
+    const reads = store.log.filter(({ sql }) => sql.startsWith('SELECT id FROM'))
+    const sizes = reads.map(({ sql }) => new TextEncoder().encode(sql).length)
+    // The default of max_query_size
+    expect(Math.max(...sizes)).toBeLessThan(262_144)
+    expect(reads.length).toBeLessThan(15)
+  })
+
   it('handles empty batches', async () => {
     const result = await adapter.commitBatch({})
     expect(result.thingsInserted).toBe(0)

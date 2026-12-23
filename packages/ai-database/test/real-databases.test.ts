@@ -590,6 +590,20 @@ describe.runIf(chUrl)('ClickHouse', () => {
     expect(await provider.vectorSearch('Post', [1, 0], { limit: 5 })).toHaveLength(1)
   })
 
+  it('commits many actions with long ids once', async () => {
+    const actions = Array.from({ length: 300 }, (_, n) => ({
+      id: `${n}`.padEnd(1000, "'"),
+      verb: 'sent',
+      subject: `${n}`.padEnd(1000, 'é'),
+    }))
+    const provider = open()
+    expect((await provider.commitBatch({ actions })).actionsInserted).toBe(300)
+    expect((await provider.commitBatch({ actions })).actionsInserted).toBe(0)
+    // Too long for a query, so it is stored without a look at what is there
+    const huge = { id: 'huge', verb: 'sent', subject: 'x'.repeat(300_000) }
+    expect((await provider.commitBatch({ actions: [huge] })).actionsInserted).toBe(1)
+  })
+
   it('deletes from a database of an older version, without the table of embeddings', async () => {
     await fetcher(`RENAME TABLE ${NAME}.embeddings TO ${NAME}.embeddings_away`)
     try {

@@ -488,6 +488,9 @@ function pageClause({ limit, offset }: ListOptions = {}): string {
 // ClickHouseProvider
 // =============================================================================
 
+/** For the lists of values in a query. By default ClickHouse takes 262,144 bytes for all of it. */
+const MAX_LIST_BYTES = 200_000
+
 /** The HTTP interface has the code in the text. `@clickhouse/client` takes it out, into fields. */
 function isUnknownTable(error: unknown): boolean {
   const { code, type } = Object(error) as { code?: unknown; type?: unknown }
@@ -1261,7 +1264,8 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
 
   /**
    * The actions that are not stored under their ID yet. The table keeps every row, also with an ID
-   * that it has. Two calls at the same time can still store an action twice.
+   * that it has. Two calls at the same time can still store an action twice. So can one whose texts
+   * alone are too long for a query.
    */
   private async withoutStored<
     A extends { id?: string; verb: string; subject?: string | undefined }
@@ -1270,8 +1274,22 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
     const oneOf = (values: string[]) => [...new Set(values)].map(quote).join(', ')
     const seen = new Set<string>()
     // In parts, because ClickHouse limits the length of a query
-    for (let start = 0; start < given.length; start += 200) {
-      const part = given.slice(start, start + 200)
+    const parts: A[][] = []
+    let room = 0
+    for (const action of given) {
+      const texts = [action.id!, action.verb, action.subject ?? '']
+        .map((text) => `${quote(text)}, `)
+        .join('')
+      const size = new TextEncoder().encode(texts).length
+      if (size > MAX_LIST_BYTES) continue
+      if (size > room || parts.at(-1)!.length === 200) {
+        parts.push([])
+        room = MAX_LIST_BYTES
+      }
+      parts.at(-1)!.push(action)
+      room -= size
+    }
+    for (const part of parts) {
       // The table is sorted by verb and subject, not by id
       const rows = parseCompleteResponse<{ id: string }>(
         await this.fetcher(
