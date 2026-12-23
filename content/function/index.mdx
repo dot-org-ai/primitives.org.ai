@@ -10,7 +10,8 @@ Everything starts with `ai`. Call it, chain it, destructure it.
 import { ai } from 'ai-functions'
 
 // Template literal
-const explanation = await ai`Explain ${topic} to a 5 year old`
+const { explanation } = ai`Explain ${topic} to a 5 year old`
+console.log(await explanation)
 
 // Dynamic functions
 const code = await ai.generateAuthMiddleware(requirements)

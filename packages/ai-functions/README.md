@@ -63,7 +63,8 @@ const ideas = await list`10 startup ideas in healthcare`
 const isValid = await is`"john@example" is a valid email`
 
 // Structured objects with auto-inferred schema
-const { title, summary, tags } = await ai`analyze this article: ${articleText}`
+const { title, summary, tags } = ai`analyze this article: ${articleText}`
+console.log(await title, await tags)
 ```
 
 ### The `list` Primitive with `.map()`
@@ -107,7 +108,7 @@ const isColor = await is`"turquoise" is a color`  // true
 const isSafe = await is`${userContent} is safe for work`
 
 // Quality checks
-const { conclusion } = await ai`write about ${topic}`
+const { conclusion } = ai`write about ${topic}`
 const isWellArgumented = await is`${conclusion} is well-argued`
 ```
 
