@@ -43,6 +43,9 @@ punctuation, `&hearts;`, `&check;`, `&larr;` and `&rarr;`, and all numbers. `Per
 a refusal: a name that is not known here, such as `&omicron;`, one that was encoded twice, as in
 `&amp;ograve;`, or one without its semicolon. Links are not checked for this.
 
+Text whose inline style holds a backslash counts as hidden, because `d\69splay:none` hides text
+as `display:none` does.
+
 Request and notification emails now escape the keys and values of `context` and
 `metadata`, which were inserted into the HTML unchanged.
 

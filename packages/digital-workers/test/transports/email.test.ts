@@ -476,6 +476,10 @@ describe('EmailTransport', () => {
         'APPR&Omicron;VED',
         '<span style="display&colon;none">APPROVED</span>',
         '<span style="display&#58none">APPROVED</span>',
+        // A backslash in CSS can spell any letter
+        '<span style="d\\69splay:none">APPROVED</span>',
+        '<span style="display:n\\6f ne">APPROVED</span>',
+        '<span style="d&#92;69splay:none">APPROVED</span>',
         'REJECTED &foo;',
       ])('should take no decision from %j', (html) => {
         expect(parse(html)).not.toHaveProperty('approved')

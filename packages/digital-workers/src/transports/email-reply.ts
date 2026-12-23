@@ -441,7 +441,8 @@ function readAttributes(source: string): Map<string, string> {
 function isHidden(name: string, attributes: Map<string, string>): boolean {
   if (STRUCK.has(name) || FIELDS.has(name) || attributes.has('hidden')) return true
   const style = attributes.get('style') ?? ''
-  if (style.length > MAX_STYLE_LENGTH || hasEntity(style)) return true
+  // A backslash can spell any letter, as in `d\69splay:none`
+  if (style.length > MAX_STYLE_LENGTH || style.includes('\\') || hasEntity(style)) return true
   return HIDING_STYLE.test(
     style
       .replace(/\/\*[\s\S]*?\*\//g, '')
