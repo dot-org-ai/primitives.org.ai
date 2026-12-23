@@ -7066,3 +7066,17 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `b1d6d66dc705b84e6fad955ace192b11c3bcb26f` / P `7077a3b9c0ed3fa71d7b4d27f470b7622a08d1b0`, inert red `87172e94`; all four held files match `663c48f11a014a065a74a355eb5967482056520c`. Independent archived Node/Bun **5/5** each across native, portable and observed /2 predecessor files, zero skips/no broad.
 - Exact authored source SHA-256 `bcb75f85…`, canonical checked `a1c99bad…`; actual paired same unbound derived frame and owned record allocation→object Return/selection→own v read→6. No super, field initialization, leaked object, ABI/prototype/instanceof expansion or generic no-super semantics. Source and canonical carrier foils inert; prior /2 observed replacement/base control pins still pass. Native [2,6]/6 public only; symbolic identity not a native observation.
+
+### Pre-super scalar endpoint broad provenance
+
+- Exact R `b1d6d66dc705b84e6fad955ace192b11c3bcb26f` / P `7077a3b9c0ed3fa71d7b4d27f470b7622a08d1b0` scoped broad **1777/1778** across 742 files (442.86s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Restricted Construct custody across bound and unbound origins
+
+- Exact R `b62309363af7ac57c0f0afd8453d8e51b76e67c3` / unchanged P `7077a3b9c0ed3fa71d7b4d27f470b7622a08d1b0`. Independent archived Node/Bun **4/4** each, two scopes, zero skips/no broad.
+- Compare each original neutral/socketless authored receipt before restricted projection, keeping actual bound-via-super old route separate from the new unbound local scalar replacement. Relative object custody links local allocation/return-selection/read inside each artifact, not cross-artifact ID identity, common prototype or unobserved exit GetThisBinding. Existing exact source/carrier pins retained. No production changes.
+
+### Native strict block declaration instantiation
+
+- Exact R `c7035171bb6af9476ebceda5ed8b7fd5b58f6fa9` / same P, all five files byte-match `df1f035f5c931ba92c1594824c70a95cd41f2b4e`. Independent archived Node/Bun **2/2** each one native scope, zero skips/no broad.
+- Strict authored .mjs only. Inner block function ready before textual declaration, then restored outer role: [1,6,4,6]/6. Inner const foil [1]/ReferenceError with no module publication. Fixed literal local imports; no Annex B/TS/portable claim and no native cell IDs inferred.
