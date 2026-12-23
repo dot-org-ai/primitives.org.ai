@@ -1,5 +1,5 @@
 /** Mixpanel, answered as its documentation describes: https://docs.mixpanel.com/reference/overview */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMixpanelProvider } from '../../src/providers/analytics/mixpanel.js'
 
 const realFetch = globalThis.fetch
@@ -172,5 +172,58 @@ it('reads a saved report with breakdowns, one row for each combination', async (
       totals: { Login: 18 },
       rowCount: 4,
     },
+  })
+})
+
+describe('with other segments', () => {
+  const reading = (body: unknown) =>
+    (globalThis.fetch = vi.fn(async () => Response.json(body)) as typeof globalThis.fetch)
+  const date_range = { from_date: '2026-01-01', to_date: '2026-01-02' }
+  const report = async (headers: string[], series: unknown) => {
+    reading({ headers: ['$event', ...headers], date_range, series })
+    return (await (
+      await create()
+    ).getReport!('15'))!
+  }
+
+  it('counts the sum of all segments if there are no others', async () => {
+    const login = { $overall: days(8, 10) }
+    const { result } = await report(['country'], { Login: login, Logout: { DE: days(1, 1) } })
+    expect(result.totals).toEqual({ Login: 18, Logout: 2 })
+    // And in a deeper level
+    const plans = { DE: { $overall: days(1, 2) }, FR: { $overall: days(9, 9), pro: days(4, 4) } }
+    expect((await report(['country', 'plan'], { Login: plans })).result.totals).toEqual({
+      Login: 11,
+    })
+  })
+
+  it('keeps the name of the event beside a breakdown by a property named metric', async () => {
+    const { query, result } = await report(['metric', 'metric'], {
+      Login: { cpu: { idle: days(1, 2) } },
+    })
+    expect(query.dimensions).toEqual(['metric', 'metric'])
+    expect(result).toEqual({
+      rows: [
+        {
+          metric: 'Login',
+          'properties.metric': 'cpu',
+          'properties.properties.metric': 'idle',
+          ...days(1, 2),
+        },
+      ],
+      totals: { Login: 3 },
+      rowCount: 1,
+    })
+
+    reading({ data: { values: { cpu: days(3, 4), $overall: days(3, 4) } } })
+    const provider = await create()
+    const query2 = { metrics: ['Login'], dimensions: ['metric'], dateRange }
+    expect(await provider.runQuery!(query2)).toMatchObject({
+      rows: [
+        { metric: 'Login', 'properties.metric': 'cpu' },
+        { metric: 'Login', 'properties.metric': '$overall' },
+      ],
+      totals: { Login: 7 },
+    })
   })
 })
