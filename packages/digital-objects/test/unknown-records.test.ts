@@ -218,8 +218,16 @@ describe('records of an unknown type in a snapshot', () => {
       restoreSnapshot(provider, r2, 'shop', undefined, { strict: true })
     ).rejects.toThrow(`${key} has version 2, which this version of digital-objects does not know`)
     expect(await ids(provider)).toEqual([])
-    await restoreSnapshot(provider, r2, 'shop')
+    expect(await restoreSnapshot(provider, r2, 'shop')).toEqual({
+      nouns: 0,
+      verbs: 0,
+      things: 1,
+      actions: 1,
+      newerVersion: 2,
+    })
     expect(await ids(provider)).toEqual(['a'])
+    const known = await setup({})
+    expect(await restoreSnapshot(provider, known.r2, 'shop')).not.toHaveProperty('newerVersion')
   })
 
   it.each(incomplete)(
