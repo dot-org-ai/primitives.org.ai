@@ -6683,3 +6683,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `7930ae898ed156be9559fd56a96d262b5ce3d0d8` / unchanged P `994be7f821ac9b8d6cee70c1653f37701e057efc`; independent archive Node/Bun **5/5** each across three exact scopes, no skips/broad.
 - Three frozen source/checked operation/pair fixtures cover non-extensible inherited receiver refusal (parent writable value6 unaffected), same-value frozen own Set refusal (4 unchanged), and same-value locked Define success plus distinct sealed writable slot update1→7. Raw prototype edge, actual errors and terminal PC−1, write and own post-state, no publication for refusal; no fabricated lookup event. Native scalar receipts and finite normalized-helper matrix separately scoped. No inherited accepted creation or generic runtime dispatch/refinement claim, no production changes.
+
+### Native default closure parameter/body separation
+
+- Exact R `ad4a1060f39f7987b9744d9d136b065097c42fbc` / unchanged P `994be7f821ac9b8d6cee70c1653f37701e057efc`; all five held peer files exact vs `38c6d085185757a066f9269830dd38c2de312c97`. Independent archived Node/Bun **2/2** each in one native-only scope, no skips/broad.
+- With supplied formal4 and omitted default closure, same-name and renamed body var both trace[6]/return4; true parameter write gives trace[6]/return6. Closure capture of the pre-body formal, same-name body var initially copied versus distinct-name initially undefined are independent role premises, not public native heap observations. No portable source, generic closure semantics, or evaluator changes.
