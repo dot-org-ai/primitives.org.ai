@@ -83,7 +83,8 @@ export interface DBProvider {
   search(type: string, query: string, options?: SearchOptions): Promise<Record<string, unknown>[]>
 
   /**
-   * Create an entity. Rejects with an error that isEntityExistsError() recognizes when the id is
+   * Create an entity, and store it under `id` if there is one. `ai-database` gives every record that
+   * it makes a UUID. Rejects with an error that isEntityExistsError() recognizes when the id is
    * taken, and then changes nothing. A provider that keeps `createdAt` and `updatedAt` sets both itself and
    * ignores values in `data`, here and in update(). Store a date of your own under another name.
    */
