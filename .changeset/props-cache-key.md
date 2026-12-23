@@ -12,4 +12,6 @@ What changes for your code:
 
 - **Breaking:** `getPropsSync(schema, context)` finds the props of the configured model and system prompt. For props that `generateProps()` made with its own `model`, `system` or `prompt`, pass these as the third argument, or it throws `Props not in cache`. `getSync()` of the service and its clients takes it too.
 - **Breaking:** the keys of `createCacheKey()` are new, longer, and have the context in plain text. It takes `{ model, system, prompt }` as its third argument.
+- **Breaking:** a cache in memory keeps at most 1000 props. A new entry removes those that expired, and the oldest one over the limit. It grew without a limit. Set another one with `configureCache(ttl, maxSize)` or `new MemoryPropsCache(ttl, maxSize)`. `getPropsSync()` throws for props that were removed.
+- **Breaking:** `getCacheKey()` of `createAIGatewayConfig()` has the whole input. It had the first 100 characters, which are the same for two users with the same instructions.
 - `metadata.model` of cached props is the model that made them. It was the configured one.

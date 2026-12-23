@@ -22,19 +22,28 @@ import { withToolNames } from './model-tools.js'
 import { BrokenStreamError, requireFinish, textOrError } from './broken-stream.js'
 import { BudgetExceededError } from './budget.js'
 import { countRequests } from './budget-calls.js'
+import { BlockedAnswerError, type SentEnd } from './blocked-answer.js'
 import {
+  blockedErrorOf,
   completeText,
   cutOffMessage,
   cutOffReason,
   limitErrorOf,
   OutputLimitError,
+  requestErrorOf,
   streamEnd,
   type End,
 } from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
 
 // For code that uses only `ai-functions/generate`
-export { BrokenStreamError, BudgetExceededError, cutOffReason, OutputLimitError }
+export {
+  BlockedAnswerError,
+  BrokenStreamError,
+  BudgetExceededError,
+  cutOffReason,
+  OutputLimitError,
+}
 
 type ModelArg = string | LanguageModel
 type SchemaArg = ZodTypeAny | SimpleSchema
@@ -129,6 +138,12 @@ function toSdkOptions<T extends { maxTokens?: number; maxSteps?: number } & Call
 /** The limit that the caller gave, for an error */
 const limitOf = ({ maxOutputTokens, maxTokens }: GenerateOptions) => maxOutputTokens ?? maxTokens
 
+/** Throws if the text is no answer, but leaves one that was cut off */
+function assertNotBlocked(end: End, text: string): void {
+  const error = cutOffReason(end) ? undefined : blockedErrorOf(end, text)
+  if (error) throw error
+}
+
 function warnIfCutOff(result: End, options: GenerateOptions): void {
   const reason = cutOffReason(result)
   if (reason) console.warn(cutOffMessage(limitOf(options), reason))
@@ -175,7 +190,8 @@ function resolveSchema(schemaArg: SchemaArg): ZodTypeAny {
  * Automatically resolves model aliases and routes to the best provider.
  * Supports both Zod schemas and simplified schema syntax.
  *
- * Throws an `OutputLimitError` if the model reached its limit of output tokens. An error about an answer,
+ * Throws an `OutputLimitError` if the model reached its limit of output tokens, and a `BlockedAnswerError`
+ * if a filter or a guardrail blocked the answer or the model refused. An error about an answer,
  * which is paid for, has the `usage` of all steps, and the `providerMetadata` of the last step only.
  *
  * @example
@@ -255,7 +271,8 @@ export async function generateObject<T>(options: GenerateObjectOptions<T>): Prom
  * Automatically resolves model aliases and routes to the best provider.
  *
  * If the model reached its limit of output tokens, `finishReason` is `'length'`, the text is cut
- * off, and a warning goes to the console.
+ * off, and a warning goes to the console. If a filter or a guardrail blocked the answer, or the model
+ * refused, it throws a `BlockedAnswerError`, which has the `text` that there is.
  *
  * @example
  * ```ts
@@ -284,7 +301,10 @@ export async function generateText(
   const result = await sdkGenerateText({
     ...toSdkOptions(options),
     model,
-  } as Parameters<typeof sdkGenerateText>[0])
+  } as Parameters<typeof sdkGenerateText>[0]).catch((error) => {
+    throw requestErrorOf(error)
+  })
+  assertNotBlocked(result, result.text)
   warnIfCutOff(result, options)
   return result
 }
@@ -293,7 +313,8 @@ export async function generateText(
  * Stream a typed object from a prompt using AI
  *
  * The stream ends with an `OutputLimitError` if the model reached its limit of output tokens, and
- * with a `BrokenStreamError` if it broke off. Both have the text until then. A stream that you abort
+ * with a `BrokenStreamError` if it broke off, or a `BlockedAnswerError` if the answer was blocked or
+ * refused. All have the text until then. A stream that you abort
  * ends without an error.
  *
  * @example
@@ -315,7 +336,8 @@ export async function streamObject<T>(
   options: GenerateObjectOptions<T>
 ): Promise<{ partialObjectStream: AsyncIterable<T> }> {
   checkPrompts(options)
-  const model = requireFinish(await resolveModel(options.model))
+  const last: { sent?: SentEnd } = {}
+  const model = requireFinish(await resolveModel(options.model), last)
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
   // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
@@ -355,7 +377,7 @@ export async function streamObject<T>(
       // As the AI SDK does: only what is not the abort itself is an error
       if (!failure) throw error
     }
-    completeText({ text, ...(await streamEnd(result)) }, limitOf(options))
+    completeText({ text, ...(await streamEnd(result)), ...last }, limitOf(options))
   }
   return { partialObjectStream: partialObjectStream() }
 }
@@ -365,7 +387,9 @@ export async function streamObject<T>(
  *
  * If the model reached its limit of output tokens, `finishReason` is `'length'` and a warning goes
  * to the console. If the stream broke off, `textStream` ends with a `BrokenStreamError`, which has
- * the text until then. A stream that you abort ends without an error.
+ * the text until then. If a filter or a guardrail blocked the answer, or the model refused, `textStream`
+ * ends with a `BlockedAnswerError` after the text that there is, and `text` rejects with it. A stream that
+ * you abort ends without an error.
  *
  * @example
  * ```ts
@@ -385,7 +409,8 @@ export async function streamText(
   options: GenerateTextOptions
 ): Promise<ReturnType<typeof sdkStreamText>> {
   checkPrompts(options)
-  const resolved = requireFinish(await resolveModel(options.model))
+  const last: { sent?: SentEnd } = {}
+  const resolved = requireFinish(await resolveModel(options.model), last)
   const model = options.tools ? withToolNames(resolved) : resolved
   const sdkOptions = { ...toSdkOptions(options), model } as SdkStreamOptions
   const result = sdkStreamText({
@@ -396,10 +421,22 @@ export async function streamText(
       return sdkOptions.onFinish?.(event)
     },
   })
+  const check = async (text: string): Promise<string> => {
+    if (!options.abortSignal?.aborted) {
+      assertNotBlocked({ ...(await streamEnd(result)), ...last }, text)
+    }
+    return text
+  }
   // The methods of the SDK keep its own `textStream`: they start work that nobody can catch
   return new Proxy(result, {
     get(target, key) {
-      if (key === 'textStream') return textOrError(target.fullStream, options.abortSignal)
+      if (key === 'textStream') return textOrError(target.fullStream, options.abortSignal, check)
+      if (key === 'text') {
+        const text = Promise.resolve(target.text).then(check)
+        // Who reads the stream gets the error there, and may never look at this
+        text.catch(() => {})
+        return text
+      }
       const value: unknown = Reflect.get(target, key, target)
       return typeof value === 'function' ? value.bind(target) : value
     },

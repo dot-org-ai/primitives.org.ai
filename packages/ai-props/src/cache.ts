@@ -42,15 +42,21 @@ export function createCacheKey(
   return stableText([schema, context, model, system, prompt || undefined])
 }
 
+/** How many props a cache in memory keeps by default */
+const DEFAULT_MAX_SIZE = 1000
+
 /**
- * In-memory props cache implementation
+ * In-memory props cache implementation. A new entry removes those that expired, and the oldest one if there
+ * are more than `maxSize`.
  */
 export class MemoryPropsCache implements PropsCache {
   private cache = new Map<string, PropsCacheEntry>()
   private ttl: number
+  private maxSize: number
 
-  constructor(ttl: number = DEFAULT_CACHE_TTL) {
+  constructor(ttl: number = DEFAULT_CACHE_TTL, maxSize: number = DEFAULT_MAX_SIZE) {
     this.ttl = ttl
+    this.maxSize = maxSize
   }
 
   get<T>(key: string): PropsCacheEntry<T> | undefined {
@@ -67,11 +73,14 @@ export class MemoryPropsCache implements PropsCache {
   }
 
   set<T>(key: string, props: T): void {
-    this.cache.set(key, {
-      props,
-      timestamp: Date.now(),
-      key,
-    })
+    const now = Date.now()
+    // At the end, so that the entries stay in the order of their time
+    this.cache.delete(key)
+    this.cache.set(key, { props, timestamp: now, key })
+    for (const [oldest, { timestamp }] of this.cache) {
+      if (now - timestamp <= this.ttl && this.cache.size <= this.maxSize) break
+      this.cache.delete(oldest)
+    }
   }
 
   delete(key: string): boolean {
@@ -128,9 +137,11 @@ export function getDefaultCache(): MemoryPropsCache {
 
 /**
  * Configure the default cache
+ *
+ * @param maxSize - How many props it keeps, 1000 by default
  */
-export function configureCache(ttl: number): void {
-  defaultCache = new MemoryPropsCache(ttl)
+export function configureCache(ttl: number, maxSize?: number): void {
+  defaultCache = new MemoryPropsCache(ttl, maxSize)
 }
 
 /**

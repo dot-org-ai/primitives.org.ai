@@ -17,6 +17,7 @@
 
 import { zodSchema } from 'ai'
 import type { ZodTypeAny } from 'zod'
+import { blockedError } from '../blocked-answer.js'
 import { NO_ANSWER } from '../batch-queue.js'
 import { schema as convertSchema } from '../schema.js'
 import type {
@@ -182,16 +183,6 @@ export function failedResult(item: BatchItem, error: unknown): BatchResult {
 const NORMAL_END =
   /^(stop|end_turn|stop_sequence|finish|finished|stop_criteria_met|complete|completed)$/i
 
-/**
- * Where the text is no answer, or only a part of one: a filter or a guardrail of the provider blocked it,
- * or Claude refused. The text can be the message of the guardrail.
- */
-const BLOCKED =
-  /^(content_filter(ed)?|guardrail_intervened|refusal|(image_)?(safety|recitation|prohibited_content)|blocklist|spii)$/i
-
-/** Where a model wrote something that the provider cannot read, such as `malformed_model_output` */
-const MALFORMED = /^malformed_/i
-
 /** A part of an answer. Thinking has another `type`, the mark `thought`, or no `text`. */
 export interface AnswerPart {
   type?: string
@@ -238,7 +229,7 @@ export function checkAnswer(
     hasSchema?: boolean
     refusal?: string | null
     /** A guardrail masked values in the text, such as names, and blocked nothing, so this is an answer */
-    isOnlyMasked?: boolean
+    isOnlyMasked?: boolean | undefined
   } = {}
 ): BatchResult {
   const { maxTokens, hasSchema, refusal, isOnlyMasked } = options
@@ -246,14 +237,13 @@ export function checkAnswer(
   if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) {
     const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
     const failed = (error: string): BatchResult => ({ ...result, status: 'failed', error })
-    if (refusal) return failed(`The model refused: ${refusal}`)
-    if (isOnlyMasked && result.result) return result
-    if (BLOCKED.test(stopReason ?? '')) {
-      // Bedrock says the same when a guardrail only masked values
-      const who = stopReason === 'guardrail_intervened' ? ' or changed by a guardrail' : ''
-      return failed(`The answer was blocked${who}${why}`)
-    }
-    if (MALFORMED.test(stopReason ?? '')) return failed(`The model gave a malformed answer${why}`)
+    const text = typeof result.result === 'string' ? result.result : undefined
+    const blocked = blockedError(
+      [stopReason],
+      { refusal: refusal || undefined, isOnlyMasked: isOnlyMasked && !!result.result },
+      { text }
+    )
+    if (blocked) return { ...failed(blocked.message), cause: blocked }
     // Without any reason, an empty text stays an answer
     const isBadlyEmpty =
       result.result === '' && (hasSchema || (!!stopReason && !NORMAL_END.test(stopReason)))

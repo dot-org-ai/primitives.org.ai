@@ -34,6 +34,7 @@ import {
   type BatchSubmitResult,
   type FlexAdapter,
 } from './provider.js'
+import { sentEnd } from '../blocked-answer.js'
 
 // ============================================================================
 // Provider-specific types
@@ -484,9 +485,6 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
      * give this too, so only the trace can tell.
      */
     'amazon-bedrock-guardrailAction'?: string
-    'amazon-bedrock-trace'?: unknown
-    /** Of Converse */
-    trace?: unknown
   }
 
   let content: string | null | undefined
@@ -522,7 +520,7 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
     }
   }
 
-  const isOnlyMasked = onlyMasks(data.trace ?? data['amazon-bedrock-trace'])
+  const { isOnlyMasked } = sentEnd(raw)
   const isBlocked = data['amazon-bedrock-guardrailAction'] === 'INTERVENED' && !isOnlyMasked
   const stopReason =
     (isBlocked ? 'guardrail_intervened' : undefined) ??
@@ -551,22 +549,8 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
     {
       maxTokens: outputLimit(item, model),
       hasSchema: !!item.schema,
-      isOnlyMasked: isOnlyMasked && stopReason === 'guardrail_intervened',
+      isOnlyMasked,
     }
-  )
-}
-
-/**
- * Whether the trace of a guardrail says that it masked values, and did nothing else. The stop reason is the
- * same when it blocks the answer.
- * @see https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-use-converse-api.html
- */
-function onlyMasks(trace: unknown): boolean {
-  // Quotes inside of a text have a backslash here, so this finds only fields
-  const found = JSON.stringify(trace ?? null).matchAll(/"action":"(\w+)"/g)
-  const actions = Array.from(found, ([, action]) => action)
-  return (
-    actions.includes('ANONYMIZED') && actions.every((each) => /^(ANONYMIZED|NONE)$/.test(each!))
   )
 }
 

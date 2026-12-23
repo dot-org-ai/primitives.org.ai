@@ -1,15 +1,21 @@
 /**
- * A text for a value, for the keys of caches: the same for equal values, and another one for all others.
+ * A text for a value, for the keys of caches: the same for equal values, and another one for nearly all others.
  *
  * @packageDocumentation
  */
 
 /** What has no content to compare, such as a function, is only equal to itself, also in other processes */
 const identities = new WeakMap<object, string>()
+let start = ''
+let count = 0
 
 function identityOf(value: object): string {
   let id = identities.get(value)
-  if (id === undefined) identities.set(value, (id = `#ref(${crypto.randomUUID()})`))
+  if (id === undefined) {
+    // `crypto.randomUUID()` does not exist in a page without HTTPS, and Workers have nothing random at the start
+    start ||= crypto.getRandomValues(new Uint32Array(4)).join('-')
+    identities.set(value, (id = `#ref(${start}-${++count})`))
+  }
   return id
 }
 
@@ -21,6 +27,9 @@ const isZodSchema = (value: object): boolean => '_def' in value && 'parse' in va
  * mix up stays apart. It is JSON where JSON can tell the value, so a `Date` has its time. `Map`, `Set`,
  * `bigint`, `undefined`, `NaN` and the class of an object are told apart too. A function, a Zod schema and an
  * object that shows no fields are only equal to themselves.
+ *
+ * Not told apart: what is the same in JSON, such as a `Date` and its text, an invalid `Date` and `null`, or
+ * 0 and -0, and objects of a class that differ only in private fields.
  */
 export function stableText(value: unknown): string {
   return textOf(value, [])

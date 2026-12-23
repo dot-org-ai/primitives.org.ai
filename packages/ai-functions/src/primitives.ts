@@ -493,13 +493,23 @@ export const slides = createAITemplateFunction<string>('text', {
 
 /**
  * Generate an image
+ *
+ * Not supported yet: it always throws. It used to ask a model for text and returned that, not a `Buffer`.
+ * `image()` of `digital-workers` generates images.
  */
-export const image = createAITemplateFunction<Buffer>('text')
+export const image: ReturnType<typeof createAITemplateFunction<Buffer>> = () => {
+  throw new Error('image() is not supported yet: it cannot generate an image.')
+}
 
 /**
  * Generate a video
+ *
+ * Not supported yet: it always throws. It used to ask a model for text and returned that, not a `Buffer`.
+ * `video()` of `digital-workers` generates videos.
  */
-export const video = createAITemplateFunction<Buffer>('text')
+export const video: ReturnType<typeof createAITemplateFunction<Buffer>> = () => {
+  throw new Error('video() is not supported yet: it cannot generate a video.')
+}
 
 // ============================================================================
 // Agentic Functions

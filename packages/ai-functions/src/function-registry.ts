@@ -503,16 +503,10 @@ async function executeGenerativeFunction<TOutput, TInput>(
     }
 
     case 'image':
-      throw new Error(
-        'Image generation via generative functions is not yet implemented. ' +
-          'Use the image() primitive directly instead.'
-      )
+      throw new Error('Image generation via generative functions is not supported yet.')
 
     case 'video':
-      throw new Error(
-        'Video generation via generative functions is not yet implemented. ' +
-          'Use the video() primitive directly instead.'
-      )
+      throw new Error('Video generation via generative functions is not supported yet.')
 
     default:
       throw new Error(`Unknown output type: ${output}`)

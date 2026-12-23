@@ -161,8 +161,6 @@ const templates = [
   'is',
   'diagram',
   'slides',
-  'image',
-  'video',
   'do',
   'research',
   'ask',

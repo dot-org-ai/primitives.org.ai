@@ -63,7 +63,7 @@ import {
 } from 'ai-primitives'
 
 // Template literal syntax for quick AI calls
-const poem = await ai`Write a haiku about ${topic}`
+const poem = await write`Write a haiku about ${topic}`
 
 // Generate structured output
 const result = await generate({

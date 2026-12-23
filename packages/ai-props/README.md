@@ -297,8 +297,8 @@ configureAIProps({
   cacheTTL: 5 * 60 * 1000,  // 5 minutes
 })
 
-// Or configure cache directly
-configureCache(10 * 60 * 1000)
+// Or configure cache directly: how long it keeps props, and how many (1000 by default)
+configureCache(10 * 60 * 1000, 5000)
 
 // Clear when needed
 clearCache()

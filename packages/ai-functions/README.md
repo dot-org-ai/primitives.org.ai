@@ -63,7 +63,8 @@ const ideas = await list`10 startup ideas in healthcare`
 const isValid = await is`"john@example" is a valid email`
 
 // Structured objects with auto-inferred schema
-const { title, summary, tags } = await ai`analyze this article: ${articleText}`
+const { title, summary, tags } = ai`analyze this article: ${articleText}`
+console.log(await title, await tags)
 ```
 
 ### The `list` Primitive with `.map()`
@@ -107,7 +108,7 @@ const isColor = await is`"turquoise" is a color`  // true
 const isSafe = await is`${userContent} is safe for work`
 
 // Quality checks
-const { conclusion } = await ai`write about ${topic}`
+const { conclusion } = ai`write about ${topic}`
 const isWellArgumented = await is`${conclusion} is well-argued`
 ```
 
@@ -375,6 +376,7 @@ const { text, totalUsage } = await generateText({
 
 - **The thinking of a model counts too**, so leave room for it in `maxTokens`.
 - **An answer that was cut off** throws an `OutputLimitError`. `generateText()` and `streamText()` give the text instead, with `finishReason: 'length'`, and write a warning to the console.
+- **An answer that a filter blocked, or that the model refused,** throws a `BlockedAnswerError`. A stream gives its parts first and throws at the end. The error has the `reason` of the provider, such as `SAFETY` or `refusal`, and the `text` until then. A guardrail of Amazon Bedrock that only masks values looks the same: turn on its trace, and you get the masked answer.
 - **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost, or closes before the model said that it is done. It has the `text` until then. If the model gives no reason for the end, you get the text with a warning, because it may not be complete. A stream that you abort ends without an error, except in the callback of `.map()`: there its item fails, because the answer is not complete.
 - **Without `maxTokens`**, the default of the provider counts. That is only 4096 tokens for a Claude model that the installed `@ai-sdk/anthropic` does not know, such as one that is newer. Set `maxTokens` for such a model.
 - **For costs, use `totalUsage`.** `usage` has only the last call of the model.
@@ -558,7 +560,7 @@ A name has one function there. When you store it as another kind, such as `human
 
 | Entry | Exports |
 |-------|---------|
-| `ai-functions/generate` | `generateObject()`, `generateText()`, `streamObject()`, `streamText()`, `OutputLimitError`, `BrokenStreamError`, `BudgetExceededError`, `cutOffReason()` |
+| `ai-functions/generate` | `generateObject()`, `generateText()`, `streamObject()`, `streamText()`, `OutputLimitError`, `BlockedAnswerError`, `BrokenStreamError`, `BudgetExceededError`, `cutOffReason()` |
 | `ai-functions/schema` | `schema()`, `SimpleSchema` |
 
 ### Core Primitives
