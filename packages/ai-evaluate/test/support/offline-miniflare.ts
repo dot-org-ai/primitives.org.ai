@@ -28,7 +28,6 @@ export class Miniflare extends real.Miniflare {
         {
           config: {
             name: OFFLINE_WORKER,
-            type: 'worker',
             compatibilityDate: '2026-01-01',
             manifest: {
               mainModule: 'offline.js',
