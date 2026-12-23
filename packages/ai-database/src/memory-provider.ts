@@ -49,6 +49,7 @@ import {
 import { EntityNotFoundError, EntityAlreadyExistsError } from './errors.js'
 import { logWarn } from './logger.js'
 import { updateEntity } from './merge-entity.js'
+import { sortByField } from './sort-order.js'
 
 // =============================================================================
 // Semaphore for Concurrency Control
@@ -901,18 +902,7 @@ export class MemoryProvider implements DBProvider {
 
     // Sort
     if (options?.orderBy) {
-      const field = options.orderBy
-      const dir = options.order === 'desc' ? -1 : 1
-      results.sort((a, b) => {
-        const aVal = a[field]
-        const bVal = b[field]
-        if (aVal === undefined && bVal === undefined) return 0
-        if (aVal === undefined) return dir
-        if (bVal === undefined) return -dir
-        if ((aVal as string | number) < (bVal as string | number)) return -dir
-        if ((aVal as string | number) > (bVal as string | number)) return dir
-        return 0
-      })
+      results = sortByField(results, options.orderBy, options.order)
     }
 
     // Paginate

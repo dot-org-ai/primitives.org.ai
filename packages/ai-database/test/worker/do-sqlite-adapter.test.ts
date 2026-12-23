@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import { createDOSqliteAdapter } from '../../src/do-sqlite-adapter.js'
 import { recordWrites } from '../../src/schema/recorded-writes.js'
 import { filtersActions } from '../action-filters.js'
+import { sortsRecords } from '../sort-order.js'
 import { doJSON, doRequest } from './test-helpers.js'
 
 function open(defaultCascadeId = crypto.randomUUID()) {
@@ -27,6 +28,8 @@ it('search() filters before it applies offset and limit', async () => {
   expect(await ids({ limit: Infinity, offset: 10 })).toEqual(['p10', 'p11'])
   expect(await ids({ where })).toHaveLength(6)
 })
+
+it('sorts as every provider does', () => sortsRecords(open()))
 
 it('filters actions by status and role as every provider does', async () => {
   const provider = open()
