@@ -116,6 +116,63 @@ describe('a host made from the config', () => {
   )
 })
 
+// fetch() would send X-Shopify-Access-Token on to the other host
+describe('a redirect of Shopify', () => {
+  type Shopify = ReturnType<typeof createShopifyProvider>
+
+  async function redirected(location: string, status = 301): Promise<Shopify> {
+    fetchMock.mockImplementation(async (_, init) =>
+      init?.redirect === 'manual' && fetchMock.mock.calls.length === 1
+        ? new Response(null, { status, headers: { location } })
+        : Response.json({ product: { id: 1, title: 'followed' } })
+    )
+    const provider = createShopifyProvider({})
+    await provider.initialize({ shopDomain: 'old', accessToken: 'made-up' })
+    return provider
+  }
+
+  // Also the calls that answer null or false when something is not found
+  it.each<[string, (shop: Shopify) => Promise<unknown>]>([
+    ['createProduct', (shop) => shop.createProduct({ title: 'a', price: 1 })],
+    ['getProduct', (shop) => shop.getProduct('1')],
+    ['deleteProduct', (shop) => shop.deleteProduct('1')],
+    ['listProducts', (shop) => shop.listProducts()],
+    ['getOrder', (shop) => shop.getOrder('1')],
+    ['getEcommerceCustomer', (shop) => shop.getEcommerceCustomer('1')],
+    ['updateInventory', (shop) => shop.updateInventory!('1', '2', 3)],
+  ])('to a renamed shop stops %s with its new host', async (_, call) => {
+    const shop = await redirected('https://new.myshopify.com/admin/x.json')
+    await expect(call(shop)).rejects.toThrow(/shopDomain.*new\.myshopify\.com/)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('makes the shop unhealthy, with its new host', async () => {
+    const shop = await redirected('https://new.myshopify.com/admin/x.json')
+    const { healthy, message } = await shop.healthCheck()
+    expect(healthy).toBe(false)
+    expect(message).toContain('new.myshopify.com')
+  })
+
+  it('to a host that is not of Shopify asks for the permanent name', async () => {
+    const shop = await redirected('https://www.example.com/')
+    await expect(shop.getProduct('1')).rejects.toThrow(/www\.example\.com.*permanent/)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    [303, 'GET'],
+    [307, 'POST'],
+  ])('with status %i on the same host is followed with %s', async (status, method) => {
+    const shop = await redirected('/admin/other.json', status)
+    await shop.createProduct({ title: 'a', price: 1 })
+    const [url, init] = fetchMock.mock.calls[1]!
+    expect(url).toBe('https://old.myshopify.com/admin/other.json')
+    expect(init?.method).toBe(method)
+    expect(init?.body !== undefined).toBe(method === 'POST')
+    expect(new Headers(init?.headers).get('x-shopify-access-token')).toBe('made-up')
+  })
+})
+
 // Cal.com's API v1 takes the key only in the address, which some errors of fetch() quote
 describe('Cal.com', () => {
   const apiKey = 'made-up/key+1'
