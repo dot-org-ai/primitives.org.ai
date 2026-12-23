@@ -7,6 +7,7 @@
 import type {
   DigitalObjectsProvider,
   ExportPage,
+  ExportFilter,
   Noun,
   NounDefinition,
   Verb,
@@ -321,7 +322,8 @@ export class MemoryProvider implements DigitalObjectsProvider {
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
-    return this.list<T>(noun, { where: where as Record<string, unknown> })
+    const things = Array.from(this.things.values()).filter((t) => t.noun === noun) as Thing<T>[]
+    return matchingWhere(things, where as Record<string, unknown>)
   }
 
   async update<T>(id: string, data: Partial<T>, options?: ValidationOptions): Promise<Thing<T>> {
@@ -564,13 +566,19 @@ export class MemoryProvider implements DigitalObjectsProvider {
 
   // ==================== Export ====================
 
-  async exportPage(kind: 'things', after?: number): Promise<ExportPage<Thing<unknown>>>
+  async exportPage(
+    kind: 'things',
+    after?: number,
+    filter?: ExportFilter
+  ): Promise<ExportPage<Thing<unknown>>>
   async exportPage(kind: 'actions', after?: number): Promise<ExportPage<Action<unknown>>>
   async exportPage(
     kind: 'things' | 'actions',
-    after = 0
+    after = 0,
+    filter?: ExportFilter
   ): Promise<ExportPage<Thing<unknown> | Action<unknown>>> {
-    validateExportKind(kind)
+    validateExportKind(kind, filter)
+    const query = filter?.query?.toLowerCase()
     const records: Map<string, Thing | Action> = kind === 'things' ? this.things : this.actions
     const positions = kind === 'things' ? this.thingPositions : this.actionPositions
     const items: (Thing | Action)[] = []
@@ -579,8 +587,12 @@ export class MemoryProvider implements DigitalObjectsProvider {
     for (const [id, item] of records) {
       const position = positions.get(id)!
       if (position <= after) continue
+      const data = JSON.stringify(item.data)
+      if (filter?.noun !== undefined && (item as Thing).noun !== filter.noun) continue
+      if (query !== undefined && !data.toLowerCase().includes(query)) continue
+      if (filter?.where && !matchingWhere([item as Thing], filter.where).length) continue
       items.push(item)
-      size += JSON.stringify(item.data)?.length ?? 0
+      size += data?.length ?? 0
       if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE) return { items, next: position }
     }
     return { items }

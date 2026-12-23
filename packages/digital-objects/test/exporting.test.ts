@@ -21,9 +21,13 @@ const withoutPages = (): DigitalObjectsProvider =>
 describe('the memory provider', () => exportsEverything(() => (work) => work(new MemoryProvider())))
 
 describe('the service, over Workers RPC', () =>
-  exportsEverything(() => async (work) => {
-    await work((await binding.open()) as unknown as DigitalObjectsProvider)
-  }))
+  exportsEverything(
+    () => async (work) => {
+      await work((await binding.open()) as unknown as DigitalObjectsProvider)
+    },
+    // The service has no find()
+    { find: false }
+  ))
 
 describe('a provider without exportPage()', () => {
   it('is exported in full', async () => {
@@ -90,6 +94,7 @@ describe('a WAL of more than one R2 page', () => {
   it('is replayed and compacted in full', async () => {
     const keys = Array.from({ length: 2_500 }, (_, n) => `wal/shop/${1_000_000 + n}.json`)
     const objects = new Set(keys)
+    const snapshot = JSON.stringify({ timestamp: 1, wal: '1002498_0', namespace: 'shop' })
     // R2 lists and deletes at most 1,000 objects in one call
     const bucket = {
       list: async ({ cursor }: { cursor?: string }) => {
@@ -100,7 +105,9 @@ describe('a WAL of more than one R2 page', () => {
       },
       get: async (key: string) => ({
         json: async () => ({ type: 'create', noun: 'Post', id: key, data: {}, timestamp: 1 }),
+        text: async () => (key.includes('latest') ? snapshot : '{}'),
       }),
+      put: async (key: string) => void objects.add(key),
       delete: async (batch: string[]) => {
         if (batch.length > 1_000) throw new Error('Too many keys')
         for (const key of batch) objects.delete(key)
@@ -109,7 +116,7 @@ describe('a WAL of more than one R2 page', () => {
     const target = new MemoryProvider()
     expect(await replayWAL(target, bucket as never, 'shop')).toBe(2_500)
     expect(await target.get(keys.at(-1)!)).not.toBeNull()
-    expect(await compactWAL(bucket as never, 'shop', 1_002_499)).toBe(2_499)
+    expect(await compactWAL(bucket as never, 'shop')).toBe(2_499)
     expect([...objects]).toEqual([keys.at(-1)])
   })
 })

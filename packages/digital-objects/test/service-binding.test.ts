@@ -68,7 +68,10 @@ describe('DigitalObjectsWorker over a service binding', () => {
     await service.create('Export', { title: 'Kept' }, 'exported')
     expect(await exportJSONL(service)).toContain('"exported"')
     const stored: string[] = []
-    const bucket = { put: async (_key: string, body: string) => void stored.push(body) }
+    const bucket = {
+      put: async (_key: string, body: string) => void stored.push(body),
+      list: async () => ({ objects: [] }),
+    }
     await createSnapshot(service, bucket as never, 'bound')
     expect(stored.join()).toContain('"exported"')
   })

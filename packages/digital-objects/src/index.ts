@@ -31,6 +31,7 @@ export type {
   ActionOptions,
   DigitalObjectsProvider,
   ExportPage,
+  ExportFilter,
   ThingSearchOptions,
   Direction,
   // SVO co-design (aip-akqb): Frame, role taxonomy, provenance
@@ -121,6 +122,7 @@ export {
   NotFoundError,
   ValidationError,
   ConflictError,
+  ReplayGapError,
   TokenStratumViolation,
   errorToResponse,
 } from './errors.js'

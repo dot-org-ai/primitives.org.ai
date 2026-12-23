@@ -12,6 +12,7 @@ export default defineWorkersConfig({
         miniflare: {
           compatibilityDate: '2025-09-01',
           compatibilityFlags: ['nodejs_compat'],
+          r2Buckets: ['BACKUPS'],
           durableObjects: {
             WRITERS: { className: 'TestOwner', useSQLite: true },
             DIRECTORY: { className: 'Directory', useSQLite: true },
@@ -29,6 +30,7 @@ export default defineWorkersConfig({
       'test/batch.integration.ts',
       'test/replacing.integration.ts',
       'test/exporting.integration.ts',
+      'test/wal.integration.ts',
       'test/unrelating.integration.ts',
     ],
   },
