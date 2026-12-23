@@ -6798,3 +6798,7 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `75555875520fa54254e5c5c036c2eb546acaf9ea` / P `7973f7ea65376540a79debdfdbf525b2cbbe342a`: all 17 peer files byte-identical to `d39bc9b9184cc25a0fe12471ea794c973631ccf5`. Independently archived Node/Bun **11/11** each across five exact files, zero skips. No broad rerun.
 - Direct route with fixed two private ordered Call operands. Same public 17 on all lanes, but seen2/1/2 and distinct body/catch or left/right throw origins. Actual paired neutral/socketless checks cover discard only after the completed left, no right acquisition on left Throw, and slot install/read/release only on normal; uninstalled release precedes binding the caught scalar. Typed/erased/YAML converge on per-lane pinned bytes; inert source/checked denials do not execute. Native independently corroborates the public result and accumulated effects, not private phases. No interpreter change.
+
+### Composed comma broad provenance
+
+- Exact R `75555875520fa54254e5c5c036c2eb546acaf9ea` / P `7973f7ea65376540a79debdfdbf525b2cbbe342a` scoped broad **1653/1654** across 673 files (417.75s), sole historical authored-mock provenance classifier failure. No rerun.
