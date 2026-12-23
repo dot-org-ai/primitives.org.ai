@@ -6849,3 +6849,12 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `1ea169c6c0cb7d5863e7f3ed2298ad4bb0fff1db` / unchanged P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`; all 20 held files byte-match `f08b5f8c0ad917cea4a911c86404b867d6870e3e`. Independent archive Node/Bun **5/5** each across two files, zero skips, no broad.
 - Both exact original typed forms, strict TS5.9.3 emitted JS, authored erasure and inert YAML converge to old numeric direct /1 bytes. Actual neutral/socketless resolved callable and value formal read agree. Exact source AST binder/constraint/call-role gate only; strict-legal narrower bounds and bad generic roles remain inert denials. No source rewrite, general inference, generic ABI, decoder/interpreter, or transport change.
+
+### Constrained generic identity broad provenance
+
+- Exact R `1ea169c6c0cb7d5863e7f3ed2298ad4bb0fff1db` / P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a` scoped broad **1677/1678** across 686 files (421.95s); sole historical authored-mock provenance classifier failure. No rerun.
+
+### Exact whole imported primitive constraint
+
+- R `df651198b88aa8995150bd807704761245c87f4a` / unchanged P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`: all 15 held files byte-match `192f7c1dc3d64222d43d608af9d2c61049a6c01f`. Independent archive Node/Bun **7/7** each across three files, zero skips; no broad.
+- Actual exact original three-file source enrolls no runtime type provider; old /1 bytes match independently measured TS5.9.3 emitted entry/provider subset, not the full unpruned emitted map. Actual neutral/socketless no type-only dependency effect, latest4. Inline emits a real empty request and native [9,4], but stays portably excluded; weaker/wrong constraint source inert. Source-only exact type-origin proof; no carrier/resolver/runtime or general imported constraint change.
