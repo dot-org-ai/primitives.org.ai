@@ -133,7 +133,7 @@ export { OutboundGateway, SandboxHost } from 'ai-evaluate/worker'
 
 export default {
   async fetch(request: Request, env: Env) {
-    const result = await evaluate({ script: '1 + 1' }, env)
+    const result = await evaluate({ script: 'return 1 + 1' }, env)
     return Response.json(result)
     // { success: true, value: 2, logs: [], duration: 5 }
   },
@@ -169,7 +169,7 @@ The `.` export runs inside Workers and is unaffected.
 ```typescript
 import { evaluate, dispose } from 'ai-evaluate/node'
 
-const result = await evaluate({ script: '1 + 1' })
+const result = await evaluate({ script: 'return 1 + 1' })
 // { success: true, value: 2, logs: [], duration: 50 }
 
 await dispose() // optional: release the process-wide host worker early (test teardown)
@@ -623,7 +623,7 @@ import { createEvaluator } from 'ai-evaluate'
 export default {
   async fetch(request, env) {
     const sandbox = createEvaluator(env)
-    const result = await sandbox({ script: '1 + 1' })
+    const result = await sandbox({ script: 'return 1 + 1' })
     return Response.json(result)
   },
 }

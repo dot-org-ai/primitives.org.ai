@@ -457,7 +457,17 @@ const { value } = await generateAndRunCode(
 )
 ```
 
+`define(name, args)` can also decide on a code function, for which a model writes the code. Give `fetch` as the third argument:
+
+```typescript
+const addTax = await define('addTax', { amount: 100, rate: 0.2 }, { fetch: false })
+```
+
+If `addTax` is already defined as a code function with another `fetch`, this throws. The smart proxy (`aiProxy.addTax({ … })`) defines functions in the same way, but has no such option: there, the code gets the default network, unless you call `define()` with `fetch` first.
+
 A `handler` is your own function: it does not run in the sandbox, and `fetch` has no effect on it.
+
+`createDigitalObjectsRegistry()` stores `fetch` with the function. When you store a function again, the new definition counts, also after a restart: without `fetch`, the code can reach the network, even if the older definition had `fetch: false`.
 
 ## API Reference
 

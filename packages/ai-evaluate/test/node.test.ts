@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { describe, it, expect, vi, afterAll } from 'vitest'
 import type * as MiniflareModule from 'miniflare'
-import type { EvaluateResult } from '../src/types.js'
+import type { EvaluateResult, SandboxEnv } from '../src/types.js'
 
 /** What each Miniflare host did, in order: a host is started once and then reused */
 const hostEvents = vi.hoisted((): string[] => [])
@@ -433,6 +433,32 @@ describe('ai-evaluate/node', () => {
       })
       expect(result.success).toBe(true)
       expect(result.value).toContain('fetch blocked')
+    })
+
+    // JSON drops these on the way to the host, which would then see no `fetch` at all: open
+    it('refuses a fetch that is not a FetchConfig, as the Workers entry does', async () => {
+      const node = await import('../src/node.js')
+      const workers = await import('../src/evaluate.js')
+      const loader = { get: () => expect.unreachable('the script must not be loaded') }
+      const values = [
+        () => null,
+        Symbol('no'),
+        { toJSON: () => undefined },
+        [() => 'a.com'],
+        'a.com',
+      ]
+      for (const value of values) {
+        const options = { script: 'return 1', fetch: value as unknown as string[] }
+        for (const result of [
+          await node.evaluate(options),
+          await workers.evaluate(options, { loader } as unknown as SandboxEnv),
+        ]) {
+          expect(result).toMatchObject({
+            success: false,
+            error: 'fetch must be true, false, null or an array of host patterns',
+          })
+        }
+      }
     })
 
     it("enforces a fetch allowlist through the host worker's OutboundGateway", async () => {

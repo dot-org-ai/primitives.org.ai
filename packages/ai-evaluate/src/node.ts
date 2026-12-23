@@ -29,6 +29,7 @@ import { CONFIRM_MS, START_LIMIT_MS } from './limits.js'
 import { COMPATIBILITY_DATE, EVALUATE_PATH, START_LIMIT_HEADER } from './shared.js'
 import { HOST_WORKER_NAME, loadHostWorker, type HostWorkerModules } from './host-modules.js'
 import { SANDBOX_HOST_EXPORT } from './facets.js'
+import { INVALID_FETCH_ERROR, isFetchConfig } from './validation.js'
 
 /**
  * Extra time (ms) the Node side waits past `timeout` for an answer of the host
@@ -444,6 +445,11 @@ export function createLocalRuntime(): LocalRuntime {
       error,
       duration: Date.now() - start,
     })
+    // The host checks this too, but JSON drops a function or a symbol on the
+    // way, and without `fetch` the network is open.
+    if (options.fetch !== undefined && !isFetchConfig(options.fetch)) {
+      return fail(INVALID_FETCH_ERROR)
+    }
     // The host is reached over an HTTP/JSON boundary, which cannot carry an
     // RPC stub, and a structured value would arrive silently JSON-narrowed.
     // Refuse instead of forwarding something other than what was passed.

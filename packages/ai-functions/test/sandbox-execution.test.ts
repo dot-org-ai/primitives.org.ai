@@ -206,6 +206,77 @@ describe('the network of the code', () => {
     expect(await reach(stored)).toEqual(blocked)
   })
 
+  it('follows the newest definition, also after a restart', async () => {
+    const { defineFunction } = await import('../src/function-registry.js')
+    const { createDigitalObjectsRegistry } = await import('../src/digital-objects-registry.js')
+    const { createMemoryProvider } = await import('digital-objects')
+    const redefine = (first: object, second: object) => async (code: string) => {
+      const provider = createMemoryProvider()
+      const registry = await createDigitalObjectsRegistry({ provider })
+      const define = (options: object) =>
+        defineFunction({ type: 'code', name: 'get', args: {}, code, ...options })
+      await registry.setAsync('get', define(first))
+      await registry.setAsync('get', define(second))
+      const here = await registry.get('get')!.call({})
+      const restarted = await createDigitalObjectsRegistry({ provider })
+      const { definition } = (await restarted.getAsync('get'))!
+      expect(definition).toEqual(define(second).definition)
+      return [here, await defineFunction(definition).call({})]
+    }
+    expect(await reach(redefine({ fetch: false }, {}))).toEqual({
+      value: ['reached', 'reached'],
+      requests: 2,
+    })
+    expect(await reach(redefine({}, { fetch: false }))).toEqual(blocked)
+  })
+
+  it('refuses to store or run a `fetch` that is not a boolean, null or a list of hosts', async () => {
+    const { defineFunction } = await import('../src/function-registry.js')
+    const { createDigitalObjectsRegistry } = await import('../src/digital-objects-registry.js')
+    const { createMemoryProvider } = await import('digital-objects')
+    const registry = await createDigitalObjectsRegistry({ provider: createMemoryProvider() })
+    const error = 'fetch must be true, false, null or an array of host patterns'
+    for (const value of [() => null, Symbol('no'), 'a.com', 'default', {}, ['']]) {
+      const fetch = value as unknown as false
+      const fn = defineFunction({ type: 'code', name: 'get', args: {}, code: 'return 1', fetch })
+      await expect(fn.call({})).rejects.toThrow(error)
+      await expect(registry.setAsync('get', fn)).rejects.toThrow(error)
+      expect(() => registry.set('get', fn)).toThrow(error)
+      expect(await registry.hasAsync('get')).toBe(false)
+    }
+  })
+
+  it('follows `fetch` in define(name, args)', async () => {
+    const gen = await import('../src/generate.js')
+    const { define } = await import('../src/primitives.js')
+    const { functions } = await import('../src/function-registry.js')
+    const author = (code: string) =>
+      vi.spyOn(gen, 'generateObject').mockResolvedValue({
+        object: { type: 'code', description: 'Get it', returnType: 'The text', code },
+      } as Awaited<ReturnType<typeof gen.generateObject>>)
+    const run = (options?: { fetch?: false }) => async (code: string) => {
+      functions.delete('getIt')
+      author(code)
+      return (await define('getIt', {}, options)).call({})
+    }
+    try {
+      expect(await reach(run())).toEqual({ value: 'reached', requests: 1 })
+      // Already defined without a limit: the old function must not pass for a limited one
+      await expect(define('getIt', {}, { fetch: false })).rejects.toThrow(/already defined/)
+      expect(await reach(run({ fetch: false }))).toEqual(blocked)
+      expect(await define('getIt', {}, { fetch: null })).toBe(functions.get('getIt'))
+      expect(await define('getIt', {})).toBe(functions.get('getIt'))
+
+      const model = author('return 1')
+      model.mockClear()
+      const fetch = (() => null) as unknown as false
+      await expect(define('other', {}, { fetch })).rejects.toThrow(/fetch must be true, false/)
+      expect(model).not.toHaveBeenCalled()
+    } finally {
+      functions.delete('getIt')
+    }
+  })
+
   it('follows `fetch` in generateAndRunCode()', async () => {
     const gen = await import('../src/generate.js')
     const { generateAndRunCode } = await import('../src/function-registry.js')

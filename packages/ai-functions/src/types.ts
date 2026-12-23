@@ -738,6 +738,17 @@ export interface FunctionRegistry {
 }
 
 /**
+ * Options of `define(name, args, options)`
+ */
+export interface AutoDefineOptions {
+  /**
+   * What the code may reach over the network, if the model decides on a code function and writes
+   * it. See {@link CodeFunctionDefinition.fetch}. No effect on the other types of function.
+   */
+  fetch?: FetchConfig
+}
+
+/**
  * Result of auto-defining a function
  */
 export interface AutoDefineResult {
