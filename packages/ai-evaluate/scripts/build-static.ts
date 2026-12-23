@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'fs'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { CAPNWEB_SOURCE } from '../src/capnweb-bundle.js'
+import { CONSOLE_CAPTURE } from '../src/worker-template/helpers.js'
 import { generateShouldCode } from '../src/worker-template/sdk-generator.js'
 import {
   generateTestFrameworkCode,
@@ -66,22 +67,7 @@ const scaffoldMjs = `${versionHeader}
 
 const logs = [];
 
-// Capture console output
-const originalConsole = { ...console };
-const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
-  });
-  originalConsole[level](...args);
-};
-console.log = captureConsole('log');
-console.warn = captureConsole('warn');
-console.error = captureConsole('error');
-console.info = captureConsole('info');
-console.debug = captureConsole('debug');
-
+${CONSOLE_CAPTURE}
 ${testFrameworkCode}
 
 // Module exports object
@@ -145,22 +131,7 @@ const logs = [];
 
 ${shouldCode}
 
-// Capture console output
-const originalConsole = { ...console };
-const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
-  });
-  originalConsole[level](...args);
-};
-console.log = captureConsole('log');
-console.warn = captureConsole('warn');
-console.error = captureConsole('error');
-console.info = captureConsole('info');
-console.debug = captureConsole('debug');
-
+${CONSOLE_CAPTURE}
 ${testFrameworkCode}
 
 // Module exports object

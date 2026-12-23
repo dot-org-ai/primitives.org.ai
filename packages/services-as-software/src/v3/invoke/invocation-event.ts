@@ -43,11 +43,19 @@ export interface ClarificationRequest<_TOut = unknown> {
   question: string
   /** Optional enum of choices; renders as a single-select picker. */
   choices?: string[]
+  /**
+   * The `choice` that refuses, for a question without `choices`. Any other
+   * choice or payload of the person is taken as their work, and delivered or
+   * given to the next step. So offer this to the person.
+   */
+  refuseWith?: 'reject'
   /** Optional Standard-Schema validator; renders as a typed form. */
   schema?: Schema<unknown>
   /**
    * The output that the person approves or refuses, for a step that needs a
-   * sign-off. The request then has the choices `'approve'` and `'reject'`.
+   * sign-off or a human step that is an approval. The request then has the
+   * choices `'approve'` and `'reject'`. It is a copy: a change of it has no
+   * effect on what is delivered.
    */
   output?: unknown
 }
@@ -62,11 +70,16 @@ export interface ClarificationRequest<_TOut = unknown> {
 export interface ClarificationResponse {
   /** {@link ClarificationRequest.id} this response answers. */
   requestId: string
-  /** Selected enum value; required when the request offered `choices`. */
+  /**
+   * Selected enum value; required when the request offered `choices`. Also
+   * without them, `'reject'` refuses, and `'approve'` alone changes nothing.
+   * Case and spaces around it do not matter for `'reject'`, but do for
+   * `'approve'`.
+   */
   choice?: string
   /**
    * Typed payload validating against the request's `schema` (or free text).
-   * With the choice `'reject'` it is the reason. `'approve'` ignores it.
+   * With the choice `'reject'` it is the reason. An approval ignores it.
    */
   payload?: unknown
 }

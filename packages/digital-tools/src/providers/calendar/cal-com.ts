@@ -21,6 +21,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const DEFAULT_BASE_URL = 'https://api.cal.com/v1'
 
@@ -163,6 +164,7 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
     },
 
     async listCalendars(options?: PaginationOptions): Promise<PaginatedResult<CalendarData>> {
+      refuseOptions('cal-com.listCalendars', options, ['offset'])
       // Cal.com uses "event types" as calendar configurations
       const params = new URLSearchParams()
       if (options?.limit) params.append('take', String(options.limit))
@@ -214,6 +216,7 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
     },
 
     async createEvent(calendarId: string, event: CreateEventOptions): Promise<EventData> {
+      refuseOptions('cal-com.createEvent', event, ['reminders', 'recurrence', 'conferenceData'])
       // In Cal.com, creating a booking is done through the booking endpoint
       const body = {
         eventTypeId: parseInt(calendarId, 10),
@@ -297,9 +300,19 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
       eventId: string,
       updates: Partial<CreateEventOptions>
     ): Promise<EventData> {
+      refuseOptions('cal-com.updateEvent', updates, [
+        'location',
+        'attendees',
+        'reminders',
+        'recurrence',
+        'conferenceData',
+      ])
       // Cal.com bookings are typically rescheduled rather than updated
       const body: any = {}
 
+      if (!updates.start !== !updates.end) {
+        throw new Error('cal-com.updateEvent() needs start and end together, so nothing was done.')
+      }
       if (updates.start && updates.end) {
         body.start = updates.start.toISOString()
         body.end = updates.end.toISOString()
@@ -358,6 +371,7 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
       calendarId: string,
       options?: EventListOptions
     ): Promise<PaginatedResult<EventData>> {
+      refuseOptions('cal-com.listEvents', options, ['singleEvents', 'orderBy', 'offset'])
       const params = new URLSearchParams()
 
       if (options?.limit) params.append('take', String(options.limit))

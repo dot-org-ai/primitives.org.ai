@@ -92,19 +92,6 @@ export async function typesOfGivenIds(
   return types
 }
 
-/** typesOfGivenIds() for one id. `row` can name its type. */
-export async function typeOfGivenId(
-  row: Record<string, unknown>,
-  name: string,
-  field: RelationField,
-  id: string,
-  get: DBProvider['get']
-): Promise<string | undefined> {
-  const known = () => matchedType(row, name, field.unionTypes ?? [])
-  const [type] = await typesOfGivenIds(field, [id], get, { known })
-  return type
-}
-
 /** A queued request waiting to be batched */
 interface QueuedRequest {
   type: string

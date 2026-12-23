@@ -423,6 +423,8 @@ deriveVerb('write')
 
 ## Providers
 
+**Several customers in one process:** give each Noun its store, `Noun('Deal', { title: 'string' }, { provider })`, and make the Nouns for each customer. `setProvider()` and `setProviderFactory()` set one store for the whole process, so with them a call can write to the store of another customer. `setEntityRegistry()` and `subscribeToEvents()` are for the whole process too: hooks get the entities that were registered last, and each subscriber gets the events of every customer.
+
 ### MemoryProvider
 
 In-memory implementation for testing and development:

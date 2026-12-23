@@ -50,8 +50,6 @@ export interface SemanticSearchOptions {
   threshold?: number
   /** Maximum number of results, defaults to 10 */
   limit?: number
-  /** Fields to consider for embedding (used for metadata) */
-  fields?: string[]
 }
 
 /**

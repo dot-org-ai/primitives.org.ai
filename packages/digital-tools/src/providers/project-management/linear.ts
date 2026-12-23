@@ -20,6 +20,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const LINEAR_API_URL = 'https://api.linear.app/graphql'
 
@@ -95,6 +96,7 @@ interface LinearIssueFilter {
   state?: { name: { in: string[] } }
   assignee?: { id: { eq: string } }
   labels?: { name: { in: string[] } }
+  cycle?: { id: { eq: string } }
 }
 
 /** Linear issue create input */
@@ -108,6 +110,7 @@ interface LinearIssueCreateInput {
   parentId?: string
   estimate?: number
   labelIds?: string[]
+  cycleId?: string
 }
 
 /**
@@ -194,6 +197,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
     },
 
     async listProjects(options?: PaginationOptions): Promise<PaginatedResult<PMProjectData>> {
+      refuseOptions('linear.listProjects', options, ['offset'])
       const first = options?.limit || 50
       const after = options?.cursor
 
@@ -320,6 +324,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
         ...(issue.assigneeId !== undefined && { assigneeId: issue.assigneeId }),
         ...(issue.parentId !== undefined && { parentId: issue.parentId }),
         ...(issue.estimate !== undefined && { estimate: issue.estimate }),
+        ...(issue.sprintId !== undefined && { cycleId: issue.sprintId }),
       }
 
       if (issue.labels?.length) {
@@ -416,6 +421,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
     },
 
     async updateIssue(issueId: string, updates: Partial<CreateIssueOptions>): Promise<IssueData> {
+      refuseOptions('linear.updateIssue', updates, ['type'])
       const query = `
         mutation($id: String!, $input: IssueUpdateInput!) {
           issueUpdate(id: $id, input: $input) {
@@ -456,6 +462,9 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
       if (updates.priority) input.priority = parsePriority(updates.priority)
       if (updates.assigneeId) input.assigneeId = updates.assigneeId
       if (updates.estimate !== undefined) input.estimate = updates.estimate
+      if (updates.labels) input.labelIds = updates.labels
+      if (updates.parentId) input.parentId = updates.parentId
+      if (updates.sprintId) input.cycleId = updates.sprintId
 
       const data = await graphqlRequest<{
         issueUpdate: { success: boolean; issue: LinearIssue }
@@ -508,6 +517,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
       projectId: string,
       options?: IssueListOptions
     ): Promise<PaginatedResult<IssueData>> {
+      refuseOptions('linear.listIssues', options, ['type', 'offset'])
       const first = options?.limit || 50
       const after = options?.cursor
 
@@ -520,6 +530,10 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
 
       if (options?.assignee) {
         filter.assignee = { id: { eq: options.assignee } }
+      }
+
+      if (options?.sprintId) {
+        filter.cycle = { id: { eq: options.sprintId } }
       }
 
       if (options?.labels?.length) {
@@ -594,6 +608,7 @@ export function createLinearProvider(config: ProviderConfig): ProjectManagementP
       query: string,
       options?: IssueListOptions
     ): Promise<PaginatedResult<IssueData>> {
+      refuseOptions('linear.searchIssues', options, ['type', 'sprintId', 'offset'])
       const first = options?.limit || 50
       const after = options?.cursor
 

@@ -626,6 +626,45 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
   // Worker Coordination Patterns
   // ===========================================================================
 
+  describe('a task that names a worker more than once', () => {
+    it('is refused by consensus() when the quorum needs more workers than it names', async () => {
+      const { id } = await core.spawn()
+      await expect(core.consensus([id, id], 'work', {}, { quorum: 2 })).rejects.toThrow(
+        'quorum must be from 1 to the number of different workers, but is 2'
+      )
+      expect(await core.receive(id)).toEqual([])
+    })
+
+    it('does not count a worker twice for the quorum when another is missing', async () => {
+      const { id } = await core.spawn()
+      await expect(core.consensus([id, id, 'nobody'], 'work', {}, { quorum: 2 })).rejects.toThrow(
+        'needs 2 workers, but reaches only 1'
+      )
+    })
+
+    it('goes once to each worker of fanOut(), race() and consensus()', async () => {
+      const from = await core.spawn()
+      for (const start of [
+        (ids: string[]) => core.fanOut(from.id, ids, 'work', {}),
+        (ids: string[]) => core.race(ids, 'work', {}),
+        (ids: string[]) => core.consensus(ids, 'work', {}),
+      ]) {
+        const [first, second] = [await core.spawn(), await core.spawn()]
+        const task = await start([first.id, second.id, first.id])
+        expect(task.workers).toEqual([first.id, second.id])
+        expect(await core.receive(first.id)).toHaveLength(1)
+        expect(await core.receive(second.id)).toHaveLength(1)
+      }
+    })
+
+    it('keeps every step of pipeline(), which may visit a worker again', async () => {
+      const [first, second] = [await core.spawn(), await core.spawn()]
+      const steps = [first.id, second.id, first.id]
+      expect((await core.pipeline(steps, 'work', {})).workers).toEqual(steps)
+      expect(await core.receive(first.id)).toHaveLength(1)
+    })
+  })
+
   describe('a task for workers that do not exist', () => {
     const patterns = {
       fanOut: async (ids: string[], from?: string) =>
@@ -643,7 +682,9 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
 
     it('is refused by pipeline() when the first worker does not exist', async () => {
       const { id } = await core.spawn()
-      await expect(core.pipeline(['nobody', id], 'work', {})).rejects.toThrow(/reached no worker/)
+      await expect(core.pipeline(['nobody', id], 'work', {})).rejects.toThrow(
+        'needs 2 workers, but reaches only 1'
+      )
     })
 
     it('is refused by fanOut() from a sender that does not exist', async () => {
@@ -654,7 +695,8 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
 
     it('names the workers that did not get it when others did', async () => {
       const { id } = await core.spawn()
-      for (const start of [patterns.fanOut, patterns.race, patterns.consensus]) {
+      const oneMustAgree = (ids: string[]) => core.consensus(ids, 'work', {}, { quorum: 1 })
+      for (const start of [patterns.fanOut, patterns.race, oneMustAgree]) {
         const task = await start([id, 'nobody'])
         expect(task.errors?.map(({ message }) => message)).toEqual([
           expect.stringMatching(/"nobody" not found/),
@@ -663,6 +705,112 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
       }
       expect(await patterns.race([id])).not.toHaveProperty('errors')
     })
+
+    for (const [name, start] of Object.entries(patterns)) {
+      it(`is refused by ${name}() when the worker is terminated`, async () => {
+        const { id } = await core.spawn()
+        await core.terminate(id)
+        await expect(start([id])).rejects.toThrow(
+          `reached no worker: Cannot send to terminated worker "${id}"`
+        )
+        expect(await core.receive(id)).toEqual([])
+      })
+
+      it(`is refused by ${name}() with a few names of many workers`, async () => {
+        const ids = Array.from({ length: 2000 }, (_, i) => `nobody-${i}`)
+        const error = await start(ids).catch((reason: Error) => reason)
+        expect(error).toBeInstanceOf(Error)
+        const { message } = error as Error
+        expect(message).toMatch(/"nobody-0" not found.*"nobody-4" not found; and 1995 more$/)
+        expect(message.length).toBeLessThan(500)
+      })
+    }
+
+    for (const [name, start] of Object.entries(patterns)) {
+      it(`is refused by ${name}() with the start of a very long id`, async () => {
+        const error = await start(['x'.repeat(100_000)]).catch((reason: Error) => reason)
+        const { message } = error as Error
+        expect(message).toMatch(/"x{60}…" not found$/)
+        expect(message.length).toBeLessThan(200)
+      })
+    }
+
+    it('is refused from a sender with a very long id, with the start of it', async () => {
+      const { id } = await core.spawn()
+      const from = 'x'.repeat(100_000)
+      for (const send of [
+        () => patterns.fanOut([id], from),
+        () => core.send(from, id, 'work', {}),
+      ]) {
+        await expect(send()).rejects.toThrow(/^Sender worker "x{60}…" not found$/)
+      }
+    })
+
+    it('names a terminated worker when others got it', async () => {
+      const [first, second] = [await core.spawn(), await core.spawn()]
+      await core.terminate(second.id)
+      for (const start of [patterns.fanOut, patterns.race]) {
+        const task = await start([first.id, second.id])
+        expect(task.errors?.map(({ message }) => message)).toEqual([
+          `Cannot send to terminated worker "${second.id}"`,
+        ])
+      }
+    })
+  })
+
+  describe('a task that can never be completed', () => {
+    const spawnMany = async (count: number) => {
+      const ids: string[] = []
+      for (let i = 0; i < count; i++) ids.push((await core.spawn()).id)
+      return ids
+    }
+
+    it('is refused by consensus() when too few workers can agree', async () => {
+      const [first, second] = (await spawnMany(2)) as [string, string]
+      await expect(core.consensus([first, 'nobody'], 'vote', {}, { quorum: 2 })).rejects.toThrow(
+        'needs 2 workers, but reaches only 1: Receiver worker "nobody" not found'
+      )
+      await expect(core.consensus([first, second, 'nobody'], 'vote', {})).rejects.toThrow(
+        'needs 3 workers, but reaches only 2'
+      )
+      await core.terminate(second)
+      await expect(core.consensus([first, second], 'vote', {}, { quorum: 2 })).rejects.toThrow(
+        'needs 2 workers, but reaches only 1'
+      )
+      expect(await core.receive(first)).toEqual([])
+    })
+
+    it('is started by consensus() when enough workers can agree', async () => {
+      const [first, second] = (await spawnMany(2)) as [string, string]
+      const task = await core.consensus([first, second, 'nobody'], 'vote', {}, { quorum: 2 })
+      expect(task).toMatchObject({ status: 'running', quorum: 2, errors: [expect.any(Error)] })
+    })
+
+    it('is refused by pipeline() when a later worker is missing or terminated', async () => {
+      const [first, second] = (await spawnMany(2)) as [string, string]
+      await expect(core.pipeline([first, 'nobody'], 'work', {})).rejects.toThrow(
+        'needs 2 workers, but reaches only 1'
+      )
+      await core.terminate(second)
+      await expect(core.pipeline([first, second], 'work', {})).rejects.toThrow(/terminated/)
+      expect(await core.receive(first)).toEqual([])
+    })
+  })
+
+  it('refuses a task with a payload that cannot be sent', async () => {
+    const { id } = await core.spawn()
+    const payload: { self?: unknown } = {}
+    payload.self = payload
+    const patterns = [
+      core.fanOut(id, [id], 'work', payload),
+      core.pipeline([id], 'work', payload),
+      core.race([id], 'work', payload),
+      core.consensus([id], 'work', payload),
+    ]
+    for (const task of patterns) {
+      await expect(task).rejects.toThrow(/^Payload contains circular references/)
+    }
+    expect(await core.receive(id)).toEqual([])
   })
 
   describe('fanOut()', () => {

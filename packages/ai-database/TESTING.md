@@ -118,7 +118,8 @@ import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 
 describe('feature name', () => {
   beforeEach(() => {
-    // Reset state for each test
+    // Reset state for each test. Without null first, setProvider() warns about a second store
+    setProvider(null)
     setProvider(createMemoryProvider())
   })
 

@@ -17,6 +17,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 /**
  * S3 provider info
@@ -362,6 +363,7 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
       prefix: string = '',
       options?: StorageListOptions
     ): Promise<PaginatedResult<StorageFileData>> {
+      refuseOptions('s3.list', options, ['offset'])
       try {
         const queryParams: Record<string, string> = {
           'list-type': '2',
@@ -373,6 +375,8 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
 
         if (options?.delimiter) {
           queryParams['delimiter'] = options.delimiter
+        } else if (options?.recursive === false) {
+          queryParams['delimiter'] = '/'
         }
 
         if (options?.limit) {

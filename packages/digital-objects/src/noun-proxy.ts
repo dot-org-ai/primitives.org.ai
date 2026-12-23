@@ -73,6 +73,15 @@ function getTenantContext(): string {
 type AnyNounProvider = NounProvider | PipelineableNounProvider
 
 let globalProvider: AnyNounProvider | undefined
+/** Whether the global provider was used since it was set */
+let wasUsed = false
+let hasWarned = false
+const SECOND_STORE =
+  'setProvider() got a second store after the first one was used. There is one for the whole process, ' +
+  'so a call that still runs with the first store now uses the second. Data of one customer can go to ' +
+  'the store of another. If you have several stores, use Noun(name, definition, { provider }) instead. A ' +
+  'Durable Object that restarted causes this message too, because its new store looks like another ' +
+  'one. To replace the store on purpose, such as in a test, call setProvider(null) first.'
 
 // =============================================================================
 // Entity Registry (for $ context in after hooks)
@@ -140,15 +149,38 @@ export function clearEventBus(): void {
 let providerFactory: ((context?: string) => AnyNounProvider) | undefined
 
 /**
- * Set the global NounProvider used by all Noun proxies
+ * Set the global NounProvider, used by every Noun that got no `provider` of its own.
+ *
+ * There is one for the whole process, and the last call wins, also for a Noun made before. If one
+ * process serves several customers, do not call this: a call then writes to the store of another.
+ * Make the Nouns of each customer with their own provider instead:
+ *
+ * ```ts
+ * const nounsFor = (provider: NounProvider) => ({
+ *   Deal: Noun('Deal', { title: 'string' }, { provider }),
+ * })
+ * ```
+ *
+ * It warns once, when it gets a second store after the first was used. A Durable Object that restarts
+ * also brings a new store, which looks the same from here. To replace the store on purpose, such as
+ * in a test, pass null first.
  */
-export function setProvider(provider: AnyNounProvider): void {
-  globalProvider = provider
+export function setProvider(provider: AnyNounProvider | null): void {
+  if (provider === globalProvider) return
+  if (provider && globalProvider && wasUsed && !hasWarned) {
+    hasWarned = true
+    console.warn(`[digital-objects] ${SECOND_STORE}`)
+  }
+  globalProvider = provider ?? undefined
+  wasUsed = false
 }
 
 /**
- * Set a provider factory for scoped/multi-tenant usage.
- * When set, getProvider() calls the factory with the current context.
+ * Set a factory that gives the global provider, in place of setProvider().
+ *
+ * It does not separate customers. There is one factory for the whole process, and getProvider()
+ * calls it without a context, so it cannot know whose call it is. For several customers, give each
+ * Noun its own `provider`, as shown at setProvider().
  */
 export function setProviderFactory(factory: (context?: string) => AnyNounProvider): void {
   providerFactory = factory
@@ -172,6 +204,7 @@ export function getProvider(): AnyNounProvider {
   if (!globalProvider) {
     throw new Error('No NounProvider configured. Call setProvider() before using entities.')
   }
+  wasUsed = true
   return globalProvider
 }
 
@@ -933,11 +966,11 @@ export function createNounProxy(schema: NounSchema, scopedProvider?: AnyNounProv
 }
 
 /**
- * Create a scoped NounProvider for multi-tenant usage.
+ * Create a factory that keeps one NounProvider for each tenant context URL.
  *
- * Returns a provider factory that creates NounProviders bound to a specific
- * tenant context URL. Use with the `provider` option in Noun() or call
- * setProviderFactory() for global scoping.
+ * For several customers, call it with the URL of the customer and pass the result as the `provider`
+ * of Noun(). With setProviderFactory() it gets no URL, and always uses the tenant in the
+ * environment variable HEADLESSLY_TENANT, or `default`.
  *
  * @param createProvider - Factory that creates a NounProvider for a given context URL
  * @returns A provider factory suitable for setProviderFactory()

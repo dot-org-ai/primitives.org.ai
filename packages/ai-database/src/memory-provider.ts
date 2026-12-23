@@ -660,6 +660,9 @@ export class MemoryProvider implements DBProvider {
   // Artifacts: url:type -> artifact
   private artifacts = new Map<string, Artifact>()
 
+  /** The newest change of each record whose text is being embedded */
+  private embeddingRuns = new Map<string, symbol>()
+
   // Concurrency control
   private readonly concurrency: number
   private semaphore: Semaphore
@@ -766,7 +769,7 @@ export class MemoryProvider implements DBProvider {
    */
   private shouldEmbed(type: string): { enabled: boolean; fields?: string[] } {
     const config = this.embeddingsConfig[type]
-    if (config === false) {
+    if (config === false || config?.enabled === false) {
       return { enabled: false }
     }
     if (config && config.fields) {
@@ -814,23 +817,49 @@ export class MemoryProvider implements DBProvider {
    * @internal
    */
   private async autoEmbed(type: string, id: string, data: Record<string, unknown>): Promise<void> {
+    // Before anything returns: this text replaces the one that an older change still embeds
+    const url = `${type}/${id}`
+    const run = Symbol(url)
+    this.embeddingRuns.set(url, run)
+    try {
+      await this.embedAndStore(type, id, data, () => this.embeddingRuns.get(url) === run)
+    } finally {
+      if (this.embeddingRuns.get(url) === run) this.embeddingRuns.delete(url)
+    }
+  }
+
+  /** `isNewest` tells whether the record is still there and no newer change embeds another text */
+  private async embedAndStore(
+    type: string,
+    id: string,
+    data: Record<string, unknown>,
+    isNewest: () => boolean
+  ): Promise<void> {
     const { enabled, fields } = this.shouldEmbed(type)
     if (!enabled) return
 
     // Extract embeddable text
     const { text, fields: embeddedFields } = extractEmbeddableText(data, fields)
-    if (!text.trim()) return
-
     const url = `${type}/${id}`
+    if (!text.trim()) {
+      // One that was made from a text is of the old text. Without it, the caller stored the embedding.
+      const stored = await this.getArtifact(url, 'embedding')
+      if (stored?.metadata?.['text'] !== undefined) await this.deleteArtifact(url, 'embedding')
+      return
+    }
+
     let embedded: { embedding: number[]; source: string }
     try {
       embedded = await this.embed(text)
     } catch (err) {
+      if (!isNewest()) return
       // Without an embedding, a semantic search leaves the record out. An old one is of the old text.
-      logWarn(`No embedding stored for ${url}:`, thrownError(err, 'The provider'))
+      // The console gets this by default, so it does not name the record.
+      logWarn(`A record of ${type} has no embedding:`, thrownError(err, 'The provider'))
       await this.deleteArtifact(url, 'embedding')
       return
     }
+    if (!isNewest()) return
     const { embedding, source } = embedded
 
     const contentHash = generateContentHash(text)
@@ -1310,6 +1339,7 @@ export class MemoryProvider implements DBProvider {
     if (!stored) return false
     this.creationTimes.deleted(`${type}/${id}`, String(stored['createdAt']))
     store.delete(id)
+    this.embeddingRuns.delete(`${type}/${id}`)
 
     // Emit type-specific and global events
     const eventData = { $id: id, $type: type }
@@ -1708,19 +1738,24 @@ export class MemoryProvider implements DBProvider {
    * })
    * ```
    */
-  async createAction(data: {
-    actor?: string
-    actorData?: ActorData
-    action?: string
-    object?: string
-    objectData?: Record<string, unknown>
-    total?: number
-    meta?: Record<string, unknown>
-    // Legacy
-    type?: string
-    data?: unknown
-  }): Promise<Action> {
+  async createAction(
+    data: {
+      actor?: string
+      actorData?: ActorData
+      action?: string
+      object?: string
+      objectData?: Record<string, unknown>
+      total?: number
+      meta?: Record<string, unknown>
+      // Legacy
+      type?: string
+      data?: unknown
+    },
+    /** For a caller that has shown the ID already, as DurablePromise does */
+    id: string = generateId()
+  ): Promise<Action> {
     rejectPrototypeKeys(data, 'action')
+    if (this.actions.has(id)) throw new EntityAlreadyExistsError('Action', id, 'createAction')
     // Get base verb from action or legacy type
     const baseVerb = data.action ?? data.type ?? 'process'
 
@@ -1732,7 +1767,7 @@ export class MemoryProvider implements DBProvider {
 
     const objectData = data.objectData ?? (data.data as Record<string, unknown> | undefined)
     const action: Action = {
-      id: generateId(),
+      id,
       actor: data.actor ?? 'system',
       act: conjugated.act,
       action: conjugated.action,
@@ -2057,6 +2092,7 @@ export class MemoryProvider implements DBProvider {
     this.events.length = 0
     this.actions.clear()
     this.artifacts.clear()
+    this.embeddingRuns.clear()
     this.eventHandlers.clear()
   }
 

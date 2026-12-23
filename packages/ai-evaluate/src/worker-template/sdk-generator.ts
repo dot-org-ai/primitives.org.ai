@@ -12,11 +12,20 @@ import type { SDKConfig } from '../types.js'
  * Generate SDK code for injection into sandbox
  */
 export function generateSDKCode(config: SDKConfig = {}): string {
-  if (config.context === 'remote') {
-    return generateRemoteSDKCode(config)
-  }
-  return generateLocalSDKCode(config)
+  const code =
+    config.context === 'remote' ? generateRemoteSDKCode(config) : generateLocalSDKCode(config)
+  return THROWN_MARKS + code
 }
+
+/** Marks what a handler threw, so that the console of the host gets only the text of an object */
+const THROWN_MARKS = `
+const __thrownObjects__ = new WeakSet();
+// Never throws
+const __thrown__ = (value) => {
+  try { __thrownObjects__.add(value); } catch {}
+  return value;
+};
+`
 
 /**
  * Generate .should chainable assertions code
@@ -1646,7 +1655,7 @@ const every = new Proxy(function(intervalOrName, handlerOrCronOrOptions, handler
     timer = setInterval(async () => {
       if (stopped) return;
       if (options.until && options.until()) { job.stop(); return; }
-      try { await handler(); } catch (e) { console.error('[every] Handler error:', e); }
+      try { await handler(); } catch (e) { console.error('[every] Handler error:', __thrown__(e)); }
     }, durationMs);
     __schedule_timers__.push(timer);
   }
@@ -1725,7 +1734,7 @@ const send = async (event, data, options = {}) => {
 
   await Promise.all(matchingHandlers.map(async ({ handler }) => {
     try { await handler({ type: event, data, correlationId: options.correlationId }, $); }
-    catch (error) { console.error('Error in handler for ' + event + ':', error); }
+    catch (error) { console.error('Error in handler for ' + event + ':', __thrown__(error)); }
   }));
 
   return eventObj;

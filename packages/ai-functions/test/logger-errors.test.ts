@@ -87,6 +87,19 @@ describe('an error in the console', () => {
     expect(text).not.toContain(secret)
   })
 
+  it('has no request when it is in the data, or cannot be read', () => {
+    const unreadable = new Proxy(httpError(), {
+      getPrototypeOf: () => {
+        throw new Error('trap')
+      },
+    })
+    for (const data of [{ error: httpError() }, unreadable, { error: unreadable }]) {
+      const { text } = printed(() => getLogger().error('failed:', data))
+      expect(text).toContain('Unauthorized')
+      expect(text).not.toContain(secret)
+    }
+  })
+
   it('survives causes that form a circle and getters that throw', () => {
     const error = new Error('x')
     error.cause = error
