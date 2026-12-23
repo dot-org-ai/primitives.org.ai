@@ -6698,3 +6698,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact parameter environment R `c505b22fa3ef84835ab39546e0a1747dce6ac0bd` / P `53da42dc13a347f120f0796ed0a1b70d61cda7b4` scoped broad **1599/1600** across 644 files (344.04s), sole historical authored-mock provenance classifier failure. No duplicate.
 - Exact UpdateEmpty R `b0686336515ef4cc222f9de646f25c6b7df890d7` / same P; both JS held files identical vs `a896d453237ced5a236942f1f412dc09fbbcafb7`. Independent archive Node/Bun **3/3** each two files, no skips/broad. Local Rust vs independent JS exact **363** rows across list fill, normal-vs-abrupt finally, Try Undefined fill and ordinary label consumes only matching Break with previous value; explicit undefined Return/Throw never empty and Continue targets active enclosing loops. Tail cutoff is a derived JS assertion, not a serialized test axis. Effects-free finite model, no eval/guest/production inference.
+
+### Exact linked terminal comma
+
+- R `c3e71d3f9ed28e721439098a6107ac038a32b031` / P `0f0ad67b171024204650db5696c782f7e2e30d63`, all 23 held files byte-identical vs `665ed0eb91e92b0d802ee8616e32d0c93078131a`. Independent archive Node/Bun **8/8** each four scoped files, no skips/broad.
+- Exact typed/erased/YAML per-lane pins; neutral/socketless actual scalar Call visits left and discards prior normal completion before acquiring right, then selects right. Normal [4]/4 seen7 or seen8; abrupt17 retains seen1 and cuts before discard/right/publication. Native confirms scalar effects separately; held private role order verified from actual phase events. Decoder and source restrict exact parenthesized terminal role and denied alternatives remain inert; no generic comma or property-reference/authority change.
