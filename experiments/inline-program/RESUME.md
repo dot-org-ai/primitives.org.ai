@@ -6825,3 +6825,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Ordered nested terminal Call broad provenance
 
 - Exact R `cab0fbbeea9325c514c5fd76e6a6583d3f3602f1` / P `01012ecf3c28b0f7ad87f3fa8a2339b8633f46e5` scoped broad **1664/1665** across 679 files (361.93s); sole historical authored-mock provenance classifier failure. No rerun.
+
+### Exact SCC namespace membership before read readiness
+
+- R `722b19d561c62f9a1f8bb2489a17a84b7a0e9706` / P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`: all 11 held files byte-match `f9b36b6320195627186606bbeb9c41f8c1fb1dde`. Independent archived Node/Bun **8/8** each across four scopes, zero skips; no broad.
+- Actual paired membership before read of the same resolved owner cell. Read distinguishes true ready undefined, lexical TDZ before a typeof result, and deferred ready number; tail call attribution and provider-defining cell stay separate. Prior named-import typeof/native evidence separate, exact unsupported carriers/source inert. Native confirms outward traces without exposing namespace or asserting private readiness records.
