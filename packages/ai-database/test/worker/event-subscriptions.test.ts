@@ -2,6 +2,7 @@
 // @ts-expect-error -- not declared for this program: see cloudflare-test.d.ts
 import { RpcStub } from 'cloudflare:workers'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { noopLogger, setLogger } from '../../src/logger.js'
 import { DatabaseServiceCore, type DatabaseEventHandler } from '../../src/worker.js'
 
 /** A handler as it arrives over RPC */
@@ -22,6 +23,9 @@ describe('event subscriptions', () => {
 
   it('stops waiting for a handler over RPC that hangs, and ends its subscription', async () => {
     const hang = vi.fn(() => new Promise<void>(() => {}))
+    const warn = vi.fn()
+    setLogger({ ...noopLogger, warn })
+    const print = vi.spyOn(console, 'warn')
     await connect().on('Post.*', overRpc(hang))
 
     const written = writer.create('Post', {}, 'one')
@@ -30,6 +34,10 @@ describe('event subscriptions', () => {
 
     await writer.create('Post', {}, 'two')
     expect(hang).toHaveBeenCalledOnce()
+    expect(warn.mock.calls).toEqual([['Dropped an event handler that ran for 10000 ms']])
+    expect(print).not.toHaveBeenCalled()
+    print.mockRestore()
+    setLogger(null)
   })
 
   it('waits 10 seconds in total, however many handlers over RPC hang', async () => {

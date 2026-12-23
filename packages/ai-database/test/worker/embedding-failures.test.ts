@@ -95,6 +95,15 @@ describe.each(failures)('with an AI binding that %s', (_, fails) => {
     expect(await rows()).toMatchObject([{ vector: [0, 1, 0.1], source: 'ai' }])
   })
 
+  it('an update drops the old embedding also if both texts have the same hash', async () => {
+    await bindAI(works)
+    await post('a', 'Cooking pasta 0O')
+    await search('pasta')
+    await bindAI(fails)
+    await update('a', 'Cooking pasta 10')
+    expect(await rows()).toEqual([])
+  })
+
   it('an update that keeps the text keeps its embedding', async () => {
     await bindAI(works)
     await post('a', 'Cooking pasta')

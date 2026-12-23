@@ -64,3 +64,57 @@ describe('the default logger', () => {
     expect(text).not.toMatch(/patient-ann|Private name|secret-key/)
   })
 })
+
+describe('setLogger()', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5))
+  afterEach(() => vi.restoreAllMocks())
+
+  it('gets or silences everything that the package logs', async () => {
+    vi.resetModules()
+    const print = LEVELS.map((level) => vi.spyOn(console, level).mockImplementation(() => {}))
+    const { createMemoryProvider, DB, noopLogger, setLogger } = await import('../src/index.js')
+    const { DatabaseServiceCore } = await import('../src/worker.js')
+    const { createWorkerProvider } = await import('../src/worker/db-provider.js')
+    const schema = { Note: { text: 'string', tag: '->Tag' }, Tag: { name: 'string' } } as const
+    const embeddings = { Note: { fields: ['text'] } }
+    const failing = Object.assign(createMemoryProvider(), {
+      setEmbeddingsConfig() {
+        throw new Error('settings')
+      },
+    })
+    // Without embeddings settings
+    const plain = { get: async () => null, list: async () => [] }
+    const run = async () => {
+      DB(schema, { provider: failing, embeddings })
+      DB(schema, { provider: plain as never, embeddings })
+      DB(schema, { provider: plain as never, embeddings })
+      const service = new DatabaseServiceCore({ namespace: 'refused', authorize: () => false })
+      createWorkerProvider(service).on('*', () => {})
+      const { db } = DB(schema, { provider: createMemoryProvider() })
+      for (const event of ['draft', 'resolve']) {
+        ;(db as unknown as { on(event: string, handler: () => void): void }).on(event, () => {
+          throw new Error('handler')
+        })
+      }
+      const note = db.Note as unknown as { draft(data: object): Promise<unknown> }
+      await note.draft({ text: 'a' })
+      await settle()
+    }
+
+    const own = { ...noopLogger, warn: vi.fn(), error: vi.fn() }
+    setLogger(own)
+    await run()
+    expect(own.warn.mock.calls.map(([text]) => text)).toEqual([
+      expect.stringContaining('does not support semantic search'),
+    ])
+    expect(own.error.mock.calls.map(([text]) => text).sort()).toEqual([
+      'Error in event handler for draft:',
+      'Failed to configure embeddings on provider:',
+      'on() failed on the worker',
+    ])
+
+    setLogger(null)
+    await run()
+    for (const level of print) expect(level).not.toHaveBeenCalled()
+  })
+})

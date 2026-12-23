@@ -193,6 +193,23 @@ describe('Schema Version', () => {
       expect(result.storedVersion).toBe(1)
     })
 
+    it('sees a change that the short hash does not', async () => {
+      const [before, after]: DatabaseSchema[] = [
+        { User: { xaf: 'string' } },
+        { User: { xbE: 'string' } },
+      ]
+      expect(computeSchemaHash(before!)).toBe(computeSchemaHash(after!))
+
+      const { currentHash } = await hasSchemaChanged(provider, before!)
+      await setSchemaVersion(provider, 1, currentHash)
+      expect(await hasSchemaChanged(provider, before!)).toEqual({
+        ...{ changed: false, currentHash, storedHash: currentHash, storedVersion: 1 },
+      })
+      const result = await hasSchemaChanged(provider, after!)
+      expect(result.changed).toBe(true)
+      expect(result.currentHash).not.toBe(currentHash)
+    })
+
     it('returns changed=true when schema differs', async () => {
       const oldSchema: DatabaseSchema = {
         User: { name: 'string' },

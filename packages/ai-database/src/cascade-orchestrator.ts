@@ -47,6 +47,7 @@
  * @packageDocumentation
  */
 
+import { sha256 } from './content-hash.js'
 import type { DBProvider } from './schema/provider.js'
 import type {
   DBProviderPort,
@@ -562,7 +563,9 @@ export async function generateCascade(options: GenerateCascadeOptions): Promise<
     }
   }
 
-  const rootId = deriveEntityId(options.rootNoun, rootGen.data, cascadeId, [options.rootNoun])
+  const find: FindEntity = (noun, id) => strategy.readShardLocal(shard, noun, id)
+  const rootPath = [options.rootNoun]
+  const rootId = await deriveEntityId(options.rootNoun, rootGen.data, cascadeId, rootPath, find)
   const rootEntity: GeneratedEntity = {
     $id: rootId,
     $type: options.rootNoun,
@@ -691,6 +694,7 @@ async function descendChildren(args: DescendArgs): Promise<void> {
         embedder: args.embedder,
         rootData: args.thingsById.get(args.parent.path[0] ?? args.parent.$id)?.data,
         rootNoun: args.parent.path[0] ?? args.parent.$type,
+        find: (noun, id) => args.strategy.readShardLocal(args.shard, noun, id),
         debug: args.debug,
         onRegenerate: args.onRegenerate,
         onEmbed: args.onEmbed,
@@ -930,6 +934,7 @@ async function generateOneSibling(args: {
   embedder: GenerateCascadeOptions['embedder']
   rootData: Record<string, unknown> | undefined
   rootNoun: string
+  find: FindEntity
   debug: (message: string, data?: Record<string, unknown>) => void
   onRegenerate: () => void
   onEmbed: () => void
@@ -983,7 +988,14 @@ async function generateOneSibling(args: {
     }
   }
 
-  const id = deriveEntityId(args.spec.noun, result.data, args.parent.$id, path)
+  const id = await deriveEntityId(
+    args.spec.noun,
+    result.data,
+    args.parent.$id,
+    path,
+    // Only an entity of an older version can have children of an older version
+    SHORT_ID.test(args.parent.$id) ? args.find : undefined
+  )
 
   return {
     outcome: 'accepted',
@@ -999,6 +1011,11 @@ async function generateOneSibling(args: {
 // Internal — id derivation, content hashing, role token resolution
 // =============================================================================
 
+type FindEntity = (noun: string, id: string) => Promise<Record<string, unknown> | null>
+
+/** The end of an ID that an older version gave: `contentHashId()` */
+const SHORT_ID = /-[0-9a-f]{16}$/
+
 /**
  * Derive a stable entity id from (parentKey + noun + path + sortable data).
  *
@@ -1008,22 +1025,55 @@ async function generateOneSibling(args: {
  *
  * Same inputs → same id → idempotency on the write path
  * (`ON CONFLICT DO NOTHING`).
+ *
+ * Older versions used `contentHashId()`, which two entities can share. Their rows keep that ID: with
+ * `find`, an entity that is stored under it gets it again, so that a repeated run does not store it
+ * twice. Below a parent with a new ID there can be no such row, so a new cascade looks only for its
+ * root.
  */
-function deriveEntityId(
+async function deriveEntityId(
   noun: string,
   data: Record<string, unknown>,
   parentKey: string,
-  path: ReadonlyArray<string>
-): string {
-  return `${noun.toLowerCase()}-${contentHashId(noun, {
-    parentKey,
-    path: [...path],
-    data: stableData(data),
-  })}`
+  path: ReadonlyArray<string>,
+  find?: FindEntity
+): Promise<string> {
+  const type = noun.toLowerCase()
+  const key = { parentKey, path: [...path], data: stableData(data) }
+  if (find) {
+    const shortId = `${type}-${contentHashId(noun, key)}`
+    const stored = await find(noun, shortId)
+    if (stored && !isAnother(noun, key, stored)) return shortId
+  }
+  const hash = await sha256(stableStringify(key))
+  return `${type}-${idPrefix(noun)}-${hash.slice(0, 32)}`
 }
 
 /**
- * Content-hash an object to a short stable string. FNV-1a 32-bit, hex, 8 chars.
+ * Whether the stored row is certainly another entity with the same short hash. If its data has
+ * changed since, it no longer gives that hash, and nothing tells. Then it counts as the same one, as
+ * it always did.
+ */
+function isAnother(
+  noun: string,
+  key: { parentKey: string; path: string[]; data: Record<string, unknown> },
+  stored: Record<string, unknown>
+): boolean {
+  const { $id: _id, $type: _type, ...fields } = stored
+  const other = { ...key, data: stableData(fields) }
+  return (
+    contentHashId(noun, other) === contentHashId(noun, key) &&
+    stableStringify(other) !== stableStringify(key)
+  )
+}
+
+const idPrefix = (noun: string) => noun.toLowerCase().replace(/[^a-z0-9]/g, '')
+
+/**
+ * The hash of older versions, for the rows that they stored and for cascade ids, which choose the
+ * Durable Object of a cascade. Do not use it for new entities: two of them can get the same one,
+ * most easily if the length of the JSON is a multiple of 7, because then the second pass reads only
+ * every seventh character.
  */
 function contentHashId(prefix: string, value: unknown): string {
   const json = stableStringify(value)
@@ -1032,8 +1082,6 @@ function contentHashId(prefix: string, value: unknown): string {
     h ^= json.charCodeAt(i)
     h = (h * 0x01000193) >>> 0
   }
-  // 32 bits of stable hash → 8 hex chars. Combine with a second pass for
-  // a 16-char id (still short, much lower collision risk than 8).
   const second = (h ^ 0xdeadbeef) >>> 0
   let h2 = 0x811c9dc5
   for (let i = 0; i < json.length; i++) {
@@ -1042,7 +1090,7 @@ function contentHashId(prefix: string, value: unknown): string {
   }
   const a = h.toString(16).padStart(8, '0')
   const b = h2.toString(16).padStart(8, '0')
-  return `${prefix.toLowerCase().replace(/[^a-z0-9]/g, '')}-${a}${b}`
+  return `${idPrefix(prefix)}-${a}${b}`
 }
 
 /**

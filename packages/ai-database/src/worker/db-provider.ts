@@ -36,7 +36,8 @@
  * @packageDocumentation
  */
 
-import { printableError, thrownError } from '@org.ai/types'
+import { thrownError } from '@org.ai/types'
+import { logError } from '../logger.js'
 import type {
   DBProvider,
   DBProviderExtended,
@@ -172,7 +173,8 @@ export interface WorkerProviderOptions {
 
   /**
    * Called when the worker refuses or fails a call whose provider method returns no promise.
-   * For `on`, the handler will never receive events. Defaults to `console.error`.
+   * For `on`, the handler will never receive events. By default
+   * the logger gets it as an error (see `setLogger()`).
    */
   onError?: (error: unknown, method: 'on' | 'unsubscribe' | 'setEmbeddingsConfig') => void
 }
@@ -226,17 +228,14 @@ export function createWorkerProvider(
     )
   }
 
-  const logError: NonNullable<WorkerProviderOptions['onError']> = (error, method) =>
-    console.error(
-      `[ai-database] ${method}() failed on the worker`,
-      printableError(thrownError(error, 'The worker'))
-    )
+  const log: NonNullable<WorkerProviderOptions['onError']> = (error, method) =>
+    logError(`${method}() failed on the worker`, thrownError(error, 'The worker'))
 
-  const report = async (...[error, method]: Parameters<typeof logError>): Promise<void> => {
+  const report = async (...[error, method]: Parameters<typeof log>): Promise<void> => {
     try {
-      await (options.onError ?? logError)(error, method)
+      await (options.onError ?? log)(error, method)
     } catch {
-      logError(error, method)
+      log(error, method)
     }
   }
 
