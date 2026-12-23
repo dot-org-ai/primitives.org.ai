@@ -22,6 +22,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { urlAt } from '../key-hosts.js'
 
 const API_VERSION = '2023-10'
 
@@ -232,7 +233,11 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         ? shopDomain
         : `${shopDomain}.myshopify.com`
 
-      baseUrl = `https://${domain}/admin/api/${API_VERSION}`
+      baseUrl = urlAt(
+        '.myshopify.com',
+        `https://${domain}/admin/api/${API_VERSION}`,
+        'Shopify shopDomain'
+      )
     },
 
     async healthCheck(): Promise<ProviderHealth> {
