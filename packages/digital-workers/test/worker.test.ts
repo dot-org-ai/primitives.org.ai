@@ -1143,6 +1143,30 @@ describe('Stateless Actions - askAI()', () => {
     }
   )
 
+  const jsonSchema = {
+    type: 'object',
+    properties: { colors: { type: 'array', items: { type: 'string', enum: ['red', 'blue'] } } },
+    required: ['colors'],
+  }
+  it.each<[Record<string, unknown>, string]>([
+    [{ colors: ['Name'] }, '{"answer":"red"}'],
+    [{ colors: ['Name'] }, '{"colors":"red"}'],
+    [{ count: 'How many (number)' }, '{"count":"three"}'],
+    [{ size: 'small | large' }, '{"size":"medium"}'],
+    [jsonSchema, '{}'],
+    [jsonSchema, '{"colors":["pink"]}'],
+    [jsonSchema, '[]'],
+  ])('throws when the answer does not fit the schema %j: %s', async (schema, reply) => {
+    await expect(serviceWith(reply).core.askAI('Colors?', { schema })).rejects.toThrow(
+      /askAI\(\) failed: the answer of the AI does not fit the schema/
+    )
+  })
+
+  it('accepts an answer that fits a JSON Schema', async () => {
+    const { core } = serviceWith('{"colors":["red"]}')
+    expect(await core.askAI('Colors?', { schema: jsonSchema })).toEqual({ colors: ['red'] })
+  })
+
   it('throws without an AI binding, also for a schema', async () => {
     const { core } = serviceWith()
     await expect(core.askAI('Hello?')).rejects.toThrow(/no AI binding/)

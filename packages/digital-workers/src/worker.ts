@@ -39,6 +39,7 @@ import {
   type ScopeGrant,
   type ScopeOwners,
 } from 'digital-objects/scope'
+import { fits } from './answer-schema.js'
 import type { WorkerType } from './types.js'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
@@ -767,7 +768,7 @@ Respond only with valid JSON.`
    * Ask AI a question (stateless action)
    *
    * Uses the AI binding to answer questions with optional context and schema. Throws when
-   * there is no binding, or when the AI fails or its answer to a schema is not JSON.
+   * there is no binding, or when the AI fails or its answer does not fit the schema.
    * Does not require a spawned worker.
    *
    * @param question - The question to ask
@@ -811,6 +812,9 @@ Respond only with valid JSON.`
     if (schema) {
       const value = parseJson(answer)
       if (value === null) throw new Error('askAI() failed: the AI gave no valid JSON')
+      if (!fits(value, schema)) {
+        throw new Error('askAI() failed: the answer of the AI does not fit the schema')
+      }
       return value
     }
 
