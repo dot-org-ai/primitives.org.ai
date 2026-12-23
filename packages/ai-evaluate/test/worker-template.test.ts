@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { generateWorkerCode } from '../src/worker-template/index.js'
+import { generateWorkerCode, hoistImports } from '../src/worker-template/index.js'
 import type { GenerateWorkerCodeOptions } from '../src/worker-template/index.js'
 
 /**
@@ -506,4 +506,11 @@ it('prepares a script with many blanks in it in linear time', () => {
   const code = generateWorkerCode({ script })
   expect(performance.now() - start).toBeLessThan(10_000)
   expect(code).toContain(`return ${script.slice(0, -1)}`)
+})
+
+it('looks for imports in a script with many blanks in linear time', () => {
+  const code = `import${' '.repeat(200_000)}x`
+  const start = performance.now()
+  expect(hoistImports(code)).toEqual({ imports: [], code })
+  expect(performance.now() - start).toBeLessThan(10_000)
 })
