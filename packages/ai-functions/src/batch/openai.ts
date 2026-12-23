@@ -42,6 +42,7 @@ import {
   type FlexAdapter,
 } from './provider.js'
 import { batchPricing } from '../model-pricing.js'
+import { surchargedAnswer } from '../surcharge.js'
 
 // ============================================================================
 // Provider-specific types
@@ -428,6 +429,8 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const choice = data.choices?.[0]
+  const { usage } = usageWithCache(data.usage, data.usage?.completion_tokens)
+  const isRegional = /^[a-z]+\.api\.openai\.com$/.test(new URL(openaiBaseUrl).host)
   const content = textOf(
     joinedText(choice?.message?.content),
     !!choice?.message,
@@ -440,7 +443,9 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      ...usageWithCache(data.usage, data.usage?.completion_tokens),
+      ...(usage && {
+        usage: { ...usage, ...surchargedAnswer(data), ...(isRegional && { isRegional }) },
+      }),
     },
     choice?.finish_reason,
     {

@@ -21,14 +21,15 @@ import {
   type CallGroup,
 } from './budget-context.js'
 import { getLogger } from './logger.js'
-import { findModelPricing } from './model-pricing.js'
+import { findModelPricing, wholeTimesFactor } from './model-pricing.js'
+import { surcharge, type Surcharged } from './surcharge.js'
 
 // ============================================================================
 // Types
 // ============================================================================
 
 /** Token usage for a single request. Not a sum: the price can depend on the length of the prompt. */
-export interface TokenUsage {
+export interface TokenUsage extends Surcharged {
   /** All tokens of the prompt, those from a cache too */
   inputTokens: number
   /**
@@ -121,7 +122,7 @@ export interface RemainingBudget {
 }
 
 /** Request info for tracking */
-export interface RequestInfo {
+export interface RequestInfo extends Surcharged {
   requestId: string
   model: string
   startTime: number
@@ -417,7 +418,9 @@ export class BudgetTracker {
    */
   addCall(usage: TokenUsage, alias?: string, pricing?: ModelPricing): void {
     const model = this.nameWithPrice(usage.model, alias)
-    this.add({ ...usage, model, ...(!this.customPrice(model) && pricing && { pricing }) })
+    const price =
+      !this.customPrice(model) && pricing && wholeTimesFactor(pricing, surcharge(model, usage))
+    this.add({ ...usage, model, ...(price && { pricing: price }) })
   }
 
   /** @internal Counts the usage of a stream as it is at each moment, until the returned function is called */
@@ -489,7 +492,9 @@ export class BudgetTracker {
 
     // Calculate cost for this usage
     const cost =
-      chargedCost(reportedCost) ?? this.calculateCost(counted, given ?? this.getPricing(model))
+      chargedCost(reportedCost) ??
+      this.calculateCost(counted, given ?? this.getPricing(model)) *
+        (given || this.customPrice(model) ? 1 : surcharge(model, usage))
     this.usageByModel[model].cost += cost
   }
 
@@ -532,6 +537,8 @@ export class BudgetTracker {
       cachedInputTokens: info.cachedInputTokens,
       cacheWriteInputTokens: info.cacheWriteInputTokens,
       cacheWrite1hInputTokens: info.cacheWrite1hInputTokens,
+      serviceTier: info.serviceTier,
+      isRegional: info.isRegional,
       outputTokens: info.outputTokens,
       model: info.model,
       reportedCost: info.reportedCost,

@@ -6,6 +6,7 @@
  */
 
 import { sentInput, type CacheTokens } from './cache-tokens.js'
+import { surchargedAnswer } from './surcharge.js'
 
 interface Usage extends CacheTokens {
   inputTokens: number
@@ -41,6 +42,7 @@ export function unreadUsage(error: unknown): Usage | undefined {
   return {
     inputTokens: inputTokens ?? 0,
     ...cache,
+    ...surchargedAnswer(body),
     outputTokens: counts.reduce((sum, count) => sum + count, 0),
   }
 }

@@ -117,14 +117,17 @@ export function estimateCostFromUsage(
   }
 
   const name = model ?? 'sonnet'
-  let pricing = findModelPricing(name)
+  const known = findModelPricing(name)
+  let pricing = known
   if (!pricing) {
     warnUnknownModelOnce(name)
     pricing = SONNET_PRICING
   } else if (pricing.assumedModel) {
     warnUnknownModelOnce(name, pricing.assumedModel)
   }
-  const tracker = new BudgetTracker({ customPricing: { [name]: pricing } })
+  // The tracker finds the price of a known model itself, and adds what a faster tier or a region costs
+  const isKnown = known && !known.assumedModel
+  const tracker = new BudgetTracker(isKnown ? {} : { customPricing: { [name]: pricing } })
   tracker.recordUsage({
     inputTokens: inT,
     ...cacheTokens({ usage, providerMetadata }),

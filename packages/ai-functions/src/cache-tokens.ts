@@ -4,8 +4,10 @@
  * @packageDocumentation
  */
 
-/** Parts of `inputTokens`, for `recordUsage()` */
-export interface CacheTokens {
+import { surchargedResult, surchargedUsage, type Surcharged } from './surcharge.js'
+
+/** Parts of `inputTokens`, for `recordUsage()`, and what makes the price of the answer higher */
+export interface CacheTokens extends Surcharged {
   /** All tokens of the prompt, from `cacheTokens()` if `inputTokens` of the usage is without those of the cache */
   inputTokens?: number
   cachedInputTokens?: number
@@ -48,6 +50,8 @@ function writtenForHour(sent: unknown): Pick<CacheTokens, 'cacheWrite1hInputToke
  * without those of the cache. For `@ai-sdk/anthropic` 2 and `@ai-sdk/amazon-bedrock` 3 it is, so the result has the
  * right `inputTokens` too. Put it after the `inputTokens` of the usage, as in the example.
  *
+ * It also has the faster tier or the region for which the provider charged more, if the answer tells it.
+ *
  * Use it for each step. With the `totalUsage` of a result it has only the cache of the last step, because
  * `providerMetadata` is that of the last step.
  *
@@ -59,7 +63,15 @@ function writtenForHour(sent: unknown): Pick<CacheTokens, 'cacheWrite1hInputToke
  * }
  * ```
  */
-export function cacheTokens(answer: { usage?: unknown; providerMetadata?: unknown }): CacheTokens {
+export function cacheTokens(
+  answer: { usage?: unknown; providerMetadata?: unknown },
+  /** @internal The options of the request, for a tier that the answer does not tell */
+  request?: unknown
+): CacheTokens {
+  return { ...parts(answer), ...surchargedResult(answer, request) }
+}
+
+function parts(answer: { usage?: unknown; providerMetadata?: unknown }): CacheTokens {
   const { usage, providerMetadata } = answer as {
     usage?: { inputTokens?: unknown; inputTokenDetails?: Details; raw?: unknown } | null
     providerMetadata?: {
@@ -150,5 +162,6 @@ export function sentInput(usage: object | null | undefined): SentInput {
       cacheWriteInputTokens: cacheWrite,
     }),
     ...writtenForHour(sent),
+    ...surchargedUsage(sent),
   }
 }

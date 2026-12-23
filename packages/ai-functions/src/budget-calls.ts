@@ -106,6 +106,8 @@ function toTokenUsage(usage: PlainUsage | undefined): TokenUsage | undefined {
     cachedInputTokens: usage?.cachedInputTokens,
     cacheWriteInputTokens: usage?.cacheWriteInputTokens,
     cacheWrite1hInputTokens: usage?.cacheWrite1hInputTokens,
+    serviceTier: usage?.serviceTier,
+    isRegional: usage?.isRegional,
     outputTokens: isCount(output) ? output : 0,
   }
 }
@@ -263,7 +265,11 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
     }
   }
 
-  const usageOf = (answer: Answer, estimated: () => [number, number]): TokenUsage => {
+  const usageOf = (
+    answer: Answer,
+    options: unknown,
+    estimated: () => [number, number]
+  ): TokenUsage => {
     const input = countOf(answer.usage?.inputTokens)
     const output = countOf(answer.usage?.outputTokens)
     const [estimatedInput, estimatedOutput] =
@@ -271,7 +277,7 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
     return {
       model: target.modelId,
       inputTokens: input ?? estimatedInput,
-      ...cacheTokens(answer),
+      ...cacheTokens(answer, options),
       outputTokens: output ?? estimatedOutput,
       reportedCost: reportedCost(answer.providerMetadata),
     }
@@ -280,7 +286,10 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
   async function doGenerate(options: unknown): Promise<Answer> {
     const call = openRequest(group)
     const answer = await send(call, () => target.doGenerate(options))
-    const usage = usageOf(answer, () => [estimatePrompt(options), estimateContent(answer.content)])
+    const usage = usageOf(answer, options, () => [
+      estimatePrompt(options),
+      estimateContent(answer.content),
+    ])
     call.answer = answer.usage
     if (!call.isCached) addStep(group, usage)
     endRequest(tracker!, call, usage, name)
@@ -325,7 +334,7 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
               for (const char of value.delta) output += char.charCodeAt(0) > 127 ? 0.5 : 0.25
             }
             if (value.type === 'finish') {
-              final = usageOf(value, () => [input, Math.ceil(output)])
+              final = usageOf(value, options, () => [input, Math.ceil(output)])
               // Before the caller gets it in `onFinish`. It is recorded at the end of the stream, because
               // budgetMiddleware() can still do it.
               call.answer = value.usage

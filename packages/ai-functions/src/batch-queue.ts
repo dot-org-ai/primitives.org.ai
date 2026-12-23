@@ -187,6 +187,10 @@ export interface BatchResult<T = unknown> {
     cacheWriteInputTokens?: number
     /** Those of `cacheWriteInputTokens` that stay in the cache for an hour, if there are any */
     cacheWrite1hInputTokens?: number
+    /** A faster tier for which the provider charges more, such as `priority` */
+    serviceTier?: string | undefined
+    /** Whether it charges more because it did the work in one region */
+    isRegional?: boolean | undefined
   }
 }
 

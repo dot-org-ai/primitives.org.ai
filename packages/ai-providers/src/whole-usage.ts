@@ -56,14 +56,34 @@ function wholeCount(answer: Counted, isCachePart: boolean): Partial<Counted> {
   }
 }
 
+/** Whether a model of OpenAI has the address of a region, where OpenAI charges more for some models */
+function isRegional(model: unknown): boolean {
+  const { config } = (model ?? {}) as {
+    config?: { url?: (options: { path: string; modelId: string }) => string }
+  }
+  try {
+    const { host } = new URL(config!.url!({ path: '', modelId: '' }))
+    return /^[a-z]+\.api\.openai\.com$/.test(host)
+  } catch {
+    return false
+  }
+}
+
+function withRegion(answer: Counted, counted: Partial<Counted>, model: unknown): Partial<Counted> {
+  if (!isRegional(model)) return counted
+  const { providerMetadata = answer.providerMetadata } = counted
+  const own = { ...providerMetadata?.['ai-providers'], isRegional: true }
+  return { ...counted, providerMetadata: { ...providerMetadata, 'ai-providers': own } }
+}
+
 /** @param isCachePart - Whether the provider counts the tokens of its cache in `inputTokens` */
 export const wholeUsage = (isCachePart: boolean): LanguageModelMiddleware => ({
-  async wrapGenerate({ doGenerate }) {
+  async wrapGenerate({ doGenerate, model }) {
     const result = await doGenerate()
-    return { ...result, ...wholeCount(result, isCachePart) }
+    return { ...result, ...withRegion(result, wholeCount(result, isCachePart), model) }
   },
 
-  async wrapStream({ doStream }) {
+  async wrapStream({ doStream, model }) {
     const { stream, ...rest } = await doStream()
     type Part = typeof stream extends ReadableStream<infer P> ? P : never
     return {
@@ -72,7 +92,9 @@ export const wholeUsage = (isCachePart: boolean): LanguageModelMiddleware => ({
         new TransformStream<Part, Part>({
           transform(part, controller) {
             controller.enqueue(
-              part.type === 'finish' ? { ...part, ...wholeCount(part, isCachePart) } : part
+              part.type === 'finish'
+                ? { ...part, ...withRegion(part, wholeCount(part, isCachePart), model) }
+                : part
             )
           },
         })

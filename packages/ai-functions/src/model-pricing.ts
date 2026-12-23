@@ -250,7 +250,7 @@ export function findModelPricing(model: string): ModelPricing | undefined {
 }
 
 /** With the prices for long prompts */
-const wholeTimesFactor = (price: ModelPricing, factor: number): ModelPricing => ({
+export const wholeTimesFactor = (price: ModelPricing, factor: number): ModelPricing => ({
   ...timesFactor(price, factor),
   ...(price.longPrompts && {
     longPrompts: price.longPrompts.map((long) => ({
