@@ -6,10 +6,10 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { aiProxy as ai, AI, functions, withTemplate } from '../src/index.js'
-import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import { liveSonnetSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip tests if no gateway configured
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+const skipReason = liveSonnetSkipReason()
 
 describe('ai proxy', () => {
   beforeEach(() => {

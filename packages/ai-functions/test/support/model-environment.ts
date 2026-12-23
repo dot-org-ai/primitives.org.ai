@@ -85,6 +85,13 @@ export function liveSkipReason(...anyOf: string[]): string | false {
   return usable ? false : `needs ${anyOf.join(' or ')}`
 }
 
+/**
+ * Why a suite with the model `sonnet` cannot run, or `false`. That is the default of ai-functions, and it
+ * goes to OpenRouter, so the key of Anthropic alone is not enough. With that key `haiku` and `opus` work.
+ */
+export const liveSonnetSkipReason = (): string | false =>
+  liveSkipReason('AI_GATEWAY_URL+AI_GATEWAY_TOKEN', 'OPENROUTER_API_KEY')
+
 /** Adds the skip reason to a suite name, so that a report shows why it did not run. */
 export function liveTitle(name: string, skipReason: string | false): string {
   return skipReason ? `${name} [skipped: ${skipReason}]` : name

@@ -17,10 +17,10 @@ import {
   createListPromise,
 } from '../src/ai-promise.js'
 import { ai, list, write } from '../src/primitives.js'
-import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import { liveSonnetSkipReason, liveTitle } from './support/model-environment.js'
 
 // Skip integration tests if no gateway configured
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+const skipReason = liveSonnetSkipReason()
 
 // ============================================================================
 // Unit Tests (Mock-based)
