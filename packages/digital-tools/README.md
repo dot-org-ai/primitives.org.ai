@@ -1143,6 +1143,15 @@ const customer = await stripe.createCustomer({
 
 `allProviders` lists the ID of every built-in provider by category. After `registerAllProviders()`, each of those IDs resolves through `getProvider` and `createProvider`.
 
+### Notion
+
+The provider uses version `2026-12-01` of the Notion API, in which the pages of a database are in its data sources. `parentId`, `spaceId` and `defaultDatabaseId` take the ID of a database or of a data source.
+
+- **A database with one data source** needs only its own ID. The provider looks up the data source, which is one more request.
+- **A database with several data sources** has no default. `createPage()` and `listPages()` throw an error with the name and ID of each. Pass one of these IDs.
+- `listSpaces()` gives the ID of the database, or one space for each data source if the database has several.
+- `listPages()` leaves out pages in the trash and archived pages. Notion ends a list after 10,000 pages.
+
 ### On one `$`
 
 `registerTool` and the `registerXProviders` functions fill registries shared by the whole process. To give tools or providers to one `$` only, extend it:
