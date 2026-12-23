@@ -148,6 +148,7 @@
  */
 
 import { parseDuration } from './durable-duration.js'
+import { nativeConfig } from './worker/run-step.js'
 import { localDelay } from './local-timer.js'
 import {
   DurableStepError,
@@ -502,9 +503,8 @@ export function createCloudflareWorkflowsDurableExecution(
       name,
       step<T>(name: string, ...args: [() => Promise<T>] | [StepConfig, () => Promise<T>]) {
         if (args.length === 1) return step.do(name, args[0])
-        const [{ retries, ...config }, run] = args
-        if (!retries) return step.do(name, config, run)
-        return step.do(name, { ...config, retries: { ...retries, delay: retries.delay ?? 0 } }, run)
+        const [config, run] = args
+        return step.do(name, nativeConfig(config, 0), run)
       },
       async sleep(duration) {
         const stepName = `__sleep__${++sleepCounter}`
