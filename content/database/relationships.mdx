@@ -61,6 +61,14 @@ const author = await db.Author.get('alice')
 const posts = await author.posts  // Post[]
 ```
 
+A back reference holds every record that points at this one. It is read when you await it, so it follows later changes. For a list such as `tags: ['Tag.posts']`, `await tag.posts` reads every Post to find those with the tag.
+
+The inferred type of `author` does not include `posts`, so TypeScript needs a cast:
+
+```typescript
+const { posts } = author as unknown as { posts: Promise<Array<{ $id: string; title: string }>> }
+```
+
 ## Cardinality
 
 ### One-to-Many
@@ -83,11 +91,15 @@ Post: {
 
 ### One-to-One
 
+A back reference is always an array, even if only one record points at the other:
+
 ```typescript
-// User has one profile, Profile has one user
+// User has one profile
 User: {
-  profile: 'Profile.user',
+  profile: 'Profile.users',
 }
+
+const [user] = await profile.users
 ```
 
 ## Creating with Relationships

@@ -541,6 +541,7 @@ async function* eachRecord(provider: DBProvider, type: string) {
   for (const row of await provider.list(type)) if (!seen.has(idOf(row))) yield row
 }
 
+/** The records of `target` that have `id`, a record of `type`, in their field `backref` */
 async function inverseRows(
   provider: DBProvider,
   target: ParsedEntity,
@@ -548,8 +549,20 @@ async function inverseRows(
   type: string,
   id: string
 ) {
+  const field = target.fields.get(backref)
+  const members = field?.unionTypes
+  if (field?.isArray) {
+    // Providers cannot filter by an item of a list, so try each record
+    const rows: Row[] = []
+    for await (const row of eachRecord(provider, target.name)) {
+      const ids = row[backref]
+      const holds = (key: unknown, index: number) =>
+        key === id && (!members || (matchedType(row, backref, members, index) ?? type) === type)
+      if (Array.isArray(ids) && ids.some(holds)) rows.push(row)
+    }
+    return rows
+  }
   const rows = await provider.list(target.name, { where: { [backref]: id } })
-  const members = target.fields.get(backref)?.unionTypes
   if (!members) return rows
 
   // Every backref points at the same ID. A legacy row can only resolve to
@@ -684,13 +697,26 @@ export function hydrateEntity(
       async get() {
         if (!backward) {
           if (!field.isArray) return null
-          const rows = await (await resolveProvider()).related(entity.name, id, name)
-          return rows
-            .map((row) => {
-              const type = edgeType(row, types)
-              return type ? hydrateRelated(row, type, !!union) : null
-            })
-            .filter((row) => row !== null)
+          const provider = await resolveProvider()
+          const found = new Map<string, Row>()
+          const add = (row: Row, type: string) => {
+            const key = JSON.stringify([type, idOf(row)])
+            if (!found.has(key)) found.set(key, hydrateRelated(row, type, !!union)!)
+          }
+          for (const row of await provider.related(entity.name, id, name)) {
+            const type = edgeType(row, types)
+            if (type && schema.entities.has(type)) add(row, type)
+          }
+          // The other side of `author: 'Author.posts'` stores the ids
+          for (const type of field.backref ? types : []) {
+            const target = schema.entities.get(type)
+            const other = target?.fields.get(field.backref!)
+            const members = other?.unionTypes ?? [other?.relatedType]
+            if (!target || !other?.isRelation || !members.includes(entity.name)) continue
+            const rows = await inverseRows(provider, target, field.backref!, entity.name, id)
+            for (const row of rows) add(row, type)
+          }
+          return [...found.values()]
         }
         if (union && field.operator === '<~') return field.isArray ? [] : null
         const provider = await resolveProvider()
