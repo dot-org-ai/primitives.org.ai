@@ -103,7 +103,11 @@ const scenarios: Record<string, (step: Step) => Promise<unknown>> = {
     const inStep = await new DurableStep('naps', async (_: unknown, ctx) =>
       elapsed(() => ctx!.sleep('nap', '500ms'))
     ).run(step, {})
-    return { ...body, inStep }
+    const until = await new DurableStep('until', async (_: unknown, ctx) => ({
+      date: await elapsed(() => ctx!.sleepUntil('date', new Date(Date.now() + 500))),
+      timestamp: await elapsed(() => ctx!.sleepUntil('timestamp', Date.now() + 500)),
+    })).run(step, {})
+    return { ...body, inStep, untilDate: until.date, untilTimestamp: until.timestamp }
   },
   'no-binding-test': (step) =>
     DurableStep.cascade<unknown, unknown>('no-binding', {
@@ -172,6 +176,28 @@ const scenarios: Record<string, (step: Step) => Promise<unknown>> = {
       tierConfig: { generative: { retries: { limit: 2 } } },
     }).run(step, {})
     return { calls, tier, attempts: history.map((result) => [result.tier, result.attempts]) }
+  },
+  'cascade-waits-test': async (step) => {
+    // Notes each wait and passes it on to the step of Workflows
+    const waits: Array<[name: string, duration: unknown]> = []
+    const noting = {
+      do: (name: string, config: never, callback: never) => step.do(name, config, callback),
+      sleep: (name: string, duration: number) => {
+        waits.push([name, duration])
+        return step.sleep(name, duration)
+      },
+    } as unknown as Step
+    const started = Date.now()
+    for (const backoff of ['constant', 'linear', 'exponential', undefined] as const) {
+      await DurableStep.cascade(`waits-${backoff}`, {
+        code: async () => {
+          throw new Error('Not here')
+        },
+        human: async () => 'done',
+        tierConfig: { code: { retries: { limit: 3, delay: 100, ...(backoff && { backoff }) } } },
+      }).run(noting, {})
+    }
+    return { waits, ms: Date.now() - started }
   },
   'topo-exec-test': async (step) => {
     const result = await new TopologicalExecutor(diamond([])).run(step, {})

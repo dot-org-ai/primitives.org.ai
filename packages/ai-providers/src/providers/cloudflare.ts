@@ -11,6 +11,7 @@
  */
 
 import type { EmbeddingModel, LanguageModel } from 'ai'
+import { workersAIName } from 'language-models/workers-ai'
 import { BLANK_TOKEN, isBlankToken, NO_KEY_HINT } from '../keys.js'
 import { sameHostFetch } from '../same-host-fetch.js'
 
@@ -197,7 +198,8 @@ export function cloudflareEmbedding(
   config: CloudflareConfig = {},
   ai?: Ai | undefined
 ): EmbeddingModel<string> {
-  return new CloudflareEmbeddingModel(modelId, config, ai) as unknown as EmbeddingModel<string>
+  const name = workersAIName(modelId) ?? modelId
+  return new CloudflareEmbeddingModel(name, config, ai) as unknown as EmbeddingModel<string>
 }
 
 /**
@@ -242,7 +244,7 @@ export async function cloudflareLanguageModel(
   })
 
   // Return the language model - model ID should be the Cloudflare model name
-  return openai(modelId)
+  return openai(workersAIName(modelId) ?? modelId)
 }
 
 /**
