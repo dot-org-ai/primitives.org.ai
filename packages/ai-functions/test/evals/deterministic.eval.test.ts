@@ -28,16 +28,15 @@
 
 import { describe, it, expect, beforeAll } from 'vitest'
 import { list, is, extract } from '../../src/primitives.js'
-import { liveSkipReason, liveTitle } from '../support/model-environment.js'
-
-// Skip if no API access
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY')
+import { liveModelSkipReason } from '../support/live-models.js'
+import { liveTitle } from '../support/model-environment.js'
 
 // Test timeout for AI calls
 const AI_TIMEOUT = 30000
 
 // Use a fast, cheap model for deterministic tests (caching makes model choice less important)
 const TEST_MODEL = process.env.TEST_MODEL || 'haiku'
+const skipReason = await liveModelSkipReason(TEST_MODEL)
 
 describe.skipIf(skipReason)(liveTitle('Deterministic AI Evals', skipReason), () => {
   beforeAll(() => {

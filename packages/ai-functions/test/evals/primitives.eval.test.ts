@@ -5,36 +5,20 @@
  * across multiple models to ensure consistent behavior and quality.
  *
  * Run with: pnpm test:live test/evals/primitives.eval.test.ts
- * Run specific model: MODEL=sonnet pnpm test -- test/evals/primitives.eval.test.ts
+ * Run specific model: MODEL=sonnet pnpm test:live test/evals/primitives.eval.test.ts
  */
 
 import { describe, it, expect, beforeAll } from 'vitest'
 import { ai, code, list, is, summarize, extract, write, lists } from '../../src/primitives.js'
-import { EVAL_MODELS, type EvalModel, type ModelTier } from '../../src/eval/models.js'
-import { liveSkipReason, liveTitle } from '../support/model-environment.js'
+import { evalModels } from '../support/live-models.js'
+import { liveTitle } from '../support/model-environment.js'
 
-// Configuration
-const EVAL_TIERS: ModelTier[] = (process.env.EVAL_TIERS?.split(',') as ModelTier[]) || ['fast']
-const SINGLE_MODEL = process.env.MODEL
-
-// Get models to test
-function getTestModels(): EvalModel[] {
-  if (SINGLE_MODEL) {
-    const model = EVAL_MODELS.find(m => m.id === SINGLE_MODEL || m.name.toLowerCase().includes(SINGLE_MODEL.toLowerCase()))
-    return model ? [model] : EVAL_MODELS.filter(m => m.tier === 'fast').slice(0, 1)
-  }
-  return EVAL_MODELS.filter(m => EVAL_TIERS.includes(m.tier))
-}
-
-// Skip if no API access
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY')
+const { models, skipReason } = await evalModels()
 
 // Test timeout for AI calls
 const AI_TIMEOUT = 30000
 
 describe.skipIf(skipReason)(liveTitle('AI Primitives Evals', skipReason), () => {
-  const models = getTestModels()
-
   beforeAll(() => {
     console.log(`\nRunning evals on ${models.length} models: ${models.map(m => m.name).join(', ')}\n`)
   })

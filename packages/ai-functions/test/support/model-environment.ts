@@ -52,10 +52,14 @@ export function liveTestsRequested(): boolean {
   return process.env['AI_LIVE_TESTS'] === 'true'
 }
 
+/** Calls `remove` for each variable that lets the packages reach a model */
+export const withoutModelVariables = (remove: (name: string) => unknown): void =>
+  MODEL_VARIABLES.forEach((name) => remove(name))
+
 /** Call from a Vitest config, before workers start and inherit the environment. */
 export function prepareModelEnvironment(envPaths: string[]): void {
   if (!liveTestsRequested()) {
-    for (const name of MODEL_VARIABLES) delete process.env[name]
+    withoutModelVariables((name) => delete process.env[name])
     return
   }
   for (const path of envPaths.filter(existsSync)) {
@@ -93,12 +97,32 @@ export function liveSkipReason(...anyOf: string[]): string | false {
   return usable ? false : `needs ${anyOf.join(' or ')}`
 }
 
+const GATEWAY = 'AI_GATEWAY_URL+AI_GATEWAY_TOKEN'
+
+/** What a call to each provider needs, as alternatives. The gateway has the keys of some of them. */
+const ACCESS = {
+  anthropic: [GATEWAY, 'ANTHROPIC_API_KEY'],
+  bedrock: ['AWS_BEARER_TOKEN_BEDROCK', 'AWS_ACCESS_KEY_ID+AWS_SECRET_ACCESS_KEY'],
+  /** The embeddings of ai-functions */
+  cloudflare: ['CLOUDFLARE_ACCOUNT_ID+CLOUDFLARE_API_TOKEN'],
+  google: [GATEWAY, 'GOOGLE_GENERATIVE_AI_API_KEY', 'GOOGLE_AI_API_KEY'],
+  openai: [GATEWAY, 'OPENAI_API_KEY'],
+  openrouter: [GATEWAY, 'OPENROUTER_API_KEY'],
+}
+
+export type LiveProvider = keyof typeof ACCESS
+
+/** Why a live suite that calls all these providers cannot run, or `false` when it can. */
+export function liveProviderSkipReason(...providers: LiveProvider[]): string | false {
+  const reasons = providers.map((provider) => liveSkipReason(...ACCESS[provider])).filter(Boolean)
+  return [...new Set(reasons)].join(', and ') || false
+}
+
 /**
  * Why a suite with the model `sonnet` cannot run, or `false`. That is the default of ai-functions, and it
  * goes to OpenRouter, so the key of Anthropic alone is not enough. With that key `haiku` and `opus` work.
  */
-export const liveSonnetSkipReason = (): string | false =>
-  liveSkipReason('AI_GATEWAY_URL+AI_GATEWAY_TOKEN', 'OPENROUTER_API_KEY')
+export const liveSonnetSkipReason = (): string | false => liveProviderSkipReason('openrouter')
 
 /** Adds the skip reason to a suite name, so that a report shows why it did not run. */
 export function liveTitle(name: string, skipReason: string | false): string {
