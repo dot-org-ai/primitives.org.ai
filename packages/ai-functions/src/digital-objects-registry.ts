@@ -262,6 +262,24 @@ function dataToDefinition(data: StoredFunctionDefinition): FunctionDefinition {
 }
 
 /**
+ * Read every record, page by page. Without a limit, a provider returns the first 100 records only,
+ * and never more than 1,000 in one call.
+ */
+async function readAll<Item extends { id: string }>(
+  read: (page: { limit: number; offset: number }) => Promise<Item[]>
+): Promise<Item[]> {
+  const all = new Map<string, Item>()
+  for (let offset = 0; ; ) {
+    const page = await read({ limit: 1000, offset })
+    const known = all.size
+    for (const item of page) all.set(item.id, item)
+    // Nothing new: the last page, or a provider that ignores the offset
+    if (all.size === known) return [...all.values()]
+    offset += page.length
+  }
+}
+
+/**
  * DigitalObjectsFunctionRegistry - Persistent function registry using digital-objects
  *
  * This class implements the FunctionRegistry interface using digital-objects for storage.
@@ -535,7 +553,9 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
 
     // Get all functions from storage
     for (const noun of Object.values(FUNCTION_NOUNS)) {
-      const things = await this.provider.list<StoredFunctionDefinition>(noun)
+      const things = await readAll((page) =>
+        this.provider.list<StoredFunctionDefinition>(noun, page)
+      )
       for (const thing of things) {
         names.add(thing.data.name)
       }
@@ -601,7 +621,9 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
 
     // Delete all functions from storage
     for (const noun of Object.values(FUNCTION_NOUNS)) {
-      const things = await this.provider.list<StoredFunctionDefinition>(noun)
+      const things = await readAll((page) =>
+        this.provider.list<StoredFunctionDefinition>(noun, page)
+      )
       for (const thing of things) {
         await this.provider.delete(thing.id)
       }
@@ -692,10 +714,13 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
       })
       const firstThing = things[0]
       if (firstThing) {
-        return this.provider.listActions<FunctionCallData>({
-          verb: FUNCTION_VERBS.CALL,
-          object: firstThing.id,
-        })
+        return readAll((page) =>
+          this.provider.listActions<FunctionCallData>({
+            verb: FUNCTION_VERBS.CALL,
+            object: firstThing.id,
+            ...page,
+          })
+        )
       }
     }
 

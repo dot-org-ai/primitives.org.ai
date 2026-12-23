@@ -757,3 +757,55 @@ describe('DigitalObjectsFunctionRegistry - Edge Cases', () => {
     })
   })
 })
+
+describe('DigitalObjectsFunctionRegistry - more than one page', () => {
+  // A provider returns 100 records unless a caller asks for more, and at most 1,000
+  const TOTAL = 1_050
+  let provider: DigitalObjectsProvider
+  let registry: DigitalObjectsFunctionRegistry
+
+  beforeEach(async () => {
+    provider = createMemoryProvider()
+    registry = await createDigitalObjectsRegistry({ provider })
+  })
+
+  async function storeFunctions() {
+    for (let index = 0; index < TOTAL; index++) {
+      const name = `fn${index}`
+      await provider.create(FUNCTION_NOUNS.GENERATIVE, {
+        name,
+        type: 'generative',
+        args: {},
+        output: 'string',
+      })
+    }
+  }
+
+  it('clearAsync() removes every function', async () => {
+    await storeFunctions()
+    await registry.clearAsync()
+    expect(await provider.list(FUNCTION_NOUNS.GENERATIVE)).toEqual([])
+  })
+
+  it('listAsync() names every function', async () => {
+    await storeFunctions()
+    expect(new Set(await registry.listAsync()).size).toBe(TOTAL)
+  })
+
+  it('getCallHistory() returns every call', async () => {
+    const fn = defineFunction({ type: 'generative', name: 'busy', args: {}, output: 'string' })
+    await registry.setAsync('busy', fn)
+    for (let index = 0; index < TOTAL; index++) await registry.trackCall('busy', { index })
+    const history = await registry.getCallHistory('busy')
+    expect(history.map(({ data }) => (data?.args as { index: number }).index)).toEqual(
+      Array.from({ length: TOTAL }, (_, index) => index)
+    )
+  })
+
+  it('ends with a provider that ignores the offset', async () => {
+    await provider.create(FUNCTION_NOUNS.CODE, { name: 'only' })
+    const list = provider.list.bind(provider)
+    provider.list = (noun) => list(noun)
+    expect(await registry.listAsync()).toEqual(['only'])
+  })
+})
