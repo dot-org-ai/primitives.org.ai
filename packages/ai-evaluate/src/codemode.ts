@@ -44,6 +44,7 @@ import type { EvaluateOptions, LogEntry, WorkerLoader } from './types.js'
 import type { OutboundInterceptor } from './outbound.js'
 import { evaluate } from './evaluate.js'
 import { ValidationError } from './validation.js'
+import { readOptions } from './read-options.js'
 
 /**
  * Host of the sandbox's tool-call requests. `.invalid` is reserved (RFC 2606),
@@ -535,7 +536,7 @@ export function createExecutor(options: CodemodeExecutorOptions): Executor {
       const needsGateway = hasTools || globalOutbound !== null
 
       const evaluateOptions: EvaluateOptions = {
-        ...passthrough,
+        ...(passthrough && readOptions(passthrough)),
         script: generateSandboxScript(code, providers, connectors, toolNames),
         timeout,
         fetch: false,

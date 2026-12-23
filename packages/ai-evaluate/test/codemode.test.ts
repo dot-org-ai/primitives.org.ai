@@ -222,6 +222,13 @@ describe('createExecutor', () => {
       expect(fake.loaded[0]?.compatibilityFlags).toEqual(['nodejs_compat'])
     })
 
+    it('evaluate options pass through when they are inherited', async () => {
+      const fake = returning(1)
+      const evaluate = Object.create({ limits: { subRequests: 5 } }) as CodemodeEvaluateOptions
+      await createExecutor({ loader: fake.loader, evaluate }).execute('return 1', {})
+      expect(fake.loaded[0]?.limits).toEqual({ subRequests: 5 })
+    })
+
     it('every call loads a fresh isolate: two identical tool-bearing calls are two workers', async () => {
       // A tool call goes through `outboundRpc`, whose interceptor is
       // registered per evaluation: there is no spec two calls could share,

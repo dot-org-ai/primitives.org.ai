@@ -267,6 +267,18 @@ describe('the network of the code', () => {
       expect(await define('getIt', {}, { fetch: null })).toBe(functions.get('getIt'))
       expect(await define('getIt', {})).toBe(functions.get('getIt'))
 
+      functions.delete('getIt')
+      author('return 1')
+      const hosts = ['a.test', 'b.test']
+      const defining = define('getIt', {}, { fetch: hosts })
+      hosts.push('127.0.0.1')
+      expect((await defining).definition).toMatchObject({ fetch: ['a.test', 'b.test'] })
+      const again = define('getIt', {}, { fetch: ['b.test', 'a.test', 'b.test'] })
+      expect(await again).toBe(await defining)
+      await expect(define('getIt', {}, { fetch: ['a.test'] })).rejects.toThrow(/already defined/)
+      const noOptions = null as unknown as undefined
+      expect(await define('getIt', {}, noOptions)).toBe(await defining)
+
       const model = author('return 1')
       model.mockClear()
       const fetch = (() => null) as unknown as false
@@ -289,5 +301,57 @@ describe('the network of the code', () => {
     }
     expect(await reach(run({}))).toEqual({ value: 'reached', requests: 1 })
     expect(await reach(run({ fetch: false }))).toEqual(blocked)
+
+    const model = vi.mocked(gen.generateObject)
+    model.mockClear()
+    const wrong = { name: 'get', args: {}, fetch: (() => null) as unknown as false }
+    await expect(generateAndRunCode(wrong)).rejects.toThrow(/fetch must be true, false/)
+    expect(model).not.toHaveBeenCalled()
+  })
+
+  it('does not lose an inherited `fetch`, or see a list that changes after the call', async () => {
+    const { defineFunction } = await import('../src/function-registry.js')
+    const { define } = await import('../src/primitives.js')
+    const { createDigitalObjectsRegistry } = await import('../src/digital-objects-registry.js')
+    const { createMemoryProvider } = await import('digital-objects')
+    class Limited {
+      get fetch() {
+        return false as const
+      }
+    }
+    const limited = (code: string) =>
+      Object.assign(new Limited(), { type: 'code' as const, name: 'get', args: {}, code })
+    const stored = async (code: string) => {
+      const provider = createMemoryProvider()
+      const registry = await createDigitalObjectsRegistry({ provider })
+      await registry.setAsync('get', defineFunction(limited(code)))
+      const restarted = await createDigitalObjectsRegistry({ provider })
+      return defineFunction((await restarted.getAsync('get'))!.definition).call({})
+    }
+    expect(await reach((code) => defineFunction(limited(code)).call({}))).toEqual(blocked)
+    expect(await reach((code) => define.code(limited(code)).call({}))).toEqual(blocked)
+    expect(await reach(stored)).toEqual(blocked)
+
+    const fetch = ['a.test']
+    const called = await reach((code) => {
+      const result = defineFunction({ type: 'code', name: 'get', args: {}, code, fetch }).call({})
+      fetch.push('127.0.0.1')
+      return result
+    })
+    expect(called).toEqual({ value: expect.stringContaining('not in allowlist'), requests: 0 })
+
+    const provider = createMemoryProvider()
+    const registry = await createDigitalObjectsRegistry({ provider })
+    const list = Object.assign(['a.test'], {
+      toJSON: () => undefined,
+      [Symbol.iterator]: () => ['127.0.0.1'].values(),
+    })
+    const storing = registry.setAsync(
+      'get',
+      defineFunction({ type: 'code', name: 'get', args: {}, code: 'return 1', fetch: list })
+    )
+    list.push('127.0.0.1')
+    const { data } = await storing
+    expect(JSON.parse(JSON.stringify(data))).toMatchObject({ fetch: ['a.test'] })
   })
 }, 60000)

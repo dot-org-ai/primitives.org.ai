@@ -21,7 +21,7 @@
 
 import type { DigitalObjectsProvider, Thing, Action } from 'digital-objects'
 
-import { assertFetchConfig } from './sandbox.js'
+import { readFetchConfig } from './sandbox.js'
 import type {
   FunctionRegistry,
   DefinedFunction,
@@ -140,7 +140,7 @@ function definitionToData(definition: FunctionDefinition): StoredFunctionDefinit
   switch (definition.type) {
     case 'code': {
       const codeDef = definition as CodeFunctionDefinition
-      assertFetchConfig(codeDef.fetch)
+      const fetch = readFetchConfig(codeDef.fetch)
       // A `handler` is a live function reference and cannot be persisted; only
       // an inline `code` body round-trips. Definitions stored with a handler
       // (no `code`) must be re-supplied with their handler when reloaded.
@@ -149,7 +149,7 @@ function definitionToData(definition: FunctionDefinition): StoredFunctionDefinit
         ...(codeDef.code !== undefined && { code: codeDef.code }),
         ...(codeDef.language !== undefined && { language: codeDef.language }),
         // Always written: an update merges, so the `fetch` of an older definition would stay
-        fetch: codeDef.fetch === undefined ? 'default' : codeDef.fetch,
+        fetch: fetch === undefined ? 'default' : fetch,
         ...(codeDef.instructions !== undefined && { instructions: codeDef.instructions }),
       }
     }
@@ -497,11 +497,12 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
    * Store a function definition (async version)
    */
   async setAsync(name: string, fn: DefinedFunction): Promise<Thing<StoredFunctionDefinition>> {
-    await this.ensureInitialized()
-
+    // Before anything waits, so that a later change of the definition is not stored
     const definition = fn.definition
     const noun = typeToNoun(definition.type)
     const data = definitionToData(definition)
+
+    await this.ensureInitialized()
 
     // Check if function already exists
     const existing = await this.provider.find<StoredFunctionDefinition>(noun, { name })

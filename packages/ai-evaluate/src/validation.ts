@@ -109,6 +109,13 @@ function validatePositiveNumber(name: string, value: unknown, max?: number): voi
   }
 }
 
+/** Throws unless `options` is an object */
+export function assertOptionsObject(options: unknown): void {
+  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
+    throw new ValidationError('options must be an object')
+  }
+}
+
 /**
  * Validate EvaluateOptions
  *
@@ -119,9 +126,7 @@ function validatePositiveNumber(name: string, value: unknown, max?: number): voi
  * @throws ValidationError if any validation fails
  */
 export function validateOptions(options: EvaluateOptions): void {
-  if (typeof options !== 'object' || options === null || Array.isArray(options)) {
-    throw new ValidationError('options must be an object')
-  }
+  assertOptionsObject(options)
 
   // Validate timeout
   if (options.timeout !== undefined) {

@@ -24,6 +24,7 @@ import {
   blockedHostError,
   INTERCEPTOR_UNAVAILABLE_ERROR,
 } from '../src/outbound.js'
+import { buildWorkerCode } from '../src/evaluate.js'
 import type { WorkerCode } from '../src/types.js'
 
 describe('domain matching utilities', () => {
@@ -230,6 +231,15 @@ describe('outbound gateway (src/outbound.ts)', () => {
   })
 
   describe('outboundPolicy', () => {
+    it('refuses a fetch that is not a FetchConfig, also for buildWorkerCode()', async () => {
+      const error = 'fetch must be true, false, null or an array of host patterns'
+      for (const value of [() => null, Symbol('no'), 'a.com', {}, ['']]) {
+        const fetch = value as unknown as false
+        expect(() => outboundPolicy({ fetch })).toThrow(error)
+        await expect(buildWorkerCode({ script: 'return 1', fetch })).rejects.toThrow(error)
+      }
+    })
+
     it('an allowlist always needs the gateway', () => {
       expect(outboundPolicy({ fetch: ['a.com'] })).toEqual({ allowlist: ['a.com'] })
       expect(outboundPolicy({ fetch: ['a.com'], outboundRpc: () => null })).toEqual({
@@ -662,14 +672,18 @@ describe('publicText', () => {
     ['escaped addresses', '%2525252F'],
     ['line breaks', '\n'],
     ['line breaks and letters', '\na'],
-  ])('is quick with 100 KB of %s, and short', (_name, part) => {
-    const text = '//%' + part.repeat(100_000 / part.length)
-    const start = performance.now()
-    const shown = [publicText(text), publicText(text.slice(3))]
-    // It takes less than 20 ms, and more than 5 s if the time grows with the square of the length
-    expect(performance.now() - start).toBeLessThan(2_000)
-    for (const { length } of shown) expect(length).toBeLessThanOrEqual(2001)
-  }, 60_000)
+  ])(
+    'is quick with 100 KB of %s, and short',
+    (_name, part) => {
+      const text = '//%' + part.repeat(100_000 / part.length)
+      const start = performance.now()
+      const shown = [publicText(text), publicText(text.slice(3))]
+      // It takes less than 20 ms, and more than 5 s if the time grows with the square of the length
+      expect(performance.now() - start).toBeLessThan(2_000)
+      for (const { length } of shown) expect(length).toBeLessThanOrEqual(2001)
+    },
+    60_000
+  )
 
   it('shows no part of a secret, wherever it cuts the text', () => {
     for (const address of [

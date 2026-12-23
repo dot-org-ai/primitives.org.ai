@@ -51,6 +51,24 @@ describe('fetch allowlist (globalOutbound gateway, workerd)', () => {
     expect(result.error).toMatch(/__originalFetch__ is not defined/)
   })
 
+  it('follows the options as they are at the call, also inherited ones', async () => {
+    const fetch = ['api.example.com']
+    const script = `return fetch('${REFUSED_URL}')`
+    const pushed = evaluate({ script, fetch }, env)
+    fetch.push('127.0.0.1')
+    expect((await pushed).error).toMatch(/not in allowlist/)
+
+    const { outboundRpc, seen } = answer('mocked.test')
+    const options = {
+      fetch: false,
+      outboundRpc,
+      script: `return fetch('https://mocked.test/').then(r => r.text())`,
+    }
+    const inherited = await evaluate(Object.create(options), env)
+    expect(inherited.value, inherited.error).toBe('served mocked.test')
+    expect(seen).toHaveLength(1)
+  })
+
   it('fetch itself is the untouched global: a host outside the allowlist rejects', async () => {
     const result = await evaluate(
       { script: 'return fetch("https://blocked.test")', fetch: ['api.example.com'] },

@@ -61,7 +61,7 @@ import {
   functions,
   generateCode,
 } from './function-registry.js'
-import { assertFetchConfig } from './sandbox.js'
+import { readFetchConfig } from './sandbox.js'
 
 // ============================================================================
 // Types
@@ -808,7 +808,7 @@ export const review = createHumanRequestFunction<{
 async function analyzeFunction(
   name: string,
   args: Record<string, unknown>,
-  { fetch }: AutoDefineOptions
+  fetch: AutoDefineOptions['fetch']
 ): Promise<AutoDefineResult> {
   // Convert camelCase/snake_case to readable name
   const readableName = name
@@ -992,7 +992,7 @@ function inferArgsSchema(
 
 /** The same text for a `fetch` with the same effect: no value is `true`, and `null` is `false` */
 const networkOf = (fetch: AutoDefineOptions['fetch'] = true): string =>
-  JSON.stringify(fetch ?? false)
+  JSON.stringify(Array.isArray(fetch) ? [...new Set(fetch)].sort() : fetch ?? false)
 
 /**
  * Auto-define a function based on its name and arguments, or define with explicit definition
@@ -1032,19 +1032,19 @@ const networkOf = (fetch: AutoDefineOptions['fetch'] = true): string =>
 async function autoDefineImpl(
   name: string,
   args: Record<string, unknown>,
-  options: AutoDefineOptions = {}
+  options?: AutoDefineOptions | null
 ): Promise<DefinedFunction> {
-  assertFetchConfig(options.fetch)
+  const fetch = readFetchConfig(options?.fetch)
 
   // Check if already defined
   const existing = functions.get(name)
   if (existing) {
     const { definition } = existing
     if (
-      options.fetch !== undefined &&
+      fetch !== undefined &&
       definition.type === 'code' &&
       definition.handler === undefined &&
-      networkOf(definition.fetch) !== networkOf(options.fetch)
+      networkOf(definition.fetch) !== networkOf(fetch)
     ) {
       throw new Error(
         `Function '${name}' is already defined with another \`fetch\`. ` +
@@ -1055,7 +1055,7 @@ async function autoDefineImpl(
   }
 
   // Analyze and define the function
-  const { definition } = await analyzeFunction(name, args, options)
+  const { definition } = await analyzeFunction(name, args, fetch)
 
   // Create the defined function
   const definedFn = createDefinedFunction(definition)
@@ -1079,10 +1079,13 @@ export const define = Object.assign(autoDefineImpl, {
   code: <TOutput, TInput>(
     definition: Omit<CodeFunctionDefinition<TOutput, TInput>, 'type'>
   ): DefinedFunction<TOutput, TInput> => {
-    const fn = defineFunction({ type: 'code', ...definition } as CodeFunctionDefinition<
-      TOutput,
-      TInput
-    >)
+    // By name, because the spread misses one that is inherited, and then the network is open
+    const { fetch } = definition
+    const fn = defineFunction({
+      type: 'code',
+      ...definition,
+      ...(fetch !== undefined && { fetch }),
+    } as CodeFunctionDefinition<TOutput, TInput>)
     functions.set(definition.name, fn as DefinedFunction)
     return fn
   },
