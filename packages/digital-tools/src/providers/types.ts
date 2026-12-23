@@ -1768,7 +1768,8 @@ export interface EcommerceProductData {
   id: string
   title: string
   description?: string
-  price: number
+  /** Missing if the provider does not give it, which is not 0 */
+  price?: number
   compareAtPrice?: number
   sku?: string
   inventory?: number
@@ -1796,10 +1797,11 @@ export interface OrderData {
   customerId?: string
   email: string
   lineItems: Array<{ productId: string; variantId?: string; title: string; quantity: number; price?: number }>
-  subtotal: number
-  tax: number
-  shipping: number
-  total: number
+  /** An amount is missing if the provider does not give it, which is not 0 */
+  subtotal?: number
+  tax?: number
+  shipping?: number
+  total?: number
   /** Missing if the provider does not give it */
   currency?: string
   shippingAddress?: AddressData
@@ -1835,8 +1837,10 @@ export interface EcommerceCustomerData {
   firstName?: string
   lastName?: string
   phone?: string
-  ordersCount: number
-  totalSpent: number
+  /** Missing if the provider does not give it, which is not 0 */
+  ordersCount?: number
+  /** Missing if the provider does not give it, which is not 0 */
+  totalSpent?: number
   createdAt: Date
 }
 

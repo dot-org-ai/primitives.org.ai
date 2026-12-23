@@ -563,6 +563,8 @@ This is for you if you use version 0.1.0.
 | `runQuery(` and `getReport(` of Mixpanel                                                                                 | **Next:** A query needs `metrics`, and has one dimension at most. A report has no `createdAt` and no `updatedAt`.                                                                                  |
 | `deleteEvent(`, `closeTicket(`, `sendInvoice(` and other changes that return a boolean                                   | **Next:** They return `false` only if the record does not exist. Every other error throws, so catch it.                                                                                            |
 | `listChannels(`, `listMembers(`, `listEvents(`, `findAvailability(` of Slack and Google Calendar                         | **Next:** They throw if the service refuses. They gave an empty list.                                                                                                                              |
+| `price`, `total`, `subtotal`, `tax`, `shipping`, `totalSpent`, `ordersCount` of Shopify                                  | **Next:** They can be missing. They were 0 when Shopify gave none.                                                                                                                                 |
+| `createProduct(` of Shopify with `inventory`                                                                             | **Next:** It throws, because Shopify ignores it. Call `updateInventory()` after it.                                                                                                                |
 
 ### ai-experiments
 

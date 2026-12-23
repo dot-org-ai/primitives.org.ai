@@ -291,3 +291,53 @@ it('Google Meet leaves the time zone to the calendar', async () => {
   expect(sent()).not.toHaveProperty('start.timeZone')
   expect(sent()).not.toHaveProperty('end.timeZone')
 })
+
+it('Shopify gives no price, total or count that it does not have', async () => {
+  const provider = createShopifyProvider({})
+  await provider.initialize({ shopDomain: 'a', accessToken: 'test' })
+  const times = { created_at: '2026-01-02', updated_at: '2026-01-02' }
+  const read = async (more: object, variant?: object) => {
+    fetch.mockImplementation(async () =>
+      Response.json({
+        product: { id: 1, title: 'Saw', ...times, variants: variant && [variant] },
+        order: { id: 1, ...times, ...more },
+        customer: { id: 1, ...times, ...more },
+      })
+    )
+    return Object.assign(
+      {},
+      await provider.getProduct('1'),
+      await provider.getOrder('1'),
+      await provider.getEcommerceCustomer!('1')
+    )
+  }
+  const names = ['price', 'subtotal', 'tax', 'shipping', 'total', 'totalSpent', 'ordersCount']
+  const none = await read({ total_price: null }, { id: 2, title: 'Small', price: null })
+  for (const name of names) expect(none).not.toHaveProperty(name)
+  const zero = {
+    subtotal_price: '0.00',
+    total_tax: '0.00',
+    total_shipping_price_set: { shop_money: { amount: '0.00' } },
+    total_price: '0.00',
+    total_spent: '0.00',
+    orders_count: 0,
+  }
+  const free = await read(zero, { id: 2, title: 'Small', price: '0.00' })
+  expect(free).toMatchObject(Object.fromEntries(names.map((name) => [name, 0])))
+})
+
+it('Shopify refuses the inventory of a new product, because it ignores it', async () => {
+  const provider = createShopifyProvider({})
+  await provider.initialize({ shopDomain: 'a', accessToken: 'test' })
+  const product = { title: 'Saw', price: 5 }
+  await expect(provider.createProduct({ ...product, inventory: 3 })).rejects.toThrow('inventory')
+  const variants = [{ title: 'Small', price: 5, inventory: 0 }]
+  await expect(provider.createProduct({ ...product, variants })).rejects.toThrow('inventory')
+  expect(fetch).not.toHaveBeenCalled()
+
+  const made = { id: 1, title: 'Saw', created_at: '2026-01-02', updated_at: '2026-01-02' }
+  fetch.mockResolvedValue(Response.json({ product: made }))
+  await provider.createProduct({ ...product, variants: [{ title: 'Small', price: 5 }] })
+  expect(sent()).toMatchObject({ product: { variants: [{ title: 'Small', price: '5' }] } })
+  expect(JSON.stringify(sent())).not.toContain('inventory')
+})
