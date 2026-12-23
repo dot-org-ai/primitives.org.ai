@@ -164,7 +164,9 @@ export class SchemaRegistry {
       id: string,
       before: Record<string, unknown>,
       after: Record<string, unknown>
-    ) => void = () => {}
+    ) => void = () => {},
+    /** Called in the transaction before a migration. What it returns is called after it. */
+    private readonly onMigrate: () => () => void = () => () => {}
   ) {
     this.sql = storage.sql
   }
@@ -287,7 +289,9 @@ export class SchemaRegistry {
     }
     try {
       this.transaction(() => {
+        const onMigrated = this.onMigrate()
         this.sql.exec(up).toArray()
+        onMigrated()
         this.sql.exec(
           'INSERT INTO _migrations (version, up, down, applied_at) VALUES (?, ?, ?, ?)',
           version,
