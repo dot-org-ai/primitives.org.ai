@@ -268,7 +268,8 @@ function workerMembers($: Pick<WorkflowContext, 'do'>): WorkerContext {
  *
  *   $.on.Expense.submitted<Expense>(async (expense, $) => {
  *     const approval = await $.approve(expense.description, manager, { via: 'slack' })
- *     if (approval.approved) await $.notify(expense.submitter, 'Approved')
+ *     if (approval.pending) return // Sent. Nobody has decided yet.
+ *     await $.notify(expense.submitter, approval.approved ? 'Approved' : 'Rejected')
  *   })
  * })
  * ```
@@ -333,7 +334,7 @@ export async function approve(
   const result = await requestApproval(request, target, options)
   const { pending, via, notes } = result
   if (!pending) return result
-  if (!pending.sent) throw new Error(unreachable('ask', target, via ? [via] : []))
+  if (!pending.sent) throw new Error(unreachable('get approval from', target, via ? [via] : []))
   return { approved: false, pending, ...(notes && { notes }), ...(via && { via }) }
 }
 
