@@ -47,7 +47,7 @@ describe.each([
   })
 })
 
-it('looks up the availability of the configured calendar if none is given', async () => {
+it.each([[[]], [['']]])('looks up the configured calendar if %j is given', async (given) => {
   const provider = await google({ calendarId: 'team@example.com' })
   const [found] = await provider.findAvailability!([], new Date(), new Date())
   expect(found).toMatchObject({ calendarId: 'team@example.com', busy: [{}] })

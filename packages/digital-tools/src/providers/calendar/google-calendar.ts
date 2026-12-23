@@ -387,7 +387,8 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       timeMin: Date,
       timeMax: Date
     ): Promise<AvailabilityData[]> {
-      if (calendarIds.length === 0) calendarIds = [defaultCalendarId]
+      if (calendarIds.length === 0) calendarIds = ['']
+      calendarIds = calendarIds.map((id) => id || defaultCalendarId)
       const body = {
         timeMin: timeMin.toISOString(),
         timeMax: timeMax.toISOString(),
