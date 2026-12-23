@@ -6914,3 +6914,7 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `978a3cd8ebae5663c71361746776b0a28f7aee98` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all 38 held files match `8406e88e9994114ef5def3f2fa3669b032b873db`. Independent archive Node/Bun **6/6** each across three files, zero skips; no broad.
 - Only the frozen named provider logical guard: typed/erased original passive source alias path remains distinct from direct reexport while preserving three old /2 pins. Native cached callable equality without another call; actual neutral/socketless preserve provider callable and cold/live/abrupt owned phases. No extra barrel runtime alias, local value or work. Wrong target/helper, additional work and source changes denied inertly; no decoder, runtime, YAML, or broader authority change.
+
+### Passive callable reexport broad provenance
+
+- Exact R `978a3cd8ebae5663c71361746776b0a28f7aee98` / P `94631873d0b1022295afb098c8ff3faac95d6964` scoped broad **1706/1707**, sole historical authored-mock provenance classifier failure. No rerun.
