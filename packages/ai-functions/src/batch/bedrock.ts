@@ -12,7 +12,7 @@
  */
 
 import { getLogger } from '../logger.js'
-import { thrownError } from '../thrown.js'
+import { thrownError } from '@org.ai/types'
 import {
   LocalJobStore,
   processConcurrently,

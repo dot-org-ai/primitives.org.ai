@@ -23,6 +23,7 @@ import type {
   BatchResult,
   BatchStatus,
 } from '../batch-queue.js'
+import { thrownMessage } from '@org.ai/types'
 import { CONTEXT_FULL, cutOffMessage } from '../output-limit.js'
 
 // Re-export the port and its types so adapters can import everything from
@@ -153,7 +154,7 @@ export function failedResult(item: BatchItem, error: unknown): BatchResult {
     id: item.id,
     customId: item.id,
     status: 'failed',
-    error: error instanceof Error ? error.message : 'Unknown error',
+    error: thrownMessage(error, 'The request'),
   }
 }
 

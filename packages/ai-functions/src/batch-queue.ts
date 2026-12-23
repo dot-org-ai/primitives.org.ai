@@ -28,8 +28,7 @@ import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
 import { assertFilled } from './prompt.js'
 import { getLogger } from './logger.js'
-import { thrownMessage } from '@org.ai/types'
-import { thrownError } from './thrown.js'
+import { thrownError, thrownMessage } from '@org.ai/types'
 import { policyFor, type BatchTier } from 'language-models'
 
 // ============================================================================
@@ -531,6 +530,7 @@ export class BatchQueue {
     const own = this.items.map((item): BatchResult => {
       const result = byItem.get(item) ?? {
         id: item.id,
+        customId: item.id,
         status: 'failed',
         error: 'The batch returned no result',
       }
