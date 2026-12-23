@@ -373,6 +373,84 @@ describe('personAsWorker.dispatch.notify — channel delivery (PRD aip-9l4r)', (
     expect(await store.list()).toMatchObject([{ resolution }])
   })
 
+  it.each(['before', 'after'] as const)(
+    'keeps what the person said just %s the delivery is recorded',
+    async (when) => {
+      const store = new LifecycleStoreMemory()
+      const acknowledge = async (id: string) => {
+        await store.update(id, { status: 'claimed', claimedBy: 'person_priya' })
+        await store.complete(id, { verb: 'acknowledged', resolvedBy: 'person_priya' })
+      }
+      // The person acts between two steps of the worker
+      if (when === 'before') {
+        const get = store.get.bind(store)
+        store.get = async (id) => {
+          const item = await get(id)
+          if (item?.status === 'pending') await acknowledge(id)
+          return item
+        }
+        const claim = store.claim.bind(store)
+        store.claim = async (id, by) => {
+          if ((await get(id))?.status === 'pending') await acknowledge(id)
+          return claim(id, by)
+        }
+      } else {
+        const claim = store.claim.bind(store)
+        store.claim = async (id, by) => {
+          const item = await claim(id, by)
+          await acknowledge(id)
+          return item
+        }
+      }
+      const worker = personAsWorker(makePerson(), {
+        store,
+        resolve: async () => 'noop',
+        notifyHandler: async () => {},
+      })
+      expect(await worker.dispatch!.notify!({ message: 'm' })).toEqual({ sent: true })
+      const resolution = { verb: 'acknowledged', resolvedBy: 'person_priya' }
+      expect(await store.list()).toMatchObject([{ status: 'completed', resolution }])
+    }
+  )
+
+  it.each([true, false])(
+    'leaves the item to a person who claimed it (claim(): %s)',
+    async (has) => {
+      const store = new LifecycleStoreMemory()
+      if (!has) Object.assign(store, { claim: undefined })
+      const worker = personAsWorker(makePerson(), {
+        store,
+        resolve: async () => 'noop',
+        notifyHandler: async ({ item }) => {
+          await store.update(item.id, { status: 'claimed', claimedBy: 'person_priya' })
+        },
+      })
+      expect(await worker.dispatch!.notify!({ message: 'm' })).toEqual({ sent: true })
+      expect(await store.list()).toMatchObject([{ status: 'claimed', claimedBy: 'person_priya' }])
+    }
+  )
+
+  it('records the delivery in a store without claim()', async () => {
+    const store = new LifecycleStoreMemory()
+    const worker = personAsWorker(makePerson(), {
+      store: Object.assign(store, { claim: undefined }) as never,
+      resolve: async () => 'noop',
+      notifyHandler: async () => {},
+    })
+    expect(await worker.dispatch!.notify!({ message: 'm' })).toEqual({ sent: true })
+    expect(await store.list()).toMatchObject([{ resolution: { verb: 'delivered' } }])
+  })
+
+  it('claims an item only once', async () => {
+    const store = new LifecycleStoreMemory()
+    const worker = personAsWorker(makePerson(), { store, resolve: async () => 'noop' })
+    await worker.dispatch!.notify!({ message: 'm' })
+    const [{ id }] = (await store.list()) as [{ id: string }]
+    expect(await store.claim(id, 'ann')).toMatchObject({ status: 'claimed', claimedBy: 'ann' })
+    await expect(store.claim(id, 'bob')).rejects.toThrow(/cannot claim/)
+    await expect(store.claim('none', 'bob')).rejects.toThrow(/not found/)
+  })
+
   it('creates a notify lifecycle item, delivers, and records the delivery', async () => {
     const store = new LifecycleStoreMemory()
     const deliver = vi.fn().mockResolvedValue({ ok: true })
