@@ -43,6 +43,49 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
   ['values in a schema', (n) => `<A ${'a={'.repeat(n / 3)}>`, extractComponentSchemas],
   ['many tags of one name', (n) => parts(n, (i) => `<A a${i}/>`), extractComponentProps],
   ['many blank lines and comments', (n) => parts(n, (i) => `a${i}:\n\n#\n`), parseYAML],
+  ['block texts', (n) => parts(n, (i) => `a${i}: |\n  x\n\n#\n`), parseYAML],
+  ['a long block text', (n) => `a: >+\n${parts(n, (i) => `  ${i}\n\n   y\n`)}`, parseYAML],
+  ['blank lines in a block text', (n) => `a: >\n  x\n${'\n'.repeat(n)}  y`, parseYAML],
+  ['blanks after a block mark', (n) => `a: |${blanks(n)}x\nb-: |${blanks(n)}x`, parseYAML],
+  ['block marks in a line', (n) => `- ${': | #\u2028'.repeat(n / 6)}`, parseYAML],
+  ['lists of objects', (n) => `a:\n${parts(n, (i) => `  - b${i}: 1\n    c-d: 2\n`)}`, parseYAML],
+  [
+    'lists in lists',
+    (n) => `a:\n${parts(n, () => `  - - - 1\n      - b:\n        - 2\n`)}`,
+    parseYAML,
+  ],
+  ['a long line of lists', (n) => `a:\n  ${'- '.repeat(n / 2)}x`, parseYAML],
+  ['a long key in lists', (n) => `a:\n  ${'- '.repeat(90)}${'b'.repeat(n)}`, parseYAML],
+  ['many colons', (n) => `a:\n  - ${'b:c '.repeat(n / 4)}`, parseYAML],
+  ['a quoted key without an end', (n) => `"${'\\"'.repeat(n / 2)}`, parseYAML],
+  ['blanks behind a quoted key', (n) => `"a"${blanks(n)}x`, parseYAML],
+  ['blank lines below keys in keys', (n) => `a:\n b:\n  c:\n${'\n'.repeat(n)}`, parseYAML],
+  ['a long list in brackets', (n) => `a: [${'b, '.repeat(n / 3)}]`, parseYAML],
+  ['brackets without an end', (n) => `a: ${'['.repeat(n)}`, parseYAML],
+  ['many lists without an end', (n) => parts(n, (i) => `a${i}: [b [c]\n`), parseYAML],
+  ['lists without an end in lists', (n) => `a:\n${'  - [b, [c]\n'.repeat(n / 11)}`, parseYAML],
+  [
+    'quotes without an end in lists',
+    (n) => `${parts(n / 2, (i) => `a${i}: ["b]\n`)}${"c: ['d]\n".repeat(n / 18)}`,
+    parseYAML,
+  ],
+  ['many lists that are not read', (n) => parts(n, (i) => `a${i}: [*b] # c\n`), parseYAML],
+  ['a long list that is not read', (n) => `a: [*b,\n${'  c, # d\n'.repeat(n / 9)}]`, parseYAML],
+  [
+    'many quotes without an end',
+    (n) => parts(n, (i) => `a${i}: ${i % 2 ? '"' : "'"}\\\\ b\n`),
+    parseYAML,
+  ],
+  ['blank lines in a list', (n) => `a: [${'\n'.repeat(n / 2)}${blanks(n / 2)}b]`, parseYAML],
+  ['blanks in a value', (n) => `a: [b${blanks(n / 2)}c, d]\ne: b${blanks(n / 2)}c`, parseYAML],
+  ['escapes', (n) => `a: "${'\\n'.repeat(n / 4)}"\nb: ["${'\\"'.repeat(n / 4)}`, parseYAML],
+  [
+    'line breaks behind a backslash',
+    (n) => `a: "${'\\\\\n '.repeat(n / 6)}${'\n'.repeat(n / 6)}"\nb: "${'\\\\\n'.repeat(n / 6)}`,
+    parseYAML,
+  ],
+  ['many tags', (n) => parts(n, (i) => `a${i}: !b\n  c: 1\n`), parseYAML],
+  ['two quotes each', (n) => `a: '${"''".repeat(n / 4)}'\nb: '${"''".repeat(n / 4)}x`, parseYAML],
   ['many empty keys', (n) => parts(n, (i) => `a${i}:\n`), parseYAML],
 ])('reads %s in linear time', async (label, fill, read) => {
   await expectFast(label, LENGTH, fill, (text) => {
@@ -57,6 +100,13 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
 it('renders many elements without an end in linear time', async () => {
   const render = (mdx: string) => renderMDXWithProps(mdx, {}, { components: { A: () => '' } })
   await expectFast('elements', LENGTH, (n) => '</A>'.repeat(n / 7) + '<A>'.repeat(n / 7), render)
+  await expectFast(
+    'blanks',
+    LENGTH,
+    (n) => `</A><A>${'</A '.repeat(n / 8)}${blanks(n / 2)}<`,
+    render
+  )
+  await expectFast('closed elements', LENGTH, (n) => '<A>x</A  >'.repeat(n / 10), render)
 })
 
 it('finds an error behind code in backticks', () => {

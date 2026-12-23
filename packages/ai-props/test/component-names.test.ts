@@ -54,3 +54,8 @@ it('fills a frontmatter field with $ in its name, and takes its value as it is',
   const mdx = `---\n$type: Page\ntitle: "$& costs $1"\ntitles: no\n---\n{$type}: {title}`
   expect(await render(mdx)).toBe('Page: $& costs $1')
 })
+
+it('closes an element with blanks in its closing tag, as MDX does', async () => {
+  const mdx = '<A>x</A > <A>y</A\n> <A>z</A> </AB >'
+  expect(await render(mdx)).toBe('[Ax] [Ay] [Az] </AB >')
+})

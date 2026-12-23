@@ -8,6 +8,7 @@
 
 import { stableText } from 'ai-functions/stable-text'
 import { DEFAULT_MODEL } from './cache.js'
+import { MAX_YAML_DEPTH, plainValue, readFlow, readQuoted } from './yaml-flow.js'
 import type { MDXParseError } from './mdx-types.js'
 
 /**
@@ -48,12 +49,18 @@ const COMPONENT_NAME_PART = String.raw`[\p{ID_Continue}$.:\-]`
 /** The whole name of a component, for a pattern with the flag `u` */
 export const COMPONENT_NAME = `[A-Z]${COMPONENT_NAME_PART}*(?!${COMPONENT_NAME_PART})`
 
+/** A value of the frontmatter as it is in the page: an object as JSON, and a list with commas */
+function pageText(value: unknown): string {
+  if (Array.isArray(value)) return value.map((item) => (item === null ? '' : pageText(item))).join()
+  return typeof value === 'object' ? JSON.stringify(value) : String(value)
+}
+
 /** Puts the values of the frontmatter in the places with their names, such as `{title}` */
 export function fillFrontmatter(text: string, frontmatter: Record<string, unknown>): string {
   let filled = text
   for (const [name, value] of Object.entries(frontmatter)) {
     // By a function, because `$&` in a value is no reference to the place
-    filled = filled.replaceAll(`{${name}}`, () => String(value))
+    filled = filled.replaceAll(`{${name}}`, () => pageText(value))
   }
   return filled
 }
@@ -73,92 +80,293 @@ export function assertSafeKey(key: string, where: string): void {
   }
 }
 
+/** A line that YAML skips, except in a block text */
+const isSkipped = (line: string | undefined) => line !== undefined && /^\s*(?:#|$)/.test(line)
+
+const indentOf = (line: string) => line.length - line.trimStart().length
+
+/** The marks of a block text: `|` or `>`, then `-` or `+` and the indent, in any order */
+const BLOCK = /^([|>])(?:([+-])([1-9])?|([1-9])([+-])?)?(?:\s+#[^]*)?$/
+
+/** The same marks behind a key, or in a list item, that is not read */
+const OTHER_BLOCK = /(?::|^-)\s+([|>][-+1-9]{0,2})(?:\s+#[^]*)?$/
+
+/**
+ * Reads the block text whose marks are in the line before `start`. Blank lines and those with a `#`
+ * belong to it. `parent` is the indent of the line with the marks.
+ *
+ * @returns The text, and the index of the first line after it
+ */
+function readBlock(
+  lines: string[],
+  start: number,
+  parent: number,
+  [, style, chompFirst, indentLast, indentFirst, chompLast]: RegExpMatchArray
+): { text: string; next: number } {
+  const spaces = (line: string) => /^ */.exec(line)![0].length
+  const given = Number(indentLast ?? indentFirst ?? 0)
+  let indent = given && parent + given
+  const texts: string[] = []
+  let next = start
+  for (; next < lines.length; next++) {
+    const line = lines[next]!.replace(/\r$/, '')
+    const isBlank = line.trim() === ''
+    if (!isBlank) {
+      indent ||= Math.max(spaces(line), parent + 1)
+      if (spaces(line) < indent) break
+    }
+    texts.push(indent && spaces(line) >= indent ? line.slice(indent) : '')
+  }
+
+  // Blanks behind the indent are text, unless there is no other
+  let end = texts.some((line) => line.trim()) ? texts.length : 0
+  while (end > 0 && texts[end - 1] === '') end--
+  const chomp = chompFirst ?? chompLast
+  // The line break of the last line, and with + those of the blank lines after it
+  const breaks = chomp === '-' ? 0 : Math.min(end, 1) + (chomp === '+' ? texts.length - end : 0)
+  const body = texts.slice(0, end)
+  return { text: (style === '|' ? body.join('\n') : folded(body)) + '\n'.repeat(breaks), next }
+}
+
+/** Joins lines with a blank, but keeps the line breaks at blank lines and at those with an indent */
+function folded(lines: string[]): string {
+  let text = ''
+  let blankLines = 0
+  let before: string | undefined
+  for (const line of lines) {
+    if (line === '') {
+      blankLines++
+      continue
+    }
+    const isKept = before !== undefined && (/^[ \t]/.test(before) || /^[ \t]/.test(line))
+    const breaks = '\n'.repeat(blankLines + (isKept ? 1 : 0))
+    text += (breaks || (before === undefined ? '' : ' ')) + line
+    before = line
+    blankLines = 0
+  }
+  return text
+}
+
+const isItem = (text: string) => /^-(?:\s|$)/.test(text)
+
+/** Splits `key: value`. The key can be in quotes, and any text that YAML allows without them. */
+function splitKey(text: string): { key: string; value: string } | undefined {
+  const quoted = readQuoted(text)
+  const colon = quoted && /^\s*:(?=\s|$)/.exec(text.slice(quoted.end))
+  if (colon) return { key: quoted.value, value: text.slice(quoted.end + colon[0].length).trim() }
+  if (!/^(?:[^\s\-?:,[\]{}#&*!|>'"%@`]|[-?:]\S)/.test(text)) return undefined
+  const end = text.search(/:(?:\s|$)/)
+  const key = text.slice(0, end).trimEnd()
+  // A comment starts before the colon
+  return end < 0 || /\s#/.test(key) ? undefined : { key, value: text.slice(end + 1).trim() }
+}
+
+/** As splitKey(), and also `key:value`, which YAML reads as a text */
+function splitLooseKey(text: string): { key: string; value: string } | undefined {
+  const key = /^[\w$]+(?=:)/.exec(text)?.[0]
+  return splitKey(text) ?? (key ? { key, value: text.slice(key.length + 1).trim() } : undefined)
+}
+
+/** Reads the lines of the frontmatter from top to bottom. Each method starts at `this.at`. */
+class YAMLReader {
+  private readonly lines: string[]
+  /** All the lines, and where each of them starts there */
+  private readonly text: string
+  private readonly starts: number[]
+  /** The next line that is not blank and no comment */
+  private at = 0
+  private depth = 0
+
+  constructor(private readonly yaml: string) {
+    // The blank lines at the end can belong to a block text
+    this.text = yaml.trimStart()
+    this.lines = this.text.split('\n')
+    let start = 0
+    this.starts = this.lines.map(({ length }) => (start += length + 1) - length - 1)
+    this.goTo(0)
+  }
+
+  /** The keys in the lines with an indent of `min` or more */
+  object(min: number): Record<string, unknown> {
+    const result: Record<string, unknown> = {}
+    this.enter()
+    for (; this.at < this.lines.length; ) {
+      const { indent, text } = this.line()
+      if (indent < min) break
+      const pair = isItem(text) ? undefined : splitLooseKey(text)
+      if (!pair) {
+        this.skip(indent, text)
+        continue
+      }
+      assertSafeKey(pair.key, 'frontmatter')
+      result[pair.key] = this.isEmpty(pair.value, indent, 'key')
+        ? this.below(indent)
+        : this.value(pair.value, indent)
+    }
+    this.depth--
+    return result
+  }
+
+  /** The items in the lines with an indent of `min` or more, up to the next key */
+  private list(min: number): unknown[] {
+    const result: unknown[] = []
+    let last = min
+    this.enter()
+    for (; this.at < this.lines.length; ) {
+      const { indent, text } = this.line()
+      if (indent < min) break
+      if (text.startsWith('-')) {
+        last = indent
+        result.push(this.item(indent, text))
+      } else if (splitKey(text) || (indent <= last && splitLooseKey(text))) {
+        break
+      } else {
+        this.skip(indent, text)
+      }
+    }
+    this.depth--
+    return result
+  }
+
+  private item(indent: number, text: string): unknown {
+    const value = text.slice(1).trim()
+    // `-x` is a text in YAML, and `-[` is no list without an end
+    if (/^-[[{]/.test(text)) {
+      this.goTo(this.at + 1)
+      return value
+    }
+    if (!isItem(text)) return this.value(value, indent)
+    if (this.isEmpty(value, indent, 'item')) {
+      this.goTo(this.at + 1)
+      const next = this.at < this.lines.length ? this.line() : undefined
+      if (!next || next.indent <= indent) return ''
+      if (isItem(next.text)) return this.list(indent + 1)
+      const inBrackets = this.brackets(next.text, indent)
+      if (inBrackets) return inBrackets.value
+      return splitKey(next.text) ? this.object(indent + 1) : ''
+    }
+    const isList = isItem(value)
+    if (!isList && !splitKey(value)) return this.value(value, indent)
+    // Its first line is that of the item without the `-`
+    const line = this.lines[this.at]!
+    const column = line.indexOf(value, indent + 1)
+    this.lines[this.at] = ' '.repeat(column) + line.slice(column)
+    return isList ? this.list(indent + 1) : this.object(indent + 1)
+  }
+
+  /**
+   * Whether there is no value, but perhaps a comment. In YAML `#fff` is one too. Here it is a text,
+   * unless the value is below.
+   */
+  private isEmpty(value: string, indent: number, of: 'key' | 'item'): boolean {
+    if (!value.startsWith('#')) return value === ''
+    if (/^#(?:\s|$)/.test(value)) return true
+    let next = this.at + 1
+    while (isSkipped(this.lines[next])) next++
+    const line = this.lines[next]
+    if (line === undefined) return false
+    // A list can have the indent of its key
+    const isBelow = of === 'key' && indentOf(line) === indent && isItem(line.trim())
+    return isBelow || indentOf(line) > indent
+  }
+
+  /** What is below a key without a value */
+  private below(indent: number): unknown {
+    this.goTo(this.at + 1)
+    const next = this.at < this.lines.length ? this.line() : undefined
+    if (next && next.indent >= indent && next.text.startsWith('-')) return this.list(indent)
+    const inBrackets = next && next.indent > indent && this.brackets(next.text, indent)
+    if (inBrackets) return inBrackets.value
+    return this.object(indent + 1)
+  }
+
+  /** The list or object in brackets that is this line. It can go on in the lines below. */
+  private brackets(text: string, indent: number): { value: unknown } | undefined {
+    return /^[[{]/.test(text) ? this.flow(text, indent) : undefined
+  }
+
+  /** As brackets(), for the value at the end of this line, and also for a text in quotes */
+  private flow(value: string, indent: number): { value: unknown } | undefined {
+    if (!/^[[{"']/.test(value)) return undefined
+    const start = this.starts[this.at]! + this.lines[this.at]!.lastIndexOf(value)
+    const flow = readFlow(this.text, start, indent)
+    if (!flow) return undefined
+    while (this.starts[this.at]! <= flow.end) this.at++
+    this.goTo(this.at)
+    return flow
+  }
+
+  /** The value of a key or an item in this line */
+  private value(value: string, indent: number): unknown {
+    const marks = BLOCK.exec(value)
+    if (marks) {
+      const block = readBlock(this.lines, this.at + 1, indent, marks)
+      this.goTo(block.next)
+      if (this.isDeeper(indent)) this.fail('its indent is less than that of the text before')
+      return block.text
+    }
+    const flow = this.flow(value, indent)
+    if (flow) return flow.value
+    const start = this.at
+    this.goTo(start + 1)
+    if (/^[|>]/.test(value) && this.isDeeper(indent)) {
+      this.at = start
+      this.fail('expected only | or > with - or + and an indent before a block text')
+    }
+    // What has an anchor or a tag is not read, nor are the lines below that belong to it
+    while (/^[&!]/.test(value) && this.isDeeper(indent)) this.goTo(this.at + 1)
+    return parseYAMLValue(value)
+  }
+
+  /** Goes past a line that is not read. The text below `? |` holds no keys. */
+  private skip(indent: number, text: string): void {
+    const marks = OTHER_BLOCK.exec(text)?.[1]
+    if (marks) this.value(marks, indent)
+    else this.goTo(this.at + 1)
+  }
+
+  private line(): { indent: number; text: string } {
+    const line = this.lines[this.at]!
+    return { indent: indentOf(line), text: line.trim() }
+  }
+
+  private isDeeper(indent: number): boolean {
+    return this.at < this.lines.length && indentOf(this.lines[this.at]!) > indent
+  }
+
+  private goTo(index: number): void {
+    while (isSkipped(this.lines[index])) index++
+    this.at = index
+  }
+
+  private enter(): void {
+    if (++this.depth > MAX_YAML_DEPTH) this.fail('too many objects and lists in one another')
+  }
+
+  private fail(problem: string): never {
+    const position = this.yaml.length - this.text.length + this.starts[this.at]!
+    const lines = this.yaml.slice(0, position).split('\n')
+    const text = this.yaml.slice(position).split('\n', 1)[0]!.trim().slice(0, 80)
+    throw createParseError(
+      `Invalid YAML in line ${lines.length} of the frontmatter: ${problem}: ${text}`,
+      this.yaml,
+      position
+    )
+  }
+}
+
 /**
  * Parse YAML frontmatter
  *
- * Handles basic YAML types: strings, numbers, booleans, arrays, and nested objects.
+ * Handles texts, block texts (`|` and `>`), numbers, booleans, comments, and lists and objects in one
+ * another, also in brackets. The README says what it does not read.
  *
  * @param yaml - YAML content string
  * @returns Parsed key-value pairs
  * @throws Error if YAML is invalid
  */
 export function parseYAML(yaml: string): Record<string, unknown> {
-  const result: Record<string, unknown> = {}
-  // A key looks at the line after it, which must not be a blank one or a comment
-  const lines = yaml
-    .trim()
-    .split('\n')
-    .filter((line) => !/^\s*(?:#|$)/.test(line))
-
-  // Stack for tracking nested objects
-  // Each entry stores: the parent object, the parent indent level, and the current object's indent
-  const stack: Array<{
-    parentObj: Record<string, unknown>
-    parentIndent: number
-    thisIndent: number
-  }> = []
-  let currentObj: Record<string, unknown> = result
-  let currentIndent = -1 // Use -1 for root level
-  let currentArray: unknown[] | null = null
-
-  for (const [index, line] of lines.entries()) {
-    // Calculate indentation
-    const indentMatch = line.match(/^(\s*)/)
-    const indent = indentMatch && indentMatch[1] !== undefined ? indentMatch[1].length : 0
-
-    // Pop stack if we've dedented (back to a parent level or sibling)
-    while (stack.length > 0 && indent <= stack[stack.length - 1]!.thisIndent) {
-      const popped = stack.pop()!
-      currentObj = popped.parentObj
-      currentIndent = popped.parentIndent
-      currentArray = null
-    }
-
-    // Check for array item
-    const arrayMatch = line.match(/^(\s*)-\s*(?!\s)(.*)$/)
-    if (arrayMatch && arrayMatch[2] !== undefined && currentArray !== null) {
-      const value = parseYAMLValue(arrayMatch[2].trim())
-      currentArray.push(value)
-      continue
-    }
-
-    // Check for key-value pair (supporting special chars like $)
-    const keyMatch = line.match(/^(\s*)([\w$]+):\s*(?!\s)(.*)$/)
-    if (keyMatch && keyMatch[2] !== undefined && keyMatch[3] !== undefined) {
-      const key = keyMatch[2]
-      assertSafeKey(key, 'frontmatter')
-      const value = keyMatch[3].trim()
-
-      // If the value is empty, this might be a nested object or array
-      if (value === '') {
-        // Check if this is an array or nested object by looking at the next line
-        const nextLine = lines[index + 1]
-
-        if (nextLine && nextLine.trim().startsWith('-')) {
-          // It's an array
-          currentArray = []
-          currentObj[key] = currentArray
-        } else {
-          // It's a nested object
-          const nestedObj: Record<string, unknown> = {}
-          currentObj[key] = nestedObj
-          stack.push({
-            parentObj: currentObj,
-            parentIndent: currentIndent,
-            thisIndent: indent,
-          })
-          currentObj = nestedObj
-          currentIndent = indent
-          currentArray = null
-        }
-      } else {
-        currentObj[key] = parseYAMLValue(value)
-        currentArray = null
-      }
-    }
-  }
-
-  return result
+  return new YAMLReader(yaml).object(0)
 }
 
 /**
@@ -169,31 +377,29 @@ export function parseYAML(yaml: string): Record<string, unknown> {
  * @throws Error if value is malformed
  */
 export function parseYAMLValue(value: string): unknown {
-  // Boolean
-  if (value === 'true') return true
-  if (value === 'false') return false
-
-  // Number
-  const num = Number(value)
-  if (!isNaN(num) && value !== '') return num
-
-  // String (remove quotes if present)
-  if (
-    (value.startsWith('"') && value.endsWith('"')) ||
-    (value.startsWith("'") && value.endsWith("'"))
-  ) {
-    return value.slice(1, -1)
+  if (/^["']/.test(value)) {
+    const quoted = readQuoted(value)
+    if (quoted && /^(?:$|\s+(?:$|#))/.test(value.slice(quoted.end))) return quoted.value
+    // Broken YAML, such as `'it's'`
+    return value.length > 1 && value.endsWith(value[0]!) ? value.slice(1, -1) : value
   }
+
+  // In brackets, a `#` can be in a text in quotes
+  if (/^(?:\[[^]*\]|\{[^]*\})$/.test(value)) return value
+
+  // The comment behind a value starts after a blank
+  const comment = value.search(/\s#/)
+  const text = comment < 0 ? value : value.slice(0, comment).trimEnd()
 
   // Check for invalid YAML (incomplete objects/arrays)
-  if (value.startsWith('[') && !value.endsWith(']')) {
+  if (text.startsWith('[') && !text.endsWith(']')) {
     throw createParseError('Invalid YAML: unclosed array')
   }
-  if (value.startsWith('{') && !value.endsWith('}')) {
+  if (text.startsWith('{') && !text.endsWith('}')) {
     throw createParseError('Invalid YAML: unclosed object')
   }
 
-  return value
+  return plainValue(text)
 }
 
 /**
@@ -402,8 +608,10 @@ export function validateMDX(content: string): void {
   }
 }
 
+const escaped = (name: string) => name.replace(/[$.]/g, '\\$&')
+
 /** Starts a tag of this component, and not one of a component whose name starts with this name */
-const tagOf = (name: string) => `<${name.replace(/[$.]/g, '\\$&')}(?!${COMPONENT_NAME_PART})[^>]*`
+const tagOf = (name: string) => `<${escaped(name)}(?!${COMPONENT_NAME_PART})[^>]*`
 
 /** Replaces each `<Name … />` */
 export function replaceSelfClosing(text: string, name: string, replacement: () => string): string {
@@ -413,7 +621,7 @@ export function replaceSelfClosing(text: string, name: string, replacement: () =
   )
 }
 
-/** Replaces each `<Name …>` up to its first `</Name>` */
+/** Replaces each `<Name …>` up to its first `</Name>`, which can have blanks before the `>` */
 export function replaceElements(
   text: string,
   name: string,
@@ -421,14 +629,15 @@ export function replaceElements(
 ): string {
   const open = new RegExp(`${tagOf(name)}>`, 'gu')
   const tags = text.slice(0, text.lastIndexOf('>') + 1)
-  const close = `</${name}>`
+  const close = new RegExp(`</${escaped(name)}\\s*>`, 'gu')
   let result = ''
   let position = 0
   for (let match = open.exec(tags); match; match = open.exec(tags)) {
-    const closeAt = text.indexOf(close, open.lastIndex)
-    if (closeAt < 0) break
-    result += text.slice(position, match.index) + replacement(text.slice(open.lastIndex, closeAt))
-    position = open.lastIndex = closeAt + close.length
+    close.lastIndex = open.lastIndex
+    const end = close.exec(text)
+    if (!end) break
+    result += text.slice(position, match.index) + replacement(text.slice(open.lastIndex, end.index))
+    position = open.lastIndex = close.lastIndex
   }
   return result + text.slice(position)
 }
