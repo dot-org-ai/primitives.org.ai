@@ -938,7 +938,7 @@ export interface CalendarData {
   id: string
   name: string
   description?: string
-  timeZone: string
+  timeZone?: string
   primary: boolean
   accessRole: 'owner' | 'writer' | 'reader'
 }
@@ -1155,8 +1155,8 @@ export interface CRMContactData {
   company?: string
   title?: string
   ownerId?: string
-  createdAt: Date
-  updatedAt: Date
+  createdAt?: Date
+  updatedAt?: Date
 }
 
 export interface ContactListOptions extends PaginationOptions {
@@ -1186,8 +1186,8 @@ export interface DealData {
   companyId?: string
   ownerId?: string
   closeDate?: Date
-  createdAt: Date
-  updatedAt: Date
+  createdAt?: Date
+  updatedAt?: Date
   wonAt?: Date
   lostAt?: Date
 }
@@ -1216,7 +1216,7 @@ export interface CRMActivityData {
   ownerId: string
   dueDate?: Date
   completedAt?: Date
-  createdAt: Date
+  createdAt?: Date
 }
 
 // =============================================================================
@@ -1404,7 +1404,7 @@ export interface PaymentData {
   status: 'pending' | 'succeeded' | 'failed' | 'refunded'
   customerId?: string
   invoiceId?: string
-  paymentMethod: string
+  paymentMethod?: string
   description?: string
   createdAt: Date
   refundedAt?: Date
@@ -1958,7 +1958,7 @@ export interface MeetingData {
   timezone?: string
   agenda?: string
   joinUrl: string
-  hostId: string
+  hostId?: string
   status: 'waiting' | 'started' | 'finished'
   password?: string
   createdAt: Date

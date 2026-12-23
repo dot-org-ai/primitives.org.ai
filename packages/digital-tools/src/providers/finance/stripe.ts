@@ -242,9 +242,13 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async createInvoice(invoice: CreateInvoiceOptions): Promise<InvoiceData> {
+      const { currency } = invoice
+      if (!currency) {
+        throw new Error('stripe.createInvoice() needs a currency, so nothing was done.')
+      }
       const data: Record<string, unknown> = {
         customer: invoice.customerId,
-        currency: invoice.currency || 'usd',
+        currency,
         auto_advance: false, // Don't auto-finalize
       }
 
@@ -272,7 +276,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
             description: item.description,
             quantity: item.quantity,
             unit_amount: Math.round(item.unitPrice * 100), // Convert to cents
-            currency: invoice.currency || 'usd',
+            currency,
           },
         })
       }
@@ -496,7 +500,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           status: mapStripePaymentStatus(intent.status),
           customerId: intent.customer || undefined,
           invoiceId: intent.invoice || undefined,
-          paymentMethod: intent.payment_method || 'unknown',
+          ...(intent.payment_method && { paymentMethod: intent.payment_method }),
           description: intent.description,
           createdAt: new Date(intent.created * 1000),
         }
@@ -533,7 +537,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
           status: mapStripePaymentStatus(intent.status),
           customerId: intent.customer || undefined,
           invoiceId: intent.invoice || undefined,
-          paymentMethod: intent.payment_method || 'unknown',
+          ...(intent.payment_method && { paymentMethod: intent.payment_method }),
           description: intent.description,
           createdAt: new Date(intent.created * 1000),
         })),

@@ -137,6 +137,11 @@ export const hubspotInfo: ProviderInfo = {
   optionalConfig: ['baseUrl'],
 }
 
+/** A date of a record, if HubSpot gives it */
+function dateOf<Name extends string>(name: Name, value: string | undefined) {
+  return (value ? { [name]: new Date(value) } : {}) as { [Key in Name]?: Date }
+}
+
 /**
  * Map HubSpot contact properties to CRMContactData
  */
@@ -151,8 +156,8 @@ function mapContactFromHubSpot(contact: HubSpotContact): CRMContactData {
     ...(props['company'] !== undefined && { company: props['company'] }),
     ...(props['jobtitle'] !== undefined && { title: props['jobtitle'] }),
     ...(props['hubspot_owner_id'] !== undefined && { ownerId: props['hubspot_owner_id'] }),
-    createdAt: new Date(props['createdate'] || contact.createdAt || Date.now()),
-    updatedAt: new Date(props['lastmodifieddate'] || contact.updatedAt || Date.now()),
+    ...dateOf('createdAt', props['createdate'] || contact.createdAt),
+    ...dateOf('updatedAt', props['lastmodifieddate'] || contact.updatedAt),
   }
 }
 
@@ -174,8 +179,8 @@ function mapDealFromHubSpot(deal: HubSpotDeal): DealData {
     ...(props['associatedcompanyid'] !== undefined && { companyId: props['associatedcompanyid'] }),
     ...(props['hubspot_owner_id'] !== undefined && { ownerId: props['hubspot_owner_id'] }),
     ...(props['closedate'] !== undefined && { closeDate: new Date(props['closedate']) }),
-    createdAt: new Date(props['createdate'] || deal.createdAt || Date.now()),
-    updatedAt: new Date(props['hs_lastmodifieddate'] || deal.updatedAt || Date.now()),
+    ...dateOf('createdAt', props['createdate'] || deal.createdAt),
+    ...dateOf('updatedAt', props['hs_lastmodifieddate'] || deal.updatedAt),
     ...(props['hs_date_entered_closedwon'] !== undefined && {
       wonAt: new Date(props['hs_date_entered_closedwon']),
     }),
@@ -203,7 +208,7 @@ function mapActivityFromHubSpot(engagement: HubSpotEngagement, contactId: string
     ...(props['hs_engagement_completed_at'] !== undefined && {
       completedAt: new Date(props['hs_engagement_completed_at']),
     }),
-    createdAt: new Date(props['hs_createdate'] || engagement.createdAt || Date.now()),
+    ...dateOf('createdAt', props['hs_createdate'] || engagement.createdAt),
   }
 }
 
