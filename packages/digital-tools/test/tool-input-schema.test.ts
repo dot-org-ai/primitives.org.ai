@@ -104,6 +104,21 @@ describe('what a schema says beside its properties', () => {
     expect(Object.keys(inputSchema)).toEqual(['type', 'properties', 'required'])
   })
 
+  it('has no rule for a model that could require a field that is no parameter', () => {
+    const rules = {
+      $ref: '#/$defs/withFax',
+      dependentSchemas: { phone: { required: ['fax'] } },
+      dependentRequired: { phone: ['fax'] },
+      unevaluatedProperties: false,
+    }
+    const input = toolInputSchema(define({ ...contact, ...rules }))
+    for (const field of Object.keys(rules)) {
+      expect(input).not.toHaveProperty(field)
+      expect(toMCP(define({ ...contact, ...rules })).inputSchema).toHaveProperty(field)
+    }
+    expect(toolInputSchema(define(contact))).toHaveProperty('dependentRequired')
+  })
+
   it('tells a model only of fields that arrive', async () => {
     const open = {
       ...contact,
