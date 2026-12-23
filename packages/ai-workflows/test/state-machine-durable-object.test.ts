@@ -131,9 +131,9 @@ describe('StateMachineDurableObject recovery', () => {
       await send('GO')
       expect(transactions).toHaveBeenCalledTimes(1)
       expect(writes.mock.calls.flatMap(([entries]) => Object.keys(entries))).toEqual([
-        'sm:test:event:' + String(seq).padStart(10, '0'),
-        'sm:test:event-count',
         'sm:test:snapshot',
+        'sm:test:event-count',
+        'sm:test:event:' + String(seq).padStart(10, '0'),
       ])
       expect((await adapter.getEvents('test')).at(-1)?.type).toBe('GO')
       expect(await adapter.getSnapshot('test')).toMatchObject({ value: 'B' })
