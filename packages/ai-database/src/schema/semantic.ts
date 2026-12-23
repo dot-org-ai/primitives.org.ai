@@ -11,7 +11,6 @@ import type { ParsedEntity, ParsedSchema, EntitySchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
 import { hasSemanticSearch } from './provider.js'
-import { matchedType, typeOfGivenId, typesOfGivenIds } from '../dataloader.js'
 import { findExact, readHint } from './exact-match.js'
 import { isPromptField, resolveNestedPending } from './resolve.js'
 import { refuseRequiredCycle } from './required-cycle.js'
@@ -23,6 +22,7 @@ import {
 } from './cascade.js'
 import { searchUnionTypes, createProviderSearcher, type UnionMatch } from './union-fallback.js'
 import { findBestMatchAcrossTypes } from './search-utils.js'
+import { relationsOfGivenIds } from './union-types.js'
 import type { PendingRelation } from './entity-operations.js'
 import type { AIGenerationConfig, ReferenceSpec } from './types.js'
 
@@ -220,39 +220,7 @@ export async function resolveForwardFuzzy(
     if (field.operator === '~>' && field.direction === 'forward') {
       // Skip if value already provided (e.g., resolved by draft/resolve pipeline)
       if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        if (field.isArray && Array.isArray(resolved[fieldName])) {
-          // Array field - create relationships with matched type metadata
-          const types: Array<string | null> = []
-          const ids = resolved[fieldName] as string[]
-          const found = await typesOfGivenIds(field, ids, get, {
-            known: (index) => matchedType(resolved, fieldName, field.unionTypes!, index),
-          })
-          for (const [index, targetId] of ids.entries()) {
-            const type = found[index]
-            const targetType = type ?? field.relatedType!
-            pendingRelations.push({ fieldName, targetType, targetId, matchedType: targetType })
-            // Reads look for the type of a record that did not exist yet
-            types.push(type ?? null)
-          }
-          if (field.unionTypes) resolved[`${fieldName}$matchedTypes`] = types
-        } else if (typeof resolved[fieldName] === 'string') {
-          // Single field - create relationship with matched type metadata
-          const targetId = resolved[fieldName] as string
-          const type = await typeOfGivenId(resolved, fieldName, field, targetId, get)
-          if (field.unionTypes) {
-            if (type) resolved[`${fieldName}$matchedType`] = type
-            else delete resolved[`${fieldName}$matchedType`]
-          }
-          const targetType = type ?? field.relatedType!
-          const score = resolved[`${fieldName}$score`] as number | undefined
-          pendingRelations.push({
-            fieldName,
-            targetType,
-            targetId,
-            ...(score !== undefined ? { similarity: score } : {}),
-            matchedType: targetType,
-          })
-        }
+        pendingRelations.push(...(await relationsOfGivenIds(resolved, fieldName, field, get)))
         continue
       }
 

@@ -41,7 +41,7 @@ import {
 } from './cascade.js'
 import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
-import { withUnionTypes } from './union-types.js'
+import { relationsOfGivenIds, withUnionTypes } from './union-types.js'
 import { withReferenceIds } from './reference-ids.js'
 import { upsertEntity } from './upsert.js'
 import {
@@ -545,6 +545,19 @@ export function createEntityOperations<T>(
                 ...(matchedType !== undefined && { matchedType }),
               })
             }
+          }
+
+          // draft() has no reference for a field that has its ids already
+          for (const [fieldName, field] of entity.fields) {
+            if (field.direction !== 'forward' || draft.$refs[fieldName]) continue
+            if (field.operator !== '->' && field.operator !== '~>') continue
+            const relations = await relationsOfGivenIds(
+              resolved,
+              fieldName,
+              field,
+              provider.get.bind(provider)
+            )
+            ;(field.operator === '->' ? exact : fuzzy).push(...relations)
           }
 
           const backward = await resolveBackwardFuzzy(
