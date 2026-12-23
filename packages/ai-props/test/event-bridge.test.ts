@@ -201,6 +201,21 @@ describe('EventBridge', () => {
       expect(message.ack).not.toHaveBeenCalled()
     })
 
+    it('warns once of each type of event that nobody handles', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const bridge = new EventBridge()
+      const message = (type: string) =>
+        createMockMessage<QueuedEvent>({ type, data: 1, timestamp: 0, id: '1' })
+      const messages = ['a.b', 'a.b', 'c'].map(message)
+      for (const each of messages) await bridge.handleMessage(each)
+      expect(warn.mock.calls).toEqual([
+        ['[EventBridge] No handlers for event: a.b. It is dropped.'],
+        ['[EventBridge] No handlers for event: c. It is dropped.'],
+      ])
+      for (const each of messages) expect(each.ack).toHaveBeenCalledOnce()
+      warn.mockRestore()
+    })
+
     it('should send to DLQ after max retries', async () => {
       const dlq = createMockQueue<QueuedEvent>()
       const bridge = new EventBridge(undefined, {
