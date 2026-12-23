@@ -7,11 +7,10 @@ import { generateObject, generateText } from '../src/index.js'
 const fromProviders = createRequire(new URL('../../ai-providers/package.json', import.meta.url))
 const { createAnthropic } = fromProviders('@ai-sdk/anthropic')
 
-const current = list().flatMap(
-  ({ id, provider_model_id: name, top_provider: { max_completion_tokens: limit } }) =>
-    id.startsWith('anthropic/') && /^claude-(?!3)/.test(name ?? '') && !name.includes('@') && limit
-      ? [[name, limit] as const]
-      : []
+const current = list().flatMap(({ id, provider_model_id: name = '', top_provider }) =>
+  id.startsWith('anthropic/') && /^claude-(?!3)/.test(name) && !name.includes('@')
+    ? [[name, top_provider?.max_completion_tokens] as const]
+    : []
 )
 
 it.each(current)('%s gets %i tokens for an answer', async (name, limit) => {
