@@ -257,7 +257,7 @@ async function executeOperation(
         const id = (entity['$id'] as string) || (entity['id'] as string)
         if (id && entity[operation.fieldName] !== undefined) {
           await provider.update(operation.entityName, id, {
-            [operation.fieldName]: null, // Set to null to "remove"
+            [operation.fieldName]: undefined, // Removes the field
           })
         }
       }
@@ -271,7 +271,7 @@ async function executeOperation(
         if (id && entity[operation.oldFieldName] !== undefined) {
           await provider.update(operation.entityName, id, {
             [operation.newFieldName]: entity[operation.oldFieldName],
-            [operation.oldFieldName]: null, // Remove old field
+            [operation.oldFieldName]: undefined, // Removes the field
           })
         }
       }

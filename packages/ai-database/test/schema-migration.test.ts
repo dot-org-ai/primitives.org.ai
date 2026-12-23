@@ -278,7 +278,7 @@ describe('Schema Migration', () => {
 
       const user = await provider.get('User', 'user1')
       expect(user?.['displayName']).toBe('john_doe')
-      expect(user?.['userName']).toBeNull()
+      expect(user).not.toHaveProperty('userName')
     })
 
     it('executes changeType operation with transform', async () => {
@@ -464,7 +464,7 @@ describe('Schema Migration', () => {
 
       await runMigrations(provider, migrations, 0)
       user = await provider.get('User', 'user1')
-      expect(user?.['email']).toBeNull()
+      expect(user).not.toHaveProperty('email')
     })
   })
 
