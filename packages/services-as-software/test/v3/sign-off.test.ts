@@ -230,6 +230,71 @@ it('does not call an approved step unreviewed', async () => {
   expect(last).toEqual({ kind: 'delivered', payload: 'draft' })
 })
 
+describe('what is approved is what is delivered', () => {
+  type Total = { total: number; lines: number[] }
+  const total = (): Total => ({ total: 1, lines: [1] })
+  const spoil = (value: unknown) => {
+    ;(value as Total).total = 999
+    ;(value as Total).lines.push(999)
+  }
+  const work = (handler: () => unknown) =>
+    Code({ name: 'work', handler, oversight: { mode: 'manual' } })
+  const human = Human({ name: 'check', rationale: 'approval', expirationPolicy: {} })
+
+  it.each<[string, FunctionRef[]]>([
+    ['a step that needs a sign-off', [work(total)]],
+    ['a human step', [Code({ name: 'work', handler: total }), human]],
+  ])('if a reader changes the output in the question of %s', async (_, cascade) => {
+    const { last } = await run(define(cascade), ({ output }) => {
+      expect(output).toEqual(total())
+      spoil(output)
+      return approve
+    })
+    expect(last).toMatchObject({ kind: 'delivered', payload: total() })
+  })
+
+  it('if the step changes its output during the question', async () => {
+    const output = total()
+    const { last } = await run(define([work(() => output)]), () => {
+      spoil(output)
+      return approve
+    })
+    expect(last).toMatchObject({ payload: total() })
+  })
+
+  it('if another reader changes the question or the preview', async () => {
+    model.text.mockResolvedValue('{"total":1,"lines":[1]}')
+    const step = agent({ mode: 'manual' })
+    const schema = { input: z.string(), output: z.object({}).passthrough() }
+    const handle = define([step], { schema }).invoke('42')
+    void (async () => {
+      for await (const event of handle.events) {
+        if (event.kind === 'clarification-needed') {
+          spoil(event.request.output)
+          event.request.choices!.length = 0
+        }
+        if (event.kind === 'preview-available' && event.slot === 'work') spoil(event.payload)
+      }
+    })()
+    for await (const event of handle.events) {
+      if (event.kind !== 'clarification-needed') continue
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      expect(event.request).toMatchObject({ output: total(), choices: ['approve', 'reject'] })
+      await handle.clarify({ requestId: event.request.id, ...approve })
+    }
+    expect(await handle.result).toEqual(total())
+  })
+
+  it('and fails without a question if the output cannot be copied', async () => {
+    const { requests, last } = await run(define([work(() => ({ send: () => 1 }))]), approve)
+    expect(requests).toEqual([])
+    expect(last).toMatchObject({
+      kind: 'failed',
+      detail: expect.stringMatching(/'work'.*output\.send is a function.*plain data/),
+    })
+  })
+})
+
 describe('a human step', () => {
   const draft = Code({ name: 'draft', handler: () => 'draft' })
   const human = (rationale: string, options: object = {}) =>

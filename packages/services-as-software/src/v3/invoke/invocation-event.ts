@@ -47,7 +47,9 @@ export interface ClarificationRequest<_TOut = unknown> {
   schema?: Schema<unknown>
   /**
    * The output that the person approves or refuses, for a step that needs a
-   * sign-off or a human step that is an approval. The request then has the choices `'approve'` and `'reject'`.
+   * sign-off or a human step that is an approval. The request then has the
+   * choices `'approve'` and `'reject'`. It is a copy: a change of it has no
+   * effect on what is delivered.
    */
   output?: unknown
 }

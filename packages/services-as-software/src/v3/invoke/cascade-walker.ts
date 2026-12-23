@@ -54,6 +54,7 @@ import type {
   ClarificationResponse,
   InvocationEvent,
 } from './invocation-event.js'
+import { copyOutput } from './copy-output.js'
 import { isApproval, needsSignOff, SIGN_OFF_CHOICES } from './sign-off.js'
 
 // ============================================================================
@@ -125,7 +126,8 @@ export interface RunCascadeOpts<TIn, TOut> {
  * `signOff: 'human'`, and a code or generative step with such an `oversight`,
  * asks a person after its work: a `clarification-needed` event with the output
  * and the choices `'approve'` and `'reject'`. No preview and no later step gets
- * the output before the approval. The invocation fails after a refusal
+ * the output before the approval. The output is copied for the question, and
+ * that copy goes on, so it has to be plain data. The invocation fails after a refusal
  * (`'evaluator-blocked'`), without an answer in time (`'timeout'`), after an
  * answer that is neither, and at once if nobody listens to the events.
  *
@@ -161,36 +163,53 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
     }
   }
 
+  /** The preview of a step. A change of it does not change an output that a person approved. */
+  function preview(fn: FunctionRef, value: unknown): Partial<TOut> {
+    return (needsSignOff(fn, service) ? copyOutput(value) : value) as Partial<TOut>
+  }
+
   /** End the invocation, because a person refused. A text in the answer is the reason. */
   function refuse(what: string, { payload }: ClarificationResponse): never {
     const rationale = typeof payload === 'string' && payload ? `: ${payload}` : ''
     throw new CascadeFailedError('evaluator-blocked', `${what} was refused${rationale}`)
   }
 
-  /** Return only if a person approved the output. Only the choice `'approve'` does that. */
+  /**
+   * Return the output only if a person approved it. Only the choice `'approve'` does that. The
+   * result is a copy from before the question, so a later change of the output has no effect.
+   */
   async function askApproval(
     name: string,
     request: { id: string; question: string; output: unknown }
-  ): Promise<void> {
+  ): Promise<unknown> {
     signal.throwIfAborted()
     if (opts.hasListener?.() === false) {
       throw new Error(
         `Step '${name}' needs the approval of a person, but nobody can be asked: read handle.events, and answer the 'clarification-needed' event with handle.clarify()`
       )
     }
-    const response = await ask({ ...request, choices: [...SIGN_OFF_CHOICES] })
-    if (response.choice === 'approve') return
+    let output: unknown
+    try {
+      output = copyOutput(request.output)
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err)
+      throw new Error(
+        `Step '${name}' cannot ask for an approval, because ${why}. A person can approve only plain data`
+      )
+    }
+    const response = await ask({ ...request, output, choices: [...SIGN_OFF_CHOICES] })
+    if (response.choice === 'approve') return output
     if (response.choice === 'reject') refuse(`The output of the step '${name}'`, response)
     throw new Error(
       `Step '${name}' has no approval: the answer has to have the choice 'approve' or 'reject'`
     )
   }
 
-  /** Return only if a person approved the output, or if the step needs no person */
-  async function signOff(fn: FunctionRef, index: number, output: unknown): Promise<void> {
-    if (!needsSignOff(fn, service)) return
+  /** Return the output if a person approved it, or if the step needs no person */
+  async function signOff(fn: FunctionRef, index: number, output: unknown): Promise<unknown> {
+    if (!needsSignOff(fn, service)) return output
     const question = `Do you approve the output of the step '${fn.name}'?`
-    await askApproval(fn.name, { id: `sgn:${fn.$id}:${index}`, question, output })
+    return askApproval(fn.name, { id: `sgn:${fn.$id}:${index}`, question, output })
   }
 
   for (let i = 0; i < cascade.length; i++) {
@@ -210,7 +229,7 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           cost: { amount: 0n, currency: 'USD' } satisfies Money,
           functionRef: fn.name,
         })
-        await signOff(fn, i, current)
+        current = await signOff(fn, i, current)
         break
       }
 
@@ -232,14 +251,13 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           emit: emit as (event: InvocationEvent<unknown>) => void,
           signal,
         })
-        await signOff(fn, i, value)
-        current = value
+        current = await signOff(fn, i, value)
         // Emit a partial preview keyed by the Function's name so the
         // customer-runtime can render mid-cascade output.
         emit({
           kind: 'preview-available',
           slot: fn.name,
-          payload: isLast ? (value as Partial<TOut>) : ({} as Partial<TOut>),
+          payload: isLast ? preview(fn, current) : ({} as Partial<TOut>),
         })
         break
       }
@@ -259,14 +277,13 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
           stepProgressBase: pct,
           signal,
         })
-        await signOff(fn, i, value)
-        current = value
+        current = await signOff(fn, i, value)
         // Emit a partial preview keyed by the Function's name so the
         // customer-runtime can render mid-cascade output.
         emit({
           kind: 'preview-available',
           slot: fn.name,
-          payload: isLast ? (value as Partial<TOut>) : ({} as Partial<TOut>),
+          payload: isLast ? preview(fn, current) : ({} as Partial<TOut>),
         })
         break
       }
@@ -288,8 +305,8 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
         const question =
           fn.description ?? `Human step '${fn.name}' requires clarification to proceed.`
         if (isApproval(fn)) {
-          // `current` stays unchanged: it is what the person approved
-          await askApproval(fn.name, { id: requestId, question, output: current })
+          // The answer is not the result: it is what the person approved
+          current = await askApproval(fn.name, { id: requestId, question, output: current })
         } else {
           const response = await ask({ id: requestId, question })
           if (response.choice === 'reject') refuse(`The step '${fn.name}'`, response)

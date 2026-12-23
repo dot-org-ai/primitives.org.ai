@@ -26,6 +26,7 @@
  * @packageDocumentation
  */
 
+import { copyOutput } from './copy-output.js'
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import type { InvocationState } from './invocation-state.js'
 
@@ -134,6 +135,20 @@ interface Subscription<TOut> {
   done: boolean
 }
 
+/** The event for one reader. What a reader changes in a question, no other reader gets. */
+function forReader<TOut>(event: InvocationEvent<TOut>): InvocationEvent<TOut> {
+  if (event.kind !== 'clarification-needed') return event
+  const { request } = event
+  return {
+    ...event,
+    request: {
+      ...request,
+      ...(request.choices && { choices: [...request.choices] }),
+      ...('output' in request && { output: copyOutput(request.output) }),
+    },
+  }
+}
+
 /**
  * In-memory {@link InvocationHandle} implementation.
  *
@@ -182,6 +197,10 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
    * Push an event into every active subscription and (when terminal) settle
    * the result Deferred. Idempotent on terminal events: a second
    * `'delivered'` / `'failed'` after settlement is dropped.
+   *
+   * Each reader of a question gets its own copy of the `output`.
+   *
+   * @throws If that `output` is not plain data
    */
   emit(event: InvocationEvent<TOut>): void {
     if (event.kind === 'state-changed') {
@@ -192,9 +211,9 @@ export class InvocationHandleImpl<TOut> implements InvocationHandle<TOut> {
     for (const sub of this.subs) {
       const waiter = sub.waiters.shift()
       if (waiter) {
-        waiter({ value: event, done: false })
+        waiter({ value: forReader(event), done: false })
       } else {
-        sub.queue.push(event)
+        sub.queue.push(forReader(event))
       }
     }
 

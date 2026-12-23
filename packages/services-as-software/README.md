@@ -196,6 +196,8 @@ for await (const event of handle.events) {
 - Nothing is delivered without `'approve'`. The invocation fails after
   `'reject'`, without an answer in time (30 seconds by default), and at once if
   nobody reads `handle.events`.
+- `output` is a copy, and what was approved is delivered, whatever changes later.
+  So it must be plain data, without functions or instances of classes.
 - The step has done its work by then. A refusal does not undo what its tools did,
   and the cost of the model is still reported.
 - The wait does not survive a restart, and this package does not check who answers.
