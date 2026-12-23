@@ -315,6 +315,8 @@ With `sdk: true`, the script has its own `db`, `on`, `send`, `queue`, `actions`,
 
 - `ai` and `db.search({ semantic: true })` need `sdk: { aiGatewayUrl }`, the address of a Cloudflare
   AI Gateway, and throw without it. They also throw when the gateway fails or gives no usable answer.
+  A login in the address (`https://user:password@…`) is refused, because it would not be sent: use
+  `aiGatewayToken`.
 - `ai.classify()` throws when the model names none of the labels, or more than one.
 - `ai.extract()` throws when the answer is not JSON. It does not check the JSON against the schema.
 - `db.generate()` and `actor().send()` throw, because the local SDK does not have them.
