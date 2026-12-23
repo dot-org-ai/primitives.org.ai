@@ -20,5 +20,4 @@ state and timer deadlines. This also frees a machine whose log is already full. 
 reads storage itself no longer finds `sm:<id>:events` and `sm:<id>:timers`, and `sm:<id>:snapshot` has
 another form: call `getEvents()`, `getTimers()` and `getSnapshot()` instead.
 
-**Do not go back to an earlier release once a machine has started with this one.** An earlier release
-cannot read the new form. It replaces the stored state by an error, and the machine loses its state.
+**Do not go back to version 2.5.0 of the repository once a machine has started with this one.** That version, which was never on npm, cannot read the new form. It replaces the stored state by an error, and the machine loses its state. Version 2.4.0 has no state machines.
