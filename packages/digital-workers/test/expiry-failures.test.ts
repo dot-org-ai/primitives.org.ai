@@ -155,3 +155,46 @@ it('reports an onComplete callback that throws, and still counts the decision', 
   expect(error.mock.calls).toEqual([[expect.stringMatching(/onComplete/), broken, { requestId }]])
   processor.destroy()
 })
+
+it('reports a store with updatePending() that hangs, once and without giving up', async () => {
+  const { processor, state, ids, error, statuses } = await setup(true, hangs, {
+    storeTimeoutMs: 5 * SECOND,
+  })
+  await vi.advanceTimersByTimeAsync(5 * SECOND)
+  expect(error).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(error.mock.calls).toEqual([
+    [expect.stringMatching(/expire/), expect.any(Error), { requestId: ids[0] }],
+  ])
+  expect(error.mock.calls[0]![1].message).toMatch(/not answered/)
+
+  // It still tries again
+  state.isBroken = false
+  await vi.advanceTimersByTimeAsync(SECOND)
+  expect((await statuses())[0]).toBe('expired')
+  processor.destroy()
+})
+
+it.each([
+  ['a later attempt works in time', { storeTimeoutMs: 5 * SECOND }],
+  ['there is no limit', { storeTimeoutMs: Infinity }],
+])('reports no hanging store when %s', async (_, options) => {
+  const { processor, state, error } = await setup(true, hangs, options)
+  await vi.advanceTimersByTimeAsync(2 * SECOND)
+  if (options.storeTimeoutMs !== Infinity) state.isBroken = false
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(error).not.toHaveBeenCalled()
+  processor.destroy()
+})
+
+it('does not blame the store when onTimeout takes long', async () => {
+  const onTimeout = () => new Promise(() => {})
+  const { processor, state, error } = await setup(true, hangs, {
+    onTimeout,
+    storeTimeoutMs: 5 * SECOND,
+  })
+  state.isBroken = false
+  await vi.advanceTimersByTimeAsync(20 * SECOND)
+  expect(error).not.toHaveBeenCalled()
+  processor.destroy()
+})
