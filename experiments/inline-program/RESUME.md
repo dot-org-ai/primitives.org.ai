@@ -6450,3 +6450,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact P `ec73592bb7e4f1d2dda7bd811680ac081e3cb12b` / R `cf22569312c8cedea08659261384e26e74021342` scoped terminal **1482/1483**, sole historical authored-mock provenance failure. No duplicate.
 - Native-only Find peer `e4370316d6c1be169e296802d66a1e2acebc4ed4` exact hole, own-undefined and controlled abrupt, strict TS5.9.3 emit and annotation-erased Node/Bun **2/2**. Both normal [0]/seen11, abrupt Throw17/no publication/seen11. Held phase differentiates source presence with same undefined predicate operand and enforces no visit at index2; native public effects are not a private visit journal. Await exact portable pin separately.
+
+### Independent exact linked Array.find audit
+
+- P `2ff4747e4dd4510a11abbf65635f3ff5466a6f30` / R `e22c6510ef9f467cbf6534aaf0cd01f1231eeb39`: all three held paths identical to `e4370316d6c1be169e296802d66a1e2acebc4ed4`. Independent exact archive **25/25** Node and Bun same 14 files no skips with scoped YAML environment set; first invocation missing YAML was setup-incomplete (five predecessor skips/errors), not semantic. No broad duplicate.
+- Exact original TS/erased candidate and full normalized raw neutral/socketless; index 1 absent versus own Undefined while both pass the same value to the predicate. No index 2 visit, no result allocation, abrupt no fallback/publication; held public evidence independently preserves seen11. Wrong callback and checked malformed control remained inert.
