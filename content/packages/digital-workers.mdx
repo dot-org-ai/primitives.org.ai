@@ -23,9 +23,12 @@ const manager: Worker = {
 await notify(manager, 'Deployment complete', { via: 'slack' })
 
 const approval = await approve('Deploy v2.0 to production', manager, { via: 'slack' })
-if (approval.pending) {
+if (approval.pending?.sent) {
   // Nobody has decided yet. The answer comes later, with this ID
   await saveRequest(approval.pending.requestId)
+} else if (approval.pending) {
+  // Nobody was asked, so no answer will come. `reason` says why
+  console.warn(approval.pending.reason)
 }
 
 const choice = await decide({
@@ -34,7 +37,7 @@ const choice = await decide({
 })
 ```
 
-Messages need a transport for the channel, such as one from `registerSlackTransport()`. Without it, `notify()` returns `sent: false`.
+Messages need a transport for the channel, such as one from `registerSlackTransport()`. Without it, `notify()` returns `sent: false`, and `ask()` and `approve()` return `pending` with `sent: false`.
 
 ## Load balancing
 
