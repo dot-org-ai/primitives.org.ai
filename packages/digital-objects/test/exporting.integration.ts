@@ -69,6 +69,10 @@ describe('NS routes', () => {
           ? Response.json({ message: 'Endpoint not found' }, { status: 404 })
           : Response.json([]),
     })
-    await expect(exportJSONL(old)).rejects.toThrow('Update the NS Worker')
+    const error = await exportJSONL(old).catch((e: unknown) => e)
+    expect(error).toMatchObject({
+      code: 'UNSUPPORTED',
+      message: expect.stringContaining('Update the NS Worker'),
+    })
   })
 })
