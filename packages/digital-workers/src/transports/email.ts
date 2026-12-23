@@ -135,13 +135,16 @@ export interface EmailTransportConfig extends TransportConfig {
  * Template customization options
  */
 export interface EmailTemplateOptions {
-  /** Custom CSS styles */
+  /** Your own CSS. It goes into the email as it is, so it must not come from someone you do not trust. */
   styles?: string
   /** Company/product name */
   brandName?: string
-  /** CSS color of the main button in the default styles. Your own `styles` replace it. */
+  /**
+   * CSS color of the main button in the default styles. Your own `styles` replace it. A color with
+   * `<`, `>`, `{`, `}` or `;` throws.
+   */
   primaryColor?: string
-  /** Footer text */
+  /** Footer, as text and not HTML */
   footerText?: string
 }
 
@@ -320,10 +323,16 @@ export function createResendProvider(config: { apiKey: string; apiUrl?: string }
 // Email Templates
 // =============================================================================
 
+/** The color, unless it could end its declaration or the style sheet */
+function safeColor(primaryColor = '#0066cc'): string {
+  if (!/[<>{};]/.test(primaryColor)) return primaryColor
+  throw new Error('primaryColor of the email templates must be a CSS color, without < > { } or ;')
+}
+
 /**
  * Default CSS styles for email templates
  */
-const defaultStyles = (primaryColor = '#0066cc') => `
+const defaultStyles = (primaryColor?: string) => `
   body {
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
     line-height: 1.6;
@@ -383,7 +392,7 @@ const defaultStyles = (primaryColor = '#0066cc') => `
     text-align: center;
   }
   .btn-primary {
-    background: ${primaryColor};
+    background: ${safeColor(primaryColor)};
     color: #ffffff;
   }
   .btn-danger {
@@ -471,7 +480,7 @@ export function generateNotificationEmail(
       ${contextHtml}
     </div>
     <div class="footer">
-      <p>${footerText}</p>
+      <p>${escapeHtml(footerText)}</p>
     </div>
   </div>
 </body>
@@ -574,7 +583,7 @@ export function generateApprovalEmail(
       ${replyInstructions}
     </div>
     <div class="footer">
-      <p>${footerText}</p>
+      <p>${escapeHtml(footerText)}</p>
       <p style="font-size: 10px; color: #999;">Request ID: ${escapeHtml(requestData.requestId)}</p>
     </div>
   </div>
@@ -770,6 +779,7 @@ export class EmailTransport {
 
   constructor(config: EmailTransportConfig) {
     this.config = config
+    safeColor(config.templates?.primaryColor)
 
     // Initialize provider
     if (config.customProvider) {
