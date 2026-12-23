@@ -6923,3 +6923,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `566b3b7777d98ffbc34ae421d340e12630dea1e7` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`. Both held files byte-match `32b425a1d55337171a983484174be62ec86e676b`; independent archive Node/Bun **3/3** each across two files, zero skips; no broad.
 - Exact 80 declarations: 40 TS2305/no emit; 15 strict-valid actual emits refused at all three portable inputs; 25 across typed, exact-erased and actual emit produce common checked bytes. Nine accepted passive/direct pairs converge byte-for-byte. Independent source aliases/request roles and TS checker declaration kind/arity distinguished from checked owner: scalar snapshot owns barrel cell, relay retains provider cell; eight callable snapshot and seven alternate passive callable excluded. No generated source or plan evaluated, no runtime or admission changes.
+
+### Finite existing data-only slot-use predicates
+
+- R `d25b6765f1ce9127ff8240138c2753a5f93cb04f` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: both held files match `d5a60169558ac197702756028de04b5fc2be1ea8`. Independent archive Node/Bun **3/3** each across two files, zero skips; no broad.
+- 148 legitimate data-view coordinates agree with the closed-form table (8 module + 14 activation permitted tests). Distinguishes owner/foreign/aggregate/catch and callable-role views; reserved/live, lease and iteration visibility remain separate from scalar values. A pure replacement-role predicate does not admit replacement or grant authority. No source generation, runner/dispatch, runtime claim or production changes.
