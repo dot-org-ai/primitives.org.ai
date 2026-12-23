@@ -111,4 +111,47 @@ describe('DurablePromise with a store', () => {
     expect(await promise).toBe(1)
     expect(await provider.listActions()).toMatchObject([{ object: 'a.b', status: 'completed' }])
   })
+
+  it('cancels before the store has answered, also if that gives its own ID', async () => {
+    const provider = createMemoryProvider()
+    const create = provider.createAction.bind(provider)
+    provider.createAction = async (data) => {
+      await later(10)
+      return create(data)
+    }
+    let started = false
+    const promise = new DurablePromise({
+      method: 'a.b',
+      provider,
+      executor: async () => {
+        started = true
+      },
+    })
+    await promise.cancel()
+    await expect(promise.then()).rejects.toThrow('cancelled')
+    expect(started).toBe(false)
+    expect((await provider.listActions()).map(({ status }) => status)).toEqual(['cancelled'])
+  })
+
+  it('does the work after all if the store cannot cancel it', async () => {
+    const provider = createMemoryProvider()
+    provider.cancelAction = async () => {
+      await later(10)
+      throw new Error('store is away')
+    }
+    const promise = new DurablePromise({ method: 'a.b', provider, executor: async () => 1 })
+    await expect(promise.cancel()).rejects.toThrow('store is away')
+    expect(await promise).toBe(1)
+    expect((await provider.getAction(promise.actionId))?.status).toBe('completed')
+  })
+
+  it('says that a cancelled promise cannot be retried', async () => {
+    const promise = new DurablePromise({
+      method: 'a.b',
+      provider: createMemoryProvider(),
+      executor: async () => 1,
+    })
+    await promise.cancel()
+    await expect(promise.retry()).rejects.toThrow('Cannot retry a cancelled promise')
+  })
 })

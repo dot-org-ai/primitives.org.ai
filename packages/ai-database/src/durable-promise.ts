@@ -139,6 +139,9 @@ export class DurablePromise<T> implements PromiseLike<T> {
   private startTime: number = Date.now()
   /** Set as soon as cancel() is called, while the store still records it */
   private cancelled = false
+  /** Set if the work was due while cancel() still waited for the store */
+  private wasHeld = false
+  private creating: Promise<Action> | undefined
 
   constructor(options: DurablePromiseOptions<T>) {
     // The context of this moment counts, not the one in which the work runs later
@@ -187,7 +190,8 @@ export class DurablePromise<T> implements PromiseLike<T> {
       }
       // The store saves it under the ID that `actionId` has shown since the constructor. One that
       // gives its own ID gets that ID back below.
-      this.action = await this.provider.createAction(actionOptions, this.actionId)
+      this.creating = this.provider.createAction(actionOptions, this.actionId)
+      this.action = await this.creating
 
       // Check if we should defer execution
       if (scheduler) {
@@ -253,7 +257,10 @@ export class DurablePromise<T> implements PromiseLike<T> {
       throw new Error('No executor provided')
     }
     // Cancelled before the work began
-    if (this.cancelled) return
+    if (this.cancelled) {
+      this.wasHeld = true
+      return
+    }
 
     try {
       // Mark as active
@@ -437,9 +444,11 @@ export class DurablePromise<T> implements PromiseLike<T> {
     this.cancelled = true
     if (this.provider) {
       try {
-        await this.provider.cancelAction(this.action?.id ?? this.actionId)
+        const action = await this.creating
+        await this.provider.cancelAction(action?.id ?? this.actionId)
       } catch (error) {
         this.cancelled = false
+        if (this.wasHeld) void this.execute()
         throw error
       }
     }
@@ -456,6 +465,9 @@ export class DurablePromise<T> implements PromiseLike<T> {
     }
 
     if (this.provider) {
+      if (this.cancelled) {
+        throw new Error('Cannot retry a cancelled promise that has a store. Make a new one.')
+      }
       await this.provider.retryAction(this.action?.id ?? this.actionId)
     }
 
