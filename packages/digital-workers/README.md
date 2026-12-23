@@ -259,7 +259,7 @@ await processor.submitRequest({
 
 The first decision counts, and later ones return `success: false`. If several processors share your own `HumanRequestStore`, for example one per web request, **implement `updatePending()` in it**. It must check that the request is still pending and write in one step. Otherwise two of them can each record a decision.
 
-Without `updatePending()`, the processor waits at most 30 seconds (`storeTimeoutMs`) for the store to record a decision, and then returns `success: false`. If a write had started, it accepts no other decision for that request until the store answers, because two could then count.
+Without `updatePending()`, the processor waits at most 30 seconds (`storeTimeoutMs`) for the store to record a decision, and then returns `success: false`. If a write had started, it refuses every other decision for that request at once until the store answers, because two could then count.
 
 ### Email senders
 

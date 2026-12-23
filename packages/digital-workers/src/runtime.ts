@@ -409,7 +409,8 @@ export interface ProcessorConfig {
    * How long to wait for a store without `updatePending()` to record a decision (ms, 30
    * seconds by default). After that, `handleWebhook()` and `cancelRequest()` return
    * `success: false`. If the write had started, it may still arrive: this processor then
-   * accepts no other decision until the store answers, and calls `onComplete` when it does.
+   * refuses every other decision at once until the store answers, and calls `onComplete` when
+   * it does.
    *
    * It also limits the read before `onComplete`, for every store. If that read fails or takes
    * longer, `onComplete` gets the request as it was read before, with the decision added.
@@ -463,7 +464,9 @@ export class HumanRequestProcessor {
   private timeoutChecker: ReturnType<typeof setInterval> | null = null
   private destroyed = false
   /** Each settles when another attempt to close the request may start. See `close()`. */
-  private closing = new Map<string, Promise<unknown>>()
+  private closing = new Map<string, Promise<void>>()
+  /** Requests with a write that the store has not answered in time */
+  private openWrites = new Set<string>()
   private storeTimeoutMs: number
 
   constructor(config: ProcessorConfig) {
@@ -829,12 +832,17 @@ export class HumanRequestProcessor {
       return undefined
     }
 
+    const stillOpen = () =>
+      `This was not recorded, because an earlier change to request '${id}' is still open: the store has not answered. Do not try again before the store answers, and check the status of the request then.`
+    if (this.openWrites.has(id)) return stillOpen()
+
     let timer: ReturnType<typeof setTimeout>
     let hasTimedOut = false
     let isWriting = false
     const timeout = new Promise<undefined>((resolve) => {
       timer = setTimeout(() => {
         hasTimedOut = true
+        if (isWriting) this.openWrites.add(id)
         resolve(undefined)
       }, this.storeTimeoutMs)
     })
@@ -843,30 +851,39 @@ export class HumanRequestProcessor {
     // One at a time, so that each sees what the previous one wrote
     const previous = this.closing.get(id)
     const attempt = (async () => {
-      await previous?.catch(() => {})
+      await previous
+      if (this.openWrites.has(id)) return stillOpen()
       if (hasTimedOut) return notRecorded
       const request = await Promise.race([this.store.get(id), timeout])
       // Nothing may be written after the caller was told that nothing was
       if (hasTimedOut) return notRecorded
       if (request?.status !== 'pending') return alreadyClosed(request)
       isWriting = true
-      await this.store.update(id, data)
+      try {
+        await this.store.update(id, data)
+      } finally {
+        this.openWrites.delete(id)
+      }
       return undefined
     })()
-    this.closing.set(id, attempt)
-    const forget = () => {
-      if (this.closing.get(id) === attempt) this.closing.delete(id)
-    }
-    attempt.then(forget, forget)
+    const turn = Promise.race([attempt, timeout]).then(
+      () => {},
+      () => {}
+    )
+    this.closing.set(id, turn)
+    void turn.then(() => {
+      if (this.closing.get(id) === turn) this.closing.delete(id)
+    })
 
+    let done: { error: string | undefined } | undefined
     try {
-      const done = await Promise.race([attempt.then((error) => ({ error })), timeout])
-      if (done) {
-        if (done.error === undefined) await onClosed?.()
-        return done.error
-      }
+      done = await Promise.race([attempt.then((error) => ({ error })), timeout])
     } finally {
       clearTimeout(timer!)
+    }
+    if (done) {
+      if (done.error === undefined) await onClosed?.()
+      return done.error
     }
     if (!isWriting) return notRecorded
     attempt.then((error) => (error === undefined ? onClosed?.() : undefined)).catch(() => {})
@@ -1027,6 +1044,8 @@ export class HumanRequestProcessor {
         const expiredRequests = await this.store.listExpired()
 
         for (const request of expiredRequests) {
+          // Another attempt would only wait for the one that is under way
+          if (this.closing.has(request.id) || this.openWrites.has(request.id)) continue
           await this.expire(request)
         }
       } catch {
