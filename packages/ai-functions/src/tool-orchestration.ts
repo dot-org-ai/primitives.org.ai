@@ -964,7 +964,7 @@ export function wrapTool<T extends Tool>(
 export interface CachedToolOptions {
   /** Time-to-live in milliseconds (default: 60000) */
   ttl?: number
-  /** Function to generate cache key from params (default: JSON.stringify) */
+  /** Function to generate cache key from params (default: `stableText`, the whole content) */
   keyFn?: (params: unknown) => string
   /** Interval in ms for automatic cleanup of expired entries (default: 0 = disabled) */
   cleanupIntervalMs?: number

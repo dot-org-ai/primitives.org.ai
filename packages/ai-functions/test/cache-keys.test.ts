@@ -205,3 +205,12 @@ describe('two calls with the same prompt that differ in', () => {
     expect(await cache.get({ ...params, temperature: undefined } as never)).toBe('plain')
   })
 })
+
+it('needs no crypto.randomUUID(), which a page without HTTPS lacks', () => {
+  vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+  try {
+    expect(stableText(() => 1)).not.toBe(stableText(() => 1))
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
