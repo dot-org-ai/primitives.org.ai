@@ -1708,19 +1708,24 @@ export class MemoryProvider implements DBProvider {
    * })
    * ```
    */
-  async createAction(data: {
-    actor?: string
-    actorData?: ActorData
-    action?: string
-    object?: string
-    objectData?: Record<string, unknown>
-    total?: number
-    meta?: Record<string, unknown>
-    // Legacy
-    type?: string
-    data?: unknown
-  }): Promise<Action> {
+  async createAction(
+    data: {
+      actor?: string
+      actorData?: ActorData
+      action?: string
+      object?: string
+      objectData?: Record<string, unknown>
+      total?: number
+      meta?: Record<string, unknown>
+      // Legacy
+      type?: string
+      data?: unknown
+    },
+    /** For a caller that has shown the ID already, as DurablePromise does */
+    id: string = generateId()
+  ): Promise<Action> {
     rejectPrototypeKeys(data, 'action')
+    if (this.actions.has(id)) throw new EntityAlreadyExistsError('Action', id, 'createAction')
     // Get base verb from action or legacy type
     const baseVerb = data.action ?? data.type ?? 'process'
 
@@ -1732,7 +1737,7 @@ export class MemoryProvider implements DBProvider {
 
     const objectData = data.objectData ?? (data.data as Record<string, unknown> | undefined)
     const action: Action = {
-      id: generateId(),
+      id,
       actor: data.actor ?? 'system',
       act: conjugated.act,
       action: conjugated.action,

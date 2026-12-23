@@ -205,6 +205,8 @@ export class DurablePromise<T> implements PromiseLike<T> {
   private provider: MemoryProvider | null = null
   private executor: (() => Promise<T>) | null = null
   private startTime: number = Date.now()
+  /** Set as soon as cancel() is called, while the store still records it */
+  private cancelled = false
 
   constructor(options: DurablePromiseOptions<T>) {
     const context = getCurrentContext()
@@ -246,11 +248,8 @@ export class DurablePromise<T> implements PromiseLike<T> {
       if (options.meta !== undefined) {
         actionOptions.meta = options.meta
       }
-      this.action = await this.provider.createAction(actionOptions)
-
-      // Override the generated ID with our pre-generated one
-      // (This allows us to return actionId synchronously)
-      ;(this.action as { id: string }).id = this.actionId
+      // The store saves it under the ID that `actionId` has shown since the constructor
+      this.action = await this.provider.createAction(actionOptions, this.actionId)
 
       // Check if we should defer execution
       if (this.priority === 'batch') {
@@ -318,6 +317,8 @@ export class DurablePromise<T> implements PromiseLike<T> {
     if (!this.executor) {
       throw new Error('No executor provided')
     }
+    // Cancelled before the work began
+    if (this.cancelled) return
 
     try {
       // Mark as active
@@ -328,8 +329,8 @@ export class DurablePromise<T> implements PromiseLike<T> {
       // Execute the actual work
       const result = await this.executor()
 
-      // Mark as completed
-      if (this.provider && this.action) {
+      // Mark as completed, unless cancel() came first
+      if (this.provider && this.action && !this.cancelled) {
         await this.provider.updateAction(this.actionId, {
           status: 'completed',
           result: { value: result as unknown as Record<string, unknown> },
@@ -338,8 +339,8 @@ export class DurablePromise<T> implements PromiseLike<T> {
 
       this.resolve(result)
     } catch (error) {
-      // Mark as failed
-      if (this.provider && this.action) {
+      // Mark as failed, unless cancel() came first
+      if (this.provider && this.action && !this.cancelled) {
         await this.provider.updateAction(this.actionId, {
           status: 'failed',
           error: (error as Error).message,
@@ -498,8 +499,14 @@ export class DurablePromise<T> implements PromiseLike<T> {
       throw new Error('Cannot cancel a resolved or rejected promise')
     }
 
+    this.cancelled = true
     if (this.provider) {
-      await this.provider.cancelAction(this.actionId)
+      try {
+        await this.provider.cancelAction(this.actionId)
+      } catch (error) {
+        this.cancelled = false
+        throw error
+      }
     }
 
     this.reject(new Error('Promise cancelled'))
@@ -518,6 +525,7 @@ export class DurablePromise<T> implements PromiseLike<T> {
     }
 
     // Re-execute
+    this.cancelled = false
     this.state.status = 'pending'
     await this.execute()
     return this
