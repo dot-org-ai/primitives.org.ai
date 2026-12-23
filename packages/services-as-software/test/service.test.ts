@@ -642,20 +642,19 @@ describe('Service', () => {
   })
 
   describe('asRPC and asAPI', () => {
-    it('should return RPC target representation', () => {
+    it('throws for asRPC(), because there is no RPC target', () => {
+      const service = Service({ name: 'my-service', version: '2.0.0', endpoints: [] })
+      expect(() => service.asRPC()).toThrow(/asRPC\(\) is not supported yet/)
+    })
+
+    it('returns the handlers of the API routes', async () => {
+      const handler = async () => ['a']
       const service = Service({
-        name: 'my-service',
-        version: '2.0.0',
-        endpoints: [],
+        name: 's',
+        version: '1.0.0',
+        endpoints: [GET({ name: 'list', handler })],
       })
-
-      const rpc = service.asRPC()
-
-      expect(rpc).toEqual({
-        _type: 'rpc-target',
-        service: 'my-service',
-        version: '2.0.0',
-      })
+      expect(service.asAPI()).toEqual([{ method: 'GET', path: '/list', handler }])
     })
 
     it('should return API routes representation', () => {

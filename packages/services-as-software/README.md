@@ -79,6 +79,8 @@ const result = await translationService.call('translate', {
 - **`quote()`** - Request a quote helper
 - **`subscribe()`** - Subscription management helper
 
+Not supported yet: a `Service` only stores the handlers that you give to `service.on()`, `service.every()` and `service.queue()`. Nothing runs them. `service.asRPC()` throws. `service.asAPI()` returns the `method`, `path` and `handler` of each endpoint, for your own router.
+
 ### Business Metrics
 
 - **`entitlements()`** - Access entitlements helper

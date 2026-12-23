@@ -82,7 +82,7 @@ Left from the earlier roadmap, with no date:
 - **`ai-workflows`**: hooks that run user code when a workflow is cleaned up.
 - **`human-in-the-loop`**: delivery from `HumanManager.notify()`, which returns a record but sends nothing.
 - **`business-as-code`**: compliance hooks.
-- **`services-as-software`**: a hosting layer. `Service` stores scheduled tasks but does not run them, and `asRPC()` returns a placeholder.
+- **`services-as-software`**: a hosting layer. `Service` stores the handlers of `on()`, `every()` and `queue()` but does not run them, and `asRPC()` throws.
 - **A 3.0 release**: remove deprecated APIs, merge overlapping ones, and add a migration guide, interactive examples and benchmarks.
 
 ## Upgrading
