@@ -109,18 +109,42 @@ describe('a redirect to another host is not followed by', () => {
   const redirectOf = (part: string) =>
     fetchMock.mock.calls.find(([url]) => url.includes(part))?.[1]?.redirect
 
-  it('the batch job of Bedrock, but the upload to S3 is', async () => {
+  it('the batch job of Bedrock', async () => {
     configureAWSBedrock({ accessKeyId: 'id', secretAccessKey: 'made-up', s3Bucket: 'made-up' })
     fetchMock.mockImplementation(async (url, init) =>
-      init?.redirect === 'manual'
+      init?.redirect === 'manual' && !url.includes('.s3.')
         ? new Response(null, { status: 307, headers: { location: 'https://evil.test/' } })
         : Response.json({})
     )
     const options = { jobName: 'job', roleArn: 'arn:role' }
     await expect(createBedrockBatchJob(items, 'some-model', options)).rejects.toThrow('307')
     expect(redirectOf('/model-invocation-job')).toBe('manual')
-    // S3 answers for a new bucket with a redirect to its region
-    expect(redirectOf('.s3.')).toBeUndefined()
+  })
+
+  // A request for another region needs another signature
+  it.each([
+    [{ 'x-amz-bucket-region': 'eu-west-1' }, 'to eu-west-1'],
+    [{ location: 'https://made-up.s3.eu-west-1.amazonaws.com/key' }, 'eu-west-1.amazonaws.com'],
+    [{}, 'another region'],
+  ])('the upload to S3, whose error names the region: %o', async (headers, expected) => {
+    configureAWSBedrock({
+      region: 'us-east-1',
+      accessKeyId: 'id',
+      secretAccessKey: 'made-up',
+      s3Bucket: 'made-up',
+    })
+    fetchMock.mockImplementation(async (_, init) =>
+      init?.redirect === 'manual'
+        ? new Response(null, { status: 301, headers: headers as HeadersInit })
+        : Response.json({ jobArn: 'arn:job' })
+    )
+    const error = await createBedrockBatchJob(items, 'some-model', {
+      jobName: 'job',
+      roleArn: 'arn:role',
+    }).catch((error: Error) => error)
+    expect(error).toMatchObject({ message: expect.stringContaining(expected) })
+    expect(error).toMatchObject({ message: expect.stringMatching(/us-east-1.*AWS_REGION/) })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('the cancelling of a job of Bedrock', async () => {
@@ -135,6 +159,28 @@ describe('a redirect to another host is not followed by', () => {
     })
     await bedrockAdapter.cancel('batch')
     expect(redirectOf('/stop')).toBe('manual')
+  })
+})
+
+describe('a gateway token of only blanks sends no request for', () => {
+  beforeEach(() => {
+    vi.stubEnv('AI_GATEWAY_URL', 'https://gateway.test')
+    vi.stubEnv('AI_GATEWAY_TOKEN', ' \n')
+    fetchMock.mockImplementation(async () => Response.json({}))
+  })
+
+  it.each([
+    ['Google', googleFlexAdapter],
+    ['Bedrock', bedrockFlexAdapter],
+  ])('%s', async (_, adapter) => {
+    configureGoogleGenAI({ apiKey: KEY })
+    configureAWSBedrock({ accessKeyId: 'id', secretAccessKey: 'made-up', s3Bucket: 'made-up' })
+    const [result] = await adapter.submitFlex(items, { model: 'anthropic.claude-x' })
+    expect(result).toMatchObject({
+      status: 'failed',
+      error: expect.stringMatching(/gatewayToken.*AI_GATEWAY_TOKEN/),
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 })
 
