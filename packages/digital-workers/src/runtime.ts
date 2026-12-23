@@ -19,6 +19,7 @@ import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
 import type { EmailTransport } from './transports/email.js'
 import { MAX_CHOICES } from './transports/slack.js'
 import { generateApprovalEmail, parseApprovalReply } from './transports/email.js'
+import { escapeSlackText, withoutBroadcasts } from './utils/slack-text.js'
 import { emailAddress, isOneAddress, isVerifiedSender, UNVERIFIED_SENDER } from './utils/address.js'
 
 // =============================================================================
@@ -969,21 +970,20 @@ export class HumanRequestProcessor {
 const MAX_ANSWER_LENGTH = 2000
 
 /** What the person who made a request is told about its result */
-function resultMessage(
-  { type, content }: HumanRequest,
-  { approved, answer, notes }: RequestResult
-) {
-  if (type === 'approval') {
+function resultMessage(request: HumanRequest, { approved, answer, notes }: RequestResult) {
+  // It may have notified a channel when it was sent, but not again
+  const content = withoutBroadcasts(request.content)
+  if (request.type === 'approval') {
     return `Your request "${content}" was ${approved ? 'approved' : 'rejected'}${
-      notes ? `: ${notes}` : ''
+      notes ? `: ${escapeSlackText(notes)}` : ''
     }`
   }
-  const message = `Your ${type === 'question' ? 'question' : 'request'} "${content}" was answered`
+  const kind = request.type === 'question' ? 'question' : 'request'
+  const message = `Your ${kind} "${content}" was answered`
   if (!['string', 'number', 'boolean'].includes(typeof answer) || answer === '') return message
   const text = String(answer)
   const short = text.length > MAX_ANSWER_LENGTH ? `${text.slice(0, MAX_ANSWER_LENGTH)}…` : text
-  // Escaped, because an answer such as `<!channel>` would notify everyone
-  return `${message}: ${short.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}`
+  return `${message}: ${escapeSlackText(short)}`
 }
 
 /** Whether the deadline has passed. A deadline that cannot be read counts as passed. */
