@@ -31,19 +31,21 @@ describe.skipIf(!env.NS)('over NSClient', () => {
     createUndoSuite(`NSClient with ${old ? 'an old' : 'a current'} NS`, {
       factory: () => open({ old }).provider,
       // related() filters by the type of the target here
-      relatedIds: async (provider, _type, id, verb) =>
-        (await provider.related('Person', id, verb)).map((row) => row['$id']),
+      relatedIds: async (provider, _type, id, verb, toType) =>
+        (await provider.related(toType, id, verb)).map((row) => row['$id']),
     })
   }
 
-  it('undo takes back what an old NS stored of an update that it rejects', async () => {
+  it('undo names a record of which an old NS stored a part of an update', async () => {
     const { provider, client } = open({ old: true })
     await provider.create('Skill', 'sql', { name: 'SQL', level: 1, extra: 'x' })
     const { provider: recorded, undo } = recordWrites(provider)
     const update = recorded.update('Skill', 'sql', { level: 3, extra: undefined })
     await expect(update).rejects.toThrow('Update the NS Worker')
-    expect((await undo(new Error('stop'))).message).toBe('stop')
-    expect((await client.get('sql'))!.data).toEqual({ name: 'SQL', level: 1, extra: 'x' })
+    expect((await undo(new Error('stop'))).message).toBe(
+      'stop. Could not undo: the previous values of Skill/sql'
+    )
+    expect((await client.get('sql'))!.data).toEqual({ name: 'SQL', level: 3, extra: 'x' })
   })
 
   it('a migration leaves no value in a field that it removes or renames', async () => {
