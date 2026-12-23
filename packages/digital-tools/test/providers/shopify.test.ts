@@ -227,6 +227,18 @@ describe('a product', () => {
     expect(sent).toHaveLength(4)
   })
 
+  it('throws if the cursors of its variants go in turn', async () => {
+    answer = ({ query, variables }) => {
+      if (sent.length > 6) throw new Error('It does not end')
+      const variants = page([variant(1)], variables['after'] === 'v1' ? 'v2' : 'v1')
+      return query.includes('product(id')
+        ? { data: { product: product(1, { variants }) } }
+        : { data: { node: { variants } } }
+    }
+    await expect((await shop()).getProduct('1')).rejects.toThrow('no new cursor')
+    expect(sent).toHaveLength(3)
+  })
+
   it('gets only the updates', async () => {
     answer = () => ({ data: { productUpdate: { product: product(1), userErrors: [] } } })
     const provider = await shop()

@@ -233,9 +233,12 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
   ): Promise<T[]> {
     const type = id.split('/').at(-2)
     const entries = [...first.nodes]
+    const seen = new Set<string>()
     let { pageInfo } = first
     while (pageInfo.hasNextPage) {
       const after = pageInfo.endCursor
+      if (!after || seen.has(after)) throw new Error('Shopify API error: no new cursor')
+      seen.add(after)
       const { node } = await graphql<{ node: Record<string, Connection<T>> | null }>(
         `query ($id: ID!, $after: String) { node(id: $id) { ... on ${type} { ${field}(first: ${NESTED_PAGE}, after: $after${args}) ${page(
           selection
@@ -246,9 +249,6 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
       if (!next) throw new Error(`Shopify no longer has the ${type} ${fromGid(id)}`)
       entries.push(...next.nodes)
       pageInfo = next.pageInfo
-      if (pageInfo.hasNextPage && (!pageInfo.endCursor || pageInfo.endCursor === after)) {
-        throw new Error('Shopify API error: no new cursor')
-      }
     }
     return entries
   }
