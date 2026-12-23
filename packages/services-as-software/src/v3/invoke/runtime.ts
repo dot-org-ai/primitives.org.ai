@@ -190,13 +190,16 @@ async function driveInvocation<TIn, TOut>(
     })
     if (signal.aborted) return
 
-    // `svc.evaluators` are not asked here, so no `evaluator-signoff` is emitted for them.
-
     // QUALITY_REVIEW → DELIVERED.
     transition(handle, 'QUALITY_REVIEW')
     transition(handle, 'DELIVERED')
 
-    const deliveredEvent: InvocationEvent<TOut> = { kind: 'delivered', payload }
+    // `svc.evaluators` are not asked here, so there is no `evaluator-signoff` for them
+    const deliveredEvent: InvocationEvent<TOut> = {
+      kind: 'delivered',
+      payload,
+      ...(svc.evaluators !== undefined && { notReviewed: true }),
+    }
     handle.emit(deliveredEvent)
   } catch (err) {
     if (signal.aborted) return
