@@ -12,6 +12,15 @@ AI_GATEWAY_URL=https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_name}
 AI_GATEWAY_TOKEN=your-gateway-token
 ```
 
+A suite without the keys of its models is skipped, and its title says what it needs. The gateway is
+enough for Anthropic, OpenAI, Google and OpenRouter. These need their own:
+
+- Embeddings, also in the live tests of `ai-database`: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
+- The Claude models of the evals, which run on Bedrock: `AWS_BEARER_TOKEN_BEDROCK`, or
+  `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`
+
+The evals run on the models that have a key, and warn about the others.
+
 The AI Gateway should have secrets configured for:
 - `anthropic` - Anthropic API key
 - `openai` - OpenAI API key
@@ -90,7 +99,7 @@ import { describe, it, expect } from 'vitest'
 import { generateObject } from '../src/generate.js'
 import { liveSonnetSkipReason, liveTitle } from './support/model-environment.js'
 
-// Only for tests that judge a real model. For another model than `sonnet`, use liveSkipReason()
+// Only for tests that judge a real model. For others, see liveProviderSkipReason()
 const skipReason = liveSonnetSkipReason()
 
 describe.skipIf(skipReason)(liveTitle('my tests', skipReason), () => {

@@ -142,7 +142,7 @@ for (const suite of offline) {
 /** Whether a key in the environment decides that a test runs */
 function runsByKey(text) {
   const code = withoutComments(text)
-  if (/AI_LIVE_TESTS|liveSkipReason/.test(code)) return false
+  if (/AI_LIVE_TESTS|live(?:Model|Provider|Sonnet)?SkipReason/.test(code)) return false
   const key = String.raw`process\.env(?:\.|\[\s*["'])(?:\w+_API_KEY|AI_GATEWAY_URL)\b(?!["'\]]*\s*=[^=])`
   return (
     new RegExp(key).test(code) &&

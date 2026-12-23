@@ -3,7 +3,7 @@
  *
  * Tests are split into:
  * 1. Unit tests using deterministic mock embeddings for dimension testing
- * 2. Integration tests using real AI Gateway (skipIf no gateway)
+ * 2. Integration tests using real models (skipped without its keys)
  *
  * Note: The mock semantic provider is used here for deterministic dimension testing,
  * not to avoid AI calls. Testing dimensions requires predictable vector lengths.
@@ -17,10 +17,13 @@ import { DB, setProvider, createMemoryProvider } from '../src/index.js'
 import { DEFAULT_EMBEDDING_DIMENSIONS } from '../src/constants.js'
 import { createMockSemanticProvider } from './utils/mock-semantic.js'
 import type { DatabaseSchema } from '../src/index.js'
-import { liveSkipReason, liveTitle } from '../../ai-functions/test/support/model-environment.js'
+import {
+  liveProviderSkipReason,
+  liveTitle,
+} from '../../ai-functions/test/support/model-environment.js'
 
-// Check for AI Gateway availability
-const skipReason = liveSkipReason('AI_GATEWAY_URL', 'ANTHROPIC_API_KEY')
+// Embeddings of Cloudflare, and no other model
+const skipReason = liveProviderSkipReason('cloudflare')
 
 describe('configurable embedding dimensions', () => {
   beforeEach(() => {

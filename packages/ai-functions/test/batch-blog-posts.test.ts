@@ -30,13 +30,13 @@ import { z } from 'zod'
 // Memory adapter for testing - simulates batch processing locally
 // Import from .ts file for proper vite resolution
 import { configureMemoryAdapter, clearBatches } from '../src/batch/memory.ts'
-import { liveSkipReason, liveTitle } from './support/model-environment.js'
+import { liveProviderSkipReason, liveTitle } from './support/model-environment.js'
 
-// Skip AI-dependent tests if no gateway configured
-const skipReason = liveSkipReason('AI_GATEWAY_URL')
+// They ask `haiku`
+const skipReason = liveProviderSkipReason('anthropic')
 
 // ============================================================================
-// Real AI Tests (require gateway)
+// Real AI Tests
 // ============================================================================
 
 describe.skipIf(skipReason)(
