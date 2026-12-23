@@ -230,6 +230,17 @@ it('S3 moves nothing if the copy failed, which it can say with the status 200', 
   expect(methods()).toEqual(['PUT', 'HEAD', 'DELETE'])
 })
 
+it('S3 keeps a file that is moved to its own place', async () => {
+  const provider = await ready(createS3Provider, s3Config)
+  fetch.mockImplementation(async (_url, init) =>
+    init!.method === 'PUT' ? new Response('<CopyObjectResult/>') : new Response(null)
+  )
+  expect(await provider.move!('a/b', 'a/b')).toMatchObject({ path: 'a/b' })
+  expect(fetch.mock.calls.map(([, init]) => init!.method)).toEqual(['HEAD'])
+  fetch.mockImplementation(async () => new Response(null, { status: 404 }))
+  await expect(provider.move!('a', 'a')).rejects.toThrow('S3 has no file a')
+})
+
 it('Linear gives false only for an issue that it does not know', async () => {
   const provider = await linear()
   for (const write of [
