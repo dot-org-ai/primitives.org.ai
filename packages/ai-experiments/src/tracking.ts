@@ -201,33 +201,72 @@ export function createMemoryBackend(): TrackingBackend & {
  *
  * configureTracking({ backend })
  * ```
+ *
+ * If `send` rejects, the events wait and are sent again with a later event, after a wait that grows from
+ * a second to a minute. `flush()` sends them at once. It does not reject if that fails.
  */
 export function createBatchBackend(options: {
   /** Maximum batch size before auto-flush */
   batchSize: number
   /** Interval in ms to auto-flush (default: no auto-flush) */
   flushInterval?: number
+  /**
+   * How many events can wait while sending fails (default: 10,000, and at least `batchSize`). With
+   * more, the oldest ones are dropped. `Infinity` keeps all.
+   */
+  maxBacklog?: number
   /** Function to send batched events */
   send: (events: TrackingEvent[]) => Promise<void>
 }): TrackingBackend {
-  const { batchSize, flushInterval, send } = options
-  let batch: TrackingEvent[] = []
+  const { batchSize, flushInterval, maxBacklog = 10_000, send } = options
+  const requestSize = batchSize >= 1 ? batchSize : 1
+  const limit = Math.max(requestSize, maxBacklog)
+  /** The oldest first, each with its place in the order of all events */
+  let backlog: Array<{ place: number; event: TrackingEvent }> = []
+  let nextPlace = 0
   let flushTimer: NodeJS.Timeout | null = null
+  /** How often sending failed in a row, and when to try again without a call of `flush()` */
+  let failures = 0
+  let retryAt = 0
+  let hasWarned = false
 
+  const dropOldest = () => {
+    if (backlog.length <= limit) return
+    backlog.splice(0, backlog.length - limit)
+    if (hasWarned) return
+    hasWarned = true
+    console.warn(`More than ${limit} tracking events wait to be sent: the oldest are dropped`)
+  }
+
+  /** The next try is after 1 second, 2, 4 and so on, up to a minute */
+  const wait = () => {
+    retryAt = Date.now() + Math.min(1_000 * 2 ** (failures - 1), 60_000)
+  }
+
+  /** Sends what waits now, in requests of at most `batchSize`, until one fails */
   const flush = async () => {
-    if (batch.length === 0) return
-
-    const eventsToSend = batch
-    batch = []
-
-    try {
-      await send(eventsToSend)
-    } catch (error) {
-      console.error(`Error sending batch: ${errorText(error)}`)
-      // Re-add failed events to batch (simple retry strategy). There can be too many of them for
-      // the arguments of unshift().
-      batch = [...eventsToSend, ...batch]
+    const failuresBefore = failures
+    let left = backlog.length
+    while (left > 0 && backlog.length > 0) {
+      // No other event starts a second try meanwhile
+      if (failures > 0) wait()
+      const request = backlog.splice(0, requestSize)
+      left -= request.length
+      try {
+        await send(request.map(({ event }) => event))
+      } catch (error) {
+        // Requests that ran at the same time count as one failure
+        failures = Math.max(failures, failuresBefore + 1)
+        wait()
+        // Sorted, because requests that ran at the same time can fail in any order
+        backlog = [...request, ...backlog].sort((a, b) => a.place - b.place)
+        dropOldest()
+        console.error(`Error sending batch: ${errorText(error)}`)
+        return
+      }
+      hasWarned = false
     }
+    failures = 0
   }
 
   /** Nobody waits for this one, and a rejection would end the process */
@@ -235,23 +274,25 @@ export function createBatchBackend(options: {
     flush().catch((error) => console.error(`Error sending batch: ${errorText(error)}`))
   }
 
+  const isWaiting = () => failures > 0 && Date.now() < retryAt
+
   const scheduleFlush = () => {
     if (flushTimer) {
       clearTimeout(flushTimer)
     }
     if (flushInterval) {
-      flushTimer = setTimeout(() => {
-        flushInBackground()
-      }, flushInterval)
+      const delay = isWaiting() ? Math.max(flushInterval, retryAt - Date.now()) : flushInterval
+      flushTimer = setTimeout(flushInBackground, delay)
     }
   }
 
   return {
     track: (event: TrackingEvent) => {
-      batch.push(event)
+      backlog.push({ place: nextPlace++, event })
+      dropOldest()
 
       // Auto-flush if batch is full
-      if (batch.length >= batchSize) {
+      if (backlog.length >= batchSize && !isWaiting()) {
         flushInBackground()
       } else {
         scheduleFlush()

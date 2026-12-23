@@ -13,6 +13,6 @@ An error on the console no longer has all its fields. An HTTP client puts the he
 
 These texts have no login of an address, such as `https://user:password@host`.
 
-If `send` of `createBatchBackend()` fails with more than about 100,000 events, they are kept for the next time. The process ended.
+If `send` of `createBatchBackend()` fails with more than about 100,000 events, the process no longer ends.
 
 The console of the static templates of `ai-evaluate`, also of the files `ai-evaluate/static/*.mjs`, now works as that of `evaluate()`: an error in `logs` has its text and not `{}`, and a circular object does not throw.
