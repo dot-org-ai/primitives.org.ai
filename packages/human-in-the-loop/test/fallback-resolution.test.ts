@@ -633,6 +633,14 @@ describe('Fallback Resolution Patterns', () => {
           logged.mockRestore()
         })
 
+        it.each([-1, NaN])('refuses maxEscalations %s, and asks nobody', async (maxEscalations) => {
+          const ask = vi.fn(async () => 'yes')
+          await expect(run({ ask, maxEscalations })).rejects.toThrow(
+            `maxEscalations must be 0 or more, but is ${maxEscalations}`
+          )
+          expect(ask).not.toHaveBeenCalled()
+        })
+
         it('asks no more people than maxEscalations allows', async () => {
           const ask = vi.fn(async () => {
             throw new Error('down')

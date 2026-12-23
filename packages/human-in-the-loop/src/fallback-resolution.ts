@@ -539,7 +539,8 @@ export class FallbackChain {
    * the handler, which is skipped if it returns false or throws. Its error goes to
    * `console.error`.
    *
-   * @throws If there is no `ask`, or nobody answers. `cause` is then the last error.
+   * @throws If there is no `ask`, `maxEscalations` is negative or NaN, or nobody answers. `cause` is
+   *   then the last error.
    *
    * @example
    * ```ts
@@ -565,6 +566,9 @@ export class FallbackChain {
     const { requestId, context, ask, maxEscalations = Infinity } = options
     if (typeof ask !== 'function') {
       throw new Error('executeWithFallback() asks nobody by itself: pass a function as `ask`')
+    }
+    if (!(maxEscalations >= 0)) {
+      throw new RangeError(`maxEscalations must be 0 or more, but is ${maxEscalations}`)
     }
 
     const audit: EscalationAudit = { requestId, escalations: [], completed: false }
