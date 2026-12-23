@@ -4,7 +4,12 @@
  *
  * @param text - Such as `Stripe created the invoice in_1, but …`
  * @param id - Such as `{ invoiceId: 'in_1' }`
+ * @param cause - The error of the step that failed
  */
-export function createdInPart<T extends Record<string, string>>(text: string, id: T): Error & T {
-  return Object.assign(new Error(text), id)
+export function createdInPart<T extends Record<string, string>>(
+  text: string,
+  id: T,
+  cause: unknown
+): Error & T {
+  return Object.assign(new Error(text, { cause }), id)
 }

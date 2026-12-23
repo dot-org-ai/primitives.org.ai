@@ -296,13 +296,26 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
             `Stripe created the invoice ${stripeInvoice.id} as a draft, but not all of its items: ${
               error instanceof Error ? error.message : 'Unknown error'
             }`,
-            { invoiceId: stripeInvoice.id }
+            { invoiceId: stripeInvoice.id },
+            error
           )
         })
       }
 
       // Retrieve updated invoice with line items
-      const updatedInvoice = await stripeRequest<any>(`/invoices/${stripeInvoice.id}`)
+      const updatedInvoice = await stripeRequest<any>(`/invoices/${stripeInvoice.id}`).catch(
+        (error: unknown) => {
+          throw createdInPart(
+            `Stripe created the invoice ${
+              stripeInvoice.id
+            } with its items, but did not give it back: ${
+              error instanceof Error ? error.message : 'Unknown error'
+            }`,
+            { invoiceId: stripeInvoice.id },
+            error
+          )
+        }
+      )
 
       return mapStripeInvoice(updatedInvoice)
     },

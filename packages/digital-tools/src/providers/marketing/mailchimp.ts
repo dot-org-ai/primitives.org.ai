@@ -422,7 +422,8 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
             `Mailchimp created the campaign ${response.id}, but did not set its content: ${
               error instanceof Error ? error.message : 'Unknown error'
             }`,
-            { campaignId: response.id }
+            { campaignId: response.id },
+            error
           )
         })
       }

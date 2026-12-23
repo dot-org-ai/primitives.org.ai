@@ -342,7 +342,29 @@ it('Stripe and Mailchimp name the record that they created only in part', async 
   await expect(invoice).rejects.toMatchObject({
     message: expect.stringMatching(/created the invoice in_1.*Too many/),
     invoiceId: 'in_1',
+    cause: { message: expect.stringContaining('Too many') },
   })
+
+  // The items are there, but the invoice cannot be read
+  for (const [status, reason] of [
+    [404, 'No such invoice'],
+    [400, 'Bad request'],
+    [undefined, 'No network'],
+  ] as const) {
+    fetch.mockImplementation(async (_url, init) => {
+      if (init?.method === 'POST') return Response.json({ id: 'in_1' })
+      if (!status) throw new Error(reason)
+      return Response.json({ error: { message: reason } }, { status })
+    })
+    const unread = (await stripe()).createInvoice({ customerId: 'c', currency: 'usd', lineItems })
+    await expect(unread).rejects.toMatchObject({
+      message: expect.stringMatching(
+        `^Stripe created the invoice in_1 with its items, but did not give it back: .*${reason}`
+      ),
+      invoiceId: 'in_1',
+      cause: { message: expect.stringContaining(reason) },
+    })
+  }
 
   refuse('/content', { id: 'k1', settings: {}, recipients: {} })
   const campaign = (await mailchimp()).createCampaign!({
@@ -356,6 +378,7 @@ it('Stripe and Mailchimp name the record that they created only in part', async 
   await expect(campaign).rejects.toMatchObject({
     message: expect.stringMatching(/created the campaign k1.*Too many/),
     campaignId: 'k1',
+    cause: { message: expect.stringContaining('Too many') },
   })
 })
 
@@ -475,9 +498,18 @@ describe('Slack', () => {
     const create = () => provider.createChannel!('a', { topic: 't', description: 'd' })
     refuse('setTopic')
     await expect(create()).rejects.toThrow(/created the channel C9.*topic \(missing_scope\)/)
-    await expect(create()).rejects.toMatchObject({ channelId: 'C9' })
+    await expect(create()).rejects.toMatchObject({
+      channelId: 'C9',
+      cause: { message: 'missing_scope' },
+    })
     // The description is there
     expect(String(fetch.mock.lastCall![0])).toContain('setPurpose')
+    const offline = new Error('No network')
+    fetch.mockImplementation(async (url) => {
+      if (String(url).includes('conversations.set')) throw offline
+      return Response.json({ ok: true, channel: { id: 'C9', name: 'a' } })
+    })
+    expect(await create().catch((error: Error) => error.cause)).toBe(offline)
     refuse('conversations.set')
     await expect(create()).rejects.toThrow(/topic \(missing_scope\) and description \(missing/)
     refuse('nothing')

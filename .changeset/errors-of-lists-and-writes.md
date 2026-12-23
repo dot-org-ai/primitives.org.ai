@@ -23,7 +23,7 @@ Also fixed:
 - `delete()` of Cloudinary finds videos and raw files. It looked only for an image. It now makes three requests to find the type before it deletes. As before, it looks only at assets of the delivery type `upload`, so it returns `false` for private and authenticated ones.
 - **Breaking:** `delete()` of Cloudinary throws and deletes nothing if assets of several types have the ID. It deleted the image.
 - **Breaking:** `deleteSheet()` and `renameSheet()` of Google Sheets take a text for the name of a sheet and a number for its ID, as `getSheet()` does. A sheet with the name `2024 plan` was taken for the ID 2024. The `id` of a sheet is a text, so pass `sheet.name`, which works with `xlsx` too. For an ID, they now make one more request.
-- The errors of Twilio do not name the account SID, which its text for a 404 can have.
+- The errors of Twilio no longer name the account SID. Twilio's text for a 404 can have it.
 - If `createInvoice()` of Stripe or `createCampaign()` of Mailchimp fails after it created the record, the error has its ID as `invoiceId` or `campaignId`.
 - Linear names the HTTP status if an answer has no data. The error was `Cannot read properties of undefined`.
 - `react()` and `archiveChannel()` of Slack return `true` if it is already so.
