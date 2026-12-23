@@ -70,7 +70,7 @@ import {
   SANDBOX_URL,
   PACKAGE_JSON_MODULE,
   workerCodeId,
-  withoutUrlSecrets,
+  publicText,
   normalizeImport,
   extractPackageName,
   parseImportSpecifier,
@@ -270,7 +270,95 @@ export async function evaluate(
   rawOptions: EvaluateOptions,
   env?: SandboxEnv
 ): Promise<EvaluateResult> {
+  return evaluateWithin(rawOptions, env, {})
+}
+
+/** What can end an evaluation before its script starts */
+export interface StartConditions {
+  /** How many milliseconds the work before the script may take. Default: no limit. */
+  limitMs?: number | undefined
+  /** Aborts when nobody waits for the result any more */
+  caller?: AbortSignal | undefined
+}
+
+/**
+ * The work before a script: downloads, bundling, attaching a facet. When it ends early, the caller
+ * hears that the script did not start and may try again, so the script must not start after that.
+ */
+class BeforeScript {
+  private readonly controller = new AbortController()
+  private readonly began = Date.now()
+  private readonly timer: ReturnType<typeof setTimeout> | undefined
+  private readonly stopped: Promise<never>
+  /** Why the script did not start, when that is due to the conditions */
+  reason: Error | undefined
+
+  constructor(private readonly conditions: StartConditions) {
+    const { limitMs, caller } = conditions
+    this.stopped = new Promise((_, reject) => {
+      this.signal.addEventListener('abort', () => reject(this.signal.reason))
+    })
+    this.stopped.catch(() => {})
+    if (limitMs !== undefined) this.timer = setTimeout(this.expire, limitMs)
+    if (caller?.aborted) this.leave()
+    else caller?.addEventListener('abort', this.leave)
+  }
+
+  /** Aborts the downloads */
+  get signal(): AbortSignal {
+    return this.controller.signal
+  }
+
+  private readonly expire = (): void =>
+    this.stop(
+      `The script did not start within ${this.conditions.limitMs! / 1000} seconds. ` +
+        'The download of a package or of an import may take too long.'
+    )
+
+  private readonly leave = (): void =>
+    this.stop('The script did not start, because its caller has gone')
+
+  private stop(message: string): void {
+    this.reason ??= new Error(message)
+    this.end()
+    this.controller.abort(this.reason)
+  }
+
+  /** Waits for a part of the work, or until it has to end */
+  wait<T>(work: Promise<T>): Promise<T> {
+    return Promise.race([work, this.stopped])
+  }
+
+  /** Call this in the same step that starts the script. It throws when the script must not start. */
+  assertMayStart(): void {
+    // The timer is late when something else blocks this thread
+    const { limitMs } = this.conditions
+    if (limitMs !== undefined && Date.now() - this.began >= limitMs) this.expire()
+    if (this.reason) throw this.reason
+    this.end()
+  }
+
+  /** From now on, the conditions change nothing */
+  private end(): void {
+    clearTimeout(this.timer)
+    this.conditions.caller?.removeEventListener('abort', this.leave)
+  }
+
+  /** Call this when the evaluation is over. It ends the downloads that a failed one left behind. */
+  dispose(): void {
+    this.end()
+    this.controller.abort()
+  }
+}
+
+/** `evaluate()` for the host worker, whose caller can set conditions for the start of the script */
+export async function evaluateWithin(
+  rawOptions: EvaluateOptions,
+  env: SandboxEnv | undefined,
+  conditions: StartConditions
+): Promise<EvaluateResult> {
   const start = Date.now()
+  const before = new BeforeScript(conditions)
   // Outside the `try`, because they often say why it failed
   const warnings: string[] = []
 
@@ -297,14 +385,17 @@ export async function evaluate(
     // source that actually runs, and local and production see the same bytes.
     const options = transformOptions(rawOptions)
 
-    return await runWorker(options, loader, env?.test, start, warnings)
-  } catch (error) {
+    return await runWorker(options, loader, env?.test, start, warnings, before)
+  } catch (thrown) {
+    const error = before.reason ?? thrown
     return {
       success: false,
       logs: warningLogs(warnings, start),
       error: withInstallFailure(error instanceof Error ? error.message : String(error), warnings),
       duration: Date.now() - start,
     }
+  } finally {
+    before.dispose()
   }
 }
 
@@ -341,14 +432,14 @@ const isEsmShHost = (host: string) => host === 'esm.sh' || host.endsWith('.esm.s
  * Fetch text from esm.sh. A package's own files can name any URL, in a redirect or a stub, and the
  * request comes from the host, so nothing outside esm.sh and its subdomains is followed.
  */
-async function fetchFromEsmSh(url: URL): Promise<string> {
+async function fetchFromEsmSh(url: URL, signal: AbortSignal | null): Promise<string> {
   let current = url
   for (let redirects = 0; redirects <= MAX_REDIRECTS; redirects++) {
     // `host` includes a port other than the default one
     if (current.protocol !== 'https:' || !isEsmShHost(current.host)) {
       throw new Error(`refused to follow ${current} outside ${ESM_SH}`)
     }
-    const response = await fetch(current.href, { redirect: 'manual' })
+    const response = await fetch(current.href, { redirect: 'manual', signal })
     const location = response.headers.get('location')
     if (response.status >= 300 && response.status < 400 && location) {
       current = new URL(location, current)
@@ -370,13 +461,13 @@ async function fetchFromEsmSh(url: URL): Promise<string> {
  * still import esm.sh's `/node/*.mjs` polyfills, which the sandbox cannot
  * resolve - a limit of this fallback the bundler does not have.
  */
-async function fetchEsmShBundle(url: string): Promise<string> {
+async function fetchEsmShBundle(url: string, signal: AbortSignal | null): Promise<string> {
   const bundleUrl = new URL(url)
   bundleUrl.protocol = 'https:'
   if (!bundleUrl.searchParams.has('bundle')) {
     bundleUrl.search += `${bundleUrl.search ? '&' : '?'}bundle`
   }
-  const source = await fetchFromEsmSh(bundleUrl)
+  const source = await fetchFromEsmSh(bundleUrl, signal)
   const reexports = [...source.matchAll(/^export\s+(?:\*|\{[^}]*\})\s+from\s+"(\/[^"]+)"/gm)]
   const target = reexports[0]?.[1]
   // A stub: every line is a re-export (or a bare import) of one esm.sh path
@@ -387,7 +478,7 @@ async function fetchEsmShBundle(url: string): Promise<string> {
       .split('\n')
       .every((line) => /^\/\*|^(?:export|import)\b/.test(line.trim())) &&
     reexports.every((match) => match[1] === target)
-  return isStub ? fetchFromEsmSh(new URL(target, bundleUrl)) : source
+  return isStub ? fetchFromEsmSh(new URL(target, bundleUrl), signal) : source
 }
 
 /**
@@ -396,15 +487,16 @@ async function fetchEsmShBundle(url: string): Promise<string> {
  * modules, indexed by position in the original `imports` list.
  */
 async function prefetchModules(
-  urls: { index: number; url: string }[]
+  urls: { index: number; url: string }[],
+  signal: AbortSignal | null
 ): Promise<Record<string, string>> {
   const modules: Record<string, string> = {}
   await Promise.all(
     urls.map(async ({ index, url }) => {
       try {
         modules[`__external_${index}__.js`] = isEsmShHost(new URL(url).hostname)
-          ? await fetchEsmShBundle(url)
-          : await fetchText(url)
+          ? await fetchEsmShBundle(url, signal)
+          : await fetchText(url, signal)
       } catch (error) {
         throw new Error(
           `Failed to fetch import ${url}: ${error instanceof Error ? error.message : String(error)}`
@@ -415,8 +507,8 @@ async function prefetchModules(
   return modules
 }
 
-async function fetchText(url: string): Promise<string> {
-  const response = await fetch(url, { redirect: 'follow' })
+async function fetchText(url: string, signal: AbortSignal | null): Promise<string> {
+  const response = await fetch(url, { redirect: 'follow', signal })
   if (!response.ok) throw new Error(`Failed to fetch ${url}: ${response.status}`)
   return response.text()
 }
@@ -428,14 +520,15 @@ async function fetchText(url: string): Promise<string> {
  * module named `lodash`). Subpath imports (`hono/cors`) are not covered.
  */
 async function prefetchDependencies(
-  dependencies: Record<string, string>
+  dependencies: Record<string, string>,
+  signal: AbortSignal | null
 ): Promise<Record<string, WorkerModule>> {
   const modules: Record<string, WorkerModule> = {}
   await Promise.all(
     Object.entries(dependencies).map(async ([name, version]) => {
       const specifier = version === 'latest' ? name : `${name}@${version}`
       try {
-        modules[name] = { js: await fetchEsmShBundle(normalizeImport(specifier)) }
+        modules[name] = { js: await fetchEsmShBundle(normalizeImport(specifier), signal) }
       } catch (error) {
         throw new Error(
           `Failed to fetch dependency ${specifier}: ${
@@ -631,7 +724,9 @@ export async function buildWorkerCodeWithWarnings(
   options: EvaluateOptions,
   testService?: unknown,
   /** Gets the warnings as they come, for a caller that needs them also when this throws */
-  warnings: string[] = []
+  warnings: string[] = [],
+  /** Ends the downloads */
+  signal: AbortSignal | null = null
 ): Promise<BuiltWorkerCode> {
   const useSimpleWorker = !options.tests && !options.sdk
   const env = buildSandboxEnv(options)
@@ -653,7 +748,7 @@ export async function buildWorkerCodeWithWarnings(
 
   const plan = planImports(options)
   warnings.push(...plan.warnings)
-  const externalModules = plan.urls.length > 0 ? await prefetchModules(plan.urls) : {}
+  const externalModules = plan.urls.length > 0 ? await prefetchModules(plan.urls, signal) : {}
   // Caller-supplied modules (`options.modules`, validated): files for the
   // bundler, so the entry can import them, and siblings of the worker either
   // way, so a dynamic `import('./name.js')` resolves at runtime too.
@@ -704,6 +799,7 @@ export async function buildWorkerCodeWithWarnings(
       extraModules,
       siblings: entrySiblings,
       warnings,
+      signal,
     })
   const resolved = await assemble(entry, siblings)
   // The facet worker: the same module and imports, exporting the class; no
@@ -843,6 +939,7 @@ async function assembleWorker(
     extraModules: Record<string, string>
     siblings: Record<string, string>
     warnings: string[]
+    signal: AbortSignal | null
   }
 ): Promise<{ mainModule: string; modules: Record<string, string | WorkerModule> }> {
   const { dependencies, externalModules, extraModules, siblings, warnings } = input
@@ -855,9 +952,7 @@ async function assembleWorker(
         files: { ...externalModules, ...extraModules },
         externals: Object.keys(siblings),
       })
-      warnings.push(
-        ...bundled.warnings.map((warning) => BUNDLER_WARNING + withoutUrlSecrets(warning))
-      )
+      warnings.push(...bundled.warnings.map((warning) => BUNDLER_WARNING + publicText(warning)))
       return {
         mainModule: bundled.mainModule,
         modules: { ...bundled.modules, ...extraModules, ...siblings },
@@ -865,7 +960,7 @@ async function assembleWorker(
     } catch (error) {
       const mistake = sourceError(error)
       if (mistake) throw mistake
-      const reason = withoutUrlSecrets(error instanceof Error ? error.message : String(error))
+      const reason = publicText(error instanceof Error ? error.message : String(error))
       warnings.push(
         error instanceof BundlerUnavailableError
           ? `${reason}; dependencies resolved from esm.sh instead`
@@ -873,7 +968,11 @@ async function assembleWorker(
       )
     }
   }
-  const dependencyModules = hasDependencies ? await prefetchDependencies(dependencies) : {}
+  // The bundler cannot be aborted, so this can come late
+  input.signal?.throwIfAborted()
+  const dependencyModules = hasDependencies
+    ? await prefetchDependencies(dependencies, input.signal)
+    : {}
   return {
     mainModule: 'worker.js',
     modules: {
@@ -927,9 +1026,17 @@ async function runWorker(
   loader: WorkerLoader,
   testService: unknown,
   start: number,
-  warnings: string[]
+  warnings: string[],
+  before: BeforeScript
 ): Promise<EvaluateResult> {
-  const { code, release, facet } = await buildWorkerCodeWithWarnings(options, testService, warnings)
+  const building = buildWorkerCodeWithWarnings(options, testService, warnings, before.signal)
+  const { code, release, facet } = await before.wait(building).catch((error: unknown) => {
+    building.then(
+      (late) => late.release(),
+      () => {}
+    )
+    throw error
+  })
   const timeout = options.timeout ?? DEFAULT_TIMEOUT
   let result: EvaluateResult
   try {
@@ -937,7 +1044,9 @@ async function runWorker(
     // can call it; the facet itself starts on its first call. Attaching is
     // one RPC into the Durable Object, which loads the facet worker through
     // its own `loader` binding (a dynamic worker's class cannot cross RPC).
-    if (facet) await facet.host.attach(facet.name, facet.spec)
+    if (facet) await before.wait(facet.host.attach(facet.name, facet.spec))
+    // Nothing may wait between this and the start of the script
+    before.assertMayStart()
     const worker = loadWorker(loader, code, options.isolation)
     // Bind the loaded worker's CPU budget to the wall-clock timeout (or the
     // explicit `limits.cpuMs`, see `entrypointLimits`). Limits set on the

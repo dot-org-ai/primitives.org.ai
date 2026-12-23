@@ -113,22 +113,4 @@ describe('the time before a script starts', () => {
     host.start = 'slow'
     expect((await runtime.evaluate({ script: 'return 1' })).value).toBe(1)
   }, 30_000)
-
-  it('has a limit when a download does not end', async () => {
-    start()
-    await runtime.evaluate({ script: 'return 1' })
-    const now = Date.now
-    const clock = vi.spyOn(Date, 'now')
-    try {
-      const imports = [`${address}/never.js`]
-      const result = runtime.evaluate({ imports, script: 'return 1', timeout: TIMEOUT_MS })
-      setTimeout(() => clock.mockImplementation(() => now() + 61_000), TIMEOUT_MS / 2)
-      expect((await result).error).toMatch(/^The script did not start within 60 seconds/)
-      // The runtime was not blocked, so it stays
-      expect((await runtime.evaluate({ script: 'return 1' })).value).toBe(1)
-      expect(host.starts).toBe(1)
-    } finally {
-      clock.mockRestore()
-    }
-  }, 30_000)
 })

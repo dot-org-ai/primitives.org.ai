@@ -235,7 +235,10 @@ stalls the host's own timers. The Node side is the local contract for that case:
   `DISPOSED_HOST_ERROR`; the runtime is reusable afterwards.
 - The time before the script starts never counts against `timeout`. The start
   of the host has its own limit of 60 seconds, and so has what the host does
-  before each script, such as the download of packages.
+  before each script, such as the download of packages. After that limit the
+  downloads end and the script never starts, so you can safely try again. If
+  the host does not say so within a few seconds, it is replaced, and `error`
+  says that the script may have run.
 
 The backstop only exists on the Node side. When `evaluate()` from `ai-evaluate`
 is called directly inside a local workerd with a loader binding (e.g. under
