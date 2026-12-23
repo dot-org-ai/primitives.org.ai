@@ -196,12 +196,15 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
     return readJson<T>(response)
   }
 
+  /** Takes a text for a name only: another sheet can have it as its ID, which a delete would hit */
+  function isSheet({ properties }: GoogleSheet, sheet: string | number): boolean {
+    return (typeof sheet === 'number' ? properties.sheetId : properties.title) === sheet
+  }
+
   /** The ID of a sheet by its name or ID. Throws `NotFoundError` if there is none. */
   async function findSheetId(spreadsheetId: string, sheet: string | number): Promise<number> {
     const { sheets = [] } = await sheetsApi<GoogleSpreadsheet>(`/${spreadsheetId}`)
-    const found =
-      sheets.find(({ properties }) => properties.title === sheet) ??
-      sheets.find(({ properties }) => String(properties.sheetId) === String(sheet))
+    const found = sheets.find((candidate) => isSheet(candidate, sheet))
     if (!found) throw new NotFoundError(`Spreadsheet ${spreadsheetId} has no sheet ${sheet}`)
     return found.properties.sheetId
   }
@@ -319,10 +322,7 @@ export function createGoogleSheetsProvider(config: ProviderConfig): SpreadsheetP
           `/${spreadsheetId}?includeGridData=true`
         )
 
-        const sheet =
-          typeof sheetId === 'number'
-            ? spreadsheet.sheets?.find((s) => s.properties.sheetId === sheetId)
-            : spreadsheet.sheets?.find((s) => s.properties.title === sheetId)
+        const sheet = spreadsheet.sheets?.find((candidate) => isSheet(candidate, sheetId))
 
         if (!sheet) return null
 

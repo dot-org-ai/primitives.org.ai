@@ -20,7 +20,7 @@ Also fixed:
 - `deleteEvent()` of Google Calendar and `delete()` of Google Sheets returned `false` when they had deleted it. `deleteMeeting()` of Google Meet, Teams and Zoom, and `endMeeting()` and `updateMeeting()` of Zoom, threw when they had worked.
 - `copy()` and `move()` of S3 throw if S3 answers with the status 200 and an error in the text. `move()` then deleted the source, although nothing was copied.
 - `delete()` of Cloudinary finds videos and raw files. It looked only for an image. It now makes three requests to find the type before it deletes. If assets of several types have the ID, it throws, names the types and deletes nothing.
-- `deleteSheet()` and `renameSheet()` of Google Sheets look for the name first. A sheet with the name `2024 plan` was taken for the ID 2024. They now make one more request.
+- **Breaking:** `deleteSheet()` and `renameSheet()` of Google Sheets take a text for the name of a sheet and a number for its ID, as `getSheet()` does. A sheet with the name `2024 plan` was taken for the ID 2024. The `id` of a sheet is a text, so pass `Number(sheet.id)`. They now make one more request.
 - Linear names the HTTP status if an answer has no data. The error was `Cannot read properties of undefined`.
 - `react()` and `archiveChannel()` of Slack return `true` if it is already so.
 - An error text that has `404` in it by chance, such as `request 8404-1`, no longer counts as a missing record. This also gave `null` for a task, an audience, a campaign, a page or a meeting, and an empty list for the participants and recordings of Zoom.

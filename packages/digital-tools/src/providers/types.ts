@@ -520,16 +520,16 @@ export interface SpreadsheetProvider extends BaseProvider {
   delete?(spreadsheetId: string): Promise<boolean>
 
   // Sheet operations
-  /** Get sheet */
+  /** Get a sheet by its name, or by its number if `sheetId` is a number */
   getSheet(spreadsheetId: string, sheetId: string | number): Promise<SheetData | null>
 
   /** Add sheet */
   addSheet(spreadsheetId: string, name: string, options?: AddSheetOptions): Promise<SheetData>
 
-  /** Delete sheet */
+  /** Delete a sheet by its name, or by its number if `sheetId` is a number */
   deleteSheet(spreadsheetId: string, sheetId: string | number): Promise<boolean>
 
-  /** Rename sheet */
+  /** Rename a sheet by its name, or by its number if `sheetId` is a number */
   renameSheet?(spreadsheetId: string, sheetId: string | number, name: string): Promise<boolean>
 
   // Cell operations

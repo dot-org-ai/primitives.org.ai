@@ -174,7 +174,7 @@ it('Google says 410 for an event that is already deleted', async () => {
   expect(await meet.deleteMeeting!('1')).toBe(false)
 })
 
-it('Google Sheets finds a sheet by its name before it takes the name for a number', async () => {
+it('Google Sheets takes a text for a name and a number for an ID', async () => {
   const provider = await sheets()
   const sheet = (sheetId: number, title: string) => ({ properties: { sheetId, title } })
   answer({ sheets: [sheet(2024, 'Old'), sheet(7, '2024 plan'), sheet(8, '2024')] })
@@ -184,10 +184,18 @@ it('Google Sheets finds a sheet by its name before it takes the name for a numbe
     const { requests } = JSON.parse(String(fetch.mock.lastCall![1]!.body))
     return requests[0].deleteSheet.sheetId
   }
+  const read = async (id: string | number) => {
+    const found = await provider.getSheet('1', id)
+    return found ? Number(found.id) : false
+  }
+  // The same argument is the same sheet, or none
+  for (const id of ['2024 plan', '2024', '7', '11', 2024, 7, 'Gone', 9]) {
+    expect(await deleted(id)).toBe(await read(id))
+  }
   expect(await deleted('2024 plan')).toBe(7)
   expect(await deleted('2024')).toBe(8)
-  // The provider gives the IDs as text
-  expect(await deleted('7')).toBe(7)
+  expect(await deleted('7')).toBe(false)
+  expect(await provider.renameSheet!('1', '7', 'New')).toBe(false)
   expect(await deleted(2024)).toBe(2024)
   expect(await deleted('Gone')).toBe(false)
   expect(await deleted(9)).toBe(false)
