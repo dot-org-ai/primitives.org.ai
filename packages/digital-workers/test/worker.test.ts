@@ -1179,6 +1179,20 @@ describe('Stateless Actions - askAI()', () => {
     [{ type: 'string', examples: ['red'] }, '3'],
     [{ not: 'What it is not', items: ['The items'] }, '"red"'],
     [{ type: 'movie' }, '"red"'],
+    // Every key can be a keyword, but nothing else says that it is a JSON Schema
+    [{ title: 'Color', description: 'A color' }, '"red"'],
+    ...[
+      { title: 'The title', description: 'What it is about' },
+      { title: 'The title', items: [{ name: 'The name' }] },
+      { items: [{ name: 'The name', price: 'The price (number)' }] },
+      { title: 'The title', format: 'pdf | html' },
+      { description: 'What it is about', examples: ['An example'] },
+      { title: 'The title', 'x-order': 'The order' },
+    ].flatMap((schema) =>
+      ['{}', '[]', '"x"', '{"title":"a"}', '{"items":[{"name":"a"}]}'].map(
+        (reply): [Record<string, unknown>, string] => [schema, reply]
+      )
+    ),
   ])('throws when the answer does not fit the schema %j: %s', async (schema, reply) => {
     await expect(serviceWith(reply).core.askAI('Colors?', { schema })).rejects.toThrow(
       /askAI\(\) failed: the answer of the AI does not fit the schema/
@@ -1248,7 +1262,8 @@ describe('Stateless Actions - askAI()', () => {
     [{ not: { type: 'number' } }, '"red"'],
     [{ if: { type: 'string' }, then: { minLength: 1 } }, '"red"'],
     [{ const: 'red' }, '"red"'],
-    [{ title: 'Color', description: 'A color' }, '"red"'],
+    [{ $dynamicRef: '#color', title: 'Color' }, '"red"'],
+    [{ contentMediaType: 'application/json', contentSchema: { type: 'string' } }, '"red"'],
   ])('accepts an answer that fits %j: %s', async (schema, reply) => {
     const { core } = serviceWith(reply)
     expect(await core.askAI('Colors?', { schema })).toEqual(JSON.parse(reply))

@@ -60,9 +60,7 @@ const isSchema = (value: unknown) => isObject(value) || typeof value === 'boolea
  */
 const KEYWORDS = new Map<string, (value: unknown) => boolean>([
   ['type', (value) => (Array.isArray(value) ? value.every(isTypeName) : isTypeName(value))],
-  ...['title', 'description', 'format', 'pattern', '$id', '$anchor', '$comment'].map(
-    (key) => [key, isText] as const
-  ),
+  ...['title', 'description', 'format', 'pattern'].map((key) => [key, isText] as const),
   ...['contentEncoding', 'contentMediaType'].map((key) => [key, isText] as const),
   ...['const', 'default', 'example'].map((key) => [key, () => true] as const),
   ...['enum', 'required', 'examples', 'prefixItems'].map((key) => [key, Array.isArray] as const),
@@ -72,7 +70,7 @@ const KEYWORDS = new Map<string, (value: unknown) => boolean>([
   ...['propertyNames', 'unevaluatedItems', 'unevaluatedProperties', 'additionalItems'].map(
     (key) => [key, isSchema] as const
   ),
-  ...['properties', 'patternProperties', '$defs', 'definitions', 'dependencies'].map(
+  ...['properties', 'patternProperties', 'definitions', 'dependencies'].map(
     (key) => [key, isObject] as const
   ),
   ...['dependentRequired', 'dependentSchemas', 'discriminator', 'externalDocs', 'xml'].map(
@@ -82,18 +80,28 @@ const KEYWORDS = new Map<string, (value: unknown) => boolean>([
 ])
 
 const isKeyword = ([key, value]: [string, unknown]) =>
-  key.startsWith('x-') || KEYWORDS.get(key)?.(value) === true
+  /^(x-|\$)/.test(key) || KEYWORDS.get(key)?.(value) === true
+
+/** Keywords that are unlikely names of a field, unlike `title`, `description` or `items` */
+const SIGNS = new Set([
+  ...['type', 'not', 'if', 'then', 'else', 'contentSchema', 'patternProperties', 'propertyNames'],
+  ...['dependentRequired', 'dependentSchemas', 'unevaluatedItems', 'unevaluatedProperties'],
+])
+const isSign = (key: string) => key.startsWith('$') || SIGNS.has(key)
 
 /**
  * The form of a schema. Every key of the short form is a field, so `{ type: 'string', name:
- * 'The name' }` asks for two fields. It is `either` when the keys can also be keywords.
+ * 'The name' }` asks for two fields. It is `either` when the keys can also be keywords, and one
+ * of them is a sign of JSON Schema. `{ title: 'The title', description: 'The text' }` has none.
  */
 function formOf(schema: Fields): 'json' | 'short' | 'either' {
   const { type, properties, items, required, additionalProperties } = schema
   const isTyped = KEYWORDS.get('type')!(type)
   const isList = (key: string) => Array.isArray(schema[key]) && schema[key].every(isObject)
+  const keys = Object.keys(schema)
   if (
-    (isTyped && (Object.keys(schema).length === 1 || isObject(properties) || isObject(items))) ||
+    (keys.length === 1 && keys[0] === 'const') ||
+    (isTyped && (keys.length === 1 || isObject(properties) || isObject(items))) ||
     isText(schema['$schema']) ||
     isText(schema['$ref']) ||
     ['anyOf', 'oneOf', 'allOf'].some(isList) ||
@@ -103,7 +111,7 @@ function formOf(schema: Fields): 'json' | 'short' | 'either' {
     return 'json'
   }
   const mayBeJson =
-    Object.entries(schema).every(isKeyword) ||
+    (Object.entries(schema).every(isKeyword) && keys.some(isSign)) ||
     Array.isArray(required) ||
     Array.isArray(schema['enum']) ||
     (isTyped && Array.isArray(items)) ||
