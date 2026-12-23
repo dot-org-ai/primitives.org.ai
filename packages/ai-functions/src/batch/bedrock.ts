@@ -15,6 +15,7 @@ import { getLogger } from '../logger.js'
 import { thrownError } from '@org.ai/types'
 import {
   DEFAULT_BATCH_MODELS,
+  checkGatewayToken,
   LocalJobStore,
   processConcurrently,
   promptWithSchema,
@@ -271,6 +272,7 @@ const bedrockAdapter: BatchAdapter = {
       try {
         await fetch(url, {
           method: 'POST',
+          redirect: 'manual',
           headers: await signRequest('POST', url, '', config, 'bedrock'),
         })
       } catch (error) {
@@ -309,7 +311,8 @@ async function processBedrockItem(
   const bodyStr = JSON.stringify(body)
   const headers = await signRequest('POST', url, bodyStr, config, 'bedrock')
 
-  const response = await fetch(url, { method: 'POST', headers, body: bodyStr })
+  // On a redirect to another host fetch() would send the tokens along
+  const response = await fetch(url, { method: 'POST', redirect: 'manual', headers, body: bodyStr })
   if (!response.ok) {
     const error = await response.text()
     throw new Error(`Bedrock API error: ${response.status} ${error}`)
@@ -330,6 +333,7 @@ async function processBedrockItemViaGateway(
   config: BedrockConfig,
   model: string
 ): Promise<BatchResult> {
+  checkGatewayToken(config.gatewayToken)
   const path = `model/${encodeURIComponent(model).replace(/%3A/g, ':')}/${operationOf(model)}`
   const amazonUrl = `https://bedrock-runtime.${config.region}.amazonaws.com/${path}`
   const url = `${config.gatewayUrl}/aws-bedrock/bedrock-runtime/${config.region}/${path}`
@@ -347,7 +351,8 @@ async function processBedrockItemViaGateway(
   const headers = await signRequest('POST', amazonUrl, bodyStr, config, 'bedrock')
   headers.set('cf-aig-authorization', `Bearer ${config.gatewayToken}`)
 
-  const response = await fetch(url, { method: 'POST', headers, body: bodyStr })
+  // On a redirect to another host fetch() would send the tokens along
+  const response = await fetch(url, { method: 'POST', redirect: 'manual', headers, body: bodyStr })
   if (!response.ok) {
     const error = await response.text()
     throw new Error(`Bedrock via Gateway error: ${response.status} ${error}`)
@@ -613,12 +618,24 @@ export async function createBedrockBatchJob(
   )}`
   const content = jsonlLines.join('\n')
 
+  // A redirect cannot work: the signature is for this region, and fetch() would send the
+  // session token along
   const s3Response = await fetch(s3Url, {
     method: 'PUT',
+    redirect: 'manual',
     headers: await signRequest('PUT', s3Url, content, config, 's3'),
     body: content,
   })
 
+  if (s3Response.status >= 300 && s3Response.status < 400) {
+    const location = s3Response.headers.get('location')
+    const region =
+      s3Response.headers.get('x-amz-bucket-region') ??
+      (location ? new URL(location, s3Url).host : 'another region')
+    throw new Error(
+      `Failed to upload to S3: ${s3Response.status}. S3 redirects from the region ${config.region} to ${region} for the bucket ${config.bucket}. Set \`region\` or AWS_REGION to the region of the bucket. If the bucket is new and the region is right, try again later.`
+    )
+  }
   if (!s3Response.ok) {
     throw new Error(`Failed to upload to S3: ${s3Response.status}`)
   }
@@ -637,8 +654,10 @@ export async function createBedrockBatchJob(
     },
   })
 
+  // On a redirect to another host fetch() would send the session token along
   const jobResponse = await fetch(jobUrl, {
     method: 'POST',
+    redirect: 'manual',
     headers: await signRequest('POST', jobUrl, jobBody, config, 'bedrock'),
     body: jobBody,
   })

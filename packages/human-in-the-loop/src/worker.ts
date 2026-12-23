@@ -32,6 +32,11 @@ export interface Env {
   }
   /** The scope that HumanReviewWorker serves. It refuses connections when this is absent. */
   HUMAN_REVIEW_SCOPE?: Scope
+  /**
+   * Delete a review this many days after it was closed, with its decision and feedback. Without it,
+   * all are kept. Open reviews are never deleted.
+   */
+  HUMAN_REVIEW_RETENTION_DAYS?: number | string
 }
 
 // Type definitions matching the test file expectations
@@ -217,6 +222,25 @@ function closed(record: ReviewRecord): Denied | undefined {
     : undefined
 }
 
+/** When a review was closed or, if it has a deadline, will be. Undefined if it can stay open. */
+function closesAt({ request }: ReviewRecord): number | undefined {
+  const { status, completedAt, updatedAt, expiresAt } = request
+  return (CLOSED_STATUSES.includes(status) ? completedAt ?? updatedAt : expiresAt)?.getTime()
+}
+
+const DAY = 86_400_000
+
+/** No alarm is later than this. The runtime refuses one after the year 2189. */
+const LONGEST_SLEEP = 365 * DAY
+
+/**
+ * An alarm this long overdue did not go off, so it is set again for soon after. A shorter time says
+ * nothing: when an alarm wakes the object up, it is due while the object starts, and to set it then
+ * would cancel the run that is about to begin.
+ */
+const OVERDUE = 3_600_000
+const SOON = 10_000
+
 const isName = (value: unknown) => typeof value === 'string' && value.trim() !== ''
 
 function invalidReviewers(assignee: unknown): Denied | undefined {
@@ -258,6 +282,52 @@ export class HumanReviewStateDO extends DurableObject<Env> {
   async #restore(): Promise<void> {
     const stored = await this.ctx.storage.list<ReviewRecord>({ prefix: 'review:' })
     for (const record of stored.values()) this.#reviews.set(record.request.id, record)
+    // The setting can be new, and a version without alarm() loses the alarm
+    await this.#wakeFor(stored.values())
+  }
+
+  /** In milliseconds */
+  get #retention(): number | undefined {
+    const days = this.env.HUMAN_REVIEW_RETENTION_DAYS
+    if (days === undefined) return undefined
+    const given = typeof days === 'number' || typeof days === 'string'
+    if (!(given && Number(days) > 0 && Number(days) < Infinity)) {
+      throw new Error(`HUMAN_REVIEW_RETENTION_DAYS must be a number above 0, not "${String(days)}"`)
+    }
+    return Number(days) * DAY
+  }
+
+  /** Sets the alarm for the first of these reviews to delete, unless it goes off before that */
+  async #wakeFor(records: Iterable<ReviewRecord>): Promise<void> {
+    const retention = this.#retention
+    if (retention === undefined) return
+    let first = Infinity
+    for (const record of records) first = Math.min(first, closesAt(record) ?? Infinity)
+    if (first === Infinity) return
+    const now = Date.now()
+    // Not for each review by itself, because the object has to load all of them to wake up
+    const due = Math.max(first + retention, now + Math.min(retention, DAY))
+    // If nothing is due yet when it wakes up, it sleeps again
+    const wake = Math.min(due, now + LONGEST_SLEEP)
+    const alarm = await this.ctx.storage.getAlarm()
+    if (alarm !== null && alarm <= now - OVERDUE) await this.ctx.storage.setAlarm(now + SOON)
+    else if (alarm === null || wake < alarm) await this.ctx.storage.setAlarm(wake)
+  }
+
+  /** Deletes the closed reviews whose retention is over */
+  override async alarm(): Promise<void> {
+    await this.#ready
+    const retention = this.#retention
+    if (retention === undefined) return
+    const before = Date.now() - retention
+    const due = [...this.#reviews].filter(([, record]) => (closesAt(record) ?? Infinity) <= before)
+    // One call accepts 128 keys
+    for (let i = 0; i < due.length; i += 128) {
+      const ids = due.slice(i, i + 128).map(([id]) => id)
+      await this.ctx.storage.delete(ids.map((id) => `review:${id}`))
+      for (const id of ids) this.#reviews.delete(id)
+    }
+    await this.#wakeFor(this.#reviews.values())
   }
 
   async #find(id: string): Promise<ReviewRecord | Denied> {
@@ -267,6 +337,8 @@ export class HumanReviewStateDO extends DurableObject<Env> {
 
   // Storage operations hold the input gate. Publish the cache only after the write.
   async #save(record: ReviewRecord): Promise<void> {
+    // First, so that a review is not stored if this fails. An alarm without a review does nothing.
+    await this.#wakeFor([record])
     await putAll(this.ctx.storage, [[`review:${record.request.id}`, record]])
     this.#reviews.set(record.request.id, record)
   }

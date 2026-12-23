@@ -139,6 +139,34 @@ it.each(['author', 'owner', 'topic', 'about', 'readers', 'related'])(
   }
 )
 
+it.each(['author', 'owner', 'topic', 'about', 'readers', 'related'])(
+  'update() and upsert() refuse an empty text for %s too, unless it is stored',
+  async (field) => {
+    const isList = ['readers', 'related'].includes(field)
+    const data = { [field]: isList ? ['ada', ''] : '' }
+    const { db } = DB(schema)
+    type Write = (id: string, data: Row) => Promise<unknown>
+    const posts = (db as unknown as Record<string, Record<'update' | 'upsert', Write>>)['Post']!
+    const standalone = operations() as unknown as typeof posts
+    await provider.create('Post', 'p', { title: 'T' })
+    await provider.create('Post', 'old', { title: 'T', ...data })
+    for (const { update, upsert } of [posts, standalone]) {
+      for (const [write, id] of [
+        [update, 'p'],
+        [upsert, 'p'],
+        [upsert, 'new'],
+      ] as const) {
+        await expect(write(id, data)).rejects.toThrow(`Input.${field}: `)
+      }
+      expect(await provider.get('Post', 'p')).not.toHaveProperty(field)
+      expect(await provider.get('Post', 'new')).toBeNull()
+      // The copy of a record that an earlier version stored
+      await update('old', { ...data, title: 'U' })
+      expect(await provider.get('Post', 'old')).toMatchObject({ ...data, title: 'U' })
+    }
+  }
+)
+
 describe('createEntityOperations().update() with the id of a union', () => {
   it('stores the type of the new id, also in a list', async () => {
     await create({ owner: 'ada', related: ['math'] })

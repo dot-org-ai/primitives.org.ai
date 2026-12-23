@@ -20,6 +20,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { urlAt } from '../key-hosts.js'
 
 // =============================================================================
 // Zendesk API Response Types
@@ -204,7 +205,11 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
         throw new Error('Zendesk subdomain, API key, and email are required')
       }
 
-      baseUrl = `https://${subdomain}.zendesk.com/api/v2`
+      baseUrl = urlAt(
+        '.zendesk.com',
+        `https://${subdomain}.zendesk.com/api/v2`,
+        'Zendesk subdomain'
+      )
     },
 
     async healthCheck(): Promise<ProviderHealth> {
@@ -441,7 +446,7 @@ export function createZendeskProvider(config: ProviderConfig): SupportProvider {
           body,
           authorId: audit.author_id?.toString() || '',
           isPublic,
-          createdAt: new Date(audit.created_at || Date.now()),
+          ...(audit.created_at && { createdAt: new Date(audit.created_at) }),
         }
       } catch (error) {
         throw new Error(
@@ -541,7 +546,7 @@ function mapZendeskTicket(ticket: ZendeskTicket): TicketData {
     tags: ticket.tags || [],
     createdAt: new Date(ticket.created_at),
     updatedAt: new Date(ticket.updated_at),
-    ...(ticket.solved_at !== null && { solvedAt: new Date(ticket.solved_at) }),
+    ...(ticket.solved_at && { solvedAt: new Date(ticket.solved_at) }),
   }
 }
 

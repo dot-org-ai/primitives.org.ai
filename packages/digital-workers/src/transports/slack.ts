@@ -517,6 +517,7 @@ export class SlackTransport {
       context?: Record<string, unknown>
       approveLabel?: string
       rejectLabel?: string
+      threadTs?: string
       requestId?: string
       timeout?: number
     } = {}
@@ -533,6 +534,7 @@ export class SlackTransport {
         channel,
         text: `Approval Request: ${request}`,
         blocks,
+        ...(options.threadTs !== undefined && { thread_ts: options.threadTs }),
         metadata: {
           event_type: 'approval_request',
           event_payload: {
@@ -758,6 +760,9 @@ export class SlackTransport {
   /**
    * Get the transport handler for registration.
    *
+   * `threadId` is the `ts` of the message in Slack to answer to. It takes one recipient, because the
+   * message is in one channel.
+   *
    * With several recipients, each gets a message of its own. An approval or a question has the same
    * `requestId` for all of them. The result is a success if every message was sent, and has the
    * result for each recipient in `metadata.deliveries`.
@@ -780,11 +785,28 @@ export class SlackTransport {
           : typeof given === 'string' && given
           ? given
           : this.generateRequestId()
-      if (targets.length === 1) return this.deliver(targets[0]!, payload, requestId)
+      // ask() and approve() give the ID of their request, which is no message in Slack to answer to
+      const threadTs = payload.threadId === requestId ? undefined : payload.threadId
+      if (threadTs !== undefined && !/^\d+\.\d+$/.test(threadTs)) {
+        return {
+          success: false,
+          transport: 'slack',
+          error: `Not sent, because the threadId "${threadTs}" is not the ts of a Slack message`,
+        }
+      }
+      if (threadTs !== undefined && targets.length > 1) {
+        return {
+          success: false,
+          transport: 'slack',
+          error: 'Not sent, because a threadId belongs to one channel. Give one recipient with it.',
+        }
+      }
+      const send = (to: string) => this.deliver(to, payload, requestId, threadTs)
+      if (targets.length === 1) return send(targets[0]!)
 
       const deliveries: (DeliveryResult & { to: string })[] = []
       for (const to of targets) {
-        deliveries.push({ to, ...(await this.deliver(to, payload, requestId)) })
+        deliveries.push({ to, ...(await send(to)) })
       }
       const failed = deliveries.filter(({ success }) => !success)
       return {
@@ -816,11 +838,14 @@ export class SlackTransport {
   private deliver(
     target: string,
     payload: MessagePayload,
-    requestId: string | undefined
+    requestId: string | undefined,
+    threadTs: string | undefined
   ): Promise<DeliveryResult> {
     const { body, metadata, priority } = payload
+    const thread = threadTs !== undefined && { threadTs }
     if (payload.type === 'approval') {
       return this.sendApprovalRequest(target, body, {
+        ...thread,
         ...(metadata !== undefined && { context: metadata }),
         ...(requestId !== undefined && { requestId }),
       })
@@ -829,12 +854,14 @@ export class SlackTransport {
     if (payload.type === 'question') {
       const choices = payload.actions?.map((a) => a.label)
       return this.sendQuestion(target, body, {
+        ...thread,
         ...(choices !== undefined && { choices }),
         ...(requestId !== undefined && { requestId }),
       })
     }
 
     return this.sendNotification(target, body, {
+      ...thread,
       ...(priority !== undefined && { priority }),
       ...(metadata !== undefined && { metadata }),
     })

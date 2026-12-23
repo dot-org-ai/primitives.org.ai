@@ -658,7 +658,7 @@ export function createCloudflareWorkflowsDurableExecution(
     // Outside a workflow body CF Workflows have no step concept — the binding
     // can't run a single step in isolation. We mirror the in-memory stub's
     // behaviour for callers using `dx.step()` outside a `run`: execute the
-    // function directly without memoization. Inside a body, the
+    // function directly without memoization, and ignore the settings. Inside a body, the
     // {@link DurableRunContext.step} delegate is used (which translates to
     // `step.do`).
     void name

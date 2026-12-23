@@ -938,7 +938,7 @@ export interface CalendarData {
   id: string
   name: string
   description?: string
-  timeZone: string
+  timeZone?: string
   primary: boolean
   accessRole: 'owner' | 'writer' | 'reader'
 }
@@ -1155,8 +1155,8 @@ export interface CRMContactData {
   company?: string
   title?: string
   ownerId?: string
-  createdAt: Date
-  updatedAt: Date
+  createdAt?: Date
+  updatedAt?: Date
 }
 
 export interface ContactListOptions extends PaginationOptions {
@@ -1186,8 +1186,8 @@ export interface DealData {
   companyId?: string
   ownerId?: string
   closeDate?: Date
-  createdAt: Date
-  updatedAt: Date
+  createdAt?: Date
+  updatedAt?: Date
   wonAt?: Date
   lostAt?: Date
 }
@@ -1216,7 +1216,7 @@ export interface CRMActivityData {
   ownerId: string
   dueDate?: Date
   completedAt?: Date
-  createdAt: Date
+  createdAt?: Date
 }
 
 // =============================================================================
@@ -1359,7 +1359,7 @@ export interface FinanceProvider extends BaseProvider {
 export interface CreateInvoiceOptions {
   customerId: string
   lineItems: Array<{ description: string; quantity: number; unitPrice: number }>
-  currency?: string
+  currency: string
   dueDate?: Date
   memo?: string
 }
@@ -1404,7 +1404,7 @@ export interface PaymentData {
   status: 'pending' | 'succeeded' | 'failed' | 'refunded'
   customerId?: string
   invoiceId?: string
-  paymentMethod: string
+  paymentMethod?: string
   description?: string
   createdAt: Date
   refundedAt?: Date
@@ -1506,7 +1506,8 @@ export interface TicketCommentData {
   body: string
   authorId: string
   isPublic: boolean
-  createdAt: Date
+  /** Missing if the provider does not give it */
+  createdAt?: Date
 }
 
 export interface SupportUserData {
@@ -1795,7 +1796,8 @@ export interface OrderData {
   tax: number
   shipping: number
   total: number
-  currency: string
+  /** Missing if the provider does not give it */
+  currency?: string
   shippingAddress?: AddressData
   billingAddress?: AddressData
   createdAt: Date
@@ -1874,10 +1876,13 @@ export interface AnalyticsReportData {
   id: string
   name: string
   description?: string
-  query: AnalyticsQueryOptions
+  /** Missing if the provider does not give it */
+  query?: AnalyticsQueryOptions
   result?: AnalyticsQueryResult
-  createdAt: Date
-  updatedAt: Date
+  /** Missing if the provider does not give it */
+  createdAt?: Date
+  /** Missing if the provider does not give it */
+  updatedAt?: Date
 }
 
 // =============================================================================
@@ -1908,7 +1913,8 @@ export interface StorageFileData {
   size: number
   contentType?: string
   etag?: string
-  lastModified: Date
+  /** Missing if the provider does not give it */
+  lastModified?: Date
   isFolder: boolean
   url?: string
 }
@@ -1935,7 +1941,9 @@ export interface VideoConferencingProvider extends BaseProvider {
 
 export interface CreateMeetingOptions {
   topic: string
+  /** Google Meet and Teams need a start, and take now without one */
   startTime?: Date
+  /** In minutes. Google Meet and Teams need an end, and take 60 minutes without a duration. */
   duration?: number
   timezone?: string
   agenda?: string
@@ -1958,7 +1966,7 @@ export interface MeetingData {
   timezone?: string
   agenda?: string
   joinUrl: string
-  hostId: string
+  hostId?: string
   status: 'waiting' | 'started' | 'finished'
   password?: string
   createdAt: Date

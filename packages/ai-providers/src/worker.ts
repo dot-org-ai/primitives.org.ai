@@ -17,6 +17,7 @@ import {
 } from './registry.js'
 import { workersAIName } from 'language-models/workers-ai'
 import { cloudflareEmbedding, cloudflareLanguageModel } from './providers/cloudflare.js'
+import { firstToken } from './keys.js'
 
 /**
  * Environment bindings for the worker
@@ -72,7 +73,7 @@ export class ProviderServiceCore extends RpcTarget {
   private getConfig(): ProviderConfig {
     return {
       gatewayUrl: this.env.AI_GATEWAY_URL,
-      gatewayToken: this.env.AI_GATEWAY_TOKEN || this.env.DO_TOKEN,
+      gatewayToken: firstToken(this.env.AI_GATEWAY_TOKEN, this.env.DO_TOKEN),
       openaiApiKey: this.env.OPENAI_API_KEY,
       anthropicApiKey: this.env.ANTHROPIC_API_KEY,
       googleApiKey: this.env.GOOGLE_GENERATIVE_AI_API_KEY,

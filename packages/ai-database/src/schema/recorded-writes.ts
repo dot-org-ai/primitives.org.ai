@@ -26,8 +26,10 @@
 
 import { EntityAlreadyExistsError, isEntityExistsError, ValidationError } from '../errors.js'
 import { acceptStored } from '../validation.js'
+import type { ParsedSchema } from '../types.js'
 import type { DBProvider } from './provider.js'
 import { clearKeptFields } from './remove-fields.js'
+import { countRequired, refuseRequiredCycle } from './required-cycle.js'
 
 const NOT_UNDONE = '. Could not undo: '
 
@@ -39,6 +41,8 @@ interface Write {
 export interface RecordedWrites {
   /** Writes through to the original provider and records each write */
   provider: DBProvider
+  /** Record how to take back a write that does not go through `provider` */
+  record(label: string, undo: () => Promise<unknown>): void
   /**
    * Take the recorded writes back, last first, and return `error` for the caller to throw. If some
    * writes cannot be taken back, its message says which.
@@ -57,6 +61,10 @@ interface Known {
    * that it had before, or that it returned to another caller too.
    */
   doubtful: Set<string>
+  /** The most records that this creation may generate */
+  maxGenerated?: number
+  /** How many it has generated or is generating. Those that were undone count, as they cost calls. */
+  generatedRecords: number
 }
 
 /** One text for a type and an id, whatever characters they contain */
@@ -92,6 +100,45 @@ export function generateId(provider: DBProvider): string {
   const id = crypto.randomUUID()
   knownRecords.get(provider)?.generated.add(id)
   return id
+}
+
+/** Refuse a `maxGenerated` that is not a number of records */
+export function checkMaxGenerated(max: unknown): void {
+  if (max === undefined || (Number.isSafeInteger(max) && (max as number) >= 0)) return
+  throw new TypeError(`maxGenerated must be a whole number of at least 0, not ${String(max)}`)
+}
+
+/** Throw if the creation of `provider` may not generate `more` records for one of `type` */
+export function refuseTooMany(provider: DBProvider, type: string, more: number): void {
+  const { maxGenerated, generatedRecords } = knownRecords.get(provider) ?? {}
+  if (maxGenerated === undefined || generatedRecords! + more <= maxGenerated) return
+  const before = generatedRecords ? ` after the ${generatedRecords} so far` : ''
+  // A long chain of required references can need more than a number holds
+  const needed = Number.isSafeInteger(more)
+    ? `${more} generated record(s)`
+    : 'more generated records than can be counted'
+  throw new ValidationError(
+    `it needs ${needed}${before}, but maxGenerated is ${maxGenerated}`,
+    type
+  )
+}
+
+/**
+ * Count a record of `type` that is about to be generated, before its model call, with the records
+ * that it requires unless `alone`. Throws if that is more than the creation may generate.
+ */
+export function countGenerated(
+  provider: DBProvider,
+  type: string,
+  schema: ParsedSchema,
+  alone = false
+): void {
+  const known = knownRecords.get(provider)
+  if (known?.maxGenerated === undefined) return
+  if (!alone) refuseRequiredCycle(type, schema)
+  const more = alone ? 1 : countRequired(type, schema)
+  refuseTooMany(provider, type, more)
+  known.generatedRecords += more
 }
 
 /**
@@ -171,12 +218,16 @@ async function isMissing(...args: Parameters<typeof hasRelation>): Promise<boole
   }
 }
 
-export function recordWrites(target: DBProvider): RecordedWrites {
+/** @param maxGenerated - For the whole creation. A nested recorder has that of the outer one. */
+export function recordWrites(target: DBProvider, maxGenerated?: number): RecordedWrites {
+  checkMaxGenerated(maxGenerated)
   const writes: Write[] = []
   const known: Known = knownRecords.get(target) ?? {
     generated: new Set(),
     created: new Set(),
     doubtful: new Set(),
+    generatedRecords: 0,
+    ...(maxGenerated !== undefined && { maxGenerated }),
   }
   const types = readTypes.get(target) ?? new Map<string, Promise<Rows>>()
   // An id built from a generated one, such as that of an Edge, is as new
@@ -326,6 +377,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
 
   return {
     provider,
+    record: (label, undo) => void writes.push({ label, undo }),
     async undo(error) {
       const remaining: string[] = []
       for (const write of writes.splice(0).reverse()) {

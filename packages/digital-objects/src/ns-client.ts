@@ -18,6 +18,7 @@ import type {
   ExportPage,
   ExportFilter,
 } from './types.js'
+import { validateListOptions } from './list-options.js'
 import { validateExportKind } from './types.js'
 import {
   NotFoundError,
@@ -98,6 +99,8 @@ function setWhere(params: URLSearchParams, where: Record<string, unknown> = {}):
 }
 
 function setOptions(params: URLSearchParams, options: ListOptions = {}): void {
+  // An older NS does not refuse all of them
+  validateListOptions(options)
   const { limit, offset, orderBy, order, where } = options
   if (limit !== undefined) params.set('limit', String(limit))
   if (offset) params.set('offset', String(offset))

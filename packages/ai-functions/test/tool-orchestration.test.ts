@@ -594,6 +594,30 @@ describe('Tool Error Recovery', () => {
       expect(result.toolCalls[0].error).toContain('Tool failed')
     })
 
+    it.each([
+      [0, 1],
+      [1, 1],
+      [2, 2],
+    ])('with maxToolRetries %s, calls a failing tool %s time(s)', async (maxToolRetries, calls) => {
+      const execute = vi.fn(async () => Promise.reject(new Error('down')))
+      const loop = new AgenticLoop({
+        tools: [{ name: 'flaky', description: 'Fails', parameters: z.object({}), execute }],
+        maxSteps: 2,
+        retryFailedTools: true,
+        maxToolRetries,
+      })
+      const generate = vi
+        .fn()
+        .mockResolvedValueOnce({
+          toolCalls: [{ name: 'flaky', arguments: {} }],
+          finishReason: 'tool_call',
+        })
+        .mockResolvedValueOnce({ text: 'Done', finishReason: 'stop' })
+      const result = await loop.run({ model: { generate } as any, prompt: 'Go' })
+      expect(execute).toHaveBeenCalledTimes(calls)
+      expect(result.toolCalls[0]).toMatchObject({ error: 'down', retryCount: calls - 1 })
+    })
+
     it('should retry failed tool calls when retry is enabled', async () => {
       let attempts = 0
       const flakeyTool: Tool = {
