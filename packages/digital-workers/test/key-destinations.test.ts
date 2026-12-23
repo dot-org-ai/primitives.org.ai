@@ -317,11 +317,19 @@ describe('the error of a transport', () => {
     ['https://hooks.test/run?v=1&sig=made-up%2Fsecret', '?v=1&sig=made-up%2Fsecret is refused'],
     ['https://hooks.test/run?v=1&sig=made-up%2Fsecret', 'v=1&sig=made-up%2Fsecret is refused'],
     ['https://hooks.test/run?v=1&sig=made-up%2Fsecret', 'sig=made-up%2Fsecret is refused'],
-    ['https://hooks.test/run?v=1&sig=made-up%2Fsecret', 'made-up/secret is refused'],
-    ['https://hooks.test?made-up%2Fsecret', 'made-up/secret is refused'],
+    ['https://hooks.test/run?v=1&sig=made-up%2Fsecret', 'sig=made-up/secret is refused'],
+    ['https://hooks.test/run?v=1&pin=made-up', 'pin=made-up is refused'],
+    ['https://hooks.test/run?v=1&sig=made-up%2Fsecret-1', 'made-up%2Fsecret-1 is refused'],
+    ['https://hooks.test/run?v=1&sig=made-up%2Fsecret-1', 'made-up/secret-1 is refused'],
+    ['https://hooks.test?made-up%2Fsecret-1', 'made-up/secret-1 is refused'],
     ['hooks.test?key=made-up/secret ä', '?key=made-up/secret ä is refused'],
     ['hooks.test?key=made-up/secret ä', 'key=made-up/secret%20%C3%A4 is refused'],
-  ])('does not have the query of %s: %s', async (to, error) => {
+    ['https://hooks.test/run?sig=x/run/made-up', 'sig=x/run/made-up is refused'],
+    ['https://hooks.test/services/T0/B0/made-up-secret-1', 'made-up-secret-1 is refused'],
+    ['https://hooks.test/services/made-up%2Fsecret-1/x', 'made-up/secret-1 is refused'],
+    ['hooks.test/services/made-up-secret-ä', 'made-up-secret-ä is refused'],
+    ['https://hooks.test/services/made-up-secret-%E0', 'made-up-secret-%E0 is refused'],
+  ])('does not have the query or a long part of the path of %s: %s', async (to, error) => {
     const payload = { to, body: 'Down' } as never
     const transports: Transports = new Map([
       ['webhook', async () => ({ success: false, transport: 'webhook', error })],
@@ -331,9 +339,14 @@ describe('the error of a transport', () => {
     expect(result.error).not.toMatch(/made-up|secret|%C3|ä/)
   })
 
-  it('keeps the rest of an error, also if the query has short texts', async () => {
-    const error = 'status 401 after 1 try: api-version is not known'
-    const payload = { to: 'https://hooks.test/run?v=1&a&api-version=2', body: 'Down' } as never
+  it.each([
+    ['?v=1&a&api-version=2', 'status 401 after 1 try: api-version is not known'],
+    ['?type=notification&env=production', 'a notification is not allowed in production'],
+    ['?timeout=300000', 'no answer after 300000 ms'],
+    ['?host=long-name.hooks.test', 'https://long-name.hooks.test does not answer'],
+  ])('keeps the useful words of an error with the query %s', async (query, error) => {
+    const to = `https://long-name.hooks.test/services/run${query}`
+    const payload = { to, body: 'Down' } as never
     const transports: Transports = new Map([
       ['webhook', async () => ({ success: false, transport: 'webhook', error })],
     ])

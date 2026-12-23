@@ -424,22 +424,37 @@ export function printableAddress(transport: Transport, value: string): string {
   return transport === 'webhook' || /[/\\%]/.test(value) ? NOT_SHOWN : value
 }
 
-/** Shorter values of a query are no secret, and an error can have them for another reason */
-const MIN_SECRET = 6
+/** A shorter value or part of a path, such as `production`, is hardly a secret, and an error can need it */
+const MIN_SECRET = 16
 
-/** The query of an address and its parts, as they were written, encoded and decoded. The longest first. */
-function partsOfQuery(value: string, url: URL): string[] {
-  const written = /\?([^#]*)/.exec(value)?.[1] ?? ''
-  const queries = [written, url.search.slice(1)].filter(Boolean)
-  const pairs = queries.flatMap((query) => query.split('&'))
+function decoded(text: string): string {
+  try {
+    return decodeURIComponent(text.replaceAll('+', ' '))
+  } catch {
+    return text
+  }
+}
+
+/** The path and query of an address and their parts, as they were written, encoded and decoded */
+function secretsOf(value: string, url: URL): string[] {
+  const [, path = '', query = ''] =
+    /^(?:https?:)?\/*[^/?#]*([^?#]*)\??([^#]*)/i.exec(value.trim()) ?? []
+  const queries = [query, url.search.slice(1)].filter(Boolean)
+  const pairs = queries.flatMap((text) => text.split('&'))
   const values = pairs.map((pair) => pair.slice(pair.indexOf('=') + 1))
-  // A parameter without a value can be the secret itself
-  const decoded = [...url.searchParams].map(([name, text]) => text || name)
-  const secrets = [...queries, ...pairs, ...values, ...decoded]
+  const segments = [path, url.pathname].flatMap((text) => text.split('/'))
+  const withDecoded = (texts: string[]) => [...texts, ...texts.map(decoded)]
   return [
-    ...queries.map((query) => `?${query}`),
-    ...secrets.filter((text) => text.length >= MIN_SECRET),
-  ].sort((a, b) => b.length - a.length)
+    ...[path, url.pathname].filter((text) => text.length > 1),
+    ...[url.pathname + url.search, ...queries.map((text) => `?${text}`)].filter(
+      (text) => text !== '/'
+    ),
+    ...withDecoded([...queries, ...pairs]).filter((text) => text.includes('=')),
+    // The host is shown anyway
+    ...withDecoded([...values, ...segments]).filter(
+      (text) => text.length >= MIN_SECRET && !url.host.includes(text)
+    ),
+  ]
 }
 
 /** The error of a transport without the addresses that can be a secret, such as in errors of fetch() */
@@ -454,15 +469,10 @@ function withoutAddresses(
     const printable = value && printableAddress(transport, value)
     if (!printable || printable === value) continue
     const url = parseWebAddress(value)
-    const path = url && url.pathname.length > 1 ? url.pathname : ''
-    // The longest first, so that no part of one stays
     for (const text of [value, url?.href]) if (text) error = error.replaceAll(text, printable)
-    if (url && path) {
-      error = error.replaceAll(path + url.search, NOT_SHOWN).replaceAll(path, NOT_SHOWN)
-    }
-    for (const text of url ? partsOfQuery(value, url) : []) {
-      error = error.replaceAll(text, NOT_SHOWN)
-    }
+    // The longest first, so that no part of one stays
+    const secrets = url ? secretsOf(value, url).sort((a, b) => b.length - a.length) : []
+    for (const text of secrets) error = error.replaceAll(text, NOT_SHOWN)
   }
   return { ...result, error }
 }
