@@ -51,6 +51,7 @@
  * @packageDocumentation
  */
 
+import { printableCause } from './printable-cause.js'
 import type { Worker } from 'digital-workers'
 import type { Task } from 'digital-tasks'
 import type { Action } from 'digital-objects'
@@ -208,7 +209,7 @@ export function chatSdkAdapter(options: ChatSdkAdapterOptions = {}): ChannelAdap
           // Swallow listener errors to keep the receive loop resilient.
           // Surfaced via console for debugging; production callers should
           // wrap their callbacks in their own error handling.
-          console.error('[human-in-the-loop] chat-sdk receive listener threw:', err)
+          console.error('[human-in-the-loop] chat-sdk receive listener threw:', printableCause(err))
         }
       }
     })
@@ -259,7 +260,7 @@ export function chatSdkAdapter(options: ChatSdkAdapterOptions = {}): ChannelAdap
           // here so unsubscribe() stays synchronous per the Subscription
           // contract; failures are logged and otherwise non-fatal.
           void thread.post('_(task cancelled)_').catch((err: unknown) => {
-            console.error('[human-in-the-loop] chat-sdk cancel post failed:', err)
+            console.error('[human-in-the-loop] chat-sdk cancel post failed:', printableCause(err))
           })
         },
       }
@@ -270,7 +271,7 @@ export function chatSdkAdapter(options: ChatSdkAdapterOptions = {}): ChannelAdap
       // Install the bot listener lazily on first receive() so adapters
       // constructed but never used don't try to wire into the bot.
       void ensureReceiver().catch((err) => {
-        console.error('[human-in-the-loop] chat-sdk receive setup failed:', err)
+        console.error('[human-in-the-loop] chat-sdk receive setup failed:', printableCause(err))
       })
       let closed = false
       return {

@@ -25,6 +25,7 @@ import {
   generateTestFrameworkCode,
   generateTestRunnerCode,
 } from '../worker-template/test-generator.js'
+import { CONSOLE_CAPTURE } from '../worker-template/helpers.js'
 import { generateSDKCode, generateShouldCode } from '../worker-template/sdk-generator.js'
 import type { SDKConfig, FetchConfig } from '../types.js'
 
@@ -49,22 +50,7 @@ export const SCAFFOLD_TEMPLATE = `// Sandbox Worker Scaffold
 
 const logs = [];
 
-// Capture console output
-const originalConsole = { ...console };
-const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
-  });
-  originalConsole[level](...args);
-};
-console.log = captureConsole('log');
-console.warn = captureConsole('warn');
-console.error = captureConsole('error');
-console.info = captureConsole('info');
-console.debug = captureConsole('debug');
-
+${CONSOLE_CAPTURE}
 ${generateTestFrameworkCode()}
 
 // Module exports object
@@ -132,22 +118,7 @@ const logs = [];
 
 ${generateShouldCode()}
 
-// Capture console output
-const originalConsole = { ...console };
-const captureConsole = (level) => (...args) => {
-  logs.push({
-    level,
-    message: args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' '),
-    timestamp: Date.now()
-  });
-  originalConsole[level](...args);
-};
-console.log = captureConsole('log');
-console.warn = captureConsole('warn');
-console.error = captureConsole('error');
-console.info = captureConsole('info');
-console.debug = captureConsole('debug');
-
+${CONSOLE_CAPTURE}
 ${generateTestFrameworkCode()}
 
 // Module exports object

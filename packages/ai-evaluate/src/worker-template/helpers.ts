@@ -120,9 +120,20 @@ const __logText__ = (value) => {
     return '[a value without a text]';
   }
 };
+// What the console of the host gets: an Error without its own fields
+const __hostValue__ = (value) => {
+  try {
+    if (!(value instanceof Error)) return value;
+    let stack;
+    try { stack = value.stack; } catch {}
+    return typeof stack === 'string' && stack ? stack : __errorText__(value);
+  } catch {
+    return __logText__(value);
+  }
+};
 const captureConsole = (level) => (...args) => {
   logs.push({ level, message: args.map(__logText__).join(' '), timestamp: Date.now() });
-  originalConsole[level](...args);
+  originalConsole[level](...args.map(__hostValue__));
 };
 console.log = captureConsole('log');
 console.warn = captureConsole('warn');

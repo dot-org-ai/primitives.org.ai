@@ -2,6 +2,7 @@
  * Human-in-the-loop primitives implementation
  */
 
+import { printableCause } from './printable-cause.js'
 import type { Role, Team, Goal, KPI, OKR } from '@org.ai/types'
 import type {
   AnswerOptions,
@@ -695,7 +696,10 @@ export class HumanManager {
       await this.options.onRequest?.(deepCopy(request))
     } catch (error) {
       timedOut.cause = error
-      console.error(`[human-in-the-loop] onRequest failed for request ${request.id}:`, error)
+      console.error(
+        `[human-in-the-loop] onRequest failed for request ${request.id}:`,
+        printableCause(error)
+      )
     }
   }
 

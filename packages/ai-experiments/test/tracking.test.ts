@@ -19,6 +19,7 @@ import {
   createMemoryBackend,
   createBatchBackend,
 } from '../src/index.js'
+import type { TrackingBackend, TrackingEvent } from '../src/types.js'
 
 describe('tracking configuration', () => {
   beforeEach(() => {
@@ -343,5 +344,22 @@ describe('createBatchBackend', () => {
 
     // Clean up timer
     await backend.flush!()
+  })
+})
+
+describe('a backend that fails', () => {
+  const failure = Object.assign(new Error('offline'), { config: { headers: 's3cret' } })
+  const event: TrackingEvent = { type: 'experiment.start', timestamp: new Date(), data: {} }
+
+  it.each<[string, () => TrackingBackend]>([
+    ['its own', () => ({ track: () => Promise.reject(failure) })],
+    ['a batch', () => createBatchBackend({ batchSize: 1, send: () => Promise.reject(failure) })],
+  ])('is reported without the fields of the error: %s', async (_, backend) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+    configureTracking({ enabled: true, backend: backend() })
+    track(event)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(logged.mock.calls).toEqual([[expect.stringMatching(/^Error .*: Error: offline$/)]])
+    logged.mockRestore()
   })
 })
