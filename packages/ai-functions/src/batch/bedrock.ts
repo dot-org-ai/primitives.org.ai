@@ -477,6 +477,8 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
     generation?: string
     generation_token_count?: number
     prompt_token_count?: number
+    /** `INTERVENED` if a guardrail changed or blocked the prompt or the answer */
+    'amazon-bedrock-guardrailAction'?: string
   }
 
   let content: string | null | undefined
@@ -513,7 +515,9 @@ function parseBedrockResponse(item: BatchItem, model: string, raw: unknown): Bat
     }
   }
 
+  const isBlocked = data['amazon-bedrock-guardrailAction'] === 'INTERVENED'
   const stopReason =
+    (isBlocked ? 'guardrail_intervened' : undefined) ??
     data.stop_reason ??
     data.stopReason ??
     data.outputs?.[0]?.stop_reason ??

@@ -183,6 +183,16 @@ const NORMAL_END =
   /^(stop|end_turn|stop_sequence|finish|finished|stop_criteria_met|complete|completed)$/i
 
 /**
+ * Where the text is no answer, or only a part of one: a filter or a guardrail of the provider blocked it,
+ * or Claude refused. The text can be the message of the guardrail.
+ */
+const BLOCKED =
+  /^(content_filter(ed)?|guardrail_intervened|refusal|(image_)?(safety|recitation|prohibited_content)|blocklist|spii)$/i
+
+/** Where a model wrote something that the provider cannot read, such as `malformed_model_output` */
+const MALFORMED = /^malformed_/i
+
+/**
  * The text of an answer. Models can answer with nothing, for example when there is no problem to report:
  * then the answer has its place in the response (`isThere`) and a normal end, but no text.
  */
@@ -199,7 +209,7 @@ export function textOf(
  * keeps what there is. Providers call this `length`, `max_tokens`, `MAX_TOKENS` or `LENGTH`. Claude
  * also stops when its context window is full.
  *
- * A result without an answer fails too: the model refused, or the response has a form that the adapter
+ * A result without an answer fails too: the model refused, a filter blocked the answer, or the response has a form that the adapter
  * does not know. An empty text with a normal end is an answer, unless there is a schema.
  */
 export function checkAnswer(
@@ -210,13 +220,16 @@ export function checkAnswer(
   const { maxTokens, hasSchema, refusal } = options
   const isFull = stopReason === CONTEXT_FULL
   if (!isFull && !/^(length|max_tokens)$/i.test(stopReason ?? '')) {
-    if (refusal) return { ...result, status: 'failed', error: `The model refused: ${refusal}` }
+    const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
+    const failed = (error: string): BatchResult => ({ ...result, status: 'failed', error })
+    if (refusal) return failed(`The model refused: ${refusal}`)
+    if (BLOCKED.test(stopReason ?? '')) return failed(`The answer was blocked${why}`)
+    if (MALFORMED.test(stopReason ?? '')) return failed(`The model gave a malformed answer${why}`)
     // Without any reason, an empty text stays an answer
     const isBadlyEmpty =
       result.result === '' && (hasSchema || (!!stopReason && !NORMAL_END.test(stopReason)))
     if (result.result !== undefined && !isBadlyEmpty) return result
-    const why = stopReason ? ` (it stopped with '${stopReason}')` : ''
-    return { ...result, status: 'failed', error: `${NO_ANSWER}${why}` }
+    return failed(`${NO_ANSWER}${why}`)
   }
   const cutOff = isFull ? CONTEXT_FULL : 'length'
   return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }

@@ -162,6 +162,55 @@ it.each(cases)('%s', async (_name, cut, whole, bodies, results) => {
   ])
 })
 
+/** How each provider says that the text is no answer of the model, or not all of it */
+const blocks: Record<string, string[]> = {
+  'OpenAI batch': ['content_filter'],
+  'OpenAI flex': ['content_filter'],
+  'Anthropic batch': ['refusal'],
+  Google: ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'],
+  'Cloudflare to OpenAI': ['content_filter'],
+  'Cloudflare to Anthropic': ['refusal'],
+  'Bedrock Claude': ['refusal', 'guardrail_intervened'],
+  'Bedrock Titan': ['CONTENT_FILTERED'],
+  'Bedrock Nova': ['content_filtered', 'guardrail_intervened'],
+  'Bedrock Llama': ['guardrail_intervened'],
+  'Bedrock Mistral': ['guardrail_intervened'],
+}
+it.each(
+  cases.flatMap((each) => (blocks[each[0]] ?? []).map((end) => [each[0], end, each] as const))
+)('%s fails with a text that stopped with %s', async (_name, end, [, , , bodies, results]) => {
+  answers(...bodies(end))
+  expect(await results()).toMatchObject([
+    { status: 'failed', result: text, error: `The answer was blocked (it stopped with '${end}')` },
+  ])
+})
+
+it.each([
+  ['Bedrock Nova', 'malformed_model_output'],
+  ['Google', 'MALFORMED_FUNCTION_CALL'],
+])('%s fails with a text that stopped with %s', async (name, end) => {
+  const [, , , bodies, results] = cases.find(([each]) => each === name)!
+  answers(...bodies(end))
+  const error = `The model gave a malformed answer (it stopped with '${end}')`
+  expect(await results()).toMatchObject([{ status: 'failed', result: text, error }])
+})
+
+it('fails when a guardrail of Bedrock put its text in the place of the answer', async () => {
+  const body = { ...claude('end_turn'), 'amazon-bedrock-guardrailAction': 'INTERVENED' }
+  answers(body, { ...body, 'amazon-bedrock-guardrailAction': 'NONE' })
+  expect(await bedrock('anthropic.claude')()).toMatchObject([
+    { status: 'failed', error: "The answer was blocked (it stopped with 'guardrail_intervened')" },
+  ])
+  expect(await bedrock('anthropic.claude')()).toMatchObject([{ status: 'completed' }])
+})
+
+it('tells why Google blocked the prompt', async () => {
+  answers({ promptFeedback: { blockReason: 'SAFETY' } })
+  expect(await googleFlexAdapter.submitFlex([item], { model: 'gemini-2.5-flash' })).toMatchObject([
+    { status: 'failed', error: "The answer was blocked (it stopped with 'SAFETY')" },
+  ])
+})
+
 /** The same answer, with this in the place of the text */
 const without = (body: unknown, value: unknown) =>
   JSON.parse(JSON.stringify(body), (_key, each) => (each === text ? value : each))
@@ -180,7 +229,7 @@ it.each(cases.filter(([name]) => name !== 'Bedrock Llama'))(
       expect(await results()).toMatchObject([
         {
           status: 'failed',
-          error: "The provider gave no answer (it stopped with 'content_filter')",
+          error: "The answer was blocked (it stopped with 'content_filter')",
         },
       ])
     }
