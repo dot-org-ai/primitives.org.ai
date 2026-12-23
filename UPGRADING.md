@@ -315,7 +315,7 @@ The answer has `errors`, the number of records that still have no embedding. If 
 
 Many functions reported a success or an answer that did not exist. They now throw, or say so in the result.
 
-Version 2.6.0 has the changes without a mark (`ai-evaluate` 3.1.0, `digital-objects` 1.2.0). Those with **Next** come in the release after it. The changelogs of the packages have the full list.
+Version 2.6.0 has the changes without a mark (`ai-evaluate` 3.1.0, `digital-objects` 1.2.0, `autonomous-startups` 0.3.0). Those with **Next** come in the release after it. The changelogs of the packages have the full list.
 
 ### ai-functions
 
@@ -356,16 +356,16 @@ Version 2.6.0 has the changes without a mark (`ai-evaluate` 3.1.0, `digital-obje
 
 Except for `allowNetwork`, these calls are for code in the sandbox with `sdk`.
 
-| Search for                                         | Now                                                                                                                                            |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sdk: true`                                        | `ai`, and `db.search({ semantic: true })`, throw without `sdk: { aiGatewayUrl }`. They made up answers.                                        |
-| `aiGatewayUrl`                                     | It must be an http(s) URL without a login, which was left out of the request. Otherwise the result has `success: false`. Use `aiGatewayToken`. |
-| `ai` and its methods                               | They throw when the gateway fails, or gives no usable answer or only a part of one. Catch this where you accepted an empty answer.             |
-| `ai.classify(`                                     | It takes only a whole label, and throws when none or more than one fits. It no longer returns `confidence`.                                    |
-| `ai.extract(`                                      | It throws when the answer is not JSON, or has more than one block of JSON.                                                                     |
-| `db.generate(`, `generate: true`, `actor(…).send(` | They always throw.                                                                                                                             |
-| `getDomainCheckCode`                               | It is gone. Use the `fetch` option.                                                                                                            |
-| `allowNetwork`                                     | **Next:** `createReplSession()` and `quickEval()` throw unless it is a boolean. `0`, `null` and `'false'` left the network open.               |
+| Search for                                         | Now                                                                                                                                                                       |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sdk: true`                                        | `ai`, and `db.search({ semantic: true })`, throw without `sdk: { aiGatewayUrl }`. They made up answers.                                                                   |
+| `aiGatewayUrl`                                     | It must be an http(s) URL. Otherwise the result has `success: false`. **Next:** A login in it gives the same error. It was left out of the request. Use `aiGatewayToken`. |
+| `ai` and its methods                               | They throw when the gateway fails, or gives no usable answer or only a part of one. Catch this where you accepted an empty answer.                                        |
+| `ai.classify(`                                     | It takes only a whole label, and throws when none or more than one fits. It no longer returns `confidence`.                                                               |
+| `ai.extract(`                                      | It throws when the answer is not JSON, or has more than one block of JSON.                                                                                                |
+| `db.generate(`, `generate: true`, `actor(…).send(` | They always throw.                                                                                                                                                        |
+| `getDomainCheckCode`                               | It is gone. Use the `fetch` option.                                                                                                                                       |
+| `allowNetwork`                                     | **Next:** `createReplSession()` and `quickEval()` throw unless it is a boolean. `0`, `null` and `'false'` left the network open.                                          |
 
 ### ai-database
 
