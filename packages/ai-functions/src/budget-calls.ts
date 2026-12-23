@@ -8,7 +8,7 @@
  */
 
 import type { LanguageModel } from 'ai'
-import { TokenCounter, type BudgetTracker, type TokenUsage } from './budget.js'
+import { TokenCounter, type BudgetTracker, type ModelPricing, type TokenUsage } from './budget.js'
 import {
   currentBudget,
   cover,
@@ -20,6 +20,7 @@ import {
   type ModelRequest,
 } from './budget-context.js'
 import { cacheTokens, type CacheTokens } from './cache-tokens.js'
+import { surchargedRequest, type AskedRequest } from './surcharge.js'
 import { reportedCost } from './reported-cost.js'
 import { unreadUsage } from './unread-answer.js'
 
@@ -57,7 +58,12 @@ function endRequest(
  * Counts what code of others says that it used, without what calls inside it have counted already. The sum
  * of these usages must have those calls in it.
  */
-function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage[]): void {
+function recordRest(
+  tracker: BudgetTracker,
+  group: CallGroup,
+  usages: TokenUsage[],
+  pricing?: ModelPricing
+): void {
   const trackers = tracker.withParents()
   for (const each of trackers) {
     const rest = { inputTokens: 0, outputTokens: 0, ...group.covered.get(each) }
@@ -73,9 +79,10 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
         // written to the cache cost the most, and those read from it the least
         delete missing.cachedInputTokens
         missing.cacheWriteInputTokens = Math.min(usage.cacheWriteInputTokens ?? 0, inputTokens)
+        missing.cacheWrite1hInputTokens = Math.min(usage.cacheWrite1hInputTokens ?? 0, inputTokens)
       }
       cover(group, each, missing)
-      each.addCall(missing)
+      each.addCall(missing, undefined, pricing)
       if (each === tracker) addStep(group, missing)
     }
   }
@@ -83,7 +90,7 @@ function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage
 }
 
 /** Usage as batches and `AgenticLoop` have it. A provider can leave out a number. */
-interface PlainUsage extends CacheTokens {
+interface PlainUsage extends Omit<CacheTokens, 'inputTokens'> {
   promptTokens?: number
   completionTokens?: number
 }
@@ -99,6 +106,9 @@ function toTokenUsage(usage: PlainUsage | undefined): TokenUsage | undefined {
     inputTokens: isCount(input) ? input : 0,
     cachedInputTokens: usage?.cachedInputTokens,
     cacheWriteInputTokens: usage?.cacheWriteInputTokens,
+    cacheWrite1hInputTokens: usage?.cacheWrite1hInputTokens,
+    serviceTier: usage?.serviceTier,
+    isRegional: usage?.isRegional,
     outputTokens: isCount(output) ? output : 0,
   }
 }
@@ -122,10 +132,14 @@ interface BatchAnswer {
 /**
  * Several requests that code of others can make, such as those of a batch. Throws if the budget has
  * nothing left.
+ *
+ * @param batchPrice - Gives the price of the model, if it is not the list price
  */
-export function countGroup(model?: string) {
+export function countGroup(model?: string, batchPrice?: () => ModelPricing | undefined) {
   const tracker = currentBudget()
   tracker?.assertSomethingLeft()
+  // Before anything is sent: an error of it afterwards would lose answers that are paid for
+  const pricing = tracker && batchPrice?.()
   const group = openGroup()
   tracker?.remember(group)
   let isDone = false
@@ -169,7 +183,7 @@ export function countGroup(model?: string) {
         const inputTokens = estimateText(prompt) + estimateText(options?.system ?? '')
         return [named({ inputTokens, outputTokens: estimateText(result ?? '') })]
       })
-      recordRest(tracker, group, usages)
+      recordRest(tracker, group, usages, pricing)
     },
   }
 }
@@ -186,6 +200,7 @@ interface Part extends Answer {
   delta?: unknown
 }
 interface Model {
+  provider?: string
   modelId: string
   doGenerate(options: unknown): PromiseLike<Answer>
   doStream(options: unknown): PromiseLike<{ stream: ReadableStream<Part> }>
@@ -252,15 +267,24 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
     }
   }
 
-  const usageOf = (answer: Answer, estimated: () => [number, number]): TokenUsage => {
+  const asked = (options: unknown): AskedRequest => ({
+    provider: target.provider,
+    providerOptions: (options as { providerOptions?: unknown } | undefined)?.providerOptions,
+  })
+
+  const usageOf = (
+    answer: Answer,
+    options: unknown,
+    estimated: () => [number, number]
+  ): TokenUsage => {
     const input = countOf(answer.usage?.inputTokens)
     const output = countOf(answer.usage?.outputTokens)
     const [estimatedInput, estimatedOutput] =
       input === undefined || output === undefined ? estimated() : [0, 0]
     return {
       model: target.modelId,
-      ...cacheTokens(answer),
       inputTokens: input ?? estimatedInput,
+      ...cacheTokens(answer, asked(options)),
       outputTokens: output ?? estimatedOutput,
       reportedCost: reportedCost(answer.providerMetadata),
     }
@@ -269,7 +293,10 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
   async function doGenerate(options: unknown): Promise<Answer> {
     const call = openRequest(group)
     const answer = await send(call, () => target.doGenerate(options))
-    const usage = usageOf(answer, () => [estimatePrompt(options), estimateContent(answer.content)])
+    const usage = usageOf(answer, options, () => [
+      estimatePrompt(options),
+      estimateContent(answer.content),
+    ])
     call.answer = answer.usage
     if (!call.isCached) addStep(group, usage)
     endRequest(tracker!, call, usage, name)
@@ -284,8 +311,14 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
     const input = estimatePrompt(options)
     let output = 0
     let final: TokenUsage | undefined
+    const tier = surchargedRequest(asked(options))
     const current = (): TokenUsage =>
-      final ?? { model: target.modelId, inputTokens: input, outputTokens: Math.ceil(output) }
+      final ?? {
+        model: target.modelId,
+        inputTokens: input,
+        outputTokens: Math.ceil(output),
+        ...tier,
+      }
     if (!call.isCached) {
       for (const each of tracker!.withParents()) {
         call.pending.set(each, each.addPending(current, name))
@@ -314,7 +347,7 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
               for (const char of value.delta) output += char.charCodeAt(0) > 127 ? 0.5 : 0.25
             }
             if (value.type === 'finish') {
-              final = usageOf(value, () => [input, Math.ceil(output)])
+              final = usageOf(value, options, () => [input, Math.ceil(output)])
               // Before the caller gets it in `onFinish`. It is recorded at the end of the stream, because
               // budgetMiddleware() can still do it.
               call.answer = value.usage

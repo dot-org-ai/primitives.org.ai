@@ -36,6 +36,35 @@ describe('estimateCostFromSteps', () => {
 })
 
 describe('estimateCostFromUsage', () => {
+  it('charges the tier for a model whose price it assumes or does not know too', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const usage = { inputTokens: 1000, outputTokens: 100 }
+    const claude = { anthropic: { usage: { input_tokens: 1000, speed: 'fast' } } }
+    const openai = { openai: { responseId: 'r', serviceTier: 'priority' } }
+    for (const [model, metadata, factor] of [
+      ['claude-opus', claude, 2],
+      ['gpt-6', openai, 2],
+      ['my-model', openai, 2.5],
+    ] as const) {
+      const list = estimateCostFromUsage(usage, model)
+      expect(estimateCostFromUsage(usage, model, metadata), model).toBeCloseTo(list * factor, 9)
+    }
+  })
+
+  it('charges what the answer of Claude says about its speed, region and cache', () => {
+    const usage = { inputTokens: 1000, outputTokens: 100 }
+    const raw = {
+      ...{ input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 2000 },
+      ...{ cache_creation: { ephemeral_1h_input_tokens: 2000 } },
+      ...{ speed: 'fast', inference_geo: 'us' },
+    }
+    const metadata = { anthropic: { usage: raw } }
+    // Dollars per million: 4 for input, 8 to the cache for an hour and 20 for output
+    const list = (1000 * 4 + 2000 * 8 + 100 * 20) / 1e6
+    const cost = estimateCostFromUsage(usage, 'claude-opus-5-6', metadata)
+    expect(cost).toBeCloseTo(list * 2 * 1.1, 9)
+  })
+
   it('charges the tokens from a cache at their own price', () => {
     const usage = {
       inputTokens: 100_000,

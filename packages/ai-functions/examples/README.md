@@ -70,7 +70,7 @@ Edge function patterns:
 ### 8. Batch Processing (1000+ items) (`08-batch-processing.ts`)
 Process large volumes efficiently:
 - Concurrent processing with limits
-- Batch queue, here with the memory adapter at the full price. A provider batch API costs 50% less.
+- Batch queue, here with the memory adapter at the full price. The batch API of OpenAI or Anthropic costs 50% less.
 - Progress tracking
 - Error recovery
 

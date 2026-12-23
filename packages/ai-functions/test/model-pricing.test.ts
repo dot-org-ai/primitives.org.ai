@@ -146,6 +146,19 @@ describe('findModelPricing', () => {
   })
 
   it.each([
+    ['@cf/thinkingmachines/inkling-2-small', 0.3, 1, 0.1],
+    ['workers-ai/@cf/zai-org/glm-5.3', 1.4, 4.4, 0.26],
+    ['cloudflare:@cf/deepseek-ai/deepseek-v4.1-flash-1214', 0.3, 1.2, 0.006],
+    ['@cf/qwen/qwen3.8-27b', 0.45, 3.2, undefined],
+  ])('counts the price of Cloudflare for %s', (name, input, output, cached) => {
+    expect(findModelPricing(name)).toEqual({
+      inputPricePerMillion: input,
+      ...(cached !== undefined && { cachedInputPricePerMillion: cached }),
+      outputPricePerMillion: output,
+    })
+  })
+
+  it.each([
     'llama-3.3-70b',
     'llama-3.2-3b',
     'mistral-7b',

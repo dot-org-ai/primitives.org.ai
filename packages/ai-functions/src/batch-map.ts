@@ -421,7 +421,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   }
 
   /**
-   * Execute via flex processing (faster than batch, ~50% discount)
+   * Execute via the flex adapter: one request for each item, faster than a batch and at the full price
    * Available for OpenAI and AWS Bedrock
    */
   private async _resolveViaFlex(): Promise<T[]> {
@@ -452,7 +452,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   }
 
   /**
-   * Execute via provider batch API (deferred, 50% discount)
+   * Execute via the batch adapter (deferred, half price at OpenAI and Anthropic)
    */
   private async _resolveViaBatchAPI(): Promise<T[]> {
     const ctx = getContext()

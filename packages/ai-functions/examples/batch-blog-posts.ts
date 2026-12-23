@@ -117,8 +117,7 @@ The new API is clean and implicit:
 5. Provider batch APIs supported:
    - OpenAI: 50% discount, 24hr turnaround
    - Anthropic: 50% discount, 24hr turnaround
-   - Cloudflare: Via AI Gateway
-   - AWS Bedrock: Native batch inference
+   - Google, Cloudflare, AWS Bedrock: one request for each item, full price
 */
 
 // Run the example

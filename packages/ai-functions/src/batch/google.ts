@@ -1,13 +1,11 @@
 /**
  * Google GenAI (Gemini) Adapter
  *
- * Google doesn't have a native batch API like OpenAI/Anthropic, so this
- * adapter fakes batch processing via concurrent direct calls and tracks the
- * job state locally (see `LocalJobStore` in `./provider.js`).
+ * This adapter sends concurrent direct calls and tracks the job state locally (see
+ * `LocalJobStore` in `./provider.js`), so a batch has the full price. Google has a batch
+ * API at half the price, which this adapter does not use.
  *
- * For true async batch processing, consider Google Cloud Batch with Vertex AI.
- *
- * @see https://ai.google.dev/gemini-api/docs
+ * @see https://ai.google.dev/gemini-api/docs/batch-api
  *
  * @packageDocumentation
  */

@@ -6,8 +6,8 @@
  * - 24-hour turnaround
  * - Up to 50,000 requests per batch
  *
- * Plus a flex adapter that processes items concurrently for faster turnaround
- * at a similar discount.
+ * Plus a flex adapter that processes items concurrently for faster turnaround,
+ * at the full price.
  *
  * This file is a small adapter on top of the BatchProvider port (`./provider.js`).
  *
@@ -41,6 +41,8 @@ import {
   type BatchSubmitResult,
   type FlexAdapter,
 } from './provider.js'
+import { batchPricing } from '../model-pricing.js'
+import { surchargedAnswer } from '../surcharge.js'
 
 // ============================================================================
 // Provider-specific types
@@ -257,6 +259,12 @@ function batchFailure(batch: OpenAIBatch): string {
 }
 
 const openaiAdapter: BatchAdapter = {
+  // Another address can be another host, or a region, which costs more
+  pricing: (model) =>
+    new URL(openaiBaseUrl).origin === 'https://api.openai.com'
+      ? batchPricing('openai', model)
+      : undefined,
+
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const model = options.model || DEFAULT_BATCH_MODELS.openai
 
@@ -364,10 +372,12 @@ const openaiAdapter: BatchAdapter = {
 
 /**
  * Flex processing uses concurrent requests for faster turnaround than batch
- * (minutes vs 24h) at a similar discount. Ideal for 5–500 items.
+ * (minutes vs 24h). Ideal for 5–500 items.
  *
- * As of 2026, OpenAI doesn't expose a dedicated "flex" tier API, so this
- * adapter implements concurrent direct chat completions as a middle ground.
+ * They are ordinary chat completions at the full price. OpenAI has a flex tier at half the price for some
+ * models (`service_tier: 'flex'`), which this adapter does not ask for.
+ *
+ * @see https://developers.openai.com/api/docs/guides/flex-processing
  */
 const openaiFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
@@ -421,6 +431,8 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const choice = data.choices?.[0]
+  const { usage } = usageWithCache(data.usage, data.usage?.completion_tokens)
+  const isRegional = /^[a-z]+\.api\.openai\.com$/.test(new URL(openaiBaseUrl).host)
   const content = textOf(
     joinedText(choice?.message?.content),
     !!choice?.message,
@@ -433,7 +445,9 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
       customId: item.id,
       status: 'completed',
       result: tryParseJson(content, !!item.schema),
-      ...usageWithCache(data.usage, data.usage?.completion_tokens),
+      ...(usage && {
+        usage: { ...usage, ...surchargedAnswer(data), ...(isRegional && { isRegional }) },
+      }),
     },
     choice?.finish_reason,
     {

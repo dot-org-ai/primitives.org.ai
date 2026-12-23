@@ -20,9 +20,11 @@ export { getCurrentContext, setDefaultContext, withContext } from './execution-c
 /**
  * Execution priority tiers
  *
- * - priority: Pay more for immediate execution (fastest, highest cost)
- * - standard: Normal price/latency tradeoff (default)
- * - flex: Discount for variable latency (cost savings)
+ * They say how much can run at once. None of them changes what a provider charges.
+ *
+ * - priority: For work that cannot wait
+ * - standard: The default
+ * - flex: For work that can wait
  * - batch: Wait for the batch of the scheduler, and then do the work. The discount of a provider for
  *   batches is not supported yet.
  */

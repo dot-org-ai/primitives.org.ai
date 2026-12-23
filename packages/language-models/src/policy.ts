@@ -67,10 +67,11 @@ export interface CircuitBreakerPolicyData {
  * Tiers a model is eligible for.
  *
  * - `immediate`: synchronous online inference (always available)
- * - `flex`: faster-than-batch processing (~minutes, ~50% discount)
- *   — only OpenAI/Bedrock currently
- * - `batch`: batch API processing (~hours, ~50% discount)
- *   — OpenAI/Anthropic/Google/Bedrock/Cloudflare
+ * - `flex`: faster-than-batch processing (~minutes) — only OpenAI/Bedrock currently.
+ *   ai-functions sends ordinary requests for it, at the full price
+ * - `batch`: batch processing (~hours) — OpenAI/Anthropic/Google/Bedrock/Cloudflare.
+ *   ai-functions uses the batch APIs of OpenAI and Anthropic, at half the price. For the
+ *   others it sends ordinary requests, at the full price
  */
 export type BatchTier = 'immediate' | 'flex' | 'batch'
 

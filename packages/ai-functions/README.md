@@ -135,11 +135,11 @@ To let a model do something, give it [tools](#tool-orchestration).
 
 ### Batch Processing (50% Cost Savings)
 
-Process large workloads at half the cost using provider batch APIs:
+Process large workloads at half the cost using the batch APIs of OpenAI and Anthropic:
 
 ```typescript
 import { createBatch } from 'ai-functions'
-import 'ai-functions/batch/openai' // Or /anthropic, /google, /bedrock
+import 'ai-functions/batch/openai' // Or /anthropic
 
 // Create a batch queue
 const batch = createBatch({ provider: 'openai' })
@@ -160,6 +160,8 @@ const results = await batch.wait()
 A batch can fail after it was sent. Catch the error of `batch.wait()`, or listen to it with `batch.on('error', handler)`.
 
 Call `wait()` right after `submit()`, or add an `error` handler first: a batch that fails before anybody listens is an unhandled rejection.
+
+`ai-functions/batch/google`, `/bedrock` and `/cloudflare` have the same interface, but they send one ordinary request for each item, at the full price. So does the mode `flex` for every provider. For a real batch on Bedrock, `createBedrockBatchJob()` starts a job with files on S3. It returns before the job has results, so no budget counts it.
 
 Or use the `withBatchQueue` helper, which returns the results of the items you return:
 
@@ -301,7 +303,23 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 - **Calls inside a model or a middleware** count as calls of their own, such as a guardrail that asks another model first. So a model of your own whose `doGenerate` only passes on to `generateText()` counts twice.
 - **`AgenticLoop`:** the `usage` that `generate` returns is for the whole step. What calls inside `generate` have counted already does not count again, so include their usage. Set `modelId` next to `generate`, or the price of an unknown model counts.
 - **A batch provider of your own** that calls this package should give the `usage` of those calls in its results. Without it, an estimate counts where it is higher than what the calls have counted.
-- **Prices:** a batch counts at the full price, without the discount of the provider.
+- **Prices of batches:** a batch at OpenAI or Anthropic counts at half of the list price, as they document it, with the tokens of the cache. Cached tokens cost as much as other input in batches of OpenAI models for which it lists no other price, such as `gpt-4o`. The full price counts at another base URL, for a model whose price is unknown, and with all other providers. A price in `customPricing` counts as it is, without the discount. An adapter of your own can have a `pricing(model)`. A copy such as `{ ...openaiAdapter, submit }` has the discount too, so add `pricing: undefined` if your `submit` sends ordinary requests.
+- **Tokens from a cache** and tokens written to it have their own prices, if the price list has them and the answer tells them apart. What Claude keeps for an hour costs twice the price of the input, or `cacheWrite1hInputPricePerMillion` of your own.
+- **Faster tiers and regions** cost more than the list price, and a budget counts that where the answer or the request tells it: fast mode of Claude and OpenAI (`priority` there too), `inference_geo: 'us'` of Claude, and the addresses of OpenAI for a region, such as `https://eu.api.openai.com/v1`, in the settings of `ai-providers`. A price in `customPricing` counts as it is. For `recordUsage()`, `cacheTokens()` has them as `serviceTier` and `isRegional`.
+- **Where a cost budget can stop too late.** These are the cases we know:
+  - From GPT-5.6 on, tokens that OpenAI writes to its cache cost 1.25 times the input, or 2.5 times for 12 hours. `@ai-sdk/openai` 2, which `ai-providers` uses, does not report them, so outside of batches they count as other input. This holds for these models on Bedrock too.
+  - `@ai-sdk/amazon-bedrock` 3 does not say which tokens Claude keeps for an hour (`ttl: '1h'`), so they count at the price for 5 minutes, which is 37.5% lower.
+  - A model that you create yourself with `@ai-sdk/openai` and the address of a region counts at the list price. For models from March 5, 2026 on, OpenAI charges 10% more there.
+  - With the Chat Completions API of OpenAI, `@ai-sdk/openai` 2 does not report the tier. A budget counts fast mode only if the request asks for it, not if only the settings of the project do.
+  - OpenAI charges 10% more with FedRAMP and 40% more with Private Inference. The Priority tier costs up to 2 times the price at Google, and more than the price on Bedrock too. On Microsoft Foundry, Claude costs 10% more in a US data zone. A budget does not see any of these, so they count at the list price.
+  - A `-fast` model of Claude on Microsoft Foundry has no known price, so that of an unknown model counts, with a warning.
+  - A stream that breaks off at the address of a region counts without the 10%, because the usage comes at its end.
+  - A stream that breaks off counts a faster tier or a region only if its request asks for it, and not with a provider name of your own for Claude.
+  - Fees that are not for tokens do not count, such as those for each web search and for the time that Gemini keeps a cache.
+  - Audio tokens count at the price of text. For many models, they cost more.
+  - For all of them, set a lower `maxCost`, or a higher price in `customPricing`.
+- **Flex prices** of OpenAI, Google and Bedrock are half of the list price. A budget counts the full price for them, so it can stop too early.
+- **On Workers AI**, cached tokens have their own price only in a batch. In other calls they count as other input, so a budget can stop too early.
 - **In a Cloudflare Worker**, this package needs the compatibility flag `nodejs_compat`. In another runtime without `AsyncLocalStorage`, `withBudget()` warns once and counts only what you record.
 
 ```typescript

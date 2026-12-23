@@ -35,6 +35,7 @@ import {
   type BatchStatus,
   type BatchSubmitResult,
 } from './provider.js'
+import { batchPricing } from '../model-pricing.js'
 import { claudeOutputTokens } from './output-tokens.js'
 
 // ============================================================================
@@ -213,6 +214,12 @@ function toBatchJob(batch: AnthropicBatch, totalItemsHint?: number): BatchJob {
 
 const anthropicAdapter: BatchAdapter = {
   acceptedId: /^[a-zA-Z0-9_-]{1,64}$/,
+
+  // Another address can be another host, whose prices are not known
+  pricing: (model) =>
+    new URL(anthropicBaseUrl).origin === ANTHROPIC_ORIGIN
+      ? batchPricing('anthropic', model)
+      : undefined,
 
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const model = options.model || DEFAULT_BATCH_MODELS.anthropic

@@ -34,7 +34,7 @@ const documents: Document[] = [
   {
     id: 'doc-2',
     content:
-      'The library supports batch processing with 50% cost savings through provider batch APIs. Use createBatch() to process large workloads efficiently.',
+      'The library supports batch processing with 50% cost savings through the batch APIs of OpenAI and Anthropic. Use createBatch() to process large workloads efficiently.',
   },
   {
     id: 'doc-3',
