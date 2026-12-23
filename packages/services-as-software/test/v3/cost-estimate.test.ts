@@ -31,6 +31,15 @@ describe('estimateCostFromSteps', () => {
 })
 
 describe('estimateCostFromUsage', () => {
+  it('charges the tokens from a cache at their own price', () => {
+    const usage = {
+      inputTokens: 100_000,
+      inputTokenDetails: { noCacheTokens: 20_000, cacheReadTokens: 80_000, cacheWriteTokens: 0 },
+      outputTokens: 0,
+    }
+    expect(estimateCostFromUsage(usage, 'anthropic/claude-opus-4.5')).toBeCloseTo(0.14, 9)
+  })
+
   it.each(['anthropic/claude-opus-4.5', 'openai/gpt-4o-mini', 'deepseek/deepseek-chat'])(
     'uses the catalog price of %s',
     (id) => {

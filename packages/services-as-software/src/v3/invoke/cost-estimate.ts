@@ -76,6 +76,8 @@ function warnUnknownModelOnce(model: string, assumed?: string): void {
  *   - An amount in `providerMetadata` that the provider charged, as OpenRouter reports it → that amount.
  *   - Known model (see `findModelPricing` in `ai-functions`)
  *     → its price.
+ *   - Tokens read from a cache → their own price if the list has one, else that of the input. Tokens
+ *     written to a cache → the price of the input, although some providers charge more.
  *   - A part of a name, such as `gpt-6` → the price that `findModelPricing` assumes, with a one-time
  *     `console.warn` per name.
  *   - Unknown model → Sonnet rates ($3/M input, $15/M output) with a one-time
@@ -101,7 +103,11 @@ export function estimateCostFromUsage(
   if (!usage || typeof usage !== 'object') {
     return 0.001
   }
-  const u = usage as { inputTokens?: number; outputTokens?: number }
+  const u = usage as {
+    inputTokens?: number
+    inputTokenDetails?: { cacheReadTokens?: number }
+    outputTokens?: number
+  }
   const inT = typeof u.inputTokens === 'number' ? u.inputTokens : 0
   const outT = typeof u.outputTokens === 'number' ? u.outputTokens : 0
   if (inT === 0 && outT === 0) {
@@ -117,7 +123,13 @@ export function estimateCostFromUsage(
     warnUnknownModelOnce(name, pricing.assumedModel)
   }
   const tracker = new BudgetTracker({ customPricing: { [name]: pricing } })
-  tracker.recordUsage({ inputTokens: inT, outputTokens: outT, model: name })
+  tracker.recordUsage({
+    inputTokens: inT,
+    // Not `cachedInputTokens`: before AI SDK 6, `inputTokens` did not always include them
+    cachedInputTokens: u.inputTokenDetails?.cacheReadTokens,
+    outputTokens: outT,
+    model: name,
+  })
   return tracker.getTotalCost()
 }
 
