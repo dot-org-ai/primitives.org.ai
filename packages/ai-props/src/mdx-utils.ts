@@ -8,6 +8,7 @@
 
 import { stableText } from 'ai-functions/stable-text'
 import { DEFAULT_MODEL } from './cache.js'
+import { HeldPage, maskCode } from './mdx-code.js'
 import { MAX_YAML_DEPTH, plainValue, readFlow, readQuoted } from './yaml-flow.js'
 import type { MDXParseError } from './mdx-types.js'
 
@@ -55,14 +56,21 @@ function pageText(value: unknown): string {
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 
-/** Puts the values of the frontmatter in the places with their names, such as `{title}` */
-export function fillFrontmatter(text: string, frontmatter: Record<string, unknown>): string {
-  let filled = text
-  for (const [name, value] of Object.entries(frontmatter)) {
-    // By a function, because `$&` in a value is no reference to the place
-    filled = filled.replaceAll(`{${name}}`, () => pageText(value))
+/**
+ * Puts the values of the frontmatter in the places with their names, such as `{title}`, but not in code
+ *
+ * @returns The page with marks for its code. Call `restore()` when the rest is rendered.
+ */
+export function fillFrontmatter(body: string, frontmatter: Record<string, unknown>): HeldPage {
+  const fill = (text: string) => {
+    let filled = text
+    for (const [name, value] of Object.entries(frontmatter)) {
+      // By a function, because `$&` in a value is no reference to the place
+      filled = filled.replaceAll(`{${name}}`, () => pageText(value))
+    }
+    return filled
   }
-  return filled
+  return new HeldPage(body, fill, (name) => Object.hasOwn(frontmatter, name))
 }
 
 /**
@@ -202,6 +210,7 @@ class YAMLReader {
       result[pair.key] = this.isEmpty(pair.value, indent, 'key')
         ? this.below(indent)
         : this.value(pair.value, indent)
+      if (/^[&!]/.test(pair.value)) this.skipList(indent)
     }
     this.depth--
     return result
@@ -330,6 +339,16 @@ class YAMLReader {
     return { indent: indentOf(line), text: line.trim() }
   }
 
+  /** Skips a list at the indent of its key. The key has an anchor or a tag, and so is not read. */
+  private skipList(indent: number): void {
+    while (
+      this.isDeeper(indent) ||
+      (this.at < this.lines.length && this.line().indent === indent && isItem(this.line().text))
+    ) {
+      this.goTo(this.at + 1)
+    }
+  }
+
   private isDeeper(indent: number): boolean {
     return this.at < this.lines.length && indentOf(this.lines[this.at]!) > indent
   }
@@ -408,9 +427,10 @@ export function parseYAMLValue(value: string): unknown {
  * Finds all PascalCase JSX component tags.
  *
  * @param content - MDX body content
+ * @param masked - The content without its code, if it is known
  * @returns Array of unique component names
  */
-export function extractComponents(content: string): string[] {
+export function extractComponents(content: string, masked = maskCode(content)): string[] {
   const components = new Set<string>()
 
   // Match JSX component tags (PascalCase)
@@ -419,7 +439,7 @@ export function extractComponents(content: string): string[] {
   const tagRegex = new RegExp(`<(${COMPONENT_NAME})(?:\\s|>|/)`, 'gu')
   let match
 
-  while ((match = tagRegex.exec(content)) !== null) {
+  while ((match = tagRegex.exec(masked)) !== null) {
     if (match[1]) {
       components.add(match[1])
     }
@@ -434,32 +454,34 @@ export function extractComponents(content: string): string[] {
  * Parses string props, expression props, and boolean props.
  *
  * @param tag - Component tag content (attributes portion)
+ * @param masked - The tag without the text of its strings, which is no name of a prop
  * @returns Props object
  */
-export function extractPropsFromTag(tag: string): Record<string, unknown> {
+export function extractPropsFromTag(tag: string, masked = tag): Record<string, unknown> {
   const props: Record<string, unknown> = {}
 
   // Extract string props: name="value"
   const stringPropRegex = /(?<!\w)(\w+)="([^"]*)"/g
   let match
 
-  while ((match = stringPropRegex.exec(tag)) !== null) {
+  while ((match = stringPropRegex.exec(masked)) !== null) {
     const name = match[1]
-    const value = match[2]
-    if (name !== undefined && value !== undefined) {
+    if (name !== undefined && match[2] !== undefined) {
       assertSafeKey(name, 'component props')
-      props[name] = value
+      const end = stringPropRegex.lastIndex - 1
+      props[name] = tag.slice(end - match[2].length, end)
     }
   }
 
   // Extract expression props: name={expression}
   const exprPropRegex = /(?<!\w)(\w+)=\{([^}]*)(\})?/g
-  while ((match = exprPropRegex.exec(tag)) !== null) {
+  while ((match = exprPropRegex.exec(masked)) !== null) {
     if (!match[3]) break // The text ends first
     const name = match[1]
-    const exprValue = match[2]
-    if (name !== undefined && exprValue !== undefined) {
+    if (name !== undefined && match[2] !== undefined) {
       assertSafeKey(name, 'component props')
+      const end = exprPropRegex.lastIndex - 1
+      const exprValue = tag.slice(end - match[2].length, end)
       try {
         // Try to parse as JSON
         props[name] = JSON.parse(exprValue)
@@ -481,7 +503,7 @@ export function extractPropsFromTag(tag: string): Record<string, unknown> {
 
   // Extract boolean props (word not followed by =)
   const booleanPropRegex = /\s([a-z][a-zA-Z0-9]*)(?=\s|>|\/|$)/g
-  while ((match = booleanPropRegex.exec(tag)) !== null) {
+  while ((match = booleanPropRegex.exec(masked)) !== null) {
     const name = match[1]
     // Only add if not already defined
     if (name !== undefined && !Object.hasOwn(props, name)) {
@@ -496,9 +518,13 @@ export function extractPropsFromTag(tag: string): Record<string, unknown> {
  * Extract component props from all components in MDX content
  *
  * @param content - MDX body content
+ * @param masked - The content without its code, if it is known
  * @returns Map of component names to their props
  */
-export function extractComponentProps(content: string): Record<string, Record<string, unknown>> {
+export function extractComponentProps(
+  content: string,
+  masked = maskCode(content)
+): Record<string, Record<string, unknown>> {
   const componentProps: Record<string, Record<string, unknown>> = {}
 
   // Match full component tags (including multi-line)
@@ -506,13 +532,14 @@ export function extractComponentProps(content: string): Record<string, Record<st
   let match
 
   // After the last `>` no tag ends, so nothing needs to look for the end of one
-  const tags = content.slice(0, content.lastIndexOf('>') + 1)
+  const tags = masked.slice(0, masked.lastIndexOf('>') + 1)
   while ((match = tagRegex.exec(tags)) !== null) {
     const componentName = match[1]
     const propsStr = match[2]
     if (componentName === undefined || propsStr === undefined) continue
 
-    const props = extractPropsFromTag(propsStr)
+    const start = match.index + 1 + componentName.length
+    const props = extractPropsFromTag(content.slice(start, start + propsStr.length), propsStr)
 
     if (Object.keys(props).length > 0) {
       // Merge with existing props for this component
@@ -529,15 +556,16 @@ export function extractComponentProps(content: string): Record<string, Record<st
  * Checks for unclosed tags and invalid prop syntax.
  *
  * @param content - MDX body content
+ * @param masked - The content without its code, if it is known
  * @throws MDXParseError if syntax is invalid
  */
-export function validateMDX(content: string): void {
+export function validateMDX(content: string, masked = maskCode(content)): void {
   // Check for incomplete tags at the end of content
   const tagStarts: Array<{ name: string; index: number }> = []
   const tagStartRegex = new RegExp(`<(${COMPONENT_NAME})`, 'gu')
   let match
 
-  while ((match = tagStartRegex.exec(content)) !== null) {
+  while ((match = tagStartRegex.exec(masked)) !== null) {
     const name = match[1]
     if (name !== undefined) {
       tagStarts.push({ name, index: match.index })
@@ -549,7 +577,7 @@ export function validateMDX(content: string): void {
     const start = tagStarts[i]
     if (!start) continue
     const endBound = tagStarts[i + 1]?.index ?? content.length
-    const tagContent = content.slice(start.index, endBound)
+    const tagContent = masked.slice(start.index, endBound)
 
     if (!tagContent.includes('>')) {
       throw createParseError(
@@ -561,17 +589,17 @@ export function validateMDX(content: string): void {
   }
 
   // Check for invalid prop syntax: prop=>
-  const invalidPropMatch = content.match(/(?<!\w)\w+=\s*>/)
+  const invalidPropMatch = masked.match(/(?<!\w)\w+=\s*>/)
   if (invalidPropMatch) {
-    const position = content.indexOf(invalidPropMatch[0])
-    throw createParseError('Invalid MDX syntax: incomplete prop value', content, position)
+    const { index } = invalidPropMatch
+    throw createParseError('Invalid MDX syntax: incomplete prop value', content, index)
   }
 
   // Validate matching open/close tags
   const allTagsRegex = new RegExp(`</?(${COMPONENT_NAME})[^]*?>`, 'gu')
   const tagMatches: Array<{ name: string; type: 'open' | 'close' | 'selfClose'; full: string }> = []
 
-  const complete = content.slice(0, content.lastIndexOf('>') + 1)
+  const complete = masked.slice(0, masked.lastIndexOf('>') + 1)
   while ((match = allTagsRegex.exec(complete)) !== null) {
     const full = match[0]
     const name = match[1]
@@ -651,7 +679,7 @@ export function replaceElements(
 export function serializeProps(props: Record<string, unknown>): string {
   return Object.entries(props)
     .map(([k, v]) => {
-      if (typeof v === 'string') {
+      if (typeof v === 'string' && !v.includes('"')) {
         return `${k}="${v}"`
       }
       return `${k}={${JSON.stringify(v)}}`

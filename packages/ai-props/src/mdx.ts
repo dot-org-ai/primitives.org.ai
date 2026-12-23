@@ -31,6 +31,7 @@ import {
   createParseError,
 } from './mdx-utils.js'
 import { extractMetadata, findThrowInExpression } from './mdx-metadata.js'
+import { maskCode } from './mdx-code.js'
 import { removeStatements } from './mdx-statements.js'
 
 // Re-export types from mdx-types.ts
@@ -398,6 +399,8 @@ export function cleanupMDXCache(): number {
 // Core Parsing Functions
 // ============================================================================
 
+const FRONTMATTER = /^---\n([\s\S]*?)\n---\n?/
+
 /**
  * Options for parsing MDX
  */
@@ -469,28 +472,27 @@ export function parseMDX(mdx: string, options?: ParseMDXOptions): ParsedMDX {
   let frontmatter: Record<string, unknown> = {}
 
   // Extract frontmatter
-  const frontmatterMatch = mdx.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/)
+  const frontmatterMatch = FRONTMATTER.exec(mdx)
   if (frontmatterMatch) {
     const yaml = frontmatterMatch[1]
-    const rest = frontmatterMatch[2]
     if (yaml !== undefined) {
       frontmatter = parseYAML(yaml)
     }
-    if (rest !== undefined) {
-      body = rest
-    }
+    body = mdx.slice(frontmatterMatch[0].length)
   }
+
+  const masked = maskCode(body)
 
   // Validate MDX syntax (only if there's content)
   if (body.trim()) {
-    validateMDX(body)
+    validateMDX(body, masked)
   }
 
   // Extract components
-  const components = extractComponents(body)
+  const components = extractComponents(body, masked)
 
   // Extract component props
-  const componentProps = extractComponentProps(body)
+  const componentProps = extractComponentProps(body, masked)
 
   const result: ParsedMDX = {
     content: mdx,
@@ -535,7 +537,8 @@ export function extractComponentSchemas(mdx: string): ComponentSchemas {
   let match
 
   // After the last `>` no tag ends, so nothing needs to look for the end of one
-  const tags = mdx.slice(0, mdx.lastIndexOf('>') + 1)
+  const masked = maskCode(mdx, FRONTMATTER.exec(mdx)?.[0].length)
+  const tags = masked.slice(0, masked.lastIndexOf('>') + 1)
   while ((match = tagRegex.exec(tags)) !== null) {
     const componentName = match[1]
     const propsStr = match[2]
@@ -559,7 +562,8 @@ export function extractComponentSchemas(mdx: string): ComponentSchemas {
         const start = propRegex.lastIndex
         const end = start <= lastBrace ? propsStr.indexOf('}', start) : -1
         if (end >= 0) {
-          exprValue = propsStr.slice(start, end)
+          const tagStart = match.index + 1 + componentName.length
+          exprValue = mdx.slice(tagStart + start, tagStart + end)
           propRegex.lastIndex = end + 1
         }
       }
@@ -731,6 +735,40 @@ export function createMDXPropsGenerator(options: MDXPropsGeneratorOptions): MDXP
 // Rendering Functions
 // ============================================================================
 
+/** Fills in the values of the frontmatter and renders each component. Code stays as it is written. */
+function renderComponents(
+  parsed: ParsedMDX,
+  propsOf: (name: string) => Record<string, unknown>,
+  components: NonNullable<RenderMDXOptions['components']>
+): string {
+  const page = fillFrontmatter(parsed.body, parsed.frontmatter)
+  let output = page.text
+
+  for (const name of parsed.components) {
+    const props = propsOf(name)
+    const renderer = components[name]
+
+    if (renderer) {
+      // Use custom renderer
+      // The text of a string in the page is not rendered again
+      const strings = Object.values(parsed.componentProps[name] ?? {})
+      output = replaceSelfClosing(output, name, () => page.holdStrings(renderer(props), strings))
+      output = replaceElements(output, name, (held) =>
+        page.holdStrings(
+          page.renderChildren(held, (children) => renderer({ ...props, children })),
+          strings
+        )
+      )
+    } else {
+      // Default: inject props into the self-closing tags. The text of a prop is not rendered again.
+      const tag = page.hold(`<${name} ${serializeProps(props)} />`)
+      output = replaceSelfClosing(output, name, () => tag)
+    }
+  }
+
+  return page.restore(output)
+}
+
 /**
  * Render MDX with injected props
  *
@@ -778,30 +816,7 @@ export async function renderMDXWithProps(
     }
   }
 
-  // Simple renderer that replaces components with their rendered output
-  let output = fillFrontmatter(parsed.body, parsed.frontmatter)
-
-  // Render components
-  for (const componentName of parsed.components) {
-    const componentProps = componentPropsMap[componentName] || {}
-    const renderer = components[componentName]
-
-    if (renderer) {
-      // Use custom renderer
-      output = replaceSelfClosing(output, componentName, () => renderer(componentProps))
-      output = replaceElements(output, componentName, (children) => {
-        return renderer({ ...componentProps, children })
-      })
-    } else {
-      // Default: inject props into the tag
-      const propsStr = serializeProps(componentProps)
-
-      // For self-closing tags, inject props
-      output = replaceSelfClosing(output, componentName, () => {
-        return `<${componentName} ${propsStr} />`
-      })
-    }
-  }
+  const output = renderComponents(parsed, (name) => componentPropsMap[name] || {}, components)
 
   if (stream) {
     // Return as a ReadableStream
@@ -936,29 +951,11 @@ export async function compileMDX(
   const compiled: CompiledMDXFunction = (props: Record<string, Record<string, unknown>>) => {
     // Parse is cached, so this is fast
     const parsed = parseMDX(cleanMdx)
-    let output = fillFrontmatter(parsed.body, parsed.frontmatter)
-
-    // Render components
-    for (const componentName of parsed.components) {
-      const componentProps = props[componentName] || parsed.componentProps[componentName] || {}
-      const renderer = components[componentName]
-
-      if (renderer) {
-        output = replaceSelfClosing(output, componentName, () => renderer(componentProps))
-        output = replaceElements(output, componentName, (children) => {
-          return renderer({ ...componentProps, children })
-        })
-      } else {
-        // Default: inject props
-        const propsStr = serializeProps(componentProps)
-
-        output = replaceSelfClosing(output, componentName, () => {
-          return `<${componentName} ${propsStr} />`
-        })
-      }
-    }
-
-    return output
+    return renderComponents(
+      parsed,
+      (name) => props[name] || parsed.componentProps[name] || {},
+      components
+    )
   }
 
   // Attach metadata if found

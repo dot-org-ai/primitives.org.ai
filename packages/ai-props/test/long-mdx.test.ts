@@ -3,6 +3,7 @@ import { expectFast } from '../../digital-workers/test/support/speed.js'
 import { extractComponentSchemas, renderMDXWithProps } from '../src/mdx.js'
 import { extractMetadata, findThrowInExpression } from '../src/mdx-metadata.js'
 import { removeStatements } from '../src/mdx-statements.js'
+import { findCode } from '../src/mdx-code.js'
 import { extractComponentProps, parseYAML, validateMDX } from '../src/mdx-utils.js'
 
 const LENGTH = 200_000
@@ -85,6 +86,8 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
     parseYAML,
   ],
   ['many tags', (n) => parts(n, (i) => `a${i}: !b\n  c: 1\n`), parseYAML],
+  ['tags with a list', (n) => parts(n, (i) => `a${i}: !b\n- c: 1\n`), parseYAML],
+  ['long numbers', (n) => `a: ${'9'.repeat(n / 2)}\nb: ${'0'.repeat(n / 2)}x`, parseYAML],
   ['two quotes each', (n) => `a: '${"''".repeat(n / 4)}'\nb: '${"''".repeat(n / 4)}x`, parseYAML],
   ['many empty keys', (n) => parts(n, (i) => `a${i}:\n`), parseYAML],
 ])('reads %s in linear time', async (label, fill, read) => {
@@ -95,6 +98,44 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
       // Only the time counts
     }
   })
+})
+
+it.each<[string, (length: number) => string]>([
+  ['runs of backticks', (n) => parts(n, (i) => `${'`'.repeat(i % 600)} `)],
+  ['single backticks in paragraphs', (n) => 'a ` b\n\n'.repeat(n / 7)],
+  ['escaped backticks', (n) => '\\`'.repeat(n / 2)],
+  ['fences without an end', (n) => '- ```\n\n'.repeat(n / 7)],
+  ['longer and longer fences', (n) => parts(n, (i) => `${'~'.repeat(3 + (i % 500))}\n\n> `)],
+  ['open braces', (n) => '{'.repeat(n)],
+  ['open braces on lines', (n) => '{\n'.repeat(n / 2)],
+  ['closed braces on lines', (n) => `a\n${'{\n'.repeat(n / 4)}${'}\n'.repeat(n / 4)}`],
+  ['open templates', (n) => '{`'.repeat(n / 2)],
+  ['open substitutions', (n) => '{`${'.repeat(n / 4)],
+  ['strings without an end', (n) => `{${`="\\`.repeat(n / 3)}`],
+  ['strings in paragraphs', (n) => `{="a'b\n\n`.repeat(n / 8)],
+  ['comments without an end', (n) => '{/* '.repeat(n / 4)],
+  ['tags with open strings', (n) => `<A x="b' y='`.repeat(n / 11)],
+  ['tags with open values', (n) => '<A x={b '.repeat(n / 8)],
+  ['tags on lines', (n) => 'a\n<A\nx\n'.repeat(n / 7)],
+  ['tags with many blanks', (n) => `<A ${blanks(n / 2)}<${`/${blanks(100)}`.repeat(n / 202)}`],
+  ['deep quotes', (n) => `${'>'.repeat(n / 2)} \`\`\`\n${'>\n'.repeat(n / 4)}`],
+  ['deep lists', (n) => `${'- '.repeat(n / 4)}a\n${'  b\n'.repeat(n / 8)}`],
+  ['many lists', (n) => parts(n, (i) => `${blanks(i % 300)}- a\n`)],
+  ['markers and blanks', (n) => `-${blanks(n / 2)}\n>${blanks(n / 2)}x`],
+])('finds the code in %s in linear time', async (label, fill) => {
+  await expectFast(label, LENGTH, fill, (text) => findCode(text))
+})
+
+it('renders code in many children in linear time', async () => {
+  const render = (mdx: string) =>
+    renderMDXWithProps(mdx, {}, { components: { A: ({ children }) => `${children}!` } })
+  await expectFast('code', LENGTH, (n) => '<A>`<A>`</A>'.repeat(n / 12), render)
+  await expectFast(
+    'changed',
+    LENGTH,
+    (n) => `<A>${'`<A>` '.repeat(n / 6)}</A>`,
+    (mdx) => renderMDXWithProps(mdx, {}, { components: { A: () => '`<A'.repeat(mdx.length / 3) } })
+  )
 })
 
 it('renders many elements without an end in linear time', async () => {

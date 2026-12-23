@@ -353,8 +353,8 @@ questions:
 
 It reads:
 
-- objects and lists by indent or in brackets, in one another up to 100 deep, and so all of JSON
-- texts, numbers, `true` and `false`, and in brackets also `null` and `~`
+- objects and lists by indent or in brackets, in one another up to 100 deep, and so all of JSON but long numbers
+- texts, numbers, `.inf`, `.nan`, `true` and `false`, and in brackets also `null` and `~`
 - texts in quotes, also over several lines, with the escapes of YAML such as `\n`, `\"` and `\u00e9`
 - block texts with `|` and `>`
 - comments, also behind a value after a blank
@@ -363,10 +363,23 @@ It differs from YAML here:
 
 - `key:` without a value is `{}`, and `key: null` outside of brackets is the text `null`.
 - `key: #fff` is the text `#fff`, unless the value is in the lines below.
+- A whole number with more digits than a JavaScript number can hold, such as `9007199254740993`, stays a text with all its digits.
 - A text without quotes ends with its line, unless it is in brackets. A text cannot start in the line below its key.
-- Anchors, aliases, tags (`&a`, `*a`, `!!str`), dates and `? key` are not read. The value stays a text, and so does the whole list or object in brackets that has one in it. The lines below `a: &b` or `a: !!map` are left out.
+- Anchors, aliases, tags (`&a`, `*a`, `!!str`), dates and `? key` are not read. The value stays a text, and so does the whole list or object in brackets that has one in it. The lines below `a: &b` or `a: !!map` are left out, and so is a list at the indent of the key.
 
 `{tags}` in the page is the list as a text, `a,b,1,true`. An object is JSON there, also one in a list: `{author}` is `{"name":"Ann","links":["https://a.b/#c"]}`.
+
+### Code in a page
+
+As in MDX, a tag or a `{name}` in code is only text. It stays as it is written, and its component is not read or rendered. Code is:
+
+- a fence of ` ``` ` or `~~~`, also with an indent, in a list or in a quote. Without a closing fence it goes to the end of the page, list or quote.
+- a code span in one or more backticks
+- a string, a template literal or a comment in braces, such as `{"<Hero />"}`
+
+A `\<` or `\{` starts no tag or place either.
+
+In `<Link title="{title}">` the value is filled in, with `&quot;` for each `"` in it.
 
 ---
 
