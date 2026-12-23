@@ -1,7 +1,7 @@
 /** How the values in a template become text for the model */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AIPromise, ai, configure, decide, list, parseTemplate } from '../src/index.js'
-import { generateObject } from '../src/generate.js'
+import { generateObject, streamObject } from '../src/generate.js'
 
 vi.mock('../src/generate.js', () => ({
   generateObject: vi.fn(),
@@ -21,6 +21,13 @@ beforeEach(() => {
     requests.push(options as Request)
     const answer = { title: 'Dune', author: 'Frank', text: 'T', result: 'R', chosenIndex: 1, items }
     return { object: answer } as never
+  })
+  vi.mocked(streamObject).mockImplementation(async (options) => {
+    requests.push(options as Request)
+    const partialObjectStream = (async function* () {
+      yield { result: 'R' }
+    })()
+    return { partialObjectStream } as never
   })
 })
 const prompts = () => requests.map(({ prompt }) => prompt)
@@ -49,6 +56,14 @@ describe('a value with a text of its own', () => {
     x = this.#hidden
     y = 2
   }
+  class Tag {
+    apiKey = 's3cret'
+    constructor(private tag: unknown) {}
+    toJSON() {
+      return { tag: this.tag }
+    }
+  }
+  const twice = { x: 1 }
   /** Like the error of an HTTP client */
   const secret = 'Bearer s3cret'
   const requestError = Object.assign(new Error('bad thing', { cause: secret }), {
@@ -75,13 +90,21 @@ describe('a value with a text of its own', () => {
     ['a class with toString()', new Money(500), '$5'],
     ['an object with toString()', { c: 5, toString: () => 'five' }, 'five'],
     ['a Buffer', Buffer.from('text'), 'text'],
+    ['a toString() that throws', new Broken(), '[object Object]'],
+    ['a class without toString()', new Point(), '[object Object]'],
   ]
   const blocks: Case[] = [
-    ['a toString() that throws', new Broken(), 'size: 5'],
     ['an object without a prototype', bare, 'a: 1'],
     ['a Map', new Map([['a', new Money(500)]]), 'a: $5'],
     ['a Set', new Set(['a', new Money(500)]), '- a\n- $5'],
-    ['a class without toString()', new Point(), 'x: 1\ny: 2'],
+    ['a class with toJSON()', new Tag('new'), 'tag: new'],
+    ['others in a class with toJSON()', new Tag(new Point()), 'tag: "[object Object]"'],
+    ['a class in an array', [new Point(), new Tag('new')], '- "[object Object]"\n- tag: new'],
+    [
+      'the same object twice',
+      { a: twice, b: twice, c: [twice] },
+      'a:\n  x: 1\nb:\n  x: 1\nc:\n  - x: 1',
+    ],
     ['an Error in an array', [new TypeError('bad thing')], '- "TypeError: bad thing"'],
     ['an Error with secrets in an array', [requestError], '- "Error: bad thing"'],
     ['an Error in an object', { a: { b: requestError } }, 'a:\n  b: "Error: bad thing"'],
@@ -138,9 +161,14 @@ describe('an object that contains itself', () => {
     expect(prompts().filter((prompt) => prompt !== 'a book')).toEqual([])
   })
 
-  it('has a text without one', async () => {
-    await ai`about ${cyclic({})}`
-    expect(prompts()).toEqual(['about \n&a1\nname: loop\nlist:\n  - *a1'])
+  it('is an error without one too', async () => {
+    const map = new Map<unknown, unknown>()
+    map.set('self', map)
+    const item = { toJSON: () => item }
+    for (const value of [cyclic({}), map, item]) {
+      await expect(ai`about ${value}`.resolve()).rejects.toThrow(/contains itself/)
+    }
+    expect(prompts()).toEqual([])
   })
 
   it('is not one that has the same object twice', async () => {
@@ -246,11 +274,89 @@ describe('an object that can hold a login', () => {
     expect(JSON.stringify(requests)).not.toContain(secret)
   })
 
-  it('a Map that contains itself has a text', async () => {
-    const map = new Map<unknown, unknown>([['name', 'loop']])
-    map.set('self', map)
-    await ai`about ${map}`
-    expect(prompts()).toEqual(['about \n&a1\nname: loop\nself: *a1'])
+  it('with a text of its own is hidden inside others', async () => {
+    /** Like the headers of axios */
+    class AxiosHeaders {
+      authorization = secret
+      toString = () => 'authorization: ' + secret
+      toJSON = () => ({ authorization: secret })
+      get [Symbol.toStringTag]() {
+        return 'AxiosHeaders'
+      }
+    }
+    class Cookies extends Map<string, string> {}
+    const value = new AxiosHeaders()
+    await ai`about ${{ headers: value, list: [new Cookies([['session', secret]])] }}`
+    expect(prompts()).toEqual([
+      'about \nheaders: "[object AxiosHeaders]"\nlist:\n  - "[object Map]"',
+    ])
+  })
+})
+
+describe('an instance of a class with a secret', () => {
+  const secret = 's3cret'
+  class Client {
+    apiKey = secret
+  }
+  class Session {
+    constructor(public token: string) {}
+  }
+  class User {
+    name = 'Ann'
+    passwordHash = secret
+  }
+  class Database {
+    options = { apiKey: secret, connectionString: secret }
+  }
+  class Context {
+    env = { KEY: secret }
+    clients = new Map([['one', new Client()]])
+  }
+  const instances = [new Client(), new Session(secret), new User(), new Database(), new Context()]
+
+  it.each(instances.map((value) => [value.constructor.name, value]))(
+    '%s is never in a request',
+    async (_name, value) => {
+      const text = '[object Object]'
+      const values = [value, [value], { a: { value } }, new Map([[value, value]]), new Set([value])]
+      for (const each of values) {
+        await ai`about ${each}`
+        await ai`about ${{ title: book().title, each }}`
+        await ai`about ${each}`.stream()
+        await decide`fits ${each}`('a', 'b')
+        items = [each]
+        await list`a list`.map((item) => ai`about ${item} and ${each}`)
+        requests.push({ prompt: parseTemplate`about ${each}` })
+      }
+      const sent = prompts().filter((prompt) => !['a book', 'a list'].includes(prompt))
+      expect(sent).toHaveLength(values.length * 6)
+      for (const prompt of sent) expect(prompt).toContain(text)
+      expect(JSON.stringify(requests)).not.toContain(secret)
+    }
+  )
+
+  it('a copy of it is a plain object', async () => {
+    const { name } = new User()
+    await ai`about ${{ name }}`
+    expect(prompts()).toEqual(['about \nname: Ann'])
+  })
+})
+
+describe('a function in a value', () => {
+  it.each([
+    ['a plain object', { run: () => 1 }],
+    ['an array', [() => 1]],
+    ['a Map', new Map([['run', () => 1]])],
+    [
+      'a response of axios',
+      { data: 1, config: { transform: [() => 1], headers: { key: 's3cret' } } },
+    ],
+  ])('is a clear error in %s', async (_name, value) => {
+    await expect(ai`about ${value}`.resolve()).rejects.toThrow(/has a function in it/)
+    await expect(ai`about ${{ title: book().title, value }}`.resolve()).rejects.toThrow(
+      /has a function in it/
+    )
+    expect(prompts().filter((prompt) => prompt !== 'a book')).toEqual([])
   })
 })
 
@@ -266,6 +372,8 @@ describe('a promise where it cannot be filled in', () => {
     ['a key of a Map', (promise) => new Map([[promise, 1]])],
     ['a Set', (promise) => new Set([promise])],
     ['a class instance in an object', (promise) => ({ post: [new Post(promise)] })],
+    ['an instance in an instance', (promise) => new Post(new Post([{ promise }]))],
+    ['an object with a login', (promise) => Object.assign(new Post(promise), { headers: {} })],
     ['the answer of toJSON()', (promise) => ({ toJSON: () => ({ promise }) })],
   ]
 
