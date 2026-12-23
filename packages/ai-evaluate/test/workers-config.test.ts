@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { COMPATIBILITY_DATE } from '../src/shared.js'
+import nodeConfig from '../vitest.config.ts' // vitest.config.js is an old build of it
 import workersConfig, {
   WRANGLER_TEST_CONFIG_PATH,
   WORKERS_TEST_INCLUDE,
@@ -25,6 +26,11 @@ describe('vitest.workers.config', () => {
   it('only includes test/workers/**', () => {
     expect(workersConfig.test?.include).toEqual(WORKERS_TEST_INCLUDE)
     expect(WORKERS_TEST_INCLUDE.every((pattern) => pattern.startsWith('test/workers/'))).toBe(true)
+  })
+
+  it('leaves the live tests to `test:live`', () => {
+    expect(WORKERS_TEST_INCLUDE.join()).not.toContain('live')
+    expect(nodeConfig.test?.exclude).toContain('test/live/**')
   })
 
   it('keeps single-worker execution (resource exhaustion guard)', () => {

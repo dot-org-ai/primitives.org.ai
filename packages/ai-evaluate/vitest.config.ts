@@ -2,10 +2,12 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
 
 const source = (file: string) => fileURLToPath(new URL(`./src/${file}`, import.meta.url))
+const test = (file: string) => fileURLToPath(new URL(`./test/${file}`, import.meta.url))
 
 /**
  * Node-pool vitest config. Tests under `test/workers/**` run inside workerd
- * via `vitest.workers.config.ts` and are excluded here.
+ * via `vitest.workers.config.ts` and are excluded here. So are the tests in
+ * `test/live`, which need the internet (`vitest.live.config.ts`).
  */
 export default defineConfig({
   resolve: {
@@ -13,6 +15,8 @@ export default defineConfig({
     alias: [
       { find: /^ai-evaluate$/, replacement: source('index.ts') },
       { find: /^ai-evaluate\/worker$/, replacement: source('worker.ts') },
+      // The same Miniflare, without a way to other machines
+      { find: /^miniflare$/, replacement: test('support/offline-miniflare.ts') },
     ],
   },
   test: {
@@ -24,7 +28,8 @@ export default defineConfig({
     globals: false,
     environment: 'node',
     include: ['test/**/*.test.ts'],
-    exclude: ['test/workers/**', '**/node_modules/**'],
+    exclude: ['test/workers/**', 'test/live/**', '**/node_modules/**'],
+    setupFiles: ['./test/support/offline.ts'],
     testTimeout: 30000, // Allow time for Miniflare startup
     // `@cloudflare/codemode` imports `cloudflare:workers` at load; run it
     // through Vite so test/codemode.test.ts can mock that module for Node.

@@ -76,12 +76,23 @@ logic use a fixture model. A test that judges a real model is skipped, and its n
 Forward Fuzzy (~>) with Real AI Gateway [skipped: set AI_LIVE_TESTS=true to call a real model]
 ```
 
-The digital-workers and digital-tools suites refuse `fetch()` to other machines. A test that tries
+The digital-workers, digital-tools and ai-evaluate suites refuse `fetch()` to other machines. A test that tries
 fails with the address in the message, also when it ignores the error or does not wait for the
 answer. A call that starts after its test has ended, such as one from a timer, is refused too, but
 it fails the test that runs then, or none after the last test of a file. So wait in a test for the
 work that it starts. The guard is `packages/config/testing/refuse-network.ts`; a package turns it on
 in a Vitest setup file.
+
+ai-evaluate has the same guard, and a second one for the code that it runs in sandboxes, which have a
+`fetch()` of their own: `test/support/offline-worker.ts` is the outbound service of every runtime
+that a test starts. Programs that a test starts, as in `test/node-exit.test.ts`, have no guard. A test
+that needs packages calls `servePackages()` of `test/support/packages.ts`. It answers for
+the npm registry and esm.sh with small packages written for the tests, and lists the addresses that
+were asked for. After a change to it, compare it with the real services:
+
+```bash
+pnpm --filter ai-evaluate test:live    # Needs the internet, but no credentials
+```
 
 ### Live Model Tests
 
