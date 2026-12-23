@@ -4,7 +4,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ProviderServiceCore } from '../src/worker.js'
+import { cloudflareLanguageModel } from '../src/providers/cloudflare.js'
 import { createRegistry, type ProviderConfig, type ProviderId } from '../src/registry.js'
+import { sameHostFetch } from '../src/same-host-fetch.js'
 
 const VARIABLES = {
   openai: 'OPENAI_API_KEY',
@@ -143,6 +146,65 @@ describe('a redirect', () => {
     await call('openai', gateway)
     expect(sent[1]).toMatchObject({ method: 'GET', body: null })
   })
+
+  // The table of the fetch standard
+  it.each([
+    [301, 'POST', 'GET'],
+    [302, 'post', 'GET'],
+    [301, 'PUT', 'PUT'],
+    [302, 'DELETE', 'DELETE'],
+    [303, 'PUT', 'GET'],
+    [303, 'HEAD', 'HEAD'],
+    [307, 'POST', 'POST'],
+    [308, 'PUT', 'PUT'],
+  ])('with status %i turns %s into %s', async (status, method, next) => {
+    redirect = { status, location: '/next' }
+    const body = method === 'HEAD' ? null : 'text'
+    const headers = { 'x-api-key': 'made-up', 'content-type': 'text/plain' }
+    await sameHostFetch('https://api.example.com/', { method, body, headers })
+    expect(sent[1]).toMatchObject({ method: next, headers: { 'x-api-key': 'made-up' } })
+    expect(sent[1]!.body).toBe(next === 'GET' ? null : body)
+    expect('content-type' in sent[1]!.headers).toBe(next !== 'GET')
+  })
+
+  it('keeps the method, headers and body of a Request', async () => {
+    redirect = { status: 307, location: '/next' }
+    await sameHostFetch(
+      new Request('https://api.example.com/', {
+        method: 'PUT',
+        headers: { 'x-api-key': 'made-up' },
+        body: 'text',
+      })
+    )
+    expect(sent.map(({ url }) => url)).toEqual([
+      'https://api.example.com/',
+      'https://api.example.com/next',
+    ])
+    for (const { method, headers, body } of sent) {
+      expect({ method, key: headers['x-api-key'] }).toEqual({ method: 'PUT', key: 'made-up' })
+      expect(await new Response(body as BodyInit).text()).toBe('text')
+    }
+  })
+
+  it('cannot send a stream again, and says so', async () => {
+    redirect = { status: 307, location: '/next' }
+    const body = new Response('text').body
+    await expect(
+      sameHostFetch('https://api.example.com/', { method: 'POST', body })
+    ).rejects.toThrow(/api\.example\.com redirects.*stream/)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('in a browser is refused, as a browser does not say where to', async () => {
+    const hidden = Object.defineProperties(new Response(), {
+      type: { value: 'opaqueredirect' },
+      status: { value: 0 },
+    })
+    vi.stubGlobal('fetch', async () => hidden)
+    await expect(sameHostFetch('https://api.example.com/')).rejects.toThrow(
+      /api\.example\.com redirects.*browser/
+    )
+  })
 })
 
 describe('a blank key', () => {
@@ -167,6 +229,56 @@ describe('a blank key', () => {
     expect(Object.values(sent[0]!.headers).join()).toContain(`made-up-${provider}`)
   })
 
+  /** A blank key for your own server, which must not get the real one */
+  const OWN_SERVERS: [string, (provider: ProviderId) => ProviderConfig][] = [
+    ['a base URL', (provider) => ({ baseUrls: { [provider]: 'http://localhost:1234/v1' } })],
+    ['a gateway without a token', () => ({ gatewayUrl: GATEWAY })],
+    ['llm.do', () => ({ useWebSocket: true, gatewayToken: TOKEN, llmUrl: 'ws://localhost:1/ws' })],
+  ]
+  describe.each(OWN_SERVERS)('in the config with %s', (_, server) => {
+    it.each([
+      ['openai', 'openaiApiKey'],
+      ['anthropic', 'anthropicApiKey'],
+      ['google', 'googleApiKey'],
+      ['cloudflare', 'cloudflareApiToken'],
+    ] as const)('of %s does not give way to the variable', async (provider, setting) => {
+      for (const blank of ['', ' ']) {
+        const kind = provider === 'cloudflare' ? 'embedding' : 'chat'
+        const error = await call(provider, { ...server(provider), [setting]: blank }, kind)
+        expect(sent).toEqual([])
+        expect(error.message).toContain(VARIABLES[provider])
+        expect(error.message).toContain(setting)
+      }
+    })
+  })
+
+  it.each(OWN_SERVERS.slice(0, 2))(
+    'in the config with %s of openrouter does not give way to the variable',
+    async (_, server) => {
+      const error = await call('openrouter', { ...server('openrouter'), openrouterApiKey: '' })
+      expect(sent).toEqual([])
+      expect(error.message).toContain('openrouterApiKey')
+      expect(error.message).toContain('`none`')
+    }
+  )
+
+  it.each([
+    ['openai', 'openaiApiKey', 'OPENAI_BASE_URL'],
+    ['anthropic', 'anthropicApiKey', 'ANTHROPIC_BASE_URL'],
+  ] as const)('of %s stays blank with %s and %s', async (provider, setting, variable) => {
+    vi.stubEnv(variable, 'http://localhost:1234/v1')
+    await call(provider, { [setting]: '' })
+    expect(sent).toEqual([])
+  })
+
+  it('names the way out for a server without keys', async () => {
+    const config = { baseUrls: { openai: 'http://localhost:1234/v1' } }
+    const error = await call('openai', { ...config, openaiApiKey: '' })
+    expect(error.message).toContain('`none`')
+    await call('openai', { ...config, openaiApiKey: 'none' })
+    expect(sent[0]!.headers['authorization']).toBe('Bearer none')
+  })
+
   it('of Google gives way to its other variable', async () => {
     vi.stubEnv('GOOGLE_GENERATIVE_AI_API_KEY', ' ')
     vi.stubEnv('GOOGLE_AI_API_KEY', 'made-up-other')
@@ -187,10 +299,56 @@ describe('a blank key', () => {
     expect(sent[0]!.url).toContain('gateway.example.com')
     expect(sent[0]!.headers['authorization']).toContain('MADEUPAWSID')
   })
+})
 
-  it('as the gateway token is no token, so the gateway gets the key of the provider', async () => {
-    await call('openai', { ...gateway, gatewayToken: ' ' })
-    expect(sent[0]!.headers).toMatchObject({ authorization: 'Bearer made-up-openai' })
+describe('a gateway token of blanks', () => {
+  const calls: [ProviderId, 'chat' | 'embedding'][] = [
+    ['openai', 'chat'],
+    ['anthropic', 'chat'],
+    ['google', 'chat'],
+    ['openrouter', 'chat'],
+    ['cloudflare', 'embedding'],
+  ]
+  it.each(calls)('stops %s, so the gateway gets no key of it', async (provider, kind) => {
+    vi.stubEnv('AI_GATEWAY_TOKEN', 'made-up-other')
+    const error = await call(provider, { ...gateway, gatewayToken: ' ' }, kind)
+    expect(sent).toEqual([])
+    expect(error.message).toContain('gatewayToken')
+    expect(error.message).toContain('AI_GATEWAY_TOKEN')
+  })
+
+  it('in the variable stops the call too', async () => {
+    vi.stubEnv('AI_GATEWAY_URL', GATEWAY)
+    vi.stubEnv('AI_GATEWAY_TOKEN', '\n')
+    await call('openai')
+    expect(sent).toEqual([])
+  })
+
+  it('gives way to DO_TOKEN', async () => {
+    vi.stubEnv('AI_GATEWAY_URL', GATEWAY)
+    vi.stubEnv('AI_GATEWAY_TOKEN', ' ')
+    vi.stubEnv('DO_TOKEN', TOKEN)
+    await call('openai')
+    expect(sent[0]!.headers['cf-aig-authorization']).toBe(`Bearer ${TOKEN}`)
+  })
+
+  it('gives way to DO_TOKEN in the worker', async () => {
+    const env = { AI_GATEWAY_URL: GATEWAY, AI_GATEWAY_TOKEN: ' ', DO_TOKEN: TOKEN }
+    const model = (await new ProviderServiceCore(env).model('openai:some-model')) as any
+    const prompt = [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }]
+    await expect(model.doGenerate({ prompt })).rejects.toThrow()
+    expect(sent[0]!.headers['cf-aig-authorization']).toBe(`Bearer ${TOKEN}`)
+  })
+
+  it('does not stop a call that goes past the gateway', async () => {
+    await call('openai', { gatewayToken: ' ' })
+    expect(sent).toHaveLength(1)
+  })
+
+  // `AI_GATEWAY_TOKEN=` is how a .env file turns the token off
+  it('is not the same as an empty one, which means a gateway without a token', async () => {
+    await call('openai', { ...gateway, gatewayToken: '' })
+    expect(sent[0]!.headers['authorization']).toBe('Bearer made-up-openai')
     expect(sent[0]!.headers).not.toHaveProperty('cf-aig-authorization')
   })
 })
@@ -201,6 +359,31 @@ describe('Cloudflare with a gateway token', () => {
     expect(new URL(sent[0]!.url).host).toBe('api.cloudflare.com')
     expect(sent[0]!.headers['authorization']).toBe('Bearer made-up-cloudflare')
     expect(sent[0]!.headers).not.toHaveProperty('cf-aig-authorization')
+  })
+
+  const CF_GATEWAY = 'https://gateway.ai.cloudflare.com/v1/account/name'
+
+  it.each([
+    ['gets the token of a gateway at Cloudflare', CF_GATEWAY, `Bearer ${TOKEN}`],
+    ['does not get the token of a gateway elsewhere', GATEWAY, undefined],
+  ])('CLOUDFLARE_AI_GATEWAY %s', async (_, gatewayUrl, expected) => {
+    vi.stubEnv('CLOUDFLARE_AI_GATEWAY', 'name')
+    await call('cloudflare', { gatewayUrl, gatewayToken: TOKEN })
+    expect(sent[0]!.url).toContain(`${CF_GATEWAY}/workers-ai/v1/`)
+    expect(sent[0]!.headers['authorization']).toBe('Bearer made-up-cloudflare')
+    expect(sent[0]!.headers['cf-aig-authorization']).toBe(expected)
+  })
+
+  it('a language model without the registry takes the gateway token', async () => {
+    const model = (await cloudflareLanguageModel('some-model', {
+      gateway: 'name',
+      gatewayToken: TOKEN,
+    })) as any
+    redirect = { status: 307, location: 'https://other.example.com/' }
+    const prompt = [{ role: 'user', content: [{ type: 'text', text: 'Hello' }] }]
+    await expect(model.doGenerate({ prompt })).rejects.toThrow('other.example.com')
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.headers['cf-aig-authorization']).toBe(`Bearer ${TOKEN}`)
   })
 
   it('an embedding model asks the gateway for the model, with both tokens', async () => {
