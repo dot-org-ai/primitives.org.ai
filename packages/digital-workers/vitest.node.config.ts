@@ -12,6 +12,7 @@ export const nodeTests = [
 
 export default defineConfig({
   test: {
+    setupFiles: ['./test/support/offline.ts'],
     include: nodeTests,
     testTimeout: 120_000,
   },
