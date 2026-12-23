@@ -11,9 +11,12 @@
  */
 const CHANGES_ADDRESS = /(^|[/:])\s*\.{1,2}\s*($|[/:])|[\\?#%]|\p{Cc}/u
 
+/** Whether a text could change the address of a request in which it is a part of the path */
+export const changesAddress = (text: string): boolean => CHANGES_ADDRESS.test(text)
+
 /** Gives back the name of a model, or throws if it could change the address of a request */
 export function checkModelName(model: string): string {
-  if (CHANGES_ADDRESS.test(model)) {
+  if (changesAddress(model)) {
     throw new Error(
       `${JSON.stringify(
         model

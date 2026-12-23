@@ -19,6 +19,7 @@ import { schema as convertSchema } from '../schema.js'
 import {
   DEFAULT_BATCH_MODELS,
   modelOf,
+  checkBatchId,
   pollUntilComplete,
   registerBatchAdapter,
   checkAnswer,
@@ -168,7 +169,7 @@ async function fetchResults(batchId: string, resultsUrl: string): Promise<Respon
   if (origin !== new URL(anthropicBaseUrl).origin) {
     if (origin !== ANTHROPIC_ORIGIN) return fetch(resultsUrl)
     // Through a proxy the answer can still have Anthropic's own address
-    url = `${anthropicBaseUrl}/messages/batches/${batchId}/results`
+    url = `${anthropicBaseUrl}/messages/batches/${checkBatchId(batchId)}/results`
   }
   const response = await fetch(url, { headers: anthropicHeaders(), redirect: 'manual' })
   const location =
@@ -262,12 +263,15 @@ const anthropicAdapter: BatchAdapter = {
   },
 
   async getStatus(batchId: string): Promise<BatchJob> {
-    const batch = await anthropicRequest<AnthropicBatch>('GET', `/messages/batches/${batchId}`)
+    const batch = await anthropicRequest<AnthropicBatch>(
+      'GET',
+      `/messages/batches/${checkBatchId(batchId)}`
+    )
     return toBatchJob(batch)
   },
 
   async cancel(batchId: string): Promise<void> {
-    await anthropicRequest('POST', `/messages/batches/${batchId}/cancel`)
+    await anthropicRequest('POST', `/messages/batches/${checkBatchId(batchId)}/cancel`)
   },
 
   async getResults(batchId: string): Promise<BatchResult[]> {
@@ -277,7 +281,10 @@ const anthropicAdapter: BatchAdapter = {
       throw new Error(`Batch not complete. Status: ${status.status}`)
     }
 
-    const batch = await anthropicRequest<AnthropicBatch>('GET', `/messages/batches/${batchId}`)
+    const batch = await anthropicRequest<AnthropicBatch>(
+      'GET',
+      `/messages/batches/${checkBatchId(batchId)}`
+    )
     if (!batch.results_url) {
       throw new Error('No results URL available')
     }

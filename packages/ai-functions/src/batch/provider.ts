@@ -16,7 +16,7 @@
  */
 
 import { zodSchema } from 'ai'
-import { checkModelName, isOfSameGateway } from 'language-models/addresses'
+import { changesAddress, checkModelName, isOfSameGateway } from 'language-models/addresses'
 import type { ZodTypeAny } from 'zod'
 import { blockedError } from '../blocked-answer.js'
 import { NO_ANSWER } from '../batch-queue.js'
@@ -253,6 +253,14 @@ export function checkAnswer(
   }
   const cutOff = isFull ? CONTEXT_FULL : 'length'
   return { ...result, status: 'failed', error: cutOffMessage(maxTokens, cutOff), cutOff }
+}
+
+/** Gives back the ID of a batch, or throws if it is not one part of the address of a request */
+export function checkBatchId(id: string): string {
+  if (id.includes('/') || changesAddress(id)) {
+    throw new Error(`${JSON.stringify(id)} is not the ID of a batch, so no request was sent.`)
+  }
+  return id
 }
 
 /** The model of a batch. Throws if its name could change the address of a request. */

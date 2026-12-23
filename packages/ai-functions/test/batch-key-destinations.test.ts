@@ -112,6 +112,28 @@ describe('the token of AI_GATEWAY_URL', () => {
   })
 })
 
+it('a batch ID that is not one part of an address gets no request', async () => {
+  vi.stubEnv('OPENAI_API_KEY', KEY)
+  vi.stubEnv('ANTHROPIC_API_KEY', KEY)
+  configureAnthropic({ apiKey: KEY })
+  for (const adapter of [openaiAdapter, anthropicAdapter]) {
+    for (const id of ['..', '../x', 'x/y', 'x/../y', 'x\\y', 'x?y', 'x#y', 'x%2Fy', 'x\ny']) {
+      const message = 'is not the ID of a batch'
+      await expect(adapter.getStatus(id)).rejects.toThrow(message)
+      await expect(adapter.cancel(id)).rejects.toThrow(message)
+      await expect(adapter.getResults(id)).rejects.toThrow(message)
+      await expect(adapter.waitForCompletion(id)).rejects.toThrow(message)
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    fetchMock.mockImplementation(async () => new Response('stub', { status: 400 }))
+    for (const id of ['batch_68a1-x', 'msgbatch_01HkcTjaV5uDC8jWR4ZsDV8d']) {
+      await expect(adapter.getStatus(id)).rejects.toThrow('stub')
+      expect(fetchMock.mock.lastCall![0]).toMatch(new RegExp(`/batches/${id}$`))
+    }
+    fetchMock.mockReset()
+  }
+})
+
 describe('a name that would change the address', () => {
   const NAMES = [
     '../../../other/name/x',
