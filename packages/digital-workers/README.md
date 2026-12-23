@@ -293,7 +293,7 @@ To let a delegate answer, or the members of a group address, name each person in
 
 An email reply approves only when its first line holds a clear decision, such as "APPROVED", above the first sign of a quoted or forwarded message. The requester wrote the quoted text, so text below that sign can stop an approval but never give one. Ask people who reply below the quote to write their decision at the top.
 
-Show `result.notes` to a person before you act. They hold every other line of the reply that has no quote mark, including the greeting, mail headers and signature. One full copy of the request is left out. A condition with unusual words is not always recognized.
+Show `result.notes` to a person before you act. They hold every other line of the reply that has no quote mark, including the greeting, mail headers and signature. In an HTML reply, a quote mark is a quote element, not a typed ">". One full copy of the request is left out. A condition with unusual words is not always recognized.
 
 Some text that the approver did not type can stop an approval, and the request then stays pending so that you can ask again. Examples are a banner that the approver's mail system adds, such as "[EXTERNAL] Do not open links", and a word such as "not", "only" or "first" in a signature or in the description of a logo. The name of your own sender can do it too if it holds two such words, as in "First Half Capital". Send approval requests under a simpler name, such as "Half Capital".
 

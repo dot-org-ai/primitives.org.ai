@@ -46,6 +46,10 @@ a refusal: a name that is not known here, such as `&omicron;`, one that was enco
 Text whose inline style holds a backslash counts as hidden, because `d\69splay:none` hides text
 as `display:none` does.
 
+In an HTML reply, a line that starts with ">" outside a quote element is kept in `notes` and
+checked for conditions: `APPROVED<br>&gt; but not yet` no longer approves. In plain text, a line
+that starts with ">" is still read as a quote and left out.
+
 Request and notification emails now escape the keys and values of `context` and
 `metadata`, which were inserted into the HTML unchanged.
 
