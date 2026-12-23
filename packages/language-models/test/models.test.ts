@@ -322,6 +322,10 @@ describe('resolveWithProvider', () => {
     }
   })
 
+  it('routes gpt-4o to the standard model, not to the 64k output alpha', () => {
+    expect(resolveWithProvider('openai/gpt-4o').providerModelId).toBe('gpt-4o')
+  })
+
   it('handles unknown models gracefully', () => {
     const result = resolveWithProvider('unknown/model')
     expect(result.id).toBe('unknown/model')

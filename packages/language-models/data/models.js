@@ -17237,11 +17237,11 @@ export default [
       "web_search_options"
     ],
     "default_parameters": {},
-    "provider_model_id": "gpt-4o-64k-output-alpha",
+    "provider_model_id": "gpt-4o",
     "provider": "openai",
     "endpoint": {
       "baseUrl": "https://api.openai.com/v1",
-      "modelId": "gpt-4o-64k-output-alpha"
+      "modelId": "gpt-4o"
     }
   },
   {
