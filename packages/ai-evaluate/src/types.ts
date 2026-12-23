@@ -14,7 +14,7 @@ export interface SDKConfig {
   dbUrl?: string
   /** AI RPC URL (default: https://ai.do/rpc) */
   aiUrl?: string
-  /** Authentication token */
+  /** Authentication token. The code in the sandbox can read it: leave it out for code of others. */
   token?: string
   /** Default namespace for database operations */
   ns?: string
@@ -23,7 +23,10 @@ export interface SDKConfig {
    * Without it, `ai` and semantic search of a local SDK throw.
    */
   aiGatewayUrl?: string
-  /** Cloudflare AI Gateway authentication token */
+  /**
+   * Cloudflare AI Gateway authentication token. The code in the sandbox can read it: for code of
+   * others, leave it out, or give one that can do nothing else and has a limit.
+   */
   aiGatewayToken?: string
 }
 

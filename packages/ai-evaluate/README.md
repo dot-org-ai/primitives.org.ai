@@ -31,7 +31,7 @@ What if you could run any code with confidence?
 
 ## The Solution
 
-`ai-evaluate` runs untrusted code in V8 isolates with zero access to your system. No file system, and no network if you say `fetch: false`.
+`ai-evaluate` runs untrusted code in V8 isolates. It has no file system, no `process.env` of yours, and no network if you say `fetch: false`. It can read and use [what you give it](#what-the-code-can-read).
 
 ```typescript
 // Before: Dangerous eval
@@ -41,7 +41,7 @@ const result = eval(userCode) // Could do ANYTHING
 import { evaluate } from 'ai-evaluate'
 
 const result = await evaluate({ script: userCode, fetch: false }, env)
-// Runs in isolated V8 context, without network - your system is protected
+// Runs in an isolated V8 context, without network and without secrets
 ```
 
 ## Quick Start
@@ -317,6 +317,8 @@ With `sdk: true`, the script has its own `db`, `on`, `send`, `queue`, `actions`,
   AI Gateway, and throw without it. They also throw when the gateway fails or gives no usable answer.
   A login in the address (`https://user:password@…`) is refused, because it would not be sent: use
   `aiGatewayToken`. A redirect to another host is refused too, so set the final address.
+- The code in the sandbox can read `aiGatewayToken` and `token`: see
+  [What the code can read](#what-the-code-can-read).
 - `ai.classify()` throws when the model names none of the labels, or more than one.
 - `ai.extract()` throws when the answer is not JSON. It does not check the JSON against the schema.
 - `db.generate()` and `actor().send()` throw, because the local SDK does not have them.
@@ -978,6 +980,26 @@ console.log(result.value) // 7
 | Input Validation  | `validateOptions` rejects oversized sources, malformed `timeout` / `limits` / compatibility settings / `tails` / `dependencies` / `imports` before anything runs; `assertEvaluateResult` checks the worker's response shape                                                                                                                                               |
 | Dependencies      | `dependencies` come from the npm registry via `@cloudflare/worker-bundler` (esm.sh only as fallback); `imports` accept bare package names and http(s) URLs only (`file:` and other schemes are rejected)                                                                                                                                                                  |
 
+### What the code can read
+
+The code in the sandbox runs next to the clients of `sdk`, in the same scope. **Whatever you pass to
+`evaluate()`, it can read, and send away if it has network access:**
+
+- **The tokens of `sdk`: `aiGatewayToken` and `token`**, and the addresses `aiGatewayUrl` and `rpcUrl`.
+  This also holds for `sdk` of a REPL session.
+- **All values in `env` and `bindings`.** An RPC stub does not show its code, but the script can call
+  each of its methods.
+- **The text of `module`, `tests`, `script` and `modules`**, and the hosts of a `fetch` allowlist.
+- **The `test` binding of your Worker**, if there is one: it can call that service.
+- **What `outboundRpc` and the tools of `ai-evaluate/codemode` answer.**
+
+It does not get the environment variables of the Worker or the Node process that calls `evaluate()`,
+or the headers of a request there. `auth` of a REPL session is not passed on.
+
+For code that others wrote or that a model wrote, leave the tokens out. If the code needs `ai`, give a
+token of its own that can do nothing else, with a limit on what it can spend. For other secrets, pass
+an RPC stub in `bindings` that does only what the code may do.
+
 ### Network Access Control
 
 **Without the `fetch` option, a script can reach the network.** With
@@ -1140,7 +1162,7 @@ interface TestResult {
 
 ---
 
-**Stop worrying about untrusted code. Start building.**
+**Run untrusted code in a sandbox. Start building.**
 
 ```bash
 pnpm add ai-evaluate

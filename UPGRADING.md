@@ -193,6 +193,8 @@ Before version 2.6.0, and 3.1.0 of `ai-evaluate`, such a name could send a key t
 - `CLOUDFLARE_API_TOKEN`, if you use models of Cloudflare with `ai-providers`, also through `ai-functions`
 - the key of Google, if you use models of Google
 
+**Code in the sandbox of `ai-evaluate` can read the tokens in `sdk`,** `aiGatewayToken` and `token`, in each version up to 3.1.0, which came with 2.6.0. If you ran code of others or of a model with one of them, replace it. For such code leave the tokens out, or give one that can do nothing else and has a limit. See [what the code can read](./packages/ai-evaluate/README.md#what-the-code-can-read).
+
 **Next:** The release after 2.6.0 stops more ways in which a key could reach another host. Update to it first, then replace:
 
 - **`OPENAI_API_KEY`**
