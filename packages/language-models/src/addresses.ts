@@ -19,9 +19,9 @@ export function checkModelName(model: string): string {
   // An object could give another text later
   if (typeof model !== 'string' || changesAddress(model)) {
     throw new Error(
-      `${JSON.stringify(
-        model
-      )} is not the name of a model, so no request was sent. A name cannot have the parts . or .., a control character, or one of \\ ? # %.`
+      `${
+        typeof model === 'string' ? JSON.stringify(model) : `A value of the type ${typeof model}`
+      } is not the name of a model, so no request was sent. A name cannot have the parts . or .., a control character, or one of \\ ? # %.`
     )
   }
   return model

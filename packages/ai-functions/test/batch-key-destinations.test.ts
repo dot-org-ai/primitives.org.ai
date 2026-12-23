@@ -132,7 +132,7 @@ it('a batch ID that is not one part of an address gets no request', async () => 
   vi.stubEnv('ANTHROPIC_API_KEY', KEY)
   configureAnthropic({ apiKey: KEY })
   for (const adapter of [openaiAdapter, anthropicAdapter]) {
-    const noText = { includes: () => false, toString: () => 'x' } as never
+    const noText = { includes: () => false, toString: () => 'x', size: 1n } as never
     for (const id of [
       '..',
       '../x',

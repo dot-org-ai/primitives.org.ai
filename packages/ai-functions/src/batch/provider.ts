@@ -258,7 +258,8 @@ export function checkAnswer(
 /** Gives back the ID of a batch, or throws if it is not one part of the address of a request */
 export function checkBatchId(id: string): string {
   if (typeof id !== 'string' || id.includes('/') || changesAddress(id)) {
-    throw new Error(`${JSON.stringify(id)} is not the ID of a batch, so no request was sent.`)
+    const shown = typeof id === 'string' ? JSON.stringify(id) : `A value of the type ${typeof id}`
+    throw new Error(`${shown} is not the ID of a batch, so no request was sent.`)
   }
   return id
 }

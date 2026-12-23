@@ -55,7 +55,9 @@ it.each([
 })
 
 it('refuses what is not a text, because it could give another text later', () => {
-  for (const name of [{ toString: () => 'x' }, ['x'], 1, undefined, null]) {
+  const circular: Record<string, unknown> = {}
+  circular['self'] = circular
+  for (const name of [{ toString: () => 'x' }, ['x'], 1, 1n, circular, undefined, null]) {
     expect(() => checkModelName(name as never)).toThrow('is not the name of a model')
   }
 })
