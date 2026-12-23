@@ -10,14 +10,17 @@ npm install human-in-the-loop
 First-class human participation in AI workflows.
 
 ```typescript
-import { approve, review, ask } from 'human-in-the-loop'
+import { approve } from 'human-in-the-loop'
 
-const approved = await approve`
-  Expense: ${expense.description}
-  Amount: $${expense.amount}
-`({ assignTo: { role: 'manager' } })
+const result = await approve({
+  title: 'Expense approval',
+  description: expense.description,
+  subject: `Expense ${expense.id}`,
+  input: { amount: expense.amount },
+  assignee: 'manager@example.com',
+})
 
-if (approved) {
+if (result.approved) {
   await processExpense(expense)
 }
 ```
