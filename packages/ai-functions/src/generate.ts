@@ -19,16 +19,21 @@ import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
 import { BrokenStreamError, textOrError } from './broken-stream.js'
+import { BudgetExceededError } from './budget.js'
 import { countRequests } from './budget-calls.js'
 import {
   completeText,
   cutOffMessage,
   cutOffReason,
   limitErrorOf,
+  OutputLimitError,
   streamEnd,
   type End,
 } from './output-limit.js'
 import type { ZodTypeAny } from 'zod'
+
+// For code that uses only `ai-functions/generate`
+export { BrokenStreamError, BudgetExceededError, cutOffReason, OutputLimitError }
 
 type ModelArg = string | LanguageModel
 type SchemaArg = ZodTypeAny | SimpleSchema

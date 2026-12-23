@@ -17,11 +17,11 @@ import {
 } from '../src/actions.js'
 
 // Mock the ai-functions module
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn(),
 }))
 
-import { generateObject } from 'ai-functions'
+import { generateObject } from 'ai-functions/generate'
 
 const mockGenerateObject = vi.mocked(generateObject)
 

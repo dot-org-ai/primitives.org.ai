@@ -517,6 +517,15 @@ await calculateTax.call({ amount: 100, rate: 0.2 }) // => 20
 
 ## API Reference
 
+### Smaller Entries
+
+`ai-functions` contains everything, also a code sandbox with a large WebAssembly file. In a Worker, import from a smaller entry if that has what you need:
+
+| Entry | Exports |
+|-------|---------|
+| `ai-functions/generate` | `generateObject()`, `generateText()`, `streamObject()`, `streamText()`, `OutputLimitError`, `BrokenStreamError`, `BudgetExceededError`, `cutOffReason()` |
+| `ai-functions/schema` | `schema()`, `SimpleSchema` |
+
 ### Core Primitives
 
 | Function | Description | Returns |

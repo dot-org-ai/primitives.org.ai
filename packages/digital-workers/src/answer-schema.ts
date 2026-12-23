@@ -1,4 +1,5 @@
-import { schema as toZod, type SimpleSchema } from 'ai-functions'
+// Not from `ai-functions` itself, which would bring every model provider into the Worker
+import { schema as toZod, type SimpleSchema } from 'ai-functions/schema'
 import { jsonOf } from './options.js'
 
 type Fields = Record<string, unknown>

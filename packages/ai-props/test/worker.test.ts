@@ -15,7 +15,7 @@ vi.mock('cloudflare:workers', () => {
 })
 
 // Mock the ai-functions generateObject before importing worker
-vi.mock('ai-functions', () => ({
+vi.mock('ai-functions/generate', () => ({
   generateObject: vi.fn().mockImplementation(async ({ schema }) => {
     // Generate mock data based on schema
     const mockData: Record<string, unknown> = {}

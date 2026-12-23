@@ -15,10 +15,10 @@ import type {
   ScreenshotOptions,
   ExtractOptions,
 } from '../src/browse.js'
-import type * as AiFunctions from 'ai-functions'
-import { generateObject } from 'ai-functions'
+import type * as AiFunctions from 'ai-functions/generate'
+import { generateObject } from 'ai-functions/generate'
 
-vi.mock('ai-functions', async (importOriginal) => ({
+vi.mock('ai-functions/generate', async (importOriginal) => ({
   ...(await importOriginal<typeof AiFunctions>()),
   generateObject: vi.fn(async () => ({ object: { success: true, title: 'Invented' } })),
 }))

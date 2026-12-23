@@ -20,7 +20,9 @@
  * @packageDocumentation
  */
 
-import { generateObject, type AIGenerateOptions, type SimpleSchema } from 'ai-functions'
+// Not from `ai-functions` itself, which would bring a sandbox and more into a Worker
+import { generateObject } from 'ai-functions/generate'
+import type { AIGenerateOptions, SimpleSchema } from 'ai-functions'
 import { CHOICE_INDEX, numbered, optionAt } from 'digital-workers/options'
 
 /**
