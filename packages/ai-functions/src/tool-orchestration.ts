@@ -448,7 +448,7 @@ export class ToolRouter {
  * primitives.org.ai (audited 2026-05-06; see `bd show aip-ibid`). Only the
  * `ai-primitives` umbrella re-export tests reference it. The production
  * cascade walker (`services-as-software/v3/invoke/cascade-walker.ts:178`)
- * already uses AI SDK 6's `generateText({ tools, maxSteps: 10 })` directly
+ * already uses AI SDK 6's `generateText({ tools, stopWhen })` directly
  * for agentic steps — no consumer code paths through this class. AI SDK 6's
  * `Agent` / `ToolLoopAgent` (`stopWhen: stepCountIs(N)`) are the going-
  * forward primitives. Will be removed in the Phase C semver bump.
@@ -480,20 +480,32 @@ export class AgenticLoop {
   }
 
   /**
-   * Get tools in AI SDK format
+   * Get tools in AI SDK format, with the schema as `inputSchema` for AI SDK 5 and later, and as
+   * `parameters` for the `model` of `run()`
    */
   getToolsForSDK(): Record<
     string,
-    { description: string; parameters: unknown; execute: (args: unknown) => Promise<unknown> }
+    {
+      description: string
+      parameters: unknown
+      inputSchema: unknown
+      execute: (args: unknown) => Promise<unknown>
+    }
   > {
     const tools: Record<
       string,
-      { description: string; parameters: unknown; execute: (args: unknown) => Promise<unknown> }
+      {
+        description: string
+        parameters: unknown
+        inputSchema: unknown
+        execute: (args: unknown) => Promise<unknown>
+      }
     > = {}
     for (const tool of this.options.tools) {
       tools[tool.name] = {
         description: tool.description,
         parameters: tool.parameters,
+        inputSchema: tool.parameters,
         execute: tool.execute,
       }
     }
