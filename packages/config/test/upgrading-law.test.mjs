@@ -1,6 +1,8 @@
 // Who updates reads UPGRADING.md, not each changelog. So each breaking change of the next release
 // has a line there: marked **Next**, under or with the name of its package, and with something to
-// search for that the changeset names too. After a release there are no changesets, and this passes.
+// search for that the changeset names too. A common name such as `create` also matches another row,
+// so this finds a forgotten row only sometimes. After a release there are no changesets, and this
+// passes.
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { test } from 'node:test'
