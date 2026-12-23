@@ -66,19 +66,25 @@ export class NetworkError extends DigitalObjectsError {
 }
 
 /**
- * Thrown by `replayWAL()` after it has replayed everything it could, if the WAL changes a thing
- * that does not exist and no later entry deletes or replaces it. An entry before it is lost.
+ * Thrown by `replayWAL()` after it has replayed everything it could, if the WAL
+ *
+ * - changes a thing that does not exist, and no later entry deletes or replaces it, so that an entry
+ *   before it is lost, or
+ * - deletes an action, and it is not certain which one that is now.
  */
 export class ReplayGapError extends DigitalObjectsError {
   constructor(
     /** How many entries were replayed or skipped */
     public replayed: number,
-    /** The updates that were skipped, and the WAL objects that hold them */
+    /** The things or actions whose entries were skipped, and the WAL objects that hold them */
     public missing: Array<{ id: string; key: string }>
   ) {
     const ids = [...new Set(missing.map(({ id }) => id))]
     const shown = ids.slice(0, 10).join(', ') + (ids.length > 10 ? ', …' : '')
-    super(`The WAL updates things that do not exist: ${shown}. The rest is replayed.`, 'REPLAY_GAP')
+    super(
+      `The WAL changes records that cannot be found: ${shown}. The rest is replayed.`,
+      'REPLAY_GAP'
+    )
     this.name = 'ReplayGapError'
   }
 }

@@ -154,8 +154,39 @@ Give the `id` of an action. If the action was performed around the start of a sn
 snapshot and the later part of the WAL can hold it, and only the ID tells a replay not to perform it
 again. An entry without an `id`, such as those of earlier versions, can be performed twice.
 
-The WAL has no entry for a deleted action, so `deleteAction()` and `unrelate()` are kept only by the
-next snapshot.
+Log a deleted action with its content, because a restored action has a new ID:
+
+```typescript
+// deleteAction(): read the action before you delete it
+await provider.deleteAction(action.id)
+await appendWAL(r2, 'my-namespace', {
+  type: 'deleteAction',
+  id: action.id,
+  verb: action.verb,
+  subject: action.subject,
+  object: action.object,
+  data: action.data,
+  timestamp: Date.now(),
+})
+
+// unrelate()
+await appendWAL(r2, 'my-namespace', {
+  type: 'unrelate',
+  subject: 'user_1',
+  verb: 'like',
+  object: 'post_123',
+  timestamp: Date.now(),
+})
+```
+
+**Update every Worker that replays the WAL before one logs these two types.** Earlier versions skip
+an entry of a type that they do not know without an error, so the deleted actions come back. From
+this version on, `replayWAL()` stops at such an entry with an error whose `code` is
+`UNKNOWN_WAL_ENTRY`. What comes before it is replayed by then. Update the Worker, restore the
+snapshot again, and replay.
+
+After you restore, make a new snapshot before you write. Until then, the WAL names actions by IDs
+that the old snapshot does not hold, and a replay cannot tell which one was deleted.
 
 ### The order of entries
 
@@ -184,6 +215,8 @@ type WALEntry =
   | { type: 'update'; id: string; data: unknown; timestamp: number }
   | { type: 'delete'; id: string; timestamp: number }
   | { type: 'perform'; id?: string; verb: string; subject?: string; object?: string; data?: unknown; timestamp: number }
+  | { type: 'deleteAction'; id: string; verb: string; subject?: string; object?: string; data?: unknown; timestamp: number }
+  | { type: 'unrelate'; subject: string; verb: string; object: string; timestamp: number }
 ```
 
 ### Replaying WAL
@@ -209,8 +242,9 @@ that it holds already. A snapshot of another namespace is refused.
 
 A snapshot does not hold a record that was changed and then deleted while it ran, so the replay skips
 that change. If an update has no record, and no later entry deletes or replaces it, an entry is lost.
-The replay then does everything else, and throws a `ReplayGapError` at the end. Its `missing` names
-the IDs and the WAL objects:
+If a deleted action has an unknown ID, and an action with the same content exists, the replay leaves
+it. In both cases it does everything else, and throws a `ReplayGapError` at the end. Its `missing`
+names the IDs and the WAL objects:
 
 ```typescript
 import { ReplayGapError } from 'digital-objects'

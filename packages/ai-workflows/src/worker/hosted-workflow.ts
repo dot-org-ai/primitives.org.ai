@@ -540,7 +540,8 @@ export class WorkflowStore implements WorkflowRegistry {
 
   /**
    * An alarm can go off before what it is for is due. workerd ignores a new alarm for the time
-   * that just went off, so the next one is later.
+   * that just went off, so the next one is later, by as much as this one was early: with a clock
+   * that stays behind, it then goes off when the workflow is due.
    */
   async #setAlarm(): Promise<void> {
     const time = this.#nextDue()
@@ -548,7 +549,8 @@ export class WorkflowStore implements WorkflowRegistry {
     this.#alarm = time
     if (time === null) await this.#storage.deleteAlarm()
     else {
-      this.#alarmSet = Math.max(time, this.#wentOff + 1)
+      const early = time <= this.#wentOff ? time - Date.now() : 1
+      this.#alarmSet = Math.max(time, this.#wentOff + Math.max(1, early))
       await this.#storage.setAlarm(this.#alarmSet)
     }
   }

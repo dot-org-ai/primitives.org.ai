@@ -61,6 +61,23 @@ describe('a provider without exportPage()', () => {
     })
   })
 
+  it('refuses one that gives a single record per page, unless there is only one', async () => {
+    for (const total of [0, 1, 2, 5]) {
+      const source = withoutPages()
+      await source.defineNoun({ name: 'Post' })
+      for (let n = 0; n < total; n++) await source.create('Post', { n }, `${n}`)
+      const list = source.list.bind(source)
+      source.list = (noun, options) => list(noun, { ...options, limit: 1 })
+      const lines = (async () => {
+        const all: string[] = []
+        for await (const line of exportLines(source)) all.push(line)
+        return all
+      })()
+      if (total > 1) await expect(lines).rejects.toThrow('one record')
+      else expect(await lines).toHaveLength(total + 1)
+    }
+  })
+
   it('stops the export when records move between pages, because it could miss some', async () => {
     const source = withoutPages()
     await source.defineNoun({ name: 'Post' })

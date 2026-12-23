@@ -449,6 +449,33 @@ describe('due events', () => {
       expect(service.getEventHistory(id)).toEqual([])
     }))
 
+  for (const restarts of [false, true])
+    for (const behind of [1, 2, 1_200])
+      it(`need few alarms with a clock ${behind} ms behind${
+        restarts ? ', also with a restart before each' : ''
+      }`, () =>
+        inObject(async (storage) => {
+          const { workflows, service } = open(storage)
+          const { id } = await workflows.change(() => service.create())
+          await workflows.change(() => service.emitWithDelay(id, 'Order.placed', 1, 60_000))
+          const clock = vi.spyOn(Date, 'now')
+          let store = workflows
+          let alarms = 0
+          for (let alarm = await storage.getAlarm(); alarm !== null; alarms++) {
+            // Without `rearm()`, as an alarm wakes an object without calling it
+            if (restarts) store = open(storage).workflows
+            clock.mockReturnValue(alarm - behind)
+            await storage.deleteAlarm()
+            await store.runDue()
+            const next = await storage.getAlarm()
+            // workerd would ignore it
+            expect(next).not.toBe(alarm)
+            expect(alarms).toBeLessThan(3)
+            alarm = next
+          }
+          expect(names(open(storage).service.getEventHistory(id) as never)).toHaveLength(1)
+        }))
+
   it('are sent by the alarm of the object', async () => {
     const owner = owners.get(owners.idFromName('storage-alarm'))
     const { id } = accepted(await owner.call('create', [])) as { id: string }
