@@ -764,8 +764,8 @@ export async function importJSONL(
   let number = 0
   for await (const line of lines) {
     const at = `Line ${++number}`
-    // Not only spaces: a file can start with a byte order mark
-    const text = line.trim()
+    // A file can start with a byte order mark, and a stream can give its lines as Buffers
+    const text = String(line).trim()
     if (!text) continue
     const entry = parseLine(text, at)
     if (!isObject(entry) || (RECORDS.has(entry.type) && !isObject(entry.data))) {

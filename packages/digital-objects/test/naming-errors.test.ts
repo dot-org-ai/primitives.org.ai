@@ -203,6 +203,15 @@ describe('a line that is not JSON', () => {
     }
   })
 
+  it('is found in lines that are Buffers', async () => {
+    const lines = (...texts: string[]) =>
+      texts.map((text) => Buffer.from(text)) as unknown as AsyncIterable<string>
+    expect(await importJSONL(createMemoryProvider(), lines(good, ''))).toMatchObject({ things: 1 })
+    await expect(importJSONL(createMemoryProvider(), lines(good, 'oops'))).rejects.toThrow(
+      'Line 2 is not valid JSON'
+    )
+  })
+
   it('is counted from the start of the text', async () => {
     await expect(importJSONL(createMemoryProvider(), '\n\noops')).rejects.toThrow('Line 3 is')
     expect(await importJSONL(createMemoryProvider(), `\n${good}\n \n`)).toMatchObject({ things: 1 })
