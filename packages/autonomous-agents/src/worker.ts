@@ -199,10 +199,10 @@ const REPLACED = { denied: 'The plan was replaced while it was executing' }
 /** How often a session says that its run goes on, and how long the run lives without that */
 const RENEW_MS = 15_000
 const LEASE_MS = 60_000
-/** An alarm that is later than this shows that the object was away, so nobody could renew */
-const LATE_MS = 5_000
+/** What a run gets once more before it ends, as nobody could renew it while the object was away */
+const GRACE_MS = 30_000
 const INTERRUPTED =
-  'The run was interrupted: its Worker gave no sign of life for 60 s. Nothing was repeated.'
+  'The run was interrupted: its Worker gave no sign of life for at least 90 s. Nothing was repeated.'
 
 /** Work of a session, which ends as failed when the session no longer renews it */
 interface Run {
@@ -215,7 +215,7 @@ interface Run {
   /** The step of the plan that it executes */
   stepId?: string
   until: number
-  /** Whether it got more time because the object was away */
+  /** Whether it got its last extra time. A renewal clears this. */
   extended?: boolean
 }
 
@@ -288,8 +288,17 @@ export class AgentStateDO extends DurableObject<Env> {
       return ended || 'denied' in answer ? answer : { denied: INTERRUPTED }
     }
     const answer = change(agent)
+    let isIdle = false
+    if (part.last && run?.acting && marks.acting !== false && agent.status === 'acting') {
+      // The end of its action could not be recorded, and after this nothing watches the run
+      const others = await this.#runs()
+      others.delete(key)
+      isIdle = !isActing(agentId, others)
+      if (isIdle) agent.status = 'idle'
+    }
     if ('denied' in answer) {
       // The session stops at a refusal, so there is no work left to watch
+      if (isIdle) await this.#save(agent)
       if (part.last) await this.ctx.storage.delete(key)
       return answer
     }
@@ -326,8 +335,8 @@ export class AgentStateDO extends DurableObject<Env> {
     for (const [key, run] of runs) {
       if (run.until > now) continue
       try {
-        if (now - run.until > LATE_MS && !run.extended) {
-          const extended = { ...run, until: now + LEASE_MS, extended: true }
+        if (!run.extended) {
+          const extended = { ...run, until: now + GRACE_MS, extended: true }
           runs.set(key, extended)
           await this.ctx.storage.put(key, extended)
           continue
