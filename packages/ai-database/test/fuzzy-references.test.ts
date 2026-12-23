@@ -3,6 +3,7 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest'
+import { withoutSemanticSearch } from './exact-references.js'
 import { dynamicDB, type DynamicData } from './utils/dynamic-db.js'
 import { createEntityOperations, createMemoryProvider, parseSchema } from '../src/index.js'
 import { setProvider, type DBProvider } from '../src/schema/provider.js'
@@ -51,17 +52,7 @@ describe('of two records with the same score, ~> takes the first', () => {
   })
 })
 
-/** The same records without semantic search, which leaves the text search of the provider */
-function withoutSemanticSearch(): void {
-  const target = provider
-  provider = new Proxy(target, {
-    has: (_, key) => key !== 'semanticSearch' && key in target,
-    get(_, key) {
-      const value: unknown = key === 'semanticSearch' ? undefined : Reflect.get(target, key)
-      return typeof value === 'function' ? value.bind(target) : value
-    },
-  })
-}
+const removeSemanticSearch = () => void (provider = withoutSemanticSearch(provider))
 
 describe('<~', () => {
   beforeEach(async () => {
@@ -103,21 +94,21 @@ describe('<~', () => {
   })
 
   describe('without semantic search', () => {
-    beforeEach(withoutSemanticSearch)
+    beforeEach(removeSemanticSearch)
 
-    it('uses text search', async () => {
+    it('takes the record with a text equal to the hint', async () => {
       const post = await create('<~Tag|Topic', 'stones')
       expect(post).toMatchObject({ about: 'topic-2', about$matchedType: 'Topic' })
       expect(post).not.toHaveProperty('about$score')
     })
 
-    it('uses text search for each hint of a list', async () => {
+    it('takes the equal records of each hint of a list', async () => {
       expect(await create(['<~Tag|Topic'], ['stones', 'plants'])).toMatchObject({
-        about: ['topic-2', 'tag-1', 'topic-1'],
+        about: ['topic-2', 'topic-1'],
       })
     })
 
-    it('creates nothing if no text matches', async () => {
+    it('creates nothing if no text is equal', async () => {
       expect((await create('<~Tag', 'rivers'))!['about']).toBeUndefined()
       expect(await provider.list('Tag')).toHaveLength(1)
     })
@@ -139,7 +130,7 @@ describe('~> without semantic search', () => {
   beforeEach(async () => {
     await provider.create('Tag', 'tag-1', { name: 'an about page' })
     await provider.create('Topic', 'topic-1', { name: 'garden plants' })
-    withoutSemanticSearch()
+    removeSemanticSearch()
   })
 
   const create = async (about: unknown, aboutHint?: unknown) => {
@@ -151,8 +142,8 @@ describe('~> without semantic search', () => {
     ['required', '~>Tag|Topic', 'topic-1', { about$matchedType: 'Topic' }],
     ['optional', '~>Tag|Topic?', 'topic-1', { about$matchedType: 'Topic' }],
     ['list', ['~>Tag|Topic'], ['topic-1'], { about$matchedTypes: ['Topic'] }],
-  ])('finds the record that contains the hint: %s', async (_, about, expected, matched) => {
-    const post = await create(about, 'plants')
+  ])('finds the record with a text equal to the hint: %s', async (_, about, expected, matched) => {
+    const post = await create(about, 'Garden Plants')
     expect(post).toMatchObject({ about: expected, ...matched })
     expect(post).not.toHaveProperty('about$score')
     expect(await provider.list('Tag')).toHaveLength(1)
@@ -164,8 +155,8 @@ describe('~> without semantic search', () => {
     ['required', '~>Tag'],
     ['optional', '~>Tag?'],
     ['list', ['~>Tag']],
-  ])('creates a record if none contains the hint: %s', async (_, about) => {
-    await create(about, 'rivers')
+  ])('creates a record if no text is equal to the hint: %s', async (_, about) => {
+    await create(about, 'about')
     expect(await provider.list('Tag')).toHaveLength(2)
   })
 

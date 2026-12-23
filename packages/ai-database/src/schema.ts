@@ -213,6 +213,7 @@ import {
   resolveNestedPending,
 } from './schema/resolve.js'
 import { refuseRequiredCycle } from './schema/required-cycle.js'
+import { readHint } from './schema/exact-match.js'
 import { createNLQueryFn } from './schema/nl-query.js'
 import {
   resolveBackwardFuzzy,
@@ -2084,6 +2085,7 @@ function createSchemaOperations(
 
             const refSpecs: ReferenceSpec[] = hints.map((hint: unknown) => {
               const generatedText = String(hint)
+              const given = hintValue ? readHint(hint) : undefined
               return {
                 field: fieldName,
                 operator: field.operator!,
@@ -2092,6 +2094,7 @@ function createSchemaOperations(
                 resolved: false,
                 ...(field.unionTypes !== undefined && { unionTypes: field.unionTypes }),
                 ...(field.prompt !== undefined && { prompt: field.prompt }),
+                ...(given !== undefined && { hint: given }),
                 ...(generatedText !== undefined && { generatedText }),
                 ...(threshold !== undefined && { threshold }),
               } as ReferenceSpec
@@ -2115,6 +2118,7 @@ function createSchemaOperations(
               hintValue ||
               generateNaturalLanguageContent(fieldName, field.prompt, field.relatedType, data)
             draftData[fieldName] = generatedText
+            const given = readHint(hintValue)
 
             refs[fieldName] = {
               field: fieldName,
@@ -2124,6 +2128,7 @@ function createSchemaOperations(
               resolved: false,
               ...(field.unionTypes !== undefined && { unionTypes: field.unionTypes }),
               ...(field.prompt !== undefined && { prompt: field.prompt }),
+              ...(given !== undefined && { hint: given }),
               ...(generatedText !== undefined && { generatedText }),
               ...(threshold !== undefined && { threshold }),
             }
