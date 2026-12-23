@@ -1257,6 +1257,7 @@ export interface DoOptions {
   maxRetries?: number
   /** Milliseconds that each attempt may take. 0 or `Infinity` means no limit. */
   timeout?: number
+  /** @deprecated Has no effect: the call always waits for the result. */
   background?: boolean
   context?: Record<string, unknown>
 }
