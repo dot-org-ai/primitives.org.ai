@@ -415,7 +415,7 @@ export interface CascadeTierContext<TInput = unknown> {
 export interface CascadeTierConfig {
   /** Timeout in milliseconds */
   timeout?: number
-  /** Retry configuration */
+  /** How often to call the tier again after a failure, before the next tier. Never by default. */
   retries?: {
     limit: number
     delay?: number
@@ -808,7 +808,11 @@ export class DurableCascadeStep<TInput = unknown, TOutput = unknown> {
         // Execute with timeout using workflow step
         const result = await workflowStep.do(
           `${this.name}-${tier}-attempt-${attempts}`,
-          timeout !== undefined ? { timeout: `${timeout} milliseconds` } : {},
+          {
+            ...(timeout !== undefined && { timeout: `${timeout} milliseconds` }),
+            // This loop retries and counts. By default, Workflows would add 5 retries to each attempt.
+            retries: { limit: 0, delay: 0 },
+          },
           async () => {
             if (tier === 'code') {
               return (handler as CodeTierHandler<TInput, TOutput>)(input)

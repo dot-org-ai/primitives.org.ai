@@ -364,8 +364,13 @@ describe('DurableStep.cascade()', () => {
         finalModel: string
       }>(instance)
 
-      expect(result.modelAttempts.length).toBeGreaterThan(1)
-      expect(result.finalModel).toBeDefined()
+      expect(result.modelAttempts.map(({ model, success }) => [model, success])).toEqual([
+        ['fast', false],
+        ['slow', true],
+      ])
+      // Each model takes 20 ms to answer. A timer can be 1 ms early.
+      for (const { latencyMs } of result.modelAttempts) expect(latencyMs).toBeGreaterThanOrEqual(19)
+      expect(result.finalModel).toBe('slow')
     })
 
     it('should support custom model ordering', async () => {
@@ -546,6 +551,21 @@ describe('DurableStep.cascade()', () => {
       expect(result.partialResult.confidence).toBeLessThan(0.8)
       expect(result.needsHumanReview).toBe(true)
       expect(result.escalatedWithPartialResult).toBe(true)
+    })
+
+    it('calls a tier once, and again only for its own retries', async () => {
+      const instance = await getWorkflowInstance('cascade-calls-test-1')
+
+      expect(await runWorkflow(instance)).toEqual({
+        calls: { code: 1, generative: 3, agentic: 1 },
+        tier: 'human',
+        attempts: [
+          ['code', 1],
+          ['generative', 3],
+          ['agentic', 1],
+          ['human', 1],
+        ],
+      })
     })
 
     it('should support retry before escalation', async () => {
@@ -913,16 +933,18 @@ describe('DurableStep.cascade()', () => {
   // ============================================================================
 
   describe('AI Gateway integration', () => {
-    it('should use AI Gateway binding for generative tier', async () => {
+    it('should give the AI binding of the caller to the generative tier', async () => {
       const instance = await getWorkflowInstance('ai-gateway-binding-test-1')
 
       const result = await runWorkflow<{
-        usedAiGateway: boolean
+        modelsCalled: string[]
         gatewayResponse: unknown
       }>(instance)
 
-      expect(result.usedAiGateway).toBe(true)
-      expect(result.gatewayResponse).toBeDefined()
+      expect(result).toEqual({
+        modelsCalled: ['@cf/meta/llama-3-8b-instruct'],
+        gatewayResponse: { response: { response: 'Hello' } },
+      })
     })
 
     it('should provide AI context to tier handlers', async () => {

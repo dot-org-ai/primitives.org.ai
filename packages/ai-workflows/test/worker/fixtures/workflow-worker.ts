@@ -49,6 +49,28 @@ async function interruptAndResume(step: Step) {
 }
 
 const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
+  'cascade-calls-test': async (step) => {
+    // The handlers count their own calls, whoever makes them
+    const calls = { code: 0, generative: 0, agentic: 0 }
+    const { tier, history } = await DurableStep.cascade('calls', {
+      code: async () => {
+        calls.code++
+        throw new Error('Not here')
+      },
+      generative: async () => {
+        calls.generative++
+        throw new Error('Nor here')
+      },
+      agentic: async () => {
+        calls.agentic++
+        return new Promise<never>(() => {})
+      },
+      human: async () => 'done',
+      timeouts: { agentic: 50 },
+      tierConfig: { generative: { retries: { limit: 2 } } },
+    }).run(step, {})
+    return { calls, tier, attempts: history.map((result) => [result.tier, result.attempts]) }
+  },
   'topo-exec-test': async (step) => {
     const result = await new TopologicalExecutor(diamond([])).run(step, {})
     return { executionOrder: result.executionOrder, stepResults: result.results }
