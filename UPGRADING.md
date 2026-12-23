@@ -299,7 +299,7 @@ For the packages below.
 
 For `ai-database`, if you use `DatabaseDO` with an `AI` binding.
 
-When the model failed, version 2.4.0 stored made-up vectors as embeddings. This release deletes them, and makes real ones at the first search of each type. With many records, that search can take minutes. So make them before your users search, for each type:
+When the model failed, version 2.4.0 stored made-up vectors as embeddings. This release deletes them, and makes real ones at the first search of each type. With many records, that search can take minutes. If you chose another model with `POST /config/embeddings`, choose it again first: version 2.4.0 forgot it at each restart, and now it stays. Then make the embeddings before your users search, for each type:
 
 ```ts
 await stub.fetch('https://do/embeddings/warmup', {
@@ -364,7 +364,7 @@ These calls are for code in the sandbox with `sdk`.
 | `~>` references                                                          | Without semantic search, they link a record with the same name in place of a new one. Use `->` to always get a new one.                                                                                                                                 |
 | `embeddingProvider`, `useAiFunctions`                                    | If the provider fails, a semantic or hybrid search throws, and so does `create()` when it must search for a `~>` or `<~` field. A record is stored without an embedding. Update it later, or a semantic search does not find it.                        |
 | `db.generate(`                                                           | It asks a model for the described fields and required relations that you leave out, and throws if the model fails. With a `count` above 1 it returns an array. If a later record fails, `created` of the `PartialGenerationError` has the earlier ones. |
-| `/search/semantic` and `/search/hybrid` of `DatabaseDO`                  | They answer with status 500 when the model fails. They gave made-up scores. The first search of a type can be slow: see [step 13](#step-13-embeddings-of-databasedo).                                                                                   |
+| `/search/semantic` and `/search/hybrid` of `DatabaseDO`                  | Status 500 if the model fails, or if the `AI` binding is gone but embeddings of a model remain. Scores were made up. The header `X-Records-Left-Out` counts those left out. The first search can be slow: [step 13](#step-13-embeddings-of-databasedo). |
 
 ### digital-objects
 
