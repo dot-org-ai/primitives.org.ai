@@ -49,7 +49,7 @@ events.on('*.created', handler)   // all creation events
 events.on('*', handler)           // everything
 ```
 
-A write waits for its handlers. If one throws, the write rejects, although the record is stored.
+A write waits for its handlers. If one throws, the write rejects. `db.Post.create()` then takes the record back, unless you chose its id: the error says `Could not undo` with the record. What `update()`, `upsert()`, `db.set()` and `delete()` did can stay.
 
 ### Unsubscribe
 
