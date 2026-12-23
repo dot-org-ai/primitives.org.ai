@@ -200,9 +200,9 @@ export const MarketplacePlatform = Product({
     'Reviews & ratings',
   ],
   roadmap: [
-    { name: 'AI Matching 2.0', status: 'in-progress', priority: 'high', targetDate: new Date('2024-Q2') },
-    { name: 'Team Matching', status: 'planned', priority: 'high', targetDate: new Date('2024-Q3') },
-    { name: 'Skills Marketplace', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q4') },
+    { name: 'AI Matching 2.0', status: 'in-progress', priority: 'high', targetDate: new Date('2024-06-30') },
+    { name: 'Team Matching', status: 'planned', priority: 'high', targetDate: new Date('2024-09-30') },
+    { name: 'Skills Marketplace', status: 'planned', priority: 'medium', targetDate: new Date('2024-12-31') },
   ],
 })
 

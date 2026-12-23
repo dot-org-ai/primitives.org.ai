@@ -353,6 +353,30 @@ describe('createToolExecutor', () => {
     expect(result.error?.message).toBe('Tool error')
   })
 
+  it('keeps what a tool threw for the host, but out of the JSON for a model', async () => {
+    const thrown = Object.assign(new Error('Unauthorized'), {
+      config: { headers: { 'x-api-key': 'sk-secret-value' } },
+    })
+    const tool = {
+      id: 'exec.secret',
+      handler: async () => {
+        throw thrown
+      },
+    }
+    const executor = createToolExecutor(
+      { executor: { type: 'agent', id: 'agent_1', name: 'Test Agent' } },
+      { get: () => tool, query: () => [tool] } as never
+    )
+
+    const result = await executor.execute('exec.secret', {})
+
+    expect(result.error?.details).toBe(thrown)
+    expect(JSON.parse(JSON.stringify(result)).error).toEqual({
+      code: 'EXECUTION_ERROR',
+      message: 'Unauthorized',
+    })
+  })
+
   it('tracks execution metadata', async () => {
     const executor = createToolExecutor({
       executor: { type: 'agent', id: 'agent_1', name: 'Test Agent' },

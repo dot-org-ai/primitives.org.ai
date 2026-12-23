@@ -218,14 +218,15 @@ export function createToolExecutor(
         }
       } catch (error) {
         const duration = Date.now() - startTime
+        const failure = {
+          code: error instanceof ToolNotConfiguredError ? error.code : 'EXECUTION_ERROR',
+          message: error instanceof Error ? error.message : String(error),
+        }
 
         return {
           success: false,
-          error: {
-            code: error instanceof ToolNotConfiguredError ? error.code : 'EXECUTION_ERROR',
-            message: error instanceof Error ? error.message : String(error),
-            details: error,
-          },
+          // Not enumerable, so that no JSON for a model has it: it can hold request headers
+          error: Object.defineProperty(failure, 'details', { value: error }),
           metadata: {
             duration,
             ...(context.requestId !== undefined && { requestId: context.requestId }),

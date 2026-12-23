@@ -10,24 +10,56 @@ npm install human-in-the-loop
 First-class human participation in AI workflows.
 
 ```typescript
-import { approve, review, ask } from 'human-in-the-loop'
+import { Human } from 'human-in-the-loop'
 
-const approved = await approve`
-  Expense: ${expense.description}
-  Amount: $${expense.amount}
-`({ assignTo: { role: 'manager' } })
+const human = Human()
 
-if (approved) {
+const approval = await human.approve({
+  title: 'Expense approval',
+  description: expense.description,
+  subject: `Expense ${expense.id}`,
+  input: { amount: expense.amount },
+  assignee: 'manager@example.com',
+})
+
+if (approval.approved) {
   await processExpense(expense)
 }
+
+const review = await human.review({
+  title: 'Review blog post',
+  content: post,
+  criteria: ['Grammar', 'Accuracy'],
+  assignee: 'editor@example.com',
+})
+
+if (review.approved) {
+  await publish(post)
+}
+```
+
+The result is an object, so check `approved` and not the result itself. Each call waits until somebody answers with `human.completeRequest()`. It does not send the request to the assignee: for that, use [digital-workers](/packages/digital-workers).
+
+The calls do not return the ID of the request while they wait. The part of your application that shows the requests gets it from `getQueue()`, with the same `human` or the same `store`:
+
+```typescript
+const { items } = await human.getQueue({
+  name: 'Open requests',
+  filters: { status: ['pending'], assignee: [user.email] },
+})
+
+if (items.length === 0) return // Nothing to answer
+
+// `user` is the person your application has signed in
+await human.completeRequest(items[0].id, { approved: true }, { respondedBy: user.email })
 ```
 
 ## Features
 
-- Slack, email, and web notifications
-- Role-based assignment
+- Lists of open requests by assignee, role, team, status or priority. A `role` or `team` only filters these lists: it assigns nobody
+- Delivery over a channel with `personAsWorker()` and your own adapter. The Slack and email adapters of this package only log
 - Timeout and escalation policies
-- Audit logging
+- A record of who answered and when, if you pass `respondedBy`
 - Custom approval UIs
 
 ## Related

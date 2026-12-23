@@ -47,6 +47,18 @@ describe('the config of initialize()', () => {
     expect(send.mock.lastCall![0]).toContain('/calendars/team/')
   })
 
+  it.each([
+    [{ accessToken: 'test-old' }, { botToken: 'test-new' }, 'test-new'],
+    [{ botToken: 'test-old' }, { accessToken: 'test-new' }, 'test-new'],
+    [{ accessToken: 'test-old' }, {}, 'test-old'],
+    [{ botToken: 'test-old' }, { accessToken: '' }, 'test-old'],
+  ])('comes first in Slack, whichever token it is: %j, %j', async (config, given, token) => {
+    const provider = providers.createSlackProvider(config)
+    await provider.initialize(given)
+    await provider.healthCheck()
+    expect(authorization()).toBe(`Bearer ${token}`)
+  })
+
   it('does not unset one with undefined', async () => {
     const provider = providers.createGoogleCalendarProvider({ accessToken: 'test-old' })
     await provider.initialize({ accessToken: undefined })

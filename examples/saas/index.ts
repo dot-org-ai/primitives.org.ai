@@ -235,19 +235,19 @@ export const CloudMetricsProduct = Product({
       name: 'AI-Powered Insights',
       status: 'planned',
       priority: 'high',
-      targetDate: new Date('2024-Q2'),
+      targetDate: new Date('2024-06-30'),
     },
     {
       name: 'Mobile App',
       status: 'in-progress',
       priority: 'medium',
-      targetDate: new Date('2024-Q3'),
+      targetDate: new Date('2024-09-30'),
     },
     {
       name: 'Embedded Analytics',
       status: 'planned',
       priority: 'high',
-      targetDate: new Date('2024-Q4'),
+      targetDate: new Date('2024-12-31'),
     },
   ],
 })

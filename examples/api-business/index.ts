@@ -195,9 +195,9 @@ export const APIGateway = Product({
     'Circuit breaker',
   ],
   roadmap: [
-    { name: 'GraphQL Support', status: 'in-progress', priority: 'high', targetDate: new Date('2024-Q1') },
-    { name: 'gRPC Gateway', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q2') },
-    { name: 'AI-Powered Rate Limiting', status: 'planned', priority: 'medium', targetDate: new Date('2024-Q3') },
+    { name: 'GraphQL Support', status: 'in-progress', priority: 'high', targetDate: new Date('2024-03-31') },
+    { name: 'gRPC Gateway', status: 'planned', priority: 'medium', targetDate: new Date('2024-06-30') },
+    { name: 'AI-Powered Rate Limiting', status: 'planned', priority: 'medium', targetDate: new Date('2024-09-30') },
   ],
 })
 
