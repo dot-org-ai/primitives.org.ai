@@ -43,7 +43,7 @@ export interface QueuedEvent<T = unknown> {
   id: string
   /** Optional metadata */
   metadata?: Record<string, unknown> | undefined
-  /** Number of retry attempts */
+  /** How often it was tried, with this time. An event that is not tried yet has 0. */
   attempts?: number | undefined
   /** Error message (for DLQ events) */
   error?: string | undefined
@@ -53,9 +53,16 @@ export interface QueuedEvent<T = unknown> {
  * EventBridge configuration options
  */
 export interface EventBridgeConfig {
-  /** Maximum retry attempts before sending to DLQ */
+  /**
+   * How often an event is tried before it goes to the `deadLetterQueue`, 3 by default. `max_retries` of the
+   * queue consumer must not be lower, or the queue gives up before that. Without a `deadLetterQueue` here, only
+   * the settings of the queue count.
+   */
   maxRetries?: number | undefined
-  /** Dead letter queue for failed events */
+  /**
+   * Gets the events that failed `maxRetries` times. If it refuses one, the event is tried again until the
+   * queue gives up.
+   */
   deadLetterQueue?: Queue | undefined
   /** Event schema validation function */
   validator?: ((event: QueuedEvent) => boolean | Promise<boolean>) | undefined
@@ -91,6 +98,8 @@ export interface QueueMessage<T = unknown> {
   readonly id: string
   readonly timestamp: Date
   readonly body: T
+  /** How often the queue has sent it, with this time. The first time, this is 1. */
+  readonly attempts?: number
   ack(): void
   retry(options?: { delaySeconds?: number | undefined }): void
 }
@@ -131,6 +140,9 @@ export interface EmitOptions {
   /** Additional metadata to attach to the event */
   metadata?: Record<string, unknown> | undefined
 }
+
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error)
 
 /**
  * EventBridge - Unified event system with Queue support
@@ -313,43 +325,40 @@ export class EventBridge {
    */
   async handleMessage<T = unknown>(message: QueueMessage<QueuedEvent<T>>): Promise<void> {
     const event = message.body
-    const attempts = (event.attempts ?? 0) + 1
-    const deserializedEvent: QueuedEvent<T> = {
-      ...event,
-      data: this.config.deserializer(event.data),
-      attempts,
-    }
+    // The queue sends the same body again, so only the message knows how often
+    const attempts = message.attempts ?? (event.attempts ?? 0) + 1
+    let received = { ...event, attempts }
 
     if (this.config.debug) {
       console.log(`[EventBridge] Processing event: ${event.type}`, event.id, `attempt: ${attempts}`)
     }
 
     try {
-      await this.invokeHandlers(deserializedEvent)
+      received = { ...received, data: this.config.deserializer<T>(event.data) }
+      await this.invokeHandlers(received)
       message.ack()
+      return
     } catch (error) {
       if (this.config.debug) {
         console.error(`[EventBridge] Error processing event: ${event.type}`, error)
       }
-
-      // Check if we should send to DLQ
-      if (attempts >= this.config.maxRetries) {
-        if (this.config.deadLetterQueue) {
-          await this.config.deadLetterQueue.send({
-            ...deserializedEvent,
-            error: error instanceof Error ? error.message : String(error),
-          })
-          message.ack() // Ack after sending to DLQ
-        } else {
-          // No DLQ - let it fail (will be dropped after max retries)
+      if (this.config.deadLetterQueue && attempts >= this.config.maxRetries) {
+        try {
+          await this.config.deadLetterQueue.send({ ...received, error: messageOf(error) })
           message.ack()
+          return
+        } catch (refusal) {
+          // An error here would make the queue send the whole batch again
+          console.error(
+            `[EventBridge] The dead letter queue refused the event ${event.type} (${
+              event.id
+            }): ${messageOf(refusal)}`
+          )
         }
-      } else {
-        // Retry with exponential backoff
-        const delaySeconds = Math.min(60, Math.pow(2, attempts))
-        message.retry({ delaySeconds })
       }
     }
+    // With exponential backoff. In the end, the queue gives up, by its own settings.
+    message.retry({ delaySeconds: Math.min(60, Math.pow(2, attempts)) })
   }
 
   /**
