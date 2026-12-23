@@ -511,8 +511,10 @@ export function validateMDX(content: string): void {
   }
 }
 
+const escaped = (name: string) => name.replace(/[$.]/g, '\\$&')
+
 /** Starts a tag of this component, and not one of a component whose name starts with this name */
-const tagOf = (name: string) => `<${name.replace(/[$.]/g, '\\$&')}(?!${COMPONENT_NAME_PART})[^>]*`
+const tagOf = (name: string) => `<${escaped(name)}(?!${COMPONENT_NAME_PART})[^>]*`
 
 /** Replaces each `<Name … />` */
 export function replaceSelfClosing(text: string, name: string, replacement: () => string): string {
@@ -522,7 +524,7 @@ export function replaceSelfClosing(text: string, name: string, replacement: () =
   )
 }
 
-/** Replaces each `<Name …>` up to its first `</Name>` */
+/** Replaces each `<Name …>` up to its first `</Name>`, which can have blanks before the `>` */
 export function replaceElements(
   text: string,
   name: string,
@@ -530,14 +532,15 @@ export function replaceElements(
 ): string {
   const open = new RegExp(`${tagOf(name)}>`, 'gu')
   const tags = text.slice(0, text.lastIndexOf('>') + 1)
-  const close = `</${name}>`
+  const close = new RegExp(`</${escaped(name)}\\s*>`, 'gu')
   let result = ''
   let position = 0
   for (let match = open.exec(tags); match; match = open.exec(tags)) {
-    const closeAt = text.indexOf(close, open.lastIndex)
-    if (closeAt < 0) break
-    result += text.slice(position, match.index) + replacement(text.slice(open.lastIndex, closeAt))
-    position = open.lastIndex = closeAt + close.length
+    close.lastIndex = open.lastIndex
+    const end = close.exec(text)
+    if (!end) break
+    result += text.slice(position, match.index) + replacement(text.slice(open.lastIndex, end.index))
+    position = open.lastIndex = close.lastIndex
   }
   return result + text.slice(position)
 }

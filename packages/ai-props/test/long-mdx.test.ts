@@ -62,6 +62,13 @@ it.each<[string, (length: number) => string, (text: string) => unknown]>([
 it('renders many elements without an end in linear time', async () => {
   const render = (mdx: string) => renderMDXWithProps(mdx, {}, { components: { A: () => '' } })
   await expectFast('elements', LENGTH, (n) => '</A>'.repeat(n / 7) + '<A>'.repeat(n / 7), render)
+  await expectFast(
+    'blanks',
+    LENGTH,
+    (n) => `</A><A>${'</A '.repeat(n / 8)}${blanks(n / 2)}<`,
+    render
+  )
+  await expectFast('closed elements', LENGTH, (n) => '<A>x</A  >'.repeat(n / 10), render)
 })
 
 it('finds an error behind code in backticks', () => {
