@@ -54,6 +54,24 @@ export interface Snapshot {
   actions: Action<unknown>[]
 }
 
+/** What a restore or an import wrote */
+export interface RestoreResult {
+  nouns: number
+  verbs: number
+  things: number
+  actions: number
+  /**
+   * How many records of a type that this version does not know were skipped, by type. Absent if there
+   * were none.
+   */
+  skipped?: Record<string, number>
+}
+
+export interface RestoreOptions {
+  /** Refuse records of a type that this version does not know, before anything is written */
+  strict?: boolean
+}
+
 /**
  * WAL entry types
  */
@@ -363,6 +381,20 @@ function withMessage(error: Error, message: string): Error {
   }
 }
 
+/** The types of record that this version knows, and where a snapshot holds them */
+const RECORDS = new Set(['noun', 'verb', 'thing', 'action'])
+const SNAPSHOT_FIELDS = new Set(
+  ['version', 'timestamp', 'wal', 'namespace'].concat([...RECORDS].map((type) => `${type}s`))
+)
+
+const invalid = (message: string) => new ValidationError(message, [{ field: 'data', message }])
+
+const unknownType = (type: string) =>
+  `${JSON.stringify(type)}, which this version of digital-objects does not know. Update it.`
+
+const withSkipped = (stats: RestoreResult, skipped: Map<string, number>): RestoreResult =>
+  skipped.size ? { ...stats, skipped: Object.fromEntries(skipped) } : stats
+
 /**
  * Restore provider state from a snapshot
  *
@@ -373,8 +405,9 @@ export async function restoreSnapshot(
   provider: DigitalObjectsProvider,
   r2: SnapshotBucket,
   namespace: string,
-  snapshotKey?: string
-): Promise<void> {
+  snapshotKey?: string,
+  { strict = false }: RestoreOptions = {}
+): Promise<RestoreResult> {
   const key = snapshotKey ?? latestSnapshot(namespace)
   const obj = await r2.get(key)
 
@@ -383,6 +416,12 @@ export async function restoreSnapshot(
   }
 
   const snapshot = await obj.json<Snapshot>()
+  const skipped = new Map<string, number>()
+  for (const [type, records] of Object.entries(snapshot)) {
+    if (SNAPSHOT_FIELDS.has(type) || !Array.isArray(records) || !records.length) continue
+    if (strict) throw invalid(`${key} has records of the type ${unknownType(type)}`)
+    skipped.set(type, records.length)
+  }
 
   // Restore nouns
   for (const noun of snapshot.nouns) {
@@ -407,6 +446,17 @@ export async function restoreSnapshot(
       provider.perform(action.verb, action.subject, action.object, action.data)
     )
   }
+
+  const { nouns, verbs, things, actions } = snapshot
+  return withSkipped(
+    {
+      nouns: nouns.length,
+      verbs: verbs.length,
+      things: things.length,
+      actions: actions.length,
+    },
+    skipped
+  )
 }
 
 /** Tells the entries of this process from others. Workers have no random numbers at load time. */
@@ -736,43 +786,55 @@ export async function exportJSONL(provider: DigitalObjectsProvider): Promise<str
   return (await collect(exportLines(provider))).join('\n')
 }
 
-const RECORDS = new Set(['noun', 'verb', 'thing', 'action'])
-
-const isObject = (value: unknown): value is object =>
-  typeof value === 'object' && value !== null && !Array.isArray(value)
-
 function parseLine(line: string, at: string): { type: string; data: unknown } {
+  let entry: unknown
   try {
-    return JSON.parse(line) as { type: string; data: unknown }
+    entry = JSON.parse(line)
   } catch (error) {
     // Its message quotes the line, which can hold private data
     throw error instanceof SyntaxError ? new SyntaxError(`${at} is not valid JSON`) : error
   }
+  const isObject = (value: unknown) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+  const record = entry as { type: string; data: unknown }
+  if (!isObject(record) || (RECORDS.has(record.type) && !isObject(record.data)))
+    throw invalid(`${at} is not a record`)
+  return record
 }
 
-/**
- * Import data from JSONL format, or from its lines, such as those of `exportLines()`
- */
-export async function importJSONL(
-  provider: DigitalObjectsProvider,
-  jsonl: string | AsyncIterable<string>
-): Promise<{ nouns: number; verbs: number; things: number; actions: number }> {
-  const stats = { nouns: 0, verbs: 0, things: 0, actions: 0 }
-
-  const lines = typeof jsonl === 'string' ? jsonl.split('\n') : jsonl
-
+/** The records of the lines that are not empty, and where each is */
+async function* parseLines(lines: Iterable<string> | AsyncIterable<string>) {
   let number = 0
   for await (const line of lines) {
     const at = `Line ${++number}`
     // A file can start with a byte order mark, and a stream can give its lines as Buffers
     const text = String(line).trim()
-    if (!text) continue
-    const entry = parseLine(text, at)
-    if (!isObject(entry) || (RECORDS.has(entry.type) && !isObject(entry.data))) {
-      const message = `${at} is not a record`
-      throw new ValidationError(message, [{ field: 'data', message }])
-    }
+    if (text) yield { at, entry: parseLine(text, at) }
+  }
+}
 
+/**
+ * Import data from JSONL format, or from its lines, such as those of `exportLines()`
+ *
+ * With `strict`, it checks every line before it writes anything. For a stream it then holds all
+ * lines in memory.
+ */
+export async function importJSONL(
+  provider: DigitalObjectsProvider,
+  jsonl: string | AsyncIterable<string>,
+  { strict = false }: RestoreOptions = {}
+): Promise<RestoreResult> {
+  const stats = { nouns: 0, verbs: 0, things: 0, actions: 0 }
+  const skipped = new Map<string, number>()
+
+  let lines = typeof jsonl === 'string' ? jsonl.split('\n') : jsonl
+  if (strict) {
+    if (typeof jsonl !== 'string') lines = await collect(jsonl)
+    for await (const { at, entry } of parseLines(lines))
+      if (!RECORDS.has(entry.type)) throw invalid(`${at} has the type ${unknownType(entry.type)}`)
+  }
+
+  for await (const { at, entry } of parseLines(lines)) {
     switch (entry.type) {
       case 'noun': {
         const noun = entry.data as Noun
@@ -802,10 +864,12 @@ export async function importJSONL(
         stats.actions++
         break
       }
+      default:
+        skipped.set(String(entry.type), (skipped.get(String(entry.type)) ?? 0) + 1)
     }
   }
 
-  return stats
+  return withSkipped(stats, skipped)
 }
 
 /**
@@ -827,13 +891,14 @@ export async function exportToR2(
 export async function importFromR2(
   provider: DigitalObjectsProvider,
   r2: SnapshotBucket,
-  key: string
-): Promise<{ nouns: number; verbs: number; things: number; actions: number }> {
+  key: string,
+  options?: RestoreOptions
+): Promise<RestoreResult> {
   const obj = await r2.get(key)
   if (!obj) {
     throw new Error(`File not found: ${key}`)
   }
 
   const jsonl = await obj.text()
-  return importJSONL(provider, jsonl)
+  return importJSONL(provider, jsonl, options)
 }

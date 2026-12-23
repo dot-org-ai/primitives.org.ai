@@ -392,6 +392,11 @@ const stats = await importJSONL(provider, jsonl)
 A thing replaces the one with the same ID. If a line is not valid, the import stops there: earlier
 lines stay imported, and the thing that the line would replace is kept.
 
+Lines of a type that this version does not know are skipped, and counted in the result:
+`skipped: { later: 2 }`. With `{ strict: true }` as the last argument, the import checks every line
+first, and refuses the whole file if a line is not valid or has an unknown type. The lines of a
+stream are then held in memory. `importFromR2()` and `restoreSnapshot()` take the same option.
+
 ### Export to R2
 
 ```typescript

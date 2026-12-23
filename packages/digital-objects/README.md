@@ -584,6 +584,21 @@ A provider can refuse a record that another one accepted, for example because it
 row of a Durable Object. The restore then stops, and the error names the record. The same holds for
 `replayWAL()` and `importJSONL()`.
 
+A backup from a newer version can hold records of a type that this version does not know.
+`restoreSnapshot()`, `importJSONL()` and `importFromR2()` skip them, and say how many there were:
+
+```typescript
+const { skipped } = await restoreSnapshot(provider, r2, 'my-namespace')
+// skipped = { later: 2 }, or undefined if nothing was skipped
+
+// Or refuse such a backup before anything is written
+await importJSONL(provider, jsonl, { strict: true })
+await restoreSnapshot(provider, r2, 'my-namespace', undefined, { strict: true })
+```
+
+With `strict`, an import checks every line first, and holds the lines of a stream in memory.
+`replayWAL()` always stops at an entry of an unknown type.
+
 ### Write-Ahead Log (WAL)
 
 ```typescript
