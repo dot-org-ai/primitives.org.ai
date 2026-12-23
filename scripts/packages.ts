@@ -1,6 +1,6 @@
 /** What gets published from this repository, and with which manifest. */
 
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -78,6 +78,18 @@ export function readPackageJson(pkgDir: string): PackageJson {
 
 export function isPublishable(pkg: PackageJson): boolean {
   return !pkg.private && !EXCLUDED_PACKAGES.has(pkg.name)
+}
+
+/**
+ * Delete the logs that each build writes to `.turbo`. Most packages have no `files` list, so npm
+ * would take the logs, which have paths of this computer.
+ */
+export function removeBuildLogs(dirs: string[]): void {
+  for (const dir of dirs) {
+    if (isPublishable(readPackageJson(dir))) {
+      rmSync(join(dir, '.turbo'), { recursive: true, force: true })
+    }
+  }
 }
 
 function replaceWorkspaceProtocol(

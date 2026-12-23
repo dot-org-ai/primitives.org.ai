@@ -4,6 +4,10 @@
 
 ### Minor Changes
 
+- **Security, Breaking:** the name of a model can no longer change the address of a request. `video()` fails, and sends
+  nothing, for a name with `.` or `..` as a part, a control character, or one of `\`, `?`, `#` and `%`. Its request has
+  no key, so there is none to replace. Update if others can choose the model in your app.
+
 - **Security:** `parseApprovalReply()` reads an email with a text and an HTML version in time that grows with its
   length. In builds of 2.6.0 before this change, one specially made email of 400 KB could take a minute of
   processor time. Version 2.4.0 is not affected.
