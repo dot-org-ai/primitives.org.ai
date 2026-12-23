@@ -6,6 +6,7 @@
  * @packageDocumentation
  */
 
+import { thrownError } from '@org.ai/types'
 import { getLogger } from 'ai-functions'
 import type {
   AnalyticsProvider,
@@ -126,7 +127,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
         const result = (await response.json()) as { status: number }
         return response.ok && result.status === 1
       } catch (error) {
-        getLogger().error('Mixpanel track error:', error)
+        getLogger().error('Mixpanel track error:', thrownError(error, 'The request'))
         return false
       }
     },
@@ -150,7 +151,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
         const result = (await response.json()) as { status: number }
         return response.ok && result.status === 1
       } catch (error) {
-        getLogger().error('Mixpanel identify error:', error)
+        getLogger().error('Mixpanel identify error:', thrownError(error, 'The request'))
         return false
       }
     },
@@ -187,7 +188,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
         const result = (await response.json()) as { status: number }
         return response.ok && result.status === 1
       } catch (error) {
-        getLogger().error('Mixpanel alias error:', error)
+        getLogger().error('Mixpanel alias error:', thrownError(error, 'The request'))
         return false
       }
     },
@@ -227,7 +228,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           updatedAt: data.updated ? new Date(data.updated) : new Date(),
         }
       } catch (error) {
-        getLogger().error('Mixpanel getReport error:', error)
+        getLogger().error('Mixpanel getReport error:', thrownError(error, 'The request'))
         return null
       }
     },
@@ -299,7 +300,7 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
           rowCount: rows.length,
         }
       } catch (error) {
-        getLogger().error('Mixpanel runQuery error:', error)
+        getLogger().error('Mixpanel runQuery error:', thrownError(error, 'The request'))
         throw error
       }
     },

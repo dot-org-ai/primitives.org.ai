@@ -2040,7 +2040,7 @@ export {
 } from './telemetry.js'
 
 // What was thrown, for a model or a log
-export { printableError, thrownMessage } from './thrown.js'
+export { printableError, thrownError, thrownMessage } from './thrown.js'
 
 // ============================================================================
 // Idea Types (aip-kwd7)

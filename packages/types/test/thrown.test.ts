@@ -25,6 +25,75 @@ describe('thrownMessage()', () => {
   })
 })
 
+describe('a login in an address', () => {
+  it.each([
+    ['Failed to parse URL from https://u:s3cret@h/x', 'Failed to parse URL from https://h/x'],
+    ['https://s3cret@h and postgres://u:s3cret@h:5432/db', 'https://h and postgres://h:5432/db'],
+    ['HTTPS:/u:s3cret@h', 'HTTPS:/h'],
+    ['https:\\\\u:s3cret@h', 'https:\\\\h'],
+    ['"//u:s3cret@h/x"', '"//h/x"'],
+    // Not encoded as an address needs it
+    ['https://u:s3@cret@h', 'https://h'],
+    ['https://u:s3/cret@h', 'https://h'],
+    ['https://u:s3 cr#et@h: refused', 'https://h: refused'],
+    ['https://u:/s3cret@h', 'https://h'],
+    // In the query of another address
+    ['https://h/?to=https%3A%2F%2Fu%3As3cret%40h2%2Fx', 'https://h/?to=https%3A%2F%2Fh2%2Fx'],
+  ])('is not in the text of %s', (message, text) => {
+    expect(thrownMessage(new Error(message))).toBe(text)
+    expect(thrownMessage(message)).toBe(text)
+    const error = new Error(message, { cause: message })
+    const copy = printableError(new AggregateError([error, message], message)) as WithErrors
+    expect(copy.message).toBe(text)
+    expect(copy.errors).toMatchObject([{ message: text, cause: text }, text])
+    expect(copy.stack).toContain(text)
+    expect(inspect(copy, { depth: 5 })).not.toMatch(/s3|cret/)
+    // The error itself stays as it is
+    expect(error.message).toBe(message)
+  })
+
+  it.each([
+    'at run (file:///app/node_modules/.pnpm/vitest@3.0.0/node_modules/vitest/index.js:1:2)',
+    'at run (http://localhost:3000/node_modules/@scope/pkg@1.0.0/index.js:1:2)',
+    'at webpack-internal:///(rsc)/./node_modules/next@15/index.js:1:2',
+    'at node_modules//@scope/pkg@1/index.js',
+    'connect ECONNREFUSED http://[::1]:3000/pkg@1',
+    'https://example.com: refused, ask admin@example.com',
+    'https://example.com:443, ask admin@example.com',
+    'fetch of https://esm.sh/zod@3 failed',
+    'a: b@c',
+  ])('is not seen in %s', (text) => {
+    expect(thrownMessage(text)).toBe(text)
+  })
+
+  it('is taken out before a long text is cut', () => {
+    const text = thrownMessage(`${'x'.repeat(985)} https://u:s3cret@h`)
+    expect(text).not.toContain('s3')
+  })
+
+  it.each([
+    'http:',
+    '//',
+    'http://',
+    'http://a:b',
+    'http://a:b ',
+    ':%2F%2F',
+    '%25',
+    '@',
+    'http://a@',
+  ])('takes linear time for a long text of %s', (part) => {
+    const time = (length: number) => {
+      const text = part.repeat(length / part.length)
+      const start = performance.now()
+      thrownMessage(text)
+      return performance.now() - start
+    }
+    time(100_000)
+    // 20 times as long would take 400 times as long if the time were quadratic
+    expect(time(2_000_000)).toBeLessThan(100 * Math.max(time(100_000), 5))
+  })
+})
+
 describe('printableError()', () => {
   it('keeps few copies of an error that contains itself many times', () => {
     const error = new AggregateError([], 'All failed') as WithErrors
