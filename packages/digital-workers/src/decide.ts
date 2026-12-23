@@ -27,11 +27,15 @@
  */
 
 import { generateObject } from 'ai-functions'
+import { CHOICE_INDEX, isIndexOf, numbered, offered, optionAt, textOf } from './options.js'
+import type { DeliveryOptions } from './transports.js'
 import type {
   ActionTarget,
+  ApprovalOptions,
+  ApprovalResult,
+  ApproveTarget,
   Decision,
   DecideOptions,
-  PendingRequest,
   RoleTarget,
   Worker,
 } from './types.js'
@@ -134,15 +138,11 @@ export async function decide<T = string>(
         options: opts.options,
         ...(opts.context !== undefined && { context: opts.context }),
       })
-      // NOTE: the dispatcher contract (WorkerDecideOutput) currently surfaces
-      // only `decision`. `reasoning`/`confidence`/`alternatives` are placeholder
-      // values; callers that depend on those fields should NOT route through a
-      // dispatcher today. Widening WorkerDecideOutput to carry them is a future
-      // enhancement (would require dispatchers to surface them too).
       return {
         choice: offered(opts.options, out.decision, `Worker '${(resolved as Worker).id}'`),
-        reasoning: '',
-        confidence: 1,
+        reasoning: out.reasoning ?? '',
+        // Nobody else can say how sure the worker was
+        ...(out.confidence !== undefined && { confidence: out.confidence }),
         alternatives: [],
       }
     }
@@ -159,20 +159,12 @@ export async function decide<T = string>(
       ? JSON.stringify(context, null, 2)
       : 'No additional context provided'
 
-  // Format choices for the prompt
-  const choicesStr = choices
-    .map((choice, i) => {
-      if (typeof choice === 'object' && choice !== null) {
-        return `${i}. ${JSON.stringify(choice)}`
-      }
-      return `${i}. ${choice}`
-    })
-    .join('\n')
+  const choicesStr = numbered(choices)
 
   const result = await generateObject({
     model: 'sonnet',
     schema: {
-      choiceIndex: 'The number in front of the chosen option (number)',
+      choiceIndex: CHOICE_INDEX,
       reasoning: includeReasoning
         ? 'Detailed reasoning explaining why this choice is best'
         : 'Brief explanation of the choice',
@@ -220,19 +212,13 @@ Provide your decision with clear reasoning.`,
     criteriaScores?: Record<string, number>
   }
 
-  const has = (index: unknown): index is number =>
-    Number.isInteger(index) && (index as number) >= 0 && (index as number) < choices.length
-  if (!has(response.choiceIndex)) {
-    throw new Error(`The AI chose none of the options: ${JSON.stringify(response.choiceIndex)}`)
-  }
-
   return {
-    choice: choices[response.choiceIndex] as T,
+    choice: optionAt(choices, response.choiceIndex, 'The AI'),
     reasoning: response.reasoning,
     confidence: Math.min(1, Math.max(0, response.confidence)),
     // What was not offered is no alternative
     alternatives: (response.alternatives ?? []).flatMap(({ index, score }) =>
-      has(index) ? [{ option: choices[index] as T, score }] : []
+      isIndexOf(choices, index) ? [{ option: choices[index] as T, score }] : []
     ),
   }
 }
@@ -281,7 +267,8 @@ decide.yesNo = async (
  * @param items - Items to prioritize
  * @param context - Context for prioritization
  * @param criteria - Criteria for prioritization
- * @returns Promise resolving to prioritized list
+ * @returns Promise resolving to prioritized list. Each `choice` is an element of `items` itself.
+ * @throws If the AI does not rank every item exactly once
  *
  * @example
  * ```ts
@@ -306,16 +293,12 @@ decide.prioritize = async <T = string>(
       ? JSON.stringify(context, null, 2)
       : 'No additional context provided'
 
-  const itemsStr = items
-    .map((item, i) => `${i + 1}. ${typeof item === 'object' ? JSON.stringify(item) : item}`)
-    .join('\n')
-
   const result = await generateObject({
     model: 'sonnet',
     schema: {
       prioritized: [
         {
-          item: 'The item',
+          index: 'The number in front of the item (number)',
           rank: 'Priority rank (1 = highest) (number)',
           reasoning: 'Why this priority',
           confidence: 'Confidence in this ranking (number)',
@@ -335,24 +318,23 @@ Context:
 ${contextStr}
 
 Items:
-${itemsStr}
+${numbered(items)}
 
 ${criteria.length > 0 ? `\nConsider these criteria when prioritizing:\n${criteria.join(', ')}` : ''}
 
-Rank all items from highest to lowest priority.`,
+Rank all items from highest to lowest priority, each item once.`,
   })
 
-  const response = result.object as unknown as {
-    prioritized: Array<{
-      item: T
-      rank: number
-      reasoning: string
-      confidence: number
-    }>
+  const { prioritized = [] } = result.object as unknown as {
+    prioritized?: Array<{ index: unknown; rank: number; reasoning: string; confidence: number }>
+  }
+  const ranked = prioritized.map((p) => ({ ...p, choice: optionAt(items, p.index, 'The AI') }))
+  if (ranked.length !== items.length || new Set(ranked.map((p) => p.index)).size !== items.length) {
+    throw new Error(`The AI did not rank each item once: ${ranked.map((p) => p.index).join(', ')}`)
   }
 
-  return response.prioritized.map((p) => ({
-    choice: p.item,
+  return ranked.map((p) => ({
+    choice: p.choice,
     rank: p.rank,
     reasoning: p.reasoning,
     confidence: Math.min(1, Math.max(0, p.confidence)),
@@ -366,7 +348,9 @@ Rank all items from highest to lowest priority.`,
  * has `pending`, nobody has decided, so `approved: false` is no rejection.
  *
  * @param options - Decision options
- * @param approver - Who should approve the decision
+ * @param approver - Who should approve the decision: a worker, team or role. An ID alone has
+ *   no contacts, so nothing can reach it and this throws.
+ * @param delivery - How to ask, such as `via` and `transports`
  * @returns Promise resolving to approved decision
  *
  * @example
@@ -377,14 +361,18 @@ Rank all items from highest to lowest priority.`,
  *     context: 'Production incident - 500 errors on checkout',
  *     criteria: ['User impact', 'Recovery time', 'Risk'],
  *   },
- *   'oncall-engineer@company.com'
+ *   oncallEngineer,
+ *   { via: 'slack' }
  * )
  * ```
  */
 decide.withApproval = async <T = string>(
   options: DecideOptions<T>,
-  approver: string
-): Promise<Decision<T> & { approved: boolean; approvedBy?: string; pending?: PendingRequest }> => {
+  approver: string | ApproveTarget,
+  delivery: ApprovalOptions & DeliveryOptions = {}
+): Promise<
+  Decision<T> & Pick<ApprovalResult, 'approved' | 'pending' | 'byDefault'> & { approvedBy?: string }
+> => {
   // First, make the decision
   const decision = await decide(options)
 
@@ -392,10 +380,11 @@ decide.withApproval = async <T = string>(
   const { approve } = await import('./approve.js')
   const approval = await approve(
     `Approve decision: ${textOf(decision.choice)}`,
-    { id: approver },
+    typeof approver === 'string' ? { id: approver } : approver,
     {
-      via: 'slack',
+      ...delivery,
       context: {
+        ...delivery.context,
         decision,
         options: options.options,
         context: options.context,
@@ -411,41 +400,8 @@ decide.withApproval = async <T = string>(
     approved: approval.approved,
     ...(approvedBy !== undefined && { approvedBy }),
     ...(pending && { pending }),
+    ...(approval.byDefault && { byDefault: true }),
   }
-}
-
-// ============================================================================
-// Internal Helpers — the options
-// ============================================================================
-
-/** A value as text, the same for a copy, also when its keys have another order */
-function textOf(value: unknown): string | undefined {
-  if (typeof value === 'string') return value
-  return JSON.stringify(value, (_key, part: unknown) =>
-    typeof part === 'object' && part !== null && !Array.isArray(part)
-      ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1)))
-      : part
-  )
-}
-
-/** The option that a worker answered with, which may be a copy or its text */
-function offered<T>(options: readonly T[], answer: unknown, who: string): T {
-  const same = options.findIndex((option) => Object.is(option, answer))
-  if (same !== -1) return options[same] as T
-  let texts = [textOf(answer)]
-  if (typeof answer === 'string') {
-    try {
-      texts = [answer, textOf(JSON.parse(answer))]
-    } catch {
-      // It is not JSON
-    }
-  }
-  const equal = options.findIndex((option) => {
-    const text = textOf(option)
-    return text !== undefined && texts.includes(text)
-  })
-  if (equal !== -1) return options[equal] as T
-  throw new Error(`${who} chose none of the options: ${textOf(answer)}`)
 }
 
 // ============================================================================

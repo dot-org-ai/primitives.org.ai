@@ -33,6 +33,10 @@
     "./delay": {
       "import": "./dist/delay.js",
       "types": "./dist/delay.d.ts"
+    },
+    "./options": {
+      "import": "./dist/options.js",
+      "types": "./dist/options.d.ts"
     }
   },
   "scripts": {

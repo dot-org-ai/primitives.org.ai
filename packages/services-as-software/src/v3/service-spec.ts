@@ -113,10 +113,8 @@ export interface ServiceSpec<TIn, TOut> {
   // ---- evaluation + outcome ----------------------------------------------
 
   /**
-   * EvaluatorPanel reference or inline value. Placeholder type until the
-   * EvaluatorPanel agent ships the real shape.
-   *
-   * TODO(next-agent: EvaluatorPanel)
+   * Nothing asks the panel during `invoke()` yet: run it yourself, with `panel.run()`.
+   * Until then, the `delivered` event has `notReviewed: true`.
    */
   evaluators?: EvaluatorPanel
   /** Definition-of-done predicate + escrow rules (lives in business-as-code/finance). */

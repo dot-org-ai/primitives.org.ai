@@ -58,8 +58,8 @@ import {
   ai, generate, write, code, list, lists,
   extract, summarize, is, diagram, slides,
   image, video, research, read, browse,
-  decide, ask, approve, review,
-  configure, withContext,
+  decide, configure, withContext,
+  ask, approve, review, // These write a request for a person, but ask nobody
 } from 'ai-primitives'
 
 // Template literal syntax for quick AI calls

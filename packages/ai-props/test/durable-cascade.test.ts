@@ -7,6 +7,7 @@ import {
   DurableCascadeExecutor,
   createDurableCascadeStep,
   createAIGatewayConfig,
+  type AiTierHandler,
   type WorkflowStep,
   type FiveWHEvent,
 } from '../src/durable-cascade.js'
@@ -356,5 +357,33 @@ describe('createAIGatewayConfig', () => {
 
     expect((options.gateway as { cacheTtl: number }).cacheTtl).toBe(0)
     expect((options.gateway as { skipCache: boolean }).skipCache).toBe(false)
+  })
+})
+
+describe('without a binding or a handler', () => {
+  const failure = async (tier: 'generative' | 'human', handler: AiTierHandler<string, unknown>) => {
+    const executor = new DurableCascadeExecutor<string, unknown>('test', { [tier]: handler })
+    const error = await executor.run(createMockWorkflowStep(), 'x').catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(AllTiersFailedError)
+    return (error as AllTiersFailedError).history[0]?.error?.message
+  }
+
+  it('fails a tier that uses the AI, and invents no response', async () => {
+    const use: AiTierHandler<string, unknown> = async (_input, { ai }) =>
+      ai.run('model', { messages: [] })
+    expect(await failure('generative', use)).toMatch(/no AI binding.*setAi/)
+  })
+
+  it('fails a tier that requests a review, and invents no ID', async () => {
+    const review: AiTierHandler<string, unknown> = async (_input, { requestHumanReview }) =>
+      requestHumanReview({ type: 'approval', data: 1 })
+    expect(await failure('human', review)).toMatch(/nobody can review.*setHumanReviewHandler/i)
+  })
+
+  it('runs a tier that uses neither', async () => {
+    const executor = new DurableCascadeExecutor<string, string>('test', {
+      generative: async (input) => `${input}!`,
+    })
+    expect((await executor.run(createMockWorkflowStep(), 'x')).value).toBe('x!')
   })
 })

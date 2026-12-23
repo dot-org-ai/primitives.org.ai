@@ -111,7 +111,13 @@ export {
 export { tools, providers, type ToolSet, type ProviderSet } from './extension.js'
 
 // Export tool definition helpers
-export { defineTool, defineAndRegister, createToolExecutor, toolBuilder } from './define.js'
+export {
+  defineTool,
+  defineAndRegister,
+  createToolExecutor,
+  toolBuilder,
+  ToolNotConfiguredError,
+} from './define.js'
 
 // Export broker-aware HTTP wrapper (aip-lbtr) — bridges Tool definitions
 // to id.org.ai's AuthBroker + PaymentBroker so paid/auth-gated tools work
@@ -192,6 +198,9 @@ export {
   sendNotification,
   sendSms,
   communicationTools,
+  createCommunicationTools,
+  type CommunicationProviders,
+  type NotificationSender,
 
   // System tools (fsx.do, gitx.do, bashx.do integration)
   // Filesystem (fsx.do)
@@ -225,6 +234,8 @@ export {
 
   // All system tools
   systemTools,
+  createSystemTools,
+  type SystemToolHandlers,
 } from './tools/index.js'
 
 // Export providers (concrete implementations using third-party APIs)
@@ -299,23 +310,33 @@ export {
 
 // Convenience function to register all built-in tools
 import { registry } from './registry.js'
+import type { AnyTool } from './types.js'
 import { webTools } from './tools/web.js'
 import { dataTools } from './tools/data.js'
-import { communicationTools } from './tools/communication.js'
-import { systemTools } from './tools/system.js'
+import { createCommunicationTools, type CommunicationProviders } from './tools/communication.js'
+import { createSystemTools, type SystemToolHandlers } from './tools/system.js'
+
+/** What the built-in tools need from the host. The tools that lack it throw. */
+export interface BuiltinToolHost {
+  communication?: CommunicationProviders
+  system?: SystemToolHandlers
+}
 
 /**
  * Register all built-in tools in the global registry
  */
-export function registerBuiltinTools(): void {
-  for (const tool of [...webTools, ...dataTools, ...communicationTools, ...systemTools]) {
-    registry.register(tool)
-  }
+export function registerBuiltinTools(host: BuiltinToolHost = {}): void {
+  for (const tool of getBuiltinTools(host)) registry.register(tool)
 }
 
 /**
  * Get all built-in tools
  */
-export function getBuiltinTools() {
-  return [...webTools, ...dataTools, ...communicationTools, ...systemTools]
+export function getBuiltinTools(host: BuiltinToolHost = {}): AnyTool[] {
+  return [
+    ...webTools,
+    ...dataTools,
+    ...createCommunicationTools(host.communication),
+    ...createSystemTools(host.system),
+  ]
 }

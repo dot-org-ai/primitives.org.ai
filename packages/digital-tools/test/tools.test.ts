@@ -340,17 +340,6 @@ describe('Communication Tools', () => {
       expect(sendEmail.permissions).toBeDefined()
       expect(sendEmail.permissions?.[0]?.resource).toBe('email')
     })
-
-    it('simulates sending email', async () => {
-      const result = await sendEmail.handler({
-        to: ['test@example.com'],
-        subject: 'Test',
-        body: 'Test body',
-      })
-
-      expect(result.success).toBe(true)
-      expect(result.messageId).toBeDefined()
-    })
   })
 
   describe('sendSlackMessage', () => {
@@ -359,17 +348,6 @@ describe('Communication Tools', () => {
       expect(sendSlackMessage.category).toBe('communication')
       expect(sendSlackMessage.subcategory).toBe('slack')
     })
-
-    it('simulates sending message', async () => {
-      const result = await sendSlackMessage.handler({
-        channel: '#general',
-        text: 'Hello Slack!',
-      })
-
-      expect(result.success).toBe(true)
-      expect(result.ts).toBeDefined()
-      expect(result.channel).toBe('#general')
-    })
   })
 
   describe('sendNotification', () => {
@@ -377,20 +355,6 @@ describe('Communication Tools', () => {
       expect(sendNotification.id).toBe('communication.notify')
       expect(sendNotification.category).toBe('communication')
       expect(sendNotification.subcategory).toBe('notification')
-    })
-
-    it('simulates sending notification', async () => {
-      const result = await sendNotification.handler({
-        channel: 'email',
-        recipients: ['user@example.com'],
-        title: 'Alert',
-        message: 'This is an alert',
-        priority: 'high',
-      })
-
-      expect(result.success).toBe(true)
-      expect(result.notificationId).toBeDefined()
-      expect(result.delivered).toContain('user@example.com')
     })
   })
 
@@ -403,16 +367,6 @@ describe('Communication Tools', () => {
 
     it('requires confirmation', () => {
       expect(sendSms.requiresConfirmation).toBe(true)
-    })
-
-    it('simulates sending SMS', async () => {
-      const result = await sendSms.handler({
-        to: '+15551234567',
-        message: 'Test SMS',
-      })
-
-      expect(result.success).toBe(true)
-      expect(result.messageId).toBeDefined()
     })
   })
 

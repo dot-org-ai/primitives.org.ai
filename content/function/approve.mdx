@@ -1,9 +1,11 @@
 ---
 title: approve
-description: Get yes/no approval from a human
+description: Write an approval request for a person
 ---
 
-Pause execution and wait for human approval. Returns `true` if approved, `false` if rejected.
+Write an approval request for a person.
+
+> `approve` only writes the request. It asks nobody, and the result is always pending, never an approval. To get a decision from a person, use [`digital-workers`](/packages/digital-workers) or [`human-in-the-loop`](/packages/human-in-the-loop).
 
 ## Import
 
@@ -14,55 +16,44 @@ import { approve } from 'ai-functions'
 ## Syntax
 
 ```typescript
-approve`request description`
-approve`request`(options)
+approve`approval request`
+approve('approval request', options)
 ```
 
 ## Examples
 
 ```typescript
-// Simple approval
-const ok = await approve`Deploy to production?`
-
-if (ok) {
-  await deploy()
-}
-
-// With details
-const approved = await approve`
+// Write the request, then send it yourself
+const { requestId, text } = await approve`
   Expense Report
 
   Amount: $${expense.amount}
   Category: ${expense.category}
-  Description: ${expense.description}
   Requester: ${expense.submittedBy}
 `
+await sendToManager(text, requestId)
 
-// With options
-const result = await approve`${request}`({
-  assignTo: { role: 'manager' },
-  timeout: '48h',
-  escalateTo: 'director',
-})
+// Also write it for a channel
+const { artifacts } = await approve('approval request', { channel: 'email' })
+console.log(artifacts?.emailHtml)
 ```
 
 ## Options
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `assignTo` | `Assignment` | Who should approve |
-| `channel` | `string` | Notification channel |
-| `timeout` | `string` | How long to wait |
-| `escalateTo` | `string` | Who to escalate to on timeout |
-| `requireReason` | `boolean` | Require reason for rejection |
+| `channel` | `string` | Also write `artifacts` for `workspace` (Slack), `email`, `sms`, `web` or `chat`. Nothing is sent |
+| `model` | `string` | The model that writes the request |
 
 ## Returns
 
-Returns `boolean` - `true` if approved, `false` if rejected.
+```typescript
+interface HumanResult {
+  pending: true       // Nobody was asked
+  requestId: string   // To match an answer with this request
+  text?: string       // The request
+  artifacts?: { slackBlocks?, emailHtml?, webComponent?, smsText? }
+}
+```
 
-## When to Use
-
-- Financial approvals
-- Deployment gates
-- Access requests
-- Any binary yes/no decision
+The result is an object, so `if (await approve(…))` is always true. Do not use it as a decision.

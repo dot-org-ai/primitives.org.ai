@@ -31,9 +31,15 @@
  * @packageDocumentation
  */
 
-import { AIPromise, createAITemplateFunction, parseTemplateWithDependencies } from './ai-promise.js'
+import {
+  AIPromise,
+  createAITemplateFunction,
+  parseTemplateWithDependencies,
+  type ResultRules,
+} from './ai-promise.js'
 import { generateObject, generateText } from './generate.js'
 import type { SimpleSchema } from './schema.js'
+import type { FunctionOptions } from './template.js'
 import type {
   AgenticFunctionDefinition,
   AutoDefineResult,
@@ -603,6 +609,8 @@ export async function browse(
 /**
  * LLM as judge - compare options and pick the best
  *
+ * Throws if the model does not give the number of one of the options.
+ *
  * @example
  * ```ts
  * const winner = await decide`higher click-through rate`(headlineA, headlineB)
@@ -625,32 +633,35 @@ export function decide(
       .map((opt, i) => `Option ${i + 1}: ${JSON.stringify(opt)}`)
       .join('\n')
 
-    const promise = new AIPromise<T>(
+    return new AIPromise<T>(
       `Given these options:\n${optionDescriptions}\n\nChoose the best option based on: ${criteria}`,
       {
         type: 'object',
-        baseSchema: {
-          chosenIndex: 'The index (1-based) of the best option as a number',
-          reasoning: 'Brief explanation of why this option is best',
+        rules: {
+          schema: () => ({
+            chosenIndex: 'The index (1-based) of the best option as a number',
+            reasoning: 'Brief explanation of why this option is best',
+          }),
+          finish: (generated, done) => (done ? chosenOption(options, generated) : generated),
         },
       }
     )
-
-    // Override resolve to return the actual option. AIPromise rejects assignment, so define it.
-    const originalResolve = promise.resolve.bind(promise)
-    Object.defineProperty(promise, 'resolve', {
-      value: async (): Promise<T> => {
-        const result = (await originalResolve()) as { chosenIndex: string | number }
-        const index =
-          typeof result.chosenIndex === 'string'
-            ? parseInt(result.chosenIndex, 10)
-            : result.chosenIndex
-        return options[index - 1] as T
-      },
-    })
-
-    return promise
   }
+}
+
+/** The option with the 1-based number that a model gave. Throws if there is none. */
+function chosenOption<T>(options: T[], generated: unknown): T {
+  const { chosenIndex } = (generated ?? {}) as { chosenIndex?: unknown }
+  const index =
+    typeof chosenIndex === 'string' && /^\s*\d+\s*$/.test(chosenIndex)
+      ? Number(chosenIndex)
+      : chosenIndex
+  if (Number.isInteger(index) && (index as number) >= 1 && (index as number) <= options.length) {
+    return options[(index as number) - 1] as T
+  }
+  throw new Error(
+    `The model chose none of the ${options.length} options: ${JSON.stringify(chosenIndex)}`
+  )
 }
 
 // ============================================================================
@@ -664,12 +675,26 @@ export interface HumanOptions extends GenerateOptions {
   webhook?: string
 }
 
+/**
+ * A request for a person, which nobody has received or answered.
+ *
+ * `ask`, `approve` and `review` only write it. Send it yourself, or use `digital-workers` or
+ * `human-in-the-loop`, which ask a person and return the answer.
+ */
 export interface HumanResult<T = unknown> {
-  pending: boolean
+  /** Always true: nobody was asked */
+  pending: true
+  /** An ID for this request, to match an answer with it. Not made by the model. */
   requestId: string
+  /** The request, as the person will read it. A part of a stream may not have it yet. */
+  text?: string
+  /** Never set. No model can answer for a person. */
   response?: T
+  /** Never set */
   respondedBy?: string
+  /** Never set */
   respondedAt?: Date
+  /** The request for one channel: see `channel` of `HumanRequestOptions` */
   artifacts?: {
     slackBlocks?: unknown[]
     emailHtml?: string
@@ -678,31 +703,101 @@ export interface HumanResult<T = unknown> {
   }
 }
 
-/**
- * Ask a human for input
- */
-export const ask = createAITemplateFunction<HumanResult<string>>('object', {
-  system: 'Generate content for human interaction.',
-})
+export interface HumanRequestOptions extends FunctionOptions {
+  /**
+   * Also write `artifacts` for this channel: `slackBlocks` for workspace, `emailHtml` for email,
+   * `smsText` for sms, and `webComponent` for web and chat. Nothing is sent.
+   */
+  channel?: HumanChannel
+}
+
+type Artifact = keyof NonNullable<HumanResult['artifacts']>
+
+const ARTIFACTS: Record<Artifact, SimpleSchema> = {
+  slackBlocks: ['Slack Block Kit block, as JSON'],
+  emailHtml: 'The request as the HTML body of an email',
+  webComponent: 'The request as a React component',
+  smsText: 'The request as an SMS of at most 160 characters',
+}
+
+const CHANNEL_ARTIFACT: Partial<Record<HumanChannel, Artifact>> = {
+  workspace: 'slackBlocks',
+  email: 'emailHtml',
+  sms: 'smsText',
+  web: 'webComponent',
+  chat: 'webComponent',
+}
+
+/** Let the model write a request, and take nothing else from it */
+function humanRequestRules({ channel }: HumanRequestOptions): ResultRules {
+  const requestId = crypto.randomUUID()
+  const artifact = channel && CHANNEL_ARTIFACT[channel]
+  return {
+    schema: (accessedProps) => {
+      const text = 'The request, as the person will read it'
+      if (artifact) return { text, artifacts: { [artifact]: ARTIFACTS[artifact] } }
+      return accessedProps.has('artifacts') ? { text, artifacts: ARTIFACTS } : { text }
+    },
+    finish: (generated): HumanResult => {
+      const { text, artifacts } = (
+        typeof generated === 'string' ? { text: generated } : generated ?? {}
+      ) as { text?: unknown; artifacts?: Record<string, unknown> | null }
+      const written = Object.keys(ARTIFACTS).flatMap((key) =>
+        artifacts?.[key] === undefined ? [] : [[key, artifacts[key]]]
+      )
+      return {
+        pending: true,
+        requestId,
+        ...(typeof text === 'string' && { text }),
+        ...(written.length > 0 && { artifacts: Object.fromEntries(written) }),
+      }
+    },
+  }
+}
+
+type HumanRequestFunction<T> = ((
+  strings: TemplateStringsArray,
+  ...values: unknown[]
+) => AIPromise<HumanResult<T>>) &
+  ((prompt: string, options?: HumanRequestOptions) => AIPromise<HumanResult<T>>)
+
+const createHumanRequestFunction = <T>(what: string): HumanRequestFunction<T> =>
+  createAITemplateFunction<HumanResult<T>>(
+    'object',
+    {
+      system: `Write ${what} for a person. Nobody has read or answered it yet, so state no answer.`,
+    },
+    humanRequestRules
+  )
 
 /**
- * Request human approval
+ * Write a question for a person. **This asks nobody**, so the result is always `pending`.
+ *
+ * For an answer, use `ask` of `digital-workers`, or `human-in-the-loop`.
  */
-export const approve = createAITemplateFunction<HumanResult<{ approved: boolean; notes?: string }>>(
-  'object',
-  {
-    system: 'Generate an approval request.',
-  }
+export const ask = createHumanRequestFunction<string>('a question')
+
+/**
+ * Write an approval request for a person. **This asks nobody**, so the result is always
+ * `pending` and never an approval. The result is an object, so `if (await approve(…))` is
+ * always true.
+ *
+ * For a decision, use `approve` of `digital-workers`, or `human-in-the-loop`.
+ */
+export const approve = createHumanRequestFunction<{ approved: boolean; notes?: string }>(
+  'an approval request'
 )
 
 /**
- * Request human review
+ * Write a review request for a person. **This asks nobody**, so the result is always `pending`.
+ *
+ * For a review, use `human-in-the-loop`.
  */
-export const review = createAITemplateFunction<
-  HumanResult<{ rating?: number; feedback: string; approved?: boolean }>
->('object', {
-  system: 'Generate a review request.',
-})
+export const review = createHumanRequestFunction<{
+  rating?: number
+  feedback: string
+  approved?: boolean
+}>('a review request')
 
 // ============================================================================
 // Auto-Define Functions

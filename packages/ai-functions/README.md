@@ -440,6 +440,27 @@ await calculateTax.call({ amount: 100, rate: 0.2 }) // => 20
 | `summarize` | Summarize content | `Promise<string>` |
 | `code` | Generate code | `Promise<string>` |
 | `decide` | Choose between options | `(options) => Promise<T>` |
+| `ask` | Write a question for a person. Asks nobody | `Promise<HumanResult>`, always `pending` |
+| `approve` | Write an approval request. Asks nobody | `Promise<HumanResult>`, always `pending` |
+| `review` | Write a review request. Asks nobody | `Promise<HumanResult>`, always `pending` |
+
+#### `ask`, `approve` and `review` ask nobody
+
+They only write the request, which you then send yourself:
+
+```typescript
+const { pending, requestId, text, artifacts } = await approve('Refund $500 to Ann?', {
+  channel: 'email',
+})
+// pending: always true
+// requestId: an ID that this package makes, to match the answer with the request
+// text: the request
+// artifacts: { emailHtml }, the request for the channel
+```
+
+There is never a `response`, `respondedBy` or `respondedAt`, because a model cannot answer for a person. The result is an object, so do not write `if (await approve(…))`: that is always true.
+
+To ask a person and get the answer, use `ask` and `approve` of [`digital-workers`](../digital-workers), or [`human-in-the-loop`](../human-in-the-loop). A function that you define with the type `human` also asks nobody: check its result with `isPendingHumanResult()`.
 
 ### Batch Processing
 
