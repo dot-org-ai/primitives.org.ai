@@ -265,7 +265,7 @@ function thingConditions({ noun, where, query }: ExportFilter): Conditions | und
   }
 }
 
-/** The `where` of a request for things */
+/** The `where` of a request for things or actions */
 function whereFromUrl(url: URL): Record<string, unknown> {
   const where: Record<string, unknown> = {}
   // Preserve legacy where=field=value requests.
@@ -291,7 +291,7 @@ function whereFromUrl(url: URL): Record<string, unknown> {
   return where
 }
 
-/** The options of a request for things */
+/** The options of a request for things or actions */
 function listOptionsFromUrl(url: URL): ListOptions {
   const options: ListOptions = { where: whereFromUrl(url) }
   const limit = url.searchParams.get('limit')
@@ -327,6 +327,13 @@ function validateOrderByField(field: string): boolean {
   // Only allow simple alphanumeric field names (letters, numbers, underscores)
   // Must start with a letter or underscore
   return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(field)
+}
+
+function requireOrderByField(field: string | undefined): void {
+  if (!field || validateOrderByField(field)) return
+  throw new ValidationError(`Invalid orderBy field: ${field}`, [
+    { field: 'orderBy', message: 'Expected a field name' },
+  ])
 }
 
 // Dangerous field names that could enable prototype pollution or other attacks
@@ -584,19 +591,15 @@ export class NS implements DigitalObjectsProvider {
       }
 
       if (path === '/actions' && method === 'GET') {
-        const options: ActionOptions = {}
+        const options: ActionOptions = listOptionsFromUrl(url)
         const verb = url.searchParams.get('verb')
         const subject = url.searchParams.get('subject')
         const object = url.searchParams.get('object')
-        const limit = url.searchParams.get('limit')
-        const offset = url.searchParams.get('offset')
-        const status = url.searchParams.get('status')
+        const statuses = url.searchParams.getAll('status').filter(Boolean)
         if (verb) options.verb = verb
         if (subject) options.subject = subject
         if (object) options.object = object
-        if (limit) options.limit = parseInt(limit, 10)
-        if (offset) options.offset = parseInt(offset, 10)
-        if (status) options.status = actionStatusParam(status)
+        if (statuses.length > 0) options.status = statuses.map(actionStatusParam)
         const actions = await this.listActions(options)
         return json(recordsJSON(actions))
       }
@@ -950,12 +953,7 @@ export class NS implements DigitalObjectsProvider {
   /** The things that meet a filter, in order, from the offset to the limit */
   private select<T>(filter: ExportFilter, options?: ListOptions): Thing<T>[] {
     const conditions = thingConditions(filter)
-    // Validate orderBy field to prevent SQL injection
-    if (options?.orderBy && !validateOrderByField(options.orderBy)) {
-      throw new ValidationError(`Invalid orderBy field: ${options.orderBy}`, [
-        { field: 'orderBy', message: 'Expected a field name' },
-      ])
-    }
+    requireOrderByField(options?.orderBy)
     if (!conditions) return []
     const orderBy = options?.orderBy
     if (!conditions.onlyDeep || (orderBy?.length ?? 0) > MAX_SQL_NAME)
@@ -1026,6 +1024,40 @@ export class NS implements DigitalObjectsProvider {
       if (things.length >= 2 * end) things = sortByField(things, orderBy, order).slice(0, end)
     }
     return sortByField(things, orderBy, order).slice(start, end)
+  }
+
+  /** The records that a query gives in order, with the options applied. SQL does it if it can. */
+  private readSelected<Item extends { data?: unknown }>(
+    sql: string,
+    params: unknown[],
+    read: (row: Record<string, unknown>) => Item,
+    { where = {}, orderBy, order, limit, offset }: ListOptions = {}
+  ): Item[] {
+    const fields = Object.getOwnPropertyNames(where).map((key): [string, unknown] => {
+      validateWhereField(key)
+      return [key, where[key]]
+    })
+    requireOrderByField(orderBy)
+    const count = effectiveLimit(limit)
+    if (fields.length === 0 && !orderBy) {
+      return [...this.sql.exec(`${sql} LIMIT ? OFFSET ?`, ...params, count, offset ?? 0)].map(read)
+    }
+
+    const start = Math.max(0, offset ?? 0)
+    // SQLite takes a negative limit as none
+    const end = count < 0 ? Infinity : start + count
+    let items: Item[] = []
+    if (!(end > start)) return items
+    for (const row of this.sql.exec(sql, ...params)) {
+      const item = read(row)
+      if (!fields.every((field) => hasValue(item.data, field))) continue
+      items.push(item)
+      if (!orderBy && items.length >= end) break
+      // Keep no more in memory than the answer can need
+      if (orderBy && items.length >= 2 * end)
+        items = sortByField(items, orderBy, order).slice(0, end)
+    }
+    return (orderBy ? sortByField(items, orderBy, order) : items).slice(start, end)
   }
 
   /** At most `count` rows after a position, in the order of creation */
@@ -1231,11 +1263,8 @@ export class NS implements DigitalObjectsProvider {
     }
 
     // Match the memory provider's insertion order, including timestamp ties.
-    sql += ' ORDER BY rowid LIMIT ? OFFSET ?'
-    params.push(effectiveLimit(options?.limit), options?.offset ?? 0)
-
-    const rows = [...this.sql.exec(sql, ...params)]
-    return rows.map(actionFromRow<T>)
+    sql += ' ORDER BY rowid'
+    return this.readSelected(sql, params, actionFromRow<T>, options)
   }
 
   async deleteAction(id: string): Promise<boolean> {
@@ -1269,14 +1298,13 @@ export class NS implements DigitalObjectsProvider {
     ].join(' UNION ALL ')
 
     // Each thing once, in the order of its first edge
-    const rows = this.sql.exec(
+    return this.readSelected(
       `SELECT things.* FROM (${edges}) AS edges JOIN things ON things.id = edges.id
-       GROUP BY things.id ORDER BY MIN(edges.edge) LIMIT ? OFFSET ?`,
-      ...params,
-      effectiveLimit(options?.limit),
-      options?.offset ?? 0
+       GROUP BY things.id ORDER BY MIN(edges.edge)`,
+      params,
+      thingFromRow<T>,
+      options
     )
-    return [...rows].map(thingFromRow<T>)
   }
 
   async edges<T>(
@@ -1307,13 +1335,8 @@ export class NS implements DigitalObjectsProvider {
       params.push(verb)
     }
 
-    // Apply limit with safety bounds
-    const limit = effectiveLimit(options?.limit)
-    sql += ' ORDER BY rowid LIMIT ? OFFSET ?'
-    params.push(limit, options?.offset ?? 0)
-
-    const rows = [...this.sql.exec(sql, ...params)]
-    return rows.map(actionFromRow<T>)
+    sql += ' ORDER BY rowid'
+    return this.readSelected(sql, params, actionFromRow<T>, options)
   }
 
   // ==================== Export ====================

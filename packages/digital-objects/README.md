@@ -631,8 +631,9 @@ A backup from a newer version can hold records of a type that this version does 
 `restoreSnapshot()`, `importJSONL()` and `importFromR2()` skip them, and say how many there were:
 
 ```typescript
-const { skipped } = await restoreSnapshot(provider, r2, 'my-namespace')
+const { skipped, newerVersion } = await restoreSnapshot(provider, r2, 'my-namespace')
 // skipped = { later: 2 }, or undefined if nothing was skipped
+// newerVersion = 2, or undefined. If it is set, something new in the snapshot can be lost
 
 // Or refuse such a backup before anything is written
 await importJSONL(provider, jsonl, { strict: true })
@@ -643,7 +644,8 @@ With `strict`, both check the whole backup before they write anything. They refu
 version does not know, and a record without a field that it needs, such as a thing without a noun. An
 import also refuses a line that is not valid. A snapshot is also refused if a newer version made it. An
 import holds the lines of a stream in memory, and stops reading at the first bad one. The provider can
-still refuse a record later, for example because it is too large. Then the records before it stay.
+still refuse a record later, for example because it is too large, or with `NSClient` because its data is
+no object, such as a text or a list. Then the records before it stay.
 `replayWAL()` always stops at an entry of an unknown type.
 
 ### Write-Ahead Log (WAL)
@@ -735,8 +737,8 @@ const admins = await dbProvider.list('User', {
 // Create relationships
 await dbProvider.relate('User', user.$id, 'author', 'Post', post.$id)
 
-// Query relationships
-const userPosts = await dbProvider.related('Post', user.$id, 'author')
+// Query relationships: the type is that of `user`, and the result has every type
+const userPosts = await dbProvider.related('User', user.$id, 'author')
 ```
 
 Without a `limit`, `list()`, `search()` and `related()` return every record. `list()` and `search()`

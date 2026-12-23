@@ -17,3 +17,12 @@ describe('TaskService over a service binding', () => {
     expect(await binding.open().getStatus('missing')).toBeNull()
   })
 })
+
+it('names an entry that is too large, also in the error that the caller gets', async () => {
+  const tasks = (await binding.open()) as TaskServiceCore
+  const task = { id: 'large', name: 'large', description: 'x'.repeat(9_000_000) }
+  await expect(tasks.create(task)).rejects.toThrow(
+    'The stored entry "task:large" would be too large'
+  )
+  expect(await tasks.getStatus('large')).toBeNull()
+})

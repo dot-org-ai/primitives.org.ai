@@ -119,8 +119,6 @@ export type {
   DBProvider,
   ListOptions as DBListOptions,
   SearchOptions,
-  SemanticSearchOptions,
-  HybridSearchOptions,
 } from './ai-database-adapter.js'
 
 // Errors

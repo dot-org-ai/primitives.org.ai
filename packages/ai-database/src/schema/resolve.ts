@@ -379,6 +379,22 @@ function linksBehind(schema: ParsedSchema, entity: ParsedEntity, field: ParsedFi
   return links
 }
 
+/** Whether the ids in a list field of a row have this one, or undefined if it stores no list */
+function listHolds(
+  row: Row,
+  fieldName: string,
+  members: string[] | undefined,
+  type: string,
+  id: string
+): boolean | undefined {
+  const ids: unknown = row[fieldName]
+  if (!Array.isArray(ids)) return undefined
+  return ids.some(
+    (key, index) =>
+      key === id && (!members || (matchedType(row, fieldName, members, index) ?? type) === type)
+  )
+}
+
 /** The records of `target` that have `id`, a record of `type`, in their field `backref` */
 async function inverseRows(
   provider: DBProvider,
@@ -392,12 +408,9 @@ async function inverseRows(
   if (field?.isArray) {
     // Providers cannot filter by an item of a list, so try each record. Without a limit, list()
     // returns them all, and the provider pages as suits it best.
-    const holds = (row: Row) => (key: unknown, index: number) =>
-      key === id && (!members || (matchedType(row, backref, members, index) ?? type) === type)
-    return (await provider.list(target.name)).filter((row) => {
-      const ids = row[backref]
-      return Array.isArray(ids) && ids.some(holds(row))
-    })
+    return (await provider.list(target.name)).filter((row) =>
+      listHolds(row, backref, members, type, id)
+    )
   }
   const rows = await provider.list(target.name, { where: { [backref]: id } })
   if (!members) return rows
@@ -587,11 +600,16 @@ export function hydrateEntity(
             const targets = forward.unionTypes ?? [entity.name]
             // Providers cannot look up a link from its target, so try each record
             for await (const candidate of eachRecord(provider, type)) {
-              const from = (candidate['$id'] || candidate['id']) as string
-              const rows = await provider.related(type, from, link)
-              const matches = rows.some(
-                (row) => (row['$id'] || row['id']) === id && edgeType(row, targets) === entity.name
-              )
+              // The stored ids count. An update changes them, but not the relations.
+              let matches = listHolds(candidate, link, forward.unionTypes, entity.name, id)
+              if (matches === undefined) {
+                const from = (candidate['$id'] || candidate['id']) as string
+                const rows = await provider.related(type, from, link)
+                matches = rows.some(
+                  (row) =>
+                    (row['$id'] || row['id']) === id && edgeType(row, targets) === entity.name
+                )
+              }
               if (matches) return hydrateRelated(candidate, target.name, !!union)
             }
           }

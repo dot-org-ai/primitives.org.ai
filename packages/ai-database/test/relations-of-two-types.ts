@@ -57,6 +57,25 @@ export async function acceptsTheWrongType(store: DBProvider): Promise<void> {
   expect(await related()).toEqual(['Tool/t'])
 }
 
+/** unrelate() deletes the relation that hasRelation() finds, also with the wrong type of a union */
+export async function unrelatesWithTheWrongType(store: DBProvider): Promise<void> {
+  await store.create('Job', 'j', {})
+  for (const id of ['s', 't']) await store.create('Tool', id, {})
+  for (const id of ['s', 't']) await store.relate('Job', 'j', 'main', 'Tool', id)
+  await store.unrelate('Job', 'j', 'main', 'Skill', 't')
+  expect(await relatedTo(store, 'j', 'main')).toEqual(['Tool/s'])
+  expect(await store.hasRelation?.('Job', 'j', 'main', 'Tool', 't')).not.toBe(true)
+}
+
+/** For providers that can hold two records with the same id: unrelate() keeps that of the other */
+export async function unrelatesOnlyTheType(store: DBProvider): Promise<void> {
+  await store.create('Job', 'j', {})
+  for (const type of ['Skill', 'Tool']) await store.create(type, 't', {})
+  await store.relate('Job', 'j', 'main', 'Tool', 't')
+  await store.unrelate('Job', 'j', 'main', 'Skill', 't')
+  expect(await relatedTo(store, 'j', 'main')).toEqual(['Tool/t'])
+}
+
 /** delete() takes the relations of the record, and not those of another type with the same id */
 export async function deletesOnlyItsRelations(store: DBProvider): Promise<void> {
   const related = async (type: string, id: string) =>

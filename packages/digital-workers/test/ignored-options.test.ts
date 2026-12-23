@@ -68,7 +68,16 @@ describe('email', () => {
 
   it('refuses a color that could end the style sheet', () => {
     const provider = { name: 'test', send: vi.fn() }
-    for (const primaryColor of ['red}</style><img src=x>', 'red;', 'red}', '{', '>']) {
+    for (const primaryColor of [
+      'red}</style><img src=x>',
+      'red;',
+      'red}',
+      '{',
+      '>',
+      'URL( //x.test/a.png)',
+      'u\\72l(//x.test)',
+      'image-set("//x.test/a.png" 1x)',
+    ]) {
       const config = { from: 'a@example.com', templates: { primaryColor } }
       expect(() => createEmailTransportWithProvider(provider, config)).toThrow('primaryColor')
     }
