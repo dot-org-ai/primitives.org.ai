@@ -42,6 +42,7 @@ const { db } = DB({
 |--------|-------------|---------|
 | `'Type.backref'` | Many-to-one | `author: 'Author.posts'` |
 | `['Type.backref']` | Many-to-many | `tags: ['Tag.posts']` |
+| `'->A\|B.backref'` | Many-to-one, to one of several types | `owner: '->Person\|Company.deals'` |
 | `'Type'` | One-way reference | `createdBy: 'User'` |
 
 ## Automatic Backrefs
@@ -63,6 +64,8 @@ const titles = (await posts).map((post) => post.title)
 ```
 
 A back reference holds every record that points at this one. It is read when you await it, so it follows later changes. If several fields name it, such as `author: 'Author.posts'` and `editor: 'Author.posts'`, it holds the records of all of them, each once.
+
+For a reference to one of several types, write the back reference once, after the last type: `owner: '->Person|Company.deals'`. Then `Person` and `Company` both have `deals`, each with the records that point at that type.
 
 For a list such as `tags: ['Tag.posts']`, `await tag.posts` reads every Post once, and holds them in memory, to find those with the tag. For a type with many records, store the link in a type of its own, such as `Tagging: { post: 'Post.taggings', tag: 'Tag.taggings' }`.
 

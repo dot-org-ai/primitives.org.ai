@@ -549,6 +549,18 @@ function parseEntity(name: string, definition: NounInput[string], nouns?: NounIn
 // Graph Function
 // =============================================================================
 
+/** Throws for `->Person.deals|Company`. The text after an arrow can also be no list of types. */
+function refuseInnerBackref(path: string, field: ParsedField): void {
+  const before = (field.unionTypes ?? [field.relatedType]).join('|')
+  const members = `${before}.${field.backref}`.split('|').map((member) => member.trim())
+  if (!members.every((member) => /^[A-Z]\w*(?:\.\w+)?$/.test(member))) return
+  const types = members.map((member) => member.split('.')[0]).join('|')
+  const name = members.find((member) => member.includes('.'))!.split('.')[1]
+  throw new TypeError(
+    `${path}: write the back reference once, after the last type. Every type gets it. Use '${types}.${name}'.`
+  )
+}
+
 /**
  * Opt into the noun@1 data profile for Noun fields. A single ! requires a
  * value. Use ## for an indexed, unique value. Inline choices are literal,
@@ -662,23 +674,33 @@ export function Graph(input: NounInput, options: NounOptions | undefined = undef
     }
   }
 
+  for (const [entityName, entity] of entities) {
+    for (const [fieldName, field] of entity.fields) {
+      if (field.operator && field.backref?.includes('|')) {
+        refuseInnerBackref(`${entityName}.${fieldName}`, field)
+      }
+    }
+  }
+
   // Second pass: create bi-directional relationships from backrefs
   for (const [entityName, entity] of entities) {
     for (const [fieldName, field] of entity.fields) {
       if (field.isRelation && field.relatedType && field.backref) {
-        const relatedEntity = entities.get(field.relatedType)
-        if (relatedEntity && !relatedEntity.fields.has(field.backref)) {
-          // Auto-create the inverse relation
-          // If Post.author -> User.posts, then User.posts -> Post[]
-          relatedEntity.fields.set(field.backref, {
-            name: field.backref,
-            type: entityName,
-            isArray: true, // Backref is always an array
-            isOptional: false,
-            isRelation: true,
-            relatedType: entityName,
-            backref: fieldName, // Points back to the original field
-          })
+        for (const type of field.unionTypes ?? [field.relatedType]) {
+          const relatedEntity = entities.get(type)
+          if (relatedEntity && !relatedEntity.fields.has(field.backref)) {
+            // Auto-create the inverse relation
+            // If Post.author -> User.posts, then User.posts -> Post[]
+            relatedEntity.fields.set(field.backref, {
+              name: field.backref,
+              type: entityName,
+              isArray: true, // Backref is always an array
+              isOptional: false,
+              isRelation: true,
+              relatedType: entityName,
+              backref: fieldName, // Points back to the original field
+            })
+          }
         }
       }
     }
@@ -740,7 +762,7 @@ export function getReferencingEntities(
 
   for (const [name, entity] of graph.entities) {
     for (const [fieldName, field] of entity.fields) {
-      if (field.isRelation && field.relatedType === entityName) {
+      if (field.isRelation && (field.unionTypes ?? [field.relatedType]).includes(entityName)) {
         result.push({ entity: name, field: fieldName })
       }
     }
