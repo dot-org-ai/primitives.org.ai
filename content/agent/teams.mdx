@@ -190,6 +190,8 @@ await supportTeam.handle(incomingRequest)
 
 ### Working with Humans
 
+> Not supported yet: `requestHumanInput()` and `scheduleReview()` do not exist, and `notify()` only writes to the console. This section describes the plan. To ask or notify a person today, use [`digital-workers`](/packages/digital-workers).
+
 ```typescript
 // Request human input
 const input = await agent.requestHumanInput({

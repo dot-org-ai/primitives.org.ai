@@ -216,7 +216,10 @@ export function createBatchBackend(options: {
    * more, the oldest ones are dropped. `Infinity` keeps all.
    */
   maxBacklog?: number
-  /** Function to send batched events */
+  /**
+   * Function to send batched events. Give it a time limit of its own, such as
+   * `fetch(url, { signal: AbortSignal.timeout(10_000) })`, because `flush()` waits for it.
+   */
   send: (events: TrackingEvent[]) => Promise<void>
 }): TrackingBackend {
   const { batchSize, flushInterval, maxBacklog = 10_000, send } = options

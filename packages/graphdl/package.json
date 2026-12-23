@@ -25,7 +25,9 @@
     "README.md",
     "CHANGELOG.md",
     "LICENSE",
-    "!**/.*"
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
   "repository": {
     "type": "git",

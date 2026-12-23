@@ -113,6 +113,25 @@ it('passes only the message, code and status of a thrown object on', async () =>
   expect(logs[0]!.message).toContain('"status":403')
 })
 
+it.each([
+  // Only the quote that opened the address closes it
+  [`{"url":"https://tok')s3cret@h"}`, '{"url":"https://h"}'],
+  [`"https://me:12',s3cret@h"`, '"https://h"'],
+  [`{"url":"https://me:p@ss'),s3cret@h"}`, '{"url":"https://h"}'],
+  ['{"url":"https://me:12\\"\\"s3cret@h"}', '{"url":"https://h"}'],
+  ['{\\"url\\":\\"https://me:12\\"\\"s3cret@h\\"}', '{\\"url\\":\\"https://h\\"}'],
+  ['{\\"url\\":\\"https://me:12",s3cret@h\\"}', '{\\"url\\":\\"https://h\\"}'],
+  // A password after git@, which is no path
+  ['ssh://git@x.com:s3cret@h/a', 'ssh://h/a'],
+  ['git+ssh://git@x.com:s3/cret@h', 'git+ssh://h'],
+  ['git+ssh://git@x.com:a/b s3cret@h', 'git+ssh://h'],
+  ['ssh://git@x.com:s3 cret@h', 'ssh://h'],
+])('passes no login on for %s', (text, shown) => {
+  const { host, sandbox } = capture()
+  sandbox.error(Object.assign(new Error('a'), { stack: text }))
+  expect(host.error).toHaveBeenCalledExactlyOnceWith(shown)
+})
+
 it.each(['scaffold.mjs', 'index.mjs'])('is the same in the published %s', async (file) => {
   const text = await readFile(new URL(`../public/${file}`, import.meta.url), 'utf8')
   expect(text).toContain(CONSOLE_CAPTURE)
@@ -126,8 +145,12 @@ it('passes the cause of an error on, and no login of an address', () => {
   })
   sandbox.error(new TypeError('fetch of https://u:s3cret@h failed', { cause }))
   sandbox.error(new Error('a', { cause: { headers: 's3cret' } }))
-  const [[first], [second]] = host.error.mock.calls as [[string], [string]]
+  sandbox.error(new Error('git+ssh://git@h:org/repo.git from a@b.c'))
+  sandbox.error(new Error('{"url":"https://u:s3cret@h","to":"http://h2:80","mail":"a@b.co"}'))
+  const [first, second, git, third] = host.error.mock.calls.map(([text]) => String(text))
   expect(first).toMatch(/^TypeError: fetch of https:\/\/h failed\n +at /)
   expect(first).toMatch(/\nCause: ECONNREFUSED: connect to https:\/\/h$/)
   expect(second).not.toMatch(/Cause|s3cret/)
+  expect(git).toContain('git+ssh://h:org/repo.git from a@b.c')
+  expect(third).toContain('{"url":"https://h","to":"http://h2:80","mail":"a@b.co"}')
 })

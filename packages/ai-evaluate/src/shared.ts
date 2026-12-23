@@ -173,14 +173,15 @@ const MAX_PUBLIC_TEXT = 2000
 /**
  * The start of an address: a scheme with a slash, a scheme of the network also without one, which
  * `new URL()` accepts, or two slashes. All of it can be percent-encoded, more than once. The first
- * part finds a local address, such as `file:///a.js:10:5`, which stays as it is.
+ * part finds a local address, such as `file:///a.js:10:5`, which stays as it is. With a host, as in
+ * `file://me:password@host`, it is not local.
  */
 const ADDRESS = (() => {
   const colon = '(?::|%(?:25)*3a)'
   const slash = '(?:[\\\\/]|%(?:25)*(?:2f|5c))'
   const network = '[a-z\\d+.-]*(?:https?|ftp|ssh|(?<![a-z])(?:wss?|git))'
   return new RegExp(
-    `(?<local>(?<![\\w+.-])(?:file|virtual):[\\\\/]*)|` +
+    `(?<local>(?<![\\w+.-])(?:file|virtual):(?![\\\\/]{2}[^\\\\/])[\\\\/]*)|` +
       `[a-z][a-z\\d+.-]+${colon}${slash}|${network}${colon}|${slash}{2}(?=\\S)`,
     'gi'
   )
@@ -189,8 +190,16 @@ const ADDRESS = (() => {
 /** The text up to the last `@`, encoded or not, and the rest of its word */
 const UP_TO_LAST_AT = /^.*(?:@|%(?:25)*40)\S*/s
 
-/** An address of a service that this package calls, without another address in it */
-const OWN_ADDRESS = /^https:\/\/(?:registry\.npmjs\.org|esm\.sh)\/(?!.*(?:[:\\]|\/\/).*[^:),.'"])/s
+/** A colon after the host without a port, so before it there can be a user and after it a password */
+const NO_PORT =
+  /(?:[\\/]{2}|^(?:[a-z][a-z\d+.-]*:)?[\\/]*)(?:\[[^\]]*\]|[^:\\/?#[]*):(?!\d*(?::\d+)*:?(?:[\\/?#()"'`,.;\]}<>]|$))/i
+
+/**
+ * An address of a service that this package calls, without another address in it. A line and column
+ * can follow, as in `:10:5:`.
+ */
+const OWN_ADDRESS =
+  /^https:\/\/(?:registry\.npmjs\.org|esm\.sh)\/(?!.*(?:[:\\]|\/\/)(?!(?:\d+(?::\d+)?)?[:),.'"]*$))/s
 
 /**
  * A text that is safe to show: short, on one line, and without the secrets of the addresses in it.
@@ -198,7 +207,8 @@ const OWN_ADDRESS = /^https:\/\/(?:registry\.npmjs\.org|esm\.sh)\/(?!.*(?:[:\\]|
  *
  * An address comes without its query and fragment. If an `@` is in it or anywhere after it, there can
  * be a password up to there, so `(address)` stands for all of that. This hides too much rather than
- * too little. Only the services that this package calls can have an `@` in the path.
+ * too little. It also stands for an address with a colon after the host and no port. Only the services
+ * that this package calls can have an `@` in the path.
  *
  * It cannot recognise a secret in the path of an address without an `@`.
  */
@@ -227,7 +237,11 @@ export function publicText(text: string): string {
     if (!isOwn && start < lastAt) index = Math.max(index, lastAt)
     const isHidden =
       address === undefined ||
-      (!isOwn && (start < lastAt || address.includes('@') || index > MAX_PUBLIC_TEXT))
+      (!isOwn &&
+        (start < lastAt ||
+          address.includes('@') ||
+          NO_PORT.test(address) ||
+          index > MAX_PUBLIC_TEXT))
     shown += isHidden ? '(address)' : address.replace(/[?#].*/s, '').replace(CONTROL, ' ')
   }
   shown += line.slice(index, Math.max(index, MAX_PUBLIC_TEXT))

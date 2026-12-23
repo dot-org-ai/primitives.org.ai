@@ -573,6 +573,13 @@ describe('publicText', () => {
       'https://esm.sh/lodash@4.17.21: 404 for lodash@4.17.21',
     ],
     ['https://esm.sh/@scope/a@1?token=s3cret@x#s3cret end', 'https://esm.sh/@scope/a@1 end'],
+    // A place in a file of our own services
+    [
+      'at https://esm.sh/lodash@4.17.21/a.js:10:5: ERROR in a@b',
+      'at https://esm.sh/lodash@4.17.21/a.js:10:5: ERROR in a@b',
+    ],
+    ['https://registry.npmjs.org/@scope/a:3: a@b', 'https://registry.npmjs.org/@scope/a:3: a@b'],
+    ['https://esm.sh/me:10:s3cret a@b', '(address)'],
     // Not our own services, or not only
     ['https://me:s3cret@registry.npmjs.org/a', '(address)'],
     ['https://registry.npmjs.org@npm.test/s3cret', '(address)'],
@@ -599,6 +606,15 @@ describe('publicText', () => {
     ['https://proxy.test/https%3A%2F%2Fme%3As3cret%40npm.test%2Fa', '(address)'],
     ['https://proxy.test/me%25%34%30s3cret', '(address)'],
     ['https://npm.test/s3%cret', '(address)'],
+    ['virtual://me:s3cret@h/a', '(address)'],
+    ['file://me:s3cret@h/a now', '(address) now'],
+    // A user and password without an `@`, because a port is a number
+    ['at https://me:s3cret', 'at (address)'],
+    ['https://me:s3cret/a now', '(address) now'],
+    ['https://me:80s3cret', '(address)'],
+    ['https:me:s3cret', '(address)'],
+    ['https%3A%2F%2Fme%3As3cret', '(address)'],
+    ['https://proxy.test/https://me:s3cret', '(address)'],
     // The `@` comes later
     ['https://me:s3 c"r et@npm.test/a now', '(address) now'],
     ['https://me:s3\ncret@npm.test/a now', '(address) now'],
@@ -614,6 +630,9 @@ describe('publicText', () => {
 
   it.each([
     'at C:/a/b and file:///a.js:10:5',
+    'https://npm.test: refused, "http://npm.test:80", (https://npm.test:80), http://[::1]:80.',
+    'https://npm.test:80: refused, and https://npm.test/a.js:10:5: ERROR',
+    'file:/a@b.js and file://host/a.js',
     'file:///a/node_modules/@scope/name/a.js:10:5',
     'virtual:/a.js:3:4: ERROR: No matching export for import "x@y"',
     'virtual:node_modules/@scope/name/a.js:3:4: ERROR: Could not resolve "@scope/other"',

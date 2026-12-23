@@ -263,6 +263,40 @@ describe('Console Implementations', () => {
       expect(child).not.toBe(logger)
       expect(child.name).toBe('parent')
     })
+
+    it('should print the attributes of a child logger with every message', () => {
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const parent = createConsoleLogger('parent')
+      const child = parent.child({ requestId: '123', step: 1 })
+      const grandchild = child.child({ step: 2 })
+
+      parent.info('parent')
+      child.info('child', { extra: true })
+      child.info('child', { step: 9 })
+      grandchild.info('grandchild')
+      child.error('child', new Error('test'))
+
+      expect(info.mock.calls.map((args) => args[1])).toEqual([
+        {},
+        { requestId: '123', step: 1, extra: true },
+        { requestId: '123', step: 9 },
+        { requestId: '123', step: 2 },
+      ])
+      expect(error.mock.calls[0]?.[2]).toEqual({ requestId: '123', step: 1 })
+      info.mockRestore()
+      error.mockRestore()
+    })
+
+    it('should print the attributes that a child logger got, whatever happens to the object', () => {
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+      const attributes = { requestId: '123' }
+      const child = createConsoleLogger('parent').child(attributes)
+      attributes.requestId = '456'
+      child.info('child')
+      expect(info.mock.calls[0]?.[1]).toEqual({ requestId: '123' })
+      info.mockRestore()
+    })
   })
 
   describe('a value that throws when it is read', () => {

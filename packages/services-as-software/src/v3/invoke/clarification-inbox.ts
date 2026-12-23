@@ -21,7 +21,7 @@
  * @packageDocumentation
  */
 
-import { startTimer } from 'digital-workers/delay'
+import { MAX_DELAY_MS, startTimer } from 'digital-workers/delay'
 import type { ClarificationResponse } from './invocation-event.js'
 
 // ============================================================================
@@ -172,7 +172,9 @@ export class ClarificationTimeoutError extends Error {
   readonly requestId: string
   readonly dwellMs: number
   constructor(requestId: string, dwellMs: number) {
-    super(`Clarification dwell exceeded ${dwellMs}ms — caller did not respond`)
+    const waited = Math.min(dwellMs, MAX_DELAY_MS)
+    const cut = waited < dwellMs ? ` (the longest possible wait, in place of ${dwellMs}ms)` : ''
+    super(`Clarification dwell exceeded ${waited}ms${cut} — caller did not respond`)
     this.name = 'ClarificationTimeoutError'
     this.requestId = requestId
     this.dwellMs = dwellMs
