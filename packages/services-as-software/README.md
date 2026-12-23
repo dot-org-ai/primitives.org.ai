@@ -174,6 +174,32 @@ const translate = aws.service('translate')
 const result = await translate.do('translate', { text: 'Hello', to: 'es' })
 ```
 
+## Sign-off by a person
+
+In the `./v3` API, an agentic step with `mode: 'manual'`, `mode: 'supervised'` or
+`signOff: 'human'` needs the approval of a person, and so does any agentic, code
+or generative step with an `oversight` in one of these modes. After its work, the
+invocation waits for the answer:
+
+```typescript
+const handle = service.invoke(input, { clarificationTimeout: 24 * 60 * 60 * 1000 })
+for await (const event of handle.events) {
+  if (event.kind !== 'clarification-needed') continue
+  const { id: requestId, question, choices, output } = event.request
+  // `askPerson` is yours. It returns one of the choices: 'approve' or 'reject'.
+  const choice = await askPerson(question, choices, output)
+  await handle.clarify({ requestId, choice })
+}
+```
+
+- Nothing is delivered without `'approve'`. The invocation fails after
+  `'reject'`, without an answer in time (30 seconds by default), and at once if
+  nobody reads `handle.events`.
+- The step has done its work by then. A refusal does not undo what its tools did,
+  and the cost of the model is still reported.
+- The wait does not survive a restart, and this package does not check who answers.
+- `verify()` needs `onClarification` to answer for such a service.
+
 ## Service disputes
 
 In the `./v3` API, `handle.dispute(reason)` moves a delivered invocation to

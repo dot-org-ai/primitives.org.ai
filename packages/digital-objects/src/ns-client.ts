@@ -19,7 +19,7 @@ import type {
   ExportFilter,
 } from './types.js'
 import { validateExportKind } from './types.js'
-import { NotFoundError, ServerError, NetworkError } from './errors.js'
+import { NotFoundError, ServerError, NetworkError, UnsupportedError } from './errors.js'
 import { toJSON } from './record-json.js'
 import { encodeUpdate } from './removed-fields.js'
 
@@ -148,7 +148,7 @@ export class NSClient implements DigitalObjectsProvider {
       if (res.status === 404) {
         // NS answers so only if it does not know the route. Putting a thing never misses one.
         if (init?.method === 'PUT' && text.includes('Endpoint not found')) {
-          throw new ServerError('This NS has no PUT /things/:id. Update the NS Worker.', 404)
+          throw new UnsupportedError('This NS has no PUT /things/:id. Update the NS Worker.')
         }
         throw new NotFoundError('Resource', path)
       }
@@ -276,6 +276,11 @@ export class NSClient implements DigitalObjectsProvider {
     return thing
   }
 
+  /**
+   * Creates the thing with this id, or replaces all of it.
+   *
+   * @throws UnsupportedError if the NS Worker is too old for this. It has changed nothing then.
+   */
   async put<T>(noun: string, data: T, id: string): Promise<Thing<T>> {
     return this.request(`/things/${encodeURIComponent(id)}`, {
       method: 'PUT',
@@ -408,7 +413,7 @@ export class NSClient implements DigitalObjectsProvider {
       return { ...page, items: page.items.map(decodeAction) }
     } catch (error) {
       if (!(error instanceof NotFoundError)) throw error
-      throw new ServerError('This NS has no GET /export. Update the NS Worker.', 404)
+      throw new UnsupportedError('This NS has no GET /export. Update the NS Worker.')
     }
   }
 
