@@ -55,13 +55,15 @@ const canHoldLogin = (value: object): boolean =>
     'cookies' in value ||
     /headers|cookie/i.test(String(value.constructor?.name)))
 
+const isError = (value: object): boolean =>
+  value instanceof Error || Object.prototype.toString.call(value) === '[object Error]'
+
+/** Not String(error), nor its fields: those can hold secrets, such as the headers of a request */
+const errorText = (error: object): string =>
+  [errorField(error, 'name'), errorField(error, 'message')].filter(Boolean).join(': ') || 'Error'
+
 /** The text that an object has of its own, such as a URL. Undefined if it has none. */
 function ownText(value: object): string | undefined {
-  // Not String(error), nor its fields: those can hold secrets, such as the headers of a request
-  if (value instanceof Error || Object.prototype.toString.call(value) === '[object Error]') {
-    const parts = [errorField(value, 'name'), errorField(value, 'message')]
-    return parts.filter(Boolean).join(': ') || 'Error'
-  }
   try {
     if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString()
     const text = String(value)
@@ -72,32 +74,42 @@ function ownText(value: object): string | undefined {
   }
 }
 
-/** Whether a promise is in an object, also in the instances of classes in it. Calls no getter. */
-function hasPromise(value: object): boolean {
+/**
+ * Whether a promise is in an object, also in the instances of classes in it. Calls no getter.
+ * `searched` has the objects that were searched before, and gets those of this search.
+ */
+function hasPromise(value: object, searched: Set<unknown>): boolean {
+  const queue: unknown[] = []
+  const add = (part: unknown): void => {
+    const isObject = (typeof part === 'object' && part !== null) || typeof part === 'function'
+    if (!isObject || searched.has(part)) return
+    searched.add(part)
+    queue.push(part)
+  }
+  add(value)
   // Grows while the loop runs
-  const found = new Set<unknown>([value])
-  for (const each of found) {
+  for (const each of queue) {
     if (isThenable(each)) return true
     if (typeof each !== 'object' || each === null || ArrayBuffer.isView(each)) continue
-    if (each instanceof Map) for (const entry of each) entry.forEach((part) => found.add(part))
-    if (each instanceof Set) for (const part of each) found.add(part)
-    for (const { value: field } of Object.values(Object.getOwnPropertyDescriptors(each))) {
-      if ((typeof field === 'object' && field !== null) || typeof field === 'function') {
-        found.add(field)
-      }
-    }
+    if (each instanceof Map) for (const entry of each) entry.forEach(add)
+    if (each instanceof Set) each.forEach(add)
+    for (const field of Object.values(Object.getOwnPropertyDescriptors(each))) add(field.value)
   }
   return false
 }
 
 /**
  * A value as only texts, arrays, plain objects and Maps, for YAML. `parents` are the objects that
- * the value is in.
+ * the value is in, and `searched` those without a promise.
  *
  * The fields of other objects can hold a secret, such as the key of a client. So an object without
  * a text or toJSON() of its own is only `[object Object]`.
  */
-function plainValue(value: unknown, parents: unknown[] = []): unknown {
+function plainValue(
+  value: unknown,
+  parents: unknown[] = [],
+  searched = new Set<unknown>()
+): unknown {
   if (isThenable(value)) throw notSettled()
   if (typeof value === 'function' || typeof value === 'symbol') {
     throw new TypeError(
@@ -106,30 +118,28 @@ function plainValue(value: unknown, parents: unknown[] = []): unknown {
     )
   }
   if (typeof value !== 'object' || value === null) return value
-  if (parents.includes(value)) throw containsItself()
+  checkParents(value, parents)
 
   const inside = [...parents, value]
-  if (Array.isArray(value)) return Array.from(value, (child) => plainValue(child, inside))
+  const plain = (child: unknown): unknown => plainValue(child, inside, searched)
+  if (Array.isArray(value)) return Array.from(value, plain)
+  if (isError(value)) return errorText(value)
   // On its own, an object is the text that it gives, as in any other template
   const isHidden = canHoldLogin(value)
   const text = isHidden && parents.length > 0 ? undefined : ownText(value)
   if (text !== undefined) return text
   if (!isHidden) {
     const { toJSON } = value as { toJSON?: unknown }
-    if (typeof toJSON === 'function') return plainValue(toJSON.call(value), inside)
+    if (typeof toJSON === 'function') return plain(toJSON.call(value))
     if (value instanceof Map) {
-      return new Map(
-        [...value].map(([key, child]) => [plainValue(key, inside), plainValue(child, inside)])
-      )
+      return new Map([...value].map(([key, child]) => [plain(key), plain(child)]))
     }
-    if (value instanceof Set) return Array.from(value, (child) => plainValue(child, inside))
+    if (value instanceof Set) return Array.from(value, plain)
     if (isPlain(value)) {
-      return Object.fromEntries(
-        Object.entries(value).map(([key, child]) => [key, plainValue(child, inside)])
-      )
+      return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, plain(child)]))
     }
   }
-  if (hasPromise(value)) throw notSettled()
+  if (hasPromise(value, searched)) throw notSettled()
   return Object.prototype.toString.call(value)
 }
 
@@ -186,7 +196,7 @@ function isPlain(value: object): boolean {
 
 /** The values of an array or a plain object */
 function childrenOf(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value
+  if (Array.isArray(value)) return [...value]
   return typeof value === 'object' && value !== null && isPlain(value) ? Object.values(value) : []
 }
 
@@ -202,12 +212,22 @@ export class Later implements PromiseLike<unknown> {
 }
 
 /** The promises in a value: itself, or those in its arrays and plain objects, at any depth */
-export function promisesIn(value: unknown, seen = new Set<unknown>()): PromiseLike<unknown>[] {
-  if (value instanceof Later) return [value, ...value.from]
-  if (isThenable(value)) return [value]
-  if (seen.has(value)) return []
-  seen.add(value)
-  return childrenOf(value).flatMap((child) => promisesIn(child, seen))
+export function promisesIn(value: unknown): PromiseLike<unknown>[] {
+  const promises: PromiseLike<unknown>[] = []
+  const seen = new Set<unknown>()
+  // Not recursive, because a value can have any number of levels
+  const stack = [value]
+  while (stack.length > 0) {
+    const each = stack.pop()
+    if (each instanceof Later) promises.push(each, ...each.from)
+    else if (isThenable(each)) promises.push(each)
+    else if (typeof each === 'object' && each !== null && !seen.has(each)) {
+      seen.add(each)
+      // The first child is the next
+      for (const child of childrenOf(each).reverse()) stack.push(child)
+    }
+  }
+  return promises
 }
 
 /**
@@ -228,9 +248,7 @@ export async function settle(value: unknown, parents: unknown[] = []): Promise<u
     return result
   }
   if (promisesIn(value).length === 0) return value
-  if (parents.includes(value)) {
-    throw containsItself()
-  }
+  checkParents(value, parents)
   const inside = [...parents, value]
   if (Array.isArray(value)) return Promise.all(value.map((child) => settle(child, inside)))
   const entries = Object.entries(value as object)
@@ -244,8 +262,18 @@ export function assertSettled(value: unknown): void {
   if (promisesIn(value).length > 0) throw notSettled()
 }
 
-const containsItself = (): TypeError =>
-  new TypeError('An object contains itself, so it cannot go into a prompt')
+/** The most levels of a value. YAML fills the stack at about 700. */
+const MOST_LEVELS = 500
+
+/** Throw if an object is in itself, or too deep in others */
+function checkParents(value: unknown, parents: unknown[]): void {
+  if (parents.includes(value)) {
+    throw new TypeError('An object contains itself, so it cannot go into a prompt')
+  }
+  if (parents.length >= MOST_LEVELS) {
+    throw new TypeError(`A value with more than ${MOST_LEVELS} levels cannot go into a prompt`)
+  }
+}
 
 export const notSettled = (): TypeError =>
   new TypeError(
