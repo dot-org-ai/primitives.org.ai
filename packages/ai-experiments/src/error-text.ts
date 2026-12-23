@@ -5,7 +5,7 @@ const MAX_LENGTH = 1_000
  * The login of an address. A password that is not encoded can have an `@`, `/` or space in it, so
  * without a port after the colon, all up to the last `@` within 500 characters of the line goes.
  */
-const LOGIN = /\/\/(?:[^\s/@:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/g
+const LOGIN = /\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/g
 
 /**
  * What the console may print of an error: its name and message, with the code and message of its

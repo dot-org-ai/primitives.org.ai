@@ -22,6 +22,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 /**
  * Mailchimp provider info
@@ -322,6 +323,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
       audienceId: string,
       options?: SubscriberListOptions
     ): Promise<PaginatedResult<SubscriberData>> {
+      refuseOptions('mailchimp.listSubscribers', options, ['cursor'])
       const params = new URLSearchParams()
       params.set('count', String(options?.limit || 10))
       params.set('offset', String(options?.offset || 0))
@@ -376,6 +378,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
     },
 
     async createCampaign(campaign: CreateCampaignOptions): Promise<CampaignData> {
+      refuseOptions('mailchimp.createCampaign', campaign, ['templateId'])
       const body = {
         type: 'regular',
         recipients: {
@@ -480,6 +483,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
       campaignId: string,
       updates: Partial<CreateCampaignOptions>
     ): Promise<CampaignData> {
+      refuseOptions('mailchimp.updateCampaign', updates, ['templateId'])
       const body: Record<string, unknown> = {}
 
       if (updates.name || updates.subject || updates.fromName || updates.fromEmail) {
@@ -545,6 +549,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
     },
 
     async listCampaigns(options?: CampaignListOptions): Promise<PaginatedResult<CampaignData>> {
+      refuseOptions('mailchimp.listCampaigns', options, ['cursor'])
       const params = new URLSearchParams()
       params.set('count', String(options?.limit || 10))
       params.set('offset', String(options?.offset || 0))

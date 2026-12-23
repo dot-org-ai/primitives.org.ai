@@ -218,7 +218,7 @@ export interface StepConfig {
     /** Backoff curve. Default: 'constant'. */
     backoff?: 'constant' | 'linear' | 'exponential'
   }
-  /** Per-attempt timeout. String or ms. */
+  /** Timeout of each attempt. String or ms. The attempt fails, but what it runs is not stopped. */
   timeout?: string | number
 }
 
@@ -424,6 +424,17 @@ export interface InMemoryDurableExecutionOptions {
   delay?: (ms: number) => Promise<void>
 }
 
+/** Internal: one attempt of a step. What takes too long goes on, but its result is not used. */
+function withinTime<T>(name: string, ms: number, fn: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const cancel = setLocalTimeout(
+      () => reject(new Error(`Step "${name}" took longer than ${ms} ms`)),
+      ms
+    )
+    new Promise<T>((start) => start(fn())).then(resolve, reject).finally(cancel)
+  })
+}
+
 /** Internal: compute backoff delay for retry attempt n (1-based). */
 function computeBackoff(config: NonNullable<StepConfig['retries']>, attempt: number): number {
   const baseMs = config.delay !== undefined ? parseDuration(config.delay) : 0
@@ -532,10 +543,11 @@ function createLocalExecution(
   ): Promise<T> {
     const retries = config?.retries
     const maxAttempts = retries?.limit ?? 1
+    const timeout = config?.timeout === undefined ? undefined : parseDuration(config.timeout)
     let lastErr: unknown
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       try {
-        return await fn()
+        return await (timeout === undefined ? fn() : withinTime(name, timeout, fn))
       } catch (err) {
         lastErr = err
         if (attempt < maxAttempts && retries) {

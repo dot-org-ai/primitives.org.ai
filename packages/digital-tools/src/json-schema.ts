@@ -88,19 +88,37 @@ export function fullInputSchema(
  *
  * A choice between whole inputs, such as an `anyOf` beside the properties, is left out, because some
  * providers refuse it. Say it in the description of the tool. So is what allows fields that are no
- * parameter, such as `patternProperties`: `toolInputForModel()` of `ai-functions` drops these fields.
+ * parameter, or can require them, such as `patternProperties` or a `$ref` beside the properties: `toolInputForModel()` of `ai-functions` drops these fields.
  * `toMCP()` keeps both.
  */
 export function toolInputSchema(
   tool: Pick<AnyTool, 'id' | 'parameters' | 'inputRules'>
 ): JSONSchema {
   const full = fullInputSchema(tool)
-  const refused = Object.keys(full).filter((key) => REFUSED_AT_TOP.includes(key))
+  const names = Object.keys(full.properties ?? {})
+  /** Whether a rule such as `dependentRequired` is broken, or can require a field that is no parameter */
+  const requiresOther = (rule: unknown) =>
+    typeof rule !== 'object' ||
+    rule === null ||
+    Object.values(rule).some(
+      (each) => !Array.isArray(each) || each.some((name) => !names.includes(name))
+    )
+  const refused = Object.entries(full)
+    .filter(
+      ([key, rule]) =>
+        REFUSED_AT_TOP.includes(key) ||
+        // These can require a field that is no parameter
+        key === '$ref' ||
+        key === 'dependentSchemas' ||
+        // The second is the older form of both, so it can also have schemas
+        (['dependentRequired', 'dependencies'].includes(key) && requiresOther(rule))
+    )
+    .map(([key]) => key)
   return Object.fromEntries(
     Object.entries(full).filter(([key, rule]) => {
       if (key === 'patternProperties') return false
       if (key === 'additionalProperties') return rule === false
-      // It would forbid the fields that one of the refused rules declares
+      // It would forbid the fields that one of the rules left out declares
       if (key === 'unevaluatedProperties') return rule === false && refused.length === 0
       return !refused.includes(key)
     })
