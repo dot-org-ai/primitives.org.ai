@@ -228,6 +228,17 @@ describe('an input without properties of its own', () => {
   it.each<[string, object, string[]]>([
     ['no type', { properties: { id }, required: ['id'] }, ['id!']],
     ['a type in a list', { ...order, type: ['object'] }, ['id!', 'note']],
+    [
+      'no type and a choice between other fields',
+      { properties: { id }, anyOf: [{ properties: { x: id } }, { properties: { y: id } }] },
+      ['id', 'x', 'y'],
+    ],
+    [
+      'no type and a part that only requires',
+      { properties: { id }, allOf: [{ required: ['id'] }] },
+      ['id!'],
+    ],
+    ['no type and no field', { properties: {} }, []],
     ['a reference', { $ref: '#/$defs/order', $defs: { order } }, ['id!', 'note']],
     [
       'an encoded reference',
@@ -314,6 +325,18 @@ describe('an input without properties of its own', () => {
     [
       'a choice with a dictionary',
       { anyOf: [order, { type: 'object', additionalProperties: id }] },
+    ],
+    [
+      'no type and a part that is a dictionary',
+      { properties: { id }, allOf: [{ additionalProperties: { type: 'number' } }] },
+    ],
+    [
+      'no type and a choice with any object',
+      { properties: { id }, anyOf: [order, { type: 'object' }] },
+    ],
+    [
+      'no type and a reference to more names',
+      { properties: { id }, $ref: '#/$defs/any', $defs: { any: { additionalProperties: id } } },
     ],
     ['more names and no type', { properties: { id }, additionalProperties: { type: 'number' } }],
     ['more names and a type in a list', { ...order, type: ['object'], additionalProperties: id }],
