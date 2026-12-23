@@ -84,16 +84,23 @@ describe('dependencies (workerd, @cloudflare/worker-bundler)', () => {
     expect(requests).toEqual([METADATA, TARBALL])
   }, 60000)
 
-  it('an undeclared import resolves at latest with a warning', async () => {
-    const result = await evaluate(
-      { script: "import { VERSION } from 'lodash'; return VERSION" },
-      env
-    )
-    expect(result.error).toBeUndefined()
-    expect(result.value).toBe('4.18.1')
-    expect(requests).toEqual([METADATA, tarballUrl('lodash', '4.18.1')])
-    expect(warnings(result)).toEqual([expect.stringMatching(/not declared/)])
-  }, 60000)
+  it.each([
+    ['script', { script: "import { VERSION } from 'lodash'; return VERSION" }],
+    [
+      'module',
+      { module: "import { VERSION } from 'lodash'; export const v = VERSION", script: 'return v' },
+    ],
+  ])(
+    'an undeclared import in a %s resolves at latest with a warning',
+    async (_name, options) => {
+      const result = await evaluate(options, env)
+      expect(result.error).toBeUndefined()
+      expect(result.value).toBe('4.18.1')
+      expect(requests).toEqual([METADATA, tarballUrl('lodash', '4.18.1')])
+      expect(warnings(result)).toEqual([expect.stringMatching(/not declared/)])
+    },
+    60000
+  )
 
   it.each([
     ['1.0.0', '1.0.0'],
