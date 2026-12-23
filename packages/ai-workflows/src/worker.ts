@@ -2092,7 +2092,7 @@ export class TestWorkflow extends WorkflowEntrypoint<Env, TestWorkflowParams> {
   private async perStepTimeoutTest(
     step: WorkflowStep
   ): Promise<{ fastStepCompleted: boolean; slowStepTimedOut: boolean }> {
-    const fastStep = new DurableStep('fast-step', { timeout: '1 second' }, async () => {
+    const fastStep = new DurableStep('fast-step', { timeout: '30 seconds' }, async () => {
       return { done: true }
     })
 

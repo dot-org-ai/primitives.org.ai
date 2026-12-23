@@ -365,32 +365,6 @@ const __cosineSimilarity__ = (a, b) => {
 // Embedding cache for semantic search (stores URL -> embedding)
 const __embeddings__ = new Map();
 
-// AI embed helper for semantic search - defined early so __db_core__.search can use it
-const __aiEmbed__ = async (text) => {
-  if (!__SDK_CONFIG__.aiGatewayUrl) return [];
-  try {
-    const url = __SDK_CONFIG__.aiGatewayUrl + '/google-ai-studio/v1beta/models/gemini-embedding-001:embedContent';
-    const headers = { 'Content-Type': 'application/json' };
-    if (__SDK_CONFIG__.aiGatewayToken) {
-      headers['cf-aig-authorization'] = 'Bearer ' + __SDK_CONFIG__.aiGatewayToken;
-    }
-    const response = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        content: { parts: [{ text }] },
-        outputDimensionality: 768
-      })
-    });
-    if (!response.ok) return [];
-    const result = await response.json();
-    return result.embedding?.values || [];
-  } catch (err) {
-    console.warn('Embedding failed:', err.message);
-    return [];
-  }
-};
-
 ${getDbCoreTemplate()}
 
 ${getTypedCollectionTemplate()}
@@ -435,43 +409,19 @@ const __db_core__ = {
     const results = [];
 
     // Semantic search using embeddings
-    if (options.semantic && typeof __aiEmbed__ === 'function') {
-      const queryEmbedding = await __aiEmbed__(options.query || '');
-      if (!queryEmbedding || queryEmbedding.length === 0) {
-        console.warn('Semantic search: embeddings unavailable, using fuzzy text matching');
-        const queryTerms = (options.query || '').toLowerCase().split(/\\s+/);
-        const textResults = [];
-        for (const thing of __db_things__.values()) {
-          if (!__matchesQuery__(thing, options)) continue;
-          const content = JSON.stringify(thing.data).toLowerCase();
-          let score = 0;
-          for (const term of queryTerms) {
-            if (content.includes(term)) score += 1;
-            for (const word of content.split(/[\\s\\W]+/)) {
-              if (word.includes(term) || term.includes(word)) score += 0.1;
-            }
-          }
-          if (score > 0) textResults.push({ thing, score });
-        }
-        textResults.sort((a, b) => b.score - a.score);
-        return __applyQueryOptions__(textResults.map(r => r.thing), options);
-      }
-
+    if (options.semantic) {
+      const queryEmbedding = await __aiMethods__.embed(options.query || '');
       for (const thing of __db_things__.values()) {
         if (!__matchesQuery__(thing, options)) continue;
         const thingUrl = thing.url || thing.id;
         let thingEmbedding = __embeddings__.get(thingUrl);
         if (!thingEmbedding) {
           const textContent = JSON.stringify(thing.data);
-          thingEmbedding = await __aiEmbed__(textContent);
-          if (thingEmbedding && thingEmbedding.length > 0) {
-            __embeddings__.set(thingUrl, thingEmbedding);
-          }
+          thingEmbedding = await __aiMethods__.embed(textContent);
+          __embeddings__.set(thingUrl, thingEmbedding);
         }
-        if (thingEmbedding && thingEmbedding.length > 0) {
-          const score = __cosineSimilarity__(queryEmbedding, thingEmbedding);
-          if (score >= minScore) results.push({ thing, score });
-        }
+        const score = __cosineSimilarity__(queryEmbedding, thingEmbedding);
+        if (score >= minScore) results.push({ thing, score });
       }
       results.sort((a, b) => b.score - a.score);
       return __applyQueryOptions__(results.map(r => r.thing), options);
@@ -512,9 +462,9 @@ const __db_core__ = {
     for (const thing of __db_things__.values()) {
       if (thing.id === identifier || thing.url === identifier) return thing;
     }
-    if (options.create || options.generate) {
+    if (options.generate) return this.generate();
+    if (options.create) {
       const parsed = __parseIdentifier__(identifier, { ns: __SDK_CONFIG__.ns });
-      if (options.generate) return this.generate(identifier, typeof options.generate === 'object' ? options.generate : {});
       const data = typeof options.create === 'object' ? options.create : {};
       const type = __extractType__(data) || parsed.type || 'Thing';
       const id = parsed.id || __extractId__(data) || __generateId__();
@@ -638,19 +588,8 @@ const __db_core__ = {
     return true;
   },
 
-  async generate(identifier, options = {}) {
-    const parsed = __parseIdentifier__(identifier, { ns: __SDK_CONFIG__.ns });
-    const type = parsed.type || 'Thing';
-    const id = parsed.id || __generateId__();
-    const thing = {
-      ns: parsed.ns || __SDK_CONFIG__.ns, type, id,
-      url: parsed.url || 'https://' + (parsed.ns || __SDK_CONFIG__.ns) + '/' + type + '/' + id,
-      createdAt: new Date(), updatedAt: new Date(),
-      data: { _generated: true, _prompt: options.prompt, _model: options.model }
-    };
-    __db_things__.set(thing.url, thing);
-    __indexThing__(thing);
-    return thing;
+  async generate() {
+    throw new Error('db.generate() is not available in the local SDK. Ask the model with ai.extract() and save the answer with db.create().');
   },
 
   async forEach(options, callback) {
@@ -806,30 +745,7 @@ function getAiGatewayTemplate(): string {
 const __aiGateway__ = {
   async fetch(provider, endpoint, body, extraHeaders = {}) {
     if (!__SDK_CONFIG__.aiGatewayUrl) {
-      let prompt = '';
-      if (body?.messages?.[0]?.content?.[0]?.text) {
-        prompt = body.messages[0].content[0].text;
-      } else if (body?.content?.parts?.[0]?.text) {
-        prompt = body.content.parts[0].text;
-      }
-      if (endpoint.includes('converse')) {
-        return {
-          output: {
-            message: {
-              content: [{ text: 'Mock AI response to: ' + prompt.slice(0, 50) }]
-            }
-          },
-          usage: { inputTokens: 10, outputTokens: 20 }
-        };
-      }
-      if (endpoint.includes('embed')) {
-        return {
-          embedding: {
-            values: new Array(body.outputDimensionality || 768).fill(0).map(() => Math.random())
-          }
-        };
-      }
-      return { mock: true, prompt };
+      throw new Error('No model to ask: evaluate() needs \`sdk: { aiGatewayUrl }\`, the address of a Cloudflare AI Gateway.');
     }
 
     const url = __SDK_CONFIG__.aiGatewayUrl + '/' + provider + endpoint;
@@ -874,18 +790,13 @@ const __aiMethods__ = {
       content: { parts: [{ text }] },
       outputDimensionality: dimensions
     });
-    return result.embedding?.values || [];
+    const values = result.embedding?.values;
+    if (!values?.length) throw new Error('The model returned no embedding');
+    return values;
   },
   async embedMany(texts, options = {}) {
-    const dimensions = options.dimensions || 768;
     const embeddings = [];
-    for (const text of texts) {
-      const result = await __aiGateway__.fetch('google-ai-studio', '/v1beta/models/gemini-embedding-001:embedContent', {
-        content: { parts: [{ text }] },
-        outputDimensionality: dimensions
-      });
-      embeddings.push(result.embedding?.values || []);
-    }
+    for (const text of texts) embeddings.push(await ai.embed(text, options));
     return embeddings;
   },
   async chat(messages, options = {}) {
@@ -904,16 +815,18 @@ const __aiMethods__ = {
   async classify(text, labels, options = {}) {
     const prompt = 'Classify the following text into one of these categories: ' + labels.join(', ') + '\\n\\nText: ' + text + '\\n\\nRespond with just the category name.';
     const result = await ai.generate(prompt, { ...options, maxTokens: 50 });
-    const label = labels.find(l => result.text.toLowerCase().includes(l.toLowerCase())) || labels[0];
-    return { label, confidence: 0.9 };
+    const label = labels.find(l => result.text.toLowerCase().includes(l.toLowerCase()));
+    if (label === undefined) throw new Error('The model answered with none of the labels: ' + result.text);
+    return { label };
   },
   async extract(text, schema, options = {}) {
     const prompt = 'Extract the following information from the text and return as JSON:\\n\\nSchema: ' + JSON.stringify(schema) + '\\n\\nText: ' + text + '\\n\\nRespond with valid JSON only.';
     const result = await ai.generate(prompt, options);
     try {
-      return JSON.parse(result.text);
+      // Models often put JSON in a code block
+      return JSON.parse(result.text.replace(/^\\s*\`{3}(?:json)?|\`{3}\\s*$/g, ''));
     } catch {
-      return { _extracted: true, raw: result.text };
+      throw new Error('The answer of the model is not JSON: ' + result.text);
     }
   },
   async summarize(text, options = {}) {
@@ -1633,7 +1546,8 @@ const every = new Proxy(function(intervalOrName, handlerOrCronOrOptions, handler
       job.stopped = true;
       if (timer) clearInterval(timer);
     },
-    next: () => new Date(Date.now() + (durationMs || 60000))
+    // Jobs with a cron expression are only registered
+    next: () => (durationMs ? new Date(Date.now() + durationMs) : null)
   };
 
   if (durationMs) {
@@ -2017,9 +1931,7 @@ const actor = (type) => ({
   },
   get: (id) => __actors__.get(type + ':' + id),
   send: async (id, message) => {
-    const a = __actors__.get(type + ':' + id);
-    if (!a) throw new Error('Actor not found: ' + type + ':' + id);
-    return { delivered: true };
+    throw new Error('actor().send() is not available in the local SDK, because actors have no handlers. Use send() and on().');
   }
 });
 

@@ -42,6 +42,7 @@ import {
 import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
 import { withUnionTypes } from './union-types.js'
+import { withReferenceIds } from './reference-ids.js'
 import { upsertEntity } from './upsert.js'
 import {
   resolveBackwardFuzzy,
@@ -212,7 +213,8 @@ export function storedEntityOperations<T>(
     async update(id: string, data: Partial<Omit<T, '$id' | '$type'>>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        const typed = await withUnionTypes(provider, entity, data as Record<string, unknown>, () =>
+        const stored = withReferenceIds(entity, data as Record<string, unknown>)
+        const typed = await withUnionTypes(provider, entity, stored, () =>
           provider.get(typeName, id)
         )
         const result = await provider.update(typeName, id, typed)
@@ -226,7 +228,8 @@ export function storedEntityOperations<T>(
     async upsert(id: string, data: Omit<T, '$id' | '$type'>): Promise<T> {
       try {
         const provider = await resolveProvider()
-        return hydrate(await upsertEntity(provider, typeName, id, data, entity)) as T
+        const stored = withReferenceIds(entity, data)
+        return hydrate(await upsertEntity(provider, typeName, id, stored, entity)) as T
       } catch (error) {
         if (error instanceof DatabaseError) throw error
         throw wrapDatabaseError(error, 'upsert', typeName, id)
@@ -473,9 +476,10 @@ export function createEntityOperations<T>(
       maybeData?: Omit<T, '$id' | '$type'>
     ): Promise<T> {
       let entityId = typeof idOrData === 'string' ? idOrData : ''
-      const data = typeof idOrData === 'string' ? maybeData! : idOrData
+      const given = typeof idOrData === 'string' ? maybeData! : idOrData
 
       try {
+        const data = withReferenceIds(entity, given) as typeof given
         // Referenced entities are created outside the transaction, so that they can be searched
         const { provider, undo } = recordWrites(await resolveProvider())
         entityId ||= generateId(provider)
@@ -560,7 +564,10 @@ export function createEntityOperations<T>(
       data: Partial<Omit<T, '$id' | '$type'>>,
       options?: DraftOptions
     ): Promise<Draft<T>> {
-      const draftData: Record<string, unknown> = { ...data, $phase: 'draft' }
+      const draftData: Record<string, unknown> = {
+        ...withReferenceIds(entity, data as Record<string, unknown>),
+        $phase: 'draft',
+      }
       const refs: Record<string, ReferenceSpec | ReferenceSpec[]> = {}
 
       // Get the raw schema to detect prompt fields and source instructions

@@ -37,6 +37,7 @@ import {
   tellsTypesApart,
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
+import { storesCopiesOfRecords } from './record-copies.js'
 import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
@@ -1306,6 +1307,11 @@ for (const check of [
       new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' })
     ))
 }
+
+it('stores copies of records', () =>
+  storesCopiesOfRecords(
+    new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' })
+  ))
 
 createUndoSuite('ClickHouseProvider', {
   factory: () =>

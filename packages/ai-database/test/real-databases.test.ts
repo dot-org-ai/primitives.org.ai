@@ -48,6 +48,7 @@ import {
   tellsTypesApart,
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
+import { storesCopiesOfRecords } from './record-copies.js'
 import { sortsRecords } from './sort-order.js'
 
 const NAME = 'ai_database_test'
@@ -363,6 +364,7 @@ describe.runIf(pgUrl)('Postgres', () => {
   it('writes Edges of long ids', async () => writesEdgesOfLongIds(await open()))
   it('finds relations with the wrong type', async () =>
     findsRelationsWithTheWrongType(await open()))
+  it('stores copies of records', async () => storesCopiesOfRecords(await open()), 60_000)
   it('is asked by a helper that takes long queries and reports errors', async () => {
     const long = 'é'.repeat(2 ** 20)
     expect(await psql('SELECT length($1::text) AS length', [long])).toEqual([{ length: 2 ** 20 }])
@@ -422,6 +424,7 @@ describe.runIf(chUrl)('ClickHouse', () => {
   it('deletes actions with the last record', async () =>
     deletesActionsWithTheLastRecord(await open()))
   it('searches only the vectors of the type', async () => searchesVectorsOfTheType(await open()))
+  it('stores copies of records', async () => storesCopiesOfRecords(await open()), 60_000)
   createQueryParitySuite(open, async (json) => {
     await fetcher(
       `INSERT INTO ${NAME}.things (ns, id, type, data, version)

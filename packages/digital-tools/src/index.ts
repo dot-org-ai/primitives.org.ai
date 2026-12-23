@@ -54,6 +54,8 @@ export type {
   MCPToolResult,
 } from './types.js'
 
+export { toolInputSchema } from './json-schema.js'
+
 // Export entity type definitions (Nouns for digital tools)
 export {
   // Email

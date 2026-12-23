@@ -186,6 +186,7 @@ import {
   markPlaceholders,
 } from './schema/cascade.js'
 import { generateId, recordWrites } from './schema/recorded-writes.js'
+import { withReferenceIds } from './schema/reference-ids.js'
 import { upsertEntity } from './schema/upsert.js'
 
 // Import entity operation factories for internal use
@@ -1498,7 +1499,9 @@ export function DB<TSchema extends DatabaseSchema>(
     },
 
     async set(type: string, id: string, data: Record<string, unknown>) {
-      return upsertEntity(await getProvider(), type, id, data, parsedSchema.entities.get(type))
+      const entity = parsedSchema.entities.get(type)
+      const stored = withReferenceIds(entity, data)
+      return upsertEntity(await getProvider(), type, id, stored, entity)
     },
 
     async generate(options: GenerateOptions) {
@@ -1877,7 +1880,7 @@ function createSchemaOperations(
       const [id, input, opts] =
         typeof first === 'string' ? [first, second, third] : [undefined, first, second]
       const options: CreateEntityOptions | undefined = isPlainObject(opts) ? opts : undefined
-      const supplied = isPlainObject(input) ? input : {}
+      const supplied = withReferenceIds(entity, isPlainObject(input) ? input : {})
       if (!options?.draftOnly) refuseRequiredCycle(typeName, schema, supplied)
       const draft = await ops.draft(supplied)
       if (options?.draftOnly) return draft

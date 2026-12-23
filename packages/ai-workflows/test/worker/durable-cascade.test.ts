@@ -560,12 +560,14 @@ describe('DurableStep.cascade()', () => {
       const instance = await getWorkflowInstance('tier-timeout-test-1')
 
       // The code tier would take 5 s by default, and the generative tier 60 s by its tierConfig
-      const start = Date.now()
+      const message = expect.stringContaining('Execution timed out after 50ms')
       expect(await runWorkflow(instance)).toEqual({
         tier: 'human',
-        timedOut: ['code', 'generative'],
+        timedOut: [
+          ['code', message],
+          ['generative', message],
+        ],
       })
-      expect(Date.now() - start).toBeLessThan(4_500)
     })
 
     it('calls a tier once, and again only for its own retries', async () => {
@@ -972,6 +974,14 @@ describe('DurableStep.cascade()', () => {
 
       expect(result.contextHasAi).toBe(true)
       expect(result.aiBindingType).toBe('function')
+    })
+
+    it('fails a tier without its binding or handler, and invents nothing', async () => {
+      const instance = await getWorkflowInstance('no-binding-test-1')
+      expect(await runWorkflow(instance)).toEqual([
+        expect.stringMatching(/no AI binding/),
+        expect.stringMatching(/Nobody can review/),
+      ])
     })
 
     it('should handle AI Gateway errors gracefully', async () => {

@@ -77,6 +77,8 @@ export interface ClarificationResponse {
  *                            the wall-clock timestamp the transition fired.
  * - `cascade-progress`     — a cascade {@link FunctionRef} reports progress;
  *                            `pct` is `0..100`. Multiple events per Function.
+ *                            `skipped` is set for a human step in autonomous
+ *                            mode, which asks nobody.
  * - `cost-incurred`        — a cascade step booked a {@link Money} cost.
  *                            `functionRef` (when present) attributes it to a
  *                            cascade step; `model` (when present) attributes
@@ -105,7 +107,7 @@ export interface ClarificationResponse {
  */
 export type InvocationEvent<TOut> =
   | { kind: 'state-changed'; state: InvocationState; at: Date }
-  | { kind: 'cascade-progress'; functionRef: string; pct: number }
+  | { kind: 'cascade-progress'; functionRef: string; pct: number; skipped?: true }
   | { kind: 'cost-incurred'; cost: Money; functionRef?: string; model?: string }
   | { kind: 'preview-available'; slot: string; payload: Partial<TOut> }
   | { kind: 'clarification-needed'; request: ClarificationRequest<TOut> }

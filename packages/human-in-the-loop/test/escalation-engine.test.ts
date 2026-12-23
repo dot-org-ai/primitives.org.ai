@@ -169,6 +169,14 @@ describe('evaluateEscalation — idempotency (terminal statuses)', () => {
     })
   }
 
+  it('never escalates a notification, because nobody has to answer it', () => {
+    const item = makeItem({ kind: 'notify', slaDeadline: PAST_SLA })
+    expect(evaluateEscalation(item, makePolicy(), NOW)).toEqual({
+      escalate: false,
+      reason: expect.stringMatching(/notification/),
+    })
+  })
+
   it('running twice over a past-SLA item is idempotent if caller applies timeout', () => {
     // First evaluation — item is pending/past-SLA → escalate=true
     const item = makeItem({ status: 'pending', slaDeadline: PAST_SLA })
