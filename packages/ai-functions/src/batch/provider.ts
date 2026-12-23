@@ -170,7 +170,7 @@ export function usageOf(
   }
 }
 
-/** The usage that Anthropic or Bedrock sent. They count the tokens of the cache apart from the others. */
+/** The usage from what a provider sent, with the whole prompt and the tokens of its cache if there are any */
 export function usageWithCache(
   sent: object | null | undefined,
   completion: number | null | undefined

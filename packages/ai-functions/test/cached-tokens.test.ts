@@ -18,6 +18,8 @@ import {
 import { anthropicAdapter, configureAnthropic } from '../src/batch/anthropic.js'
 import { bedrockFlexAdapter, configureAWSBedrock } from '../src/batch/bedrock.js'
 import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
+import { configureGoogleGenAI, googleAdapter, googleFlexAdapter } from '../src/batch/google.js'
+import { configureOpenAI, openaiAdapter, openaiFlexAdapter } from '../src/batch/openai.js'
 
 const fetchMock = vi.fn<typeof fetch>()
 beforeEach(async () => {
@@ -225,6 +227,70 @@ describe('a batch', () => {
       body === converse ? 'amazon.nova-lite-v1:0' : 'anthropic.claude-sonnet-4-5-20250929-v1:0'
     const [result] = await bedrockFlexAdapter.submitFlex([item], { model })
     expect(result!.usage).toEqual(usage)
+  })
+
+  describe('with the cache inside the count of the prompt', () => {
+    const inside = {
+      promptTokens: 101_000,
+      completionTokens: 10,
+      totalTokens: 101_010,
+      cachedInputTokens: 100_000,
+      cacheWriteInputTokens: 0,
+    }
+    const reply = {
+      choices: [{ message: { content: 'Hi' }, finish_reason: 'stop' }],
+      usage: {
+        prompt_tokens: 101_000,
+        completion_tokens: 10,
+        total_tokens: 101_010,
+        prompt_tokens_details: { cached_tokens: 100_000 },
+      },
+    }
+    const gemini = {
+      candidates: [{ content: { parts: [{ text: 'Hi' }], role: 'model' }, finishReason: 'STOP' }],
+      usageMetadata: {
+        promptTokenCount: 101_000,
+        candidatesTokenCount: 4,
+        thoughtsTokenCount: 6,
+        cachedContentTokenCount: 100_000,
+        totalTokenCount: 101_010,
+      },
+    }
+    const status = { id: 'b', status: 'completed', output_file_id: 'f', request_counts: {} }
+    const line = { custom_id: 'item_1', response: { status_code: 200, body: reply }, error: null }
+    // Dollars per million: 2.50, 0.25 from the cache and 15, and for Gemini 0.30, 0.03 and 2.50
+    const cases = [
+      ['openai', 'gpt-5.4', (1000 * 2.5 + 100_000 * 0.25 + 10 * 15) / 1e6],
+      ['google', 'gemini-2.5-flash', (1000 * 0.3 + 100_000 * 0.03 + 10 * 2.5) / 1e6],
+    ] as const
+    beforeEach(() => {
+      configureOpenAI({ apiKey: 'test' })
+      configureGoogleGenAI({ apiKey: 'test' })
+      registerBatchAdapter('openai', openaiAdapter)
+      registerBatchAdapter('google', googleAdapter)
+      fetchMock.mockImplementation(async (url) => {
+        const to = String(url)
+        if (to.includes('google')) return Response.json(gemini)
+        if (to.includes('/chat/completions')) return Response.json(reply)
+        return Response.json(to.endsWith('/content') ? line : status)
+      })
+    })
+
+    it.each(cases)('costs the right amount on %s', async (provider, model, cost) => {
+      await withBudget({}, async (tracker) => {
+        const requests = createBatch({ provider, model })
+        requests.add('Hi')
+        const [result] = await (await requests.submit()).completion
+        expect(result!.usage).toEqual(inside)
+        expect(tracker.getTotalCost()).toBeCloseTo(cost, 9)
+      })
+    })
+
+    it.each(cases)('has the parts of the cache with flex on %s', async (provider, model) => {
+      const adapter = provider === 'openai' ? openaiFlexAdapter : googleFlexAdapter
+      const [result] = await adapter.submitFlex([item], { model })
+      expect(result!.usage).toEqual(inside)
+    })
   })
 
   it.each(['anthropic', 'cloudflare'] as const)(
