@@ -213,6 +213,7 @@ import {
   isPromptField,
   resolveNestedPending,
 } from './schema/resolve.js'
+import { refuseRequiredCycle } from './schema/required-cycle.js'
 import { createNLQueryFn } from './schema/nl-query.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
@@ -1618,6 +1619,8 @@ async function generateEntity(
     return cascadeGenerateEntity(type, prompt, context, schema, 0, generation)
   }
 
+  refuseRequiredCycle(type, schema)
+
   const entity = schema.entities.get(type)
   if (!entity) throw new Error(`Unknown type: ${type}`)
 
@@ -2452,6 +2455,7 @@ async function resolveReferenceSpec(
   }
 
   // Create a new entity
+  refuseRequiredCycle(spec.type, schema)
   let generatedData: Record<string, unknown> = {}
   const useModel = (generation ?? getAIGenerationConfig()).enabled
   if (useModel) {
@@ -2578,6 +2582,7 @@ function createSchemaOperations(
         typeof first === 'string' ? [first, second, third] : [undefined, first, second]
       const options: CreateEntityOptions | undefined = isPlainObject(opts) ? opts : undefined
       const supplied = isPlainObject(input) ? input : {}
+      if (!options?.draftOnly) refuseRequiredCycle(typeName, schema, supplied)
       const draft = await ops.draft(supplied)
       if (options?.draftOnly) return draft
 

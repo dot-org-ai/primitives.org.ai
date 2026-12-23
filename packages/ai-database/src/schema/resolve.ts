@@ -7,6 +7,7 @@
  * @packageDocumentation
  */
 
+import { refuseRequiredCycle } from './required-cycle.js'
 import type { ParsedField, ParsedEntity, ParsedSchema } from '../types.js'
 
 import type { DBProvider } from './provider.js'
@@ -386,6 +387,7 @@ export async function resolveReferenceSpec(
   }
 
   // Create a new entity
+  refuseRequiredCycle(spec.type, schema)
   let generatedData: Record<string, unknown> = {}
   const hint = spec.generatedText || spec.prompt || spec.field
   const parentType = contextData['$type'] as string | undefined

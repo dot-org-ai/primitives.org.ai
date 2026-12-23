@@ -246,6 +246,11 @@ Startup: {
 - Optional fields (`->Type?`) skip generation when not provided
 - Nested forward fields cascade automatically
 
+Required references must not lead back to where they started. With `A: { b: '->B' }` and
+`B: { a: '->A' }`, `db.A.create({})` would need another record without end, so it throws a
+`ValidationError` that names the cycle. Pass an existing record, or make one of the
+references optional (`'->A?'`) or a list (`['->A']`).
+
 ### Backward Exact (`<-`)
 
 Creates inverse relationships for aggregation:
