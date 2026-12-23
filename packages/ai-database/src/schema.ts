@@ -766,6 +766,9 @@ type InferReference<
   ? InferReference<S, First> | InferReference<S, Rest>
   : T extends keyof S
   ? InferEntity<S, T>
+  : // With a back reference: 'Entity.field'
+  T extends `${infer Type}.${string}`
+  ? InferReference<S, Type>
   : string
 
 /**

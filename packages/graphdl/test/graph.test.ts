@@ -111,6 +111,31 @@ describe('Graph', () => {
       expect(category?.matchMode).toBe('fuzzy')
     })
 
+    it('gives every type of a union the back reference', () => {
+      const types = { Person: { name: 'string' }, Company: { name: 'string' } }
+      const schema = Graph({ ...types, Deal: { owner: '->Person|Company.deals' } })
+      expect(schema.entities.get('Deal')!.fields.get('owner')).toMatchObject({
+        ...{ relatedType: 'Person', unionTypes: ['Person', 'Company'], backref: 'deals' },
+      })
+      for (const type of ['Person', 'Company']) {
+        expect(schema.entities.get(type)!.fields.get('deals')).toMatchObject({
+          ...{ relatedType: 'Deal', backref: 'owner', isArray: true },
+        })
+        expect(getReferencingEntities(schema, type)).toEqual([{ entity: 'Deal', field: 'owner' }])
+      }
+      for (const owner of [
+        '->Person.deals|Company',
+        '->Person.a | Company.b',
+        '->Person|Company.b|Person',
+      ]) {
+        expect(() => Graph({ ...types, Deal: { owner } })).toThrow(
+          /Deal\.owner.*once, after the last type.*'Person\|Company[|\w]*\.\w+'/
+        )
+      }
+      // No list of types, but a text
+      expect(() => Graph({ Deal: { rate: 'Risk -> e.g. low | high' } })).not.toThrow()
+    })
+
     it('parses relationships with backref', () => {
       const schema = Graph({
         Post: {

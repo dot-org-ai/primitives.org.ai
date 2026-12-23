@@ -539,7 +539,9 @@ describe('DigitalWorkersServiceCore (RpcTarget)', () => {
 
     it('updates the updatedAt timestamp', async () => {
       const before = await core.getState(workerId)
-      await new Promise((resolve) => setTimeout(resolve, 10)) // Small delay
+      // By the clock, because a timer of workerd can end early on a busy machine
+      const start = Date.now()
+      while (Date.now() <= start) await new Promise((resolve) => setTimeout(resolve, 10))
       await core.setState(workerId, { metadata: { test: true } })
       const after = await core.getState(workerId)
 

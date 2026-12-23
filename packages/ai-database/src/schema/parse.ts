@@ -447,6 +447,17 @@ export function validateOperatorTarget(
 
   // Handle backref syntax
   if (baseType.includes('.')) {
+    if (baseType.includes('|', baseType.indexOf('.'))) {
+      const members = baseType.split('|').map((member) => member.trim().split('.'))
+      const name = members.find((member) => member[1])?.[1]
+      throw new SchemaValidationError(
+        `Invalid operator target '${targetType}' for field '${fieldName}': write the back reference once, after the last type. Every type gets it. Use '${members
+          .map(([type]) => type)
+          .join('|')}.${name ?? 'name'}'.`,
+        'INVALID_OPERATOR',
+        fieldName
+      )
+    }
     const parts = baseType.split('.')
     const [typePart, backrefPart] = parts
     baseType = typePart!
@@ -753,6 +764,8 @@ export function isPrimitiveType(type: string): boolean {
  * // => { name: 'author', type: 'Author', isRelation: true, relatedType: 'Author', backref: 'posts' }
  * ```
  *
+ * A union has one backref for all its types, after the last: `'->Person|Company.deals'`.
+ *
  * @example Forward fuzzy relation
  * ```ts
  * parseField('category', '~>Category')
@@ -825,14 +838,17 @@ export function parseField(name: string, definition: FieldDefinition): ParsedFie
     type = type.slice(0, -2)
   }
 
-  // `Person|Person` is no union, but one type
-  if (operator && !unionTypes && type.includes('|')) type = type.split('|')[0]!.trim()
+  // `Person|Person` is no union, but one type. The last one can have a backref.
+  if (operator && !unionTypes && type.includes('|')) {
+    type = type.slice(type.lastIndexOf('|') + 1).trim()
+  }
 
   // Check for relation (contains a dot for backref)
   if (type.includes('.')) {
     isRelation = true
     const [entityName, backrefName] = type.split('.')
-    relatedType = entityName
+    // The backref of a union is that of every type
+    relatedType = unionTypes?.[0] ?? entityName
     backref = backrefName
     type = entityName!
   } else if (
@@ -900,7 +916,8 @@ export function parseField(name: string, definition: FieldDefinition): ParsedFie
  * ## Automatic Backref Creation
  *
  * When a field specifies a backref (e.g., `author: 'Author.posts'`), the inverse
- * relation is automatically created on the related entity if it doesn't exist.
+ * relation is automatically created on the related entity if it doesn't exist. For a union, such as
+ * `'->Person|Company.deals'`, that is on every type.
  *
  * @param schema - The raw database schema definition
  * @returns Parsed schema with resolved entities and bi-directional relationships
@@ -1041,19 +1058,21 @@ export function parseSchema(schema: DatabaseSchema): ParsedSchema {
   for (const [entityName, entity] of entities) {
     for (const [fieldName, field] of entity.fields) {
       if (field.isRelation && field.relatedType && field.backref) {
-        const relatedEntity = entities.get(field.relatedType)
-        if (relatedEntity && !relatedEntity.fields.has(field.backref)) {
-          // Auto-create the inverse relation
-          // If Post.author -> Author.posts, then Author.posts -> Post[]
-          relatedEntity.fields.set(field.backref, {
-            name: field.backref,
-            type: entityName,
-            isArray: true, // Backref is always an array
-            isOptional: false,
-            isRelation: true,
-            relatedType: entityName,
-            backref: fieldName, // Points back to the original field
-          })
+        for (const type of field.unionTypes ?? [field.relatedType]) {
+          const relatedEntity = entities.get(type)
+          if (relatedEntity && !relatedEntity.fields.has(field.backref)) {
+            // Auto-create the inverse relation
+            // If Post.author -> Author.posts, then Author.posts -> Post[]
+            relatedEntity.fields.set(field.backref, {
+              name: field.backref,
+              type: entityName,
+              isArray: true, // Backref is always an array
+              isOptional: false,
+              isRelation: true,
+              relatedType: entityName,
+              backref: fieldName, // Points back to the original field
+            })
+          }
         }
       }
     }

@@ -24,6 +24,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { env } from 'cloudflare:test'
+import { nextMillisecond } from './test-helpers.js'
 
 // =============================================================================
 // Helpers
@@ -570,7 +571,7 @@ describe('Semantic Search - filters', () => {
 
   it('should filter by time range (until)', async () => {
     const midpoint = new Date().toISOString()
-    await new Promise((resolve) => setTimeout(resolve, 50))
+    await nextMillisecond()
 
     await insertData(stub, {
       id: 'late-1',
