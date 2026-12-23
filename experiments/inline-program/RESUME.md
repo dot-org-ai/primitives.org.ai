@@ -6440,3 +6440,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact brand R `239ff28bfa67e357bb5dfa7a8767b7b532f1d6e3` / P `ccccf898` scoped terminal **1477/1478**, sole historical authored-mock provenance. No broad duplicate.
 - Native-only exact `1c1d286b9401052ae8da15e1f888ca34dc3d4a6b` with strict TS5.9.3 ES2022 emission digest `b82f5dc77656c586888be68bf462145cac149542d5fbbd5e8afa7893bca0294d`. Node/Bun2/2 on strict emitted and directly erased exact sources: direct [1,0]/6, derived [2,3,1]/6, replacement [2,3,0]/6. Model roles distinguish executing constructor, new.target propagation and ultimately selected receiver; native only asserts traces/public scalar. Future narrower /6 source/checked scope remains distinct, not inferred from these three lanes.
+
+### Independent exact derived new.target /6 audit
+
+- P `ec73592bb7e4f1d2dda7bd811680ac081e3cb12b` / R `cf22569312c8cedea08659261384e26e74021342`; all four held paths byte-identical to `2256c825c5d0bf746fbdc166f3d1e08b54d12d8e`. Independent Node/Bun **15/15** across same eight scoped archive files, no skips or duplicate broad.
+- Exact original strict ES2022 emission plus actual neutral/socketless distinct constructor and carried identity. Base executes for First/Twin targets and observes before receiver choice. Derived observes after bind and field write on actual selected receiver, including returned replacement; same [2,3,5]/5 cannot transfer identity. Abrupt [2]/17 has no derived probe, malformed source/checked versions inert. Native-only direct new.target hold is separate, no direct /6 or arbitrary newTarget/Reflect claim.
