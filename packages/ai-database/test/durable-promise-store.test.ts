@@ -259,7 +259,7 @@ describe('cancel() called more than once', () => {
         const promise = make(provider, work, 'batch')
         const settled = promise.then(
           () => 'done',
-          (error: Error) => error.message
+          (error) => (error as Error).message
         )
         await later(20)
         const calls = [promise.cancel(), promise.cancel(), promise.cancel()]
