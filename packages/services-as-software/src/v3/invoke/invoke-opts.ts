@@ -2,16 +2,14 @@
  * InvokeOpts — options accepted by `service.invoke()` per v3 §5.
  *
  * Carries the buyer-facing knobs the v3 design pinned: `worker` (the buyer
- * Worker — Person / Agent / Role per commerce topology), `idempotencyKey`,
- * `budget` and `priority` (which nothing reads yet), and `tenantRef` (logical tenant for
- * isolation per ADR-0007).
+ * Worker — Person / Agent / Role per commerce topology) and `tenantRef` (logical
+ * tenant for isolation per ADR-0007). `invoke()` throws for `idempotencyKey`,
+ * `budget` and `priority`, which v3 §5 has too, because nothing implements them.
  *
  * The shape stays small and string-keyed — additional fields land additively.
  *
  * @packageDocumentation
  */
-
-import type { Money } from 'business-as-code/finance'
 
 // ============================================================================
 // WorkerRef — loose for now
@@ -45,23 +43,6 @@ export interface InvokeOpts {
    */
   worker?: WorkerRef
   /**
-   * A key that identifies the request. **Nothing reads it**: each `invoke()`
-   * starts a new invocation, also with a key that was used before. To avoid
-   * paying twice for one request, keep the first handle and use it again.
-   */
-  idempotencyKey?: string
-  /**
-   * What the caller intends to spend on the invocation. **Nothing enforces
-   * it**: the runtime does not read this field, so an invocation can cost more.
-   * The `'cost-incurred'` events report what it costs as it runs.
-   */
-  budget?: Money
-  /**
-   * How urgent the invocation is. **Nothing reads it**: there is no queue, and
-   * each invocation starts at once.
-   */
-  priority?: 'low' | 'normal' | 'high'
-  /**
    * Logical tenant the invocation runs under (per ADR-0007). When omitted,
    * resolved from context.
    */
@@ -78,4 +59,23 @@ export interface InvokeOpts {
    * The wait lives in this process: it does not survive a restart.
    */
   clarificationTimeout?: number
+}
+
+/** What `invoke()` cannot do, with what a caller can do instead */
+const REFUSED = {
+  idempotencyKey:
+    'Each call starts a new invocation, also with the same key. ' +
+    'Keep the first handle and use it again.',
+  budget:
+    'Nothing stops an invocation at a cost. ' +
+    "Add up the 'cost-incurred' events, and call handle.cancel() when it costs too much.",
+  priority: 'There is no queue: each invocation starts at once.',
+}
+
+/** @throws For an option that would promise something that nothing does */
+export function refuseUnsupported(opts: InvokeOpts | undefined): void {
+  for (const [name, reason] of Object.entries(REFUSED)) {
+    if ((opts as Record<string, unknown> | undefined)?.[name] == null) continue
+    throw new Error(`invoke() does not support \`${name}\`. ${reason}`)
+  }
 }

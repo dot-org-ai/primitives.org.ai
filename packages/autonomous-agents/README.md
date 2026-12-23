@@ -273,7 +273,8 @@ const answer = await ask('What are the key benefits?', { product: 'AI Assistant'
 // Make a decision
 const choice = await decide(['React', 'Vue', 'Svelte'], 'Best framework for this project')
 
-// Request approval
+// Open a request. It returns `pending` and tells nobody, whatever the approver and channel are.
+// To deliver it and collect the decision, use `approve` from `digital-workers`.
 const approval = await approve({
   title: 'Budget Request',
   description: 'Request $50k for research',

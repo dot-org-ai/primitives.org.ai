@@ -230,9 +230,7 @@ describe('Fallback Resolution Patterns', () => {
           },
         })
 
-        const report = logger.getComplianceReport({
-          overridesOnly: true,
-        })
+        const report = logger.getComplianceReport()
 
         expect(report.totalDecisions).toBe(2)
         expect(report.overrides).toBe(1)
