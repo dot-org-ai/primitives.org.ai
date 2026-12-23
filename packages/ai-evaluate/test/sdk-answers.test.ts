@@ -129,6 +129,28 @@ describe('with aiGatewayUrl', () => {
     expect((await ask(script, 'Ann is 40')).error).toMatch(/not JSON.*Ann is 40/)
   })
 
+  const json = '{"age":40}'
+  const block = (text: string, language = 'json') => '```' + language + '\n' + text + '\n```'
+  it.each([
+    [block(json, 'JSON'), { age: 40 }],
+    ['Here it is:\n' + block(json) + '\nAnything else?', { age: 40 }],
+    ['Here it is:\n' + block(json, ''), { age: 40 }],
+    ['From:\n' + block('Ann is 40', 'text') + '\nthis:\n' + block(json), { age: 40 }],
+    ['Here:\n' + block('{"code":"```js```"}') + '\nDone', { code: '```js```' }],
+    [json, { age: 40 }],
+  ])('extract() finds the JSON in %j', async (text, value) => {
+    expect((await ask("return ai.extract('Ann is 40', { age: 'number' })", text)).value).toEqual(
+      value
+    )
+  })
+
+  it('extract() does not choose between two answers', async () => {
+    const two = block(json) + '\nor\n' + block('{"age":41}')
+    expect((await ask("return ai.extract('Ann', { age: 'number' })", two)).error).toMatch(
+      /not JSON/
+    )
+  })
+
   it('a semantic search compares embeddings, or throws', async () => {
     const search = (query: string) =>
       ask(

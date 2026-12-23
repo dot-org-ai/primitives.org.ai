@@ -793,6 +793,25 @@ const __noAnswer__ = (text) =>
 
 function getAiMethodsTemplate(): string {
   return `
+// The JSON of an answer. Models often put it in a code block, with text around it.
+const __jsonIn__ = (text) => {
+  const parse = (json) => {
+    try { return { value: JSON.parse(json) }; } catch { return undefined; }
+  };
+  const open = /\`{3}(?:json)?/i;
+  // All of it, or all from the first mark of a block to the last, as the JSON can have such marks in it
+  const whole = parse(text) || parse(text.replace(/^\\s*\`{3}(?:json)?|\`{3}\\s*$/gi, ''));
+  if (whole) return whole;
+  const start = text.match(open);
+  const end = text.lastIndexOf('\`\`\`');
+  if (!start || end <= start.index) return undefined;
+  const outer = parse(text.slice(start.index + start[0].length, end));
+  if (outer) return outer;
+  const blocks = [...text.matchAll(/\`{3}(?:json)?([^]*?)\`{3}/gi)].map((match) => parse(match[1])).filter(Boolean);
+  // Which one is the answer is for the model to say
+  return blocks.length === 1 ? blocks[0] : undefined;
+};
+
 // The labels that an answer names: the label that is the answer, or else those in it as whole words
 const __labelsIn__ = (text, labels) => {
   const answer = text.trim();
@@ -868,12 +887,9 @@ const __aiMethods__ = {
   async extract(text, schema, options = {}) {
     const prompt = 'Extract the following information from the text and return as JSON:\\n\\nSchema: ' + JSON.stringify(schema) + '\\n\\nText: ' + text + '\\n\\nRespond with valid JSON only.';
     const result = await ai.generate(prompt, options);
-    try {
-      // Models often put JSON in a code block
-      return JSON.parse(result.text.replace(/^\\s*\`{3}(?:json)?|\`{3}\\s*$/g, ''));
-    } catch {
-      throw new Error('The answer of the model is not JSON: ' + result.text);
-    }
+    const found = __jsonIn__(result.text);
+    if (!found) throw new Error('The answer of the model is not JSON: ' + result.text);
+    return found.value;
   },
   async summarize(text, options = {}) {
     const prompt = 'Summarize the following text concisely:\\n\\n' + text;
