@@ -203,7 +203,8 @@ export function createMemoryBackend(): TrackingBackend & {
  * ```
  *
  * If `send` rejects, the events wait and are sent again with a later event, after a wait that grows from
- * a second to a minute. `flush()` sends them at once. It does not reject if that fails.
+ * a second to a minute. With a `flushInterval`, they do not need a later event. `flush()` sends them at
+ * once, and waits for the requests that are under way. It does not reject if one fails.
  */
 export function createBatchBackend(options: {
   /** Maximum batch size before auto-flush */
@@ -243,8 +244,8 @@ export function createBatchBackend(options: {
     retryAt = Date.now() + Math.min(1_000 * 2 ** (failures - 1), 60_000)
   }
 
-  /** Sends what waits now, in requests of at most `batchSize`, until one fails */
-  const flush = async () => {
+  /** Sends what waits now, in requests of at most `batchSize`, until one fails. False if one did. */
+  const sendAll = async (): Promise<boolean> => {
     const failuresBefore = failures
     let left = backlog.length
     while (left > 0 && backlog.length > 0) {
@@ -262,11 +263,25 @@ export function createBatchBackend(options: {
         backlog = [...request, ...backlog].sort((a, b) => a.place - b.place)
         dropOldest()
         console.error(`Error sending batch: ${errorText(error)}`)
-        return
+        // No later event may come
+        if (!flushTimer) scheduleFlush(false)
+        return false
       }
       hasWarned = false
     }
     failures = 0
+    return true
+  }
+
+  const underWay = new Set<Promise<boolean>>()
+  const flush = async (): Promise<boolean> => {
+    const sending = sendAll()
+    underWay.add(sending)
+    try {
+      return await sending
+    } finally {
+      underWay.delete(sending)
+    }
   }
 
   /** Nobody waits for this one, and a rejection would end the process */
@@ -276,13 +291,19 @@ export function createBatchBackend(options: {
 
   const isWaiting = () => failures > 0 && Date.now() < retryAt
 
-  const scheduleFlush = () => {
+  /** @param keepsAlive - Whether a Node.js process waits for the timer before it exits */
+  const scheduleFlush = (keepsAlive = true) => {
     if (flushTimer) {
       clearTimeout(flushTimer)
     }
     if (flushInterval) {
       const delay = isWaiting() ? Math.max(flushInterval, retryAt - Date.now()) : flushInterval
-      flushTimer = setTimeout(flushInBackground, delay)
+      flushTimer = setTimeout(() => {
+        flushTimer = null
+        flushInBackground()
+      }, delay)
+      // In a Worker, a timer is a number
+      if (!keepsAlive) flushTimer.unref?.()
     }
   }
 
@@ -303,7 +324,10 @@ export function createBatchBackend(options: {
         clearTimeout(flushTimer)
         flushTimer = null
       }
-      await flush()
+      const others = [...underWay]
+      const [isSent] = await Promise.all([flush(), Promise.allSettled(others)])
+      // The events of another request that failed meanwhile wait again
+      if (isSent && backlog.length > 0) await flush()
     },
   }
 }
