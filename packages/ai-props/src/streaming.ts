@@ -76,11 +76,11 @@ export interface OptimizedStreamingOptions extends StreamingOptions {
   highWaterMark?: number
   /** Progress callback for streaming updates */
   onProgress?: StreamingProgressCallback
-  /** Timeout in milliseconds (default: 30000) */
+  /** @deprecated This has no effect: a stream has no time limit. */
   timeout?: number
   /** Enable compression hints for response */
   compressionHint?: boolean
-  /** Flush chunks immediately without buffering */
+  /** @deprecated This has no effect: each chunk goes out as soon as the reader asks for it. */
   flushImmediate?: boolean
 }
 

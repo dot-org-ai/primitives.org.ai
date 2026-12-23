@@ -28,6 +28,8 @@
  * @packageDocumentation
  */
 
+import { printableError } from '@org.ai/types'
+
 // ============================================================================
 // Logger Interface
 // ============================================================================
@@ -72,12 +74,19 @@ const LOG_LEVELS: Record<string, number> = {
   silent: 4,
 }
 
-/** Default console-based logger */
+/** The console prints every field of an error, and those of an HTTP client can hold secrets */
+const printable = (args: unknown[]) =>
+  args.map((arg) => (arg instanceof Error ? printableError(arg) : arg))
+
+/**
+ * Default console-based logger. It prints only the name, message, stack, code, status and cause of an
+ * error. A logger of the host gets the whole error.
+ */
 const defaultLogger: Logger = {
-  debug: (message: string, ...args: unknown[]) => console.debug(message, ...args),
-  info: (message: string, ...args: unknown[]) => console.info(message, ...args),
-  warn: (message: string, ...args: unknown[]) => console.warn(message, ...args),
-  error: (message: string, ...args: unknown[]) => console.error(message, ...args),
+  debug: (message: string, ...args: unknown[]) => console.debug(message, ...printable(args)),
+  info: (message: string, ...args: unknown[]) => console.info(message, ...printable(args)),
+  warn: (message: string, ...args: unknown[]) => console.warn(message, ...printable(args)),
+  error: (message: string, ...args: unknown[]) => console.error(message, ...printable(args)),
 }
 
 /** No-op logger for when logging is disabled */

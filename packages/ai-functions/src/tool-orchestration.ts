@@ -12,6 +12,7 @@
  */
 
 import { z, type ZodTypeAny } from 'zod'
+import { thrownMessage } from '@org.ai/types'
 import { toolNamesForModel, type ToolNames } from './model-tools.js'
 
 // ============================================================================
@@ -303,43 +304,6 @@ export class ToolValidator {
 // ToolRouter
 // ============================================================================
 
-/** The longest error that the model gets */
-const MAX_FAILURE_LENGTH = 1_000
-
-/** A field of something that was thrown, which may have a getter that throws itself */
-function thrownField(thrown: unknown, field: string): unknown {
-  try {
-    return (thrown as Record<string, unknown> | null | undefined)?.[field]
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * What a tool threw, as a text that is never empty: an empty `error` would look like a success. The
- * model gets this text, so it has only the few fields that say what went wrong. The others can hold
- * secrets, such as the headers of a request.
- */
-function failureMessage(thrown: unknown): string {
-  const isObject = typeof thrown === 'object' || typeof thrown === 'function'
-  const inner = thrownField(thrown, 'error')
-  const candidates = isObject
-    ? [thrownField(thrown, 'message'), inner, thrownField(inner, 'message')]
-    : [String(thrown ?? '')]
-  const text = candidates.find((value): value is string => typeof value === 'string' && !!value)
-
-  const details = (isObject ? ['code', 'status'] : []).flatMap((field) => {
-    const value = thrownField(thrown, field)
-    const isShort = typeof value === 'string' && value !== '' && value.length <= 50
-    return isShort || Number.isFinite(value) ? [`${field} ${value}`] : []
-  })
-  if (details.length === 0) {
-    return (text ?? 'The tool failed without a message').slice(0, MAX_FAILURE_LENGTH)
-  }
-  const suffix = ` (${details.join(', ')})`
-  return (text ?? 'The tool failed').slice(0, MAX_FAILURE_LENGTH - suffix.length) + suffix
-}
-
 /**
  * Routes tool calls to registered handlers
  *
@@ -394,7 +358,7 @@ export class ToolRouter {
     } catch (error) {
       return {
         success: false,
-        error: failureMessage(error),
+        error: thrownMessage(error, 'The tool'),
         toolCall: call,
       }
     }
@@ -571,7 +535,7 @@ export class AgenticLoop {
         lastError = result.error
         retryCount = attempt + 1
       } catch (error) {
-        lastError = failureMessage(error)
+        lastError = thrownMessage(error, 'The tool')
         if (lastError === 'Aborted') throw error
         retryCount = attempt + 1
       }

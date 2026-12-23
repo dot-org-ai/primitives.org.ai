@@ -2039,6 +2039,9 @@ export {
   SpanSymbol,
 } from './telemetry.js'
 
+// What was thrown, for a model or a log
+export { printableError, thrownError, thrownMessage } from './thrown.js'
+
 // ============================================================================
 // Idea Types (aip-kwd7)
 // ============================================================================

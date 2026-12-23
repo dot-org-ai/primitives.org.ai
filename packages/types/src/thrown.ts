@@ -1,0 +1,203 @@
+/**
+ * What was thrown, for a model or a log. Anything can be thrown, and an object of an HTTP client often
+ * has the headers of its request, so nothing here serializes one.
+ *
+ * @packageDocumentation
+ */
+
+/** The longest text that `thrownMessage()` gives */
+const MAX_LENGTH = 1_000
+
+/** What `read` gives, or undefined if it throws, as a getter or a proxy can */
+function attempt<T>(read: () => T): T | undefined {
+  try {
+    return read()
+  } catch {
+    return undefined
+  }
+}
+
+const thrownField = (thrown: unknown, field: string): unknown =>
+  attempt(() => (thrown as Record<string, unknown> | null | undefined)?.[field])
+
+/** The start of an address, up to its login or host. A slash or colon in a query can be encoded. */
+const ADDRESS_START = (() => {
+  const colon = '(?::|%(?:25)*3a)'
+  const slash = '(?:[\\\\/]|%(?:25)*(?:2f|5c))'
+  return new RegExp(
+    `(?:https?|wss?|ftp)${colon}${slash}+|(?<!\\bfile)${colon}${slash}{2}|(?<![\\w:\\\\/])//`,
+    'gi'
+  )
+})()
+/** What ends the login and host of an address, and of an encoded one */
+const HOST_END = /[\\/?#\s]/g
+const ENCODED_HOST_END = /[\\/?#\s]|%(?:25)*(?:2f|5c|3f|23)/gi
+const COLON = /:|%(?:25)*3a/i
+const AT = /@|%(?:25)*40/gi
+
+/** Where the last `@` of a text ends, or 0 */
+function afterLastAt(text: string): number {
+  let end = 0
+  for (const { index, 0: at } of text.matchAll(AT)) end = index + at.length
+  return end
+}
+
+/**
+ * The text without the logins of the addresses in it. A password with a `/`, `?`, `#` or space that is
+ * not encoded looks like the end of the host. If there is no port before it, all up to the last `@` of
+ * the line goes, which can be too much.
+ *
+ * It takes linear time: no two addresses share a part that is searched, and a line is searched once.
+ */
+function withoutLogins(text: string): string {
+  let shown = ''
+  let index = 0
+  let line = { end: -1, lastAt: 0 }
+  for (const { index: start, 0: found } of text.matchAll(ADDRESS_START)) {
+    if (start < index) continue
+    const from = start + found.length
+    const hostEnd = /[\\/]/.test(found) ? HOST_END : ENCODED_HOST_END
+    hostEnd.lastIndex = from
+    const end = hostEnd.exec(text)?.index ?? text.length
+    const authority = text.slice(from, end)
+    const at = afterLastAt(authority)
+    // An `@` at the start, as in the name of a package, has no login before it
+    let cut = at > 1 ? from + at : from
+
+    const host = text.slice(cut, end)
+    const colon = host.startsWith('[') ? null : COLON.exec(host)
+    if (colon) {
+      const port = host.slice(colon.index + colon[0].length)
+      const isLastWord = end === text.length || /\s/.test(text[end]!)
+      if (!(isLastWord ? /^\d*\W*$/ : /^\d+$/).test(port)) {
+        if (line.end < from) {
+          const newline = text.indexOf('\n', from)
+          line = { end: newline < 0 ? text.length : newline, lastAt: 0 }
+          line.lastAt = from + afterLastAt(text.slice(from, line.end))
+        }
+        cut = Math.max(cut, line.lastAt)
+      }
+    }
+    if (cut === from) continue
+    shown += text.slice(index, from)
+    index = cut
+  }
+  return shown + text.slice(index)
+}
+
+/**
+ * What was thrown as a text that is never empty and at most 1,000 characters long: its message, or
+ * its `error`, with a short `code` and `status`. The other fields can hold secrets and are left out, and so is the login of
+ * an address in the text.
+ *
+ * @param thrown - Anything that was thrown
+ * @param subject - What failed, for a thrown value without a text
+ */
+export function thrownMessage(thrown: unknown, subject = 'The call'): string {
+  const isObject = typeof thrown === 'object' || typeof thrown === 'function'
+  const inner = thrownField(thrown, 'error')
+  const candidates = isObject
+    ? [thrownField(thrown, 'message'), inner, thrownField(inner, 'message')]
+    : [String(thrown ?? '')]
+  const found = candidates.find((value): value is string => typeof value === 'string' && !!value)
+  // Before the text is cut, because a part of a login cannot be recognised
+  const text = found && withoutLogins(found)
+
+  const details = (isObject ? ['code', 'status'] : []).flatMap((field) => {
+    const value = thrownField(thrown, field)
+    const isShort = typeof value === 'string' && value !== '' && value.length <= 50
+    return isShort || Number.isFinite(value) ? [`${field} ${value}`] : []
+  })
+  if (details.length === 0) {
+    return (text ?? `${subject} failed without a message`).slice(0, MAX_LENGTH)
+  }
+  const suffix = ` (${details.join(', ')})`
+  return (text ?? `${subject} failed`).slice(0, MAX_LENGTH - suffix.length) + suffix
+}
+
+/** How deep `printableError()` follows the causes and inner errors of an error */
+const MAX_DEPTH = 5
+/** How many inner errors of one error `printableError()` keeps */
+const MAX_ERRORS = 10
+/** How many errors `printableError()` keeps in all, because one can contain itself many times */
+const MAX_COPIES = 50
+
+/**
+ * A copy of an error for the console, with only its name, message, stack, code, status, `statusCode`,
+ * cause and inner errors. The console prints every field of an error, and an HTTP client puts the
+ * request and its headers there. The logins of the addresses in its texts are left out.
+ *
+ * It has at most 50 errors in all, the nearest ones first, and 10 inner errors of each. The last of
+ * the inner errors is a text that says how many are left out.
+ */
+export function printableError(error: Error): Error {
+  const copies: Array<{ thrown: object; copy: object; depth: number }> = []
+
+  /** Starts a copy, which is filled in later. Undefined if there is no room for it. */
+  function start(thrown: object, depth: number): object | undefined {
+    if (depth > MAX_DEPTH || copies.length >= MAX_COPIES) return undefined
+    const copy = attempt(() => thrown instanceof Error) ? new Error() : {}
+    copies.push({ thrown, copy, depth })
+    return copy
+  }
+
+  /** What the console may print of a cause or an inner error, which can be anything */
+  const printable = (thrown: unknown, depth: number): unknown =>
+    typeof thrown === 'function'
+      ? undefined
+      : typeof thrown === 'object' && thrown !== null
+      ? start(thrown, depth)
+      : typeof thrown === 'string'
+      ? withoutLogins(thrown)
+      : thrown ?? undefined
+
+  function innerErrors(errors: unknown[], depth: number): unknown[] {
+    const total = attempt(() => errors.length) ?? 0
+    const kept = Array.from({ length: Math.min(total, MAX_ERRORS) }, (_, i) =>
+      printable(
+        attempt(() => errors[i]),
+        depth
+      )
+    ).filter((inner) => inner !== undefined)
+    const left = total - kept.length
+    return left > 0 ? [...kept, `${left} more error${left === 1 ? '' : 's'} left out`] : kept
+  }
+
+  const result = start(error, 0) as Error
+  // Grows while it runs, so that the nearest errors come first
+  for (const { thrown, copy, depth } of copies) {
+    const isError = copy instanceof Error
+    const set = (field: string, value: unknown, enumerable: boolean) =>
+      Object.defineProperty(copy, field, { value, enumerable, configurable: true, writable: true })
+    // As in any error, these do not show up as fields of their own
+    if (isError) set('stack', undefined, false)
+    for (const field of ['name', 'message', 'stack', 'code', 'status', 'statusCode']) {
+      const value = thrownField(thrown, field)
+      if (typeof value !== 'string' && typeof value !== 'number') continue
+      const text = typeof value === 'string' ? withoutLogins(value) : value
+      set(field, text, !isError || ['code', 'status', 'statusCode'].includes(field))
+    }
+    const cause = printable(thrownField(thrown, 'cause'), depth + 1)
+    if (cause !== undefined) set('cause', cause, !isError)
+    const errors = thrownField(thrown, 'errors')
+    if (attempt(() => Array.isArray(errors))) {
+      set('errors', innerErrors(errors as unknown[], depth + 1), !isError)
+    }
+  }
+  return result
+}
+
+/** What the console may print of anything that was thrown. Undefined stays undefined. */
+export function printableThrown(thrown: unknown): unknown {
+  if (thrown === undefined) return undefined
+  return attempt(() => thrown instanceof Error)
+    ? printableError(thrown as Error)
+    : thrownMessage(thrown)
+}
+
+/** The error itself, or for anything else that was thrown an error with it as its `cause` */
+export function thrownError(thrown: unknown, subject?: string): Error {
+  return attempt(() => thrown instanceof Error)
+    ? (thrown as Error)
+    : new Error(thrownMessage(thrown, subject), { cause: thrown })
+}
