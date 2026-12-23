@@ -75,7 +75,7 @@ Process lists with automatic batching - one prompt generates items, then each it
 const ideas = await list`5 startup ideas`.map(idea => ({
   idea,
   viable: is`${idea} is technically feasible`,
-  market: ai`estimate market size for ${idea}`,
+  market: write`estimate market size for ${idea}`,
 }))
 
 // Result: Array of { idea, viable, market } objects
@@ -93,6 +93,9 @@ const reviews = await ideas.map(idea => {
 An answer needs every field that the callback reads, also in every item of a list. If one is missing, the item fails, and `.map()` throws with the `results` of the others. For a field that can be missing, make a function with a Zod schema:
 
 ```typescript
+import { createAITemplateFunction } from 'ai-functions'
+import { z } from 'zod'
+
 const review = createAITemplateFunction<{ summary: string; score?: number }>('object', {
   baseSchema: { summary: z.string(), score: z.number().optional() },
 })
@@ -114,10 +117,16 @@ const isWellArgumented = await is`${conclusion} is well-argued`
 
 ### Task Execution with `do`
 
+`do` is a reserved word, so import it with another name. It describes how a model would do the task, and does nothing itself:
+
 ```typescript
-const { summary, actions } = await do`send welcome email to ${user.email}`
-// Returns: { summary: "...", actions: ["Created email", "Sent via SMTP", ...] }
+import { do as act } from 'ai-functions'
+
+const { summary, actions } = await act`send welcome email to ${user.email}`
+// Returns: { summary: "...", actions: ["Create the email", "Send it", ...] }. No email was sent
 ```
+
+To let a model do something, give it [tools](#tool-orchestration).
 
 ## Features
 
@@ -126,7 +135,8 @@ const { summary, actions } = await do`send welcome email to ${user.email}`
 Process large workloads at half the cost using provider batch APIs:
 
 ```typescript
-import { createBatch, write } from 'ai-functions'
+import { createBatch } from 'ai-functions'
+import 'ai-functions/batch/openai' // Or /anthropic, /google, /bedrock
 
 // Create a batch queue
 const batch = createBatch({ provider: 'openai' })
@@ -152,6 +162,7 @@ Or use the `withBatchQueue` helper, which returns the results of the items you r
 
 ```typescript
 import { withBatchQueue } from 'ai-functions'
+import 'ai-functions/batch/openai' // The default provider
 
 const results = await withBatchQueue(async (batch) => {
   return ['TypeScript', 'React', 'Next.js'].map(topic =>
@@ -223,7 +234,7 @@ const cache = new GenerationCache({
 // Check cache first
 const cached = await cache.get({ prompt, model: 'sonnet' })
 if (!cached) {
-  const result = await ai`${prompt}`
+  const result = await write(prompt, { model: 'sonnet' })
   await cache.set({ prompt, model: 'sonnet' }, result)
 }
 
@@ -235,7 +246,7 @@ const { hits, misses } = await embedCache.getMany(texts, { model: 'text-embeddin
 const cachedGenerate = withCache(
   new MemoryCache(),
   generateContent,
-  { keyFn: (prompt) => prompt, ttl: 3600000 }
+  { keyFn: (prompt: string) => prompt, ttl: 3600000 }
 )
 ```
 
@@ -267,7 +278,7 @@ tracker.recordUsage({
 
 // Check remaining budget
 console.log(tracker.getRemainingBudget())
-// { tokens: 98000, cost: 9.95 }
+// { tokens: 98000, cost: 9.988 }
 
 // Use with automatic tracking
 const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
@@ -399,17 +410,17 @@ configure({
 })
 ```
 
+`model`, `provider` and the batch settings count only for the prompts in the callback of `.map()`. Every other call uses `sonnet`, unless you give it a model: `write('a poem', { model: 'opus' })`. The same holds for `withContext()` and the environment variables below. The batch and flex APIs also need the entry of the provider, such as `import 'ai-functions/batch/anthropic'`. Without it, `.map()` warns and sends the requests at once, at the full price.
+
 ### Scoped Configuration
 
 ```typescript
-import { withContext } from 'ai-functions'
+import { list, withContext, write } from 'ai-functions'
+import 'ai-functions/batch/openai'
 
-const results = await withContext(
+const posts = await withContext(
   { provider: 'openai', model: 'gpt-4o', batchMode: 'deferred' },
-  async () => {
-    const titles = await list`10 blog titles`
-    return titles.map(title => write`blog post: ${title}`)
-  }
+  async () => list`10 blog titles`.map(title => write`blog post: ${title}`)
 )
 ```
 
@@ -476,7 +487,8 @@ const planTrip = await define('planTrip', {
 })
 
 // Or define explicitly with full control
-const summarize = defineFunction({
+// The types of the arguments come from the schema, where all are texts. `any` lets you give a number
+const summarize = defineFunction<string, any>({
   type: 'generative',
   name: 'summarize',
   args: { text: 'Text to summarize', maxLength: 'Max words (number)' },
@@ -502,7 +514,7 @@ const summary = await summarize.call({ text: longArticle, maxLength: 100 })
 
 ```typescript
 // Code = deterministic. Supply a handler (or an inline `code` string).
-const calculateTax = defineFunction({
+const calculateTax = defineFunction<number, any>({
   type: 'code',
   name: 'calculateTax',
   args: { amount: 'Amount (number)', rate: 'Rate (number)' },
@@ -569,16 +581,16 @@ A name has one function there. When you store it as another kind, such as `human
 
 | Function | Description | Returns |
 |----------|-------------|---------|
-| `ai` | General-purpose generation with dynamic schema | `Promise<T>` |
+| `ai` | General-purpose generation with the fields that you read | A promise for each field. Without one: `Promise<{ result }>` |
 | `write` | Generate text content | `Promise<string>` |
 | `list` | Generate a list of items | `Promise<string[]>` |
-| `lists` | Generate multiple named lists | `Promise<Record<string, string[]>>` |
+| `lists` | Generate multiple named lists | A promise for each list that you read |
 | `is` | Boolean yes/no checks | `Promise<boolean>` |
-| `do` | Execute a task | `Promise<{ summary, actions }>` |
+| `do` | Describe how to do a task. Does nothing | `Promise<{ summary, actions }>` |
 | `extract` | Extract structured data | `Promise<T[]>` |
 | `summarize` | Summarize content | `Promise<string>` |
 | `code` | Generate code | `Promise<string>` |
-| `decide` | Choose between options | `(options) => Promise<T>` |
+| `decide` | Choose between options | `(...options) => Promise<T>` |
 | `ask` | Write a question for a person. Asks nobody | `Promise<HumanResult>`, always `pending` |
 | `approve` | Write an approval request. Asks nobody | `Promise<HumanResult>`, always `pending` |
 | `review` | Write a review request. Asks nobody | `Promise<HumanResult>`, always `pending` |

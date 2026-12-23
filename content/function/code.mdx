@@ -1,128 +1,71 @@
 ---
 title: Code Function
-description: Functions that generate executable code
+description: Functions that run code
 ---
 
-When `ai.doSomething()` needs to produce executable code, it becomes a Code Function.
+A Code Function runs code: the same input always gives the same output, and no model is asked when you call it. To let a model write code for you, use [`code`](#generate-code) or `generateCode()`.
 
 ## Examples
 
 ```typescript
-// Generate authentication middleware
-const middleware = await ai.generateAuthMiddleware({
-  provider: 'jwt',
-  roles: ['admin', 'user', 'guest'],
-})
-// Returns:
-// export function authMiddleware(req, res, next) {
-//   const token = req.headers.authorization?.split(' ')[1]
-//   if (!token) return res.status(401).json({ error: 'No token' })
-//   try {
-//     const decoded = jwt.verify(token, process.env.JWT_SECRET)
-//     req.user = decoded
-//     next()
-//   } catch (err) {
-//     return res.status(403).json({ error: 'Invalid token' })
-//   }
-// }
+import { aiProxy as ai, define } from 'ai-functions'
 
-// Generate a React component
-const component = await ai.createDataTable({
-  features: ['sorting', 'filtering', 'pagination'],
-  framework: 'react',
+// Your own code
+const calculateTax = define.code<number, any>({
+  name: 'calculateTax',
+  args: { amount: 'Amount (number)', rate: 'Rate (number)' },
+  handler: ({ amount, rate }) => amount * rate,
 })
-// Returns:
-// export function DataTable({ data, columns }) {
-//   const [sortKey, setSortKey] = useState(null)
-//   const [filter, setFilter] = useState('')
-//   const [page, setPage] = useState(0)
-//   ...
-// }
+await calculateTax.call({ amount: 100, rate: 0.2 }) // 20
 
-// Generate a database migration
-const migration = await ai.createMigration({
-  action: 'add users table',
-  columns: ['id', 'email', 'name', 'created_at'],
-})
-// Returns:
-// CREATE TABLE users (
-//   id SERIAL PRIMARY KEY,
-//   email VARCHAR(255) UNIQUE NOT NULL,
-//   name VARCHAR(255),
-//   created_at TIMESTAMP DEFAULT NOW()
-// );
-
-// Generate a CLI tool
-const cli = await ai.buildCLI({
-  name: 'deploy',
-  commands: ['start', 'stop', 'status', 'logs'],
-})
-// Returns:
-// #!/usr/bin/env node
-// import { Command } from 'commander'
-// const program = new Command()
-// program.name('deploy').description('Deployment CLI')
-// ...
-
-// Generate API route handlers
-const routes = await ai.generateCRUDRoutes({
-  resource: 'products',
-  database: 'prisma',
-})
-// Returns:
-// export async function GET(req) { ... }
-// export async function POST(req) { ... }
-// export async function PUT(req) { ... }
-// export async function DELETE(req) { ... }
+// Without a definition, a model writes the code at the first call. It runs in a sandbox
+const total = await ai.addTax({ amount: 100, rate: 0.2 })
 ```
 
 ## Behind the Scenes
 
-When you call `ai.generateAuthMiddleware(requirements)`, here's what happens:
+When you call `ai.addTax({ amount, rate })` for the first time, here's what happens:
+
+1. A model looks at the name and the arguments, and chooses the type of the function. For a calculation, a rule or a conversion that is `code`.
+2. A model writes the body of the function once.
+3. The code runs in the sandbox of [`ai-evaluate`](/packages/ai-evaluate), and you get its result. Later calls run the same code.
+
+By default that code can reach the network. `define()` can prevent it:
 
 ```typescript
-// 1. define() is called with inferred schema
-const generateAuthMiddleware = define('generateAuthMiddleware', {
-  args: {
-    provider: 'Auth provider (jwt | oauth | session)',
-    roles: ['List of role names'],
-  },
-  returns: 'code',  // Code Function indicator
-  language: 'typescript',
-})
+import { define } from 'ai-functions'
 
-// 2. The function is classified as a Code Function because:
-//    - Name contains "generate" + technical term
-//    - Returns type is 'code'
-//    - Output is meant to be executed
-
-// 3. Code-specific generation runs:
-//    - Syntax validation
-//    - Import detection
-//    - Type inference
-//    - Formatting
+const addTax = await define('addTax', { amount: 100, rate: 0.2 }, { fetch: false })
+await addTax.call({ amount: 50, rate: 0.2 })
 ```
 
 ## Classification Signals
 
-A function becomes a Code Function when:
+A model decides the type of the function, by signals such as these:
 
 | Signal | Examples |
 |--------|----------|
-| Name patterns | `generate*`, `create*`, `build*` + technical terms |
-| Return type | `'code'`, `'typescript'`, `'sql'`, etc. |
-| Context | Framework, language, or tool mentioned |
-| Structure | Expects executable output |
+| Name patterns | `calculate*`, `convert*`, `parse*`, `format*` |
+| Deterministic | The same input always gives the same output |
+| Self-contained | Needs no model and no other system |
 
-## Options
+## Generate Code
 
-Code Functions accept additional options:
+`code` and `generateCode()` give the code as a text, and do not run it:
 
 ```typescript
-const result = await ai.generateComponent(spec, {
-  language: 'typescript',    // Target language
-  framework: 'react',        // Framework context
-  style: 'functional',       // Code style preference
-  includeTests: true,        // Generate tests too
+import { code, generateCode } from 'ai-functions'
+
+const middleware = await code`Express middleware that checks a JWT, for the roles ${['admin', 'user']}`
+
+// With options
+const migration = await code('SQL migration: add a users table with id, email and name', {
+  model: 'claude-opus-4-5',
 })
+
+// With a specification
+const source = await generateCode(
+  { name: 'fibonacci', args: { n: 'Which number (number)' }, language: 'typescript' },
+  { n: 10 }
+)
 ```

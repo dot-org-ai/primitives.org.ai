@@ -1,9 +1,8 @@
 ---
 title: do
-description: Single-pass task execution with tools
----
+description: Describe how a task would be done, in a single pass.
 
-Single-pass task execution. Can use other ai-functions as tools, but doesn't loop like an agent.
+> `do` only asks a model once. It calls no tools and changes nothing. To let a model act, define an [Agentic Function](/function/agentic) with your tools.
 
 ## Import
 
@@ -16,63 +15,49 @@ Note: `do` is a reserved word in JavaScript, import with an alias.
 ## Syntax
 
 ```typescript
-do`task description`
-do`task with ${context}`
+act`task description`
+act`task with ${context}`
 ```
 
 ## Examples
 
 ```typescript
-// Simple task
-const translation = await act`translate ${text} to Spanish`
-
-// Complex task - picks appropriate tools
-const analysis = await act`
-  analyze this article and give me a summary,
-  key people mentioned, and action items
-  ${article}
-`
+// A plan for a task
+const { summary, actions } = await act`send a welcome email to ${user}`
+// summary: 'Welcome the new user by email'
+// actions: ['Write the email', 'Send it'] - none of them was done
 
 // With context
-const report = await act`
-  create a competitive analysis
-  ${{ competitors, ourProduct, market }}
+const launch = await act`
+  launch the product
+  ${{ product, market }}
 `
+console.log(launch.actions)
 ```
 
-## How It Works
-
-`do` analyzes the task and picks appropriate tools:
+## Returns
 
 ```typescript
-// Might internally call: summarize() + extract() + list()
-const analysis = await act`
-  summarize this article, extract company names,
-  and list action items
-  ${article}
-`
+interface DoResult {
+  summary: string
+  actions: string[] // What a person or an agent would do. Nothing was done
+}
 ```
 
 ## do vs Agent
 
-| Feature | `do` | Full Agent |
+| Feature | `do` | Agentic Function |
 |---------|------|------------|
-| Steps | Single pass | Loops until done |
-| Tools | Picks once | Re-evaluates each step |
-| Complexity | Simple tasks | Complex goals |
-| Speed | Fast | Slower |
+| Steps | One request | Loops until done |
+| Tools | None | Yours |
+| Result | A plan | The result of the task |
 
-Think of `do` as one step of what an agent would do.
+## Other Functions for the Result
 
-## Use Cases
+To get the result of a task itself, use the function for it:
 
 ```typescript
-// Data processing
-const structured = await act`parse ${rawData} into JSON`
-
-// Analysis
-const report = await act`analyze ${metrics} and highlight anomalies`
-
-// Transformation
-const converted = await act`convert ${doc} to markdown`
+const translation = await write`translate to Spanish: ${text}`
+const brief = await summarize`${article}`
+const people = await extract`people mentioned in ${article}`
 ```
