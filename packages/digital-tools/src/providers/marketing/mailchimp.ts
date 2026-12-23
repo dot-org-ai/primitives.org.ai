@@ -23,6 +23,7 @@ import type {
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { urlAt } from '../key-hosts.js'
 
 /**
@@ -63,11 +64,10 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}))
-      throw new Error(
-        `Mailchimp API error: ${response.status} - ${
-          (errorData as any)?.title || (errorData as any)?.detail || response.statusText
-        }`
-      )
+      const message = `Mailchimp API error: ${response.status} - ${
+        (errorData as any)?.title || (errorData as any)?.detail || response.statusText
+      }`
+      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
     }
 
     if (response.status === 204) {
@@ -162,7 +162,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
     },
 
     async getAudience(audienceId: string): Promise<AudienceData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{
           id: string
           name: string
@@ -176,12 +176,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
           memberCount: response.stats.member_count,
           createdAt: new Date(response.date_created),
         }
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
-        throw error
-      }
+      })
     },
 
     async addSubscriber(
@@ -307,21 +302,14 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
     },
 
     async removeSubscriber(audienceId: string, email: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         const crypto = await import('crypto')
         const subscriberId = crypto.createHash('md5').update(email.toLowerCase()).digest('hex')
 
         await makeRequest(`/lists/${audienceId}/members/${subscriberId}`, {
           method: 'DELETE',
         })
-
-        return true
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return false
-        }
-        throw error
-      }
+      })
     },
 
     async listSubscribers(
@@ -447,7 +435,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
     },
 
     async getCampaign(campaignId: string): Promise<CampaignData | null> {
-      try {
+      return orNull(async () => {
         const response = await makeRequest<{
           id: string
           type: string
@@ -476,12 +464,7 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
           createdAt: new Date(response.create_time),
           ...(getSentAt != null && { sentAt: getSentAt }),
         }
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('404')) {
-          return null
-        }
-        throw error
-      }
+      })
     },
 
     async updateCampaign(
@@ -612,28 +595,22 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
     },
 
     async sendCampaign(campaignId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await makeRequest(`/campaigns/${campaignId}/actions/send`, {
           method: 'POST',
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async scheduleCampaign(campaignId: string, sendAt: Date): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await makeRequest(`/campaigns/${campaignId}/actions/schedule`, {
           method: 'POST',
           body: JSON.stringify({
             schedule_time: sendAt.toISOString(),
           }),
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async getCampaignReport(campaignId: string): Promise<CampaignReportData> {

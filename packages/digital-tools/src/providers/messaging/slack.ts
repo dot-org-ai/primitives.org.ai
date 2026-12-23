@@ -30,6 +30,9 @@ import { refuseOptions } from '../refuse-options.js'
 
 const SLACK_API_URL = 'https://slack.com/api'
 
+/** How long one call waits in all, if Slack answers that there were too many */
+const MAX_WAIT_SECONDS = 30
+
 // =============================================================================
 // Slack API Response Types
 // =============================================================================
@@ -224,9 +227,11 @@ const FORM_METHODS = new Set([
   'users.list',
 ])
 
-/** Whether Slack has the record. Every error but the given one is thrown. */
-function isFound({ ok, error }: SlackApiResponse, notFound: string): boolean {
-  if (!ok && error !== notFound) throw new Error(`Slack API error: ${error ?? 'unknown'}`)
+/** Whether Slack has the record. Every other error is thrown, so without `notFound` each one is. */
+function isFound({ ok, error }: SlackApiResponse, ...notFound: string[]): boolean {
+  if (!ok && !notFound.includes(error ?? '')) {
+    throw new Error(`Slack API error: ${error ?? 'unknown'}`)
+  }
   return ok
 }
 
@@ -249,19 +254,32 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
     body?: Record<string, unknown>
   ): Promise<T> {
     const asForm = FORM_METHODS.has(method)
-    const response = await fetch(`${SLACK_API_URL}/${method}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': asForm
-          ? 'application/x-www-form-urlencoded'
-          : 'application/json; charset=utf-8',
-        Authorization: `Bearer ${token}`,
-      },
-      ...(body !== undefined && { body: asForm ? toForm(body) : JSON.stringify(body) }),
-    })
+    const request = () =>
+      fetch(`${SLACK_API_URL}/${method}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': asForm
+            ? 'application/x-www-form-urlencoded'
+            : 'application/json; charset=utf-8',
+          Authorization: `Bearer ${token}`,
+        },
+        ...(body !== undefined && { body: asForm ? toForm(body) : JSON.stringify(body) }),
+      })
 
-    const data = (await response.json()) as T
-    return data
+    let response = await request()
+    let waited = 0
+    // Slack did nothing with a request that it refused with 429
+    while (response.status === 429) {
+      const seconds = Number(response.headers.get('Retry-After'))
+      waited += seconds
+      if (!(seconds > 0) || waited > MAX_WAIT_SECONDS) {
+        const wait = seconds > 0 ? `. Slack asks to wait ${seconds} seconds.` : ''
+        throw new Error(`Slack API error: 429 Too Many Requests${wait}`)
+      }
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
+      response = await request()
+    }
+    return (await response.json()) as T
   }
 
   return {
@@ -389,7 +407,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
 
     async delete(messageId: string, channel: string): Promise<boolean> {
       const data = await slackApi<SlackApiResponse>('chat.delete', { ts: messageId, channel })
-      return data.ok === true
+      return isFound(data, 'message_not_found', 'channel_not_found')
     },
 
     async react(messageId: string, channel: string, emoji: string): Promise<boolean> {
@@ -398,7 +416,8 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
         timestamp: messageId,
         channel,
       })
-      return data.ok === true
+      if (data.error === 'already_reacted') return true
+      return isFound(data, 'message_not_found', 'channel_not_found')
     },
 
     async unreact(messageId: string, channel: string, emoji: string): Promise<boolean> {
@@ -407,7 +426,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
         timestamp: messageId,
         channel,
       })
-      return data.ok === true
+      return isFound(data, 'message_not_found', 'channel_not_found', 'no_reaction')
     },
 
     async getMessage(messageId: string, channel: string): Promise<MessageData | null> {
@@ -450,9 +469,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
 
       const data = await slackApi<SlackConversationsHistoryResponse>('conversations.history', body)
 
-      if (!data.ok) {
-        return { items: [], hasMore: false }
-      }
+      isFound(data)
 
       return {
         items: (data.messages || []).map((msg) => mapSlackMessage(msg, channel)),
@@ -480,9 +497,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
         page: options?.offset ? Math.floor(options.offset / (options.limit || 100)) + 1 : 1,
       })
 
-      if (!data.ok) {
-        return { items: [], hasMore: false }
-      }
+      isFound(data)
 
       return {
         items: data.messages.matches.map((match) =>
@@ -512,9 +527,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
 
       const data = await slackApi<SlackConversationsListResponse>('conversations.list', body)
 
-      if (!data.ok) {
-        return { items: [], hasMore: false }
-      }
+      isFound(data)
 
       return {
         items: data.channels.map(mapSlackChannel),
@@ -548,20 +561,27 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
 
       const channel = mapSlackChannel(data.channel)
 
-      // Set topic if provided
-      if (options?.topic) {
-        await slackApi<SlackApiResponse>('conversations.setTopic', {
-          channel: data.channel.id,
-          topic: options.topic,
-        })
+      /** Gives the reason if Slack does not set it */
+      const set = async (name: string, method: string, text: Record<string, string>) => {
+        const { ok, error } = await slackApi<SlackApiResponse>(method, {
+          channel: channel.id,
+          ...text,
+        }).catch((error: unknown) => ({
+          ok: false,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        }))
+        return ok ? undefined : `${name} (${error})`
       }
-
-      // Set description/purpose if provided
-      if (options?.description) {
-        await slackApi<SlackApiResponse>('conversations.setPurpose', {
-          channel: data.channel.id,
-          purpose: options.description,
-        })
+      const failed = [
+        options?.topic && (await set('topic', 'conversations.setTopic', { topic: options.topic })),
+        options?.description &&
+          (await set('description', 'conversations.setPurpose', { purpose: options.description })),
+      ].filter(Boolean)
+      if (failed.length > 0) {
+        throw new Error(
+          `Slack created the channel ${channel.id}, but did not set its ${failed.join(' and ')}. ` +
+            'Set it at Slack. Another createChannel() would find the name taken.'
+        )
       }
 
       return channel
@@ -569,17 +589,18 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
 
     async archiveChannel(channelId: string): Promise<boolean> {
       const data = await slackApi<SlackApiResponse>('conversations.archive', { channel: channelId })
-      return data.ok === true
+      if (data.error === 'already_archived') return true
+      return isFound(data, 'channel_not_found')
     },
 
     async joinChannel(channelId: string): Promise<boolean> {
       const data = await slackApi<SlackApiResponse>('conversations.join', { channel: channelId })
-      return data.ok === true
+      return isFound(data, 'channel_not_found')
     },
 
     async leaveChannel(channelId: string): Promise<boolean> {
       const data = await slackApi<SlackApiResponse>('conversations.leave', { channel: channelId })
-      return data.ok === true
+      return isFound(data, 'channel_not_found')
     },
 
     async listMembers(options?: MemberListOptions): Promise<PaginatedResult<MemberData>> {
@@ -598,20 +619,21 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
           'conversations.members',
           { ...body, channel: options.channel }
         )
-        if (!channelData.ok) {
-          return { items: [], hasMore: false }
-        }
+        isFound(channelData)
 
         // Fetch user info for each member
         const members = await Promise.all(
           channelData.members.map(async (userId: string) => {
             const userInfo = await slackApi<SlackUsersInfoResponse>('users.info', { user: userId })
-            return userInfo.ok ? mapSlackUser(userInfo.user) : null
+            if (!userInfo.ok) {
+              throw new Error(`Slack API error for the member ${userId}: ${userInfo.error}`)
+            }
+            return mapSlackUser(userInfo.user)
           })
         )
 
         return {
-          items: members.filter((m): m is MemberData => m !== null),
+          items: members,
           hasMore: channelData.response_metadata?.next_cursor ? true : false,
           ...(channelData.response_metadata?.next_cursor != null && {
             nextCursor: channelData.response_metadata.next_cursor,
@@ -620,9 +642,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
       } else {
         // Get all workspace members
         const usersData = await slackApi<SlackUsersListResponse>('users.list', body)
-        if (!usersData.ok) {
-          return { items: [], hasMore: false }
-        }
+        isFound(usersData)
 
         return {
           items: usersData.members.filter((m) => !m.deleted).map(mapSlackUser),
@@ -643,6 +663,7 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
 
     async getPresence(userId: string): Promise<PresenceData> {
       const data = await slackApi<SlackPresenceResponse>('users.getPresence', { user: userId })
+      isFound(data)
 
       return {
         userId,

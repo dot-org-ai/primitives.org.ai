@@ -21,7 +21,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
-import { NotFoundError, orNull } from '../not-found.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 import { urlAt } from '../key-hosts.js'
 
@@ -311,6 +311,11 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async createProduct(product: CreateProductOptions): Promise<EcommerceProductData> {
+      // Shopify ignores `inventory_quantity`, which apps can only read. updateInventory() sets it.
+      refuseOptions('shopify.createProduct', product, ['inventory'])
+      for (const variant of product.variants ?? []) {
+        refuseOptions('shopify.createProduct', variant, ['inventory'], 'in variants')
+      }
       const shopifyProduct: {
         title: string
         body_html?: string
@@ -322,7 +327,6 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           price: string
           compare_at_price?: string
           sku?: string
-          inventory_quantity: number
         }>
         images?: Array<{ src: string }>
       } = {
@@ -337,12 +341,16 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       // Add variants
       if (product.variants && product.variants.length > 0) {
         // It is a price of a variant, and nothing says of which
-        refuseOptions('shopify.createProduct with variants', product, ['compareAtPrice'])
+        refuseOptions(
+          'shopify.createProduct',
+          product,
+          ['compareAtPrice'],
+          'together with variants'
+        )
         shopifyProduct.variants = product.variants.map((v) => ({
           title: v.title,
           price: v.price.toString(),
           ...(v.sku != null && { sku: v.sku }),
-          inventory_quantity: v.inventory || 0,
         }))
       } else {
         // Single variant
@@ -354,7 +362,6 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
               compare_at_price: product.compareAtPrice.toString(),
             }),
             ...(product.sku != null && { sku: product.sku }),
-            inventory_quantity: product.inventory || 0,
           },
         ]
       }
@@ -422,13 +429,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     },
 
     async deleteProduct(productId: string): Promise<boolean> {
-      try {
-        await makeRequest(`/products/${productId}.json`, 'DELETE')
-        return true
-      } catch (error) {
-        if (error instanceof ShopMovedError) throw error
-        return false
-      }
+      return ifFound(() => makeRequest(`/products/${productId}.json`, 'DELETE'))
     },
 
     async listProducts(
@@ -522,7 +523,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       variantId: string,
       quantity: number
     ): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         // First get the inventory item ID from the variant
         const variantResponse = await makeRequest<{ variant: ShopifyVariant }>(
           `/variants/${variantId}.json`,
@@ -552,14 +553,14 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           inventory_item_id: inventoryItemId,
           available: quantity,
         })
-
-        return true
-      } catch (error) {
-        if (error instanceof ShopMovedError) throw error
-        return false
-      }
+      })
     },
   }
+}
+
+/** An amount of a record, if Shopify gives it. A missing one is not 0. */
+function amount<Name extends string>(name: Name, value: string | null | undefined) {
+  return (value ? { [name]: parseFloat(value) } : {}) as { [Key in Name]?: number }
 }
 
 /**
@@ -572,7 +573,7 @@ function mapShopifyProduct(product: ShopifyProduct): EcommerceProductData {
     id: product.id.toString(),
     title: product.title,
     ...(product.body_html != null && { description: product.body_html }),
-    price: parseFloat(firstVariant?.price || '0'),
+    ...amount('price', firstVariant?.price),
     ...(firstVariant?.compare_at_price && {
       compareAtPrice: parseFloat(firstVariant.compare_at_price),
     }),
@@ -585,7 +586,7 @@ function mapShopifyProduct(product: ShopifyProduct): EcommerceProductData {
       product.variants?.map((v) => ({
         id: v.id.toString(),
         title: v.title,
-        ...(v.price != null && { price: parseFloat(v.price) }),
+        ...amount('price', v.price),
         ...(v.sku != null && { sku: v.sku }),
         ...(v.inventory_quantity != null && { inventory: v.inventory_quantity }),
       })) || [],
@@ -615,12 +616,12 @@ function mapShopifyOrder(order: ShopifyOrder): OrderData {
         ...(item.variant_id != null && { variantId: item.variant_id.toString() }),
         title: item.title,
         quantity: item.quantity,
-        ...(item.price != null && { price: parseFloat(item.price) }),
+        ...amount('price', item.price),
       })) || [],
-    subtotal: parseFloat(order.subtotal_price || '0'),
-    tax: parseFloat(order.total_tax || '0'),
-    shipping: parseFloat(order.total_shipping_price_set?.shop_money?.amount || '0'),
-    total: parseFloat(order.total_price || '0'),
+    ...amount('subtotal', order.subtotal_price),
+    ...amount('tax', order.total_tax),
+    ...amount('shipping', order.total_shipping_price_set?.shop_money?.amount),
+    ...amount('total', order.total_price),
     ...(order.currency && { currency: order.currency }),
     ...(order.shipping_address && {
       shippingAddress: {
@@ -671,8 +672,8 @@ function mapShopifyCustomer(customer: ShopifyCustomer): EcommerceCustomerData {
     ...(customer.first_name != null && { firstName: customer.first_name }),
     ...(customer.last_name != null && { lastName: customer.last_name }),
     ...(customer.phone != null && { phone: customer.phone }),
-    ordersCount: customer.orders_count || 0,
-    totalSpent: parseFloat(customer.total_spent || '0'),
+    ...(customer.orders_count != null && { ordersCount: customer.orders_count }),
+    ...amount('totalSpent', customer.total_spent),
     createdAt: new Date(customer.created_at),
   }
 }

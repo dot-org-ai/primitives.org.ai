@@ -24,7 +24,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
-import { NotFoundError, orNull } from '../not-found.js'
+import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { refuseOptions } from '../refuse-options.js'
 
 const STRIPE_API_URL = 'https://api.stripe.com/v1'
@@ -254,10 +254,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async createInvoice(invoice: CreateInvoiceOptions): Promise<InvoiceData> {
-      const { currency } = invoice
-      if (!currency) {
-        throw new Error('stripe.createInvoice() needs a currency, so nothing was done.')
-      }
+      const currency = currencyOf('createInvoice', invoice)
       const data: Record<string, unknown> = {
         customer: invoice.customerId,
         currency,
@@ -367,7 +364,7 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     },
 
     async sendInvoice(invoiceId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         // First finalize the invoice if it's a draft
         const invoice = await stripeRequest<any>(`/invoices/${invoiceId}`)
         if (invoice.status === 'draft') {
@@ -380,29 +377,23 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
         await stripeRequestWithParams(`/invoices/${invoiceId}/send`, {
           method: 'POST',
         })
-
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async voidInvoice(invoiceId: string): Promise<boolean> {
-      try {
+      return ifFound(async () => {
         await stripeRequestWithParams(`/invoices/${invoiceId}/void`, {
           method: 'POST',
         })
-        return true
-      } catch {
-        return false
-      }
+      })
     },
 
     async createPayment(payment: CreatePaymentOptions): Promise<PaymentData> {
       refuseOptions('stripe.createPayment', payment, ['invoiceId'])
+      const currency = currencyOf('createPayment', payment)
       const data: Record<string, unknown> = {
-        amount: toMinor(payment.amount, payment.currency),
-        currency: payment.currency,
+        amount: toMinor(payment.amount, currency),
+        currency,
         payment_method: payment.paymentMethod,
         confirm: true,
         // A method that sends the customer to another page would need a URL to come back to
@@ -558,6 +549,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
     async getCustomer(customerId: string): Promise<FinanceCustomerData | null> {
       return orNull(async () => {
         const customer = await stripeRequest<any>(`/customers/${customerId}`)
+        // Stripe keeps the ID of a deleted customer, and nothing else
+        if (customer.deleted) return null
 
         return {
           id: customer.id,
@@ -609,12 +602,23 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
 const ZERO_DECIMAL = new Set(
   'bif clp djf gnf jpy kmf krw mga pyg rwf vnd vuv xaf xof xpf'.split(' ')
 )
-/** The currencies of Stripe whose smallest unit is a thousandth, by ISO 4217 */
+/**
+ * The currencies of Stripe whose smallest unit is a thousandth, by ISO 4217.
+ *
+ * In 2023 and 2024, the page of Stripe asked for a last digit of 0: 5.124 KWD had to be sent as 5120
+ * or 5130. The page of December 2026 has no such rule, so the amount is sent as it is.
+ */
 const THREE_DECIMAL = new Set('bhd jod kwd omr tnd'.split(' '))
 
 function minorPerUnit(currency: string): number {
   const code = currency.toLowerCase()
   return ZERO_DECIMAL.has(code) ? 1 : THREE_DECIMAL.has(code) ? 1000 : 100
+}
+
+/** The currency that the caller gives. Stripe asks for the code in lower case. */
+function currencyOf(method: string, { currency }: { currency?: string }): string {
+  if (!currency) throw new Error(`stripe.${method}() needs a currency, so nothing was done.`)
+  return currency.toLowerCase()
 }
 
 const toMinor = (amount: number, currency: string) => Math.round(amount * minorPerUnit(currency))

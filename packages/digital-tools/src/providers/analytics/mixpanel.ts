@@ -77,31 +77,31 @@ export function createMixpanelProvider(config: ProviderConfig): AnalyticsProvide
     async healthCheck(): Promise<ProviderHealth> {
       const start = Date.now()
       try {
-        // Try to track a test event to verify connectivity
-        const testEvent = {
-          event: 'health_check',
-          properties: {
-            token: projectToken,
-            time: Math.floor(Date.now() / 1000),
-            $insert_id: `health_check_${Date.now()}`,
-          },
-        }
-
-        const response = await fetch(MIXPANEL_TRACK_URL, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify([testEvent]),
+        // Nothing here may track an event, because it would count in the reports.
+        // A token cannot be checked: https://docs.mixpanel.com/reference/track-event
+        const params = new URLSearchParams({
+          event: '["health_check"]',
+          type: 'general',
+          unit: 'day',
+          interval: '1',
         })
-
-        const result = (await response.json()) as { status: number; error?: string | null }
-        const healthy = response.ok && result.status === 1
+        const response = apiSecret
+          ? await fetch(`${MIXPANEL_QUERY_URL}/events?${params}`, {
+              headers: {
+                Authorization: `Basic ${Buffer.from(`${apiSecret}:`).toString('base64')}`,
+              },
+            })
+          : await fetch(MIXPANEL_TRACK_URL)
+        const healthy = apiSecret ? response.ok : response.status < 500
 
         return {
           healthy,
           latencyMs: Date.now() - start,
-          message: healthy ? 'Connected' : result.error || `HTTP ${response.status}`,
+          message: !healthy
+            ? `HTTP ${response.status}`
+            : apiSecret
+            ? 'Connected'
+            : 'Mixpanel answers. It cannot check a projectToken.',
           checkedAt: new Date(),
         }
       } catch (error) {
