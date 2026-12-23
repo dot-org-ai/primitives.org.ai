@@ -104,7 +104,7 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
     if (mark !== -1) {
       sheetName = range.slice(0, mark)
       // Excel writes 'it''s'!A1 for the sheet it's
-      if (/^'.*'$/.test(sheetName)) sheetName = sheetName.slice(1, -1).replaceAll("''", "'")
+      if (/^'.*'$/s.test(sheetName)) sheetName = sheetName.slice(1, -1).replaceAll("''", "'")
       if (!sheetName) throw new Error(`Invalid range without the name of a sheet: ${range}`)
       cellRange = range.slice(mark + 1)
     }
@@ -149,12 +149,12 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
   }
 
   function parseCell(cell: string): { row: number; col: number } {
-    const match = cell.toUpperCase().match(/^\$?([A-Z]+)\$?(0*[1-9]\d*)$/)
+    const match = cell.match(/^\$?([A-Z]+)\$?(0*[1-9]\d*)$/i)
     if (!match) {
       throw new Error(`Invalid cell reference: ${cell}`)
     }
 
-    const colStr = match[1]!
+    const colStr = match[1]!.toUpperCase()
     const row = parseInt(match[2]!, 10)
 
     // Convert column letters to number (A=1, B=2, ..., Z=26, AA=27, etc.)

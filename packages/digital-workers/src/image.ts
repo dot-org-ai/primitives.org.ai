@@ -198,17 +198,62 @@ const DEFAULTS = {
  * Resolve the image gateway base URL from options or environment
  */
 function resolveGatewayUrl(gatewayUrl?: string): string {
-  const baseUrl = (gatewayUrl || getEnv('AI_GATEWAY_URL') || getEnv('IMAGE_GATEWAY_URL'))?.replace(
-    /\/+$/,
-    ''
-  )
-  if (!baseUrl) {
+  const [setting, address] =
+    [
+      ['options.gatewayUrl', gatewayUrl],
+      ['AI_GATEWAY_URL', getEnv('AI_GATEWAY_URL')],
+      ['IMAGE_GATEWAY_URL', getEnv('IMAGE_GATEWAY_URL')],
+    ].find(([, value]) => value) ?? []
+  if (!setting || !address) {
     throw new Error(
       'No image gateway URL configured. ' +
         'Pass options.gatewayUrl or set AI_GATEWAY_URL or IMAGE_GATEWAY_URL.'
     )
   }
-  return baseUrl
+  parseGatewayUrl(setting, address)
+  return address.replace(/\/+$/, '')
+}
+
+/**
+ * Parse the address of a gateway, or name the setting that is wrong. The address can hold a
+ * password, so the error does not show it.
+ */
+function parseGatewayUrl(setting: string, address: string): URL {
+  let url: URL | undefined
+  try {
+    url = new URL(address)
+  } catch {
+    // Not a complete address
+  }
+  if (url?.protocol !== 'https:' && url?.protocol !== 'http:') {
+    throw new Error(
+      `${setting} must be a complete address that starts with https://, so no request was sent.`
+    )
+  }
+  return url
+}
+
+/**
+ * Whether an address is OpenAI itself. A region has its own host, such as `eu.api.openai.com`.
+ *
+ * @see https://developers.openai.com/api/docs/guides/data-residency
+ */
+function isOpenAIHost(address: string): boolean {
+  return `.${new URL(address).hostname}`.endsWith('.api.openai.com')
+}
+
+/**
+ * The address of an OpenAI method. A gateway has OpenAI on a path of its own.
+ */
+function getOpenAIEndpoint(baseUrl: string, method: string): string {
+  return `${baseUrl}${isOpenAIHost(baseUrl) ? '' : '/openai'}/images/${method}`
+}
+
+/**
+ * The model name for a request to `endpoint`. OpenAI itself does not know the prefix `openai/`.
+ */
+function modelNameFor(endpoint: string, model: string): string {
+  return isOpenAIHost(endpoint) ? model.replace(/^openai\//, '') : model
 }
 
 /**
@@ -228,7 +273,7 @@ function getImageEndpoint(model: string, gatewayUrl?: string): string {
   const baseUrl = resolveGatewayUrl(gatewayUrl)
 
   if (model.startsWith('dall-e') || model.startsWith('openai/')) {
-    return `${baseUrl}/openai/images/generations`
+    return getOpenAIEndpoint(baseUrl, 'generations')
   }
 
   if (model.startsWith('stable-diffusion') || model.startsWith('stability/')) {
@@ -255,8 +300,8 @@ function getImageEndpoint(model: string, gatewayUrl?: string): string {
  */
 function getAuthHeaders(endpoint: string): Record<string, string> {
   const headers: Record<string, string> = {}
-  const { origin, hostname, pathname } = new URL(endpoint)
-  const isOpenAI = hostname === 'api.openai.com'
+  const { origin, pathname } = new URL(endpoint)
+  const isOpenAI = isOpenAIHost(endpoint)
 
   const openaiKey = getEnv('OPENAI_API_KEY')
   if (openaiKey && (isOpenAI || /\/openai\/images\/[a-z]+$/.test(pathname))) {
@@ -266,8 +311,10 @@ function getAuthHeaders(endpoint: string): Record<string, string> {
   // The token belongs to AI_GATEWAY_URL, if that is set
   const gatewayToken = getEnv('AI_GATEWAY_TOKEN')
   const gateway = getEnv('AI_GATEWAY_URL')
-  if (gatewayToken && !isOpenAI && (!gateway || new URL(gateway).origin === origin)) {
-    headers['X-Gateway-Token'] = gatewayToken
+  if (gatewayToken && !isOpenAI) {
+    if (!gateway || parseGatewayUrl('AI_GATEWAY_URL', gateway).origin === origin) {
+      headers['X-Gateway-Token'] = gatewayToken
+    }
   }
 
   return headers
@@ -378,7 +425,7 @@ export async function image(
   }
 
   if (model) {
-    payload['model'] = model
+    payload['model'] = modelNameFor(endpoint, model)
   }
 
   // Make the API request
@@ -485,7 +532,7 @@ image.variations = async function variations(
 
   // Fail on bad input or missing configuration before any request
   assertImageUrl(imageUrl)
-  const endpoint = `${resolveGatewayUrl(gatewayUrl)}/openai/images/variations`
+  const endpoint = getOpenAIEndpoint(resolveGatewayUrl(gatewayUrl), 'variations')
 
   // Build form data for image upload
   const formData = new FormData()
@@ -505,7 +552,7 @@ image.variations = async function variations(
   formData.append('size', size)
   formData.append('response_format', format === 'b64_json' ? 'b64_json' : 'url')
   if (model) {
-    formData.append('model', model)
+    formData.append('model', modelNameFor(endpoint, model))
   }
 
   const response = await fetch(endpoint, {
@@ -585,7 +632,7 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
 
   // Fail on bad input or missing configuration before any request
   assertImageUrl(imageUrl)
-  const endpoint = `${resolveGatewayUrl(gatewayUrl)}/openai/images/edits`
+  const endpoint = getOpenAIEndpoint(resolveGatewayUrl(gatewayUrl), 'edits')
 
   const formData = new FormData()
 
@@ -616,7 +663,7 @@ image.edit = async function edit(imageUrl: string, options: EditOptions): Promis
   formData.append('size', size)
   formData.append('response_format', format === 'b64_json' ? 'b64_json' : 'url')
   if (model) {
-    formData.append('model', model)
+    formData.append('model', modelNameFor(endpoint, model))
   }
 
   const response = await fetch(endpoint, {

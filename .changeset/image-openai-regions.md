@@ -1,0 +1,10 @@
+---
+'digital-workers': minor
+---
+
+`image()`, `image.variations()` and `image.edit()` work with OpenAI itself as the gateway, also at the host of a region such as `https://eu.api.openai.com/v1`.
+
+- Such a host gets `OPENAI_API_KEY` for each model, and not `AI_GATEWAY_TOKEN`. The path has no `/openai`, and the prefix `openai/` is not part of the name of the model that is sent.
+- **Breaking:** a `gatewayUrl`, `AI_GATEWAY_URL` or `IMAGE_GATEWAY_URL` that does not start with `https://` or `http://` gives an error that names the setting. It said only `Invalid URL`.
+
+`notify()` prints only the host of a web address when it cannot send for lack of a transport. The address of a webhook can be a secret itself. If you keep such logs, replace those webhooks.
