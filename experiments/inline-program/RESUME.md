@@ -6465,3 +6465,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `62b0558322493ea21d3a16b603de8c5ee7534784` / P unchanged `2ff4747e`; two held files byte-identical to `ed2fb93b05b98ef1c701327777eebe2b064c484d`. Independent immutable archive **27/27** Node and Bun same 15 scoped files, no skips, no broad.
 - Existing actual paired endpoint/projector checks additionally apply independent policy for dense/sparse Map, Filter, Reduce and Find. Scalar parity does not equate sparse Map skipping a hole with Find visiting absent undefined and stopping; compact destination versus ordered result array or no allocation remains distinct. Preserved source/artifact pins and added exact Find pins, no runtime, admission, authority or general host-equivalence claim.
+
+### Independent exact Promise.finally capsule audit
+
+- P `d011877db90f7b95f757cabf5236137584d98080` / R `aa4a5c5de49a017820b7349c262f262c263ec1fe`: all three held paths identical to `4a4eaedc0f596584bcd07147b96dd2af976ae7cd`. Independent exact Node/Bun **21/21** each same eight archive files no skips, no broad duplicate.
+- Strict original, frozen actual emitter and annotation erasure produce same narrowly checked private capsule for one authored callback/two fixed pulses, not generic linked Promise grammar or arbitrary thenables. Actual neutral/socketless full normalized snapshots distinguish original outcome holding, one cleanup invocation, separate owned adoption, downstream only after selection, and same reason17 with distinct original/cleanup origin. Native public checkpoints remain separate and not native job count proof. No new runtime registration or host authority asserted.
