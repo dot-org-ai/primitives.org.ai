@@ -375,10 +375,12 @@ describe('cacheTokens()', () => {
   })
 })
 
-it('budgetMiddleware() counts also when it is called without the options of the request', async () => {
+it.each([
+  ['the options of the request', { provider: 'openai.chat', modelId: 'gpt-4o' }],
+  ['a model too', undefined],
+])('budgetMiddleware() counts also when it is called without %s', async (_, model) => {
   const tracker = new BudgetTracker()
-  const middleware = budgetMiddleware({ tracker })
-  const model = { provider: 'openai.chat', modelId: 'gpt-4o' }
+  const middleware = budgetMiddleware({ tracker, modelIdOverride: 'gpt-4o' })
   const usage = { inputTokens: { total: 1000 }, outputTokens: { total: 100 } }
   await middleware.wrapGenerate!({ model, doGenerate: async () => ({ usage }) } as never)
   expect(tracker.getTotalInputTokens()).toBe(1000)

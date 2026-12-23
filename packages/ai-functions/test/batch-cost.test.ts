@@ -239,8 +239,8 @@ it.each([
 it('counts cached tokens on Workers AI at their price', async () => {
   const prompt_tokens_details = { cached_tokens: 10_000 }
   sent.openai = { prompt_tokens: 11_000, completion_tokens: 100, prompt_tokens_details }
-  const cost = 1000 * 0.95 + 10_000 * 0.16 + 100 * 4
-  expect(await costOf('cloudflare', '@cf/moonshotai/kimi-k2.6')).toBeCloseTo(cost, 6)
+  const cost = 1000 * 1.4 + 10_000 * 0.26 + 100 * 4.4
+  expect(await costOf('cloudflare', '@cf/zai-org/glm-5.3')).toBeCloseTo(cost, 6)
 })
 
 it('gives no discount to an adapter of your own, unless it has a price', async () => {

@@ -168,7 +168,7 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
         throw error
       }
       record(tracker, pricing, modelId, result.usage, result.providerMetadata, around, {
-        provider: model.provider,
+        provider: model?.provider,
         providerOptions: params?.providerOptions,
       })
       return result
@@ -190,7 +190,7 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
           },
           flush() {
             record(tracker, pricing, modelId, finalUsage, finalMetadata, around, {
-              provider: model.provider,
+              provider: model?.provider,
               providerOptions: params?.providerOptions,
             })
           },
