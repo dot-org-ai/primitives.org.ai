@@ -4,12 +4,24 @@ import type { DBProvider } from './provider.js'
 
 type Row = Record<string, unknown>
 
+/** Whether both have the same items, where null and undefined are the same */
+function isEqual(a: unknown, b: unknown): boolean {
+  const [one, other] = [[a].flat(), [b].flat()]
+  return (
+    one.length === other.length && one.every((item, i) => (item ?? null) === (other[i] ?? null))
+  )
+}
+
 /**
  * The data of an update, with the type of each id that it gives to a field of a union. Without that,
  * the types of the ids before would stay in the record. An id that was there before keeps its type
- * if a record has both, and a type from the caller stays as it is.
+ * if a record has both.
  *
- * `read` gives the record as it is stored now. It is only called if the data has such an id.
+ * A type from the caller counts, unless it is the stored one and the ids are others. That is
+ * probably a changed copy of the record. Then it is only the first type to look in, and stays if no
+ * type has the id.
+ *
+ * `read` gives the record as it is stored now. It is only called if the data has a field of a union.
  */
 export async function withUnionTypes(
   provider: DBProvider,
@@ -24,9 +36,10 @@ export async function withUnionTypes(
     const value = data[name]
     if (!members?.length || value === undefined) continue
     const key = field.isArray ? `${name}$matchedTypes` : `${name}$matchedType`
-    if (data[key] !== undefined) continue
+    const given = data[key] ?? undefined
     current ??= (await read()) ?? {}
     const row = current
+    if (given !== undefined && (!isEqual(given, row[key]) || isEqual(value, row[name]))) continue
 
     // An id can be in a list twice, once for each type
     const before = new Map<unknown, Array<string | undefined>>()
@@ -35,7 +48,11 @@ export async function withUnionTypes(
       before.set(id, [...(before.get(id) ?? []), type])
     }
     const ids = [value ?? []].flat()
-    const first = ids.map((id) => before.get(id)?.shift())
+    const passed = [given].flat()
+    const first = ids.map((id, index) => {
+      const type = before.get(id)?.shift() ?? passed[index]
+      return members.find((member) => member === type)
+    })
     // Anything but an id is for the provider to refuse
     const isId = (id: unknown): id is string => typeof id === 'string' && id !== ''
     const positions = [...ids.keys()].filter((index) => isId(ids[index]))

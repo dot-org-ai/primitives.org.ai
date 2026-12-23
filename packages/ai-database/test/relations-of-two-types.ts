@@ -380,6 +380,85 @@ async function followsAChange(store: DBProvider, operator: '->' | '~>'): Promise
 export const followsAChangedReference = (store: DBProvider) => followsAChange(store, '->')
 export const followsAChangedMatch = (store: DBProvider) => followsAChange(store, '~>')
 
+/** `{ ...record, field: id }` is the usual way to change a record, and holds the types from before */
+export async function updatesFromACopy(store: DBProvider): Promise<void> {
+  await store.create('Skill', 'sql', { name: 'SQL' })
+  await store.create('Tool', 'saw', { name: 'Saw' })
+  const { db } = dynamicDB(
+    {
+      Team: { name: 'string', jobs: ['<-Job.team'] },
+      Job: {
+        ...{ title: 'string', team: '->Team?', none: '->Team?' },
+        ...{ main: '~>Skill|Tool?', exact: '->Skill|Tool?' },
+        ...{ needs: ['~>Skill|Tool'], uses: ['->Skill|Tool'] },
+      },
+      Skill: { name: 'string' },
+      Tool: { name: 'string' },
+    },
+    { provider: store, aiGeneration: { enabled: false } }
+  )
+  await store.create('Team', 'red', { name: 'Red' })
+  const both = ['sql', 'saw']
+  const first = { team: 'red', main: 'sql', exact: 'sql', needs: ['sql'], uses: both }
+  const schema = db.$schema
+  const standalone = createEntityOperations<Record<string, unknown>>(
+    'Job',
+    schema.entities.get('Job')!,
+    schema
+  )
+
+  for (const [id, jobs] of [
+    ['j', db.Job],
+    ['k', standalone],
+  ] as const) {
+    await db.Job.create(id, { title: 'a', ...first })
+    const change = async (data: Record<string, unknown>, write: 'update' | 'upsert' = 'update') => {
+      const job = (await jobs.get(id)) as Record<string, unknown>
+      await jobs[write](id, { ...job, ...data })
+      return store.get('Job', id)
+    }
+    const types = {
+      ...{ main$matchedType: 'Skill', exact$matchedType: 'Skill' },
+      ...{ needs$matchedTypes: ['Skill'], uses$matchedTypes: ['Skill', 'Tool'] },
+    }
+    // References that did not change stay as they are, and one that is not set stays so
+    const row = await change({ title: 'b' })
+    expect(row).toMatchObject({ title: 'b', ...first, ...types })
+    expect(row!['none'] ?? null).toBeNull()
+
+    expect(await change({ main: 'saw' })).toMatchObject({
+      ...{ ...first, ...types, main: 'saw', main$matchedType: 'Tool' },
+    })
+    expect(await change({ exact: 'saw', needs: ['saw', 'sql'] }, 'upsert')).toMatchObject({
+      ...{ exact: 'saw', exact$matchedType: 'Tool' },
+      ...{ needs: ['saw', 'sql'], needs$matchedTypes: ['Tool', 'Skill'] },
+    })
+    // Of the same length, in another order, and shorter
+    expect(await change({ needs: both, uses: ['saw'] })).toMatchObject({
+      ...{ needs$matchedTypes: ['Skill', 'Tool'], uses$matchedTypes: ['Tool'] },
+    })
+    const job = (await db.Job.get(id))!
+    const needs = [...(job['needs'] as unknown[])].reverse()
+    expect(await change({ needs })).toMatchObject({
+      ...{ needs: ['saw', 'sql'], needs$matchedTypes: ['Tool', 'Skill'] },
+    })
+    expect(((await job['main']) as { name: string }).name).toBe('Saw')
+
+    // No record has the id, so the type that was passed stays. One that differs always counts.
+    expect(await change({ main: 'later' })).toMatchObject({ main$matchedType: 'Tool' })
+    expect(await change({ main: 'later', main$matchedType: 'Skill' })).toMatchObject({
+      main$matchedType: 'Skill',
+    })
+    expect(await change({ main: null })).toMatchObject({ main: null, main$matchedType: null })
+  }
+
+  // The jobs of a team are not stored in it
+  await db.Team.update('red', { ...(await db.Team.get('red'))!, name: 'Blue' })
+  const team = (await store.get('Team', 'red'))!
+  expect(team).toMatchObject({ name: 'Blue' })
+  expect(team).not.toHaveProperty('jobs')
+}
+
 /** For providers that can hold two records with the same id, of two types */
 export async function keepsTheTypesOnUpdate(store: DBProvider): Promise<void> {
   const db = jobs(store)
@@ -403,6 +482,11 @@ export async function keepsTheTypesOnUpdate(store: DBProvider): Promise<void> {
   expect(await types()).toEqual(['Skill', ['Skill']])
   await db.Job.update('j', { main: 'x', main$matchedType: 'Tool' })
   await db.Job.update('j', { needs: ['x'], needs$matchedTypes: ['Tool'] })
+  expect(await types()).toEqual(['Tool', ['Tool']])
+
+  // The stored type can be meant for a new id too, so a record of that type wins
+  await store.create('Tool', 'y', { name: 'four' })
+  await db.Job.update('j', { ...(await db.Job.get('j'))!, main: 'y', needs: ['y'] })
   expect(await types()).toEqual(['Tool', ['Tool']])
 }
 

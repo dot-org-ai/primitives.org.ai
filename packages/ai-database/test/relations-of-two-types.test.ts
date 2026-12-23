@@ -13,6 +13,7 @@ import {
   refusesAnObjectAsId,
   storesTheTypeOfAGivenId,
   tellsTypesApart,
+  updatesFromACopy,
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
 import { dynamicDB } from './utils/dynamic-db.js'
@@ -50,9 +51,11 @@ it('the digital-objects provider accepts the wrong type of a union', async () =>
 })
 
 it.each([
+  updatesFromACopy,
   followsAChangedMatch,
   followsAChangedReference,
   keepsTheTypesOnUpdate,
+  updatesFromACopy,
   writesEdgesOfLongIds,
 ])('MemoryProvider %o', (check) => check(createMemoryProvider()))
 
@@ -116,4 +119,5 @@ describe.each(rdbBackends)('RDB ($name)', ({ create }) => {
   it('follows a changed reference', () => followsAChangedReference(createRDBAdapter(create())))
   it('follows a changed match', () => followsAChangedMatch(createRDBAdapter(create())))
   it('writes Edges of long ids', () => writesEdgesOfLongIds(createRDBAdapter(create())))
+  it('updates from a copy', () => updatesFromACopy(createRDBAdapter(create())))
 })

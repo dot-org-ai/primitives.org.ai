@@ -888,6 +888,8 @@ console.log(target.$matchedType)  // 'Post', 'Article', or 'Video'
 
 If you pass an id, `create()`, `update()` and `upsert()` look up which of the types has a record with it, and the first one counts if several have. To choose, pass the type too: `{ target: 'intro', target$matchedType: 'Video' }`, or `$matchedTypes` with one type per id for a list.
 
+You can also change a copy: `db.Comment.update(id, { ...comment, target: 'intro' })`. The copy still has the type of the target before, so `update()` looks there first and then in the other types.
+
 ### Symmetric Relationships
 
 ```typescript

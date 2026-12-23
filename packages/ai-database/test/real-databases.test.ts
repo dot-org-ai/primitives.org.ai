@@ -46,6 +46,7 @@ import {
   storesTheTypeOfAGivenId,
   searchesVectorsOfTheType,
   tellsTypesApart,
+  updatesFromACopy,
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
 import { storesCopiesOfRecords } from './record-copies.js'
@@ -362,6 +363,7 @@ describe.runIf(pgUrl)('Postgres', () => {
   it('follows a changed reference', async () => followsAChangedReference(await open()))
   it('follows a changed match', async () => followsAChangedMatch(await open()))
   it('writes Edges of long ids', async () => writesEdgesOfLongIds(await open()))
+  it('updates from a copy', async () => updatesFromACopy(await open()), 60_000)
   it('finds relations with the wrong type', async () =>
     findsRelationsWithTheWrongType(await open()))
   it('stores copies of records', async () => storesCopiesOfRecords(await open()), 60_000)
@@ -413,6 +415,7 @@ describe.runIf(chUrl)('ClickHouse', () => {
   it('follows a changed reference', async () => followsAChangedReference(await open()))
   it('follows a changed match', async () => followsAChangedMatch(await open()))
   it('writes Edges of long ids', async () => writesEdgesOfLongIds(await open()))
+  it('updates from a copy', async () => updatesFromACopy(await open()), 60_000)
   it('finds relations with the wrong type', async () =>
     findsRelationsWithTheWrongType(await open()))
   it('keeps the types of a resolved list', async () => keepsTheTypesOfAResolvedList(await open()))
