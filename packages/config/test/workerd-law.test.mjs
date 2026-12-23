@@ -67,6 +67,25 @@ for (const [name, end] of Object.entries(ways)) {
   })
 }
 
+test('endWorkerdOnExit listens once, however often watch mode loads the config again', async () => {
+  // Vite puts this file into the config, so each load has a module of its own
+  const script = `
+    for (let load = 0; load < 12; load++) {
+      const url = ${JSON.stringify(pathToFileURL(here('../testing/end-workerd.ts')).href)}
+      const { endWorkerdOnExit } = await import(url + '?' + load)
+      endWorkerdOnExit()
+    }
+    console.log(process.listenerCount('exit') + ' ' + process.listenerCount('SIGHUP'))
+  `
+  const { stdout, stderr } = await promisify(execFile)(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '-e', script],
+    { cwd: here('..') }
+  )
+  assert.equal(stdout.trim(), '1 1')
+  assert.equal(stderr, '')
+})
+
 test('every Workers suite on Vitest 3 ends its runtimes, because that version does not', () => {
   const missing = getPackageDirs().flatMap((dir) => {
     let version

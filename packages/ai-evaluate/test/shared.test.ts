@@ -11,6 +11,7 @@ import {
   extractPackageName,
   packageJsonModule,
   PACKAGE_JSON_MODULE,
+  publicText,
 } from '../src/shared.js'
 import {
   createOutboundGateway,
@@ -540,4 +541,34 @@ describe('stableStringify', () => {
   it('preserves array order', () => {
     expect(stableStringify([2, 1])).not.toBe(stableStringify([1, 2]))
   })
+})
+
+describe('publicText', () => {
+  it.each([
+    [
+      'at https://me:s3cret@npm.test:8080/a.tgz?token=s3cret#s3cret now',
+      'at https://npm.test:8080/a.tgz now',
+    ],
+    ['//me:s3cret@npm.test/a', '//npm.test/a'],
+    ['git+ssh://git:s3cret@git.test/a.git#s3cret', 'git+ssh://git.test/a.git'],
+    ['ftp://me:s3cret@ftp.test/a', 'ftp://ftp.test/a'],
+    ['https%3A%2F%2Fme%3As3cret%40npm.test%2Fa%3Ftoken%3Ds3cret', 'https://npm.test/a'],
+    ['https%253A%252F%252Fme%253As3cret%2540npm.test%252Fa', 'https://npm.test/a'],
+    [
+      'https://proxy.test/https%3A%2F%2Fme%3As3cret%40npm.test%2Fa',
+      'https://proxy.test/https://npm.test/a',
+    ],
+    ['https://me:s3cret%40npm.test/a', 'https://npm.test/a'],
+    ['https://me:s3c@cret@npm.test/a', 'https://npm.test/a'],
+    ['https://me:s3/cret@npm.test/a', '(address)'],
+    ['https://me:s3#cret@npm.test/a', '(address)'],
+    ['https:\\\\me:s3cret@npm.test/a', 'https://npm.test/a'],
+    ['http://[::1]:80/a?s3cret', 'http://[::1]:80/a'],
+    [
+      '(https://registry.npmjs.org/@scope%2Fname): 404',
+      '(https://registry.npmjs.org/@scope/name): 404',
+    ],
+    ['no address: a/b, 1.0.0 // 50%', 'no address: a/b, 1.0.0 // 50%'],
+    ['one\r\ntwo\u001b[31mred\u2028three\u202efour', 'one two [31mred three four'],
+  ])('shows %j as %j', (text, shown) => expect(publicText(text)).toBe(shown))
 })
