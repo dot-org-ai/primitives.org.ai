@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { NSClient, createNSClient } from '../src/ns-client.js'
+import { ServerError, UnsupportedError } from '../src/errors.js'
 
 // Mock fetch globally
 const mockFetch = vi.fn()
@@ -204,11 +205,17 @@ describe('NSClient', () => {
     it('says that NS must be updated if it has no PUT route', async () => {
       const body = JSON.stringify({ error: 'NOT_FOUND', message: 'Endpoint not found' })
       mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: async () => body })
-      await expect(client.put('Post', {}, 'a')).rejects.toThrow('Update the NS Worker')
+      const error = await client.put('Post', {}, 'a').catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(UnsupportedError)
+      expect(error).toBeInstanceOf(ServerError)
+      expect(error).toMatchObject({
+        code: 'UNSUPPORTED',
+        message: expect.stringContaining('Update the NS Worker'),
+      })
 
       // Any other 404, such as one from a host in front of NS, tells nothing about its version
       mockFetch.mockResolvedValueOnce({ ok: false, status: 404, text: async () => 'Not found' })
-      await expect(client.put('Post', {}, 'a')).rejects.toThrow('Resource not found')
+      await expect(client.put('Post', {}, 'a')).rejects.toMatchObject({ code: 'NOT_FOUND' })
     })
 
     it('should return null for 404 responses on getNoun', async () => {

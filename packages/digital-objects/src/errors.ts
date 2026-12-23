@@ -56,6 +56,20 @@ export class ServerError extends DigitalObjectsError {
 }
 
 /**
+ * Thrown by a client if the server is too old for the operation. The server has changed nothing, so
+ * another way to do the same is safe.
+ *
+ * Check `code` instead of the class if there can be two copies of this package.
+ */
+export class UnsupportedError extends ServerError {
+  constructor(message: string) {
+    super(message, 404)
+    this.code = 'UNSUPPORTED'
+    this.name = 'UnsupportedError'
+  }
+}
+
+/**
  * Thrown when a network error occurs (connection refused, timeout, etc.)
  */
 export class NetworkError extends DigitalObjectsError {
