@@ -5,9 +5,10 @@
  * using Cloudflare R2 object storage.
  */
 
+import { findAction, listed, removeRelation, sameRelation } from './every-page.js'
+import type { Relation } from './every-page.js'
 import { putThing } from './put-thing.js'
-import { ReplayGapError, ValidationError } from './errors.js'
-import { DEFAULT_LIMIT } from './types.js'
+import { DigitalObjectsError, ReplayGapError, ValidationError } from './errors.js'
 import type { DigitalObjectsProvider, ExportPage, Noun, Verb, Thing, Action } from './types.js'
 
 // The root entry point also serves ordinary Node consumers. Expose only
@@ -54,13 +55,25 @@ export type WALEntry =
   | {
       type: 'perform'
       /** The ID of the action. Without it, a replay can perform the action a second time. */
-      id?: string
+      id?: string | undefined
       verb: string
-      subject?: string
-      object?: string
+      subject?: string | undefined
+      object?: string | undefined
       data?: unknown
       timestamp: number
     }
+  | {
+      /** `deleteAction()`. Holds the deleted action, since a restored action has another ID. */
+      type: 'deleteAction'
+      id: string
+      verb: string
+      subject?: string | undefined
+      object?: string | undefined
+      data?: unknown
+      timestamp: number
+    }
+  /** `unrelate()`: deletes every action with exactly this subject, verb and object */
+  | { type: 'unrelate'; subject: string; verb: string; object: string; timestamp: number }
 
 export interface SnapshotOptions {
   /** Include timestamp in filename */
@@ -76,27 +89,6 @@ export interface SnapshotResult {
 }
 
 type Kinds = { things: Thing<unknown>; actions: Action<unknown> }
-
-/** Everything of one kind in a provider without `exportPage()`, through its ordinary methods */
-async function* listed<Item extends { id: string }>(
-  read: (page: { limit: number; offset: number }) => Promise<Item[]>
-): AsyncGenerator<Item> {
-  const size = DEFAULT_LIMIT
-  let last: Item | undefined
-  for (let offset = 0; ; ) {
-    // Read the last record again: if it has moved, others have too, and some would be missed
-    const page = await read(
-      last ? { limit: size + 1, offset: offset - 1 } : { limit: size, offset }
-    )
-    if (last && page.shift()?.id !== last.id)
-      throw new Error('The records changed during the export. Export again while nothing writes.')
-    // A short page does not mean the end: the provider can have a lower limit of its own
-    if (!page.length) return
-    yield* page
-    offset += page.length
-    last = page.at(-1)
-  }
-}
 
 /** All things or all actions, a page at a time */
 async function* everything<Kind extends keyof Kinds>(
@@ -417,22 +409,22 @@ type ReplayStart = Pick<Snapshot, 'timestamp' | 'wal'> &
   Partial<Pick<Snapshot, 'namespace' | 'actions'> & Pick<SnapshotResult, 'key'>>
 
 /**
- * The IDs of the actions in a snapshot. It can hold some that were logged after it started. None if
- * it is not stored any more: then an action can be performed twice, which is better than never.
+ * The actions in a snapshot, by ID. It can hold some that were logged after it started. None if it is
+ * not stored any more: then an action can be performed twice, which is better than never.
  */
 async function snapshotActions(
   r2: SnapshotBucket,
   namespace: string,
-  { timestamp, wal, key, actions }: ReplayStart
-): Promise<Set<string>> {
-  if (!actions) {
+  { timestamp, wal, key, actions }: Partial<ReplayStart>
+): Promise<Map<string, Relation>> {
+  if (!actions && timestamp) {
     // latest.json can be another snapshot by now
     const stored = key ?? (await snapshotAt(r2, namespace, timestamp, wal))?.key
     const snapshot = stored && (await (await r2.get(stored))?.json<Snapshot>())
     if (snapshot && snapshot.timestamp === timestamp && (!wal || snapshot.wal === wal))
       actions = snapshot.actions
   }
-  return new Set(actions?.map(({ id }) => id))
+  return new Map(actions?.map(({ id, subject, verb, object }) => [id, { subject, verb, object }]))
 }
 
 /**
@@ -446,8 +438,14 @@ async function snapshotActions(
  * A snapshot that ran while a thing was changed and then deleted does not hold it, so the replay
  * skips the change. If no later entry deletes or replaces the thing, an entry must be lost.
  *
+ * A restored action has a new ID. To delete an action, the replay therefore takes one with the same
+ * content, if the snapshot or an earlier entry has the ID that was deleted. Else it cannot tell
+ * whether that action was the one, and reports the entry like a lost one.
+ *
  * @returns How many entries were replayed or skipped
  * @throws ReplayGapError at the end, after all other entries, if an entry is lost
+ * @throws DigitalObjectsError at an entry of a type that this version does not know. What comes
+ *   before it is replayed. Update, restore the snapshot again, and replay.
  */
 export async function replayWAL(
   provider: DigitalObjectsProvider,
@@ -468,7 +466,10 @@ export async function replayWAL(
       (covered ? comparePositions(entry, covered) > 0 : !timestamp || entry.time > timestamp)
   )
 
-  let performed: Set<string> | undefined
+  let loaded: ReturnType<typeof snapshotActions> | undefined
+  /** The actions that the provider holds, by the IDs that they had when they were logged */
+  const performed = () => (loaded ??= snapshotActions(r2, namespace, start))
+  const deleted = new Set<string>()
   let replayed = 0
   let missing: ReplayGapError['missing'] = []
 
@@ -505,14 +506,37 @@ export async function replayWAL(
         break
       case 'perform':
         if (entry.id) {
-          performed ??= covered
-            ? await snapshotActions(r2, namespace, start as ReplayStart)
-            : new Set()
-          if (performed.has(entry.id)) break
-          performed.add(entry.id)
+          const actions = await performed()
+          if (actions.has(entry.id)) break
+          actions.set(entry.id, entry)
         }
         await provider.perform(entry.verb, entry.subject, entry.object, entry.data)
         break
+      case 'deleteAction': {
+        // An append that is tried again can log it twice
+        if (deleted.has(entry.id)) break
+        deleted.add(entry.id)
+        if (await provider.deleteAction(entry.id)) break
+        const known = (await performed()).has(entry.id)
+        const action = await findAction(provider, entry)
+        if (known && action) await provider.deleteAction(action.id)
+        else if (known || action) missing.push({ id: entry.id, key })
+        break
+      }
+      case 'unrelate': {
+        await removeRelation(provider, entry.subject, entry.verb, entry.object)
+        // The snapshot can hold one that was made after this. A later entry then makes it again.
+        const actions = await performed()
+        for (const [id, action] of actions) if (sameRelation(action, entry)) actions.delete(id)
+        break
+      }
+      default:
+        throw new DigitalObjectsError(
+          `The WAL entry ${key} has the type ${JSON.stringify(
+            (entry as { type?: unknown }).type
+          )}, which this version of digital-objects does not know. Update it, restore the snapshot again, and replay.`,
+          'UNKNOWN_WAL_ENTRY'
+        )
     }
 
     replayed++

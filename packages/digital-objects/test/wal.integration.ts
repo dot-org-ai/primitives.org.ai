@@ -1,9 +1,10 @@
 /** The WAL and snapshots, on a real R2 bucket. */
-import { env } from 'cloudflare:test'
+import { env, runInDurableObject } from 'cloudflare:test'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createDBProviderAdapter } from '../src/ai-database-adapter.js'
 import { ReplayGapError } from '../src/errors.js'
 import { MemoryProvider } from '../src/memory-provider.js'
-import type { Action } from '../src/types.js'
+import type { Action, DigitalObjectsProvider } from '../src/types.js'
 import {
   appendWAL,
   compactWAL,
@@ -17,8 +18,11 @@ import {
 declare module 'cloudflare:test' {
   interface ProvidedEnv {
     BACKUPS: R2Bucket
+    NS: DurableObjectNamespace
   }
 }
+
+type ReplayAfter = Parameters<typeof replayWAL>[3]
 
 const T = 1_766_400_000_000
 const r2 = () => env.BACKUPS
@@ -342,6 +346,123 @@ describe('snapshots and the WAL', () => {
     const target = new MemoryProvider()
     expect(await replayWAL(target, r2(), ns, result)).toBe(3)
     expect(await target.listActions()).toHaveLength(3)
+  })
+
+  describe('and actions that were deleted', () => {
+    const edges = async (source: DigitalObjectsProvider) =>
+      (await source.listActions()).map(({ subject, data }) => `${subject}:${JSON.stringify(data)}`)
+    const like = async (source: MemoryProvider, subject: string, data?: unknown) => {
+      const action = await source.perform('like', subject, 'post', data)
+      const { id, verb, object } = action
+      await appendWAL(r2(), ns, { type: 'perform', id, verb, subject, object, data, timestamp: T })
+      return action
+    }
+    const remove = async (source: MemoryProvider, { id }: Action<unknown>) => {
+      const { verb, subject, object, data } = (await source.getAction(id))!
+      await source.deleteAction(id)
+      const entry = { type: 'deleteAction', id, verb, subject, object, data, timestamp: T } as const
+      await appendWAL(r2(), ns, entry)
+    }
+    const unlike = async (source: MemoryProvider, subject: string) => {
+      await createDBProviderAdapter(source).unrelate('User', subject, 'like', 'Post', 'post')
+      const entry = {
+        type: 'unrelate',
+        verb: 'like',
+        subject,
+        object: 'post',
+        timestamp: T,
+      } as const
+      await appendWAL(r2(), ns, entry)
+    }
+    /** Runs `work` in the middle of a snapshot, before that reads the actions */
+    const during = (source: MemoryProvider, work: () => Promise<unknown>) => {
+      const listVerbs = source.listVerbs.bind(source)
+      source.listVerbs = async () => {
+        source.listVerbs = listVerbs
+        await work()
+        return listVerbs()
+      }
+      return at(T + 10, () => createSnapshot(source, r2(), ns, { timestamp: true }))
+    }
+    const restored = async (from: { key: string } | undefined, after?: ReplayAfter) => {
+      const target = new MemoryProvider()
+      if (from) await restoreSnapshot(target, r2(), ns, from.key)
+      await replayWAL(target, r2(), ns, after ?? (from as ReplayAfter))
+      return edges(target)
+    }
+
+    it('keep them deleted, whatever the snapshot holds', async () => {
+      const source = new MemoryProvider()
+      const old = await like(source, 'old', { stars: 1, by: 'a' })
+      await like(source, 'old', { stars: 2 })
+      const early = await like(source, 'early')
+      await like(source, 'gone')
+      await like(source, 'gone')
+      let meanwhile!: Action<unknown>
+      const result = await during(source, async () => {
+        await remove(source, early)
+        meanwhile = await like(source, 'meanwhile')
+      })
+      await remove(source, meanwhile)
+      await remove(source, old)
+      const after = await like(source, 'after')
+      await like(source, 'after')
+      await remove(source, after)
+      await unlike(source, 'gone')
+      await unlike(source, 'never')
+      const expected = ['old:{"stars":2}', 'after:undefined']
+      expect(await edges(source)).toEqual(expected)
+      const stored = await (await r2().get(result.key))!.json<Snapshot>()
+      for (const after of [result, stored, result.timestamp])
+        expect(await restored(result, after)).toEqual(expected)
+      const sqlite = env.NS.get(env.NS.newUniqueId())
+      await runInDurableObject(sqlite, async (object) => {
+        const target = object as unknown as DigitalObjectsProvider
+        await restoreSnapshot(target, r2(), ns, result.key)
+        await replayWAL(target, r2(), ns, result)
+        expect(await edges(target)).toEqual(expected)
+      })
+      // Without a snapshot, from the first entry on
+      expect(await restored(undefined)).toEqual(expected)
+    })
+
+    it('keep a relation that was removed and made again during a snapshot', async () => {
+      const source = new MemoryProvider()
+      await like(source, 'a', 1)
+      const result = await during(source, async () => {
+        await unlike(source, 'a')
+        await like(source, 'a', 2)
+      })
+      expect(await edges(source)).toEqual(['a:2'])
+      expect(await restored(result)).toEqual(['a:2'])
+    })
+
+    it('tell when they cannot know which action was deleted', async () => {
+      const source = new MemoryProvider()
+      await like(source, 'a')
+      const result = await during(source, async () => {})
+      // Restored actions have new ids, which no snapshot holds
+      const second = new MemoryProvider()
+      await restoreSnapshot(second, r2(), ns, result.key)
+      await remove(second, (await second.listActions())[0]!)
+      await append('last')
+      const target = new MemoryProvider()
+      await restoreSnapshot(target, r2(), ns, result.key)
+      const error = await replayWAL(target, r2(), ns, result).catch((error: unknown) => error)
+      expect(error).toBeInstanceOf(ReplayGapError)
+      expect((error as ReplayGapError).missing).toHaveLength(1)
+      expect(await target.get('a')).not.toBeNull()
+      expect(await target.listActions()).toHaveLength(1)
+    })
+  })
+
+  it('stop a replay at an entry of a type that this version does not know', async () => {
+    await append(1)
+    await appendWAL(r2(), ns, { type: 'rename', id: 'a', timestamp: T } as never)
+    await append(2)
+    const target = new MemoryProvider()
+    await expect(replayWAL(target, r2(), ns)).rejects.toThrow(/"rename".*[Uu]pdate/s)
+    expect((await target.get('a'))?.data).toEqual({ n: 1 })
   })
 
   it('replay to the end, and then tell which changes had no record', async () => {
