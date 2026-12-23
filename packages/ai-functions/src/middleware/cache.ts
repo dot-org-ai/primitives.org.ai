@@ -130,7 +130,9 @@ function revive(entry: CacheEntry): CacheEntry {
     typeof createdAt !== 'number' ||
     !Array.isArray(parts) ||
     !parts.every((part) => typeof part?.type === 'string') ||
-    !end?.usage ||
+    generateResult?.content.some((part) => part.type === 'text' && typeof part.text !== 'string') ||
+    typeof end?.usage !== 'object' ||
+    !end.usage ||
     !end.finishReason
   ) {
     throw new Error('Malformed cache entry')

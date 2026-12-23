@@ -81,7 +81,12 @@ it('gives back the bytes of a Buffer', async () => {
 it.each([
   ['a result with a part that is none', { generateResult: { ...result, content: [7] } }],
   ['a result with a part without a type', { generateResult: { ...result, content: [{}] } }],
+  [
+    'a result with a text part without text',
+    { generateResult: { ...result, content: [{ type: 'text' }] } },
+  ],
   ['a result without usage', { generateResult: { ...result, usage: undefined } }],
+  ['a result with a text as usage', { generateResult: { ...result, usage: 'much' } }],
   ['a stream with a part that is none', { streamChunks: [7, ...chunks] }],
   ['a stream without an end', { streamChunks: chunks.slice(0, -1) }],
   ['a stream without usage', { streamChunks: [{ type: 'finish', finishReason: {} }] }],
