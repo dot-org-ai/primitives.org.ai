@@ -123,3 +123,34 @@ describe('without tools', () => {
     expect(prompts()[1]).toContain('Tool not found: finish. Call')
   })
 })
+
+describe('spaces around the name of a tool', () => {
+  const run = async (names: string[], asked: string) => {
+    const ran: string[] = []
+    answers(step(asked), step('done', 'ok'))
+    const tools = names.map((name) => ({
+      name,
+      description: '',
+      parameters: {},
+      handler: async () => void ran.push(name),
+    }))
+    const fn = defineFunction({ type: 'agentic', name: 'f', args: {}, instructions: 'x', tools })
+    expect(await fn.call({})).toBe('ok')
+    return ran
+  }
+
+  it.each([
+    [['look '], 'look '],
+    [['look', 'look '], 'look '],
+    [['look ', 'look'], 'look'],
+    [['none '], 'none '],
+    [['done '], 'done '],
+  ])('of %j, runs %j', async (names, asked) => {
+    expect(await run(names, asked)).toEqual([asked])
+  })
+
+  it('do not matter when no tool has that very name', async () => {
+    expect(await run(['look'], ' look\n')).toEqual(['look'])
+    expect(await run(['look '], 'look')).toEqual(['look '])
+  })
+})
