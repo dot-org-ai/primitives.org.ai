@@ -1410,7 +1410,7 @@ describe('AI-Powered Task Execution', () => {
     }
   )
 
-  it.each(['missing', 'throw', 'empty'])(
+  it.each(['missing', 'throw', 'empty', 'cut off', 'cut off without usage'])(
     'executeWithAI fails on a %s provider result and keeps review blocked',
     async (failure) => {
       const service = localService(
@@ -1418,6 +1418,9 @@ describe('AI-Powered Task Execution', () => {
           ? undefined
           : async () => {
               if (failure === 'throw') throw new Error('Provider unavailable')
+              if (failure === 'cut off')
+                return { response: 'Dear', usage: { completion_tokens: 2048 } }
+              if (failure === 'cut off without usage') return { response: 'word '.repeat(2000) }
               return { response: '' }
             }
       )

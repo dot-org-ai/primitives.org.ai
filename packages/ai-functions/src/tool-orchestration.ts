@@ -230,8 +230,8 @@ export interface LoopResult {
   toolCalls: ToolCallResult[]
   /** Tool results in SDK format */
   toolResults: SDKToolResult[]
-  /** Why the loop stopped */
-  stopReason: 'stop' | 'max_steps' | 'error' | 'aborted'
+  /** Why the loop stopped. `length`: the model reached its limit, so `text` is only a part. */
+  stopReason: 'stop' | 'length' | 'max_steps' | 'error' | 'aborted'
   /** Token usage if tracked */
   usage?: {
     promptTokens: number
@@ -704,7 +704,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
-          stopReason = 'stop'
+          stopReason = response.finishReason === 'length' ? 'length' : 'stop'
 
           if (onStep) {
             onStep({
@@ -826,7 +826,7 @@ export class AgenticLoop {
         if (!response.toolCalls || response.toolCalls.length === 0) {
           finalText = response.text || ''
           messages.push({ role: 'assistant', content: finalText })
-          stopReason = 'stop'
+          stopReason = response.finishReason === 'length' ? 'length' : 'stop'
           yield { type: 'text', text: finalText, stepNumber: steps, timestamp: Date.now() }
           yield { type: 'step_end', stepNumber: steps, hasToolCalls: false, timestamp: Date.now() }
           break

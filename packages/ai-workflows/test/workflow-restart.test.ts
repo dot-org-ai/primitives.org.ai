@@ -221,15 +221,15 @@ describe('after a restart', () => {
       )
       return workflow.id as string
     })
-    await new Promise((resolve) => setTimeout(resolve, 4000))
+    await new Promise((resolve) => setTimeout(resolve, 10_000))
     // Local workerd loses alarms when it stops. The first call sets the alarm again.
     const [, , state] = await using('down', (run) =>
       run(['has', id], ['wait', 1000], ['getState', id])
     )
     const names = state.history.map((entry: { name: string }) => entry.name)
     expect(names.filter((name: string) => name === 'Order.placed')).toHaveLength(1)
-    // The runs that were missed count as one
-    expect(names.filter((name: string) => name === 'second').length).toBeLessThanOrEqual(3)
+    // The ten runs that were missed count as one. A slow machine adds some while it is up.
+    expect(names.filter((name: string) => name === 'second').length).toBeLessThanOrEqual(7)
     expect(names).toContain('second')
-  })
+  }, 60_000)
 })

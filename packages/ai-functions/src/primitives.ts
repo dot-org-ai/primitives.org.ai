@@ -31,15 +31,18 @@
  * @packageDocumentation
  */
 
+import type { AIPromise } from './ai-promise.js'
 import {
-  AIPromise,
   createAITemplateFunction,
+  createPromptPromise,
   parseTemplateWithDependencies,
   type ResultRules,
 } from './ai-promise.js'
 import { generateObject, generateText } from './generate.js'
+import { jsonText, Later, orLater, promisesIn, settle } from './prompt.js'
 import type { SimpleSchema } from './schema.js'
 import type { FunctionOptions } from './template.js'
+import { completeText } from './output-limit.js'
 import type {
   AgenticFunctionDefinition,
   AutoDefineResult,
@@ -151,7 +154,7 @@ async function generateTextContent(
     ...(options.temperature !== undefined && { temperature: options.temperature }),
     ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   })
-  return result.text
+  return completeText(result, options.maxTokens)
 }
 
 async function generateJsonContent(
@@ -519,36 +522,13 @@ export const video = createAITemplateFunction<Buffer>('text')
  * const { summary, actions } = await do`send welcome email to ${user}`
  * ```
  */
-function doImpl(
-  promptOrStrings: string | TemplateStringsArray,
-  ...args: unknown[]
-): AIPromise<{ summary: string; actions: string[] }> {
-  let prompt: string
-  let dependencies: { promise: AIPromise<unknown>; path: string[] }[] = []
-
-  if (Array.isArray(promptOrStrings) && 'raw' in promptOrStrings) {
-    const parsed = parseTemplateWithDependencies(promptOrStrings, ...args)
-    prompt = parsed.prompt
-    dependencies = parsed.dependencies
-  } else {
-    prompt = promptOrStrings as string
-  }
-
-  const promise = new AIPromise<{ summary: string; actions: string[] }>(prompt, {
-    type: 'object',
-    baseSchema: {
-      summary: 'Summary of what was done',
-      actions: ['List of actions taken'],
-    },
-    system: 'You are a task executor. Describe what actions you would take.',
-  })
-
-  for (const dep of dependencies) {
-    promise.addDependency(dep.promise, dep.path)
-  }
-
-  return promise
-}
+const doImpl = createAITemplateFunction<{ summary: string; actions: string[] }>('object', {
+  baseSchema: {
+    summary: 'Summary of what was done',
+    actions: ['List of actions taken'],
+  },
+  system: 'You are a task executor. Describe what actions you would take.',
+})
 
 export { doImpl as do }
 
@@ -620,21 +600,32 @@ export function decide(
   criteriaOrStrings: string | TemplateStringsArray,
   ...templateArgs: unknown[]
 ): <T>(...options: T[]) => AIPromise<T> {
-  let criteria: string
-
-  if (Array.isArray(criteriaOrStrings) && 'raw' in criteriaOrStrings) {
-    criteria = criteriaOrStrings.reduce((acc, str, i) => acc + str + (templateArgs[i] ?? ''), '')
-  } else {
-    criteria = criteriaOrStrings as string
-  }
+  const isTemplate = Array.isArray(criteriaOrStrings) && 'raw' in criteriaOrStrings
+  const strings: readonly string[] = isTemplate ? criteriaOrStrings : [criteriaOrStrings as string]
+  const values = isTemplate ? templateArgs.map((value) => value ?? '') : []
 
   return <T>(...options: T[]): AIPromise<T> => {
-    const optionDescriptions = options
-      .map((opt, i) => `Option ${i + 1}: ${JSON.stringify(opt)}`)
-      .join('\n')
+    const descriptions = options.map((option) => {
+      const promises = promisesIn(option)
+      return promises.length > 0
+        ? new Later(async () => jsonText(await settle(option)), promises)
+        : orLater(() => jsonText(option))
+    })
+    const parts = [
+      'Given these options:\n',
+      ...options.map((_option, i) => `${i > 0 ? '\n' : ''}Option ${i + 1}: `),
+    ]
+    const [start = '', ...rest] = strings
+    parts.push(`\n\nChoose the best option based on: ${start}`, ...rest)
+    // The first two texts have no value between them
+    const texts = [`${parts[0]}${parts[1]}`, ...parts.slice(2)]
 
-    return new AIPromise<T>(
-      `Given these options:\n${optionDescriptions}\n\nChoose the best option based on: ${criteria}`,
+    return createPromptPromise<T>(
+      parseTemplateWithDependencies(
+        texts as unknown as TemplateStringsArray,
+        ...descriptions,
+        ...values
+      ),
       {
         type: 'object',
         rules: {

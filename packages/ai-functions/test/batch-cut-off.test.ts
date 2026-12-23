@@ -1,0 +1,159 @@
+/** A result that a provider stopped at the limit of output tokens fails, with what there is. */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { anthropicAdapter, configureAnthropic } from '../src/batch/anthropic.js'
+import { bedrockFlexAdapter, configureAWSBedrock } from '../src/batch/bedrock.js'
+import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
+import { configureGoogleGenAI, googleFlexAdapter } from '../src/batch/google.js'
+import { configureOpenAI, openaiAdapter, openaiFlexAdapter } from '../src/batch/openai.js'
+import type { BatchResult } from '../src/batch-queue.js'
+
+const item = { id: '1', prompt: 'Hi', status: 'pending' as const }
+const text = 'Once upon'
+const openaiUsage = { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 }
+const claudeUsage = { input_tokens: 1, output_tokens: 2 }
+
+const chat = (finish_reason: string) => ({
+  choices: [{ message: { content: text }, finish_reason }],
+  usage: openaiUsage,
+})
+const claude = (stop_reason: string) => ({
+  content: [{ type: 'text', text }],
+  stop_reason,
+  usage: claudeUsage,
+})
+const fetch = vi.fn<typeof globalThis.fetch>()
+
+/** Answer the requests in turn */
+const answers = (...bodies: unknown[]) => {
+  for (const body of bodies) {
+    fetch.mockResolvedValueOnce(new Response(JSON.stringify(body), { status: 200 }))
+  }
+}
+
+beforeEach(() => {
+  fetch.mockReset()
+  vi.stubGlobal('fetch', fetch)
+  configureOpenAI({ apiKey: 'test' })
+  configureAnthropic({ apiKey: 'test' })
+  configureGoogleGenAI({ apiKey: 'test' })
+  configureCloudflare({ accountId: 'a', gatewayId: 'g', apiToken: 'test' })
+  configureAWSBedrock({
+    region: 'us-east-1',
+    s3Bucket: 'b',
+    accessKeyId: 'test',
+    secretAccessKey: 'test',
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+const bedrock = (model: string) => () => bedrockFlexAdapter.submitFlex([item], { model })
+const cases: Array<
+  [string, string, string, (end: string) => unknown[], () => Promise<BatchResult[]>]
+> = [
+  [
+    'OpenAI batch',
+    'length',
+    'stop',
+    (end) => [
+      {
+        id: 'b',
+        status: 'completed',
+        output_file_id: 'f',
+        request_counts: { total: 1, completed: 1, failed: 0 },
+      },
+      { custom_id: '1', response: { status_code: 200, body: chat(end) }, error: null },
+    ],
+    () => openaiAdapter.getResults('b'),
+  ],
+  [
+    'OpenAI flex',
+    'length',
+    'stop',
+    (end) => [chat(end)],
+    () => openaiFlexAdapter.submitFlex([item], { model: 'gpt-4o' }),
+  ],
+  [
+    'Anthropic batch',
+    'max_tokens',
+    'end_turn',
+    (end) => [
+      ...[1, 2].map(() => ({
+        id: 'b',
+        processing_status: 'ended',
+        results_url: 'https://example.com/results',
+        request_counts: { processing: 0, succeeded: 1, errored: 0, canceled: 0, expired: 0 },
+      })),
+      { custom_id: '1', result: { type: 'succeeded', message: claude(end) } },
+    ],
+    () => anthropicAdapter.getResults('b'),
+  ],
+  [
+    'Google',
+    'MAX_TOKENS',
+    'STOP',
+    (finishReason) => [{ candidates: [{ content: { parts: [{ text }] }, finishReason }] }],
+    () => googleFlexAdapter.submitFlex([item], { model: 'gemini-2.5-flash' }),
+  ],
+  [
+    'Cloudflare to OpenAI',
+    'length',
+    'stop',
+    (end) => [chat(end)],
+    async () => (await cloudflareAdapter.submit([item], { model: 'gpt-4o' } as never)).completion,
+  ],
+  [
+    'Cloudflare to Anthropic',
+    'max_tokens',
+    'end_turn',
+    (stop_reason) => [{ content: [{ text }], stop_reason }],
+    async () => (await cloudflareAdapter.submit([item], { model: 'claude-x' } as never)).completion,
+  ],
+  [
+    'Bedrock Claude with a full context window',
+    'model_context_window_exceeded',
+    'end_turn',
+    (end) => [claude(end)],
+    bedrock('anthropic.claude'),
+  ],
+  ['Bedrock Claude', 'max_tokens', 'end_turn', (end) => [claude(end)], bedrock('anthropic.claude')],
+  [
+    'Bedrock Titan',
+    'LENGTH',
+    'FINISH',
+    (completionReason) => [{ results: [{ outputText: text, tokenCount: 2, completionReason }] }],
+    bedrock('amazon.titan'),
+  ],
+  [
+    'Bedrock Llama',
+    'length',
+    'stop',
+    (stop_reason) => [{ generation: text, stop_reason }],
+    bedrock('meta.llama'),
+  ],
+  [
+    'Bedrock Mistral',
+    'length',
+    'stop',
+    (stop_reason) => [{ outputs: [{ text, stop_reason }] }],
+    bedrock('mistral.mistral-large'),
+  ],
+]
+
+it.each(cases)('%s', async (_name, cut, whole, bodies, results) => {
+  answers(...bodies(whole))
+  expect(await results()).toMatchObject([{ status: 'completed', result: text }])
+  answers(...bodies(cut))
+  expect(await results()).toMatchObject([
+    { status: 'failed', result: text, error: expect.stringContaining('cut off') },
+  ])
+})
+
+it('leaves the limit to Google when there is none, and sends the one that there is', async () => {
+  const done = { candidates: [{ content: { parts: [{ text }] }, finishReason: 'STOP' }] }
+  answers(done, done)
+  const limited = { ...item, options: { maxTokens: 9 } }
+  await googleFlexAdapter.submitFlex([item], { model: 'gemini-2.5-flash' })
+  await googleFlexAdapter.submitFlex([limited], { model: 'gemini-2.5-flash' })
+  const sent = fetch.mock.calls.map(([, init]) => JSON.parse(init!.body as string).generationConfig)
+  expect(sent).toEqual([{}, { maxOutputTokens: 9 }])
+})

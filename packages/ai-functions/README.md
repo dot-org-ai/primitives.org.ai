@@ -279,6 +279,32 @@ const research = defineFunction({
 const { answer } = await research.call({ question: 'How many people live in Tokyo?' })
 ```
 
+### Limits: `maxTokens` and `maxSteps`
+
+```typescript
+import { generateText, OutputLimitError, write } from 'ai-functions'
+
+try {
+  const story = await write('A story about a lighthouse', { maxTokens: 4000 })
+} catch (error) {
+  // The model reached the limit before the end. `text` is the JSON or the text until then
+  if (error instanceof OutputLimitError) console.log(error.text)
+}
+
+const { text, totalUsage } = await generateText({
+  model: 'sonnet',
+  prompt: 'What is the weather in Rome?',
+  tools,
+  maxSteps: 5, // At most 5 calls of the model. Without it, the model does not see what a tool returns
+})
+```
+
+- **The thinking of a model counts too**, so leave room for it in `maxTokens`.
+- **An answer that was cut off** throws an `OutputLimitError`. `generateText()` and `streamText()` give the text instead, with `finishReason: 'length'`, and write a warning to the console.
+- **A stream that breaks off** ends with a `BrokenStreamError`, for example when the connection is lost. It has the `text` until then. A stream that you abort ends without an error.
+- **Without `maxTokens`**, the default of the provider counts. That is only 4096 tokens for a Claude model that the installed `@ai-sdk/anthropic` does not know, such as one that is newer. Set `maxTokens` for such a model.
+- **For costs, use `totalUsage`.** `usage` has only the last call of the model.
+
 ## Configuration
 
 ### Global Configuration

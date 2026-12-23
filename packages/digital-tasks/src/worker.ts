@@ -12,6 +12,7 @@
 
 /// <reference types="@cloudflare/workers-types" />
 
+import { isCutOff, outputLimit } from '@org.ai/types/workers-ai'
 import {
   blockers,
   isBlocking,
@@ -725,11 +726,12 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
 
     const input = task.input as { text?: string; prompt?: string } | undefined
     const prompt = input?.text || input?.prompt || task.description
+    const limit = outputLimit(prompt)
     let response: unknown
     try {
       response = await this.#env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
         prompt,
-        max_tokens: 256,
+        max_tokens: limit,
       })
     } catch {
       // The provider error may include the prompt or private account details.
@@ -739,6 +741,8 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
       typeof response === 'string'
         ? response
         : (response as { response?: unknown } | null)?.response
+    if (isCutOff(response, limit))
+      return { status: 'failed', error: 'The answer of the AI was too long and was cut off' }
     if (typeof output !== 'string' || !output.trim())
       return { status: 'failed', error: 'AI returned no text' }
     return { status: 'completed', output }

@@ -152,13 +152,21 @@ const result = await researchTopic.call({ topic: 'solid-state batteries' })
 
 ## Safety
 
-Agentic Functions can be configured with guardrails:
+The function can do only what its tools do, so put each limit into the `handler` of a tool. The model cannot get around it:
 
 ```typescript
-const result = await ai.processPayment(order, {
-  requireApproval: order.amount > 1000,
-  allowedActions: ['charge', 'refund'],
-  blockedActions: ['delete', 'transfer'],
-  auditLog: true,
-})
+const refund = {
+  name: 'refund',
+  description: 'Refund an order',
+  parameters: {
+    type: 'object',
+    properties: { orderId: { type: 'string' }, amount: { type: 'number' } },
+    required: ['orderId', 'amount'],
+  },
+  handler: async (input: unknown) => {
+    const { orderId, amount } = input as { orderId: string; amount: number }
+    if (amount > 1000) return { refused: 'A person must approve more than 1000' }
+    return await payments.refund(orderId, amount)
+  },
+}
 ```

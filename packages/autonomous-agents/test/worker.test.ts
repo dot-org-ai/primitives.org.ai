@@ -16,6 +16,12 @@ import { model, planSteps } from './fixtures/host.js'
 
 const hostEnv = { ...env, AI: model }
 
+/** A model that stops at the limit of the request */
+const cutOff = (response: string) => async (_model: string, input: { max_tokens: number }) => ({
+  response,
+  usage: { completion_tokens: input.max_tokens },
+})
+
 // Types for expected agent interfaces
 interface AgentConfig {
   id?: string
@@ -503,6 +509,7 @@ describe('AgentServiceCore via connect()', () => {
           async () => ({ response: '{"steps":[{"description":"Go"}]}' }),
           /no valid plan/,
         ],
+        ['the plan was cut off', cutOff('{"steps":[{"action":"go"}]}'), /cut off/],
         ...[
           '"description":5',
           '"description":{"a":1}',
@@ -604,6 +611,7 @@ describe('AgentServiceCore via connect()', () => {
         ['there is no model', undefined, /AI binding/],
         ['the model says nothing', async () => ({ response: '' }), /no answer/],
         ['the model says only spaces', async () => ({ response: ' \n' }), /no answer/],
+        ['the answer was cut off', cutOff('Life is'), /cut off/],
       ])('fails when %s', async (_name, run, error) => {
         const { AgentServiceCore } = await import('../src/worker.js')
         const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }

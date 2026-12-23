@@ -47,6 +47,8 @@ type Reply = {
   name?: string
   input?: string
   finish?: string
+  /** The stop reason in the body of the response */
+  stop?: string
   /** The length of the prompt that the provider counts */
   promptTokens?: number
 }
@@ -75,6 +77,7 @@ async function runWith(permissions: string[], answers: Answer[], modelHint?: str
       name = 'weather',
       input = '{"city":"Rome"}',
       finish,
+      stop,
       promptTokens = 100_000,
     } = reply
     const call = {
@@ -88,6 +91,7 @@ async function runWith(permissions: string[], answers: Answer[], modelHint?: str
       finishReason: { unified: finish ?? (tool ? 'tool-calls' : 'stop'), raw: undefined },
       usage: { inputTokens: { total: promptTokens }, outputTokens: { total: 46_667 } },
       warnings: [],
+      ...(stop && { response: { body: { stop_reason: stop } } }),
     }
   })
   model.current = {
@@ -230,6 +234,16 @@ describe('an agentic step with tools', () => {
     const { doGenerate, last } = await run({ tool: true }, { text: 'I could not look' })
     expect(JSON.stringify(doGenerate.mock.calls[1]![0].prompt)).toContain('no network')
     expect(last).toMatchObject({ kind: 'delivered', payload: 'I could not look' })
+  })
+
+  it.each([
+    { finish: 'length' },
+    // As the installed package of Anthropic gives it
+    { finish: 'other', stop: 'model_context_window_exceeded' },
+  ])('fails when the last answer was cut off, and still reports the cost: %j', async (end) => {
+    const { costs, last } = await run({ tool: true }, { text: 'It is 2', ...end })
+    expect(last).toMatchObject({ kind: 'failed', detail: expect.stringContaining('cut off') })
+    expect(dollars(costs)).toBeCloseTo(2, 3)
   })
 
   it('takes an answer in the last call that the limit allows', async () => {
