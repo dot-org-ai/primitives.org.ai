@@ -56,7 +56,9 @@ import {
  * @param target - The worker or team to notify (routes to their configured channels)
  * @param message - The notification message
  * @param options - Notification options (channel, priority, metadata)
- * @returns Promise resolving to NotifyResult with delivery status and metadata
+ * @returns Promise resolving to NotifyResult with delivery status and metadata. `sent` is
+ *   true if at least one channel took the message. A channel without a registered transport has
+ *   not: `delivery` gives the reason for each channel, and the message is only logged.
  *
  * @example
  * ```ts
@@ -84,6 +86,19 @@ export async function notify(
   target: NotifyTarget,
   message: string,
   options: NotifyOptions & DeliveryOptions = {}
+): Promise<NotifyResult> {
+  return sendNotification(target, message, options, false)
+}
+
+/**
+ * `notify()`, for this package only. If `needsTransport`, this throws when no transport can
+ * reach the target.
+ */
+export async function sendNotification(
+  target: NotifyTarget,
+  message: string,
+  options: NotifyOptions & DeliveryOptions,
+  needsTransport: boolean
 ): Promise<NotifyResult> {
   const { via, priority = 'normal', metadata, fallback = false, timeout } = options
   checkDelay('timeout', timeout)
@@ -119,6 +134,7 @@ export async function notify(
       sentAt: new Date(),
       messageId: generateMessageId(),
       delivery: [],
+      ...(out.notes !== undefined && { notes: out.notes }),
     }
   }
 
@@ -127,6 +143,13 @@ export async function notify(
 
   // Determine which channels to use
   const channels = resolveChannels(via, contacts, priority)
+
+  if (needsTransport) {
+    const deliverable = deliverableChannels(contacts, transports)
+    if (!(fallback ? deliverable.length : channels.some((c) => deliverable.includes(c)))) {
+      throw new Error(unreachable('notify', resolved, channels))
+    }
+  }
 
   const send = async (channel: ContactChannel) => {
     try {
@@ -383,7 +406,8 @@ function resolveChannels(
   // For urgent, try multiple channels
   if (priority === 'urgent') {
     const urgentChannels: ContactChannel[] = ['slack', 'sms', 'phone']
-    return available.filter((c) => urgentChannels.includes(c))
+    const urgent = available.filter((c) => urgentChannels.includes(c))
+    if (urgent.length > 0) return urgent
   }
 
   // Default to first available
@@ -396,6 +420,15 @@ function deliverableChannels(contacts: Contacts, transports: Transports): Contac
     (channel) =>
       transports.has(channelToTransport(channel)) && resolveAddress(contacts, channel)?.value
   )
+}
+
+/** Why a target cannot be reached */
+export function unreachable(verb: string, target: ActionTarget, channels: ContactChannel[]) {
+  const id = typeof target === 'string' ? target : target.id
+  const reason = channels.length
+    ? `no transport is registered for ${channels.join(' or ')}`
+    : 'it has no contact for the channel'
+  return `Cannot ${verb} '${id}': ${reason}. Nothing was sent.`
 }
 
 const timeoutMessage = (timeout: number | undefined) =>
@@ -438,15 +471,20 @@ async function sendToChannel(
     return
   }
 
-  // No transport registered - log to console for development/testing
-  // This provides visibility into what would be sent
-  console.log(`[digital-workers] Notification (${channel}):`, {
-    to: typeof contact === 'string' ? contact : JSON.stringify(contact),
-    message,
-    priority: options.priority || 'normal',
-    metadata: options.metadata,
-    note: `No transport registered for '${transport}'. Register a transport handler to enable real delivery.`,
-  })
+  if (address) {
+    // Shows in development what would be sent
+    console.log(`[digital-workers] Notification not sent (${channel}):`, {
+      to: typeof contact === 'string' ? contact : JSON.stringify(contact),
+      message,
+      priority: options.priority || 'normal',
+      metadata: options.metadata,
+    })
+  }
+  throw new Error(
+    address
+      ? `Not sent: no transport is registered for '${transport}'`
+      : `Not sent: the ${channel} contact has no address`
+  )
 }
 
 /**

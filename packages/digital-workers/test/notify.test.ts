@@ -10,8 +10,8 @@
  * focuses on LLM operations rather than communication channel delivery.
  */
 
-import { describe, it, expect, vi } from 'vitest'
-import { notify } from '../src/index.js'
+import { beforeAll, describe, it, expect, vi } from 'vitest'
+import { notify, registerTransport } from '../src/index.js'
 import type { Worker, WorkerRef, WorkerTeam, WorkerDispatcher, RoleTarget } from '../src/types.js'
 
 // Test fixtures
@@ -53,6 +53,12 @@ const engineering: WorkerTeam = {
     email: 'eng@example.com',
   },
 }
+
+beforeAll(() => {
+  for (const transport of ['slack', 'email', 'sms', 'webhook'] as const) {
+    registerTransport(transport, async () => ({ success: true, transport }))
+  }
+})
 
 describe('notify() - Notification Delivery Primitive', () => {
   describe('Unit Tests (no AI)', () => {
@@ -486,7 +492,7 @@ describe('notify() - Notification Delivery Primitive', () => {
       }
 
       const result = await notify(worker, 'Hello')
-      expect(result.sent).toBe(false)
+      expect(result).toMatchObject({ sent: false, notes: 'no surface' })
     })
 
     it('resolves a Role target to its current filler at dispatch time', async () => {

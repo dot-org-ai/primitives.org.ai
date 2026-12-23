@@ -157,7 +157,8 @@ export interface CascadeRef {
 export interface Resolution {
   /**
    * Action verb: 'approve' | 'reject' | 'answered' | 'decided' | 'reviewed' | 'done'
-   * For 'notify' kind the typical verb is 'acknowledged'.
+   * For 'notify' kind it is 'delivered' once the channel took the message (`resolvedBy` is
+   * then the channel), or 'acknowledged' if the person said that they saw it.
    */
   verb: string
   /** Who resolved it (personId / assignee identifier) */

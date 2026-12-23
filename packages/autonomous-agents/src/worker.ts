@@ -1054,8 +1054,8 @@ export interface AgentApprovePolicy {
 
 /**
  * Handler for a notify delivered to an Agent filler. Receives the message
- * plus the agent for attribution. Default implementation logs via
- * `console.log`.
+ * plus the agent for attribution. If it returns, the message counts
+ * as sent. The default only logs it, and says that nothing was sent.
  */
 export type AgentNotifyHandler = (
   message: string,
@@ -1143,7 +1143,7 @@ export function agentAsWorker(
  * falls back to channel routing.
  *
  * The `notify` verb is always attached for an Agent filler and defaults to a
- * structured `console.log`. Agents have no human-style attention surface, so
+ * structured `console.log`, which does not count as sent. Agents have no human-style attention surface, so
  * notify is intentionally lightweight (no LLM round-trip). Callers wanting an
  * LLM acknowledgement wire their own `notifyHandler`.
  */
@@ -1155,7 +1155,7 @@ function agentDispatcher(
 ): WorkerDispatcher {
   const askOptions = options.askOptions
   const approvePolicy = options.approvePolicy
-  const notifyHandler = options.notifyHandler ?? defaultAgentNotifyHandler
+  const { notifyHandler = defaultAgentNotifyHandler } = options
 
   /**
    * Compose generation options the way `ask` does: agent config defaults, then
@@ -1270,6 +1270,9 @@ function agentDispatcher(
         ...(input.priority !== undefined && { priority: input.priority }),
         ...(input.metadata !== undefined && { metadata: input.metadata }),
       })
+      if (!options.notifyHandler) {
+        return { sent: false, notes: 'no notifyHandler, so the message was only logged' }
+      }
       return { sent: true }
     } catch (err) {
       return {

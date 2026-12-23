@@ -203,6 +203,15 @@ interface DecisionResult {
   jobId: string
 }
 
+/** The JSON object or array in a text, or null if there is none */
+function parseJson(text: string): Record<string, unknown> | null {
+  try {
+    return JSON.parse(text.match(/\{[\s\S]*\}|\[[\s\S]*\]/)?.[0] ?? 'null')
+  } catch {
+    return null
+  }
+}
+
 /**
  * Ask AI options
  */
@@ -653,7 +662,8 @@ export class DigitalWorkersServiceCore extends RpcTarget {
   /**
    * Make a decision between options using AI (stateless action)
    *
-   * Uses the AI binding to evaluate options and make a decision.
+   * Uses the AI binding to evaluate options and make a decision. Throws when there is no
+   * binding, or when the AI fails or gives no valid decision.
    * Does not require a spawned worker.
    *
    * @param options - Decision options including choices and context
@@ -672,9 +682,9 @@ export class DigitalWorkersServiceCore extends RpcTarget {
     // Format options for the prompt
     const optionStrings = choices.map((opt, i) => {
       if (typeof opt === 'string') {
-        return `${i + 1}. ${opt}`
+        return `${i}. ${opt}`
       } else {
-        return `${i + 1}. ${opt.label ?? opt.id ?? JSON.stringify(opt)}`
+        return `${i}. ${opt.label ?? opt.id ?? JSON.stringify(opt)}`
       }
     })
 
@@ -704,63 +714,60 @@ Please respond in the following JSON format:
 
 Respond only with valid JSON.`
 
-    // Call AI
-    let choiceIndex = 0
-    let reasoning = 'Selected based on analysis'
-    let confidence = 0.7
-    let scores: number[] = choices.map(() => 0.5)
-
-    if (this.#env.AI) {
-      try {
-        const result = await this.#env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-          messages: [{ role: 'user', content: prompt }],
-        })
-
-        if (result.response) {
-          // Parse JSON from response
-          const jsonMatch = result.response.match(/\{[\s\S]*\}/)
-          if (jsonMatch) {
-            const parsed = JSON.parse(jsonMatch[0])
-            if (typeof parsed.choice_index === 'number') {
-              choiceIndex = Math.max(0, Math.min(parsed.choice_index, choices.length - 1))
-            }
-            if (typeof parsed.reasoning === 'string') {
-              reasoning = parsed.reasoning
-            }
-            if (typeof parsed.confidence === 'number') {
-              confidence = Math.max(0, Math.min(1, parsed.confidence))
-            }
-            if (Array.isArray(parsed.scores)) {
-              scores = parsed.scores.map((s: unknown) =>
-                typeof s === 'number' ? Math.max(0, Math.min(1, s)) : 0.5
-              )
-            }
-          }
-        }
-      } catch {
-        // Use defaults on error
-      }
+    const reply = parseJson(await this.#askModel('decide()', prompt)) as {
+      choice_index?: unknown
+      reasoning?: unknown
+      confidence?: unknown
+      scores?: unknown
+    } | null
+    const index = reply?.choice_index
+    const choice = typeof index === 'number' ? choices[index] : undefined
+    if (
+      choice === undefined ||
+      typeof reply?.reasoning !== 'string' ||
+      typeof reply.confidence !== 'number'
+    ) {
+      throw new Error('decide() failed: the AI gave no valid decision')
     }
 
-    // Build alternatives
-    const alternatives = choices.map((opt, i) => ({
-      option: opt,
-      score: scores[i] ?? 0.5,
-    }))
+    // A score that the AI did not give is left out
+    const scores: unknown[] = Array.isArray(reply.scores) ? reply.scores : []
+    const alternatives = choices.flatMap((option, i) => {
+      const score = scores[i]
+      return typeof score === 'number' ? [{ option, score: Math.max(0, Math.min(1, score)) }] : []
+    })
 
     return {
-      choice: choices[choiceIndex] ?? choices[0]!,
-      reasoning,
-      confidence,
-      alternatives,
+      choice,
+      reasoning: reply.reasoning,
+      confidence: Math.max(0, Math.min(1, reply.confidence)),
+      ...(alternatives.length > 0 && { alternatives }),
       jobId,
     }
+  }
+
+  /** The text that the AI binding answers. Throws if there is none, never a made-up one. */
+  async #askModel(method: string, prompt: string): Promise<string> {
+    const { AI } = this.#env
+    if (!AI) throw new Error(`${method} failed: the worker has no AI binding named AI`)
+    let response: unknown
+    try {
+      const messages = [{ role: 'user', content: prompt }]
+      ;({ response } = await AI.run('@cf/meta/llama-3.1-8b-instruct', { messages }))
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error)
+      throw new Error(`${method} failed: the AI failed: ${reason}`, { cause: error })
+    }
+    const text = typeof response === 'string' ? response.trim() : ''
+    if (!text) throw new Error(`${method} failed: the AI gave no answer`)
+    return text
   }
 
   /**
    * Ask AI a question (stateless action)
    *
-   * Uses the AI binding to answer questions with optional context and schema.
+   * Uses the AI binding to answer questions with optional context and schema. Throws when
+   * there is no binding, or when the AI fails or its answer to a schema is not JSON.
    * Does not require a spawned worker.
    *
    * @param question - The question to ask
@@ -799,52 +806,12 @@ ${JSON.stringify(schema, null, 2)}
 Respond only with valid JSON.`
     }
 
-    // Default answer
-    let answer = 'I cannot provide an answer at this time.'
+    const answer = await this.#askModel('askAI()', prompt)
 
-    if (this.#env.AI) {
-      try {
-        const result = await this.#env.AI.run('@cf/meta/llama-3.1-8b-instruct', {
-          messages: [{ role: 'user', content: prompt }],
-        })
-
-        if (result.response) {
-          answer = result.response.trim()
-        }
-      } catch {
-        // Use default on error
-      }
-    } else {
-      // Simulate AI response for testing without real AI binding
-      if (schema && 'colors' in schema) {
-        // Structured response for colors schema
-        return { colors: ['red', 'blue', 'yellow'] }
-      }
-      answer = 'Simulated AI response'
-    }
-
-    // Handle structured response
     if (schema) {
-      try {
-        // Try to parse JSON from the answer
-        const jsonMatch = answer.match(/\{[\s\S]*\}|\[[\s\S]*\]/)
-        if (jsonMatch) {
-          return JSON.parse(jsonMatch[0])
-        }
-        // If schema expects colors, try to extract them
-        if ('colors' in schema) {
-          const colorMatches = answer.match(/red|blue|yellow|green|orange|purple|black|white/gi)
-          if (colorMatches && colorMatches.length >= 3) {
-            return { colors: colorMatches.slice(0, 3).map((c: string) => c.toLowerCase()) }
-          }
-          return { colors: ['red', 'blue', 'yellow'] }
-        }
-      } catch {
-        // Return default structured response
-        if ('colors' in schema) {
-          return { colors: ['red', 'blue', 'yellow'] }
-        }
-      }
+      const value = parseJson(answer)
+      if (value === null) throw new Error('askAI() failed: the AI gave no valid JSON')
+      return value
     }
 
     // Handle tracking

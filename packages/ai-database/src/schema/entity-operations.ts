@@ -29,19 +29,19 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
-import { hydrateEntity, resolveReferenceSpec, isPromptField } from './resolve.js'
+import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
   generateContextAwareValue,
   generateNaturalLanguageContent,
-  generateEntity,
   getAIGenerationConfig,
   dropDraftText,
   markPlaceholders,
 } from './cascade.js'
+import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
 import { upsertEntity } from './upsert.js'
-import { resolveBackwardFuzzy, getFuzzyThreshold } from './semantic.js'
+import { resolveBackwardFuzzy, resolveReferenceSpec, getFuzzyThreshold } from './semantic.js'
 import {
   isNotFoundError,
   isEntityExistsError,
@@ -368,7 +368,7 @@ export function createEntityOperations<T>(
     }
 
     const { provider: recorded, undo } = recordWrites(store ?? (await resolveProvider()))
-    const resolved: Record<string, unknown> = { ...draft }
+    const resolved: Record<string, unknown> = { ...draft, $type: typeName }
     const errors: Array<{ field: string; error: string }> = []
 
     delete resolved['$refs']
@@ -382,14 +382,7 @@ export function createEntityOperations<T>(
         if (Array.isArray(refSpec)) {
           const resolvedIds: string[] = []
           for (const spec of refSpec) {
-            const resolvedId = await resolveReferenceSpec(
-              spec,
-              resolved,
-              schema,
-              provider,
-              generateContextAwareValue,
-              generateEntity
-            )
+            const resolvedId = await resolveReferenceSpec(spec, resolved, schema, provider)
             if (resolvedId) {
               resolvedIds.push(resolvedId)
               options?.onResolved?.(fieldName, resolvedId)
@@ -397,14 +390,7 @@ export function createEntityOperations<T>(
           }
           resolved[fieldName] = resolvedIds
         } else {
-          const resolvedId = await resolveReferenceSpec(
-            refSpec,
-            resolved,
-            schema,
-            provider,
-            generateContextAwareValue,
-            generateEntity
-          )
+          const resolvedId = await resolveReferenceSpec(refSpec, resolved, schema, provider)
           if (resolvedId) {
             resolved[fieldName] = resolvedId
             options?.onResolved?.(fieldName, resolvedId)
@@ -482,7 +468,6 @@ export function createEntityOperations<T>(
           }
 
           const backward = await resolveBackwardFuzzy(
-            typeName,
             cleanEntityData(resolved),
             entity,
             schema,
@@ -572,6 +557,7 @@ export function createEntityOperations<T>(
 
             const refSpecs: ReferenceSpec[] = hints.map((hint: unknown) => {
               const generatedText = String(hint)
+              const given = hintValue ? readHint(hint) : undefined
               const spec: ReferenceSpec = {
                 field: fieldName,
                 operator: field.operator!,
@@ -580,6 +566,7 @@ export function createEntityOperations<T>(
                 resolved: false,
                 ...(field.unionTypes !== undefined && { unionTypes: field.unionTypes }),
                 ...(field.prompt !== undefined && { prompt: field.prompt }),
+                ...(given !== undefined && { hint: given }),
                 ...(generatedText !== undefined && { generatedText }),
                 ...(sourceInstructions !== undefined && { sourceInstructions }),
                 ...(threshold !== undefined && { threshold }),
@@ -616,6 +603,7 @@ export function createEntityOperations<T>(
                 data as Record<string, unknown>
               )
             draftData[fieldName] = generatedText
+            const given = readHint(hintValue)
 
             const spec: ReferenceSpec = {
               field: fieldName,
@@ -625,6 +613,7 @@ export function createEntityOperations<T>(
               resolved: false,
               ...(field.unionTypes !== undefined && { unionTypes: field.unionTypes }),
               ...(field.prompt !== undefined && { prompt: field.prompt }),
+              ...(given !== undefined && { hint: given }),
               ...(generatedText !== undefined && { generatedText }),
               ...(sourceInstructions !== undefined && { sourceInstructions }),
               ...(threshold !== undefined && { threshold }),

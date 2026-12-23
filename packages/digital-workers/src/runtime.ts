@@ -14,7 +14,7 @@
  */
 
 import { noopLogger, type Logger } from './logger.js'
-import { checkDelay, dateAfter, startInterval, startTimer } from './delay.js'
+import { checkDelay, dateAfter, startInterval, startTimer, withinTime } from './delay.js'
 import type { Transport, DeliveryResult } from './transports.js'
 import type { WorkerRef } from './types.js'
 import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
@@ -419,7 +419,8 @@ export interface ProcessorConfig {
    * longer, `onComplete` gets the request as it was read before, with the decision added.
    *
    * For a store with `updatePending()`, the check for expired requests logs a call that takes
-   * longer, but waits on.
+   * longer, but waits on. For every store, it logs a `listExpired()` that takes longer, ignores
+   * its answer and asks again at the next interval.
    *
    * `Infinity` or 0 means no limit. The longest limit is 2^31 - 1, almost 25 days.
    */
@@ -1090,11 +1091,13 @@ export class HumanRequestProcessor {
     })
   }
 
-  /** Log an error that no caller can receive. A logger that fails changes nothing. */
+  /** Log an error that no caller can receive. A logger that fails, also later, changes nothing. */
   private report(message: string, error: unknown, meta?: object): void {
     try {
       const cause = error instanceof Error ? error : new Error(String(error))
-      this.logger.error(message, cause, ...(meta ? [meta] : []))
+      const logged: unknown = this.logger.error(message, cause, ...(meta ? [meta] : []))
+      // An async logger. Without this, its failure ends a Node process.
+      Promise.resolve(logged).catch(() => {})
     } catch {
       // There is nowhere else to report it
     }
@@ -1128,9 +1131,11 @@ export class HumanRequestProcessor {
 
       let overdue: HumanRequest[]
       try {
-        overdue = await this.store.listExpired()
+        const limit = this.storeTimeoutMs
+        const message = `The store has not answered for ${limit} ms`
+        overdue = await withinTime(this.store.listExpired(), limit, message)
       } catch (error) {
-        this.report('Could not look for expired requests', error)
+        if (!this.destroyed) this.report('Could not look for expired requests', error)
         return
       }
 

@@ -20,6 +20,7 @@ import type { SimpleSchema } from 'ai-functions'
 import type { Thing, ThingRef } from 'digital-objects'
 import type { ThingRef as SchemaThingRef } from 'schema.org.ai'
 import type { CapabilityTier, CapabilityProfile } from './capability-tiers.js'
+import type { DeliveryOptions } from './transports.js'
 
 // Import consolidated types from @org.ai/types
 import type {
@@ -676,6 +677,10 @@ export interface NotifyActionData extends WorkerActionData {
   action: 'notify'
   message: string
   priority?: 'low' | 'normal' | 'high' | 'urgent'
+  /** See `NotifyOptions` */
+  fallback?: boolean
+  /** See `NotifyOptions` */
+  timeout?: number
 }
 
 /**
@@ -696,6 +701,7 @@ export interface AskActionData extends WorkerActionData {
   action: 'ask'
   question: string
   schema?: SimpleSchema
+  context?: Record<string, unknown>
   timeout?: number
 }
 
@@ -705,8 +711,8 @@ export interface AskActionData extends WorkerActionData {
  * @example
  * ```ts
  * const result = await $.do('Worker.approve', {
- *   actor: manager,
- *   object: expense,
+ *   actor: system,
+ *   object: manager,
  *   request: 'Expense: $500 for AWS',
  *   via: 'slack',
  * })
@@ -723,10 +729,13 @@ export interface ApproveActionData extends WorkerActionData {
 /**
  * Decide action data
  *
+ * If `object` is text, it names the subject, and the AI decides. If it is a worker, that
+ * worker decides.
+ *
  * @example
  * ```ts
  * const decision = await $.do('Worker.decide', {
- *   actor: alice,
+ *   actor: 'ai',
  *   object: 'technology choice',
  *   options: ['React', 'Vue', 'Svelte'],
  *   criteria: ['DX', 'Performance', 'Ecosystem'],
@@ -738,17 +747,18 @@ export interface DecideActionData extends WorkerActionData {
   options: unknown[]
   context?: string | Record<string, unknown>
   criteria?: string[]
+  includeReasoning?: boolean
 }
 
 /**
- * Do action data - execute a task
+ * Do action data - give a task to the worker in `object`, which needs a `do` dispatcher
  *
  * @example
  * ```ts
  * const result = await $.do('Worker.do', {
- *   actor: deployBot,
- *   object: 'production',
- *   instruction: 'Deploy v2.1.0',
+ *   actor: system,
+ *   object: deployBot,
+ *   instruction: 'Deploy v2.1.0 to production',
  * })
  * ```
  */
@@ -756,6 +766,7 @@ export interface DoActionData extends WorkerActionData {
   action: 'do'
   instruction: string
   timeout?: number
+  /** @deprecated Has no effect. A repeat could do half-finished work twice. */
   maxRetries?: number
 }
 
@@ -777,27 +788,45 @@ export interface NotifyResult {
     status: 'sent' | 'delivered' | 'failed'
     error?: string
   }>
+  /** What the `notify` dispatcher of the worker says about it, such as why nothing was sent */
+  notes?: string
+}
+
+/**
+ * What is known about a request that nobody has answered yet
+ */
+export interface PendingRequest {
+  /** Whether a transport accepted it. If not, nobody will see it. */
+  sent: boolean
+  /** The ID that the transport sent with it, to match the answer when that arrives */
+  requestId?: string
 }
 
 /**
  * Ask result
  */
 export interface AskResult<T = string> {
+  /** Only an answer if there is no `pending` */
   answer: T
   answeredBy?: WorkerRef
   answeredAt?: Date
   via?: ContactChannel
+  /** Set when nobody has answered yet, as on a channel such as Slack or email */
+  pending?: PendingRequest
 }
 
 /**
  * Approve result
  */
 export interface ApprovalResult {
+  /** Without `pending`, `false` is a refusal. With it, nobody has decided. */
   approved: boolean
   approvedBy?: WorkerRef
   approvedAt?: Date
   notes?: string
   via?: ContactChannel
+  /** Set when nobody has decided yet, as on a channel such as Slack or email */
+  pending?: PendingRequest
 }
 
 /**
@@ -937,7 +966,7 @@ export interface WorkerContext {
   notify(
     target: Worker | Team | WorkerRef | string,
     message: string,
-    options?: NotifyOptions
+    options?: NotifyOptions & DeliveryOptions
   ): Promise<NotifyResult>
 
   /**
@@ -946,7 +975,7 @@ export interface WorkerContext {
   ask<T = string>(
     target: Worker | Team | WorkerRef | string,
     question: string,
-    options?: AskOptions
+    options?: AskOptions & DeliveryOptions
   ): Promise<AskResult<T>>
 
   /**
@@ -955,7 +984,7 @@ export interface WorkerContext {
   approve(
     request: string,
     target: Worker | Team | WorkerRef | string,
-    options?: ApproveOptions
+    options?: ApproveOptions & DeliveryOptions
   ): Promise<ApprovalResult>
 
   /**

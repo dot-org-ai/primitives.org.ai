@@ -30,6 +30,7 @@ import {
 import type { DBProvider } from '../src/schema/provider.js'
 import { recordWrites } from '../src/schema/recorded-writes.js'
 import { filtersActions } from './action-filters.js'
+import { linksEqualText } from './exact-references.js'
 import { createProviderComplianceSuite } from './provider-compliance-suite.js'
 import { sortsRecords } from './sort-order.js'
 
@@ -275,6 +276,13 @@ function createQueryParitySuite(
   })
 
   it('sorts as every provider does', () => sortsRecords(open()))
+
+  it('links equal text only', async () => {
+    const provider = open()
+    await linksEqualText(provider, (type, rows) =>
+      provider.commitBatch({ things: rows.map((row) => ({ ...row, type })) })
+    )
+  }, 60_000)
 
   it('filters actions by status and role as every provider does', async () => {
     const provider = open()

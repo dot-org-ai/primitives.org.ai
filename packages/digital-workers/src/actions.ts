@@ -13,12 +13,15 @@
 
 import type { WorkflowContext } from 'ai-workflows'
 import type { DollarExtension } from '@org.ai/types'
-import { generateRequestId } from './utils/id.js'
+import { ask as askWorker } from './ask.js'
+import { approve as requestApproval } from './approve.js'
+import { decide as decideBy } from './decide.js'
+import { doTask } from './do.js'
+import { sendNotification, unreachable } from './notify.js'
+import type { DeliveryOptions } from './transports.js'
 import type {
   WorkerRef,
   ActionTarget,
-  ContactChannel,
-  Contacts,
   NotifyActionData,
   AskActionData,
   ApproveActionData,
@@ -33,6 +36,8 @@ import type {
   AskOptions,
   ApproveOptions,
   DecideOptions,
+  RoleTarget,
+  Worker,
   WorkerContext,
 } from './types.js'
 
@@ -42,225 +47,122 @@ import type {
 
 /**
  * Handle Worker.notify action
+ *
+ * @throws When no transport can reach the target
  */
 export async function handleNotify(
-  data: NotifyActionData,
+  data: NotifyActionData & DeliveryOptions,
   $: WorkflowContext
 ): Promise<NotifyResult> {
-  const { object: target, message, via, priority = 'normal' } = data
-
-  // Resolve target to get contacts
-  const { contacts, recipients } = resolveTarget(target)
-
-  // Determine which channels to use
-  const channels = resolveChannels(via, contacts, priority)
-
-  if (channels.length === 0) {
-    return {
-      sent: false,
-      via: [],
-      sentAt: new Date(),
-      messageId: generateId('msg'),
-    }
-  }
-
-  // Send to each channel
-  const delivery = await Promise.all(
-    channels.map(async (channel) => {
-      try {
-        await sendToChannel(channel, message, contacts, { priority })
-        return { channel, status: 'sent' as const }
-      } catch (error) {
-        return {
-          channel,
-          status: 'failed' as const,
-          error: error instanceof Error ? error.message : 'Unknown error',
-        }
-      }
-    })
-  )
-
-  const sent = delivery.some((d) => d.status === 'sent')
-  const result: NotifyResult = {
-    sent,
-    via: channels,
-    recipients,
-    sentAt: new Date(),
-    messageId: generateId('msg'),
-    delivery,
-  }
-
-  // Emit result event
-  if (sent) {
-    await $.send('Worker.notified', { ...data, result })
-  }
-
+  const { object: target, message, ...options } = data
+  const result = await notify(target, message, options)
+  if (result.sent) await announce($, 'Worker.notified', data, result)
   return result
 }
 
 /**
  * Handle Worker.ask action
+ *
+ * On a channel such as Slack, the result has `pending` and no answer, and no event follows.
+ *
+ * @throws When no transport can reach the target
  */
 export async function handleAsk<T = string>(
-  data: AskActionData,
+  data: AskActionData & DeliveryOptions,
   $: WorkflowContext
 ): Promise<AskResult<T>> {
-  const { object: target, question, via, schema, timeout } = data
-
-  // Resolve target
-  const { contacts, recipients } = resolveTarget(target)
-  const recipient = recipients[0]
-
-  // Determine channel
-  const channel = resolveChannel(via, contacts)
-
-  if (!channel) {
-    throw new Error('No valid channel available for ask action')
-  }
-
-  // Send question and wait for response
-  const answer = await sendQuestion<T>(channel, question, contacts, {
-    ...(schema !== undefined && { schema }),
-    ...(timeout !== undefined && { timeout }),
-  })
-
-  const result: AskResult<T> = {
-    answer,
-    ...(recipient !== undefined && { answeredBy: recipient }),
-    answeredAt: new Date(),
-    via: channel,
-  }
-
-  // Emit result event
-  await $.send('Worker.answered', { ...data, result })
-
+  const { object: target, question, ...options } = data
+  const result = await ask<T>(target, question, options)
+  if (!result.pending) await announce($, 'Worker.answered', data, result)
   return result
 }
 
 /**
  * Handle Worker.approve action
+ *
+ * On a channel such as Slack, the result has `pending` and no approver, and no event follows.
+ *
+ * @throws When no transport can reach the target
  */
 export async function handleApprove(
-  data: ApproveActionData,
+  data: ApproveActionData & DeliveryOptions,
   $: WorkflowContext
 ): Promise<ApprovalResult> {
-  const { object: target, request, via, context, timeout, escalate } = data
-
-  // Resolve target
-  const { contacts, recipients } = resolveTarget(target)
-  const approver = recipients[0]
-
-  // Determine channel
-  const channel = resolveChannel(via, contacts)
-
-  if (!channel) {
-    throw new Error('No valid channel available for approve action')
+  const { object: target, request, ...options } = data
+  const result = await approve(request, target, options)
+  if (!result.pending) {
+    await announce($, result.approved ? 'Worker.approved' : 'Worker.rejected', data, result)
   }
-
-  // Send approval request and wait for response
-  const response = await sendApprovalRequest(channel, request, contacts, {
-    ...(context !== undefined && { context }),
-    ...(timeout !== undefined && { timeout }),
-    ...(escalate !== undefined && { escalate }),
-  })
-
-  const result: ApprovalResult = {
-    approved: response.approved,
-    ...(approver !== undefined && { approvedBy: approver }),
-    approvedAt: new Date(),
-    ...(response.notes !== undefined && { notes: response.notes }),
-    via: channel,
-  }
-
-  // Emit result event
-  await $.send(result.approved ? 'Worker.approved' : 'Worker.rejected', { ...data, result })
-
   return result
 }
 
 /**
  * Handle Worker.decide action
+ *
+ * @throws When the target is a worker that cannot decide. The AI never decides in its place.
  */
 export async function handleDecide<T = string>(
   data: DecideActionData,
   $: WorkflowContext
 ): Promise<DecideResult<T>> {
-  const { options, context, criteria } = data
-
-  // Use AI to make decision
-  const result = await makeDecision<T>(options as T[], context, criteria)
-
-  // Emit result event
-  await $.send('Worker.decided', { ...data, result })
-
+  const { object, ...rest } = data
+  const options = rest as DecideOptions<T>
+  let result: DecideResult<T>
+  if (typeof object === 'string') {
+    result = await decide(options)
+  } else {
+    const worker = await resolveWorker(object)
+    if (!dispatcherOf(worker)?.decide) {
+      throw new Error(`Worker '${object.id}' cannot decide: it has no \`decide\` dispatcher.`)
+    }
+    needOption(options)
+    result = await decideBy(worker, options)
+  }
+  await announce($, 'Worker.decided', data, result)
   return result
 }
 
 /**
  * Handle Worker.do action
+ *
+ * The task is given to the worker once, because a repeat could do half-finished work twice.
+ *
+ * @throws When the target cannot do tasks. A language model alone would only describe the work.
  */
 export async function handleDo<T = unknown>(
   data: DoActionData,
   $: WorkflowContext
 ): Promise<DoResult<T>> {
-  const { object: target, instruction, timeout, maxRetries = 3 } = data
-
-  const startTime = Date.now()
-  const steps: DoResult<T>['steps'] = []
-
-  let lastError: Error | undefined
-  let result: T | undefined
-
-  // Retry loop
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    try {
-      steps.push({
-        action: attempt === 0 ? 'start' : `retry_${attempt}`,
-        result: { instruction },
-        timestamp: new Date(),
-      })
-
-      // Execute the task (this would integrate with agent execution)
-      result = await executeTask<T>(target, instruction, {
-        ...(timeout !== undefined && { timeout }),
-      })
-
-      steps.push({
-        action: 'complete',
-        result,
-        timestamp: new Date(),
-      })
-
-      const doResult: DoResult<T> = {
-        result: result as T,
-        success: true,
-        duration: Date.now() - startTime,
-        steps,
-      }
-
-      await $.send('Worker.done', { ...data, result: doResult })
-      return doResult
-    } catch (error) {
-      lastError = error instanceof Error ? error : new Error(String(error))
-      steps.push({
-        action: 'error',
-        result: { error: lastError.message, attempt },
-        timestamp: new Date(),
-      })
-    }
+  const { object, instruction, timeout } = data
+  const worker = await resolveWorker(object)
+  if (!dispatcherOf(worker)?.do) {
+    const id = typeof object === 'string' ? object : object.id
+    throw new Error(`'${id}' cannot do tasks: it has no \`do\` dispatcher. Nothing was done.`)
   }
+  const result = await doTask<T>(worker, instruction, { ...(timeout !== undefined && { timeout }) })
+  await announce($, result.success ? 'Worker.done' : 'Worker.failed', data, result)
+  return result
+}
 
-  // All retries failed
-  const failResult: DoResult<T> = {
-    result: undefined as T,
-    success: false,
-    ...(lastError !== undefined && { error: lastError.message }),
-    duration: Date.now() - startTime,
-    steps,
+/**
+ * Send the event of an action that has happened. If that fails, the action still succeeds,
+ * because a caller that tries again would ask the person twice.
+ */
+async function announce(
+  $: WorkflowContext,
+  event: string,
+  data: object,
+  result: unknown
+): Promise<void> {
+  // An event may be stored, and functions cannot be
+  const { transports: _transports, ...details } = data as DeliveryOptions
+  try {
+    await $.send(event, { ...details, result })
+  } catch (error) {
+    $.log(`[digital-workers] Could not send ${event}`, {
+      error: error instanceof Error ? error.message : String(error),
+    })
   }
-
-  await $.send('Worker.failed', { ...data, result: failResult })
-  return failResult
 }
 
 // ============================================================================
@@ -288,7 +190,7 @@ function workerMembers($: Pick<WorkflowContext, 'do'>): WorkerContext {
     async notify(
       target: ActionTarget,
       message: string,
-      options: NotifyOptions = {}
+      options: NotifyOptions & DeliveryOptions = {}
     ): Promise<NotifyResult> {
       // Workflow handler returns NotifyResult; $.do passes through the result
       return $.do<NotifyResult>('Worker.notify', {
@@ -303,7 +205,7 @@ function workerMembers($: Pick<WorkflowContext, 'do'>): WorkerContext {
     async ask<T = string>(
       target: ActionTarget,
       question: string,
-      options: AskOptions = {}
+      options: AskOptions & DeliveryOptions = {}
     ): Promise<AskResult<T>> {
       return $.do<AskResult<T>>('Worker.ask', {
         actor: 'system',
@@ -317,7 +219,7 @@ function workerMembers($: Pick<WorkflowContext, 'do'>): WorkerContext {
     async approve(
       request: string,
       target: ActionTarget,
-      options: ApproveOptions = {}
+      options: ApproveOptions & DeliveryOptions = {}
     ): Promise<ApprovalResult> {
       // Convert ActionTarget to a suitable actor reference
       const actor: string | WorkerRef =
@@ -366,7 +268,8 @@ function workerMembers($: Pick<WorkflowContext, 'do'>): WorkerContext {
  *
  *   $.on.Expense.submitted<Expense>(async (expense, $) => {
  *     const approval = await $.approve(expense.description, manager, { via: 'slack' })
- *     if (approval.approved) await $.notify(expense.submitter, 'Approved')
+ *     if (approval.pending) return // Sent. Nobody has decided yet.
+ *     await $.notify(expense.submitter, approval.approved ? 'Approved' : 'Rejected')
  *   })
  * })
  * ```
@@ -383,226 +286,79 @@ export const workers: DollarExtension<WorkerContext, WorkflowContext> = {
 
 /**
  * Send a notification (standalone, non-durable)
+ *
+ * @throws When no transport can reach the target. `notify()` of this package
+ *   returns `sent: false` instead.
  */
 export async function notify(
   target: ActionTarget,
   message: string,
-  options: NotifyOptions = {}
+  options: NotifyOptions & DeliveryOptions = {}
 ): Promise<NotifyResult> {
-  const { contacts, recipients } = resolveTarget(target)
-  const channels = resolveChannels(options.via, contacts, options.priority || 'normal')
-
-  if (channels.length === 0) {
-    return { sent: false, via: [], messageId: generateId('msg') }
-  }
-
-  const delivery = await Promise.all(
-    channels.map(async (channel) => {
-      try {
-        await sendToChannel(channel, message, contacts, {
-          ...(options.priority !== undefined && { priority: options.priority }),
-        })
-        return { channel, status: 'sent' as const }
-      } catch (error) {
-        return { channel, status: 'failed' as const, error: String(error) }
-      }
-    })
-  )
-
-  return {
-    sent: delivery.some((d) => d.status === 'sent'),
-    via: channels,
-    recipients,
-    sentAt: new Date(),
-    messageId: generateId('msg'),
-    delivery,
-  }
+  return sendNotification(target, message, options, true)
 }
 
 /**
  * Ask a question (standalone, non-durable)
+ *
+ * On a channel such as Slack, this returns when the question is sent. The result then has
+ * `pending`, `answer` is `undefined`, and nobody is named.
+ *
+ * @throws When no transport can reach the target
  */
 export async function ask<T = string>(
   target: ActionTarget,
   question: string,
-  options: AskOptions = {}
+  options: AskOptions & DeliveryOptions = {}
 ): Promise<AskResult<T>> {
-  const { contacts, recipients } = resolveTarget(target)
-  const channel = resolveChannel(options.via, contacts)
-
-  if (!channel) {
-    throw new Error('No valid channel available')
-  }
-
-  const answer = await sendQuestion<T>(channel, question, contacts, options)
-
-  return {
-    answer,
-    ...(recipients[0] !== undefined && { answeredBy: recipients[0] }),
-    answeredAt: new Date(),
-    via: channel,
-  }
+  const result = await askWorker<T>(target, question, options)
+  const { pending, via } = result
+  if (!pending) return result
+  if (!pending.sent) throw new Error(unreachable('ask', target, via ? [via] : []))
+  return { answer: undefined as T, pending, ...(via && { via }) }
 }
 
 /**
  * Request approval (standalone, non-durable)
+ *
+ * On a channel such as Slack, this returns when the request is sent. The result then has
+ * `pending`, `approved` is `false`, and nobody is named.
+ *
+ * @throws When no transport can reach the target
  */
 export async function approve(
   request: string,
   target: ActionTarget,
-  options: ApproveOptions = {}
+  options: ApproveOptions & DeliveryOptions = {}
 ): Promise<ApprovalResult> {
-  const { contacts, recipients } = resolveTarget(target)
-  const channel = resolveChannel(options.via, contacts)
-
-  if (!channel) {
-    throw new Error('No valid channel available')
-  }
-
-  const response = await sendApprovalRequest(channel, request, contacts, options)
-
-  return {
-    approved: response.approved,
-    ...(recipients[0] !== undefined && { approvedBy: recipients[0] }),
-    approvedAt: new Date(),
-    ...(response.notes !== undefined && { notes: response.notes }),
-    via: channel,
-  }
+  const result = await requestApproval(request, target, options)
+  const { pending, via, notes } = result
+  if (!pending) return result
+  if (!pending.sent) throw new Error(unreachable('get approval from', target, via ? [via] : []))
+  return { approved: false, pending, ...(notes && { notes }), ...(via && { via }) }
 }
 
 /**
- * Make a decision (standalone, non-durable)
+ * Make a decision with the AI (standalone, non-durable)
  */
 export async function decide<T = string>(options: DecideOptions<T>): Promise<DecideResult<T>> {
-  return makeDecision(options.options, options.context, options.criteria)
+  needOption(options)
+  return decideBy(options)
 }
 
 // ============================================================================
 // Internal Helpers
 // ============================================================================
 
-function resolveTarget(target: ActionTarget): {
-  contacts: Contacts
-  recipients: WorkerRef[]
-} {
-  if (typeof target === 'string') {
-    return { contacts: {}, recipients: [{ id: target }] }
-  }
-
-  if ('contacts' in target) {
-    const recipients: WorkerRef[] =
-      'members' in target
-        ? target.members
-        : [{ id: target.id, type: target.type, name: target.name }]
-    return { contacts: target.contacts, recipients }
-  }
-
-  return { contacts: {}, recipients: [target] }
+function needOption({ options }: Pick<DecideOptions<unknown>, 'options'>): void {
+  if (options.length === 0) throw new Error('At least one option is required for a decision')
 }
 
-function resolveChannels(
-  via: ContactChannel | ContactChannel[] | undefined,
-  contacts: Contacts,
-  priority: string
-): ContactChannel[] {
-  if (via) {
-    const requested = Array.isArray(via) ? via : [via]
-    return requested.filter((c) => contacts[c] !== undefined)
-  }
-
-  const available = Object.keys(contacts) as ContactChannel[]
-  if (available.length === 0) return []
-
-  const firstChannel = available[0]
-  if (!firstChannel) return []
-
-  if (priority === 'urgent') {
-    const urgentChannels: ContactChannel[] = ['slack', 'sms', 'phone']
-    const urgent = available.filter((c) => urgentChannels.includes(c))
-    return urgent.length > 0 ? urgent : [firstChannel]
-  }
-
-  return [firstChannel]
+/** The worker that fills a role now, or the target itself */
+async function resolveWorker(target: ActionTarget | RoleTarget): Promise<ActionTarget> {
+  return typeof target === 'object' && 'resolveWorker' in target ? target.resolveWorker() : target
 }
 
-function resolveChannel(
-  via: ContactChannel | ContactChannel[] | undefined,
-  contacts: Contacts
-): ContactChannel | null {
-  if (via) {
-    const channel = Array.isArray(via) ? via[0] : via
-    if (channel && contacts[channel] !== undefined) return channel
-  }
-  const available = Object.keys(contacts) as ContactChannel[]
-  const first = available[0]
-  return first ?? null
-}
-
-async function sendToChannel(
-  _channel: ContactChannel,
-  _message: string,
-  _contacts: Contacts,
-  _options: { priority?: string }
-): Promise<void> {
-  // In a real implementation, this would send via Slack API, SendGrid, Twilio, etc.
-  await new Promise((resolve) => setTimeout(resolve, 10))
-}
-
-async function sendQuestion<T>(
-  _channel: ContactChannel,
-  _question: string,
-  _contacts: Contacts,
-  _options: { schema?: unknown; timeout?: number }
-): Promise<T> {
-  // In a real implementation, this would send the question and wait for response
-  await new Promise((resolve) => setTimeout(resolve, 10))
-  return 'Pending response...' as T
-}
-
-async function sendApprovalRequest(
-  _channel: ContactChannel,
-  _request: string,
-  _contacts: Contacts,
-  _options: { context?: unknown; timeout?: number; escalate?: boolean }
-): Promise<{ approved: boolean; notes?: string }> {
-  // In a real implementation, this would send approval request and wait
-  await new Promise((resolve) => setTimeout(resolve, 10))
-  return { approved: false, notes: 'Pending approval...' }
-}
-
-async function makeDecision<T>(
-  options: T[],
-  _context?: string | Record<string, unknown>,
-  _criteria?: string[]
-): Promise<DecideResult<T>> {
-  if (options.length === 0) {
-    throw new Error('At least one option is required for a decision')
-  }
-
-  // In a real implementation, this would use AI to make a decision
-  // For now, return first option with mock data
-  const choice = options[0] as T
-  return {
-    choice,
-    reasoning: 'Decision pending...',
-    confidence: 0.5,
-    alternatives: options.slice(1).map((opt, i) => ({
-      option: opt,
-      score: 50 - i * 10,
-    })),
-  }
-}
-
-async function executeTask<T>(
-  target: ActionTarget,
-  instruction: string,
-  _options: { timeout?: number }
-): Promise<T> {
-  // In a real implementation, this would execute the task via the target worker
-  await new Promise((resolve) => setTimeout(resolve, 10))
-  return { completed: true, instruction } as T
-}
-
-function generateId(prefix: string): string {
-  return generateRequestId(prefix)
+function dispatcherOf(target: ActionTarget): Worker['dispatch'] {
+  return typeof target === 'object' && 'dispatch' in target ? target.dispatch : undefined
 }

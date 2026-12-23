@@ -9,7 +9,7 @@
  *                 (`tools` + `maxSteps`) — round 7. Tools are looked up in
  *                 the `digital-tools` registry by `toolPermissions` name.
  *                 `modelHint` is honoured on the FunctionRef (round 8).
- *   - Code:       inline handler (or stubs an ActionRef indirection).
+ *   - Code:       inline handler. An `ActionRef` fails the invocation.
  *   - Human:      real clarification gating via {@link ClarificationInbox}
  *                 — emits `clarification-needed`, awaits the matching
  *                 {@link ClarificationResponse} from the handle (round 8),
@@ -35,7 +35,6 @@ import { generateObject, generateText } from 'ai-functions'
 import { z, type ZodTypeAny } from 'zod'
 
 import type { Money } from 'business-as-code/finance'
-import type { ActionRef } from 'digital-objects'
 import { getTool, type AnyTool, type FunctionRef, type ToolParameter } from 'digital-tools'
 
 import type { ServiceInstance } from '../service.js'
@@ -84,8 +83,8 @@ export interface RunCascadeOpts<TIn, TOut> {
  *
  * Round-8 dispatch matrix:
  *
- *   - `code`        — calls the inline `handler` (or stubs through an
- *                     {@link ActionRef}); zero-cost emission.
+ *   - `code`        — calls the inline `handler`; zero-cost emission. An
+ *                     `ActionRef` handler fails the invocation.
  *   - `generative`  — real `ai-functions.generateObject` call against the
  *                     declared `modelHint` (or the runtime default), with
  *                     the Service's `schema.output` for the LAST generative
@@ -307,9 +306,8 @@ export async function runCascade<TIn, TOut>(opts: RunCascadeOpts<TIn, TOut>): Pr
 // ============================================================================
 
 /**
- * Code Function — invoke the inline handler when present; if `handler` is an
- * {@link ActionRef} string, stub for now (the digital-objects Action registry
- * dispatch lands later).
+ * Code Function — invoke the inline handler. An `ActionRef` string is refused,
+ * because nothing here can run the action yet.
  */
 async function runCodeStep(
   fn: Extract<FunctionRef, { kind: 'code' }>,
@@ -323,10 +321,10 @@ async function runCodeStep(
     const fnHandler = handler as (input: unknown) => unknown | Promise<unknown>
     return await fnHandler(carry)
   }
-  // ActionRef indirection — stub. Round 7 will look up the registered
-  // Action in `digital-objects` and dispatch.
-  void (handler as ActionRef)
-  return carry
+  // Passing the input on would deliver it as the result of work that nobody did
+  throw new Error(
+    `Code step '${fn.name}' names the action '${handler}', which is not supported. Give a function as its handler.`
+  )
 }
 
 /**

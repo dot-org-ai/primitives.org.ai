@@ -288,6 +288,22 @@ describe('with generation turned off', () => {
     expect(await provider.list('Author')).toMatchObject([{ $placeholderFields: ['name'] }])
   })
 
+  it('fills a list field of a required reference with a list', async () => {
+    await open(Post, false).Post.create({ title: 'Hello' })
+    expect(await provider.list('Author')).toMatchObject([{ tags: [expect.any(String)] }])
+  })
+
+  it('fills the prompt fields of a record that a fuzzy reference creates', async () => {
+    const db = open(
+      { Post: { title: 'string', topics: ['~>Topic'] }, Topic: { about: 'What is it about?' } },
+      false
+    )
+    await db.Post.create({ title: 'Hello', topicsHint: ['Gardening'] })
+    expect(await provider.list('Topic')).toMatchObject([
+      { about: expect.any(String), $placeholderFields: ['about'] },
+    ])
+  })
+
   it('marks cascaded records', async () => {
     await open(Company, false).Company.create('c', { name: 'Acme' }, { cascade: true })
     expect(await provider.list('Team')).toMatchObject([{ $placeholderFields: ['name'] }])
@@ -319,6 +335,13 @@ describe('standalone entity operations', () => {
     configureAIGeneration({ enabled: false })
     await operations().create({ title: 'Hello' })
     expect(await provider.list('Editor')).toMatchObject([{ $placeholderFields: ['name'] }])
+  })
+
+  it('asks the model for the references of a draft', async () => {
+    setProvider(provider)
+    const draft = await operations().draft!({ title: 'Hello' })
+    await operations().resolve!(draft)
+    expect(await provider.list('Editor')).toMatchObject([{ name: 'model name' }])
   })
 })
 

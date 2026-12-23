@@ -1,8 +1,7 @@
 /**
  * Cascade Generation Logic
  *
- * Contains context-aware value generation, entity generation,
- * and forward exact/fuzzy resolution functions.
+ * Contains context-aware value generation and entity generation.
  *
  * @packageDocumentation
  */
@@ -13,12 +12,7 @@ import { AIGenerationError } from '../errors.js'
 import type { DBProvider } from './provider.js'
 import { refuseRequiredCycle } from './required-cycle.js'
 import type { AIGenerationConfig } from './types.js'
-import {
-  resolveNestedPending,
-  prefetchContext,
-  resolveInstructions,
-  isPromptField,
-} from './resolve.js'
+import { prefetchContext, resolveInstructions, isPromptField } from './resolve.js'
 import { PlaceholderValueGenerator } from './value-generators/index.js'
 import type { ValueGenerator } from './value-generators/types.js'
 
@@ -814,154 +808,6 @@ export async function generateEntity(
   // Process relation fields using shared helper
   await processRelationFields(data, entity, type, context, schema, _depth, injectedConfig)
   return data
-}
-
-// =============================================================================
-// Forward Exact Resolution
-// =============================================================================
-
-/**
- * Resolve forward exact (->) fields by auto-generating related entities
- *
- * When creating an entity with a -> field, if no value is provided,
- * we auto-generate the related entity and link it.
- *
- * Returns resolved data and pending relationships that need to be created
- * after the parent entity is created (for array fields).
- *
- * @param parentId - Pre-generated ID of the parent entity, so generated children
- *                   can set backward references to it
- */
-export async function resolveForwardExact(
-  typeName: string,
-  data: Record<string, unknown>,
-  entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider,
-  parentId: string
-): Promise<{
-  data: Record<string, unknown>
-  pendingRelations: Array<{ fieldName: string; targetType: string; targetId: string }>
-}> {
-  const resolved = { ...data }
-  const pendingRelations: Array<{ fieldName: string; targetType: string; targetId: string }> = []
-
-  for (const [fieldName, field] of entity.fields) {
-    if (field.operator === '->' && field.direction === 'forward') {
-      // Skip if value already provided
-      if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        // If value is provided for array field, we still need to create relationships
-        if (field.isArray && Array.isArray(resolved[fieldName])) {
-          const ids = resolved[fieldName] as string[]
-          for (const targetId of ids) {
-            pendingRelations.push({ fieldName, targetType: field.relatedType!, targetId })
-          }
-        }
-        continue
-      }
-
-      // Skip optional fields - they shouldn't auto-generate
-      if (field.isOptional) continue
-
-      if (field.isArray) {
-        // Forward array relation - check if we should auto-generate
-        // For union types, use the first union type as the generation target
-        const generateType =
-          field.unionTypes && field.unionTypes.length > 0
-            ? field.unionTypes[0]!
-            : field.relatedType!
-        const relatedEntity = schema.entities.get(generateType)
-        if (!relatedEntity) continue
-
-        // Check if related entity has a backward ref to this type (symmetric relationship)
-        let hasBackwardRef = false
-        for (const [, relField] of relatedEntity.fields) {
-          if (
-            relField.isRelation &&
-            relField.relatedType === typeName &&
-            relField.direction === 'backward'
-          ) {
-            hasBackwardRef = true
-            break
-          }
-        }
-
-        // Check if related entity has required non-relation fields
-        let hasRequiredScalarFields = false
-        for (const [, relField] of relatedEntity.fields) {
-          if (!relField.isRelation && !relField.isOptional) {
-            hasRequiredScalarFields = true
-            break
-          }
-        }
-
-        // Decide whether to auto-generate:
-        // - If there's a symmetric backward ref AND required scalars, skip (prevents duplicates)
-        // - Otherwise, generate if the related entity can be meaningfully generated
-        // - For union types, always allow generation (we have explicit type to generate)
-        const hasUnionTypes = field.unionTypes && field.unionTypes.length > 0
-        const shouldSkip = hasBackwardRef && hasRequiredScalarFields && !hasUnionTypes
-        const canGenerate =
-          !shouldSkip &&
-          (hasBackwardRef || // Symmetric ref without required scalars
-            field.prompt || // Has a generation prompt
-            !hasRequiredScalarFields || // No required fields to worry about
-            hasUnionTypes) // Union types should generate the first type
-
-        if (!canGenerate) continue
-
-        const generated = await generateEntity(
-          generateType,
-          field.prompt,
-          { parent: typeName, parentData: data, parentId },
-          schema
-        )
-
-        // Resolve any pending nested relations in the generated data
-        const resolvedGenerated = await resolveNestedPending(
-          generated,
-          relatedEntity,
-          schema,
-          provider
-        )
-        const created = await provider.create(generateType, undefined, {
-          ...resolvedGenerated,
-          $matchedType: generateType,
-        })
-        resolved[fieldName] = [created['$id']]
-        resolved[`${fieldName}$matchedType`] = generateType
-
-        // Queue relationship creation for after parent entity is created
-        pendingRelations.push({
-          fieldName,
-          targetType: generateType,
-          targetId: created['$id'] as string,
-        })
-      } else {
-        // Single non-optional forward relation - generate the related entity
-        const generated = await generateEntity(
-          field.relatedType!,
-          field.prompt,
-          { parent: typeName, parentData: data, parentId },
-          schema
-        )
-
-        // Resolve any pending nested relations in the generated data
-        const relatedEntity = schema.entities.get(field.relatedType!)
-        if (relatedEntity) {
-          const resolvedGenerated = await resolveNestedPending(
-            generated,
-            relatedEntity,
-            schema,
-            provider
-          )
-          const created = await provider.create(field.relatedType!, undefined, resolvedGenerated)
-          resolved[fieldName] = created['$id']
-        }
-      }
-    }
-  }
-  return { data: resolved, pendingRelations }
 }
 
 // =============================================================================
