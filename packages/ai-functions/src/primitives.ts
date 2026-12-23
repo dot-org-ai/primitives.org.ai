@@ -228,16 +228,20 @@ async function generateListsContent(
     ...(options.temperature !== undefined && { temperature: options.temperature }),
     ...(options.maxTokens !== undefined && { maxTokens: options.maxTokens }),
   })
-  const obj = result.object as { categories: string[]; data: string }
+  const { data } = result.object as { data: string }
+  let lists: unknown
   try {
-    return JSON.parse(obj.data) as Record<string, string[]>
+    lists = JSON.parse(data)
   } catch {
-    const lists: Record<string, string[]> = {}
-    for (const cat of obj.categories || []) {
-      lists[cat] = []
-    }
-    return lists
+    // Reported below
   }
+  const isLists =
+    typeof lists === 'object' &&
+    lists !== null &&
+    !Array.isArray(lists) &&
+    Object.values(lists).every(Array.isArray)
+  if (!isLists) throw new Error(`The model gave no lists in JSON, but: ${data.slice(0, 200)}`)
+  return lists as Record<string, string[]>
 }
 
 async function generateBooleanContent(
