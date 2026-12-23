@@ -565,6 +565,7 @@ This is for you if you use version 0.1.0.
 | `listChannels(`, `listMembers(`, `listEvents(`, `findAvailability(` of Slack and Google Calendar                         | **Next:** They throw if the service refuses. They gave an empty list.                                                                                                                              |
 | `price`, `total`, `subtotal`, `tax`, `shipping`, `totalSpent`, `ordersCount` of Shopify                                  | **Next:** They can be missing. They were 0 when Shopify gave none.                                                                                                                                 |
 | `createProduct(` of Shopify with `inventory`                                                                             | **Next:** It throws, because Shopify ignores it. Call `updateInventory()` after it.                                                                                                                |
+| `joinUrl` of a meeting                                                                                                   | **Next:** It can be missing for Google Meet and Teams. It was an empty text.                                                                                                                       |
 
 ### ai-experiments
 

@@ -186,6 +186,7 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
     const startTime = new Date(event.start.dateTime)
     const endTime = new Date(event.end.dateTime)
     const duration = Math.round((endTime.getTime() - startTime.getTime()) / 60000) // minutes
+    const joinUrl = event.hangoutLink || event.conferenceData?.entryPoints?.[0]?.uri
     const hostId = event.creator?.id || event.creator?.email
 
     return {
@@ -195,7 +196,7 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
       duration,
       ...(event.start.timeZone != null && { timezone: event.start.timeZone }),
       ...(event.description != null && { agenda: event.description }),
-      joinUrl: event.hangoutLink || event.conferenceData?.entryPoints?.[0]?.uri || '',
+      ...(joinUrl && { joinUrl }),
       ...(hostId && { hostId }),
       status: event.status === 'confirmed' ? 'waiting' : 'finished',
       createdAt: new Date(event.created),

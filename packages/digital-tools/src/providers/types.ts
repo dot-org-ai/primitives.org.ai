@@ -1972,7 +1972,8 @@ export interface MeetingData {
   duration?: number
   timezone?: string
   agenda?: string
-  joinUrl: string
+  /** Missing if the provider does not give it, such as for an event of a calendar without a call */
+  joinUrl?: string
   hostId?: string
   status: 'waiting' | 'started' | 'finished'
   password?: string

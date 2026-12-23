@@ -341,3 +341,19 @@ it('Shopify refuses the inventory of a new product, because it ignores it', asyn
   expect(sent()).toMatchObject({ product: { variants: [{ title: 'Small', price: '5' }] } })
   expect(JSON.stringify(sent())).not.toContain('inventory')
 })
+
+it('Teams and Google Meet give no link if the service gives none', async () => {
+  const dates = { startDateTime: start, endDateTime: end, creationDateTime: start }
+  const event = { start: { dateTime: start }, end: { dateTime: end }, created: start }
+  for (const [create, link] of [
+    [createTeamsProvider, { joinWebUrl: 'https://meet.test/1' }],
+    [createGoogleMeetProvider, { hangoutLink: 'https://meet.test/1' }],
+  ] as const) {
+    const provider = create({ accessToken: 'test' })
+    await provider.initialize({ accessToken: 'test' })
+    fetch.mockImplementation(async () => Response.json({ id: 'm', ...dates, ...event }))
+    expect(await provider.getMeeting('m')).not.toHaveProperty('joinUrl')
+    fetch.mockImplementation(async () => Response.json({ id: 'm', ...dates, ...event, ...link }))
+    expect(await provider.getMeeting('m')).toMatchObject({ joinUrl: 'https://meet.test/1' })
+  }
+})
