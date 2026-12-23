@@ -42,6 +42,7 @@ function publish(t, { build, onNpm = false, refuses = '' }) {
 if [ "$1" = view ]; then exit ${onNpm ? 0 : 1}; fi
 ${log}if [ "$1" = publish ]; then
   echo "files:" "$(/usr/bin/basename "$PWD")" * dist/* >> '${root}/log'
+  if [ -e .turbo ]; then echo 'logs of the build' >> '${root}/log'; fi
   if [ "$(/usr/bin/basename "$PWD")" = '${refuses}' ]; then exit 1; fi
 fi
 `,
@@ -63,9 +64,9 @@ fi
   }
 }
 
-test('publishing builds first, from an empty dist and without the cache', (t) => {
+test('publishing builds first, from an empty dist and without the cache, and deletes the logs', (t) => {
   const build =
-    '/bin/mkdir -p packages/a/dist packages/b/dist; echo > packages/a/dist/new.js; echo > packages/b/dist/new.js'
+    '/bin/mkdir -p packages/a/dist packages/b/dist packages/a/.turbo packages/b/.turbo; echo > packages/a/dist/new.js; echo > packages/b/dist/new.js; echo > packages/a/.turbo/turbo-build.log'
   const { status, calls, output, manifest: after } = publish(t, { build })
   assert.equal(status, 0, output)
   assert.deepEqual(calls, [

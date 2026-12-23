@@ -81,8 +81,8 @@ export function isPublishable(pkg: PackageJson): boolean {
 }
 
 /**
- * Delete the logs that each build writes to `.turbo`. Most packages have no `files` list, so npm
- * would take the logs, which have paths of this computer.
+ * Delete the logs that each build writes to `.turbo`, which have paths of this computer. The `files`
+ * lists leave them out too, but npm would take them from a package without such a list.
  */
 export function removeBuildLogs(dirs: string[]): void {
   for (const dir of dirs) {
