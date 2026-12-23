@@ -6435,3 +6435,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `239ff28bfa67e357bb5dfa7a8767b7b532f1d6e3` / P `ccccf898`; all four held files byte-identical to `82a59f3842e5dd902ecfb642f459a2ba28758638`. Independent archived **4/4** on Node/Bun each across two exact named files, no skips or broad duplicate.
 - Canonical no-payload artifact admits exactly the fixed three owned receiver roles; actual heap uses different branded tokens for Base/Derived and shared derived physical identity, public '#v' only in twin/opt-in probe heap. No private read or Throw in the six successful boolean probes; initial private install/write not membership effects. Generic heap still rejects the public hash key and runtime accepts no caller-supplied receiver/name/token. Native emitted public matrix separate from portable raw ownership. No general private-grammar or production authority claim.
+
+### Confined brand terminal and native construction-target hold
+
+- Exact brand R `239ff28bfa67e357bb5dfa7a8767b7b532f1d6e3` / P `ccccf898` scoped terminal **1477/1478**, sole historical authored-mock provenance. No broad duplicate.
+- Native-only exact `1c1d286b9401052ae8da15e1f888ca34dc3d4a6b` with strict TS5.9.3 ES2022 emission digest `b82f5dc77656c586888be68bf462145cac149542d5fbbd5e8afa7893bca0294d`. Node/Bun2/2 on strict emitted and directly erased exact sources: direct [1,0]/6, derived [2,3,1]/6, replacement [2,3,0]/6. Model roles distinguish executing constructor, new.target propagation and ultimately selected receiver; native only asserts traces/public scalar. Future narrower /6 source/checked scope remains distinct, not inferred from these three lanes.
