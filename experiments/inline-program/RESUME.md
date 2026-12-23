@@ -6977,3 +6977,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `fa2ae56136e141d712563d8bbbee02e7114131ba` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: all six held files match `451f741a78c90f198b9cc7daa5bd1221f3dcc07d`. Independent archived Node/Bun **2/2** each, one file, zero skips/no broad.
 - Strict actual TS5.9.3 output and unchanged authored erasure: includes succeeds in both; hole trace [1,0,6], own undefined [1,1,6], latest6. Independent held tracks Get on hole for includes versus Has/skip and later tail for indexOf, reserved -1/1 not a native private trace. No portable path or runtime.
+
+### Exact linked sparse includes versus indexOf
+
+- R `eae289fcd7942fde40dd9638406c705f5c35fa86` / P `4bf4a004f1d066e601b17a6c3aba8a98801cca46`: all ten held files byte-match `f3794a457a9edc82d60dfe39d15e1a92587b519c`. Independent archive Node/Bun **6/6** each across three files, zero skips; no broad.
+- Typed/erased/actual strict emit converge on two old-shape carrier pins. Actual neutral/socketless preserve one physical indexed allocation/frame, includes Get at hole, indexOf presence test and no Get on missing; only indexOf hole visits tail and returns private not-found. Public numeric projection only 0/1. Inert wrong member/route/argument/unowned/mutated shape refusals; no generic lookup/callback/extra array semantics.
