@@ -134,10 +134,15 @@ pnpm --filter ai-database test:live
 pnpm --filter ai-primitives test:live
 pnpm --filter ai-props test:live                               # Only the live tests, in workerd
 pnpm --filter digital-workers test:live test/do.test.ts        # In workerd, without the guard above
+pnpm --filter autonomous-agents test:live                      # Only the live tests, in workerd
+pnpm --filter ai-providers test:live                           # The same, Cloudflare embeddings only
 ```
 
 Suites whose credentials are missing stay skipped and name the variables they need. Run live tests
 through the package scripts: `turbo test` does not pass `AI_LIVE_TESTS` on.
+
+workerd does not see the variables of the shell, so a check of `process.env` in a Workers test skips it in
+every run. The Vitest config passes them in a binding with `liveEnvironment()`, as in digital-workers.
 
 ### Worker Tests
 

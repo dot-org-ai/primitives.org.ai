@@ -1,13 +1,4 @@
-/**
- * Integration tests for human-in-the-loop package
- *
- * These tests use REAL AI calls via the Cloudflare AI Gateway.
- * The gateway caches responses, so repeated test runs are fast and free.
- *
- * Required env vars:
- * - AI_GATEWAY_URL: Cloudflare AI Gateway URL
- * - AI_GATEWAY_TOKEN: Gateway auth token (or individual provider keys like ANTHROPIC_API_KEY)
- */
+/** The parts of human-in-the-loop, without a model: this package calls none. */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 // Import directly from source files to avoid module resolution issues in Workers
@@ -37,13 +28,6 @@ import { createWebhookRegistry } from '../src/webhooks.js'
 // Note: helpers.ts creates a global Human instance at module load,
 // which may not work in the Workers test environment
 // import { defineRole, defineTeam, defineGoals, approve, ask, decide, generate, is, notify } from '../src/helpers.js'
-
-// A key alone does not turn them on
-const hasGateway =
-  process.env.AI_LIVE_TESTS === 'true' &&
-  !!(process.env.AI_GATEWAY_URL || process.env.ANTHROPIC_API_KEY)
-
-// Use haiku model for fast/cheap tests
 
 describe('human-in-the-loop exports', () => {
   it('should export Human and HumanManager', () => {
@@ -690,56 +674,6 @@ describe('Webhook Registry', () => {
 
 // Note: Helper functions (defineRole, defineTeam, etc.) are tested in other test files.
 // They create a global Human instance at module load, which has environment-specific behavior.
-
-describe.skipIf(!hasGateway)('Human-in-the-loop request handling', () => {
-  let human: HumanManager
-
-  beforeEach(() => {
-    human = Human({
-      defaultTimeout: 60000,
-      autoEscalate: false,
-    })
-  })
-
-  it('should create approval workflow', async () => {
-    // approve() method creates and returns a pending approval response
-    // In a real scenario, this would block until human response
-    // For testing, we just verify the API works
-    expect(human.approve).toBeDefined()
-    expect(typeof human.approve).toBe('function')
-  })
-
-  it('should support ask workflow', async () => {
-    expect(human.ask).toBeDefined()
-    expect(typeof human.ask).toBe('function')
-  })
-
-  it('should support do workflow', async () => {
-    expect(human.do).toBeDefined()
-    expect(typeof human.do).toBe('function')
-  })
-
-  it('should support decide workflow', async () => {
-    expect(human.decide).toBeDefined()
-    expect(typeof human.decide).toBe('function')
-  })
-
-  it('should support review workflow', async () => {
-    expect(human.review).toBeDefined()
-    expect(typeof human.review).toBe('function')
-  })
-
-  it('should support notify workflow', async () => {
-    expect(human.notify).toBeDefined()
-    expect(typeof human.notify).toBe('function')
-  })
-
-  it('should get request queue', async () => {
-    const queue = await human.getQueue({ status: 'pending' })
-    expect(queue).toBeDefined()
-    expect(Array.isArray(queue)).toBe(true)
-  })
-})
 
 describe('Escalation flow', () => {
   it('should handle escalation routing', async () => {
