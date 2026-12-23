@@ -76,12 +76,23 @@ logic use a fixture model. A test that judges a real model is skipped, and its n
 Forward Fuzzy (~>) with Real AI Gateway [skipped: set AI_LIVE_TESTS=true to call a real model]
 ```
 
-The digital-workers and digital-tools suites refuse `fetch()` to other machines. A test that tries
+The digital-workers, digital-tools and ai-evaluate suites refuse `fetch()` to other machines. A test that tries
 fails with the address in the message, also when it ignores the error or does not wait for the
 answer. A call that starts after its test has ended, such as one from a timer, is refused too, but
 it fails the test that runs then, or none after the last test of a file. So wait in a test for the
 work that it starts. The guard is `packages/config/testing/refuse-network.ts`; a package turns it on
 in a Vitest setup file.
+
+ai-evaluate has the same guard, and a second one for the code that it runs in sandboxes, which have a
+`fetch()` of their own: `test/support/offline-worker.ts` is the outbound service of every runtime
+that a test starts. Programs that a test starts, as in `test/node-exit.test.ts`, have no guard. A test
+that needs packages calls `servePackages()` of `test/support/packages.ts`. It answers for
+the npm registry and esm.sh with small packages written for the tests, and lists the addresses that
+were asked for. After a change to it, compare it with the real services:
+
+```bash
+pnpm --filter ai-evaluate test:live    # Needs the internet, but no credentials
+```
 
 ### Live Model Tests
 
@@ -115,6 +126,17 @@ test what the model was asked. The live tests are all in `test/worker/live-model
 The ai-database run binds no Workers AI, so `DatabaseDO` uses its deterministic embeddings, and
 it refuses outbound requests. With `AI_LIVE_TESTS=true` it reads `wrangler.jsonc` and binds the
 hosted Workers AI, which needs a Cloudflare login.
+
+#### Leftover workerd processes
+
+A Workers suite on Vitest 3.0 calls `endWorkerdOnExit()` of `packages/config/testing/end-workerd.ts`
+in its Vitest config. Without it, a run that ends early, with Ctrl+C or with EADDRNOTAVAIL when the
+machine has no free port, leaves one workerd for each test file. `packages/config/test` checks
+that each such suite does this. After `kill -9` of a run, look for processes with parent 1:
+
+```bash
+ps -Ao pid,ppid,command | grep '[w]orkerd serve' | awk '$2 == 1'
+```
 
 ### RDB Tests
 

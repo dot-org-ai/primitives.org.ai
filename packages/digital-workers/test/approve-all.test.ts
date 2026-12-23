@@ -1,4 +1,4 @@
-/** approve.all(): somebody who has not answered has not refused. */
+/** Somebody who has not answered has not refused. */
 import { expect, it } from 'vitest'
 import { approve } from '../src/approve.js'
 import type { Worker } from '../src/types.js'

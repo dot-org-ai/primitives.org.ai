@@ -682,9 +682,9 @@ export class DigitalWorkersServiceCore extends RpcTarget {
     // Format options for the prompt
     const optionStrings = choices.map((opt, i) => {
       if (typeof opt === 'string') {
-        return `${i + 1}. ${opt}`
+        return `${i}. ${opt}`
       } else {
-        return `${i + 1}. ${opt.label ?? opt.id ?? JSON.stringify(opt)}`
+        return `${i}. ${opt.label ?? opt.id ?? JSON.stringify(opt)}`
       }
     })
 
@@ -720,7 +720,8 @@ Respond only with valid JSON.`
       confidence?: unknown
       scores?: unknown
     } | null
-    const choice = choices[reply?.choice_index as number]
+    const index = reply?.choice_index
+    const choice = typeof index === 'number' ? choices[index] : undefined
     if (
       choice === undefined ||
       typeof reply?.reasoning !== 'string' ||

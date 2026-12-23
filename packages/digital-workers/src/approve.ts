@@ -25,6 +25,8 @@
  * @module
  */
 
+import { askOverChannels } from './channels.js'
+import { generateRequestId } from './utils/id.js'
 import type {
   Worker,
   WorkerRef,
@@ -138,27 +140,24 @@ async function requestApproval(
   // Resolve target to get contacts and approver info
   const { contacts, approver } = resolveTarget(resolved)
 
-  // Determine which channel to use
-  const channel = resolveChannel(via, contacts)
-
-  if (!channel) {
-    throw new Error('No valid channel available for approval request')
-  }
-
-  // Send the approval request and wait for response
-  const response = await sendApprovalRequest(channel, request, contacts, transports, {
-    timeLeft,
-    ...(context !== undefined && { context }),
-    approver,
-    escalate,
-  })
+  // The same ID on every channel, because one that failed may still have delivered it
+  const requestId = generateRequestId('apr')
+  const response = await askOverChannels(via, contacts, (channel) =>
+    sendApprovalRequest(channel, request, contacts, transports, {
+      timeLeft,
+      ...(context !== undefined && { context }),
+      approver,
+      escalate,
+      requestId,
+    })
+  )
 
   return {
     approved: response.approved,
     approvedBy: approver,
     approvedAt: new Date(),
     ...(response.notes !== undefined && { notes: response.notes }),
-    via: channel,
+    via: response.channel,
     pending: response.pending,
   }
 }
@@ -375,7 +374,6 @@ approve.all = async (
     ...(waiting.length ? [`${waiting.length} pending`] : []),
     ...(defaults ? [`${defaults} by default`] : []),
   ]
-
   // One refusal decides, whoever else has not answered
   const refused = results.some((r) => !r.approved && !r.pending)
   const pending = refused ? undefined : waiting[0]?.pending
@@ -476,26 +474,6 @@ function resolveTarget(target: ActionTarget): {
 }
 
 /**
- * Determine which channel to use
- */
-function resolveChannel(
-  via: ContactChannel | ContactChannel[] | undefined,
-  contacts: Contacts
-): ContactChannel | null {
-  if (via) {
-    const requested = Array.isArray(via) ? via[0] : via
-    if (requested && contacts[requested] !== undefined) {
-      return requested
-    }
-  }
-
-  // Default to first available
-  const available = Object.keys(contacts) as ContactChannel[]
-  const first = available[0]
-  return first ?? null
-}
-
-/**
  * Send an approval request to a channel and wait for response
  */
 async function sendApprovalRequest(
@@ -508,6 +486,7 @@ async function sendApprovalRequest(
     context?: Record<string, unknown>
     approver: WorkerRef
     escalate?: boolean
+    requestId: string
   }
 ): Promise<{ approved: boolean; notes?: string; pending: PendingRequest }> {
   const contact = contacts[channel]
@@ -521,8 +500,7 @@ async function sendApprovalRequest(
 
   // If transport is registered, use it for real delivery
   if (transports.has(transport) && address) {
-    const { generateRequestId } = await import('./utils/id.js')
-    const requestId = generateRequestId('apr')
+    const { requestId } = options
     const timeout = options.timeLeft()
 
     const payload = {

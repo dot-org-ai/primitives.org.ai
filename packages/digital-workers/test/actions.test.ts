@@ -328,17 +328,29 @@ describe('Action Handlers', () => {
       options: ['A', 'B'],
       criteria: ['cost'],
     } as const
-    const answer = { choice: 'B', reasoning: 'Cheaper', confidence: 0.8, alternatives: [] }
+    const answer = { reasoning: 'Cheaper', confidence: 0.8, alternatives: [] }
+    const reply = { ...answer, choiceIndex: 1 }
 
     it('asks the AI', async () => {
-      vi.mocked(generateObject).mockResolvedValue({ object: answer } as any)
+      vi.mocked(generateObject).mockResolvedValue({ object: reply } as any)
       const result = await handleDecide(
         { ...data, options: ['A', 'B'], criteria: ['cost'] },
         $ as any
       )
-      expect(result).toEqual(answer)
+      expect(result).toEqual({ ...answer, choice: 'B' })
       expect(vi.mocked(generateObject).mock.calls[0]![0].prompt).toContain('cost')
       expect(events()).toEqual(['Worker.decided'])
+    })
+
+    it('announces no decision when the AI or a worker chooses none of the options', async () => {
+      vi.mocked(generateObject).mockResolvedValue({ object: { ...reply, choiceIndex: 5 } } as any)
+      const choices = { ...data, options: ['A', 'B'], criteria: [] }
+      await expect(handleDecide(choices, $ as any)).rejects.toThrow('none of the options')
+      const object = { ...alice, dispatch: { decide: async () => ({ decision: 'C' }) } } as never
+      await expect(handleDecide({ ...choices, object }, $ as any)).rejects.toThrow(
+        'none of the options'
+      )
+      expect(events()).toEqual([])
     })
 
     it('invents nothing when the AI fails', async () => {
@@ -561,9 +573,9 @@ describe('Standalone Functions', () => {
   })
 
   it('decide with the AI', async () => {
-    const object = { choice: 'B', reasoning: 'Cheaper', confidence: 0.8, alternatives: [] }
-    vi.mocked(generateObject).mockResolvedValue({ object } as any)
-    expect(await decide({ options: ['A', 'B'] })).toEqual(object)
+    const answer = { reasoning: 'Cheaper', confidence: 0.8, alternatives: [] }
+    vi.mocked(generateObject).mockResolvedValue({ object: { ...answer, choiceIndex: 1 } } as any)
+    expect(await decide({ options: ['A', 'B'] })).toEqual({ ...answer, choice: 'B' })
     await expect(decide({ options: [] })).rejects.toThrow('At least one option')
   })
 })

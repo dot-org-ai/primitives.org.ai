@@ -256,42 +256,74 @@ describe('decide() - Decision Making Primitive', () => {
     })
   })
 
-  describe('The choice of the model', () => {
+  describe('The choice', () => {
     const plans = [
-      { id: 'a', price: 10 },
-      { id: 'b', price: 25 },
+      { id: 'a', price: 10, tags: ['x'] },
+      { id: 'b', price: 25, since: new Date(0) },
     ]
-    const choose = async (options: unknown[], choice: unknown) => {
-      const { generateObject } = await import('ai-functions')
-      const alternatives = [
-        { option: choice, score: 1 },
-        { option: 'Never offered', score: 2 },
-      ]
-      const object = { choice, reasoning: 'Because', confidence: 0.9, alternatives }
-      vi.mocked(generateObject).mockResolvedValueOnce({ object } as never)
-      return decide({ options })
-    }
 
-    it.each<[string, unknown[], unknown, unknown]>([
-      ['the same text', ['A', 'B'], 'B', 'B'],
-      ['text with another case', ['yes', 'no'], ' Yes ', 'yes'],
-      ['text with its number in the list', ['A', 'B'], '2. B', 'B'],
-      ['a number as text', [1, 2], '2', 2],
-      ['an object', plans, { price: 25, id: 'b' }, plans[1]],
-      ['an object as text', plans, '{ "id": "b", "price": 25 }', plans[1]],
-    ])('is the option itself, given %s', async (_name, options, answer, option) => {
-      const { choice, alternatives } = await choose(options, answer)
-      expect(choice).toBe(option)
-      expect(alternatives).toEqual([{ option, score: 1 }])
+    it('is the option that the model gives the number of, also an object', async () => {
+      const object = {
+        choiceIndex: 1,
+        reasoning: 'Better',
+        confidence: 0.9,
+        alternatives: [
+          { index: 0, score: 40 },
+          { index: 7, score: 90 },
+        ],
+      }
+      vi.mocked(generateObject).mockResolvedValueOnce({ object } as never)
+      const decision = await decide({ options: plans })
+      expect(decision.choice).toBe(plans[1])
+      expect(decision.alternatives).toEqual([{ option: plans[0], score: 40 }])
+      expect(decision.alternatives?.[0]?.option).toBe(plans[0])
     })
 
-    it.each<[string, unknown[], unknown]>([
-      ['was not offered', ['A', 'B'], 'C'],
-      ['has the number of another option', ['A', 'B'], '1. B'],
-      ['fits two options', ['go', 'GO'], 'Go'],
-      ['is not there', ['A', 'B'], undefined],
-    ])('is refused if it %s', async (_name, options, answer) => {
-      await expect(choose(options, answer)).rejects.toThrow(/not one of the options/)
+    it.each([2, -1, 0.5, NaN, null, undefined, '1', 'length', 'map', 'constructor', '__proto__'])(
+      'is refused when the model gives the number %s',
+      async (choiceIndex) => {
+        const object = { choiceIndex, reasoning: 'Better', confidence: 0.9, alternatives: [] }
+        vi.mocked(generateObject).mockResolvedValueOnce({ object } as never)
+        await expect(decide({ options: ['A', 'B'] })).rejects.toThrow(/chose none of the options/)
+      }
+    )
+
+    const deciding = (decision: unknown): Worker => ({
+      id: 'w',
+      name: 'W',
+      type: 'agent',
+      status: 'available',
+      contacts: {},
+      dispatch: {
+        ask: async () => ({ answer: 'noop' as never }),
+        decide: async () => ({ decision: decision as never }),
+      },
+    })
+
+    it.each<[string, unknown[], unknown, unknown]>([
+      ['the option', plans, plans[1], plans[1]],
+      ['a copy', plans, { tags: ['x'], price: 10, id: 'a' }, plans[0]],
+      ['a copy that went through JSON', plans, JSON.parse(JSON.stringify(plans[1])), plans[1]],
+      ['the text of an object', plans, JSON.stringify(plans[1]), plans[1]],
+      ['the text of a number', [1, 2], '2', 2],
+      ['a text', ['A', 'B'], 'B', 'B'],
+    ])(
+      'is the option itself when a worker answers with %s',
+      async (_n, options, answer, option) => {
+        expect((await decide(deciding(answer), { options })).choice).toBe(option)
+      }
+    )
+
+    it.each<[unknown[], unknown]>([
+      [['A', 'B'], 'C'],
+      [['A', 'B'], undefined],
+      [['A', 'B'], 'length'],
+      [plans, { id: 'b' }],
+      [plans, '[object Object]'],
+    ])('is refused when a worker, asked for %j, answers with %j', async (options, answer) => {
+      await expect(decide(deciding(answer), { options })).rejects.toThrow(
+        /'w' chose none of the options/
+      )
     })
   })
 
@@ -382,13 +414,11 @@ describe('decide() - Decision Making Primitive', () => {
     })
 
     it('falls back to LLM path when dispatcher has no decide method', async () => {
-      const answer = {
-        choice: 'B',
-        reasoning: 'B is cheaper',
-        confidence: 0.8,
-        alternatives: [{ option: 'A', score: 40 }],
-      }
-      vi.mocked(generateObject).mockClear().mockResolvedValueOnce({ object: answer })
+      const answer = { reasoning: 'B is cheaper', confidence: 0.8 }
+      const object = { ...answer, choiceIndex: 1, alternatives: [{ index: 0, score: 40 }] }
+      vi.mocked(generateObject)
+        .mockClear()
+        .mockResolvedValueOnce({ object } as never)
       const ask = vi.fn(async () => ({ answer: 'noop' }))
       const dispatcher: WorkerDispatcher = { ask }
       const worker: Worker = {
@@ -402,7 +432,8 @@ describe('decide() - Decision Making Primitive', () => {
 
       const result = await decide(worker, { options: ['A', 'B'], context: 'Pick a supplier' })
 
-      expect(result).toEqual(answer)
+      const alternatives = [{ option: 'A', score: 40 }]
+      expect(result).toEqual({ ...answer, choice: 'B', alternatives })
       expect(generateObject).toHaveBeenCalledOnce()
       const { prompt } = vi.mocked(generateObject).mock.calls[0]![0]
       expect(prompt).toContain('Pick a supplier')

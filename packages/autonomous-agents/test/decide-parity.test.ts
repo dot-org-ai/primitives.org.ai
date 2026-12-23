@@ -94,6 +94,8 @@ describe('decide parity — autonomous-agents.decide vs digital-workers.decide(a
 
   it('snapshot via the worker dispatch path matches the standalone snapshot', async () => {
     const worker = agentAsWorker(makeAgent())
+    // decide() refuses an answer that is not one of the options
+    mockGenerateObject.mockResolvedValueOnce({ object: { decision: 'red' } } as never)
     await workerDecide(worker, {
       options: ['red', 'green', 'blue'],
       context: 'choose the safest color',

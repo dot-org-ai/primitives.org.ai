@@ -61,8 +61,8 @@ export type DecideTarget = ActionTarget | RoleTarget
  *
  * @param options - Decision options including choices, context, and criteria
  * @returns Promise resolving to decision with choice, reasoning, confidence, and alternatives.
- *   `choice` is always one of `options`, unless a person answers in their own words.
- * @throws If the model chooses something that is not one of the options
+ *   `choice` is the chosen element of `options` itself.
+ * @throws If the AI or the worker chooses something that is not one of the options
  *
  * @example
  * ```ts
@@ -139,10 +139,8 @@ export async function decide<T = string>(
       // values; callers that depend on those fields should NOT route through a
       // dispatcher today. Widening WorkerDecideOutput to carry them is a future
       // enhancement (would require dispatchers to surface them too).
-      // A person may answer in their own words, but a model must choose
-      const byModel = 'type' in Object(resolved) && (resolved as Worker).type === 'agent'
       return {
-        choice: byModel ? chosen(opts.options, out.decision) : out.decision,
+        choice: offered(opts.options, out.decision, `Worker '${(resolved as Worker).id}'`),
         reasoning: '',
         confidence: 1,
         alternatives: [],
@@ -165,23 +163,23 @@ export async function decide<T = string>(
   const choicesStr = choices
     .map((choice, i) => {
       if (typeof choice === 'object' && choice !== null) {
-        return `${i + 1}. ${JSON.stringify(choice)}`
+        return `${i}. ${JSON.stringify(choice)}`
       }
-      return `${i + 1}. ${choice}`
+      return `${i}. ${choice}`
     })
     .join('\n')
 
   const result = await generateObject({
     model: 'sonnet',
     schema: {
-      choice: 'The chosen option, copied exactly from the list, without its number',
+      choiceIndex: 'The number in front of the chosen option (number)',
       reasoning: includeReasoning
         ? 'Detailed reasoning explaining why this choice is best'
         : 'Brief explanation of the choice',
       confidence: 'Confidence level in this decision as a decimal (number)',
       alternatives: [
         {
-          option: 'An alternative option that was considered',
+          index: 'The number in front of an alternative option that was considered (number)',
           score: 'Score for this alternative from 0-100 (number)',
         },
       ],
@@ -215,22 +213,27 @@ Provide your decision with clear reasoning.`,
   })
 
   const response = result.object as unknown as {
-    choice: unknown
+    choiceIndex: unknown
     reasoning: string
     confidence: number
-    alternatives?: Array<{ option: unknown; score: number }>
+    alternatives?: Array<{ index: unknown; score: number }>
     criteriaScores?: Record<string, number>
   }
 
+  const has = (index: unknown): index is number =>
+    Number.isInteger(index) && (index as number) >= 0 && (index as number) < choices.length
+  if (!has(response.choiceIndex)) {
+    throw new Error(`The AI chose none of the options: ${JSON.stringify(response.choiceIndex)}`)
+  }
+
   return {
-    choice: chosen(choices, response.choice),
+    choice: choices[response.choiceIndex] as T,
     reasoning: response.reasoning,
     confidence: Math.min(1, Math.max(0, response.confidence)),
     // What was not offered is no alternative
-    alternatives: (response.alternatives ?? []).flatMap(({ option, score }) => {
-      const offered = findOption(choices, option)
-      return offered ? [{ option: offered.option, score }] : []
-    }),
+    alternatives: (response.alternatives ?? []).flatMap(({ index, score }) =>
+      has(index) ? [{ option: choices[index] as T, score }] : []
+    ),
   }
 }
 
@@ -359,7 +362,8 @@ Rank all items from highest to lowest priority.`,
 /**
  * Make a decision with approval required
  *
- * Makes a recommendation but requires human approval before finalizing.
+ * Makes a recommendation but requires human approval before finalizing. While the result
+ * has `pending`, nobody has decided, so `approved: false` is no rejection.
  *
  * @param options - Decision options
  * @param approver - Who should approve the decision
@@ -381,7 +385,7 @@ decide.withApproval = async <T = string>(
   options: DecideOptions<T>,
   approver: string
 ): Promise<
-  Decision<T> & Pick<ApprovalResult, 'approved' | 'byDefault'> & { approvedBy?: string }
+  Decision<T> & Pick<ApprovalResult, 'approved' | 'pending' | 'byDefault'> & { approvedBy?: string }
 > => {
   // First, make the decision
   const decision = await decide(options)
@@ -389,7 +393,7 @@ decide.withApproval = async <T = string>(
   // Then request approval
   const { approve } = await import('./approve.js')
   const approval = await approve(
-    `Approve decision: ${decision.choice}`,
+    `Approve decision: ${textOf(decision.choice)}`,
     { id: approver },
     {
       via: 'slack',
@@ -401,63 +405,50 @@ decide.withApproval = async <T = string>(
     }
   )
 
-  const approvedBy = approval.approvedBy?.id ?? approval.approvedBy?.name
+  const { pending } = approval
+  // Nobody has decided while it is pending
+  const approvedBy = pending ? undefined : approval.approvedBy?.id ?? approval.approvedBy?.name
   return {
     ...decision,
     approved: approval.approved,
-    ...(approval.byDefault && { byDefault: true }),
     ...(approvedBy !== undefined && { approvedBy }),
+    ...(pending && { pending }),
+    ...(approval.byDefault && { byDefault: true }),
   }
 }
 
 // ============================================================================
-// Internal Helpers — the choice of a model
+// Internal Helpers — the options
 // ============================================================================
 
-/** An option as text, whatever the order of its keys */
-function textOf(value: unknown): string {
-  if (typeof value === 'string') return value.trim()
-  const sorted = (_key: string, part: unknown) =>
+/** A value as text, the same for a copy, also when its keys have another order */
+function textOf(value: unknown): string | undefined {
+  if (typeof value === 'string') return value
+  return JSON.stringify(value, (_key, part: unknown) =>
     typeof part === 'object' && part !== null && !Array.isArray(part)
       ? Object.fromEntries(Object.entries(part).sort(([a], [b]) => (a < b ? -1 : 1)))
       : part
-  return JSON.stringify(value, sorted) ?? String(value)
-}
-
-/**
- * Find the option that a model means. It writes an object as text, and may change the case
- * or add the number that the option has in the prompt.
- */
-function findOption<T>(options: readonly T[], answer: unknown): { option: T } | undefined {
-  const texts = options.map(textOf)
-  const only = (matches: (text: string, index: number) => boolean) => {
-    const found = texts.flatMap((text, index) => (matches(text, index) ? [index] : []))
-    return found.length === 1 ? { option: options[found[0]!]! } : undefined
-  }
-  const text = textOf(answer)
-  const exact = texts.indexOf(text)
-  if (exact !== -1) return { option: options[exact]! }
-  let json: string | undefined
-  try {
-    json = textOf(JSON.parse(text))
-  } catch {
-    // It is no object
-  }
-  return (
-    only((option) => option === json) ??
-    only((option, index) => `${index + 1}. ${option}` === text) ??
-    only((option) => option.toLowerCase() === text.toLowerCase())
   )
 }
 
-function chosen<T>(options: readonly T[], answer: unknown): T {
-  const found = findOption(options, answer)
-  if (found) return found.option
-  throw new Error(
-    `The model chose ${JSON.stringify(answer)}, which is not one of the options: ${options
-      .map(textOf)
-      .join(', ')}`
-  )
+/** The option that a worker answered with, which may be a copy or its text */
+function offered<T>(options: readonly T[], answer: unknown, who: string): T {
+  const same = options.findIndex((option) => Object.is(option, answer))
+  if (same !== -1) return options[same] as T
+  let texts = [textOf(answer)]
+  if (typeof answer === 'string') {
+    try {
+      texts = [answer, textOf(JSON.parse(answer))]
+    } catch {
+      // It is not JSON
+    }
+  }
+  const equal = options.findIndex((option) => {
+    const text = textOf(option)
+    return text !== undefined && texts.includes(text)
+  })
+  if (equal !== -1) return options[equal] as T
+  throw new Error(`${who} chose none of the options: ${textOf(answer)}`)
 }
 
 // ============================================================================
