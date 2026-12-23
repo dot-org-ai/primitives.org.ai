@@ -209,10 +209,9 @@ describe('an agentic step with tools', () => {
   })
 
   it('fails when the last answer was cut off, and still reports the cost of all calls', async () => {
-    const { events, last } = await run({ tool: true }, { text: 'It is 2', finish: 'length' })
+    const { costs, last } = await run({ tool: true }, { text: 'It is 2', finish: 'length' })
     expect(last).toMatchObject({ kind: 'failed', detail: expect.stringContaining('cut off') })
-    const costs = events.filter(({ kind }) => kind === 'cost-incurred')
-    expect(costs).toMatchObject([{ cost: { amount: 2n * DOLLAR } }])
+    expect(dollars(costs)).toBeCloseTo(2, 3)
   })
 
   it('takes an answer in the last call that the limit allows', async () => {
