@@ -10,8 +10,8 @@ type Row = Record<string, unknown>
 const references = new WeakMap<object, unknown>()
 /** The type of a reference to one of several types, if the record that has it says so */
 const referenceTypes = new WeakMap<object, string>()
-/** The types of the records from which withReferenceIds() made a list of ids */
-const recordTypes = new WeakMap<object, Array<string | undefined>>()
+/** The records from which withReferenceIds() made a list of ids: the ids then, and their types */
+const recordTypes = new WeakMap<object, { ids: unknown[]; types: Array<string | undefined> }>()
 /** Relations of a record that was read which only load what other records store */
 const loaders = new WeakSet<object>()
 
@@ -21,9 +21,19 @@ export function markReference<T extends object>(reference: T, stored: unknown, t
   return reference
 }
 
-/** The type of each id of a list that was given as a record. The ids alone can be of several types. */
-export const typesOfRecords = (ids: unknown): Array<string | undefined> | undefined =>
-  isObject(ids) ? recordTypes.get(ids) : undefined
+/**
+ * The type of each id of a list that was given as a record. The ids alone can be of several types.
+ * The list can have changed since then, as that of a draft, so the id counts before its position.
+ */
+export function typesOfRecords(ids: unknown): Array<string | undefined> | undefined {
+  const given = Array.isArray(ids) ? recordTypes.get(ids) : undefined
+  return (
+    given &&
+    Array.from(ids as unknown[], (id, index) =>
+      given.ids[index] === id ? given.types[index] : given.types[given.ids.indexOf(id)]
+    )
+  )
+}
 
 export function markLoader<T extends object>(loader: T): T {
   loaders.add(loader)
@@ -83,7 +93,7 @@ export function withReferenceIds(entity: ParsedEntity | undefined, data: Row): R
         value,
         (item: unknown, index) => typeOf(item, field.unionTypes!, isNamed) ?? before?.[index]
       )
-      if (types.some(Boolean)) recordTypes.set(ids, types)
+      if (types.some(Boolean)) recordTypes.set(ids, { ids: [...ids], types })
     } else {
       result[name] = toId(value, entity!, name)
       const key = `${name}$matchedType`

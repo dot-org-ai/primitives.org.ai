@@ -113,6 +113,27 @@ describe.each(['DB()', 'createEntityOperations()'])(
       expect(await related('likes')).toEqual(['Company/x', 'Person/y'])
     })
 
+    it('by the id, if a draft is edited', async () => {
+      const { deals } = open(name)
+      const drafts = deals as unknown as { draft(data: Row): Promise<Row & { readers: string[] }> }
+      const draft = await drafts.draft({ readers: [company('x'), 'y', company('z')] })
+      draft.readers.shift()
+      await deals.create('d', { readers: draft.readers })
+      expect(await stored()).toMatchObject({
+        ...{ readers: ['y', 'z'], readers$matchedTypes: ['Person', 'Company'] },
+      })
+    })
+
+    it('also if there is no such record, and then without a relation', async () => {
+      await store.create('Company', 'c', { name: 'C' })
+      await open(name).deals.create('d', { owner: person('c'), readers: [person('c')] })
+      expect(await stored()).toMatchObject({
+        ...{ owner: 'c', owner$matchedType: 'Person', readers$matchedTypes: ['Person'] },
+      })
+      expect(await related('owner')).toEqual([])
+      expect(await related('readers')).toEqual([])
+    })
+
     it('but not a type that the union does not have', async () => {
       const { deals } = open(name)
       await deals.create('d', { owner: { $id: 'x', $type: 'Deal' } })
