@@ -6414,3 +6414,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact delegate P `8bdf4207b21a62c8e667db81c2b280d7b490eb06` / R `e02cd9e3536b19273b43c94ff7d7d93acfdec9a0` scoped terminal **1467/1468** across 565 files (318.23 s), only existing authored-mock provenance failure; no duplicate.
 - Independent pure traversal peer `e6a9f3ff3718c6e6f1a9ed8c49d4f88ab23a00a5`, Node/Bun **2/2**. Frozen Entries key snapshot, current read/get/deleted/hidden/Symbol dispositions, getter mutation and result; frozen Rest all six model episodes including exclusion-before-descriptor/Get/data define, no allocation on default throw, copied value before later source write. Values explicitly outside the joined relation and left unchanged. No new spread path. Separate spread native evidence `12b8f6ecea99d0c02a4f5ad350e0c04d62560f6f` remains native public plus abstract model only.
+
+### Independent own-snapshot extraction audit
+
+- P `ccccf8985b47d19c571ec8d069911001c9083270` / R `1afbaa42236619a1ed0209cfe0b96d8bc595db42`: both held paths byte-identical to `e6a9f3ff3718c6e6f1a9ed8c49d4f88ab23a00a5`. Independent immutable scoped archives **10/10** Node and Bun each, same six files, no skips; no broad run.
+- Active common worktable is one key snapshot, role eligibility before live descriptor, Get once and define only on normal; adapters retain Entries symbol filter/pairs and Rest exclusion/fresh definitions. Exact old pre/post artifact/frame pins plus direct callback sequencing controls. Values independent evaluator out of shared path; no admitted spread or new authority. Separate native spread evidence remains independent.
