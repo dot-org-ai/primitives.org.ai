@@ -5,7 +5,8 @@
 Runtime sandboxed execution of AI-generated (or otherwise untrusted) code in V8 isolates, backed by Cloudflare Workers `worker_loaders` in production and Miniflare locally.
 
 > **Upgrading from 2.x?** 3.0 runs the same `evaluate()` locally and in
-> production, requires Node >= 22 and Miniflare 5, drops the `LOADER` / `TEST`
+> production, requires Node >= 22 (>= 22.19 and Miniflare 5 for
+> `ai-evaluate/node`), drops the `LOADER` / `TEST`
 > env aliases and the miniflare-pool API, and enforces fetch allowlists with a
 > host-side gateway. See [MIGRATION.md](./MIGRATION.md) for every breaking
 > change and what to do about it.
@@ -30,7 +31,7 @@ What if you could run any code with confidence?
 
 ## The Solution
 
-`ai-evaluate` runs untrusted code in V8 isolates with zero access to your system. No file system. No network (by default). No risk.
+`ai-evaluate` runs untrusted code in V8 isolates with zero access to your system. No file system, and no network if you say `fetch: false`.
 
 ```typescript
 // Before: Dangerous eval
@@ -964,6 +965,10 @@ console.log(result.value) // 7
 | Dependencies      | `dependencies` come from the npm registry via `@cloudflare/worker-bundler` (esm.sh only as fallback); `imports` accept bare package names and http(s) URLs only (`file:` and other schemes are rejected)                                                                                                                                                                  |
 
 ### Network Access Control
+
+**Without the `fetch` option, a script can reach the network.** With
+`ai-evaluate/node`, that includes `localhost` and the private network of your
+machine. Use `fetch: false` or an allowlist for code that you do not trust.
 
 ```typescript
 // Allow all network (default)

@@ -737,10 +737,10 @@ describe('ai-evaluate/node', () => {
       'missing-miniflare.ts'
     )
 
-    async function runFixture(failure: 'missing' | 'broken') {
+    async function runFixture(failure: 'missing' | 'broken', node = '') {
       const { stdout } = await execFileAsync(process.execPath, ['--import', 'tsx', fixture], {
         cwd: join(dirname(fixture), '..', '..'),
-        env: { ...process.env, MINIFLARE_FAILURE: failure },
+        env: { ...process.env, MINIFLARE_FAILURE: failure, NODE_VERSION_SHOWN: node },
         timeout: 20_000,
       })
       return JSON.parse(stdout.trim().split('\n').at(-1) ?? '') as {
@@ -760,6 +760,15 @@ describe('ai-evaluate/node', () => {
         // What is missing and why, then the resolver's own message
         expect(result.error).toContain(MINIFLARE_UNAVAILABLE_ERROR)
         expect(result.error).toContain("Cannot find package 'miniflare'")
+      }
+    })
+
+    it('names an old Node also when miniflare is installed and fails on it', async () => {
+      const { MINIFLARE_UNAVAILABLE_ERROR } = await import('../src/node.js')
+      const { shared, explicit } = await runFixture('broken', '22.12.0')
+      for (const result of [shared, explicit]) {
+        expect(result.success).toBe(false)
+        expect(result.error).toBe(`${MINIFLARE_UNAVAILABLE_ERROR} (running Node 22.12.0)`)
       }
     })
 

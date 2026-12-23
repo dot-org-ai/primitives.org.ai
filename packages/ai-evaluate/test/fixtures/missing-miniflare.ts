@@ -10,6 +10,10 @@
 
 import { register } from 'node:module'
 
+if (process.env['NODE_VERSION_SHOWN']) {
+  const versions = { ...process.versions, node: process.env['NODE_VERSION_SHOWN'] }
+  Object.defineProperty(process, 'versions', { value: versions })
+}
 register('./hide-miniflare-hooks.mjs', import.meta.url)
 
 const { evaluate, createLocalRuntime, dispose, MINIFLARE_UNAVAILABLE_ERROR } = await import(

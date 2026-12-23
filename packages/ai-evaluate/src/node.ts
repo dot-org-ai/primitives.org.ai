@@ -81,20 +81,20 @@ function isModuleNotFound(error: unknown): boolean {
   return code === 'ERR_MODULE_NOT_FOUND' || code === 'MODULE_NOT_FOUND'
 }
 
-/** `import('miniflare')`, with a missing package explained rather than passed through */
+/** `import('miniflare')`, with a missing package or an old Node explained rather than passed through */
 async function loadMiniflare(): Promise<typeof MiniflareModule> {
+  const [major = 0, minor = 0] = process.versions.node.split('.').map(Number)
+  const [minMajor = 0, minMinor = 0] = MINIFLARE_MIN_NODE.split('.').map(Number)
+  // npm can install it on an older Node, where it fails with an error that does not tell why
+  if (major < minMajor || (major === minMajor && minor < minMinor)) {
+    throw new Error(`${MINIFLARE_UNAVAILABLE_ERROR} (running Node ${process.versions.node})`)
+  }
   try {
     return await import('miniflare')
   } catch (error) {
     if (!isModuleNotFound(error)) throw error
-    const [major = 0, minor = 0] = process.versions.node.split('.').map(Number)
-    const [minMajor = 0, minMinor = 0] = MINIFLARE_MIN_NODE.split('.').map(Number)
-    const tooOld = major < minMajor || (major === minMajor && minor < minMinor)
-    const running = tooOld ? ` (running Node ${process.versions.node})` : ''
     throw new Error(
-      `${MINIFLARE_UNAVAILABLE_ERROR}${running}: ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `${MINIFLARE_UNAVAILABLE_ERROR}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error }
     )
   }
