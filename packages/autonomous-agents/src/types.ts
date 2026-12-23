@@ -204,8 +204,6 @@ export interface AgentConfig {
   maxIterations?: number
   /** Temperature for AI generation */
   temperature?: number
-  /** Team the agent belongs to */
-  team?: Team
   /** Approval requirements */
   requiresApproval?: boolean
   /** Human supervisor (for supervised mode) */
@@ -258,7 +256,8 @@ export interface Agent {
 }
 
 /**
- * Approval request structure
+ * A request for `approve()` of this package, which only returns it as `pending`. Nobody is told, so the
+ * approver, channel and timeout have no effect. `approve()` of `digital-workers` delivers a request.
  */
 export interface ApprovalRequest {
   /** Request title/summary */
