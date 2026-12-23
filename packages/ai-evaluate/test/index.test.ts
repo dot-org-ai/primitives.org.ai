@@ -232,9 +232,10 @@ describe('types', () => {
     // held to the key set shared with the workers-pool suite.
     let bridge: LoaderBridge
 
-    beforeAll(() => {
+    beforeAll(async () => {
       bridge = createLoaderBridge()
-    })
+      await bridge.start()
+    }, 60_000)
 
     afterAll(async () => {
       await bridge.dispose()

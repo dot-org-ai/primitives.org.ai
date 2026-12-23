@@ -6,6 +6,9 @@ import {
   prepareModelEnvironment,
 } from '../ai-functions/test/support/model-environment.js'
 import { FIXTURE_GATEWAY_URL, fixtureGateway } from './test/worker/support/fixture-gateway.js'
+import { endWorkerdOnExit } from '../config/testing/end-workerd.js'
+
+endWorkerdOnExit()
 
 // Offline unless AI_LIVE_TESTS=true. A live run also reads the root .env.
 prepareModelEnvironment([resolve(__dirname, '../../.env')])

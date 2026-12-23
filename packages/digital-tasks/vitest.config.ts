@@ -1,4 +1,7 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { endWorkerdOnExit } from '../config/testing/end-workerd.js'
+
+endWorkerdOnExit()
 
 export default defineWorkersConfig({
   test: {

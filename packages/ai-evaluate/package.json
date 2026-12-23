@@ -49,6 +49,7 @@
     "clean": "rm -rf dist public",
     "test:node": "vitest run",
     "test:workers": "vitest run --config vitest.workers.config.ts",
+    "test:live": "vitest run --config vitest.live.config.ts",
     "build:transform": "npx tsx scripts/build-transform-bundle.ts",
     "sync:version": "npx tsx scripts/sync-static-version.ts"
   },

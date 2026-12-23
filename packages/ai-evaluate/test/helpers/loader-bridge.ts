@@ -49,19 +49,21 @@ export interface LoaderBridge {
   loader: WorkerLoader
   /** Every `WorkerCode` the loader was asked to load, in order */
   loaded: WorkerCode[]
+  /** Start the bridge and run a first worker in it. Call it in `beforeAll`. */
+  start(): Promise<void>
   /** Tear down the bridge's Miniflare instance */
   dispose(): Promise<void>
 }
 
 /**
- * Start a loader bridge. Creating the Miniflare instance is deferred to the
- * first stub `fetch`, so a bridge that is never exercised costs nothing.
+ * Create a loader bridge. It does not start by itself at the first script: `evaluate()` would count
+ * that time as the script's, and on a busy CI machine it took more than the default 5 seconds.
  */
 export function createLoaderBridge(): LoaderBridge {
   let miniflarePromise: Promise<Miniflare> | null = null
   const loaded: WorkerCode[] = []
 
-  const getMiniflare = (): Promise<Miniflare> => {
+  const launch = (): Promise<Miniflare> => {
     miniflarePromise ??= (async () => {
       const { Miniflare } = await import('miniflare')
       const miniflare = new Miniflare({
@@ -86,6 +88,15 @@ export function createLoaderBridge(): LoaderBridge {
     return miniflarePromise
   }
 
+  const load = async (id: string | null, code: WorkerCode, url: string, method: string) => {
+    if (!miniflarePromise) throw new Error('loader bridge: call start() in beforeAll')
+    return (await miniflarePromise).dispatchFetch(`http://${BRIDGE_WORKER_NAME}${BRIDGE_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id, code, url, method }),
+    })
+  }
+
   const stubFor = (
     id: string | null,
     resolveCode: () => WorkerCode | Promise<WorkerCode>
@@ -97,15 +108,7 @@ export function createLoaderBridge(): LoaderBridge {
       fetch: async (request: Request): Promise<Response> => {
         const code = await resolveCode()
         loaded.push(code)
-        const miniflare = await getMiniflare()
-        const response = await miniflare.dispatchFetch(
-          `http://${BRIDGE_WORKER_NAME}${BRIDGE_PATH}`,
-          {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ id, code, url: request.url, method: request.method }),
-          }
-        )
+        const response = await load(id, code, request.url, request.method)
         // Miniflare's Response is undici's; `evaluate()` only needs `.json()`
         return response as unknown as Response
       },
@@ -117,6 +120,17 @@ export function createLoaderBridge(): LoaderBridge {
     load: (code) => stubFor(null, () => code),
   }
 
+  const start = async (): Promise<void> => {
+    await launch()
+    const first: WorkerCode = {
+      compatibilityDate: COMPATIBILITY_DATE,
+      mainModule: 'first.js',
+      modules: { 'first.js': 'export default { fetch: () => new Response("started") }' },
+    }
+    const response = await load(null, first, 'http://sandbox/', 'GET')
+    if ((await response.text()) !== 'started') throw new Error('loader bridge: did not start')
+  }
+
   const dispose = async (): Promise<void> => {
     const pending = miniflarePromise
     miniflarePromise = null
@@ -125,5 +139,5 @@ export function createLoaderBridge(): LoaderBridge {
     await miniflare?.dispose()
   }
 
-  return { loader, loaded, dispose }
+  return { loader, loaded, start, dispose }
 }

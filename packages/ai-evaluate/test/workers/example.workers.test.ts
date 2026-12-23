@@ -3,6 +3,7 @@
 import { env } from 'cloudflare:test'
 import { describe, expect, it } from 'vitest'
 import example from '../../example/src/index.js'
+import { servePackages, tarballUrl } from '../support/packages.js'
 
 const post = async (body: object) => {
   const response = await example.fetch(
@@ -13,6 +14,8 @@ const post = async (body: object) => {
 }
 
 describe('the example worker (workerd)', () => {
+  const { requests } = servePackages()
+
   it("does not give an attacker the victim's env through a cached isolate", async () => {
     const victim = {
       script: 'return env',
@@ -45,6 +48,7 @@ describe('the example worker (workerd)', () => {
       dependencies: { 'is-number': '7.0.0/evil.js?raw' },
     })
     expect(path).toMatchObject({ status: 400, body: expect.stringContaining('must be a version') })
+    expect(requests).toEqual([])
 
     const mistake = await post({
       script: 'import n from "is-number"; const = n',
@@ -55,6 +59,10 @@ describe('the example worker (workerd)', () => {
       error: expect.stringMatching(/^SyntaxError: /),
       logs: [],
     })
+    expect(requests).toEqual([
+      'https://registry.npmjs.org/is-number',
+      tarballUrl('is-number', '7.0.0'),
+    ])
   }, 60000)
 
   it('has no network access', async () => {
