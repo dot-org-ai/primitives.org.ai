@@ -195,6 +195,36 @@ export type WorkflowFn<TResult = unknown, TInput = unknown> = (
 // Step configuration
 // =============================================================================
 
+/** How often a failing step is called: `attempts`, or `limit` in older code */
+export type RetryCount =
+  | {
+      /** The most calls of the step, also the first one, with every adapter. At least 1. */
+      attempts: number
+      limit?: never
+    }
+  | {
+      attempts?: never
+      /**
+       * Total attempts (>= 1) for the adapters in this process. The Cloudflare adapter passes it to
+       * Workflows, which counts retries: there 3 means up to 4 calls, and 0 means one.
+       *
+       * @deprecated Use `attempts`, which means the same with every adapter. For the Cloudflare
+       * adapter, that is `limit` + 1.
+       */
+      limit: number
+    }
+
+/** The `attempts` of a step, or undefined if it has only a `limit` or neither */
+export function attemptsOf(retries: StepConfig['retries']): number | undefined {
+  if (retries?.attempts === undefined) return undefined
+  const { attempts, limit } = retries as { attempts: number; limit?: number }
+  if (limit !== undefined) throw new TypeError('Set either attempts or limit of retries, not both')
+  if (!Number.isSafeInteger(attempts) || attempts < 1) {
+    throw new TypeError(`attempts must be a whole number of at least 1, not ${String(attempts)}`)
+  }
+  return attempts
+}
+
 /**
  * Per-step configuration. Adapters that do not support a given option treat
  * it as advisory. CF Workflows and WDK both support timeout and retries;
@@ -207,12 +237,7 @@ export interface StepConfig {
    * Cloudflare adapter leaves it to Workflows, which calls it up to 6 times: 5 retries, 10 seconds
    * apart at first, then twice as long each time. Set it if a call costs money.
    */
-  retries?: {
-    /**
-     * Total attempts (>= 1) for the adapters in this process. The Cloudflare adapter passes it to
-     * Workflows, which counts retries: there 3 means up to 4 calls, and 0 means one.
-     */
-    limit: number
+  retries?: RetryCount & {
     /** Delay between attempts. String forms: '1 second', '500ms'. */
     delay?: string | number
     /** Backoff curve. Default: 'constant'. */
@@ -542,7 +567,7 @@ function createLocalExecution(
     fn: () => Promise<T>
   ): Promise<T> {
     const retries = config?.retries
-    const maxAttempts = retries?.limit ?? 1
+    const maxAttempts = attemptsOf(retries) ?? retries?.limit ?? 1
     const timeout = config?.timeout === undefined ? undefined : parseDuration(config.timeout)
     let lastErr: unknown
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
