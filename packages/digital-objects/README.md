@@ -596,7 +596,11 @@ await importJSONL(provider, jsonl, { strict: true })
 await restoreSnapshot(provider, r2, 'my-namespace', undefined, { strict: true })
 ```
 
-With `strict`, an import checks every line first, and holds the lines of a stream in memory.
+With `strict`, both check the whole backup before they write anything. They refuse a type that this
+version does not know, and a record without a field that it needs, such as a thing without a noun. An
+import also refuses a line that is not valid. A snapshot is also refused if a newer version made it. An
+import holds the lines of a stream in memory, and stops reading at the first bad one. The provider can
+still refuse a record later, for example because it is too large. Then the records before it stay.
 `replayWAL()` always stops at an entry of an unknown type.
 
 ### Write-Ahead Log (WAL)

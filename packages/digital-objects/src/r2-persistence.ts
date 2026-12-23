@@ -62,13 +62,18 @@ export interface RestoreResult {
   actions: number
   /**
    * How many records of a type that this version does not know were skipped, by type. Absent if there
-   * were none.
+   * were none. An unknown field of a snapshot counts its records if it is a list, and one if it is an
+   * object. A long name is cut, and types that are then equal share a count.
    */
   skipped?: Record<string, number>
 }
 
 export interface RestoreOptions {
-  /** Refuse records of a type that this version does not know, before anything is written */
+  /**
+   * Before anything is written, refuse records of a type that this version does not know, records
+   * without a field that they need, and a snapshot of a newer version. The provider can still refuse
+   * a record later, for example because it is too large.
+   */
   strict?: boolean
 }
 
@@ -389,8 +394,41 @@ const SNAPSHOT_FIELDS = new Set(
 
 const invalid = (message: string) => new ValidationError(message, [{ field: 'data', message }])
 
-const unknownType = (type: string) =>
-  `${JSON.stringify(type)}, which this version of digital-objects does not know. Update it.`
+const UNKNOWN = 'which this version of digital-objects does not know. Update it.'
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** The name of a type that this version does not know. A file can hold anything there. */
+function typeName(type: unknown): string {
+  let name = 'a deeply nested value'
+  try {
+    name = typeof type === 'string' ? type : JSON.stringify(type) ?? 'undefined'
+  } catch {
+    // It needs more stack than there is
+  }
+  return name.length > 200 ? `${name.slice(0, 200)}…` : name
+}
+
+/** Refuse a record that no provider can store */
+function requireFields(type: string, record: unknown, at: string): void {
+  const fields = isObject(record) ? record : {}
+  const isText = (value: unknown) => typeof value === 'string' && value !== ''
+  const refuse = (field: string, message: string): never => {
+    throw new ValidationError(`${at}: the ${message}`, [{ field, message: 'Required' }])
+  }
+  const required = { noun: ['name'], verb: ['name'], thing: ['noun'], action: ['verb'] }[type] ?? []
+  for (const field of required) if (!isText(fields[field])) refuse(field, `${type} has no ${field}`)
+  if (type === 'thing') {
+    if (fields['data'] === undefined) refuse('data', 'thing has no data')
+    // Without any, it gets a new one
+    if (fields['id'] !== undefined && !isText(fields['id'])) refuse('id', 'thing has no id')
+  }
+  if (type === 'action')
+    for (const field of ['subject', 'object'])
+      if (fields[field] != null && typeof fields[field] !== 'string')
+        refuse(field, `${field} of the action is not an ID`)
+}
 
 const withSkipped = (stats: RestoreResult, skipped: Map<string, number>): RestoreResult =>
   skipped.size ? { ...stats, skipped: Object.fromEntries(skipped) } : stats
@@ -416,11 +454,25 @@ export async function restoreSnapshot(
   }
 
   const snapshot = await obj.json<Snapshot>()
+  if (!isObject(snapshot)) throw invalid(`${key} is not a snapshot`)
   const skipped = new Map<string, number>()
-  for (const [type, records] of Object.entries(snapshot)) {
-    if (SNAPSHOT_FIELDS.has(type) || !Array.isArray(records) || !records.length) continue
-    if (strict) throw invalid(`${key} has records of the type ${unknownType(type)}`)
-    skipped.set(type, records.length)
+  for (const [field, value] of Object.entries(snapshot as Record<string, unknown>)) {
+    if (SNAPSHOT_FIELDS.has(field) || typeof value !== 'object' || value === null) continue
+    const count = Array.isArray(value) ? value.length : Math.min(1, Object.keys(value).length)
+    if (!count) continue
+    const type = typeName(field)
+    if (strict) throw invalid(`${key} has records of the type "${type}", ${UNKNOWN}`)
+    skipped.set(type, (skipped.get(type) ?? 0) + count)
+  }
+  if (strict && snapshot.version > 1)
+    throw invalid(`${key} has version ${typeName(snapshot.version)}, ${UNKNOWN}`)
+  for (const type of RECORDS) {
+    const list = `${type}s`
+    const records = (snapshot as Record<string, unknown>)[list]
+    if (!Array.isArray(records)) throw invalid(`${key} has no list of ${list}`)
+    if (!strict) continue
+    for (const [i, record] of records.entries())
+      requireFields(type, record, `Record ${i + 1} of "${list}" in ${key}`)
   }
 
   // Restore nouns
@@ -794,21 +846,19 @@ function parseLine(line: string, at: string): { type: string; data: unknown } {
     // Its message quotes the line, which can hold private data
     throw error instanceof SyntaxError ? new SyntaxError(`${at} is not valid JSON`) : error
   }
-  const isObject = (value: unknown) =>
-    typeof value === 'object' && value !== null && !Array.isArray(value)
-  const record = entry as { type: string; data: unknown }
-  if (!isObject(record) || (RECORDS.has(record.type) && !isObject(record.data)))
+  if (!isObject(entry) || (RECORDS.has(entry['type'] as string) && !isObject(entry['data'])))
     throw invalid(`${at} is not a record`)
-  return record
+  return entry as { type: string; data: unknown }
 }
 
-/** The records of the lines that are not empty, and where each is */
-async function* parseLines(lines: Iterable<string> | AsyncIterable<string>) {
+/** The records of the lines that are not empty, and where each is. Adds every line to `read`. */
+async function* parseLines(lines: Iterable<string> | AsyncIterable<string>, read?: string[]) {
   let number = 0
   for await (const line of lines) {
     const at = `Line ${++number}`
     // A file can start with a byte order mark, and a stream can give its lines as Buffers
     const text = String(line).trim()
+    read?.push(text)
     if (text) yield { at, entry: parseLine(text, at) }
   }
 }
@@ -816,8 +866,8 @@ async function* parseLines(lines: Iterable<string> | AsyncIterable<string>) {
 /**
  * Import data from JSONL format, or from its lines, such as those of `exportLines()`
  *
- * With `strict`, it checks every line before it writes anything. For a stream it then holds all
- * lines in memory.
+ * With `strict`, it checks every line before it writes anything. It then holds the lines of a stream
+ * in memory, and stops reading at the first one that it refuses.
  */
 export async function importJSONL(
   provider: DigitalObjectsProvider,
@@ -829,9 +879,13 @@ export async function importJSONL(
 
   let lines = typeof jsonl === 'string' ? jsonl.split('\n') : jsonl
   if (strict) {
-    if (typeof jsonl !== 'string') lines = await collect(jsonl)
-    for await (const { at, entry } of parseLines(lines))
-      if (!RECORDS.has(entry.type)) throw invalid(`${at} has the type ${unknownType(entry.type)}`)
+    const checked: string[] = []
+    for await (const { at, entry } of parseLines(lines, checked)) {
+      if (!RECORDS.has(entry.type))
+        throw invalid(`${at} has the type "${typeName(entry.type)}", ${UNKNOWN}`)
+      requireFields(entry.type, entry.data, at)
+    }
+    lines = checked
   }
 
   for await (const { at, entry } of parseLines(lines)) {
@@ -864,8 +918,10 @@ export async function importJSONL(
         stats.actions++
         break
       }
-      default:
-        skipped.set(String(entry.type), (skipped.get(String(entry.type)) ?? 0) + 1)
+      default: {
+        const type = typeName(entry.type)
+        skipped.set(type, (skipped.get(type) ?? 0) + 1)
+      }
     }
   }
 

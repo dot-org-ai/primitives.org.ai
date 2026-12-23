@@ -8,11 +8,11 @@ Digital Objects provides backup and restore functionality using Cloudflare R2 ob
 
 ## Overview
 
-| Feature | Description | Use Case |
-|---------|-------------|----------|
-| Snapshots | Full state backup | Point-in-time recovery |
-| WAL | Incremental logging | Continuous backup |
-| JSONL | Line-delimited JSON | Data portability |
+| Feature   | Description         | Use Case               |
+| --------- | ------------------- | ---------------------- |
+| Snapshots | Full state backup   | Point-in-time recovery |
+| WAL       | Incremental logging | Continuous backup      |
+| JSONL     | Line-delimited JSON | Data portability       |
 
 ## Snapshots
 
@@ -59,12 +59,12 @@ await restoreSnapshot(provider, r2, 'my-namespace', 'snapshots/my-namespace/1234
 
 ```typescript
 interface Snapshot {
-  version: number          // Schema version
-  timestamp: number        // Unix timestamp
-  wal?: string             // How far it covers the WAL. Earlier versions left it out.
-  namespace: string        // Namespace identifier
-  nouns: Noun[]            // All noun definitions
-  verbs: Verb[]            // All verb definitions
+  version: number // Schema version
+  timestamp: number // Unix timestamp
+  wal?: string // How far it covers the WAL. Earlier versions left it out.
+  namespace: string // Namespace identifier
+  nouns: Noun[] // All noun definitions
+  verbs: Verb[] // All verb definitions
   things: Thing<unknown>[] // All entity instances
   actions: Action<unknown>[] // All action records
 }
@@ -214,8 +214,24 @@ type WALEntry =
   | { type: 'create'; noun: string; id: string; data: unknown; timestamp: number }
   | { type: 'update'; id: string; data: unknown; timestamp: number }
   | { type: 'delete'; id: string; timestamp: number }
-  | { type: 'perform'; id?: string; verb: string; subject?: string; object?: string; data?: unknown; timestamp: number }
-  | { type: 'deleteAction'; id: string; verb: string; subject?: string; object?: string; data?: unknown; timestamp: number }
+  | {
+      type: 'perform'
+      id?: string
+      verb: string
+      subject?: string
+      object?: string
+      data?: unknown
+      timestamp: number
+    }
+  | {
+      type: 'deleteAction'
+      id: string
+      verb: string
+      subject?: string
+      object?: string
+      data?: unknown
+      timestamp: number
+    }
   | { type: 'unrelate'; subject: string; verb: string; object: string; timestamp: number }
 ```
 
@@ -394,8 +410,13 @@ lines stay imported, and the thing that the line would replace is kept.
 
 Lines of a type that this version does not know are skipped, and counted in the result:
 `skipped: { later: 2 }`. With `{ strict: true }` as the last argument, the import checks every line
-first, and refuses the whole file if a line is not valid or has an unknown type. The lines of a
-stream are then held in memory. `importFromR2()` and `restoreSnapshot()` take the same option.
+before it writes anything. It refuses the whole file if a line is not valid, has an unknown type, or
+lacks a field that it needs, such as the noun of a thing. The lines of a stream are then held in
+memory. The provider can still refuse a record later, for example because it is too large. Then the
+records before it stay imported.
+
+`importFromR2()` and `restoreSnapshot()` take the same option. A strict restore also refuses a
+snapshot of a newer version.
 
 ### Export to R2
 
@@ -481,7 +502,7 @@ export default {
     }
 
     // ...
-  }
+  },
 }
 ```
 
@@ -575,14 +596,14 @@ async function verifyRestore(original: DigitalObjectsProvider, restored: Digital
 // Clean up old snapshots
 async function cleanupOldSnapshots(r2: R2Bucket, namespace: string, keepDays: number) {
   const list = await r2.list({ prefix: `snapshots/${namespace}/` })
-  const cutoff = Date.now() - (keepDays * 24 * 60 * 60 * 1000)
+  const cutoff = Date.now() - keepDays * 24 * 60 * 60 * 1000
 
   const toDelete = list.objects
-    .filter(obj => {
+    .filter((obj) => {
       const timestamp = parseInt(obj.key.split('/').pop()?.replace('.json', '') ?? '0')
       return timestamp > 0 && timestamp < cutoff
     })
-    .map(obj => obj.key)
+    .map((obj) => obj.key)
 
   if (toDelete.length > 0) {
     await r2.delete(toDelete)
