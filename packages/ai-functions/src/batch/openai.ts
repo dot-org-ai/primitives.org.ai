@@ -6,8 +6,8 @@
  * - 24-hour turnaround
  * - Up to 50,000 requests per batch
  *
- * Plus a flex adapter that processes items concurrently for faster turnaround
- * at a similar discount.
+ * Plus a flex adapter that processes items concurrently for faster turnaround,
+ * at the full price.
  *
  * This file is a small adapter on top of the BatchProvider port (`./provider.js`).
  *
@@ -372,10 +372,12 @@ const openaiAdapter: BatchAdapter = {
 
 /**
  * Flex processing uses concurrent requests for faster turnaround than batch
- * (minutes vs 24h) at a similar discount. Ideal for 5–500 items.
+ * (minutes vs 24h). Ideal for 5–500 items.
  *
- * As of 2026, OpenAI doesn't expose a dedicated "flex" tier API, so this
- * adapter implements concurrent direct chat completions as a middle ground.
+ * They are ordinary chat completions at the full price. OpenAI has a flex tier at half the price for some
+ * models (`service_tier: 'flex'`), which this adapter does not ask for.
+ *
+ * @see https://developers.openai.com/api/docs/guides/flex-processing
  */
 const openaiFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {

@@ -311,7 +311,8 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
   - `@ai-sdk/amazon-bedrock` 3 does not say which tokens Claude keeps for an hour (`ttl: '1h'`), so they count at the price for 5 minutes, which is 37.5% lower.
   - A model that you create yourself with `@ai-sdk/openai` and the address of a region counts at the list price. For models from March 5, 2026 on, OpenAI charges 10% more there.
   - With the Chat Completions API of OpenAI, `@ai-sdk/openai` 2 does not report the tier. A budget counts fast mode only if the request asks for it, not if only the settings of the project do.
-  - OpenAI charges 10% more with FedRAMP and 40% more with Private Inference. The Priority tier costs 1.75 times the price on Bedrock and 1.8 times at Google. On Microsoft Foundry, Claude costs 10% more in a US data zone, and twice as much as a `-fast` model. No answer tells these, so they count at the list price.
+  - OpenAI charges 10% more with FedRAMP and 40% more with Private Inference. The Priority tier costs 1.75 times the price on Bedrock and 1.8 times at Google. On Microsoft Foundry, Claude costs 10% more in a US data zone. A budget does not see any of these, so they count at the list price.
+  - A `-fast` model of Claude on Microsoft Foundry has no known price, so that of an unknown model counts, with a warning.
   - For all of them, set a lower `maxCost`, or a higher price in `customPricing`.
 - **Flex prices** of OpenAI, Google and Bedrock are half of the list price. A budget counts the full price for them, so it can stop too early.
 - **On Workers AI**, cached tokens have their own price only in a batch. In other calls they count as other input, so a budget can stop too early.

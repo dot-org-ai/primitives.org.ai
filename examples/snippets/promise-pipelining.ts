@@ -112,7 +112,7 @@ export async function promisePipeliningExample(
  *
  * When you use .map() on an AIPromise that returns a list,
  * the operations are automatically batched for efficiency.
- * This can use provider batch APIs for cost savings.
+ * This can use the batch API of OpenAI or Anthropic for cost savings.
  *
  * @example
  * ```ts

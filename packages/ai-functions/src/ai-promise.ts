@@ -395,8 +395,8 @@ export class AIPromise<T> implements PromiseLike<T> {
    * Map over array results - automatically batches operations!
    *
    * When you map over a list, the operations are captured and
-   * automatically batched when resolved. Uses provider batch APIs
-   * for cost savings (50% discount) when beneficial.
+   * automatically batched when resolved. Many items can go to the batch API of
+   * OpenAI or Anthropic, for half the price.
    *
    * @example
    * ```ts

@@ -4,8 +4,8 @@
  * This example demonstrates processing large batches efficiently using ai-functions.
  * It shows how to:
  * - Process 1000+ items with automatic batching
- * - Use the batch queue. A provider batch API costs 50% less, but this example runs the memory adapter,
- *   which sends each request at once at the full price
+ * - Use the batch queue. The batch API of OpenAI or Anthropic costs 50% less, but this example runs the
+ *   memory adapter, which sends each request at once at the full price
  * - Handle progress tracking and error recovery
  * - Implement parallel processing with concurrency limits
  *
@@ -246,7 +246,7 @@ Original Description: ${product.description}`)
   }
 
   /**
-   * Use the batch queue. With the adapter of a provider, this costs 50% less.
+   * Use the batch queue. With the adapter of OpenAI or Anthropic, this costs 50% less.
    */
   async processWithBatchAPI(products: Product[]): Promise<void> {
     console.log(
@@ -442,7 +442,7 @@ For processing 1000+ items, consider:
 
 2. Provider Batch API
    - Best for: Large volumes, non-urgent
-   - Cost: 50% discount
+   - Cost: 50% discount at OpenAI and Anthropic
    - Latency: Up to 24 hours
 
 3. list.map() with batchMode

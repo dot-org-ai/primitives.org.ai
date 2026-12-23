@@ -1,8 +1,8 @@
 /**
  * BatchQueue - Deferred execution queue for batch processing
  *
- * Collects AI operations and submits them to provider batch APIs
- * for cost-effective processing (typically 50% discount, 24hr turnaround).
+ * Collects AI operations and submits them to the batch APIs of OpenAI and Anthropic (50% discount, 24hr
+ * turnaround). The adapters of the other providers send one ordinary request for each item, at the full price.
  *
  * @example
  * ```ts
@@ -51,10 +51,8 @@ export type BatchMode = 'sync' | 'async' | 'background'
  * Supported batch providers
  *
  * - `openai`: OpenAI Batch API with 50% discount, up to 24hr turnaround
- * - `anthropic`: Anthropic Message Batches API
- * - `google`: Google AI batch processing
- * - `bedrock`: AWS Bedrock batch inference
- * - `cloudflare`: Cloudflare Workers AI batch processing
+ * - `anthropic`: Anthropic Message Batches API with 50% discount, up to 24hr turnaround
+ * - `google`, `bedrock`, `cloudflare`: one ordinary request for each item, at the full price
  */
 export type BatchProvider = 'openai' | 'anthropic' | 'google' | 'bedrock' | 'cloudflare'
 
@@ -692,16 +690,15 @@ export interface BatchAdapter {
 }
 
 /**
- * Interface for flex processing (faster than batch, ~50% discount)
+ * Interface for flex processing: minutes instead of the hours of a batch
  *
- * Flex processing provides the same cost savings as batch processing
- * but with faster turnaround (minutes instead of hours).
- * Currently available for OpenAI and AWS Bedrock only.
+ * The adapters here send one ordinary request for each item, at the full price. They do not ask for the flex
+ * tier of the provider, which OpenAI and Bedrock have at half the price.
  */
 export interface FlexAdapter {
   /**
    * Submit items for flex processing
-   * Flex is faster than batch (minutes vs hours) but has same discount
+   * Flex is faster than batch (minutes vs hours), without its discount
    *
    * @param items - Items to process
    * @param options - Processing options
@@ -752,7 +749,7 @@ export function registerBatchAdapter(provider: BatchProvider, adapter: BatchAdap
 /**
  * Register a flex adapter for a provider
  *
- * Flex adapters provide faster-than-batch processing with the same cost savings.
+ * Flex adapters provide faster-than-batch processing. Those of this package have no discount.
  * Only OpenAI and AWS Bedrock currently support flex processing.
  *
  * @param provider - The provider to register the adapter for

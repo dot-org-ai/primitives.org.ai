@@ -4,6 +4,7 @@
  * Cloudflare's AI Gateway doesn't have a native batch API like OpenAI/Anthropic,
  * so this adapter fakes batch processing via concurrent direct calls through
  * the gateway and tracks state locally (`LocalJobStore` from `./provider.js`).
+ * A batch has the full price.
  *
  * For true async batch processing, consider Cloudflare Queues + Workers.
  *
