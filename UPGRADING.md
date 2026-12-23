@@ -201,6 +201,7 @@ Before version 2.6.0, and 3.1.0 of `ai-evaluate`, such a name could send a key t
 - **The gateway token, `AI_GATEWAY_TOKEN` or `DO_TOKEN`** (`ai-providers`, `ai-functions`, `digital-workers`): if you do not control another host in `baseUrls`, or do not trust the owner of another gateway in the `gatewayUrl` of a batch or of `image()`. If `baseUrls` names a gateway of another Cloudflare account, replace it in any case.
 - **`CLOUDFLARE_API_TOKEN`** (`ai-providers`): if you made embeddings with Workers AI while `AI_GATEWAY_URL` was the gateway of another account, and you do not trust its owner.
 - **Each key and token that you use with a gateway or base URL that redirects** (`ai-providers`, `ai-functions`, `digital-workers`): if it redirects to another host that you do not trust.
+- **The `aiGatewayToken`** (`ai-evaluate`): if `aiGatewayUrl` redirects to another host that you do not trust. The same holds for the `token` with `rpcUrl`, if you set a `compatibilityDate` before `2025-09-01`.
 - **The access token of Teams** (`digital-tools`): if others could choose the `cursor` of `listMeetings()`. The keys of Shopify, Zendesk and Mailchimp: if others could choose `shopDomain`, `subdomain` or `serverPrefix`.
 - **What is in logs that you keep:**
   - the key of Google, if you log the addresses of the requests of batches (`ai-functions`)
@@ -425,19 +426,20 @@ If you use version 2.6.0 already, only the lines with **Next** are new for you. 
 
 ### ai-evaluate
 
-Except for `allowNetwork`, these calls are for code in the sandbox with `sdk`.
+Except for `allowNetwork`, these lines are for code in the sandbox with `sdk`.
 
-| Search for                                         | Now                                                                                                                                                                       |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `model` of `ai`                                    | It throws for the same names as [`ai-providers`](#ai-providers). See [the keys to replace](#keys-to-replace).                                                             |
-| `sdk: true`                                        | `ai`, and `db.search({ semantic: true })`, throw without `sdk: { aiGatewayUrl }`. They made up answers.                                                                   |
-| `aiGatewayUrl`                                     | It must be an http(s) URL. Otherwise the result has `success: false`. **Next:** A login in it gives the same error. It was left out of the request. Use `aiGatewayToken`. |
-| `ai` and its methods                               | They throw when the gateway fails, or gives no usable answer or only a part of one. Catch this where you accepted an empty answer.                                        |
-| `ai.classify(`                                     | It takes only a whole label, and throws when none or more than one fits. It no longer returns `confidence`.                                                               |
-| `ai.extract(`                                      | It throws when the answer is not JSON, or has more than one block of JSON.                                                                                                |
-| `db.generate(`, `generate: true`, `actor(…).send(` | They always throw.                                                                                                                                                        |
-| `getDomainCheckCode`                               | It is gone. Use the `fetch` option.                                                                                                                                       |
-| `allowNetwork`                                     | **Next:** `createReplSession()` and `quickEval()` throw unless it is a boolean. `0`, `null` and `'false'` left the network open.                                          |
+| Search for                                         | Now                                                                                                                                                                                                 |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model` of `ai`                                    | It throws for the same names as [`ai-providers`](#ai-providers). See [the keys to replace](#keys-to-replace).                                                                                       |
+| `sdk: true`                                        | `ai`, and `db.search({ semantic: true })`, throw without `sdk: { aiGatewayUrl }`. They made up answers.                                                                                             |
+| `aiGatewayUrl`                                     | It must be an http(s) URL. Otherwise the result has `success: false`. **Next:** A login in it gives the same error. It was left out of the request. Use `aiGatewayToken`.                           |
+| `ai` and its methods                               | They throw when the gateway fails, or gives no usable answer or only a part of one. Catch this where you accepted an empty answer.                                                                  |
+| `ai.classify(`                                     | It takes only a whole label, and throws when none or more than one fits. It no longer returns `confidence`.                                                                                         |
+| `ai.extract(`                                      | It throws when the answer is not JSON, or has more than one block of JSON.                                                                                                                          |
+| `db.generate(`, `generate: true`, `actor(…).send(` | They always throw.                                                                                                                                                                                  |
+| `getDomainCheckCode`                               | It is gone. Use the `fetch` option.                                                                                                                                                                 |
+| `allowNetwork`                                     | **Next:** `createReplSession()` and `quickEval()` throw unless it is a boolean. `0`, `null` and `'false'` left the network open.                                                                    |
+| `aiGatewayUrl`, `rpcUrl`                           | **Next:** A redirect to another host or port fails, because that host would get what the script sent, and mostly the token too. Set the final address. See [the keys to replace](#keys-to-replace). |
 
 ### ai-database
 
