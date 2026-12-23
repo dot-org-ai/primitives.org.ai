@@ -911,7 +911,8 @@ const __aiMethods__ = {
             const identifier = url || id;
             if (!identifier) return error('Either id or url is required');
             const result = await dbInstance.delete(identifier);
-            return success({ deleted: result.deleted !== false });
+            // Another database can answer with an object
+            return success({ deleted: (result?.deleted ?? result) !== false });
           } catch (err) {
             return error('Failed to delete document: ' + (err.message || String(err)));
           }

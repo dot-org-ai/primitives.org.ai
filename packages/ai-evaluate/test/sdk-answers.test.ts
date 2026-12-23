@@ -134,3 +134,19 @@ describe('what the local SDK cannot do', () => {
     expect((await run(script('5m'))).value).toBeGreaterThan(Date.now() + 200_000)
   })
 })
+
+it('mdxdb_delete says whether it deleted something', async () => {
+  const script = `
+    ${things}
+    const remove = (database) =>
+      ai.createDatabaseTools(database).find(({ name }) => name === 'mdxdb_delete').handler
+    const answers = []
+    for (const id of ['Post/one', 'Post/one', 'Post/none']) {
+      answers.push((await remove()({ id })).content[0].text)
+    }
+    for (const answer of [true, false, { deleted: true }, { deleted: false }]) {
+      answers.push((await remove({ delete: async () => answer })({ id: 'x' })).content[0].text)
+    }
+    return answers.map((text) => JSON.parse(text).deleted)`
+  expect((await run(script)).value).toEqual([true, false, false, true, false, true, false])
+})
