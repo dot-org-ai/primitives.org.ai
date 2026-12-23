@@ -31,11 +31,11 @@
  * @packageDocumentation
  */
 
-import { generateObject, generateText } from 'ai-functions'
+import { generateObject, generateText, toolInputForModel, toolNamesForModel } from 'ai-functions'
 import { z, type ZodTypeAny } from 'zod'
 
 import type { Money } from 'business-as-code/finance'
-import { getTool, type AnyTool, type FunctionRef, type ToolParameter } from 'digital-tools'
+import { getTool, toolInputSchema, type AnyTool, type FunctionRef } from 'digital-tools'
 
 import type { ServiceInstance } from '../service.js'
 import {
@@ -371,7 +371,7 @@ async function runGenerativeStep<TIn>(opts: {
  *
  * Resolves each name in `fn.toolPermissions` against the global
  * `digital-tools` registry, converts each `Tool` to the AI-SDK tool shape
- * (`{ description, inputSchema: zod, execute }`), then calls
+ * (`{ description, inputSchema, execute }`), then calls
  * `generateText({ tools, stopWhen })`. The AI SDK drives the
  * model→tool→model loop internally; `stopWhen` ends it after 10 model calls.
  * Without `stopWhen` it would end after the first one.
@@ -424,17 +424,21 @@ async function runAgenticStep<TIn>(opts: {
   }
 
   // Convert each digital-tools `Tool` to the AI-SDK tool shape. The SDK
-  // expects `{ description, inputSchema: zod, execute }`. We synthesise a
-  // permissive Zod schema from the tool's `ToolParameter[]` (each parameter
-  // becomes a top-level property; required-ness honoured).
+  // expects `{ description, inputSchema, execute }`. The key is a name that
+  // every provider accepts; the ID of a tool can have dots, which they refuse.
+  const names = toolNamesForModel(requestedNames)
   const sdkTools: Record<
     string,
-    { description: string; inputSchema: ZodTypeAny; execute: (args: unknown) => Promise<unknown> }
+    {
+      description: string
+      inputSchema: ReturnType<typeof toolInputForModel>
+      execute: (args: unknown) => Promise<unknown>
+    }
   > = {}
   for (const tool of resolved) {
-    sdkTools[tool.id] = {
+    sdkTools[names.toModel(tool.id)] = {
       description: tool.description,
-      inputSchema: toolParametersToZod(tool.parameters),
+      inputSchema: toolInputForModel(toolInputSchema(tool)),
       execute: async (args: unknown) => {
         signal.throwIfAborted()
         // The Tool's handler signature varies; pass the args through. The
@@ -461,7 +465,7 @@ async function runAgenticStep<TIn>(opts: {
     `Step: ${fn.name}`,
     `Input: ${safeStringify(input)}`,
     `Carry value from previous step: ${safeStringify(carry)}`,
-    `Available tools: ${requestedNames.join(', ') || '(none)'}`,
+    `Available tools: ${requestedNames.map(names.toModel).join(', ') || '(none)'}`,
     `Use the tools to complete the step. When you have a final answer that satisfies ` +
       `the schema, return plain text describing it.`,
   ].join('\n\n')
@@ -528,8 +532,9 @@ async function runAgenticStep<TIn>(opts: {
 
   // Not `finishReason`: a provider can give another one with a tool call
   if (result.toolCalls.length > 0) {
+    const wanted = result.toolCalls.map(({ toolName }) => names.toOriginal(toolName)).join(', ')
     throw new Error(
-      `Agentic step '${fn.name}' reached the limit of ${maxIterations} model calls, and the model still asked for tools`
+      `Agentic step '${fn.name}' reached the limit of ${maxIterations} model calls, and the model still asked for tools: ${wanted}`
     )
   }
   if (!result.text.trim()) {
@@ -560,29 +565,6 @@ async function runAgenticStep<TIn>(opts: {
 // ============================================================================
 // Helpers
 // ============================================================================
-
-/**
- * Convert a digital-tools `ToolParameter[]` into a single Zod object schema
- * suitable for the AI SDK's `tools[name].inputSchema` slot.
- *
- * Round-7 simplification: each parameter becomes a `z.unknown()` field with
- * a description copied across. One with `required: true` must be there: the
- * SDK tells the model about a call without it, and does not run the tool.
- * Round 8 will route through a JSON-Schema → Zod converter so per-field
- * validation kicks in (today the model's tool-call args are passed through
- * to the tool handler unchecked beyond presence/absence).
- */
-function toolParametersToZod(params: ReadonlyArray<ToolParameter>): ZodTypeAny {
-  const shape: Record<string, ZodTypeAny> = {}
-  for (const p of params) {
-    // `z.unknown()` alone accepts a missing value, also in the JSON schema that the model gets
-    const field: ZodTypeAny = p.required
-      ? z.unknown().refine((value) => value !== undefined, 'Required')
-      : z.unknown()
-    shape[p.name] = field.describe(p.description)
-  }
-  return z.object(shape)
-}
 
 /**
  * Index of the LAST generative cascade step, or `-1` if none. Only this

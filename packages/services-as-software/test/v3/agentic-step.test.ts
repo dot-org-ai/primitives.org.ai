@@ -37,19 +37,31 @@ afterEach(() => {
 })
 
 /** One answer of the model. It costs a dollar at Sonnet rates: 100,000 tokens in, 46,667 out. */
-type Answer = { text?: string; tool?: boolean; input?: string; finish?: string } | Error
+interface Call {
+  tools?: Array<{ name: string }>
+  prompt: unknown
+}
+type Reply = { text?: string; tool?: boolean; name?: string; input?: string; finish?: string }
+type Answer = Reply | Error | ((options: Call) => Reply)
 const DOLLAR = 100_000_000n
 
 /** Run one agentic step with a model that gives these answers, the last one again and again */
-async function run(...answers: Answer[]) {
-  const doGenerate = vi.fn(async (_options: { tools?: unknown; prompt: unknown }) => {
+const run = (...given: Answer[] | [{ permissions: string[]; answers: Answer[] }]) => {
+  const [first] = given
+  if (first && 'answers' in first) return runWith(first.permissions, first.answers)
+  return runWith(['weather'], given as Answer[])
+}
+
+async function runWith(permissions: string[], answers: Answer[]) {
+  const doGenerate = vi.fn(async (options: Call) => {
     const answer = answers[Math.min(doGenerate.mock.calls.length, answers.length) - 1]!
     if (answer instanceof Error) throw answer
-    const { text, tool, input = '{"city":"Rome"}', finish } = answer
+    const reply: Reply = typeof answer === 'function' ? answer(options) : answer
+    const { text, tool, name = 'weather', input = '{"city":"Rome"}', finish } = reply
     const call = {
       type: 'tool-call',
       toolCallId: 'c',
-      toolName: 'weather',
+      toolName: name,
       input,
     }
     return {
@@ -76,10 +88,10 @@ async function run(...answers: Answer[]) {
     schema: { input: z.string(), output: z.string() },
     binding: {
       cascade: [
-        Agentic({ name: 'research', mode: 'autonomous', toolPermissions: ['weather'] }),
+        Agentic({ name: 'research', mode: 'autonomous', toolPermissions: permissions }),
         Code({ name: 'next', handler: next }),
       ],
-      toolPermissions: ['weather'],
+      toolPermissions: permissions,
       clarificationPolicy: { enabled: false },
     },
   }).invoke('Rome')
@@ -132,6 +144,61 @@ describe('an agentic step with tools', () => {
     expect(handler).not.toHaveBeenCalled()
     expect(JSON.stringify(doGenerate.mock.calls[1]![0].prompt)).toContain('city')
     expect(last).toMatchObject({ kind: 'delivered', payload: 'Which city?' })
+  })
+
+  it('gives each tool a name that every provider accepts, and calls the right one', async () => {
+    const [dots, colons] = [vi.fn(async () => 'dots'), vi.fn(async () => 'colons')]
+    const text = { type: 'array', items: { type: 'string' } }
+    const add = (id: string, handler: unknown) =>
+      registry.register({
+        id,
+        name: id,
+        description: `The tool ${id}`,
+        category: 'communication',
+        parameters: [
+          { name: 'to', description: 'Recipients', required: true, schema: text },
+          { name: 'copy', description: 'Copies', schema: z.enum(['none', 'all']).default('none') },
+        ],
+        handler,
+      } as never)
+    add('mail.send', dots)
+    add('mail:send', colons)
+    try {
+      const sent: string[] = []
+      const { doGenerate, last } = await run({
+        permissions: ['mail.send', 'mail:send'],
+        answers: [
+          // The model calls the second tool by the name that it was given
+          (options) => {
+            sent.push(...options.tools!.map(({ name }) => name))
+            return { tool: true, name: sent[1], input: '{"to":["a@example.com"]}' }
+          },
+          { tool: true, name: 'unknown' },
+          (options) => ({ tool: true, name: options.tools![0]!.name, input: '{"to":[]}' }),
+        ],
+      })
+      expect(new Set(sent).size).toBe(2)
+      for (const name of sent) expect(name).toMatch(/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/)
+      expect(colons.mock.calls).toEqual([[{ to: ['a@example.com'] }]])
+      expect(dots).toHaveBeenCalledTimes(8)
+      const { tools, prompt } = doGenerate.mock.calls[0]![0]
+      expect(tools![0]).toMatchObject({
+        description: 'The tool mail.send',
+        inputSchema: {
+          properties: {
+            to: { ...text, description: 'Recipients' },
+            copy: { type: 'string', enum: ['none', 'all'], description: 'Copies' },
+          },
+          required: ['to'],
+        },
+      })
+      expect(JSON.stringify(prompt)).toContain(`Available tools: ${sent.join(', ')}`)
+      // The caller sees the own name of the tool
+      expect(last).toMatchObject({ kind: 'failed', detail: expect.stringMatching(/: mail\.send$/) })
+    } finally {
+      registry.unregister('mail.send')
+      registry.unregister('mail:send')
+    }
   })
 
   it('goes on when a tool fails', async () => {
