@@ -17,11 +17,11 @@ const mixed = {
 /** What list() of every provider must do with `orderBy` */
 export async function sortsRecords(
   provider: Pick<DBProvider, 'create' | 'list'>,
-  { mixesTypes = true, acceptsInfinity = true } = {}
+  { acceptsInfinity = true } = {}
 ) {
   for (const [type, { sorted, missing: all }] of Object.entries({
     Plain: plain,
-    ...(mixesTypes && { Mixed: mixed }),
+    Mixed: mixed,
   })) {
     const missing = all.filter((value) => acceptsInfinity || typeof value !== 'number')
     const values = [...sorted, ...missing]

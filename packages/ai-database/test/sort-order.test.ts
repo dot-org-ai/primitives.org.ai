@@ -9,6 +9,5 @@ it('MemoryProvider sorts as every provider does', () => sortsRecords(createMemor
 it('the RDB adapter sorts as every provider does', () =>
   sortsRecords(createRDBAdapter(new InMemoryRDB())))
 
-// The adapter of digital-objects has no fixed order for a field that mixes types
-it('the digital-objects provider sorts numbers and missing values as every provider does', () =>
-  sortsRecords(createDigitalObjectsProvider(), { mixesTypes: false }))
+it('the digital-objects provider sorts as every provider does', () =>
+  sortsRecords(createDigitalObjectsProvider()))
