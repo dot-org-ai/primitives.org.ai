@@ -12,8 +12,8 @@
  * @packageDocumentation
  */
 
-import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
 import {
+  DEFAULT_BATCH_MODELS,
   LocalJobStore,
   processConcurrently,
   registerBatchAdapter,
@@ -93,7 +93,7 @@ const jobs = new LocalJobStore('cf_batch')
 const cloudflareAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const config = getConfig()
-    const model = options.model || WORKERS_AI_MODEL
+    const model = options.model || DEFAULT_BATCH_MODELS.cloudflare
     const { id, state } = jobs.create(items, options)
 
     const completion = (async () => {

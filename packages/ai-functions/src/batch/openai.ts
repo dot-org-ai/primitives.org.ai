@@ -18,6 +18,7 @@
 
 import { schema as convertSchema } from '../schema.js'
 import {
+  DEFAULT_BATCH_MODELS,
   failedResult,
   pollUntilComplete,
   processConcurrently,
@@ -195,7 +196,7 @@ const THROW_FOR_OPENAI: ReadonlySet<BatchStatus> = new Set(['cancelled', 'expire
 
 const openaiAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'gpt-4o'
+    const model = options.model || DEFAULT_BATCH_MODELS.openai
 
     const requests: OpenAIBatchRequest[] = items.map((item) => {
       const request: OpenAIBatchRequest = {
@@ -357,7 +358,7 @@ const openaiAdapter: BatchAdapter = {
  */
 const openaiFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
-    const model = options.model || 'gpt-4o'
+    const model = options.model || DEFAULT_BATCH_MODELS.openai
     return processConcurrently(items, (item) => processOpenAIItem(item, model), {
       concurrency: 10,
     })

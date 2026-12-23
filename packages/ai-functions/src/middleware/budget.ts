@@ -19,6 +19,8 @@
  *
  * The amount that OpenRouter reports in `providerMetadata` counts instead of the price list.
  *
+ * `withBudget()` counts the calls of this package without this middleware. With both, a call counts once.
+ *
  * Composition note: install **after** cache (so a cache hit still records
  * the cost — the wrapped result is the same regardless of which layer
  * served it) and **before** trace (so the trace event sees the final
@@ -35,6 +37,7 @@ import type {
   LanguageModelV3Usage,
 } from '@ai-sdk/provider'
 import type { BudgetTracker, ModelPricing } from '../budget.js'
+import { currentCall, openCall, runInCall, type BudgetCall } from '../budget-context.js'
 import { reportedCost } from '../reported-cost.js'
 
 // ============================================================================
@@ -88,12 +91,19 @@ function coerceUsage(usage: LanguageModelV3Usage | undefined): {
   }
 }
 
+/** The request that `withBudget()` counts too, so that it counts once. Without one, a request of its own. */
+function requestAround(): BudgetCall {
+  const call = currentCall()
+  return call?.isRequest ? call : openCall(true)
+}
+
 function record(
   tracker: BudgetTracker,
   pricing: PricingOverlay | undefined,
   modelId: string,
   usage: LanguageModelV3Usage | undefined,
-  providerMetadata: unknown
+  providerMetadata: unknown,
+  call: BudgetCall
 ): void {
   const { inputTokens, outputTokens } = coerceUsage(usage)
   const charged = reportedCost(providerMetadata)
@@ -105,7 +115,8 @@ function record(
   // forward-looking hook so we can later add per-call pricing without a
   // breaking change.
   void pricing
-  tracker.recordUsage({ inputTokens, outputTokens, model: modelId, reportedCost: charged })
+  const recorded = { inputTokens, outputTokens, model: modelId, reportedCost: charged }
+  runInCall(call, () => tracker.recordUsage(recorded))
 }
 
 // ============================================================================
@@ -140,12 +151,14 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
   return {
     specificationVersion: 'v3',
     async wrapGenerate({ doGenerate, model }) {
+      const call = requestAround()
       const result = await doGenerate()
       const modelId = modelIdOverride ?? model.modelId
-      record(tracker, pricing, modelId, result.usage, result.providerMetadata)
+      record(tracker, pricing, modelId, result.usage, result.providerMetadata, call)
       return result
     },
     async wrapStream({ doStream, model }) {
+      const call = requestAround()
       const result = await doStream()
       const modelId = modelIdOverride ?? model.modelId
       let finalUsage: LanguageModelV3Usage | undefined
@@ -160,7 +173,7 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
             controller.enqueue(chunk)
           },
           flush() {
-            record(tracker, pricing, modelId, finalUsage, finalMetadata)
+            record(tracker, pricing, modelId, finalUsage, finalMetadata, call)
           },
         })
       )

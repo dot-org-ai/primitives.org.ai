@@ -28,6 +28,7 @@ import {
   type ExecutionTier,
 } from './context.js'
 import { getLogger } from './logger.js'
+import { countGroup } from './budget-calls.js'
 import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
 import { generateObject, generateText } from './generate.js'
 import { completeText, OutputLimitError } from './output-limit.js'
@@ -196,6 +197,9 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     const operations = await this._prepare()
     const batchItems = this._toBatchItems(operations, model)
 
+    // Throws if the budget has nothing left
+    const budget = countGroup()
+
     // Only what asks the provider: an error in the results must not send everything again
     let results: BatchResult[]
     try {
@@ -203,12 +207,16 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       const adapter = getFlexAdapter(provider)
 
       // Submit via flex adapter
-      results = batchItems.length > 0 ? await adapter.submitFlex(batchItems, { model }) : []
+      results =
+        batchItems.length > 0
+          ? await budget.run(() => adapter.submitFlex(batchItems, { model }))
+          : []
     } catch {
       // Flex adapter not available, fall back to batch or immediate
       getLogger().warn(`Flex adapter not available, falling back to batch API`)
       return this._resolveViaBatchAPI()
     }
+    budget.record(results, () => model)
     return this._reconstructResults(results, operations)
   }
 

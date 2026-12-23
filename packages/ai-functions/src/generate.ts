@@ -18,6 +18,7 @@ import {
 import { schema as convertSchema, type SimpleSchema } from './schema.js'
 import { isZodSchema } from './type-guards.js'
 import { assertFilled } from './prompt.js'
+import { countRequests } from './budget-calls.js'
 import {
   completeText,
   cutOffMessage,
@@ -125,17 +126,18 @@ function warnIfCutOff(result: Parameters<typeof cutOffReason>[0], options: Gener
 
 /**
  * Resolve model string to LanguageModel instance
- * Uses ai-providers for model routing with Cloudflare AI Gateway support
+ * Uses ai-providers for model routing with Cloudflare AI Gateway support. Inside `withBudget()`, the
+ * model records in that budget, so resolve it once for each call.
  */
 async function resolveModel(modelArg: ModelArg): Promise<LanguageModel> {
   // Already a LanguageModel instance
   if (typeof modelArg !== 'string') {
-    return modelArg
+    return countRequests(modelArg)
   }
 
   // Use ai-providers for model resolution
   const { model } = await import('ai-providers')
-  return model(modelArg)
+  return countRequests(await model(modelArg), modelArg)
 }
 
 /**
@@ -198,8 +200,8 @@ export async function generateObject<T>(options: GenerateObjectOptions<T>): Prom
   const model = await resolveModel(options.model)
   const schema = resolveSchema(options.schema as SchemaArg)
   const { schema: _schema, mode: _mode, ...rest } = toSdkOptions(options)
-  // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   let paid: { usage: unknown; providerMetadata: unknown } | undefined
+  // Using unknown cast for SDK compatibility - the AI SDK has complex type unions
   const sdkOptions = {
     ...rest,
     model,

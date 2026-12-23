@@ -252,6 +252,16 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 })
 ```
 
+**`withBudget()` counts the calls of this package by itself**: `generateText()`, `generateObject()`, streams, templates, `.map()`, batches and `AgenticLoop`.
+
+- **When it stops:** the limit is checked before each request to a model, also between the steps of a call with tools. Once nothing is left, the call throws a `BudgetExceededError` and sends nothing. The request that passes the limit still gives its answer, and so do requests that are already on their way, so the total can end above the limit.
+- **What counts:** every answer, also one that was cut off or does not fit the schema. A request that failed without an answer counts nothing. For a stream that is not read to its end, an estimate counts. An answer from `cacheMiddleware()` counts nothing.
+- **Nested budgets** each count what is inside them, and the limit of each one stops it.
+- **With `budgetMiddleware()` or `recordUsage()`** for the same budget, a call still counts once. `recordUsage()` takes usage with the same numbers as an earlier call, or as the sum of its steps, for that call.
+- **Not counted:** embeddings, and calls that you make with other libraries. Give those to `tracker.recordUsage()`. It throws as soon as a limit is passed, and so does `budgetMiddleware()`.
+- **Prices:** a batch counts at the full price, without the discount of the provider. For `AgenticLoop`, set `modelId` next to `generate`, or the price of an unknown model counts.
+- **In a Cloudflare Worker**, this needs the compatibility flag `nodejs_compat` or `nodejs_als`. Without it, `withBudget()` warns once and counts only what you record.
+
 **OpenRouter says what a call cost.** `reportedCost(providerMetadata)` reads the amount from a result or a step. It counts instead of the price list and of `customPricing`. The price list can be too low, because OpenRouter has several hosts for a model:
 
 ```typescript
@@ -268,7 +278,7 @@ for (const { usage, providerMetadata } of steps) {
 }
 ```
 
-`budgetMiddleware()` does this by itself. With your own provider key at OpenRouter, the amount is its fee plus the price of the provider.
+`withBudget()` and `budgetMiddleware()` do this by themselves. With your own provider key at OpenRouter, the amount is its fee plus the price of the provider.
 
 ### Tool Orchestration
 

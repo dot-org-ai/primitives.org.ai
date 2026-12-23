@@ -17,6 +17,7 @@
 
 import { schema as convertSchema } from '../schema.js'
 import {
+  DEFAULT_BATCH_MODELS,
   pollUntilComplete,
   registerBatchAdapter,
   checkCutOff,
@@ -186,7 +187,7 @@ function toBatchJob(batch: AnthropicBatch, totalItemsHint?: number): BatchJob {
 
 const anthropicAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
-    const model = options.model || 'claude-sonnet-4-20250514'
+    const model = options.model || DEFAULT_BATCH_MODELS.anthropic
     const maxTokens = 4096
 
     const requests: AnthropicBatchRequest[] = items.map((item) => {

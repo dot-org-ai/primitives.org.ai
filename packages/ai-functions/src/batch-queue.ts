@@ -27,7 +27,9 @@
 import type { FunctionOptions } from './template.js'
 import type { SimpleSchema } from './schema.js'
 import { assertFilled } from './prompt.js'
+import { countGroup } from './budget-calls.js'
 import { getLogger } from './logger.js'
+import { WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
 import { policyFor, type BatchTier } from 'language-models'
 
 // ============================================================================
@@ -202,6 +204,15 @@ export interface BatchQueueOptions {
 // BatchQueue Implementation
 // ============================================================================
 
+/** The model of a batch that names none */
+export const DEFAULT_BATCH_MODELS: Record<BatchProvider, string> = {
+  openai: 'gpt-4o',
+  anthropic: 'claude-sonnet-4-20250514',
+  google: 'gemini-2.0-flash',
+  bedrock: 'anthropic.claude-3-sonnet-20240229-v1:0',
+  cloudflare: WORKERS_AI_MODEL,
+}
+
 /** Anthropic refuses a longer `custom_id` */
 const MAX_ID_LENGTH = 64
 
@@ -242,6 +253,8 @@ export class BatchQueue {
   private job: BatchJob | null = null
   /** The items by the ID that the provider has for them */
   private sent: Map<string, BatchItem> = new Map()
+  /** The budget that it counts in */
+  private budget: ReturnType<typeof countGroup> | undefined
 
   // Error handling properties
   private _autoSubmitPromise: Promise<void> | null = null
@@ -469,6 +482,9 @@ export class BatchQueue {
       throw new Error('Cannot submit empty batch')
     }
 
+    // Throws if the budget has nothing left
+    const budget = countGroup()
+    this.budget = budget
     this.submitted = true
 
     // Get the appropriate batch adapter
@@ -476,10 +492,8 @@ export class BatchQueue {
 
     // Submit the batch
     this.sent = byUniqueId(this.items)
-    const result = await adapter.submit(
-      Array.from(this.sent, ([id, item]) => (id === item.id ? item : { ...item, id })),
-      this.options
-    )
+    const items = Array.from(this.sent, ([id, item]) => (id === item.id ? item : { ...item, id }))
+    const result = await budget.run(() => adapter.submit(items, this.options))
     this.job = result.job
     const completion = result.completion.then((results) => this.settle(results))
 
@@ -509,6 +523,8 @@ export class BatchQueue {
    * the items, with their own IDs, and then any result that belongs to no item.
    */
   private settle(results: BatchResult[]): BatchResult[] {
+    const { provider = 'openai', model = DEFAULT_BATCH_MODELS[provider] } = this.options
+    this.budget?.record(results, () => model)
     const byItem = new Map<BatchItem, BatchResult>()
     const others: BatchResult[] = []
     for (const result of results) {

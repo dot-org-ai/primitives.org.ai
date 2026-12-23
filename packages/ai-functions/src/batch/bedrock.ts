@@ -13,6 +13,7 @@
 
 import { getLogger } from '../logger.js'
 import {
+  DEFAULT_BATCH_MODELS,
   LocalJobStore,
   processConcurrently,
   registerBatchAdapter,
@@ -212,7 +213,7 @@ const jobs = new LocalJobStore('bedrock_batch')
 const bedrockAdapter: BatchAdapter = {
   async submit(items: BatchItem[], options: BatchQueueOptions): Promise<BatchSubmitResult> {
     const config = getConfig()
-    const model = options.model || 'anthropic.claude-3-sonnet-20240229-v1:0'
+    const model = options.model || DEFAULT_BATCH_MODELS.bedrock
     const { id, state } = jobs.create(items, options)
 
     // Drive the job state machine in the background.
@@ -559,7 +560,7 @@ export async function createBedrockBatchJob(
 const bedrockFlexAdapter: FlexAdapter = {
   async submitFlex(items: BatchItem[], options: { model?: string }): Promise<BatchResult[]> {
     const config = getConfig()
-    const model = options.model || 'anthropic.claude-3-sonnet-20240229-v1:0'
+    const model = options.model || DEFAULT_BATCH_MODELS.bedrock
     return processConcurrently(items, (item) => processBedrockItem(item, config, model), {
       concurrency: 8,
       delayBetweenWaves: 500,

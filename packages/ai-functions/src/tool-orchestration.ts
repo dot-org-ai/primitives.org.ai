@@ -12,6 +12,7 @@
  */
 
 import { z, type ZodTypeAny } from 'zod'
+import { countGroup } from './budget-calls.js'
 import { toolNamesForModel, type ToolNames } from './model-tools.js'
 
 // ============================================================================
@@ -181,6 +182,8 @@ export interface RunOptions {
   /** Model to use for generation */
   model: {
     generate: (options: ModelGenerationOptions) => Promise<ModelResponse>
+    /** The name of the model, for its price in the budget of `withBudget()` */
+    modelId?: string
   }
   /** Initial prompt */
   prompt: string
@@ -669,6 +672,7 @@ export class AgenticLoop {
     const allToolCalls: ToolCallResult[] = []
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
+    const budget = countGroup(model.modelId)
     let steps = 0
     // Unless something else ends the loop first
     let stopReason: LoopResult['stopReason'] = 'max_steps'
@@ -688,10 +692,12 @@ export class AgenticLoop {
         steps++
 
         // Call the model
-        const response = await model.generate({
-          messages: this.buildMessages(system, messages),
-          tools: this.getToolsForSDK(),
-        })
+        const response = await budget.request(() =>
+          model.generate({
+            messages: this.buildMessages(system, messages),
+            tools: this.getToolsForSDK(),
+          })
+        )
 
         // Track usage
         if (trackUsage && response.usage) {
@@ -792,6 +798,7 @@ export class AgenticLoop {
     const allToolCalls: ToolCallResult[] = []
     const allToolResults: SDKToolResult[] = []
     const messages: Message[] = [{ role: 'user', content: prompt }]
+    const budget = countGroup(model.modelId)
     let steps = 0
     // Unless something else ends the loop first
     let stopReason: LoopResult['stopReason'] = 'max_steps'
@@ -812,10 +819,12 @@ export class AgenticLoop {
         steps++
         yield { type: 'step_start', stepNumber: steps, timestamp: Date.now() }
 
-        const response = await model.generate({
-          messages: this.buildMessages(system, messages),
-          tools: this.getToolsForSDK(),
-        })
+        const response = await budget.request(() =>
+          model.generate({
+            messages: this.buildMessages(system, messages),
+            tools: this.getToolsForSDK(),
+          })
+        )
 
         if (trackUsage && response.usage) {
           totalUsage!.promptTokens += response.usage.promptTokens

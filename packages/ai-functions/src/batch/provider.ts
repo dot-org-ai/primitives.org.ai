@@ -39,7 +39,7 @@ export type {
   FlexAdapter,
 } from '../batch-queue.js'
 
-export { registerBatchAdapter, registerFlexAdapter } from '../batch-queue.js'
+export { DEFAULT_BATCH_MODELS, registerBatchAdapter, registerFlexAdapter } from '../batch-queue.js'
 
 // ============================================================================
 // Polling helper (shared by all adapters that have async batch jobs)

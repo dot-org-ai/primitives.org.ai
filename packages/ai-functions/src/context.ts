@@ -23,6 +23,7 @@
  * @packageDocumentation
  */
 
+import { asyncLocal } from './async-local.js'
 import type { BatchProvider } from './batch-queue.js'
 import type { RequestContext as IRequestContext, ModelPricing } from './budget.js'
 
@@ -135,44 +136,7 @@ export function resetContext(): void {
 // ============================================================================
 
 // Use AsyncLocalStorage if available (Node.js), otherwise fallback to global
-let asyncLocalStorage: {
-  getStore: () => ExecutionContext | undefined
-  run: <T>(store: ExecutionContext, callback: () => T) => T
-} | null = null
-
-// Workers report no Node version at some compatibility settings, so do not ask for one
-if (typeof process !== 'undefined') {
-  try {
-    // Synchronous, because calls that run before the storage is ready lose their settings after
-    // the first `await`
-    const hooks = process.getBuiltinModule?.('node:async_hooks')
-    if (hooks?.AsyncLocalStorage) {
-      asyncLocalStorage = new hooks.AsyncLocalStorage<ExecutionContext>()
-    }
-  } catch {
-    // A partial polyfill of process: load it below
-  }
-}
-
-if (!asyncLocalStorage && (isNode() || isWorkerd())) {
-  // Runtimes without a working getBuiltinModule() can only load it in the background
-  import('node:async_hooks')
-    .then(({ AsyncLocalStorage }) => {
-      asyncLocalStorage = new AsyncLocalStorage<ExecutionContext>()
-    })
-    .catch(() => {
-      // No AsyncLocalStorage here: keep the global fallback
-    })
-}
-
-function isNode(): boolean {
-  return typeof process !== 'undefined' && Boolean(process.versions?.node)
-}
-
-function isWorkerd(): boolean {
-  const { navigator } = globalThis as { navigator?: { userAgent?: string } }
-  return navigator?.userAgent === 'Cloudflare-Workers'
-}
+const local = asyncLocal<ExecutionContext>()
 
 // ============================================================================
 // Environment Defaults
@@ -243,7 +207,7 @@ function getEnvBatchContext(): Partial<ExecutionContext> {
 export function getContext(): ExecutionContext {
   const envContext = getEnvContext()
   const envBatchContext = getEnvBatchContext()
-  const localContext = asyncLocalStorage?.getStore()
+  const localContext = local.storage?.getStore()
 
   return {
     ...envContext,
@@ -270,8 +234,8 @@ export function withContext<T>(
 ): T | Promise<T> {
   const mergedContext = { ...getContext(), ...context }
 
-  if (asyncLocalStorage) {
-    return asyncLocalStorage.run(mergedContext, fn)
+  if (local.storage) {
+    return local.storage.run(mergedContext, fn)
   }
 
   // Fallback: temporarily modify global context
