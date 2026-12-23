@@ -263,7 +263,7 @@ export interface ExecutorConfig {
   maxConcurrency?: number
   /** Progress callbacks */
   progress?: ProgressCallback
-  /** Default step config */
+  /** Config of the steps that have none. Without `retries`, Workflows adds 5: see `StepConfig`. */
   defaultStepConfig?: StepConfig
   /**
    * Keep completed results on this executor, so that calling `run(input)` again
@@ -320,10 +320,13 @@ async function withTimeout<T>(
   }
 }
 
+/** The steps of createLocalWorkflowStep(), which retries only if it is told to */
+const localSteps = new WeakSet<WorkflowStep>()
+
 /** Runs steps in this process. Honors retries and timeouts, and persists nothing. */
 function createLocalWorkflowStep(): WorkflowStep {
   const execution = createInMemoryDurableExecution()
-  return {
+  const local: WorkflowStep = {
     async do<T>(
       name: string,
       configOrCallback: StepConfig | (() => Promise<T>),
@@ -350,6 +353,8 @@ function createLocalWorkflowStep(): WorkflowStep {
     sleep: (_name, duration) => execution.sleep(duration),
     sleepUntil: (_name, timestamp) => execution.sleepUntil(new Date(timestamp)),
   }
+  localSteps.add(local)
+  return local
 }
 
 /**
@@ -824,7 +829,13 @@ export class TopologicalExecutor<TInput = unknown> {
     const createContext = (): ExecutionContext => ({
       ...position,
       attempt,
-      step: new StepContext(workflowStep, step.id, config, attempt),
+      step: new StepContext(
+        workflowStep,
+        step.id,
+        config,
+        attempt,
+        localSteps.has(workflowStep) ? 0 : undefined
+      ),
     })
     const execute = async () => {
       attempt++
