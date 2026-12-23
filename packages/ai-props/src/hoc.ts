@@ -8,7 +8,7 @@
  */
 
 import type { SimpleSchema } from 'ai-functions'
-import type { PropSchema, AIComponentOptions, AIPropsConfig } from './types.js'
+import type { PropSchema, AIComponentConfig, AIComponentOptions } from './types.js'
 import { warnOfFallback } from './fallback.js'
 import { generateProps, mergeWithGenerated } from './generate.js'
 
@@ -180,7 +180,7 @@ export function createPropsTransformer<
 >(options: {
   schema: PropSchema
   transform?: (input: I, generated: Record<string, unknown>) => O
-  config?: AIPropsConfig
+  config?: AIComponentConfig
 }) {
   const { schema, transform, config = {} } = options
 
@@ -218,7 +218,7 @@ export function createPropsTransformer<
 export function createConditionalGenerator<P extends Record<string, unknown>>(options: {
   schema: PropSchema
   condition: (props: Partial<P>) => boolean
-  config?: AIPropsConfig
+  config?: AIComponentConfig
 }) {
   const { schema, condition, config = {} } = options
 
@@ -255,7 +255,7 @@ export function createConditionalGenerator<P extends Record<string, unknown>>(op
 export function createBatchGenerator<P extends Record<string, unknown>>(options: {
   schema: PropSchema
   concurrency?: number
-  config?: AIPropsConfig
+  config?: AIComponentConfig
 }) {
   const { schema, concurrency = 3, config = {} } = options
 

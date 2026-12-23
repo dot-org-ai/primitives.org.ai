@@ -779,7 +779,7 @@ export class FallbackChain<T = unknown, P = unknown> {
    * @example
    * ```ts
    * const chain = FallbackChain.forModel('sonnet', (modelId, params) =>
-   *   ai({ model: modelId, prompt: params!.prompt })
+   *   write(params!.prompt, { model: modelId })
    * )
    * await chain.execute({ prompt: 'Hello' })
    * ```

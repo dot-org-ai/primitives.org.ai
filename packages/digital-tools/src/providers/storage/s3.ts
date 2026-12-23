@@ -307,7 +307,6 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
           size: buffer.length,
           ...(options?.contentType !== undefined && { contentType: options.contentType }),
           ...(etag !== undefined && { etag }),
-          lastModified: new Date(),
           isFolder: false,
           url: url.href,
         }
@@ -420,7 +419,7 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
               name: pathValue.split('/').pop() || pathValue,
               size: sizeMatch?.[1] ? parseInt(sizeMatch[1], 10) : 0,
               ...(etagMatch?.[1] && { etag: decodeXml(etagMatch[1]).replace(/"/g, '') }),
-              lastModified: lastModifiedMatch?.[1] ? new Date(lastModifiedMatch[1]) : new Date(),
+              ...(lastModifiedMatch?.[1] && { lastModified: new Date(lastModifiedMatch[1]) }),
               isFolder: false,
               url: `${endpoint}/${pathValue.split('/').map(encode).join('/')}`,
             })
@@ -438,7 +437,6 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
             path: folderPath,
             name: folderPath.split('/').filter(Boolean).pop() || folderPath,
             size: 0,
-            lastModified: new Date(),
             isFolder: true,
           })
         }
@@ -488,7 +486,7 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
           size: contentLength ? parseInt(contentLength, 10) : 0,
           ...(contentType && { contentType }),
           ...(etag && { etag }),
-          lastModified: lastModified ? new Date(lastModified) : new Date(),
+          ...(lastModified && { lastModified: new Date(lastModified) }),
           isFolder: false,
           url: url.href,
         }

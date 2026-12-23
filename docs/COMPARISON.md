@@ -217,7 +217,7 @@ const ideas = await list`5 startup ideas`
 
 ```typescript
 // Direct template literal usage
-const summary = await ai`summarize: ${document}`
+const summary = await summarize`${document}`
 const valid = await is`${email} is a valid email address`
 ```
 
@@ -255,13 +255,13 @@ const tracker = new BudgetTracker({ maxCost: 10.00 })
 **Batch processing:**
 
 ```typescript
-import { list, is, ai } from 'ai-functions'
+import { list, is, write } from 'ai-functions'
 
 // Map operations are batched automatically
 const ideas = await list`startup ideas`.map(idea => ({
   idea,
   viable: is`${idea} is technically feasible`,
-  market: ai`market size for ${idea}`,
+  market: write`market size for ${idea}`,
 }))
 ```
 

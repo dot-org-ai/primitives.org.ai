@@ -21,7 +21,7 @@ import {
   BudgetExceededError,
   type RequestInfo,
 } from '../src/budget.js'
-import { resetContext, withContext } from '../src/context.js'
+import { getContext, resetContext, withContext } from '../src/context.js'
 
 // ============================================================================
 // Token Counting Tests
@@ -718,7 +718,7 @@ describe('Context Integration', () => {
     const ctx = createRequestContext({ userId: 'test-user' })
 
     await withContext({ requestContext: ctx }, async () => {
-      // Request context should be available
+      expect(getContext().requestContext).toBe(ctx)
     })
   })
 })

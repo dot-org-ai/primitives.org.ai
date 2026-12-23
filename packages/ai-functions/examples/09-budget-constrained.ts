@@ -10,13 +10,13 @@
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/09-budget-constrained.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/09-budget-constrained.ts
  * ```
  */
 
 import {
+  generateText,
   write,
-  configure,
   withBudget,
   BudgetTracker,
   BudgetExceededError,
@@ -33,13 +33,12 @@ interface GenerationTask {
   prompt: string
   priority: 'high' | 'medium' | 'low'
   maxTokens?: number
-  requiredModel?: string
+  model?: string
 }
 
 interface CostReport {
   totalCost: number
   costByModel: Record<string, number>
-  tokensByModel: Record<string, { input: number; output: number }>
   requestCount: number
   avgCostPerRequest: number
   budgetUtilization: number
@@ -85,7 +84,7 @@ class BudgetAwareGenerator {
   /**
    * Get remaining budget
    */
-  getRemainingBudget(): { cost: number; tokens: number } {
+  getRemainingBudget(): { cost?: number; tokens?: number } {
     return this.tracker.getRemainingBudget()
   }
 
@@ -93,63 +92,35 @@ class BudgetAwareGenerator {
    * Generate with budget tracking
    */
   async generate(task: GenerationTask): Promise<string | null> {
-    const estimatedInputTokens = Math.ceil(task.prompt.length / 4)
-    const estimatedOutputTokens = task.maxTokens || 500
-    const estimatedTotal = estimatedInputTokens + estimatedOutputTokens
+    const model = task.model ?? 'sonnet'
+    const maxTokens = task.maxTokens ?? 500
+    const estimatedTotal = Math.ceil(task.prompt.length / 4) + maxTokens
 
     // Check budget before generating
-    if (!this.canAfford(estimatedTotal, task.requiredModel || 'sonnet')) {
+    if (!this.canAfford(estimatedTotal, model)) {
       console.log(`  [SKIP] Task ${task.id}: Insufficient budget`)
       return null
     }
 
     console.log(`  [GENERATING] Task ${task.id} (est. ${estimatedTotal} tokens)`)
 
-    try {
-      const result = await write`${task.prompt}`
+    const costBefore = this.tracker.getTotalCost()
+    const tokensBefore = this.tracker.getTotalTokens()
 
-      // Record actual usage (estimated for this demo)
-      const actualInputTokens = estimatedInputTokens
-      const actualOutputTokens = Math.ceil(result.length / 4)
+    // Outside `withBudget()`, a tracker counts only what it gets
+    const { text, usage } = await generateText({ model, prompt: task.prompt, maxTokens })
+    this.tracker.recordUsage({
+      inputTokens: usage.inputTokens ?? 0,
+      outputTokens: usage.outputTokens ?? 0,
+      model,
+    })
 
-      this.tracker.recordUsage({
-        inputTokens: actualInputTokens,
-        outputTokens: actualOutputTokens,
-        model: task.requiredModel || 'claude-sonnet-4-20250514',
-      })
-
-      // Track request
-      const cost = this.estimateCost(actualInputTokens, actualOutputTokens, task.requiredModel)
-      this.requestHistory.push({
-        id: task.id,
-        cost,
-        tokens: actualInputTokens + actualOutputTokens,
-      })
-
-      return result
-    } catch (error) {
-      if (error instanceof BudgetExceededError) {
-        console.log(`  [BUDGET EXCEEDED] Task ${task.id}`)
-        return null
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Estimate cost for tokens
-   */
-  private estimateCost(input: number, output: number, model?: string): number {
-    // Approximate pricing per million tokens
-    const pricing: Record<string, { input: number; output: number }> = {
-      'claude-sonnet-4-20250514': { input: 3, output: 15 },
-      'claude-3-5-haiku-latest': { input: 0.25, output: 1.25 },
-      'gpt-4o': { input: 2.5, output: 10 },
-      'gpt-4o-mini': { input: 0.15, output: 0.6 },
-    }
-
-    const p = pricing[model || 'claude-sonnet-4-20250514'] || pricing['claude-sonnet-4-20250514']
-    return (input * p.input + output * p.output) / 1000000
+    this.requestHistory.push({
+      id: task.id,
+      cost: this.tracker.getTotalCost() - costBefore,
+      tokens: this.tracker.getTotalTokens() - tokensBefore,
+    })
+    return text
   }
 
   /**
@@ -162,7 +133,6 @@ class BudgetAwareGenerator {
     return {
       totalCost,
       costByModel,
-      tokensByModel: {}, // Would be tracked in full implementation
       requestCount: this.requestHistory.length,
       avgCostPerRequest:
         this.requestHistory.length > 0 ? totalCost / this.requestHistory.length : 0,
@@ -190,13 +160,12 @@ export async function useModelTiering(
   complexity: 'simple' | 'medium' | 'complex'
 ): Promise<string> {
   const modelMap = {
-    simple: 'claude-3-5-haiku-latest', // Cheapest
-    medium: 'gpt-4o-mini', // Mid-tier
-    complex: 'claude-sonnet-4-20250514', // Best quality
+    simple: 'gpt-4o-mini', // Cheapest
+    medium: 'haiku', // Mid-tier
+    complex: 'sonnet', // Best quality
   }
 
-  configure({ model: modelMap[complexity] })
-  return write`${prompt}`
+  return write(prompt, { model: modelMap[complexity] })
 }
 
 /**
@@ -206,17 +175,11 @@ export async function useFallbackForCost(prompt: string): Promise<string> {
   const chain = new FallbackChain([
     {
       name: 'haiku',
-      execute: async () => {
-        configure({ model: 'claude-3-5-haiku-latest' })
-        return write`${prompt}`
-      },
+      execute: async () => write(prompt, { model: 'haiku' }),
     },
     {
       name: 'sonnet',
-      execute: async () => {
-        configure({ model: 'sonnet' })
-        return write`${prompt}`
-      },
+      execute: async () => write(prompt, { model: 'sonnet' }),
     },
   ])
 
@@ -298,15 +261,11 @@ async function demonstrateWithBudget(): Promise<void> {
         console.log(`  User: ${ctx?.userId}`)
         console.log(`  Budget: $0.01 / 1000 tokens`)
 
-        // Track usage
-        tracker.recordUsage({ inputTokens: 100, outputTokens: 50 })
-
-        const remaining = tracker.getRemainingBudget()
-        console.log(`  Remaining: $${remaining.cost.toFixed(4)} / ${remaining.tokens} tokens`)
-
-        // Generate something
+        // The calls in here count by themselves, so they need no recordUsage()
         const response = await write`Say hello briefly`
-        tracker.recordUsage({ inputTokens: 50, outputTokens: 30 })
+
+        const { cost = 0, tokens } = tracker.getRemainingBudget()
+        console.log(`  Remaining: $${cost.toFixed(4)} / ${tokens} tokens`)
 
         return response
       }
@@ -375,7 +334,7 @@ class UserBudgetManager {
       const remaining = tracker.getRemainingBudget()
       usage[userId] = {
         cost: tracker.getTotalCost(),
-        remaining: remaining.cost,
+        remaining: remaining.cost ?? 0,
       }
     }
     return usage
@@ -388,12 +347,6 @@ class UserBudgetManager {
 
 async function main() {
   console.log('\n=== Budget-Constrained Generation Example ===\n')
-
-  // Configure the AI provider
-  configure({
-    model: 'sonnet',
-    provider: 'anthropic',
-  })
 
   // Example 1: Basic budget tracking
   console.log('=== Example 1: Basic Budget Tracking ===')
@@ -462,7 +415,7 @@ async function main() {
     tracker.recordUsage({
       inputTokens: Math.floor(Math.random() * 500) + 100,
       outputTokens: Math.floor(Math.random() * 200) + 50,
-      model: 'claude-sonnet-4-20250514',
+      model: 'sonnet',
     })
   }
 
@@ -501,7 +454,7 @@ Key strategies for cost control:
    - Nested budget support
 
 3. Optimize costs with:
-   - Model tiering (Haiku < GPT-4o-mini < Sonnet)
+   - Model tiering (GPT-4o-mini < Haiku < Sonnet)
    - Prompt compression
    - Caching similar requests
    - Fallback chains

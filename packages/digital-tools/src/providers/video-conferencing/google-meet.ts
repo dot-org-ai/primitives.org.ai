@@ -254,16 +254,19 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
         ? new Date(meeting.startTime.getTime() + (meeting.duration || 60) * 60000)
         : new Date(Date.now() + (meeting.duration || 60) * 60000)
 
+      // Without one, the times still say their offset, and the calendar has a zone of its own
+      const zone = meeting.timezone ? { timeZone: meeting.timezone } : {}
+
       const body = {
         summary: meeting.topic,
         description: meeting.agenda,
         start: {
           dateTime: (meeting.startTime || new Date()).toISOString(),
-          timeZone: meeting.timezone || 'UTC',
+          ...zone,
         },
         end: {
           dateTime: endTime.toISOString(),
-          timeZone: meeting.timezone || 'UTC',
+          ...zone,
         },
         conferenceData: {
           createRequest: {
@@ -323,13 +326,15 @@ export function createGoogleMeetProvider(config: ProviderConfig): VideoConferenc
         const endTime = new Date(
           startTime.getTime() + (updates.duration || current.duration || 60) * 60000
         )
+        const timeZone = updates.timezone || current.timezone
+        const zone = timeZone ? { timeZone } : {}
         body['start'] = {
           dateTime: startTime.toISOString(),
-          timeZone: updates.timezone || current.timezone || 'UTC',
+          ...zone,
         }
         body['end'] = {
           dateTime: endTime.toISOString(),
-          timeZone: updates.timezone || current.timezone || 'UTC',
+          ...zone,
         }
       }
 

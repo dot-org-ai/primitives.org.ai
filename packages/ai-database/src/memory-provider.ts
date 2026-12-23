@@ -1340,6 +1340,8 @@ export class MemoryProvider implements DBProvider {
     this.creationTimes.deleted(`${type}/${id}`, String(stored['createdAt']))
     store.delete(id)
     this.embeddingRuns.delete(`${type}/${id}`)
+    // Before the events, because a handler can create the record again
+    await this.deleteArtifact(`${type}/${id}`)
 
     // Emit type-specific and global events
     const eventData = { $id: id, $type: type }
@@ -1353,9 +1355,6 @@ export class MemoryProvider implements DBProvider {
       object: `${type}/${id}`,
       objectData: eventData,
     })
-
-    // Clean up artifacts
-    await this.deleteArtifact(`${type}/${id}`)
 
     return true
   }

@@ -20,6 +20,7 @@ import {
   type ModelRequest,
 } from './budget-context.js'
 import { reportedCost } from './reported-cost.js'
+import { unreadUsage } from './unread-answer.js'
 
 const counter = new TokenCounter()
 
@@ -27,6 +28,9 @@ const counter = new TokenCounter()
 function addStep(group: CallGroup, usage: TokenUsage): void {
   for (const { steps } of groupsOf(group)) steps.push(usage)
 }
+
+/** Errors with a paid answer, which can pass through more than one model */
+const counted = new WeakSet<object>()
 
 /** Counts the answer of a request in each budget that does not have it from `budgetMiddleware()` */
 function endRequest(
@@ -221,6 +225,15 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
       if (call.last) {
         call.answer = call.last.answer
         endRequest(tracker!, call, call.last.usage, name)
+      } else if (!counted.has(error as object)) {
+        const usage = unreadUsage(error)
+        if (usage) {
+          counted.add(error as object)
+          call.answer = error
+          const named = { ...usage, model: target.modelId }
+          addStep(group, named)
+          endRequest(tracker!, call, named, name)
+        }
       }
       throw error
     }

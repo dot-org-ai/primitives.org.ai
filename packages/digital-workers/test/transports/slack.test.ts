@@ -634,6 +634,14 @@ describe('SlackTransport', () => {
         const { result, posted: wrong } = await send({ to: ['U1'], type, threadId: 'deploys' })
         expect(wrong).toEqual([])
         expect(result).toMatchObject({ success: false, error: expect.stringContaining('deploys') })
+
+        // The message to answer to is in one channel only
+        const several = await send({ to: ['U1', 'U2'], type, threadId: thread })
+        expect(several.posted).toEqual([])
+        expect(several.result).toMatchObject({
+          success: false,
+          error: expect.stringContaining('one recipient'),
+        })
       })
 
       it.each(['approval', 'question'])('starts a thread for a new request: %s', async (type) => {

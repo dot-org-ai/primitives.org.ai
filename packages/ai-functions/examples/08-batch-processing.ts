@@ -4,19 +4,29 @@
  * This example demonstrates processing large batches efficiently using ai-functions.
  * It shows how to:
  * - Process 1000+ items with automatic batching
- * - Use provider batch APIs for 50% cost savings
+ * - Use the batch queue. A provider batch API costs 50% less, but this example runs the memory adapter,
+ *   which sends each request at once at the full price
  * - Handle progress tracking and error recovery
  * - Implement parallel processing with concurrency limits
  *
  * @example
  * ```bash
- * ANTHROPIC_API_KEY=sk-... npx tsx examples/08-batch-processing.ts
+ * OPENROUTER_API_KEY=sk-or-... npx tsx examples/08-batch-processing.ts
  * ```
  */
 
-import { list, ai, configure, createBatch, withRetry, BudgetTracker } from '../src/index.js'
+import {
+  AI,
+  is,
+  list,
+  write,
+  configure,
+  createBatch,
+  withRetry,
+  BudgetTracker,
+} from '../src/index.js'
 
-// For demo, use memory adapter
+// For demo, use memory adapter. For the batch API of OpenAI, import '../src/batch/openai.js'.
 import '../src/batch/memory.js'
 
 // ============================================================================
@@ -53,6 +63,8 @@ interface BatchProgress {
 // Sample Data Generator
 // ============================================================================
 
+const pick = <T>(items: T[]): T => items[Math.floor(Math.random() * items.length)]!
+
 function generateSampleProducts(count: number): Product[] {
   const categories = ['Electronics', 'Clothing', 'Home & Garden', 'Sports', 'Books', 'Toys']
   const adjectives = ['Premium', 'Deluxe', 'Basic', 'Pro', 'Ultra', 'Eco', 'Smart', 'Classic']
@@ -61,9 +73,9 @@ function generateSampleProducts(count: number): Product[] {
   const products: Product[] = []
 
   for (let i = 0; i < count; i++) {
-    const adj = adjectives[Math.floor(Math.random() * adjectives.length)]
-    const noun = nouns[Math.floor(Math.random() * nouns.length)]
-    const category = categories[Math.floor(Math.random() * categories.length)]
+    const adj = pick(adjectives)
+    const noun = pick(nouns)
+    const category = pick(categories)
 
     products.push({
       id: `PROD-${String(i + 1).padStart(5, '0')}`,
@@ -129,6 +141,16 @@ class ProgressTracker {
 // Batch Processor
 // ============================================================================
 
+const products = AI({
+  enhance: {
+    enhancedDescription: 'Improved, engaging description (2-3 sentences)',
+    seoTitle: 'SEO-optimized title (under 60 chars)',
+    seoKeywords: ['Relevant keyword (5 of them)'],
+    sentiment: 'professional | casual | luxury | budget',
+    qualityScore: 'Quality score 1-10 based on the original (number)',
+  },
+})
+
 class ProductEnhancer {
   private budgetTracker: BudgetTracker
   private concurrency: number
@@ -152,35 +174,21 @@ class ProductEnhancer {
    */
   private async processProduct(product: Product): Promise<ProcessedProduct> {
     // Generate enhanced description
-    const enhanced = await ai`Enhance this product description for better marketing appeal:
+    const enhanced =
+      await products.enhance(`Enhance this product description for better marketing appeal:
 
 Product: ${product.name}
 Category: ${product.category}
-Original Description: ${product.description}
+Original Description: ${product.description}`)
 
-Provide:
-- enhancedDescription: improved, engaging description (2-3 sentences)
-- seoTitle: SEO-optimized title (under 60 chars)
-- seoKeywords: array of 5 relevant keywords
-- sentiment: the tone (professional/casual/luxury/budget)
-- qualityScore: quality score 1-10 based on the original`
-
-    // Track token usage (estimated)
+    // Track token usage (estimated). withBudget() counts the real usage: see 09-budget-constrained.ts
     this.budgetTracker.recordUsage({
       inputTokens: 150,
       outputTokens: 100,
       model: 'sonnet',
     })
 
-    return {
-      id: product.id,
-      originalName: product.name,
-      enhancedDescription: (enhanced as any).enhancedDescription || '',
-      seoTitle: (enhanced as any).seoTitle || '',
-      seoKeywords: (enhanced as any).seoKeywords || [],
-      sentiment: (enhanced as any).sentiment || 'professional',
-      qualityScore: (enhanced as any).qualityScore || 5,
-    }
+    return { id: product.id, originalName: product.name, ...enhanced }
   }
 
   /**
@@ -201,27 +209,28 @@ Provide:
       chunks.push(products.slice(i, i + chunkSize))
     }
 
+    const processWithRetry = withRetry((product: Product) => this.processProduct(product), {
+      maxRetries: 2,
+      baseDelay: 1000,
+    })
+
     for (const chunk of chunks) {
       // Process chunk items with concurrency limit
-      const promises = chunk.map(async (product) => {
+      const processOne = async (product: Product) => {
         try {
-          const result = await withRetry(() => this.processProduct(product), {
-            maxRetries: 2,
-            baseDelay: 1000,
-          })
-          this.results.push(result)
+          this.results.push(await processWithRetry(product))
           tracker.update(true)
         } catch (error) {
           this.errors.push({ id: product.id, error: (error as Error).message })
           tracker.update(false)
         }
         tracker.display()
-      })
+      }
 
-      // Process with concurrency limit
+      // Start the next one only when there is room
       const executing: Promise<void>[] = []
-      for (const promise of promises) {
-        const p = promise.then(() => {
+      for (const product of chunk) {
+        const p = processOne(product).then(() => {
           executing.splice(executing.indexOf(p), 1)
         })
         executing.push(p)
@@ -237,18 +246,18 @@ Provide:
   }
 
   /**
-   * Use batch API for processing (50% cost savings)
+   * Use the batch queue. With the adapter of a provider, this costs 50% less.
    */
   async processWithBatchAPI(products: Product[]): Promise<void> {
-    console.log(`\nUsing Batch API for ${products.length} products (50% cost savings)...\n`)
+    console.log(
+      `\nUsing the batch queue for ${products.length} products (memory adapter, full price)...\n`
+    )
 
     // Create batch queue
     const batch = createBatch({
       provider: 'openai',
-      autoSubmit: {
-        threshold: 100,
-        maxWait: 5000,
-      },
+      maxItems: 100, // Submit by itself at 100 items
+      autoSubmit: true,
     })
 
     // Add all items to batch
@@ -267,15 +276,12 @@ Return: enhanced description, SEO title, and 5 keywords as JSON`
 
     // Submit batch
     console.log('Submitting batch...')
-    const submission = await batch.submit()
+    const { job, completion } = await batch.submit()
+    console.log(`Batch submitted: ${job.id}`)
+    console.log('Status: Processing (the batch API of a provider can take up to 24 hours)')
 
-    if (submission.job) {
-      console.log(`Batch submitted: ${submission.job.id}`)
-      console.log('Status: Processing (this would take up to 24 hours in production)')
-    }
-
-    // For demo, we simulate the results
-    console.log('\n[Demo mode: Simulating batch results]')
+    const [first] = await completion
+    console.log(`\nFirst result: ${String(first?.result).substring(0, 100)}...`)
   }
 
   /**
@@ -313,37 +319,20 @@ Return: enhanced description, SEO title, and 5 keywords as JSON`
 async function processWithListMap(): Promise<void> {
   console.log('\n--- Using list.map() for automatic batching ---\n')
 
-  // Generate ideas and process each in batch
-  const ideas = await list`10 product improvement ideas for a smart home device`
-
-  console.log(`Generated ${ideas.length} ideas`)
-
-  // Map processes each item - batched automatically when batchMode is enabled
-  const evaluated = await Promise.all(
-    ideas.map(async (idea) => {
-      const { feasibility, cost, impact } = await ai`Evaluate this product improvement idea:
-"${idea}"
-
-Provide:
-- feasibility: score 1-10
-- cost: estimated cost (low/medium/high)
-- impact: customer impact score 1-10`
-
-      return {
-        idea,
-        feasibility,
-        cost,
-        impact,
-      }
+  // `.map()` before `await` collects the prompts of all items. From `batchThreshold` items on, they go to
+  // the batch API of the provider together.
+  const evaluated = await list`10 product improvement ideas for a smart home device`.map(
+    (idea) => ({
+      idea,
+      feasible: is`feasible within a year: ${idea}`,
+      impact: write`the impact on customers, in one sentence: ${idea}`,
     })
   )
 
-  console.log('\nEvaluated ideas:')
+  console.log(`Evaluated ${evaluated.length} ideas:`)
   evaluated.forEach((e, i) => {
     console.log(
-      `  ${i + 1}. ${(e.idea as string).substring(0, 40)}... (feasibility: ${
-        e.feasibility
-      }, impact: ${e.impact})`
+      `  ${i + 1}. ${e.idea.substring(0, 40)}... (feasible: ${e.feasible}, impact: ${e.impact})`
     )
   })
 }
@@ -361,17 +350,17 @@ async function processWithStreams(products: Product[]): Promise<void> {
   // Process as async generator
   async function* processGenerator(): AsyncGenerator<ProcessedProduct> {
     for (const product of products) {
-      const result = await ai`Quick enhancement for: ${product.name}`
+      const result = await write`Quick enhancement for: ${product.name}`
       processed++
 
-      if (processed % 10 === 0) {
+      if (processed % 5 === 0) {
         console.log(`  Processed ${processed}/${total}`)
       }
 
       yield {
         id: product.id,
         originalName: product.name,
-        enhancedDescription: result as string,
+        enhancedDescription: result,
         seoTitle: product.name,
         seoKeywords: [],
         sentiment: 'professional',
@@ -397,7 +386,7 @@ async function processWithStreams(products: Product[]): Promise<void> {
 async function main() {
   console.log('\n=== Batch Processing Workflow Example (1000+ items) ===\n')
 
-  // Configure the AI provider
+  // For the prompts in a callback of `.map()`
   configure({
     model: 'sonnet',
     provider: 'anthropic',
@@ -429,8 +418,8 @@ async function main() {
   console.log(`  Estimated Cost: $${stats.cost.toFixed(4)}`)
   console.log(`  Total Tokens: ${stats.tokens}`)
 
-  // Method 2: Batch API (50% savings)
-  console.log('\n=== Method 2: Batch API (50% Cost Savings) ===')
+  // Method 2: Batch queue
+  console.log('\n=== Method 2: Batch Queue ===')
   await enhancer.processWithBatchAPI(smallBatch.slice(0, 5))
 
   // Method 3: list.map() automatic batching

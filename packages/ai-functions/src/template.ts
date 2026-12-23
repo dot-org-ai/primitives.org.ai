@@ -30,8 +30,6 @@ export interface FunctionOptions {
   maxTokens?: number
   /** System prompt */
   system?: string
-  /** Processing mode */
-  mode?: 'default' | 'background'
 }
 
 /**

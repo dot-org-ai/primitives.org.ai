@@ -38,6 +38,8 @@ export interface TokenUsage {
    * instead of `customPricing`. Only a positive amount counts.
    */
   reportedCost?: number | undefined
+  /** The price of this request, instead of `customPricing` and the known prices */
+  pricing?: ModelPricing | undefined
 }
 
 /** Model pricing per million tokens */
@@ -172,6 +174,9 @@ const isPrice = (price: LongPromptPricing | ModelPricing): boolean =>
   [price.inputPricePerMillion, price.outputPricePerMillion].every(
     (each) => Number.isFinite(each) && each >= 0
   )
+
+const hasPrices = (price: ModelPricing): boolean =>
+  [price, ...(price.longPrompts ?? [])].every(isPrice)
 
 const isSameUsage = (one: TokenUsage, other: TokenUsage): boolean =>
   one.inputTokens === other.inputTokens && one.outputTokens === other.outputTokens
@@ -439,6 +444,7 @@ export class BudgetTracker {
 
   private add(usage: TokenUsage): void {
     const { inputTokens, outputTokens, model = NO_MODEL, reportedCost } = countableUsage(usage)
+    const given = usage.pricing && hasPrices(usage.pricing) ? usage.pricing : undefined
 
     this.totalInputTokens += inputTokens
     this.totalOutputTokens += outputTokens
@@ -453,7 +459,7 @@ export class BudgetTracker {
     // Calculate cost for this usage
     const cost =
       chargedCost(reportedCost) ??
-      this.calculateCost(inputTokens, outputTokens, this.getPricing(model))
+      this.calculateCost(inputTokens, outputTokens, given ?? this.getPricing(model))
     this.usageByModel[model].cost += cost
   }
 
@@ -744,7 +750,7 @@ export class BudgetTracker {
     const { customPricing } = this.config
     const price =
       customPricing && Object.hasOwn(customPricing, model) ? customPricing[model] : undefined
-    return price && [price, ...(price.longPrompts ?? [])].every(isPrice) ? price : undefined
+    return price && hasPrices(price) ? price : undefined
   }
 
   /**

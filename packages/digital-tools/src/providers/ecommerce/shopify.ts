@@ -576,7 +576,7 @@ function mapShopifyOrder(order: ShopifyOrder): OrderData {
     tax: parseFloat(order.total_tax || '0'),
     shipping: parseFloat(order.total_shipping_price_set?.shop_money?.amount || '0'),
     total: parseFloat(order.total_price || '0'),
-    currency: order.currency || 'USD',
+    ...(order.currency && { currency: order.currency }),
     ...(order.shipping_address && {
       shippingAddress: {
         firstName: order.shipping_address.first_name || '',

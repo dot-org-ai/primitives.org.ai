@@ -38,12 +38,18 @@ const DEFAULT_CONFIG: AIPropsConfig = {
  */
 let globalConfig: AIPropsConfig = { ...DEFAULT_CONFIG }
 
+/** The cache that has its time from `configureAIProps()` */
+let timedCache: ReturnType<typeof getDefaultCache> | undefined
+
 /**
  * Configure global AI props settings
  */
 export function configureAIProps(config: Partial<AIPropsConfig>): void {
   globalConfig = { ...globalConfig, ...config }
-  if (config.cacheTTL !== undefined) getDefaultCache().setTTL(config.cacheTTL)
+  if (config.cacheTTL !== undefined) {
+    timedCache = getDefaultCache()
+    timedCache.setTTL(config.cacheTTL)
+  }
 }
 
 /**
@@ -57,8 +63,9 @@ export function getConfig(): AIPropsConfig {
  * Reset configuration to defaults
  */
 export function resetConfig(): void {
-  // A time from `configureCache()` stays
-  if (globalConfig.cacheTTL !== DEFAULT_CACHE_TTL) getDefaultCache().setTTL(DEFAULT_CACHE_TTL)
+  // `configureCache()` starts a new cache, so its time stays
+  if (timedCache === getDefaultCache()) timedCache.setTTL(DEFAULT_CACHE_TTL)
+  timedCache = undefined
   globalConfig = { ...DEFAULT_CONFIG }
 }
 

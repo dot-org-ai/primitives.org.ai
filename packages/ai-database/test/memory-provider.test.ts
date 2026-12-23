@@ -784,6 +784,19 @@ describe('MemoryProvider', () => {
   })
 
   describe('artifacts', () => {
+    it('gives a record that a handler creates again its own embedding only', async () => {
+      const seen: unknown[] = []
+      provider.on('Post.deleted', async () => {
+        seen.push(await provider.getArtifact('Post/a', 'embedding'))
+        if (seen.length === 1) await provider.create('Post', 'a', { title: 'new' })
+      })
+      await provider.create('Post', 'a', { title: 'old' })
+      await provider.delete('Post', 'a')
+      expect(seen).toEqual([null])
+      const artifact = await provider.getArtifact('Post/a', 'embedding')
+      expect(artifact?.metadata).toMatchObject({ text: 'new' })
+    })
+
     it('stores an artifact', async () => {
       await provider.setArtifact('User/john', 'embedding', {
         content: [0.1, 0.2, 0.3],
