@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { DB, configureAIGeneration, createMemoryProvider } from '../src/index.js'
+import {
+  DB,
+  configureAIGeneration,
+  createEntityOperations,
+  createMemoryProvider,
+  parseSchema,
+  setProvider,
+} from '../src/index.js'
 import type { DatabaseSchema, DBOptions } from '../src/index.js'
 import { dynamicDB } from './utils/dynamic-db.js'
 
@@ -97,6 +104,37 @@ describe.each([false, true])('maxGenerated with generation on: %s', (enabled) =>
     expect(generateObject.mock.calls.length).toBeLessThanOrEqual(1)
     await db['Root']!.create({ name: 'r', aHint: 'q', bHint: 'z' }, { maxGenerated: 4 })
     expect(await stored()).toBe(5)
+  })
+
+  it('says so when the number is too large to count', async () => {
+    const { db, create } = open(doubling(1100), { maxGenerated: 5 })
+    await expect(db['T0']!.create({ name: 'x' })).rejects.toThrow(
+      'it needs more generated records than can be counted, but maxGenerated is 5'
+    )
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('applies to each record of generate() by itself', async () => {
+    const { db, stored } = open(doubling(1), { maxGenerated: 2 })
+    const generate = db['generate'] as unknown as (options: object) => Promise<unknown>
+    await generate({ type: 'T0', data: { name: 'x' }, count: 3 })
+    expect(await stored()).toBe(9)
+  })
+
+  it('is refused by createEntityOperations(), which has no limit', async () => {
+    const schema = parseSchema(doubling(1))
+    const provider = createMemoryProvider()
+    setProvider(provider)
+    const operations = createEntityOperations<{ name: string }>(
+      'T0',
+      schema.entities.get('T0')!,
+      schema
+    )
+    const create = operations.create as (...args: unknown[]) => Promise<unknown>
+    const options = { maxGenerated: 5 }
+    await expect(create({ name: 'x' }, options)).rejects.toThrow('has no maxGenerated')
+    await expect(create('x', { name: 'x' }, options)).rejects.toThrow('has no maxGenerated')
+    expect(await provider.list('T0')).toEqual([])
   })
 
   it('counts what draft() and resolve() generate', async () => {

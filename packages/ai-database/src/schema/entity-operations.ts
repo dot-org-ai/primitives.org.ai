@@ -494,8 +494,15 @@ export function createEntityOperations<T>(
 
     async create(
       idOrData: string | Omit<T, '$id' | '$type'>,
-      maybeData?: Omit<T, '$id' | '$type'>
+      maybeData?: Omit<T, '$id' | '$type'>,
+      maybeOptions?: unknown
     ): Promise<T> {
+      const options: unknown = typeof idOrData === 'string' ? maybeOptions : maybeData
+      if ((options as { maxGenerated?: unknown } | null | undefined)?.maxGenerated !== undefined) {
+        throw new TypeError(
+          'create() of createEntityOperations() has no maxGenerated. Use the create() of DB()'
+        )
+      }
       let entityId = typeof idOrData === 'string' ? idOrData : ''
       const given = typeof idOrData === 'string' ? maybeData! : idOrData
 

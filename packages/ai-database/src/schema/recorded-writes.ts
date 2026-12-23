@@ -111,8 +111,12 @@ export function refuseTooMany(provider: DBProvider, type: string, more: number):
   const { maxGenerated, generatedRecords } = knownRecords.get(provider) ?? {}
   if (maxGenerated === undefined || generatedRecords! + more <= maxGenerated) return
   const before = generatedRecords ? ` after the ${generatedRecords} so far` : ''
+  // A long chain of required references can need more than a number holds
+  const needed = Number.isSafeInteger(more)
+    ? `${more} generated record(s)`
+    : 'more generated records than can be counted'
   throw new ValidationError(
-    `it needs ${more} generated record(s)${before}, but maxGenerated is ${maxGenerated}`,
+    `it needs ${needed}${before}, but maxGenerated is ${maxGenerated}`,
     type
   )
 }

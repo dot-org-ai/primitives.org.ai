@@ -420,7 +420,9 @@ const { db } = DB(schema, { maxGenerated: 100 })
 await db.Company.create({ name: 'TechCorp' }, { cascade: true, maxGenerated: 500 }) // For this call
 ```
 
-There is no limit unless you set one. If the required `->` references alone need more, `create()` rejects before the first model call. Otherwise it counts as it goes, rejects before the call that would go over, and undoes what it stored. The calls until then are paid for. With `stopOnError: false`, the cascade keeps what is within the limit and lists the rest in `$errors`. `createEntityOperations()` does not have this option.
+There is no limit unless you set one. If the required `->` references alone need more, `create()` rejects before the first model call. Otherwise it counts as it goes, rejects before the call that would go over, and undoes what it stored. The calls until then are paid for. With `stopOnError: false`, the cascade keeps what is within the limit and lists the rest in `$errors`.
+
+`db.generate({ type, count })` applies the limit of `DB()` to each of the `count` records by itself. `resolve()` of a draft also uses only the limit of `DB()`. The `create()` of `createEntityOperations()` has no limit, and rejects if you pass one.
 
 ### When a Model Call Fails
 
