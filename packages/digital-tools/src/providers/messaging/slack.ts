@@ -213,6 +213,25 @@ export const slackInfo: ProviderInfo = {
   optionalConfig: ['botToken', 'signingSecret'],
 }
 
+/** These methods ignore a JSON body, by their documentation */
+const FORM_METHODS = new Set([
+  'conversations.info',
+  'conversations.list',
+  'conversations.members',
+  'search.messages',
+  'users.getPresence',
+  'users.info',
+  'users.list',
+])
+
+function toForm(body: Record<string, unknown>): string {
+  const form = new URLSearchParams()
+  for (const [name, value] of Object.entries(body)) {
+    if (value !== undefined) form.set(name, String(value))
+  }
+  return form.toString()
+}
+
 /**
  * Create Slack messaging provider
  */
@@ -223,13 +242,16 @@ export function createSlackProvider(config: ProviderConfig): MessagingProvider {
     method: string,
     body?: Record<string, unknown>
   ): Promise<T> {
+    const asForm = FORM_METHODS.has(method)
     const response = await fetch(`${SLACK_API_URL}/${method}`, {
       method: 'POST',
       headers: {
-        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Type': asForm
+          ? 'application/x-www-form-urlencoded'
+          : 'application/json; charset=utf-8',
         Authorization: `Bearer ${token}`,
       },
-      ...(body !== undefined && { body: JSON.stringify(body) }),
+      ...(body !== undefined && { body: asForm ? toForm(body) : JSON.stringify(body) }),
     })
 
     const data = (await response.json()) as T

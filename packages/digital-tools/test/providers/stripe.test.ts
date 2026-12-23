@@ -201,7 +201,7 @@ describe('Stripe Finance Provider', () => {
       // Check the invoiceitem call
       const { options } = getFetchCall(mockFetch, 1)
       const params = new URLSearchParams(options?.body as string)
-      expect(params.get('unit_amount')).toBe('4999')
+      expect(params.get('unit_amount_decimal')).toBe('4999')
     })
 
     it('should set due date when provided', async () => {

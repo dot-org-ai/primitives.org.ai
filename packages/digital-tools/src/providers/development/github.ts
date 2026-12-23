@@ -135,6 +135,9 @@ interface GitHubComment {
   user: GitHubUser
 }
 
+/** Required by GitHub, and not sent by `fetch` in Cloudflare Workers */
+const USER_AGENT = 'digital-tools'
+
 /**
  * GitHub provider info
  */
@@ -175,6 +178,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         const response = await fetch(`${baseUrl}/user`, {
           headers: {
             Authorization: `Bearer ${accessToken}`,
+            'User-Agent': USER_AGENT,
             Accept: 'application/vnd.github.v3+json',
           },
         })
@@ -219,6 +223,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/user/repos?${params.toString()}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -260,6 +265,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/repos/${owner}/${repo}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -308,6 +314,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
         },
@@ -339,6 +346,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/repos/${owner}/${repo}/issues/${issueNumber}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -386,6 +394,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         method: 'PATCH',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
         },
@@ -445,6 +454,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         {
           headers: {
             Authorization: `Bearer ${accessToken}`,
+            'User-Agent': USER_AGENT,
             Accept: 'application/vnd.github.v3+json',
           },
         }
@@ -496,6 +506,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         method: 'POST',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
         },
@@ -530,6 +541,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/repos/${owner}/${repo}/pulls/${prNumber}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -589,6 +601,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
       const response = await fetch(`${baseUrl}/repos/${owner}/${repo}/pulls?${params.toString()}`, {
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
         },
       })
@@ -632,6 +645,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
         method: 'PUT',
         headers: {
           Authorization: `Bearer ${accessToken}`,
+          'User-Agent': USER_AGENT,
           Accept: 'application/vnd.github.v3+json',
           'Content-Type': 'application/json',
         },
@@ -653,6 +667,7 @@ export function createGitHubProvider(config: ProviderConfig): DevelopmentProvide
           method: 'POST',
           headers: {
             Authorization: `Bearer ${accessToken}`,
+            'User-Agent': USER_AGENT,
             Accept: 'application/vnd.github.v3+json',
             'Content-Type': 'application/json',
           },

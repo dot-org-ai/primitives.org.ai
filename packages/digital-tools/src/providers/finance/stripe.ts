@@ -275,7 +275,8 @@ export function createStripeProvider(config: ProviderConfig): FinanceProvider {
             invoice: stripeInvoice.id,
             description: item.description,
             quantity: item.quantity,
-            unit_amount: Math.round(item.unitPrice * 100), // Convert to cents
+            // In cents. Newer versions of the API do not know `unit_amount` here.
+            unit_amount_decimal: String(Math.round(item.unitPrice * 100)),
             currency,
           },
         })

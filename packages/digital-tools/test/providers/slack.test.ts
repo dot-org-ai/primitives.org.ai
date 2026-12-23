@@ -546,8 +546,8 @@ describe('Slack Messaging Provider', () => {
 
       await provider.listChannels!({ types: ['private'] })
 
-      const body = parseFetchJsonBody(mockFetch) as { types: string }
-      expect(body.types).toContain('private_channel')
+      const body = new URLSearchParams(String(getLastFetchCall(mockFetch).options!.body))
+      expect(body.get('types')).toContain('private_channel')
     })
 
     it('should exclude archived channels by default', async () => {
@@ -555,8 +555,8 @@ describe('Slack Messaging Provider', () => {
 
       await provider.listChannels!()
 
-      const body = parseFetchJsonBody(mockFetch) as { exclude_archived: boolean }
-      expect(body.exclude_archived).toBe(true)
+      const body = new URLSearchParams(String(getLastFetchCall(mockFetch).options!.body))
+      expect(body.get('exclude_archived')).toBe('true')
     })
   })
 

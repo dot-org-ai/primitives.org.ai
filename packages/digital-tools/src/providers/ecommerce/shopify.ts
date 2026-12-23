@@ -23,7 +23,8 @@ import type {
 import { defineProvider, withDefaults } from '../registry.js'
 import { refuseOptions } from '../refuse-options.js'
 
-const API_VERSION = '2023-10'
+/** Shopify serves a version for about a year, and then answers with its oldest one: this until October 2027 */
+const API_VERSION = '2026-10'
 
 // =============================================================================
 // Shopify API Response Types
