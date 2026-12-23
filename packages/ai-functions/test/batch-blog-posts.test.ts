@@ -169,6 +169,19 @@ describe('Batch Queue Mechanics', () => {
       expect(results.map(({ id }) => id)).toEqual(['c', 'a'])
     })
 
+    it('returns the result of each item if they have the same customId', async () => {
+      configureMemoryAdapter({ handler: async (item) => `about ${item.prompt}` })
+      let queue!: BatchQueue
+      const results = await withBatchQueue((batch) => {
+        queue = batch
+        const [a, b] = ['a', 'b'].map((text) => batch.add(text, { customId: 'same' }))
+        return [b!, a!]
+      })
+      expect(results.map(({ result }) => result)).toEqual(['about b', 'about a'])
+      expect(queue.getItems().map(({ result }) => result)).toEqual(['about a', 'about b'])
+      expect(queue.getItems().map(({ status }) => status)).toEqual(['completed', 'completed'])
+    })
+
     it('returns every result if the function returns something else', async () => {
       const add = (batch: BatchQueue) =>
         void ['a', 'b'].map((id) => batch.add(id, { customId: id }))
