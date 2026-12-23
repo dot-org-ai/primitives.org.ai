@@ -192,27 +192,6 @@ describe('an option that was ignored', () => {
     expect(JSON.parse(ticket.body).ticket).toEqual({ requester_id: '7' })
   })
 
-  it('Shopify reads the next page', async () => {
-    const provider = create('Shopify', shopify)
-    await provider.initialize({})
-    const base = 'https://x.myshopify.com/admin/api/2024-01'
-    const lists = { customers: 'EcommerceCustomers' }
-    for (const [path, name] of Object.entries(lists)) {
-      const link = `<${base}/${path}.json?page_info=p0>; rel="previous", <${base}/${path}.json?limit=2&page_info=p2>; rel="next"`
-      fetch.mockImplementation(async () => Response.json({ [path]: [] }, { headers: { link } }))
-      const list = provider[`list${name}`]!
-      const first = await list({ limit: 2, status: 'open' })
-      expect(first).toMatchObject({ hasMore: true, nextCursor: 'p2' })
-      fetch.mockClear()
-      fetch.mockImplementation(async () => Response.json({ [path]: [] }))
-      const last = await list({ limit: 2, status: 'open', cursor: 'p2' })
-      expect(last).toEqual({ items: [], hasMore: false })
-      // Shopify refuses any filter beside its cursor, which has them
-      const { searchParams } = new URL(String(fetch.mock.calls[0]![0]))
-      expect(Object.fromEntries(searchParams)).toEqual({ limit: '2', page_info: 'p2' })
-    }
-  })
-
   it('Shopify gets the earlier price', async () => {
     const product = { title: 'x', price: 5, compareAtPrice: 9 }
     const { body } = await request('Shopify', shopify, 'createProduct', product)

@@ -577,6 +577,51 @@ describe('a list of orders', () => {
   })
 })
 
+describe('a customer', () => {
+  const customer = (more: object = {}) => ({
+    ...{ id: gid('Customer', 7), firstName: 'Ann', lastName: null, numberOfOrders: '2' },
+    ...{ defaultEmailAddress: { emailAddress: 'ann@acme.test' }, defaultPhoneNumber: null },
+    ...{ amountSpent: { amount: '89.96' }, createdAt: at, ...more },
+  })
+  const ann = {
+    ...{ id: '7', email: 'ann@acme.test', firstName: 'Ann', ordersCount: 2, totalSpent: 89.96 },
+    createdAt: new Date(at),
+  }
+
+  it('has a number as its ID', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { customer: customer() } })
+    expect(await provider.getEcommerceCustomer!('7')).toEqual(ann)
+    expect(sent[0]!.variables).toEqual({ id: gid('Customer', 7) })
+    const none = { defaultEmailAddress: null, defaultPhoneNumber: { phoneNumber: '+47 1' } }
+    answer = () => ({
+      data: {
+        customer: customer({ ...none, numberOfOrders: '0', amountSpent: { amount: '0.0' } }),
+      },
+    })
+    expect(await provider.getEcommerceCustomer!('7')).toMatchObject({
+      ...{ email: '', phone: '+47 1', ordersCount: 0, totalSpent: 0 },
+    })
+    answer = () => ({ data: { customer: null } })
+    expect(await provider.getEcommerceCustomer!('7')).toBeNull()
+    expect(await provider.getEcommerceCustomer!('ann@acme.test')).toBeNull()
+  })
+
+  it('is in a list, of which a cursor gives the next page', async () => {
+    const provider = await shop()
+    answer = () => ({ data: { customers: page([customer()], 'c1') } })
+    const first = await provider.listEcommerceCustomers!({ limit: 1 })
+    expect(first).toMatchObject({ items: [ann], hasMore: true })
+    answer = () => ({ data: { customers: page([customer()]) } })
+    const last = await provider.listEcommerceCustomers!({ limit: 1, cursor: first.nextCursor! })
+    expect(last).toEqual({ items: [ann], hasMore: false })
+    expect(sent.map(({ variables }) => variables)).toEqual([
+      { first: 1, after: null, query: null },
+      { first: 1, after: 'c1', query: null },
+    ])
+  })
+})
+
 describe('a list of products', () => {
   it('asks for each status, and quotes what a filter could misread', async () => {
     const provider = await shop()

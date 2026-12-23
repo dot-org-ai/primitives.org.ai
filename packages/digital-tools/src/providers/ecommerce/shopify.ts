@@ -192,17 +192,24 @@ function eitherOf(name: string, values: string[]): string {
   return filters.length === 1 ? filters[0]! : `(${filters.join(' OR ')})`
 }
 
-/** Shopify customer from API */
-interface ShopifyCustomer {
-  id: number
-  email?: string
-  first_name?: string
-  last_name?: string
-  phone?: string
-  orders_count?: number
-  total_spent?: string
-  created_at: string
+/** A customer from GraphQL */
+interface CustomerNode {
+  id: string
+  firstName?: string | null
+  lastName?: string | null
+  defaultEmailAddress?: { emailAddress?: string | null } | null
+  defaultPhoneNumber?: { phoneNumber?: string | null } | null
+  /** A number that can be too large for JSON */
+  numberOfOrders?: string | number | null
+  amountSpent?: { amount: string } | null
+  createdAt: string
 }
+
+const CUSTOMER =
+  'id firstName lastName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } numberOfOrders amountSpent { amount } createdAt'
+
+/** So many customers cost less than the 1000 points of a query */
+const CUSTOMERS_PER_QUERY = 200
 
 /**
  * Shopify provider info
@@ -240,23 +247,6 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     body?: unknown
   ): Promise<T> {
     return (await send(endpoint, method, body)).json() as Promise<T>
-  }
-
-  /** Request a page of a list. Shopify names the next one in a header. */
-  async function requestPage<T>(
-    path: string,
-    params: URLSearchParams,
-    options: PaginationOptions = {}
-  ): Promise<{ data: T; hasMore: boolean; nextCursor?: string }> {
-    // The cursor has the filters of the first page, and Shopify refuses to get them again
-    const query = options.cursor ? new URLSearchParams({ page_info: options.cursor }) : params
-    if (options.limit) query.set('limit', String(options.limit))
-    const text = query.toString()
-    const response = await send(`${path}${text && `?${text}`}`, 'GET')
-    const next = /<([^>]+)>;\s*rel="next"/.exec(response.headers.get('link') ?? '')?.[1]
-    const nextCursor = next && new URL(next).searchParams.get('page_info')
-    const data = (await response.json()) as T
-    return { data, hasMore: !!nextCursor, ...(nextCursor && { nextCursor }) }
   }
 
   async function send(endpoint: string, method: string, body?: unknown): Promise<Response> {
@@ -668,11 +658,12 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
 
     async getEcommerceCustomer(customerId: string): Promise<EcommerceCustomerData | null> {
       return orNull(async () => {
-        const response = await makeRequest<{ customer: ShopifyCustomer }>(
-          `/customers/${customerId}.json`,
-          'GET'
+        const { customer } = await client.graphql<{ customer: CustomerNode | null }>(
+          `query ($id: ID!) { customer(id: $id) { ${CUSTOMER} } }`,
+          { id: toGid('Customer', customerId) }
         )
-        return mapShopifyCustomer(response.customer)
+        if (!customer) throw new NotFoundError(`Shopify has no customer ${customerId}`)
+        return mapCustomerNode(customer)
       })
     },
 
@@ -680,14 +671,14 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       options?: PaginationOptions
     ): Promise<PaginatedResult<EcommerceCustomerData>> {
       refuseOptions('shopify.listEcommerceCustomers', options, ['offset'])
-      const params = new URLSearchParams()
-
-      const { data, ...next } = await requestPage<{ customers: ShopifyCustomer[] }>(
-        '/customers.json',
-        params,
-        options
+      const { items, ...next } = await client.list<CustomerNode>(
+        'customers',
+        CUSTOMER,
+        [],
+        options,
+        CUSTOMERS_PER_QUERY
       )
-      return { items: data.customers.map(mapShopifyCustomer), ...next }
+      return { items: items.map(mapCustomerNode), ...next }
     },
 
     async updateInventory(
@@ -849,19 +840,18 @@ function mapOrderNode(order: OrderNode, lines: LineNode[]): OrderData {
   }
 }
 
-/**
- * Map Shopify customer to our format
- */
-function mapShopifyCustomer(customer: ShopifyCustomer): EcommerceCustomerData {
+/** A customer from GraphQL in our format */
+function mapCustomerNode(customer: CustomerNode): EcommerceCustomerData {
+  const phone = customer.defaultPhoneNumber?.phoneNumber
   return {
-    id: customer.id.toString(),
-    email: customer.email || '',
-    ...(customer.first_name != null && { firstName: customer.first_name }),
-    ...(customer.last_name != null && { lastName: customer.last_name }),
-    ...(customer.phone != null && { phone: customer.phone }),
-    ...(customer.orders_count != null && { ordersCount: customer.orders_count }),
-    ...amount('totalSpent', customer.total_spent),
-    createdAt: new Date(customer.created_at),
+    id: fromGid(customer.id),
+    email: customer.defaultEmailAddress?.emailAddress || '',
+    ...(customer.firstName != null && { firstName: customer.firstName }),
+    ...(customer.lastName != null && { lastName: customer.lastName }),
+    ...(phone != null && { phone }),
+    ...(customer.numberOfOrders != null && { ordersCount: Number(customer.numberOfOrders) }),
+    ...amount('totalSpent', customer.amountSpent?.amount),
+    createdAt: new Date(customer.createdAt),
   }
 }
 

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createMixpanelProvider } from '../../src/providers/analytics/mixpanel.js'
 import { createGoogleCalendarProvider } from '../../src/providers/calendar/google-calendar.js'
 import { createHubSpotProvider } from '../../src/providers/crm/hubspot.js'
-import { createShopifyProvider } from '../../src/providers/ecommerce/shopify.js'
 import { createResendProvider } from '../../src/providers/email/resend.js'
 import { createStripeProvider } from '../../src/providers/finance/stripe.js'
 import { createCloudinaryProvider } from '../../src/providers/media/cloudinary.js'
@@ -34,8 +33,6 @@ async function ready<P extends { initialize(config: object): Promise<void> }>(
   return provider
 }
 const stripe = () => ready(createStripeProvider, { apiKey: 'sk_test_1' })
-const shopify = () =>
-  ready(createShopifyProvider, { shopDomain: 'a.myshopify.com', accessToken: 'test' })
 const zendesk = () => ready(createZendeskProvider, { subdomain: 'acme', accessToken: 'test' })
 const calendar = () => ready(createGoogleCalendarProvider, { accessToken: 'test' })
 const sheets = () => ready(createGoogleSheetsProvider, { accessToken: 'test' })
@@ -50,7 +47,6 @@ const reads: [name: string, read: () => Promise<unknown>][] = [
   ['Stripe getInvoice', async () => (await stripe()).getInvoice('1')],
   ['Stripe getPayment', async () => (await stripe()).getPayment('1')],
   ['Stripe getCustomer', async () => (await stripe()).getCustomer!('1')],
-  ['Shopify getEcommerceCustomer', async () => (await shopify()).getEcommerceCustomer!('1')],
   ['Zendesk getTicket', async () => (await zendesk()).getTicket('1')],
   ['Zendesk getUser', async () => (await zendesk()).getUser!('1')],
   ['Google Calendar getCalendar', async () => (await calendar()).getCalendar('1')],
