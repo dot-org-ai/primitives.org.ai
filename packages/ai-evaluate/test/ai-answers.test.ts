@@ -6,14 +6,15 @@ type Method = (...args: unknown[]) => Promise<unknown>
 
 function sandboxAi(stopReason: string) {
   const code = generateSDKCode()
-  const start = code.indexOf('const __complete__')
+  const start = code.indexOf('const __aiGateway__')
   const methods = code.slice(start, code.indexOf('createDatabaseTools(', start))
   const fetch = vi.fn(async (..._args: unknown[]) => ({
     output: { message: { content: [{ text: 'spam' }] } },
     stopReason,
   }))
-  const make = new Function('__aiGateway__', `${methods}}; const ai = __aiMethods__; return ai`)
-  return { ai: make({ fetch }) as Record<string, Method>, fetch }
+  const end = '}; const ai = __aiMethods__; __aiGateway__.fetch = fetch; return ai'
+  const make = new Function('fetch', methods + end)
+  return { ai: make(fetch) as Record<string, Method>, fetch }
 }
 
 it.each([

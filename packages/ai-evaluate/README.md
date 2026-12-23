@@ -293,14 +293,19 @@ interface EvaluateOptions {
 ```
 
 With `sdk: true`, the script has its own `db`, `on`, `send`, `queue`, `actions`, `artifacts`,
-`events` and `track`. They work in memory, and end with the script. `every` with a duration runs
-while the script does; a cron expression or a named time is only registered. The SDK never makes up
-an answer:
+`events` and `track`. They work in memory, and end with the script.
+
+`every('5m', handler)` runs while the script does. The duration is a number with `ms`, `s`, `m`,
+`h`, `d` or `w`. All other forms are only registered and never run: a cron expression,
+`every.hour(handler)`, `every.Monday.at9am(handler)`, `every.minutes(5)(handler)` and
+`every('5 minutes', handler)`. `stop()` removes a job of either kind.
+
+`ai` and `db` never make up an answer:
 
 - `ai` and `db.search({ semantic: true })` need `sdk: { aiGatewayUrl }`, the address of a Cloudflare
-  AI Gateway, and throw without it. They also throw when the gateway fails.
-- `ai.classify()` throws when the model names none of the labels, and `ai.extract()` when its answer
-  is not JSON.
+  AI Gateway, and throw without it. They also throw when the gateway fails or gives no usable answer.
+- `ai.classify()` throws when the model names none of the labels, or more than one.
+- `ai.extract()` throws when the answer is not JSON. It does not check the JSON against the schema.
 - `db.generate()` and `actor().send()` throw, because the local SDK does not have them.
 
 Every option is validated at the top of `evaluate()` (`validateOptions`):

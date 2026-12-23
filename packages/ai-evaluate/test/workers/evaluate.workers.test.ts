@@ -21,6 +21,15 @@ import { SCRIPT_RESULT_KEYS, TESTS_RESULT_KEYS, resultKeys } from '../fixtures/r
 const BLOCKED_FETCH = /Network|blocked|outbound|not permitted/i
 
 describe('evaluate (workerd, real worker_loaders binding)', () => {
+  it('keeps the result of a script with the SDK that takes Promise away', async () => {
+    const script = `console.log('before'); globalThis.Promise = undefined
+      ;(async () => { throw 'lost' })()
+      return 42`
+    const { success, value, logs } = await evaluate({ script, sdk: true }, env)
+    expect({ success, value }).toEqual({ success: true, value: 42 })
+    expect(logs.map(({ message }) => message)).toEqual(['before', 'Unhandled rejection: lost'])
+  })
+
   describe('binding', () => {
     it('env.loader is a worker_loaders binding', () => {
       const sandbox: SandboxEnv = env
