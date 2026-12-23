@@ -42,9 +42,10 @@ describe('DurableGraph.fromBuilder()', () => {
 
     await graph.execute(step, {})
 
+    const retries = { limit: 2, delay: 10_000 }
     expect(calls).toEqual([
-      { name: 'defaults', config: { timeout: '1 minute', retries: { limit: 2 } } },
-      { name: 'own', config: { timeout: '5 seconds', retries: { limit: 2 } } },
+      { name: 'defaults', config: { timeout: '1 minute', retries } },
+      { name: 'own', config: { timeout: '5 seconds', retries } },
     ])
   })
 
@@ -96,6 +97,81 @@ describe('DurableGraph.fromBuilder()', () => {
 
     expect(result['fetch']).toEqual({ id: 'fetch', attempt: 1, retries: 3 })
     expect(calls.map(({ name }) => name)).toEqual(['fetch', 'nested'])
+  })
+
+  it.each([
+    [{ retries: { limit: 0 } }, { retries: { limit: 0, delay: 10_000 } }],
+    [{ retries: { limit: 2, delay: 0 } }, { retries: { limit: 2, delay: '0 seconds' } }],
+    [
+      { retries: { limit: 2, delay: '5 s', backoff: 'linear' }, timeout: '500ms' },
+      { retries: { limit: 2, delay: 5_000, backoff: 'linear' }, timeout: 500 },
+    ],
+    [
+      { retries: { limit: 2, delay: '1 month' }, timeout: '2 minutes' },
+      { retries: { limit: 2, delay: '1 month' }, timeout: '2 minutes' },
+    ],
+  ] as [StepConfig, StepConfig][])(
+    'gives Workflows %j in a form it accepts',
+    async (config, expected) => {
+      const { step, calls } = recordingStep()
+      const nested = new DurableStep('B', config, async (_input: unknown, ctx) =>
+        ctx!.do('C', config, async () => 1)
+      )
+      await nested.run(step, {})
+      await new TopologicalExecutor().addStep('A', [], async () => 1, config).run(step, {})
+
+      expect(calls).toEqual(['B', 'C', 'A'].map((name) => ({ name, config: expected })))
+    }
+  )
+
+  it('takes the number of the attempt from Workflows, which outlives a restart', async () => {
+    const attempts: number[] = []
+    const executor = new TopologicalExecutor().addStep(
+      'A',
+      [],
+      async (_input, _results, { attempt, step }) => {
+        attempts.push(attempt, step.metadata.attempt)
+        throw new Error('Not today')
+      }
+    )
+    /** Calls the step once for each number, as Workflows does after it made the calls before */
+    const run = async (...numbers: (number | undefined)[]) => {
+      const { step } = recordingStep()
+      step.do = async (_name: string, ...rest: unknown[]) => {
+        const callback = rest.pop() as (context?: { attempt: number }) => Promise<never>
+        let failure: unknown
+        for (const attempt of numbers)
+          await callback(attempt === undefined ? undefined : { attempt }).catch((error) => {
+            failure = error
+          })
+        throw failure
+      }
+      await executor.run(step, {}).catch(() => {})
+      return attempts.splice(0)
+    }
+
+    expect(await run(3, 4)).toEqual([3, 3, 4, 4])
+    // An engine that passes nothing
+    expect(await run(undefined, undefined)).toEqual([1, 1, 2, 2])
+  })
+
+  it('gives onError the number of the attempt that failed last', async () => {
+    const seen: number[] = []
+    const executor = new TopologicalExecutor().addDefinition({
+      id: 'A',
+      dependencies: [],
+      executor: fail('down'),
+      config: undefined,
+      onError: (_error, _input, _results, { attempt }) => seen.push(attempt),
+    })
+    const { step } = recordingStep()
+    const { do: run } = step
+    step.do = (async (name: string, ...rest: unknown[]) => {
+      const callback = rest.pop() as (context: { attempt: number }) => Promise<unknown>
+      return run(name, () => callback({ attempt: name === 'A' ? 4 : 1 }))
+    }) as WorkflowStep['do']
+    await executor.run(step, {}).catch(() => {})
+    expect(seen).toEqual([4])
   })
 
   it.each([

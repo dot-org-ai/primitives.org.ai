@@ -8,8 +8,14 @@ function sortKey(value: unknown): number | bigint | string | null {
   if (typeof value === 'string' || typeof value === 'bigint') return value
   if (value instanceof Date) return value.toJSON()
   if (value === null) return null
-  // JSON has no BigInt either, but a provider in memory can hold a list with one
-  return JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? Number(v) : v)) ?? null
+  try {
+    return JSON.stringify(value) ?? null
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error
+    // JSON has no BigInt either, but a provider in memory can hold a list with one. Only then use a
+    // function, which leaves room for fewer nested levels.
+    return JSON.stringify(value, (_, v: unknown) => (typeof v === 'bigint' ? Number(v) : v)) ?? null
+  }
 }
 
 /** Compares by code point. `<` compares UTF-16 units, which puts U+1F600 before U+FF5E. */
