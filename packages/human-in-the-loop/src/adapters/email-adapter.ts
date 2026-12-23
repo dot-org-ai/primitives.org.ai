@@ -30,7 +30,7 @@
  * ```
  */
 
-import type { LifecycleChannelAdapter } from '../lifecycle-channel-adapter.js'
+import type { LifecycleChannelAdapter, NotDelivered } from '../lifecycle-channel-adapter.js'
 import type { LifecycleItem } from '../request-lifecycle.js'
 import type { LifecycleStore, LifecycleResponse } from '../lifecycle-store.js'
 
@@ -38,18 +38,19 @@ import type { LifecycleStore, LifecycleResponse } from '../lifecycle-store.js'
  * Stub email ChannelAdapter.
  *
  * deliver:  logs the Human Function title + assignee to console.
- *           No email is actually sent.
+ *           No email is actually sent, and the result says so.
  * respond:  routes the response through store.complete() — real lifecycle
  *           transition enforced (claimed | in_progress → completed).
  */
 export const emailAdapter: LifecycleChannelAdapter = {
   kind: 'email' as const,
 
-  async deliver(item: LifecycleItem, _store: LifecycleStore): Promise<void> {
+  async deliver(item: LifecycleItem, _store: LifecycleStore): Promise<NotDelivered> {
     // STUB: replace with real email delivery (SES, Resend, Postmark, etc.)
     console.log(
       `[email-adapter] STUB deliver — would email "${item.assignee}" about: "${item.title}" (id=${item.id}, kind=${item.kind}, priority=${item.priority})`
     )
+    return { delivered: false, notes: 'emailAdapter is a stub that only logs' }
   },
 
   async respond(

@@ -14,7 +14,7 @@
  * - Worker coordination patterns
  */
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createExecutionContext, env as testEnv } from 'cloudflare:test'
 
 import { DigitalWorkersService, DigitalWorkersServiceCore, type Env } from '../src/worker.js'
@@ -1012,7 +1012,7 @@ describe('Error Handling', () => {
 })
 
 // =============================================================================
-// Stateless Actions on WorkerEntrypoint (RED phase - not yet implemented)
+// Stateless Actions on WorkerEntrypoint
 // =============================================================================
 //
 // These tests verify that DigitalWorkersServiceCore exposes stateless action
@@ -1025,7 +1025,7 @@ describe('Error Handling', () => {
 //   const answer = await service.askAI('What should we do?')
 //
 // These methods are STATELESS - they do not require spawning a worker first.
-// They use the AI binding from env for real AI Gateway calls.
+// They use the AI binding from env.
 // =============================================================================
 
 describe('Stateless Actions - notify()', () => {
@@ -1039,203 +1039,127 @@ describe('Stateless Actions - notify()', () => {
   )
 })
 
+/** The service with an AI binding that gives this answer, or without one */
+function serviceWith(answer?: unknown) {
+  const run = vi.fn(async () => {
+    if (answer instanceof Error) throw answer
+    return { response: typeof answer === 'string' ? answer : JSON.stringify(answer) }
+  })
+  const bindings = {
+    WORKER_STATE: env.WORKER_STATE,
+    ...(answer !== undefined && { AI: { run } }),
+  }
+  return { core: new DigitalWorkersServiceCore(bindings as any, grant), run }
+}
+
 describe('Stateless Actions - decide()', () => {
-  let core: InstanceType<typeof DigitalWorkersServiceCore>
+  const options = [
+    { id: 'migrate', label: 'Migrate' },
+    { id: 'rebuild', label: 'Rebuild' },
+  ]
+  const answer = { choice_index: 1, reasoning: 'Cheaper', confidence: 0.9, scores: [0.2, 0.8] }
 
-  beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env, grant)
-  })
-
-  it('exposes decide as a method on DigitalWorkersServiceCore', () => {
-    expect(typeof core.decide).toBe('function')
-  })
-
-  it('makes a decision between options using real AI Gateway', async () => {
-    const decision = await core.decide({
-      options: ['Option A', 'Option B'],
-      context: 'Choose the better option for testing',
-    })
-
-    expect(decision).toBeDefined()
-    expect(decision.choice).toBeDefined()
-    expect(['Option A', 'Option B']).toContain(decision.choice)
-  })
-
-  it('returns reasoning with the decision', async () => {
-    const decision = await core.decide({
-      options: ['Deploy now', 'Wait until Monday'],
-      context: 'Production deploy on a Friday afternoon',
-    })
-
-    expect(decision.reasoning).toBeDefined()
-    expect(typeof decision.reasoning).toBe('string')
-    expect(decision.reasoning.length).toBeGreaterThan(0)
-  })
-
-  it('returns confidence score between 0 and 1', async () => {
-    const decision = await core.decide({
-      options: ['React', 'Vue', 'Svelte'],
-      context: 'Choose a frontend framework for a new project',
-      criteria: ['performance', 'ecosystem', 'developer experience'],
-    })
-
-    expect(decision.confidence).toBeDefined()
-    expect(typeof decision.confidence).toBe('number')
-    expect(decision.confidence).toBeGreaterThanOrEqual(0)
-    expect(decision.confidence).toBeLessThanOrEqual(1)
-  })
-
-  it('supports criteria for multi-criteria evaluation', async () => {
-    const decision = await core.decide({
-      options: ['Approach A', 'Approach B', 'Approach C'],
-      context: 'Technical architecture decision',
-      criteria: ['scalability', 'cost', 'time-to-market'],
-    })
-
-    expect(decision.choice).toBeDefined()
-    // Should be one of the provided options
-    expect(['Approach A', 'Approach B', 'Approach C']).toContain(decision.choice)
-  })
-
-  it('returns alternatives with scores', async () => {
-    const decision = await core.decide({
-      options: ['A', 'B', 'C'],
-      context: 'Simple ranking test',
-    })
-
-    expect(decision.alternatives).toBeDefined()
-    expect(Array.isArray(decision.alternatives)).toBe(true)
-    // Each alternative should have an option and a score
-    if (decision.alternatives && decision.alternatives.length > 0) {
-      for (const alt of decision.alternatives) {
-        expect(alt.option).toBeDefined()
-        expect(typeof alt.score).toBe('number')
-      }
-    }
-  })
-
-  it('handles structured options (objects)', async () => {
-    const decision = await core.decide({
-      options: [
-        { id: 'migrate', label: 'Migrate to new platform' },
-        { id: 'refactor', label: 'Refactor existing system' },
-        { id: 'rebuild', label: 'Rebuild from scratch' },
+  it('returns what the AI decided', async () => {
+    const { core, run } = serviceWith(answer)
+    const decision = await core.decide({ options, context: 'Legacy system', criteria: ['cost'] })
+    // The number in the list is the index that the AI must give
+    expect(JSON.stringify(run.mock.calls[0])).toMatch(/0\. Migrate.*1\. Rebuild/)
+    expect(decision).toEqual({
+      choice: options[1],
+      reasoning: 'Cheaper',
+      confidence: 0.9,
+      alternatives: [
+        { option: options[0], score: 0.2 },
+        { option: options[1], score: 0.8 },
       ],
-      context: 'Legacy system modernization decision',
+      jobId: expect.any(String),
     })
+    const prompt = (run.mock.calls[0] as any)[1].messages[0].content
+    expect(prompt).toMatch(/Migrate[^]*Legacy system[^]*cost/)
+  })
 
-    expect(decision.choice).toBeDefined()
+  it('leaves out scores that the AI did not give', async () => {
+    const { core } = serviceWith({ ...answer, scores: undefined })
+    expect(await core.decide({ options })).not.toHaveProperty('alternatives')
+  })
+
+  it('throws without an AI binding', async () => {
+    await expect(serviceWith().core.decide({ options })).rejects.toThrow(/no AI binding/)
+  })
+
+  it('throws when the AI fails', async () => {
+    const { core } = serviceWith(new Error('overloaded'))
+    await expect(core.decide({ options })).rejects.toThrow(/AI failed.*overloaded/)
+  })
+
+  it.each([
+    'I would migrate',
+    '{ broken }',
+    '',
+    { ...answer, choice_index: 7 },
+    { ...answer, choice_index: -1 },
+    { ...answer, choice_index: 0.5 },
+    { ...answer, choice_index: undefined },
+    // Properties of an array, and a number as text
+    ...['1', 'length', 'map', 'constructor', '__proto__'].map((choice_index) => ({
+      ...answer,
+      choice_index,
+    })),
+    { ...answer, reasoning: undefined },
+    { ...answer, confidence: undefined },
+  ])('throws when the AI gives no decision: %j', async (reply) => {
+    await expect(serviceWith(reply).core.decide({ options })).rejects.toThrow(/AI gave no/)
   })
 
   it('requires at least two options', async () => {
-    await expect(
-      core.decide({
-        options: ['Only one option'],
-        context: 'Not enough options',
-      })
-    ).rejects.toThrow()
+    await expect(serviceWith(answer).core.decide({ options: ['One'] })).rejects.toThrow(
+      'At least two options'
+    )
   })
 })
 
 describe('Stateless Actions - askAI()', () => {
-  let core: InstanceType<typeof DigitalWorkersServiceCore>
-
-  beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env, grant)
-  })
-
-  it('exposes askAI as a method on DigitalWorkersServiceCore', () => {
-    expect(typeof core.askAI).toBe('function')
-  })
-
-  it('answers a question using real AI Gateway', async () => {
-    const answer = await core.askAI('What is 2 + 2?')
-
-    expect(answer).toBeDefined()
-    expect(typeof answer).toBe('string')
-    expect(answer.length).toBeGreaterThan(0)
-  })
-
-  it('accepts context for informed answers', async () => {
-    const answer = await core.askAI('What is our refund policy?', {
-      context: {
-        refundWindow: '30 days',
-        conditions: 'Original packaging required',
-        exceptions: 'Digital products non-refundable',
-      },
+  it('returns the answer of the AI, with a job ID if asked', async () => {
+    const { core, run } = serviceWith(' 30 days ')
+    expect(await core.askAI('Refund window?', { context: { shop: 'Acme' } })).toBe('30 days')
+    expect((run.mock.calls[0] as any)[1].messages[0].content).toContain('Acme')
+    expect(await core.askAI('Refund window?', { track: true })).toEqual({
+      answer: '30 days',
+      jobId: expect.any(String),
     })
-
-    expect(answer).toBeDefined()
-    expect(typeof answer).toBe('string')
   })
 
-  it('supports structured response with schema', async () => {
-    const result = await core.askAI('List three primary colors', {
-      schema: {
-        colors: ['Color name as a string'],
-      },
-    })
-
-    expect(result).toBeDefined()
-    // When schema is provided, result should match the schema shape
-    expect(typeof result).toBe('object')
-    const structured = result as { colors: string[] }
-    expect(Array.isArray(structured.colors)).toBe(true)
-    expect(structured.colors.length).toBe(3)
+  it('returns JSON for a schema', async () => {
+    const schema = { colors: ['Color name'] }
+    const { core } = serviceWith('Here: {"colors":["pink"]}')
+    expect(await core.askAI('A color?', { schema })).toEqual({ colors: ['pink'] })
   })
 
-  it('returns plain string when no schema provided', async () => {
-    const answer = await core.askAI('Say hello')
+  it.each(['I like red, blue and yellow', '{ broken }'])(
+    'throws when the answer to a schema is no JSON: %s',
+    async (reply) => {
+      const ask = serviceWith(reply).core.askAI('Colors?', { schema: { colors: ['Name'] } })
+      await expect(ask).rejects.toThrow(/AI gave no valid JSON/)
+    }
+  )
 
-    expect(typeof answer).toBe('string')
+  it('throws without an AI binding, also for a schema', async () => {
+    const { core } = serviceWith()
+    await expect(core.askAI('Hello?')).rejects.toThrow(/no AI binding/)
+    await expect(core.askAI('Colors?', { schema: { colors: [''] } })).rejects.toThrow(
+      /no AI binding/
+    )
   })
 
-  it('handles complex questions with context', async () => {
-    const answer = await core.askAI('Should we scale up the database?', {
-      context: {
-        currentCPU: '85%',
-        currentMemory: '70%',
-        queryLatency: '450ms',
-        peakHours: '9am-5pm EST',
-      },
-    })
-
-    expect(answer).toBeDefined()
-    expect(typeof answer).toBe('string')
-    expect(answer.length).toBeGreaterThan(0)
+  it('throws when the AI fails or says nothing', async () => {
+    await expect(serviceWith(new Error('overloaded')).core.askAI('Hello?')).rejects.toThrow(
+      /AI failed.*overloaded/
+    )
+    await expect(serviceWith('  ').core.askAI('Hello?')).rejects.toThrow(/AI gave no/)
   })
 
-  it('handles empty question gracefully', async () => {
-    await expect(core.askAI('')).rejects.toThrow()
-  })
-})
-
-describe('Stateless Actions - Job ID Pattern', () => {
-  let core: InstanceType<typeof DigitalWorkersServiceCore>
-
-  beforeEach(() => {
-    core = new DigitalWorkersServiceCore(env, grant)
-  })
-
-  it('decide returns a job ID for tracking', async () => {
-    const decision = await core.decide({
-      options: ['A', 'B'],
-      context: 'Test decision for job tracking',
-    })
-
-    expect(decision.jobId).toBeDefined()
-    expect(typeof decision.jobId).toBe('string')
-    expect(decision.jobId.length).toBeGreaterThan(0)
-  })
-
-  it('askAI returns a job ID when called with tracking option', async () => {
-    const result = await core.askAI('Test question', { track: true })
-
-    // When tracking is enabled, result becomes an object with jobId
-    expect(typeof result).toBe('object')
-    const tracked = result as { answer: string; jobId: string }
-    expect(tracked.jobId).toBeDefined()
-    expect(typeof tracked.jobId).toBe('string')
+  it('refuses an empty question', async () => {
+    await expect(serviceWith('Hi').core.askAI('')).rejects.toThrow('Question is required')
   })
 })
 
@@ -1244,37 +1168,8 @@ describe('Stateless Actions via connect() RPC', () => {
     const service = new DigitalWorkersService(createExecutionContext(), env as any)
     const core = service.connect()
 
-    // Verify stateless action methods exist alongside lifecycle methods
-    expect(typeof core.notify).toBe('function')
-    expect(typeof core.decide).toBe('function')
-    expect(typeof core.askAI).toBe('function')
-
-    // Lifecycle methods should still exist
-    expect(typeof core.spawn).toBe('function')
-    expect(typeof core.terminate).toBe('function')
-    expect(typeof core.send).toBe('function')
-  })
-
-  it('stateless actions do not require spawning a worker first', async () => {
-    const service = new DigitalWorkersService(createExecutionContext(), env as any)
-    const core = service.connect()
-
-    // Should work without any prior spawn() calls
-    const decision = await core.decide({
-      options: ['Yes', 'No'],
-      context: 'Simple yes/no test without worker lifecycle',
-    })
-
-    expect(decision.choice).toBeDefined()
-    expect(['Yes', 'No']).toContain(decision.choice)
-  })
-
-  it('stateless actions are independent of worker state', async () => {
-    const service = new DigitalWorkersService(createExecutionContext(), env as any)
-    const core = service.connect()
-
-    // askAI should work independently
-    const answer = await core.askAI('Is this independent?')
-    expect(answer).toBeDefined()
+    for (const method of ['notify', 'decide', 'askAI', 'spawn', 'terminate', 'send'] as const) {
+      expect(typeof core[method]).toBe('function')
+    }
   })
 })

@@ -31,7 +31,7 @@ This document provides a comprehensive audit of the Layer 4-5 packages in the pr
 | `notify()` | Implemented | Notification delivery |
 | `generate()` | Implemented | Content generation with metadata |
 | `is()` | Implemented | Type/schema validation |
-| `browse()` | Implemented | Browser automation types |
+| `browse()` | Types only | Throws: there is no browser |
 | `image()` | Implemented | Image generation types |
 | `video()` | Implemented | Video generation types |
 | Capability Tiers | Implemented | `code`, `generative`, `agentic`, `human` |

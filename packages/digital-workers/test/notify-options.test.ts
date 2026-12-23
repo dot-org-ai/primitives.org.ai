@@ -108,3 +108,41 @@ it.each([0, Infinity])('waits on with the timeout %s', async (timeout) => {
   await vi.advanceTimersByTimeAsync(3_600_000)
   expect(await pending).toMatchObject({ sent: true })
 })
+
+it('sends an urgent message by email to a worker who has no faster channel', async () => {
+  const { transports, email } = setup(works)
+  const worker = { ...ann, contacts: { email: 'ann@example.com' } }
+  const result = await notify.alert(worker, 'Down', { transports })
+  expect(result).toMatchObject({ sent: true, via: ['email'] })
+  expect(email).toHaveBeenCalledOnce()
+})
+
+it('counts a channel without a transport as not sent, and says why', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const transports: TransportRegistry = new Map()
+  expect(await notify(ann, 'Down', { via: ['slack', 'sms'], transports })).toMatchObject({
+    sent: false,
+    via: ['slack', 'sms'],
+    delivery: [
+      { channel: 'slack', status: 'failed', error: expect.stringMatching(/no transport.*slack/i) },
+      { channel: 'sms', status: 'failed', error: expect.stringMatching(/no transport.*sms/i) },
+    ],
+  })
+  log.mockRestore()
+})
+
+it('falls back from a channel without a transport to one that works', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const email = vi.fn(works)
+  const transports: TransportRegistry = new Map([['email', email]])
+  const options = { via: 'slack', fallback: true, transports } as const
+  expect(await notify(ann, 'Down', options)).toMatchObject({
+    sent: true,
+    delivery: [
+      { channel: 'slack', status: 'failed' },
+      { channel: 'email', status: 'sent' },
+    ],
+  })
+  expect(email).toHaveBeenCalledOnce()
+  log.mockRestore()
+})

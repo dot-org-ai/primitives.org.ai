@@ -27,25 +27,24 @@ Autonomous agents implement the `Worker` interface from `digital-workers`, enabl
 - Communicate through configured contact channels
 
 ```typescript
-import { Agent } from 'autonomous-agents'
+import { Agent, Role } from 'autonomous-agents'
+import { agentAsWorker } from 'autonomous-agents/worker'
 import { createDollar } from 'business-as-code'
 import { workers } from 'digital-workers'
 import { Workflow } from 'ai-workflows'
 
-// Create an autonomous agent
-const codeReviewer = Agent({
-  name: 'Code Reviewer',
-  role: Role({
-    name: 'Senior Engineer',
-    description: 'Reviews code for quality and security',
-    skills: ['code review', 'security analysis'],
-  }),
-  mode: 'autonomous',
-  contacts: {
-    api: { endpoint: 'https://api.internal/reviewer', auth: 'bearer' },
-    webhook: { url: 'https://hooks.internal/code-review' },
-  },
-})
+// Create an autonomous agent. As a Worker, it can be the target of actions.
+const codeReviewer = agentAsWorker(
+  Agent({
+    name: 'Code Reviewer',
+    role: Role({
+      name: 'Senior Engineer',
+      description: 'Reviews code for quality and security',
+      skills: ['code review', 'security analysis'],
+    }),
+    mode: 'autonomous',
+  })
+)
 
 // Use in workflows
 const workflow = Workflow(workflow => {
@@ -59,8 +58,8 @@ const workflow = Workflow(workflow => {
       { schema: { approved: 'boolean', comments: ['string'] } }
     )
 
-    if (!review.approved) {
-      await $.notify(pr.author, `Code review needs changes: ${review.comments.join(', ')}`)
+    if (!review.answer.approved) {
+      await $.notify(pr.author, `Code review needs changes: ${review.answer.comments.join(', ')}`)
     }
   })
 })

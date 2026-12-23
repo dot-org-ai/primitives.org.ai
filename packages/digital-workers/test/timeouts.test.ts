@@ -12,14 +12,12 @@ vi.mock('ai-functions', async (importOriginal) => {
   return {
     ...(await importOriginal<typeof AiFunctions>()),
     generateObject: () => answer({ object: { result: 'done', steps: [], success: true } }),
-    define: { agentic: () => ({ call: () => answer({ success: true }) }) },
   }
 })
 
 import { AgentMessageBus, requestFromAgent, type AgentMessage } from '../src/agent-comms.js'
 import { approve } from '../src/approve.js'
 import { ask } from '../src/ask.js'
-import { browse } from '../src/browse.js'
 import { doTask } from '../src/do.js'
 import { createAgentAvailabilityTracker } from '../src/load-balancing.js'
 import {
@@ -175,14 +173,11 @@ it.each(INVALID)('approve() and ask() refuse timeout %s before they send', async
   await expect(ask(worker, 'When?', { timeout })).rejects.toThrow(/timeout.*0 or more/)
 })
 
-describe('doTask() and browse()', () => {
-  const calls: Array<[string, (timeout: number) => Promise<{ success: boolean }>]> = [
-    ['doTask', (timeout) => doTask('Sort the list', { timeout })],
-    ['browse', (timeout) => browse('https://example.com', 'Read the title', { timeout })],
-  ]
+describe('doTask()', () => {
+  const call = (timeout: number) => doTask('Sort the list', { timeout })
   beforeEach(() => void (model.takes = 60_000))
 
-  describe.each(calls)('%s()', (_, call) => {
+  describe('without a worker', () => {
     it.each(LONG)('waits for the model with timeout %s', async (timeout) => {
       expect(await after(61_000, call(timeout))).toMatchObject({ success: true })
       expect(vi.getTimerCount()).toBe(0)
