@@ -81,14 +81,6 @@ it('does not call a delivery unreviewed when the service has no evaluators', asy
   expect(events.at(-1)).toEqual({ kind: 'delivered', payload: 'done' })
 })
 
-it('reports no sign-off for a supervised step, because nobody supervised it', async () => {
-  answers.text = 'done'
-  const step = Agentic({ name: 'work', mode: 'supervised', persona: 'Ada', toolPermissions: [] })
-  const events = await run(define(step))
-  expect(events.filter(({ kind }) => kind === 'evaluator-signoff')).toEqual([])
-  expect(events.at(-1)).toEqual({ kind: 'delivered', payload: 'done', notReviewed: true })
-})
-
 it('does not call the work of an autonomous agent unreviewed', async () => {
   answers.text = 'done'
   const step = Agentic({ name: 'work', mode: 'autonomous', toolPermissions: [] })

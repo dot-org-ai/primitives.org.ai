@@ -43,8 +43,21 @@ export interface ClarificationRequest<_TOut = unknown> {
   question: string
   /** Optional enum of choices; renders as a single-select picker. */
   choices?: string[]
+  /**
+   * The `choice` that refuses, for a question without `choices`. Any other
+   * choice or payload of the person is taken as their work, and delivered or
+   * given to the next step. So offer this to the person.
+   */
+  refuseWith?: 'reject'
   /** Optional Standard-Schema validator; renders as a typed form. */
   schema?: Schema<unknown>
+  /**
+   * The output that the person approves or refuses, for a step that needs a
+   * sign-off or a human step that is an approval. The request then has the
+   * choices `'approve'` and `'reject'`. It is a copy: a change of it has no
+   * effect on what is delivered.
+   */
+  output?: unknown
 }
 
 /**
@@ -57,9 +70,17 @@ export interface ClarificationRequest<_TOut = unknown> {
 export interface ClarificationResponse {
   /** {@link ClarificationRequest.id} this response answers. */
   requestId: string
-  /** Selected enum value; required when the request offered `choices`. */
+  /**
+   * Selected enum value; required when the request offered `choices`. Also
+   * without them, `'reject'` refuses, and `'approve'` alone changes nothing.
+   * Case and spaces around it do not matter for `'reject'`, but do for
+   * `'approve'`.
+   */
   choice?: string
-  /** Typed payload validating against the request's `schema` (or free text). */
+  /**
+   * Typed payload validating against the request's `schema` (or free text).
+   * With the choice `'reject'` it is the reason. An approval ignores it.
+   */
   payload?: unknown
 }
 
@@ -92,7 +113,8 @@ export interface ClarificationResponse {
  *                            named slot (the customer-runtime can render
  *                            previews mid-cascade).
  * - `clarification-needed` — the cascade has paused; the runtime is awaiting
- *                            `handle.clarify(...)`.
+ *                            `handle.clarify(...)`: a human step asks, or
+ *                            another step needs a sign-off of its `output`.
  * - `evaluator-signoff`    — an EvaluatorPanel persona returned a verdict.
  *                            `'approve'` and `'reject'` are load-bearing;
  *                            `'advisory'` denotes an informational sign-off
@@ -102,10 +124,12 @@ export interface ClarificationResponse {
  * - `delivered`            — terminal-success event carrying the final
  *                            `TOut`; the handle's `result` resolves with it.
  *                            `notReviewed` is set when the service has
- *                            `evaluators` or a supervised agentic step,
- *                            because nothing asks a reviewer yet.
+ *                            `evaluators`, or an agentic step with the
+ *                            `signOff` `'self'`, `'peer'` or `'panel'`,
+ *                            because nothing does these reviews yet.
  * - `failed`               — terminal-failure event; the handle's `result`
- *                            rejects with the reason + detail. Nothing emits
+ *                            rejects with the reason + detail. A refused
+ *                            sign-off has `'evaluator-blocked'`. Nothing emits
  *                            the reason `'budget-exceeded'` yet, because no
  *                            budget is enforced.
  */
