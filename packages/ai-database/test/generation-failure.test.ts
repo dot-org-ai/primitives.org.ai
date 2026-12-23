@@ -288,6 +288,17 @@ describe('with generation turned off', () => {
     expect(await provider.list('Author')).toMatchObject([{ $placeholderFields: ['name'] }])
   })
 
+  it('fills the prompt fields of a record that a fuzzy reference creates', async () => {
+    const db = open(
+      { Post: { title: 'string', topics: ['~>Topic'] }, Topic: { about: 'What is it about?' } },
+      false
+    )
+    await db.Post.create({ title: 'Hello', topicsHint: ['Gardening'] })
+    expect(await provider.list('Topic')).toMatchObject([
+      { about: expect.any(String), $placeholderFields: ['about'] },
+    ])
+  })
+
   it('marks cascaded records', async () => {
     await open(Company, false).Company.create('c', { name: 'Acme' }, { cascade: true })
     expect(await provider.list('Team')).toMatchObject([{ $placeholderFields: ['name'] }])

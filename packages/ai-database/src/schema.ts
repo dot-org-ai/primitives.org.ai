@@ -37,7 +37,7 @@ import {
   type ForEachResult,
 } from './ai-promise-db.js'
 import type { EmbeddingsConfig } from './semantic.js'
-import { isDraft, extractRefs, isPlainObject, getSchemaMetadata } from './type-guards.js'
+import { isDraft, extractRefs, isPlainObject } from './type-guards.js'
 
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
@@ -177,7 +177,7 @@ import {
   type AIGenerationConfig,
   getAIGenerationConfig,
   generateAIFields,
-  generateEntity as cascadeGenerateEntity,
+  generateEntity,
   generateContextAwareValue,
   generateNaturalLanguageContent,
   DEFAULT_MAX_DEPTH,
@@ -1594,111 +1594,8 @@ function parseUrl(url: string): { type: string; id: string } {
 }
 
 // =============================================================================
-// Forward Exact Resolution - Auto-generate related entities
+// Reference Resolution
 // =============================================================================
-
-/**
- * Generate an entity based on its type and context
- *
- * Calls the model unless generation is off. Then it returns deterministic placeholder values
- * and lists them in `$placeholderFields`.
- *
- * @param type - The type of entity to generate
- * @param prompt - Optional prompt for generation context
- * @param context - Parent context information (parent type name, parentData, and optional parentId)
- * @param schema - The parsed schema
- */
-async function generateEntity(
-  type: string,
-  prompt: string | undefined,
-  context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
-  schema: ParsedSchema,
-  generation?: AIGenerationConfig
-): Promise<Record<string, unknown>> {
-  if ((generation ?? getAIGenerationConfig()).enabled) {
-    return cascadeGenerateEntity(type, prompt, context, schema, 0, generation)
-  }
-
-  refuseRequiredCycle(type, schema)
-
-  const entity = schema.entities.get(type)
-  if (!entity) throw new Error(`Unknown type: ${type}`)
-
-  // Gather context for generation
-  const parentEntity = schema.entities.get(context.parent)
-  // EntitySchema is Record<string, FieldDefinition | unknown> - safe to treat as Record
-  const parentSchema = parentEntity?.schema ?? {}
-  // Use type guard helper to safely extract schema metadata
-  const instructions = getSchemaMetadata<string>(
-    parentSchema as Record<string, unknown>,
-    '$instructions'
-  )
-  const schemaContext = getSchemaMetadata<string>(
-    parentSchema as Record<string, unknown>,
-    '$context'
-  )
-
-  // Extract relevant parent data for context (excluding metadata fields)
-  const parentContextFields: string[] = []
-  for (const [key, value] of Object.entries(context.parentData)) {
-    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-      parentContextFields.push(`${key}: ${value}`)
-    }
-  }
-
-  // Build context string for generation
-  const contextParts: string[] = []
-  if (prompt && prompt.trim()) {
-    contextParts.push(prompt)
-  }
-  if (instructions) {
-    contextParts.push(instructions)
-  }
-  if (schemaContext) {
-    contextParts.push(schemaContext)
-  }
-  if (parentContextFields.length > 0) {
-    contextParts.push(parentContextFields.join(', '))
-  }
-
-  const fullContext = contextParts.join(' | ')
-
-  const data: Record<string, unknown> = {}
-  for (const [fieldName, field] of entity.fields) {
-    if (!field.isRelation) {
-      if (field.type === 'string') {
-        const value = generateContextAwareValue(fieldName, type, fullContext, prompt)
-        data[fieldName] = field.isArray ? [value] : value
-        markPlaceholders(data, [fieldName])
-      }
-    } else if (field.operator === '<-' && field.direction === 'backward') {
-      // Backward relation to parent - set the parent's ID if this entity's
-      // related type matches the parent type
-      if (field.relatedType === context.parent && context.parentId) {
-        // Store the parent ID directly - this is a reference back to the parent
-        data[fieldName] = context.parentId
-      }
-    } else if (field.operator === '->' && field.direction === 'forward') {
-      // Recursively generate nested forward exact relations
-      // This handles cases like Person.bio -> Bio (single relations, not arrays)
-      // Array generation is handled by cascadeGenerate.
-      if (!field.isOptional && !field.isArray) {
-        const nestedGenerated = await generateEntity(
-          field.relatedType!,
-          field.prompt,
-          { parent: type, parentData: data },
-          schema,
-          generation
-        )
-        // We need to create the nested entity too, but we can't do that here
-        // because we don't have access to the provider yet.
-        // This will be handled by resolveForwardExact when it calls us
-        data[`_pending_${fieldName}`] = { type: field.relatedType!, data: nestedGenerated }
-      }
-    }
-  }
-  return data
-}
 
 /**
  * Find the type of each supplied forward ID and queue the links of the array fields.
@@ -1863,7 +1760,7 @@ async function cascadeGenerate(
       // Generate new related entities
       if (field.isArray) {
         // Generate array of related entities using AI-enabled generation
-        const generated = await cascadeGenerateEntity(
+        const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
           { parent: entityDef.name, parentData: entity, parentId: entityId },
@@ -1912,7 +1809,7 @@ async function cascadeGenerate(
         )
       } else {
         // Generate single related entity using AI-enabled generation
-        const generated = await cascadeGenerateEntity(
+        const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
           { parent: entityDef.name, parentData: entity, parentId: entityId },
@@ -2256,6 +2153,7 @@ async function resolveForwardFuzzy(
               hintStr,
               { parent: typeName, parentData: data, parentId },
               schema,
+              0,
               generation
             )
 
@@ -2320,6 +2218,7 @@ async function resolveForwardFuzzy(
             searchQuery, // Use searchQuery which prioritizes hint over field.prompt
             { parent: typeName, parentData: data, parentId },
             schema,
+            0,
             generation
           )
 
@@ -2421,7 +2320,7 @@ async function resolveReferenceSpec(
   let generatedData: Record<string, unknown> = {}
   const useModel = (generation ?? getAIGenerationConfig()).enabled
   if (useModel) {
-    const generated = await cascadeGenerateEntity(
+    const generated = await generateEntity(
       spec.type,
       spec.prompt,
       { parent: String(contextData['$type'] ?? ''), parentData: contextData },
