@@ -20,6 +20,7 @@ import type {
   PaginationOptions,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { refuseOptions } from '../refuse-options.js'
 
 const GOOGLE_CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3'
 
@@ -129,6 +130,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
     },
 
     async listCalendars(options?: PaginationOptions): Promise<PaginatedResult<CalendarData>> {
+      refuseOptions('google-calendar.listCalendars', options, ['offset'])
       const params = new URLSearchParams()
       if (options?.limit) params.append('maxResults', String(options.limit))
       if (options?.cursor) params.append('pageToken', options.cursor)
@@ -351,6 +353,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       calendarId: string,
       options?: EventListOptions
     ): Promise<PaginatedResult<EventData>> {
+      refuseOptions('google-calendar.listEvents', options, ['offset'])
       calendarId ||= defaultCalendarId
       const params = new URLSearchParams()
       if (options?.limit) params.append('maxResults', String(options.limit))

@@ -231,6 +231,17 @@ function lazyProvider(factory: () => DBProvider | Promise<DBProvider>): Provider
 const injected = new WeakMap<ParsedSchema, ProviderResolver>()
 let defaultProvider = lazyProvider(loadProvider)
 
+/** What setProvider() got last, and whether it was used since */
+let given: DBProvider | null = null
+let wasUsed = false
+let hasWarned = false
+const SECOND_STORE =
+  'setProvider() got a second store after the first one was used. There is one for the whole process, ' +
+  'so a call that still runs with the first store now uses the second. Data of one customer can go to ' +
+  'the store of another. If you have several stores, use DB(schema, { provider }) instead. A ' +
+  'Durable Object that restarted causes this message too, because its new store looks like another ' +
+  'one. To replace the store on purpose, such as in a test, call setProvider(null) first.'
+
 export function providerFor(schema: ParsedSchema): ProviderResolver {
   return injected.get(schema) ?? resolveProvider
 }
@@ -248,9 +259,38 @@ export function bindProvider(
 /** File count threshold for suggesting ClickHouse upgrade */
 const FILE_COUNT_THRESHOLD = 10_000
 
-/** Pass null to reset the default and resolve DATABASE_URL on the next read. */
+/**
+ * Set the store of every `DB()` that got no `provider` of its own.
+ *
+ * There is one for the whole process, and the last call wins, also for a `DB()` made before. Two
+ * Durable Objects can share a process, and so can two requests. Where they have different stores,
+ * do not call this: a call then writes to the store of another. Give each its own instead:
+ *
+ * ```ts
+ * const { db } = DB(schema, { provider })
+ * ```
+ *
+ * It warns once, when it gets a second store after the first was used. A Durable Object that restarts
+ * also brings a new store, which looks the same from here. To replace the store on purpose, such as
+ * in a test, pass null first.
+ *
+ * Pass null to reset the default and resolve DATABASE_URL on the next read.
+ */
 export function setProvider(provider: DBProvider | null): void {
-  defaultProvider = provider ? () => Promise.resolve(provider) : lazyProvider(loadProvider)
+  if (provider !== given) {
+    if (provider && given && wasUsed && !hasWarned) {
+      hasWarned = true
+      logWarn(SECOND_STORE)
+    }
+    given = provider
+    wasUsed = false
+  }
+  defaultProvider = provider
+    ? () => {
+        wasUsed = true
+        return Promise.resolve(provider)
+      }
+    : lazyProvider(loadProvider)
   setProviderResolver(resolveProvider)
 }
 

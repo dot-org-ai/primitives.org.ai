@@ -2,6 +2,7 @@
  * Tests for OpenTelemetry integration
  */
 
+import { inspect } from 'node:util'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import {
   parseTraceparent,
@@ -262,6 +263,81 @@ describe('Console Implementations', () => {
       expect(child).not.toBe(logger)
       expect(child.name).toBe('parent')
     })
+  })
+
+  describe('a value that throws when it is read', () => {
+    const thrown = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error('trap')
+        },
+        getPrototypeOf: () => {
+          throw new Error('trap')
+        },
+      }
+    )
+
+    it('is logged', () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+      createConsoleLogger('x').error('failed', thrown as Error, { error: thrown })
+      expect(error).toHaveBeenCalledWith(
+        '[ERROR] [x] failed',
+        'The call failed without a message',
+        expect.anything()
+      )
+      error.mockRestore()
+    })
+
+    it('comes out of a span and a handler as it is', async () => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+      const fail = () => {
+        throw thrown
+      }
+      const tracer = createConsoleTracer('x')
+      const caught = (promise: Promise<unknown>) =>
+        promise.then(
+          () => 'nothing',
+          (error: unknown) => error === thrown
+        )
+      expect(await caught(tracer.withSpan('s', undefined, fail))).toBe(true)
+      expect(await caught(instrument('h', fail, { tracer })())).toBe(true)
+      log.mockRestore()
+    })
+  })
+
+  it('prints an error in the attributes without its other fields', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = Object.assign(new Error('offline'), { config: { headers: 'secret' } })
+    createConsoleLogger('x').warn('failed', { error, attempt: 2 })
+    const [, attributes] = warn.mock.calls[0] as [string, Record<string, unknown>]
+    expect(attributes).toMatchObject({ error: { message: 'offline' }, attempt: 2 })
+    expect(attributes['error']).not.toHaveProperty('config')
+    warn.mockRestore()
+  })
+
+  it('prints an error at any place in the attributes safely, and a getter that throws', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const error = Object.assign(new Error('offline'), { config: { headers: 'hidden' } })
+    const attributes = {
+      ctx: { error },
+      errors: [error],
+      get broken() {
+        throw new Error('trap')
+      },
+      get total() {
+        return 3
+      },
+    }
+    createConsoleLogger('x').warn('failed', attributes)
+    expect(warn.mock.calls[0]![1]).toMatchObject({
+      ctx: { error: { message: 'offline' } },
+      errors: [{ message: 'offline' }],
+      broken: '[a value that cannot be read]',
+      total: 3,
+    })
+    expect(inspect(warn.mock.calls, { depth: 9 })).not.toContain('hidden')
+    warn.mockRestore()
   })
 
   describe('createConsoleTelemetryProvider', () => {

@@ -14,6 +14,7 @@
  * @packageDocumentation
  */
 
+import { errorText } from './error-text.js'
 import {
   createProviderRegistry,
   wrapLanguageModel,
@@ -374,7 +375,7 @@ export async function createRegistry(
       } catch (error) {
         // Provider SDK not installed - skip silently
         if (process.env['DEBUG']) {
-          console.warn(`Provider ${id} not available:`, error)
+          console.warn(`Provider ${id} not available: ${errorText(error)}`)
         }
       }
     })

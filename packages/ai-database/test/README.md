@@ -5,6 +5,7 @@ This directory contains comprehensive tests for the ai-database package.
 ## Test Coverage
 
 ### Schema Tests (`test/schema.test.ts`)
+
 - **Primitive fields**: All basic types (string, number, boolean, date, datetime, json, markdown, url)
 - **Optional fields**: Fields with `?` modifier
 - **Array fields**: Both `[]` syntax and `[type]` literal syntax
@@ -14,6 +15,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Type inference**: TypeScript type safety verification
 
 ### Memory Provider Tests (`test/memory-provider.test.ts`)
+
 - **CRUD operations**: Create, read, update, delete
 - **List and query**: Filtering, sorting, pagination
 - **Search**: Full-text search with scoring
@@ -22,6 +24,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Utility methods**: `clear()` and `stats()`
 
 ### Integration Tests (`test/index.test.ts`)
+
 - **DB factory**: Creating typed database instances
 - **Entity operations**: All CRUD methods on typed entities
 - **List and pagination**: Query options and result limiting
@@ -32,6 +35,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Complex scenarios**: Multi-entity operations and self-referential relations
 
 ### Provider Resolution Tests (`test/provider-resolution.test.ts`)
+
 - **URL parsing**: All DATABASE_URL formats
   - In-memory: `:memory:`
   - Filesystem: `./content`
@@ -44,6 +48,7 @@ This directory contains comprehensive tests for the ai-database package.
 - **Error handling**: Invalid URLs and missing dependencies
 
 ### Edge Cases Tests (`test/edge-cases.test.ts`)
+
 - **Empty schemas**: Handling minimal configurations
 - **Special characters**: IDs and data with unicode, symbols, paths
 - **Large data**: Big strings, many entities, large result sets
@@ -78,9 +83,12 @@ pnpm test:coverage
 import { setProvider, createMemoryProvider } from './index.js'
 
 beforeEach(() => {
+  setProvider(null)
   setProvider(createMemoryProvider())
 })
 ```
+
+`setProvider(null)` clears the store of the last test. Without it, `setProvider()` warns once about a second store. In this package `setup.ts` does it after each test.
 
 ### Testing Schemas
 

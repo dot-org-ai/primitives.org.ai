@@ -188,6 +188,9 @@ export interface AgenticFunctionRef extends BaseFunctionRef {
    * Sign-off requirement before the Function's output is released downstream.
    * Defaults to `'none'` for `mode === 'autonomous'`, `'human'` for
    * `mode === 'supervised'`, and `'human'` for `mode === 'manual'`.
+   *
+   * In `services-as-software`, a `manual` or `supervised` step needs a person
+   * whatever this says.
    */
   signOff?: SignOffMode
 }

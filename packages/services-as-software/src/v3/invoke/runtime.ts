@@ -27,7 +27,7 @@
 
 import { checkDelay } from 'digital-workers/delay'
 import type { ServiceInstance } from '../service.js'
-import { CascadeAlreadyFailedError, runCascade } from './cascade-walker.js'
+import { CascadeFailedError, runCascade } from './cascade-walker.js'
 import { ClarificationInbox } from './clarification-inbox.js'
 import {
   captureDisputeTerms,
@@ -39,7 +39,7 @@ import {
 import type { ClarificationResponse, InvocationEvent } from './invocation-event.js'
 import { InvocationHandleImpl, type InvocationHandle } from './handle.js'
 import type { InvokeOpts } from './invoke-opts.js'
-import { hasSkippedReview } from './sign-off.js'
+import { asksApproval, hasSkippedReview } from './sign-off.js'
 import { canTransition, type InvocationState } from './invocation-state.js'
 
 // ============================================================================
@@ -140,6 +140,7 @@ function wireBuyerControls<TOut>(
     // either way.
     inbox.deliver(response)
   }
+  handle.onNoReader = (requestId) => inbox.rejectUnread(requestId)
   handle.onCancel = async (reason?: string): Promise<void> => {
     if (canTransition(handle.state, 'CANCELLED')) {
       transition(handle, 'CANCELLED')
@@ -192,7 +193,6 @@ async function driveInvocation<TIn, TOut>(
       },
       inbox,
       signal,
-      hasListener: () => handle.hasListener,
       ...(opts?.tenantRef !== undefined ? { tenantRef: opts.tenantRef } : {}),
       ...(opts?.clarificationTimeout !== undefined && {
         clarificationTimeout: opts.clarificationTimeout,
@@ -213,22 +213,15 @@ async function driveInvocation<TIn, TOut>(
       payload,
       ...(reviewExpected && { notReviewed: true }),
     }
+    handle.copyPayload = svc.binding.cascade.some((fn) => asksApproval(fn, svc))
     handle.emit(deliveredEvent)
   } catch (err) {
     if (signal.aborted) return
-    // Cascade walker has already emitted a typed `'failed'` event (e.g.
-    // human-step dwell-timeout); just transition the FSM and stop.
-    if (err instanceof CascadeAlreadyFailedError) {
-      if (canTransition(handle.state, 'FAILED')) {
-        handle.emit({ kind: 'state-changed', state: 'FAILED', at: new Date() })
-      }
-      return
-    }
-    // Any other thrown error during cascade execution → emit a typed failure.
     const detail = err instanceof Error ? err.message : String(err)
     if (canTransition(handle.state, 'FAILED')) {
       handle.emit({ kind: 'state-changed', state: 'FAILED', at: new Date() })
     }
-    handle.emit({ kind: 'failed', reason: 'external-failure', detail })
+    const reason = err instanceof CascadeFailedError ? err.reason : 'external-failure'
+    handle.emit({ kind: 'failed', reason, detail })
   }
 }

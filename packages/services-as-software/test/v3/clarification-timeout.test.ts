@@ -37,7 +37,7 @@ async function waitFor(ms: number, options?: InvokeOpts) {
   })()
   await vi.advanceTimersByTimeAsync(ms)
   const asked = events.find((event) => event.kind === 'clarification-needed')
-  const answer = () => handle.clarify({ requestId: asked!.request.id, choice: 'signed' })
+  const answer = () => handle.clarify({ requestId: asked!.request.id, choice: 'approve' })
   return { handle, events, answer }
 }
 
@@ -61,7 +61,7 @@ it.each([DAY, 40 * DAY, Infinity, 0])(
   async (limit) => {
     const { handle, answer } = await waitFor(DAY - 1, { clarificationTimeout: limit })
     await answer()
-    expect(await handle.result).toBe('signed')
+    expect(await handle.result).toBe('contract')
     expect(vi.getTimerCount()).toBe(0)
   }
 )

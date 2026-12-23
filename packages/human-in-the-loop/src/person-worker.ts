@@ -20,6 +20,7 @@
  * @packageDocumentation
  */
 
+import { printableCause } from './printable-cause.js'
 import type {
   Worker as DigitalWorker,
   WorkerStatus,
@@ -351,7 +352,10 @@ function personDispatcher(
       try {
         await options.channelAdapter.deliver(created, store)
       } catch (err) {
-        console.warn(`[human-in-the-loop] channel delivery failed for ${created.id}:`, err)
+        console.warn(
+          `[human-in-the-loop] channel delivery failed for ${created.id}:`,
+          printableCause(err)
+        )
       }
     }
 
@@ -519,7 +523,10 @@ function personDispatcher(
         try {
           await options.channelAdapter.deliver(created, store)
         } catch (err) {
-          console.warn(`[human-in-the-loop] channel delivery failed for ${created.id}:`, err)
+          console.warn(
+            `[human-in-the-loop] channel delivery failed for ${created.id}:`,
+            printableCause(err)
+          )
         }
       }
 
@@ -608,7 +615,7 @@ function personDispatcher(
         if (result?.delivered === false) notes.push(result.notes ?? `${name} did not deliver`)
         else deliveredBy.push(name)
       } catch (err) {
-        console.warn(`[human-in-the-loop] ${name} threw for ${created.id}:`, err)
+        console.warn(`[human-in-the-loop] ${name} threw for ${created.id}:`, printableCause(err))
         notes.push(`${name} threw: ${err instanceof Error ? err.message : String(err)}`)
       }
     }

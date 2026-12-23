@@ -29,7 +29,7 @@ import {
   hasHybridSearch,
   hasTransactionSupport,
 } from './provider.js'
-import { MAX_ID_LENGTH } from '../validation.js'
+import { MAX_ID_LENGTH, validateOrder, validatePaging } from '../validation.js'
 import { hydrateEntity, isPromptField } from './resolve.js'
 import {
   generateAIFields,
@@ -41,7 +41,7 @@ import {
 } from './cascade.js'
 import { readHint } from './exact-match.js'
 import { generateId, recordWrites } from './recorded-writes.js'
-import { withUnionTypes } from './union-types.js'
+import { relationsOfGivenIds, withUnionTypes } from './union-types.js'
 import { withReferenceIds } from './reference-ids.js'
 import { upsertEntity } from './upsert.js'
 import {
@@ -58,6 +58,7 @@ import {
   CapabilityNotSupportedError,
   ValidationError,
 } from '../errors.js'
+import { sortByField } from '../sort-order.js'
 
 // =============================================================================
 // Helper Functions
@@ -99,13 +100,15 @@ function applyWhereFilter<T extends Record<string, unknown>>(
   )
 }
 
-/**
- * Apply pagination (offset/limit) to a list of records
- */
-function applyPagination<T>(records: T[], offset?: number, limit?: number): T[] {
-  if (!limit) return records
-  const start = offset ?? 0
-  return records.slice(start, start + limit)
+/** Sort and page records as a provider in memory does */
+function applyListOptions(
+  records: Array<Record<string, unknown>>,
+  { orderBy, order, offset = 0, limit = Infinity }: ListOptions = {}
+): Array<Record<string, unknown>> {
+  validatePaging({ limit, offset })
+  validateOrder(order)
+  const sorted = orderBy ? sortByField(records, orderBy, order) : records
+  return sorted.slice(offset, offset + limit)
 }
 
 // =============================================================================
@@ -547,6 +550,19 @@ export function createEntityOperations<T>(
             }
           }
 
+          // draft() has no reference for a field that has its ids already
+          for (const [fieldName, field] of entity.fields) {
+            if (field.direction !== 'forward' || draft.$refs[fieldName]) continue
+            if (field.operator !== '->' && field.operator !== '~>') continue
+            const relations = await relationsOfGivenIds(
+              resolved,
+              fieldName,
+              field,
+              provider.get.bind(provider)
+            )
+            ;(field.operator === '->' ? exact : fuzzy).push(...relations)
+          }
+
           const backward = await resolveBackwardFuzzy(
             cleanEntityData(resolved),
             entity,
@@ -782,8 +798,7 @@ export function createNounEntityOperations(
       if (options?.where) {
         results = applyWhereFilter(results, options.where)
       }
-      results = applyPagination(results, options?.offset, options?.limit)
-      return results.map(addNounMetadata)
+      return applyListOptions(results.map(addNounMetadata), options)
     },
 
     async find(where: Record<string, unknown>) {
@@ -870,8 +885,7 @@ export function createVerbEntityOperations(
       if (options?.where) {
         results = applyWhereFilter(results, options.where)
       }
-      results = applyPagination(results, options?.offset, options?.limit)
-      return results.map(addVerbMetadata)
+      return applyListOptions(results.map(addVerbMetadata), options)
     },
 
     async find(where: Record<string, unknown>) {
@@ -990,12 +1004,13 @@ export function createEdgeEntityOperations(
     },
 
     async list(options?: ListOptions) {
+      applyListOptions([], options) // Its errors are those of the caller, not of the provider
       try {
         let results = await getAllEdges(options?.suppressErrors)
         if (options?.where) {
           results = applyWhereFilter(results, options.where)
         }
-        return results.map(addEdgeMetadata)
+        return applyListOptions(results.map(addEdgeMetadata), options)
       } catch (error) {
         if (options?.onError) {
           const fallback = options.onError(

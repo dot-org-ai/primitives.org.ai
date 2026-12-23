@@ -1,6 +1,6 @@
 import { inspect } from 'node:util'
 import { describe, expect, it } from 'vitest'
-import { printableError, thrownMessage } from '../src/index.js'
+import { printableError, printableValue, thrownMessage } from '../src/index.js'
 
 type WithErrors = Error & { errors: unknown[] }
 
@@ -37,6 +37,9 @@ describe('a login in an address', () => {
     ['https://u:s3/cret@h', 'https://h'],
     ['https://u:s3 cr#et@h: refused', 'https://h: refused'],
     ['https://u:/s3cret@h', 'https://h'],
+    // The usual form of an address for git has a path after the colon
+    ['git+ssh://git@h:org/repo.git from a@b.c', 'git+ssh://h:org/repo.git from a@b.c'],
+    ['https://git@x.com:s3/cret@h', 'https://h'],
     // In the query of another address
     ['https://h/?to=https%3A%2F%2Fu%3As3cret%40h2%2Fx', 'https://h/?to=https%3A%2F%2Fh2%2Fx'],
   ])('is not in the text of %s', (message, text) => {
@@ -146,5 +149,176 @@ describe('printableError()', () => {
       expect(copies?.map((each) => (each instanceof Error ? each.message : each))).toEqual(expected)
     }
     expect(() => printableError(Object.assign(new Error('x'), { cause: proxy }))).not.toThrow()
+  })
+  it('shortens long texts, but keeps where the error came from', () => {
+    const long = 'x'.repeat(10_000_000)
+    const error = Object.assign(new Error(`${long} https://u:s3cret@h`, { cause: long }), {
+      code: long,
+      errors: [long, new Error(long)],
+    })
+    const copy = printableError(error) as WithErrors
+    const text = inspect(copy, { depth: 5, maxStringLength: null })
+    expect(text.length).toBeLessThan(100_000)
+    expect(copy.message).toMatch(/^x{10000}… \(9,990,010 more characters\)$/)
+    expect(copy.stack).toMatch(
+      /^Error: x{10000}… \(9,990,010 more characters\)\n +at .*thrown\.test/
+    )
+    expect(error.message).toHaveLength(10_000_019)
+  })
+
+  it('takes a login out before it shortens', () => {
+    const text = 'x'.repeat(9_990) + ' https://u:s3cret@h'
+    expect(inspect(printableError(new Error(text)))).not.toContain('s3')
+  })
+})
+
+describe('printableValue()', () => {
+  const headers = { authorization: 'Bearer hidden' }
+  const failure = () => Object.assign(new Error('refused'), { headers })
+  const text = (value: unknown) => inspect(printableValue(value), { depth: 30 })
+  const trap = () => {
+    throw new Error('trap')
+  }
+
+  it.each<[string, unknown]>([
+    ['an error', failure()],
+    ['an error in a field', { error: failure(), attempt: 2 }],
+    ['an error in a list in a field', { details: { errors: [1, failure()] } }],
+    [
+      'an error behind an object without a prototype',
+      Object.assign(Object.create(null), { e: failure() }),
+    ],
+  ])('leaves out the other fields of %s', (_, value) => {
+    expect(text(value)).toContain('refused')
+    expect(text(value)).not.toContain('hidden')
+  })
+
+  it('gives anything without an error as it is', () => {
+    const circle: Record<string, unknown> = { list: [1, { a: 1 }], date: new Date(0) }
+    circle['self'] = circle
+    for (const value of [circle, [circle], 'a', 1, null, undefined, new Map(), trap]) {
+      expect(printableValue(value)).toBe(value)
+    }
+  })
+
+  it('keeps circles and repeated objects around an error, and changes nothing itself', () => {
+    const error = failure()
+    const value: Record<string, unknown> = { error, again: { error } }
+    value['self'] = value
+    const copy = printableValue(value) as typeof value
+    expect(copy['self']).toBe(copy)
+    expect(value['error']).toBe(error)
+  })
+
+  it('finds an error under a symbol and as a field of a list', () => {
+    const key = Symbol('s')
+    for (const value of [{ [key]: failure() }, Object.assign([1], { error: failure() })]) {
+      expect(text(value)).toContain('refused')
+      expect(text(value)).not.toContain('hidden')
+    }
+  })
+
+  it('looks at no more than 10,000 values, and leaves the others out', () => {
+    const rows = Array.from({ length: 1_000_000 }, (_, id) => ({ id }))
+    const start = performance.now()
+    const copy = printableValue({ rows, error: failure() }) as { rows: unknown[]; error: unknown }
+    // It took 700 ms, but a busy computer can be slow
+    expect(performance.now() - start).toBeLessThan(10_000)
+    expect(copy.rows.length).toBeLessThan(10_000)
+    expect(copy.rows.at(-1)).toMatch(/^\d+ more left out$/)
+    expect(copy.error).toMatchObject({ message: 'refused' })
+
+    const few = Array.from({ length: 9_000 }, (_, i) => i)
+    expect(printableValue(few)).toBe(few)
+  })
+
+  describe('prints an error at the upper levels beside', () => {
+    const rows = (count: number) =>
+      Array.from({ length: count }, (_, id) =>
+        Object.fromEntries(Array.from({ length: 10 }, (_, column) => [`c${column}`, id]))
+      )
+    const deep = () => {
+      let value: unknown = rows(1_000)
+      for (let i = 0; i < 20; i++) value = { value, rows: rows(100) }
+      return value
+    }
+    const byId = Object.fromEntries(rows(20_000).map((row, id) => [`id${id}`, row]))
+    it.each<[string, () => Record<string, unknown>]>([
+      ['a list', () => ({ rows: rows(1_000) })],
+      ['many lists', () => Object.fromEntries(rows(50).map((_, i) => [`l${i}`, rows(1_000)]))],
+      ['a deep value', () => ({ deep: deep() })],
+      ['lists of lists', () => ({ grid: Array.from({ length: 200 }, () => [rows(200), rows(9)]) })],
+      ['an object with many fields', () => ({ byId })],
+      ['many fields of its own', () => byId],
+    ])('%s, in any order', (_, create) => {
+      const last = {
+        error: failure(),
+        ctx: { inner: { error: failure() } },
+        errors: [failure()],
+        jobId: 7,
+      }
+      const refused = { message: 'refused' }
+      const { jobId, ...errors } = {
+        error: refused,
+        ctx: { inner: { error: refused } },
+        errors: [refused],
+        jobId: 7,
+      }
+      for (const value of [
+        { ...create(), ...last },
+        { ...last, ...create() },
+      ]) {
+        const copy = printableValue(value) as Record<string, unknown>
+        if (create() === byId) expect(copy).toMatchObject({ error: refused })
+        else expect(copy).toMatchObject({ ...errors, jobId })
+        expect(inspect(copy, { depth: 30, maxArrayLength: null })).not.toContain('hidden')
+      }
+    })
+  })
+
+  it('keeps 100 items of a list and 1,000 fields of an object with an error, in their order', () => {
+    const list = Array.from({ length: 500 }, (_, i) => i)
+    const fields = Object.fromEntries(
+      list.concat(list.map((i) => i + 500)).map((i) => [`f${i}`, i])
+    )
+    const value = { list, fields: { ...fields, last: 1, error: failure() } }
+    const copy = printableValue(value) as typeof value
+    expect(copy.list).toHaveLength(101)
+    expect(copy.list.at(-1)).toBe('400 more left out')
+    expect(Object.keys(copy.fields)).toEqual([...Object.keys(fields).slice(0, 999), 'error', '…'])
+    expect(copy.fields).toMatchObject({ '…': '2 more left out' })
+  })
+
+  it('says that a value cannot be read', () => {
+    const unreadable = new Proxy({}, { getPrototypeOf: trap, get: trap, ownKeys: trap })
+    expect(printableValue({ a: unreadable })).toEqual({ a: '[a value that cannot be read]' })
+    expect(printableValue(unreadable)).toBe('[a value that cannot be read]')
+  })
+
+  it('does not call a getter', () => {
+    const value = Object.defineProperty({ error: failure() }, 'lazy', {
+      get: trap,
+      enumerable: true,
+    })
+    expect(text(value)).toContain('[Getter]')
+  })
+
+  it('leaves out what is nested too deeply to look at', () => {
+    let value: unknown = failure()
+    for (let i = 0; i < 20_000; i++) value = { value }
+    expect(text(value)).toContain('[nested too deeply]')
+    expect(text(value)).not.toContain('hidden')
+  })
+
+  it.each<[string, object]>([
+    ['a value', {}],
+    ['an error', failure()],
+  ])('never throws for %s that cannot be read', (_, target) => {
+    const proxy = new Proxy(target, { getPrototypeOf: trap })
+    const locked = new Proxy(target, { getPrototypeOf: trap, get: trap, ownKeys: trap })
+    const fields = new Proxy({ ...target }, { ownKeys: trap, get: trap })
+    for (const value of [proxy, locked, fields]) {
+      for (const each of [value, { value }, [value]]) expect(text(each)).not.toContain('hidden')
+    }
   })
 })

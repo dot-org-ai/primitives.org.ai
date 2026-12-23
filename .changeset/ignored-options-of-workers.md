@@ -1,0 +1,14 @@
+---
+'digital-workers': minor
+---
+
+These options now work. They were accepted and had no effect:
+
+- `timeout` of `fanIn()`.
+- `maxTokens` and `temperature` of `generate()`, and `language` for the type `code`, unless the target has a `generate` of its own.
+- `primaryColor` of the email templates, in the default styles. A color with `<`, `>`, `{`, `}` or `;` throws, because it could add HTML to the email.
+- `attachments` of an email with the Resend provider.
+
+**Breaking:** `footerText` of the email templates is text: HTML in it is shown and not interpreted. `styles` still goes into the email as it is, so it must come from someone you trust.
+
+**Breaking:** `EmailTransport` throws if `provider` is `sendgrid`, `ses`, `smtp` or `custom` and there is no `customProvider`. It sent the email with Resend. The types no longer have options which did nothing: `correlationId` of `requestFromAgent()`, which finds the response by the ID of the request, `timeout` of `spawn()`, `logoUrl` of the email templates, and `appId` and `defaultChannel` of the Slack transport.
