@@ -24,6 +24,10 @@ describe('block texts in the frontmatter', () => {
     ['a:\n- |-\n  x\n- 2', { a: ['x', 2] }],
     // A key that is not read keeps its lines to itself
     ['my-key: |\n  b: 2\nb: 1', { b: 1 }],
+    // Such an item stays a text, and its lines hold no keys
+    ['a:\n  - b: |\n      x', { a: ['b: |'] }],
+    ['a:\n  - Weiter: >\n      b: 2\n  - 1\nb: 1', { a: ['Weiter: >', 1], b: 1 }],
+    ['a:\n  - - |\n      x\nb: 1', { a: ['- |'], b: 1 }],
     // No block texts
     ['a: "|"\nb: > 90%\nc: |x|', { a: '|', b: '> 90%', c: '|x|' }],
   ])('reads %j', (yaml, expected) => {
@@ -42,7 +46,6 @@ describe('block texts in the frontmatter', () => {
     ['b: 1\n\na: |\n    x\n  y', 5, 'y'],
     ['a: |\n  x\n# c\n  y', 4, 'y'],
     ['a: >2x\n  y', 1, 'a: >2x'],
-    ['a:\n  - b: |\n      x', 2, '- b: |'],
   ])('names the line of what it cannot read in %j', (yaml, line, text) => {
     const read = () => parseMDX(`---\n${yaml}\n---\n\nPage`)
     expect(read).toThrow(`line ${line} of the frontmatter`)

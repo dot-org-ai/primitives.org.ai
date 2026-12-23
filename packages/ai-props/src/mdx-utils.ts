@@ -221,8 +221,13 @@ export function parseYAML(yaml: string): Record<string, unknown> {
     const arrayMatch = line.match(/^(\s*)-\s*(?!\s)(.*)$/)
     if (arrayMatch && arrayMatch[2] !== undefined && currentArray !== null) {
       const value = arrayMatch[2].trim()
-      if (OTHER_BLOCK.test(value)) fail(index, 'a list item cannot have a key with a block text')
-      currentArray.push(readValue(value, index, indent))
+      // A list item with a key, such as `- note: |`, stays a text. The lines of its block hold no keys.
+      const inner = BLOCK.exec(OTHER_BLOCK.exec(value)?.[1] ?? '')
+      if (inner) {
+        const column = line.indexOf(value, indent + 1)
+        nextIndex = readBlock(lines, index + 1, column, inner).next
+      }
+      currentArray.push(inner ? parseYAMLValue(value) : readValue(value, index, indent))
       continue
     }
 
