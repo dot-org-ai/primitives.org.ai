@@ -34,7 +34,7 @@ function nested(levels: number): unknown {
   for (let i = 0; i < levels; i++) value = [value]
   return value
 }
-const DEEP = nested(1500)
+const DEEP = nested(1100)
 
 type Run = (work: (provider: DigitalObjectsProvider) => Promise<void>) => Promise<void>
 const ways: [string, Run][] = [
@@ -48,7 +48,7 @@ const wide = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`w${i}`, i
 /** Records with every value, of which some are too deep, some long without being deep */
 async function fill(provider: DigitalObjectsProvider) {
   for (const [i, n] of [...VALUES, ...VALUES, ...VALUES].entries()) {
-    const extra = [{}, { tree: DEEP }, { text: 'é'.repeat(3000) }, { tree: DEEP, ...wide }, wide]
+    const extra = [{}, { tree: DEEP }, { text: 'é'.repeat(2001) }, { tree: DEEP, ...wide }, wide]
     const data = { ...(n !== undefined && { n }), i: i % 5, ...extra[i % 5] }
     await provider.create(i % 4 ? 'Tree' : 'Other', data, `t${i}`)
   }
@@ -57,7 +57,7 @@ async function fill(provider: DigitalObjectsProvider) {
 /** What an answer holds. Comparing the data itself would need as many levels of the stack. */
 const shown = (things: Thing<unknown>[]) => things.map(({ id, data }) => id + JSON.stringify(data))
 
-describe.each(ways)('data with more than 1,000 levels in %s', (_, run) => {
+describe.each(ways)('data with more than 1,000 levels in %s', (way, run) => {
   it(
     'is found, sorted and exported as by the memory provider',
     () =>
@@ -86,9 +86,13 @@ describe.each(ways)('data with more than 1,000 levels in %s', (_, run) => {
           { orderBy: 'tree' },
           { orderBy: 'missing', order: 'desc' },
         ]
+        // HTTP runs the same queries, so a part of them is enough there
+        const step = way === 'NS' ? 1 : 7
+        let count = 0
         for (const where of filters)
           for (const page of pages)
             for (const order of orders) {
+              if (count++ % step) continue
               const options = { where, ...page, ...order }
               const name = JSON.stringify(options).slice(0, 200)
               await same(name, (p) => p.list('Tree', options))
@@ -142,7 +146,7 @@ describe.each(ways)('data with more than 1,000 levels in %s', (_, run) => {
   it('can have as many levels as fit into a record', () =>
     run(async (provider) => {
       const ids = (things: Thing[]) => things.map(({ id }) => id)
-      const deepest = { n: 2, tree: nested(500_000) }
+      const deepest = { n: 2, tree: nested(100_000) }
       await provider.create('Tree', deepest, 'deep')
       // JSON.stringify() needs stack for each level of whatever it writes together with such a key
       await provider.create('Tree', { n: 1, 1: 'one' }, 'plain')

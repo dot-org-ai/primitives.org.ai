@@ -962,7 +962,9 @@ export class NS implements DigitalObjectsProvider {
       return this.selectMatching<T>(conditions, options)
     if (!orderBy && conditions.matches) return this.selectMatching<T>(conditions, options)
     const params = [...conditions.params]
-    let sql = `SELECT *, ${READABLE} AS readable FROM things WHERE ${conditions.sql}`
+    let sql = `SELECT *${orderBy ? `, ${READABLE} AS readable` : ''} FROM things WHERE ${
+      conditions.sql
+    }`
 
     if (orderBy) {
       // Only code can check and sort what SQLite cannot read, so that comes first, to be noticed
