@@ -100,12 +100,17 @@ export interface ClarificationResponse {
  *                            `pct` is `0..100`. Multiple events per Function.
  *                            `skipped` is set for a human step in autonomous
  *                            mode, which asks nobody.
- * - `cost-incurred`        — a cascade step cost `costUsd` US dollars, exact
- *                            also below a cent. Use it to add up and compare.
+ * - `cost-incurred`        — a cascade step cost `costUsd` US dollars, not
+ *                            rounded. Use it to add up and compare. It is the
+ *                            amount that the provider reported, or else that
+ *                            of the price list. Input tokens from a cache
+ *                            have their own price if the list has one; tokens
+ *                            written to a cache count as normal input.
  *                            `cost` has the same cost, rounded, but its amount
- *                            is **not in cents** as that of every other
- *                            {@link Money}. It is in millionths of a cent:
- *                            `100_000_000n` is 1 US dollar.
+ *                            is **not in the smallest unit of the currency** as
+ *                            that of every other {@link Money}. It is in
+ *                            millionths of a cent: `100_000_000n` is 1 US
+ *                            dollar.
  *                            `functionRef` (when present) attributes it to a
  *                            cascade step; `model` (when present) attributes
  *                            it to the LLM that incurred the cost so
@@ -143,9 +148,9 @@ export type InvocationEvent<TOut> =
   | { kind: 'cascade-progress'; functionRef: string; pct: number; skipped?: true }
   | {
       kind: 'cost-incurred'
-      /** In US dollars */
+      /** In US dollars, not rounded. It can be an estimate: see `estimated` and the price list. */
       costUsd: number
-      /** In millionths of a cent, not in cents: `100_000_000n` is 1 US dollar */
+      /** In millionths of a cent, not in the smallest unit of the currency: `100_000_000n` is 1 US dollar */
       cost: Money
       functionRef?: string
       model?: string
