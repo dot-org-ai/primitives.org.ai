@@ -17,3 +17,33 @@ it('says that the approver has not answered yet', async () => {
   expect(decision).toMatchObject({ choice: 'Roll back', approved: false, pending })
   expect(decision.approvedBy).toBeUndefined()
 })
+
+it('asks a worker with contacts, over the transports of the caller', async () => {
+  const object = { choiceIndex: 0, reasoning: 'Safe', confidence: 0.8 }
+  vi.mocked(generateObject).mockResolvedValue({ object } as never)
+  const original = await vi.importActual<typeof import('../src/approve.js')>('../src/approve.js')
+  vi.mocked(approve).mockImplementation(original.approve)
+  const sent: unknown[] = []
+  const transports = new Map([
+    [
+      'email',
+      async (payload: { to: unknown }) => {
+        sent.push(payload.to)
+        return { success: true, transport: 'email' }
+      },
+    ],
+  ]) as never
+  const ann = {
+    id: 'ann',
+    name: 'Ann',
+    type: 'human',
+    status: 'available',
+    contacts: { email: 'ann@example.com' },
+  } as const
+  const options = { options: [{ id: 'wait' }, { id: 'roll-back' }] }
+  const decision = await decide.withApproval(options, ann, { transports })
+  expect(sent).toEqual(['ann@example.com'])
+  expect(decision).toMatchObject({ approved: false, pending: { sent: true } })
+  expect(decision.choice).toBe(options.options[0])
+  await expect(decide.withApproval(options, 'ann')).rejects.toThrow(/no contact/)
+})

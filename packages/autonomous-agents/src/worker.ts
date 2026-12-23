@@ -61,7 +61,7 @@ import type {
 import type { Agent as AutonomousAgent } from './types.js'
 import type { AIGenerateOptions, JSONSchema, SimpleSchema } from 'ai-functions'
 import { generateObject } from 'ai-functions'
-import { runAsk, runDo, runDecide, runGenerate, runIs } from './ask-dispatch.js'
+import { runAsk, runDo, runDecide, runDecideByNumber, runGenerate, runIs } from './ask-dispatch.js'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
 
@@ -1198,9 +1198,6 @@ function agentDispatcher(
     },
 
     async decide<T = string>(input: WorkerDecideInput<T>): Promise<WorkerDecideOutput<T>> {
-      // `runDecide` is typed for `T extends string` — autonomous-agents.decide
-      // historically embeds the options as a string union. The dispatcher widens
-      // to `T = string` to match the digital-workers verb surface.
       const ctx =
         typeof input.context === 'string'
           ? input.context
@@ -1208,8 +1205,11 @@ function agentDispatcher(
           ? JSON.stringify(input.context)
           : undefined
       const opts = composeOptions()
-      const decision = await runDecide<string>(input.options as unknown as string[], ctx, opts)
-      return { decision: decision as unknown as T, decidedBy: agentRef }
+      const { options } = input
+      const decision = options.every((option) => typeof option === 'string')
+        ? ((await runDecide<string>(options as string[], ctx, opts)) as T)
+        : await runDecideByNumber(options, ctx, opts)
+      return { decision, decidedBy: agentRef }
     },
 
     async generate<T = unknown>(input: WorkerGenerateInput): Promise<WorkerGenerateOutput<T>> {

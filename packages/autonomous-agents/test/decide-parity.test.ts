@@ -92,6 +92,24 @@ describe('decide parity — autonomous-agents.decide vs digital-workers.decide(a
     `)
   })
 
+  it('lets the agent choose between objects by their number, and returns the object', async () => {
+    const options = [
+      { id: 'a', price: 10 },
+      { id: 'b', price: 25 },
+    ]
+    mockGenerateObject.mockResolvedValueOnce({ object: { choiceIndex: 1 } } as never)
+    const worker = agentAsWorker(makeAgent())
+    const { choice } = await workerDecide(worker, { options, context: { budget: 30 } })
+    expect(choice).toBe(options[1])
+    const { prompt, system } = mockGenerateObject.mock.calls[0]![0]
+    expect(prompt).toContain('0. {"id":"a","price":10}\n1. {"id":"b","price":25}')
+    expect(prompt).toContain('{"budget":30}')
+    expect(system).toMatch(/strategic decision-maker/)
+
+    mockGenerateObject.mockResolvedValueOnce({ object: { choiceIndex: 'length' } } as never)
+    await expect(workerDecide(worker, { options })).rejects.toThrow(/none of the options/)
+  })
+
   it('snapshot via the worker dispatch path matches the standalone snapshot', async () => {
     const worker = agentAsWorker(makeAgent())
     // decide() refuses an answer that is not one of the options
