@@ -437,3 +437,19 @@ describe('stop() of a job', () => {
     expect((await run(script)).value).toEqual([2, 0])
   })
 })
+
+it.each([
+  ["every('5ms', job)", true],
+  ["every('5 minutes', job)", false],
+  ["every('* * * * * *', job)", false],
+  ['every.second(job)', false],
+  ['every.seconds(0.005)(job)', false],
+])('%s runs: %s, as the README says', async (add, runs) => {
+  const script = `
+    let count = 0
+    const job = () => { count++ }
+    ${add}
+    await delay(60)
+    return [count > 0, $.getHandlers().schedules]`
+  expect((await run(script)).value).toEqual([runs, 1])
+})
