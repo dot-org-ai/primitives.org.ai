@@ -176,7 +176,7 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
     return {
       id: meeting.id.toString(),
       topic: meeting.topic,
-      ...(meeting.start_time !== undefined && { startTime: new Date(meeting.start_time) }),
+      ...(meeting.start_time && { startTime: new Date(meeting.start_time) }),
       ...(meeting.duration !== undefined && { duration: meeting.duration }),
       ...(meeting.timezone !== undefined && { timezone: meeting.timezone }),
       ...(meeting.agenda !== undefined && { agenda: meeting.agenda }),
@@ -410,7 +410,7 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
             name: p.name,
             ...(p.user_email !== undefined && { email: p.user_email }),
             joinTime: new Date(p.join_time),
-            ...(p.leave_time !== undefined && { leaveTime: new Date(p.leave_time) }),
+            ...(p.leave_time && { leaveTime: new Date(p.leave_time) }),
             ...(p.duration !== undefined && { duration: p.duration }),
           })
         )

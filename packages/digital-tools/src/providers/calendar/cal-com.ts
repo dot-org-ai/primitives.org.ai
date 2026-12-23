@@ -184,7 +184,6 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
           id: String(et.id),
           name: et.title,
           ...(et.description !== undefined && { description: et.description }),
-          timeZone: 'UTC', // Cal.com handles timezone per user
           primary: et.position === 0,
           accessRole: 'owner' as const,
         }))
@@ -209,7 +208,6 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
         id: String(et.id),
         name: et.title,
         ...(et.description !== undefined && { description: et.description }),
-        timeZone: 'UTC',
         primary: et.position === 0,
         accessRole: 'owner',
       }
@@ -228,13 +226,16 @@ export function createCalComProvider(config: ProviderConfig): CalendarProvider {
         eventTypeId: parseInt(calendarId, 10),
         start: event.start.toISOString(),
         end: event.end.toISOString(),
+        title: event.summary,
         responses: {
-          name: event.summary,
+          // Cal.com requires a name, and only the address is known
+          name: email,
           email,
           ...(guests.length > 0 && { guests }),
           notes: event.description,
           location: event.location,
         },
+        // Required, and that of the times above
         timeZone: 'UTC',
         language: 'en',
         metadata: {},

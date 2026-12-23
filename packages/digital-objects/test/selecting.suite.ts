@@ -28,6 +28,19 @@ const CASES: [options: ListOptions, expected: number[]][] = [
   [{ limit: 0 }, []],
   [{ orderBy: 'rank', limit: 0 }, []],
   [{ offset: 3 }, [3, 4]],
+  [{ limit: Infinity }, [0, 1, 2, 3, 4]],
+]
+
+/** What every read refuses, and the field that the error names */
+const REFUSED: [options: ListOptions, field: string][] = [
+  ...['a.b', 'a b', '1a', "a'"].map((orderBy): [ListOptions, string] => [{ orderBy }, 'orderBy']),
+  ...[2.5, NaN].flatMap((n): [ListOptions, string][] => [
+    [{ limit: n }, 'limit'],
+    [{ offset: n }, 'offset'],
+    [{ limit: n, orderBy: 'rank' }, 'limit'],
+    [{ offset: n, where: { kind: 'a' } }, 'offset'],
+  ]),
+  [{ offset: Infinity }, 'offset'],
 ]
 
 export function selectsRecords(
@@ -61,6 +74,24 @@ export function selectsRecords(
           expect({ read, options, found }).toEqual({ read, options, found: expected })
         }
         await expect(call({ where: { 'a.b': 1 } })).rejects.toThrow()
+      }
+
+      const all: typeof reads = [
+        ...reads,
+        ['list', things, (o) => provider.list('Spoke', o)],
+        ['search', things, (o) => provider.search('a', o)],
+        ['list of a type without things', [], (o) => provider.list('Nothing', o)],
+      ]
+      for (const [read, , call] of all) {
+        for (const [options, field] of REFUSED) {
+          const error = await call(options).then(
+            () => undefined,
+            (error: Error) => error
+          )
+          const label = `${read} ${Object.entries(options).join(' ')}: ${error?.message}`
+          expect(error, label).toMatchObject({ code: 'VALIDATION_ERROR' })
+          expect(error?.message, label).toContain(`Invalid ${field}`)
+        }
       }
     }))
 

@@ -39,6 +39,8 @@ interface Write {
 export interface RecordedWrites {
   /** Writes through to the original provider and records each write */
   provider: DBProvider
+  /** Record how to take back a write that does not go through `provider` */
+  record(label: string, undo: () => Promise<unknown>): void
   /**
    * Take the recorded writes back, last first, and return `error` for the caller to throw. If some
    * writes cannot be taken back, its message says which.
@@ -326,6 +328,7 @@ export function recordWrites(target: DBProvider): RecordedWrites {
 
   return {
     provider,
+    record: (label, undo) => void writes.push({ label, undo }),
     async undo(error) {
       const remaining: string[] = []
       for (const write of writes.splice(0).reverse()) {

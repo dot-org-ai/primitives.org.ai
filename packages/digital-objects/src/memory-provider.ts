@@ -26,7 +26,6 @@ import type {
   ThingRef,
 } from './types.js'
 import {
-  DEFAULT_LIMIT,
   validateExportKind,
   MAX_LIMIT,
   EXPORT_PAGE_SIZE,
@@ -37,15 +36,9 @@ import {
 import { deriveNoun, deriveVerb } from './linguistic.js'
 import { requireThingId, validateData } from './schema-validation.js'
 import { sortByField } from './sort-order.js'
+import { effectiveLimit, validateListOptions } from './list-options.js'
 import { CreationTimes } from './creation-times.js'
 import { ConflictError, NotFoundError, ValidationError, TokenStratumViolation } from './errors.js'
-
-/**
- * Calculate effective limit with safety bounds
- */
-function effectiveLimit(requestedLimit?: number): number {
-  return Math.min(requestedLimit ?? DEFAULT_LIMIT, MAX_LIMIT)
-}
 
 /** The things or actions whose fields equal those in `where` */
 function matchingWhere<Item extends { data?: unknown }>(
@@ -73,6 +66,7 @@ function paged<Item>(items: Item[], options?: ListOptions): Item[] {
 
 /** Applies `where`, then the order, the offset and the limit */
 function selected<Item extends { data?: unknown }>(items: Item[], options?: ListOptions): Item[] {
+  validateListOptions(options)
   const results = matchingWhere(items, options?.where)
   return paged(
     options?.orderBy ? sortByField(results, options.orderBy, options.order) : results,

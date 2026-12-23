@@ -51,6 +51,7 @@ import {
   writesEdgesOfLongIds,
 } from './relations-of-two-types.js'
 import { refusesHandlers } from './db-on.js'
+import { followsIds, followsTheTypeOfAnId } from './follows-ids.suite.js'
 import { storesCopiesOfRecords } from './record-copies.js'
 import { replacesRecords } from './replaces-records.js'
 import { findsRelationsOfOlderVersions, storesRelationsOnce } from './repeated-cascade.js'
@@ -396,6 +397,7 @@ describe.runIf(pgUrl)('Postgres', () => {
   it('follows a changed match', async () => followsAChangedMatch(await open()))
   it('writes Edges of long ids', async () => writesEdgesOfLongIds(await open()))
   it('updates from a copy', async () => updatesFromACopy(await open()), 60_000)
+  it.each(followsIds)('%s', (_name, check) => check(async () => open(crypto.randomUUID())), 120_000)
   it('finds relations with the wrong type', async () =>
     findsRelationsWithTheWrongType(await open()))
   it('stores copies of records', async () => storesCopiesOfRecords(await open()), 60_000)
@@ -522,6 +524,8 @@ describe.runIf(chUrl)('ClickHouse', () => {
   it('follows a changed match', async () => followsAChangedMatch(await open()))
   it('writes Edges of long ids', async () => writesEdgesOfLongIds(await open()))
   it('updates from a copy', async () => updatesFromACopy(await open()), 60_000)
+  it('a relation follows the type of the same id', async () => followsTheTypeOfAnId(await open()))
+  it.each(followsIds)('%s', (_name, check) => check(async () => open(crypto.randomUUID())), 120_000)
   it('finds relations with the wrong type', async () =>
     findsRelationsWithTheWrongType(await open()))
   it('keeps the types of a resolved list', async () => keepsTheTypesOfAResolvedList(await open()))
