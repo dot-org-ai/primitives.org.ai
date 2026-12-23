@@ -244,6 +244,20 @@ describe('HUMAN_REVIEW_RETENTION_DAYS', () => {
     })
   })
 
+  it('leaves an alarm alone that is due just now, or it would not run', async () => {
+    await make()
+    await age(31)
+    await restarted(30, async (state, storage) => {
+      const due = vi.spyOn(storage, 'getAlarm').mockResolvedValue(Date.now() - 1000)
+      const set = vi.spyOn(storage, 'setAlarm')
+      await state.getQueue()
+      expect(due).toHaveBeenCalled()
+      expect(set).not.toHaveBeenCalled()
+      due.mockRestore()
+      set.mockRestore()
+    })
+  })
+
   it('takes a text, as a variable can be, and refuses what is not a number of days', async () => {
     await make()
     await age(31)

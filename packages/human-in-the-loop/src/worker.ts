@@ -233,8 +233,13 @@ const DAY = 86_400_000
 /** No alarm is later than this. The runtime refuses one after the year 2189. */
 const LONGEST_SLEEP = 365 * DAY
 
-/** How soon to set an alarm again whose time passed, but which did not go off */
-const MISSED_ALARM = 10_000
+/**
+ * An alarm this long overdue did not go off, so it is set again for soon after. A shorter time says
+ * nothing: when an alarm wakes the object up, it is due while the object starts, and to set it then
+ * would cancel the run that is about to begin.
+ */
+const OVERDUE = 3_600_000
+const SOON = 10_000
 
 const isName = (value: unknown) => typeof value === 'string' && value.trim() !== ''
 
@@ -305,7 +310,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
     // If nothing is due yet when it wakes up, it sleeps again
     const wake = Math.min(due, now + LONGEST_SLEEP)
     const alarm = await this.ctx.storage.getAlarm()
-    if (alarm !== null && alarm <= now) await this.ctx.storage.setAlarm(now + MISSED_ALARM)
+    if (alarm !== null && alarm <= now - OVERDUE) await this.ctx.storage.setAlarm(now + SOON)
     else if (alarm === null || wake < alarm) await this.ctx.storage.setAlarm(wake)
   }
 
