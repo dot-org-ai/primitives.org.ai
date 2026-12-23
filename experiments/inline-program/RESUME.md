@@ -6511,3 +6511,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact tagged P `5ff2828ea602d68dcd99adc16509a2737248cc13` / R `1a9371fd28d3ab34f93937a41b36602ef9aed158` scoped terminal **1504/1505**, sole historical authored-mock provenance. No duplicate.
 - Native late-lock peer `a1c5eae9d5c39d98afbe396525ebb4bd539f91e0` Node/Bun **2/2**. Failed shrink partially deletes indices3 and2 while blocked at 1 and restores length2; observable lock policy distinguishes growth, not existing index update. Native establishes final descriptors and presence, not internal deletion schedule. Independent held descending phase and wrong-order/persistence controls await exact actual owned heap adapter to attest identity/growth/descriptor behavior. No runtime/admission claim here.
+
+### Independent exact late-lock ArraySetLength audit
+
+- Exact R `1431fa5d25c2fa0077594cebc426237a98e474ff` / P unchanged `5ff2828e`, three held paths byte-for-byte `a1c5eae9d5c39d98afbe396525ebb4bd539f91e0`. Independent immutable scoped Node/Bun **3/3** each same two files, no skips/broad.
+- Exact fixed checked /4 uses existing owned heap and same allocation through nonconfigurable obstruction, shrink refusal/partial deletion, length2 descriptor restored, existing index update, and distinct growth success/refusal by lock. Actual paired snapshots capture post-shrink deletion state and physical identity; **no raw per-index deletion-attempt order**. Descending [3,2] then obstructed1 is independent reducer/model evidence, not established by native or portable raw snapshots. No generic descriptor admission.
