@@ -230,6 +230,12 @@ function closesAt({ request }: ReviewRecord): number | undefined {
 
 const DAY = 86_400_000
 
+/** No alarm is later than this. The runtime refuses one after the year 2189. */
+const LONGEST_SLEEP = 365 * DAY
+
+/** How soon to set an alarm again whose time passed, but which did not go off */
+const MISSED_ALARM = 10_000
+
 const isName = (value: unknown) => typeof value === 'string' && value.trim() !== ''
 
 function invalidReviewers(assignee: unknown): Denied | undefined {
@@ -279,8 +285,9 @@ export class HumanReviewStateDO extends DurableObject<Env> {
   get #retention(): number | undefined {
     const days = this.env.HUMAN_REVIEW_RETENTION_DAYS
     if (days === undefined) return undefined
-    if (!(Number(days) > 0 && Number(days) < Infinity)) {
-      throw new Error(`HUMAN_REVIEW_RETENTION_DAYS must be a number above 0, not "${days}"`)
+    const given = typeof days === 'number' || typeof days === 'string'
+    if (!(given && Number(days) > 0 && Number(days) < Infinity)) {
+      throw new Error(`HUMAN_REVIEW_RETENTION_DAYS must be a number above 0, not "${String(days)}"`)
     }
     return Number(days) * DAY
   }
@@ -292,10 +299,14 @@ export class HumanReviewStateDO extends DurableObject<Env> {
     let first = Infinity
     for (const record of records) first = Math.min(first, closesAt(record) ?? Infinity)
     if (first === Infinity) return
+    const now = Date.now()
     // Not for each review by itself, because the object has to load all of them to wake up
-    const wake = Math.max(first + retention, Date.now() + Math.min(retention, DAY))
+    const due = Math.max(first + retention, now + Math.min(retention, DAY))
+    // If nothing is due yet when it wakes up, it sleeps again
+    const wake = Math.min(due, now + LONGEST_SLEEP)
     const alarm = await this.ctx.storage.getAlarm()
-    if (alarm === null || wake < alarm) await this.ctx.storage.setAlarm(wake)
+    if (alarm !== null && alarm <= now) await this.ctx.storage.setAlarm(now + MISSED_ALARM)
+    else if (alarm === null || wake < alarm) await this.ctx.storage.setAlarm(wake)
   }
 
   /** Deletes the closed reviews whose retention is over */

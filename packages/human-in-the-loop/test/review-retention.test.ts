@@ -197,12 +197,59 @@ describe('HUMAN_REVIEW_RETENTION_DAYS', () => {
     expect(await left()).toEqual(['open', 'progress'])
   })
 
+  it.each([
+    ['a retention of 99999 days', 99999, 2 * DAY],
+    ['a retention that no date can hold', 1e302, 2 * DAY],
+    ['a timeout far away', 30, 1e15],
+    ['a timeout that no date can hold', 30, 1e300],
+  ])('takes %s, for which no alarm can be set', async (_, days, timeout) => {
+    const ids = await make()
+    await age(400)
+    await restarted(days, async (state, storage) => {
+      const late = await state.requestReview({ ...params, title: 'far', timeout })
+      if ('denied' in late) throw new Error(late.denied)
+      expect(await state.approve(ids['open']!, ann)).toMatchObject({ decision: 'approved' })
+      expect(await state.getDecision(ids['open']!)).toMatchObject(ann)
+      await storage.deleteAlarm()
+      await state.alarm()
+      expect(await storage.getAlarm()).toSatisfy(
+        about(Date.now() + (days === 30 ? 30 * DAY : 365 * DAY))
+      )
+    })
+    const closed = days === 30 ? [] : ['approved', 'cancelled', 'late', 'rejected']
+    expect(await left(days)).toEqual([...closed, 'far', 'open', 'progress'].sort())
+  })
+
+  it('sleeps for a year at most when only a review far away can close', async () => {
+    await restarted(30, async (state, storage) => {
+      await state.requestReview({ ...params, title: 'far', timeout: 1e15 })
+      expect(await storage.getAlarm()).toSatisfy(about(Date.now() + 365 * DAY))
+      await storage.deleteAlarm()
+      await state.alarm()
+      expect(await storage.getAlarm()).toSatisfy(about(Date.now() + 365 * DAY))
+      expect(await state.getQueue()).toHaveLength(1)
+    })
+  })
+
+  it('sets an alarm again soon if its time passed and it did not go off', async () => {
+    await make()
+    await age(20)
+    await restarted(30, async (state, storage) => {
+      const passed = vi.spyOn(storage, 'getAlarm').mockResolvedValue(Date.now() - 5 * DAY)
+      await state.getQueue()
+      passed.mockRestore()
+      const alarm = await storage.getAlarm()
+      expect(alarm).toBeGreaterThan(Date.now())
+      expect(alarm).toBeLessThan(Date.now() + 60_000)
+    })
+  })
+
   it('takes a text, as a variable can be, and refuses what is not a number of days', async () => {
     await make()
     await age(31)
     await wake('30')
     expect(await left()).toEqual(['open', 'progress'])
-    for (const wrong of ['', 'a month', 0, -1, NaN, Infinity]) {
+    for (const wrong of ['', ' ', 'a month', 0, -1, NaN, Infinity, true, null, [30], {}]) {
       await expect(left(wrong)).rejects.toThrow('HUMAN_REVIEW_RETENTION_DAYS must be')
     }
   })
