@@ -318,3 +318,12 @@ describe('a gateway without a usable answer', () => {
     expect((await askRaw("return ai('Hi')", message(content))).value).toBe('Hello')
   })
 })
+
+it('any character of the address, the token and the namespace is only text', async () => {
+  const text = "it's \\ `${1}` \n"
+  const sdk = { aiGatewayUrl: aiGatewayUrl + "/it's", aiGatewayToken: "a'b", ns: text }
+  answer = 'Hello'
+  const result = await run("return [await ai('Hi'), (await db.Post.create('one', {})).ns]", sdk)
+  expect(result.error).toBeUndefined()
+  expect(result.value).toEqual(['Hello', text])
+})

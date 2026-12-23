@@ -211,9 +211,9 @@ function getLocalSDKTemplate(ns: string, aiGatewayUrl: string, aiGatewayToken: s
 // ============================================================
 
 const __SDK_CONFIG__ = {
-  ns: '${ns}',
-  aiGatewayUrl: '${aiGatewayUrl}',
-  aiGatewayToken: '${aiGatewayToken}'
+  ns: ${JSON.stringify(ns)},
+  aiGatewayUrl: ${JSON.stringify(aiGatewayUrl)},
+  aiGatewayToken: ${JSON.stringify(aiGatewayToken)}
 };
 
 // In-memory database storage (mirrors MemoryDB structure)
@@ -2348,9 +2348,9 @@ function getRemoteSDKTemplate(rpcUrl: string, token: string, ns: string): string
 // ============================================================
 
 const __SDK_CONFIG__ = {
-  rpcUrl: '${rpcUrl}',
-  token: '${token}',
-  ns: '${ns}'
+  rpcUrl: ${JSON.stringify(rpcUrl)},
+  token: ${JSON.stringify(token)},
+  ns: ${JSON.stringify(ns)}
 };
 
 // HTTP RPC client
