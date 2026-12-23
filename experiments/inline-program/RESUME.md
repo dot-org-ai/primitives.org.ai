@@ -6995,3 +6995,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Method arrow lexical Receiver broad provenance
 
 - Exact R `aff7ad612dfe943e38be774eedb2fce0f7626c22` / P `acc4abfdeb14d424c397a00627a6995f9c890684` scoped broad **1741/1742** across 721 files (500.63s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Finite abstract sorted ownership equivalence
+
+- R `d0f8ba74fd7c1c1e42349c1a8bd4043326515a91` / unchanged P `acc4abfdeb14d424c397a00627a6995f9c890684`: both held files match `58fc80cd49571c5c5fbd20475747e45aac62fda8`. Independent exact archive Node/Bun **3/3** each across two files, zero skips/no broad.
+- Nine fixed semantic projections and all 79 sort-respecting permutations (frames independently from receiver/cell roles). Rust transition and JS closed-form rows agree and inverse projection preserves equality/alias structure. Cross-sort equal labels and merged formal/iteration cell forgeries remain distinct. Abstract names only; no native/portable execution or observed rename claim.
