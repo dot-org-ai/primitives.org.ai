@@ -6899,3 +6899,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Logical value initializer broad provenance
 
 - Exact R `e9cb670bdaa274726fb25c88ae226c2b5943b46d` / P `94631873d0b1022295afb098c8ff3faac95d6964` scoped broad **1697/1698** across 696 files (484.51s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Exact logical consumption observed synthesis
+
+- R `d71105657534c7df51e462ff07dcef22fc59f827` / unchanged P `94631873d0b1022295afb098c8ff3faac95d6964`: both held files match `068a09073261f5f74ac6c39eadf0039264b9234b`. Independent archive Node/Bun **3/3** each, two files, zero skips; no broad.
+- Twelve frozen paired receipts across && guard, readonly ||, ||= and ??=. Distinguishes initial predicate from guard's later branch, selected original operand and readonly install, and actual retained-reference Get/Put on assignments. No fabricated selected-value row on assignment or consume after abrupt; deny cross-role and same-scalar evidence substitutions. Evidence only, no source, decoder or runtime changes.
