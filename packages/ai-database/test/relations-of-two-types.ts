@@ -123,7 +123,7 @@ export async function keepsOneEdgePerRelation(store: DBProvider): Promise<void> 
   await store.create('Tool', 'x', { name: 'two' })
 
   await db.Job.create('j', { needsHint: ['one', 'two'] })
-  const both = ['Job-needs-j-x to Skill', 'Job-needs-j-x-Tool to Tool']
+  const both = ['Job-needs-j-x to Skill', '_Job-needs-1-j-Tool-x to Tool']
   expect(await edges()).toEqual(both)
   // The Edges outlive the record. A new one finds them, whatever the order of its targets.
   await store.delete('Job', 'j')
@@ -132,7 +132,7 @@ export async function keepsOneEdgePerRelation(store: DBProvider): Promise<void> 
 
   // Edges from before: the second target had none
   await store.delete('Job', 'j')
-  await store.delete('Edge', 'Job-needs-j-x-Tool')
+  await store.delete('Edge', '_Job-needs-1-j-Tool-x')
   await db.Job.create('j', { needsHint: ['two', 'one'] })
   expect(await edges()).toEqual(both)
 
@@ -141,16 +141,31 @@ export async function keepsOneEdgePerRelation(store: DBProvider): Promise<void> 
   await store.create('Edge', 'Job-needs-k-y', wrong)
   await store.create('Tool', 'y', { name: 'three' })
   await db.Job.create('k', { needsHint: ['three'] })
-  expect(await edges()).toEqual([...both, 'Job-needs-k-y to Skill'])
+  expect(await edges()).toEqual([both[0], 'Job-needs-k-y to Skill', both[1]])
 
-  // The id of a target can look like an id with a type
+  // The id of a target can look like an id with a type, whatever comes first
   await store.create('Skill', 'x-Tool', { name: 'four' })
-  await store.delete('Job', 'j')
-  await db.Job.create('j', { needsHint: ['one', 'two', 'four'] })
-  expect(await edges()).toEqual([
-    ...[both[0], 'Job-needs-j-x-Tool to Tool', 'Job-needs-j-x-Tool-Skill to Skill'],
-    'Job-needs-k-y to Skill',
-  ])
+  for (const [id, ...needsHint] of [
+    ['l', 'four', 'one', 'two'],
+    ['m', 'one', 'two', 'four'],
+    ['n', 'two', 'four', 'one'],
+  ]) {
+    await db.Job.create(id!, { needsHint })
+    const own = (await store.list('Edge')).filter((edge) => edge['fromId'] === id)
+    expect(own.map((edge) => `${edge['to']}/${edge['toId']}`).sort()).toEqual([
+      ...['Skill/x', 'Skill/x-Tool', 'Tool/x'],
+    ])
+  }
+
+  // Parts of an id can hold the separator too
+  const link = (type: string, id: string, fieldName: string, targetId: string) =>
+    writeRelations(store, type, id, [], [{ fieldName, targetType: 'Skill', targetId }], '_')
+  const count = (await edges()).length
+  await link('Job', 'a', 'main_needs', 'x')
+  await link('Job_main', 'a', 'needs', 'x')
+  await link('Job', 'a_b', 'main', 'c')
+  await link('Job', 'a', 'main', 'b_c')
+  expect(await edges()).toHaveLength(count + 4)
 
   // Undo leaves none behind
   const { provider, undo } = recordWrites(store)
@@ -158,7 +173,7 @@ export async function keepsOneEdgePerRelation(store: DBProvider): Promise<void> 
   const targets = ['Skill', 'Tool'].map((targetType) => ({
     ...{ fieldName: 'needs', targetType, targetId: 'x' },
   }))
-  await writeRelations(provider, 'Job', 'l', [], targets, '_')
+  await writeRelations(provider, 'Job', 'o', [], targets, '_')
   expect(await edges()).toHaveLength(before.length + 2)
   await undo(new Error('disk full'))
   expect(await edges()).toEqual(before)

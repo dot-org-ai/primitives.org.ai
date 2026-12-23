@@ -299,8 +299,9 @@ export interface PendingRelation {
 /**
  * Both creation paths write through the selected provider or transaction.
  *
- * Keep each path's existing Edge IDs so retries find the same records. Only if another relation has
- * the ID, because its target has the same ID but another type, the type of the target is added.
+ * Keep each path's existing Edge IDs so retries find the same records. Two relations can come to the
+ * same ID, because it has no target type and its parts can hold the separator. The later one gets
+ * an ID that only it can have.
  */
 export async function writeRelations(
   target: Pick<DBProvider, 'create' | 'get' | 'relate'>,
@@ -314,18 +315,20 @@ export async function writeRelations(
     await target.relate(typeName, entityId, fieldName, targetType, targetId)
   }
 
-  type EdgeEnd = { to?: unknown; toId?: unknown }
-  const known = new Map<string, EdgeEnd>()
+  type Edge = { from: string; name: string; to: string; fromId: string; toId: string }
+  type StoredEdge = { [K in keyof Edge]?: unknown }
+  const known = new Map<string, StoredEdge>()
 
   /** A union can name the wrong type, so another type only counts if both have a record */
-  async function isSameTarget(edge: EdgeEnd, targetType: string, targetId: string) {
-    if (edge.toId !== undefined && edge.toId !== targetId) return false
-    if (typeof edge.to !== 'string' || edge.to === targetType) return true
-    return !(await target.get(edge.to, targetId)) || !(await target.get(targetType, targetId))
+  async function isSameRelation(stored: StoredEdge, edge: Edge) {
+    const keys = ['from', 'name', 'fromId', 'toId'] as const
+    if (keys.some((key) => stored[key] != null && stored[key] !== edge[key])) return false
+    if (typeof stored.to !== 'string' || stored.to === edge.to) return true
+    return !(await target.get(stored.to, edge.toId)) || !(await target.get(edge.to, edge.toId))
   }
 
   /** False if the ID belongs to the Edge of another relation */
-  async function writeEdge(edgeId: string, edge: { to: string; toId: string }): Promise<boolean> {
+  async function writeEdge(edgeId: string, edge: Edge): Promise<boolean> {
     let existing = known.get(edgeId)
     if (!existing) {
       try {
@@ -338,7 +341,7 @@ export async function writeRelations(
       existing = (await target.get('Edge', edgeId)) ?? {}
       known.set(edgeId, existing)
     }
-    return isSameTarget(existing, edge.to, edge.toId)
+    return isSameRelation(existing, edge)
   }
 
   for (const { fieldName, targetType, targetId, ...metadata } of fuzzy) {
@@ -360,7 +363,10 @@ export async function writeRelations(
     }
     const edgeId = [typeName, fieldName, entityId, targetId].join(edgeSeparator)
     if (await writeEdge(edgeId, edge)) continue
-    await writeEdge([edgeId, targetType].join(edgeSeparator), edge)
+    // The IDs above start with a letter. Types and fields have no hyphen, and the length says where
+    // the ID of the entity ends, so no other relation comes to this text.
+    const parts = [`_${typeName}`, fieldName, entityId.length, entityId, targetType, targetId]
+    await writeEdge(parts.join('-'), edge)
   }
 }
 
