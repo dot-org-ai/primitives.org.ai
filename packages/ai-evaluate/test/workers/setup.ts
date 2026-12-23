@@ -16,6 +16,16 @@
  * on anything else, which keeps the run at least as strict as the default.
  */
 import { afterEach, expect } from 'vitest'
+import { refuseNetwork } from '../../../config/testing/refuse-network.js'
+import { REFUSED_URL } from '../support/offline-worker.js'
+
+// For what the host asks. A sandbox has a `fetch` of its own, which ends in offline-worker.ts.
+const runtimeFetch = globalThis.fetch
+refuseNetwork(afterEach)
+afterEach(async () => {
+  const refused = (await (await runtimeFetch(REFUSED_URL)).json()) as string[]
+  if (refused.length > 0) throw new Error(refused.join('\n'))
+})
 
 /** Rejections the gateway raises by design (src/outbound.ts, and workerd's own transport error) */
 const EXPECTED = [/^Network access blocked: /, /^Network connection lost\.?$/]

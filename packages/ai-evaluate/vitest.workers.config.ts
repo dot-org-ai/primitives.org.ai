@@ -12,6 +12,7 @@
 import { cloudflareTest } from '@cloudflare/vitest-pool-workers'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vitest/config'
+import { OFFLINE_WORKER, OFFLINE_WORKER_SOURCE } from './test/support/offline-worker.js'
 
 const source = (file: string) => fileURLToPath(new URL(`./src/${file}`, import.meta.url))
 
@@ -22,7 +23,23 @@ export const WRANGLER_TEST_CONFIG_PATH = './test/workers/wrangler.test.jsonc'
 export const WORKERS_TEST_INCLUDE = ['test/workers/**/*.test.ts']
 
 export default defineConfig({
-  plugins: [cloudflareTest({ wrangler: { configPath: WRANGLER_TEST_CONFIG_PATH } })],
+  plugins: [
+    cloudflareTest({
+      wrangler: { configPath: WRANGLER_TEST_CONFIG_PATH },
+      // Offline: what goes to another machine ends in this worker (see test/workers/setup.ts)
+      miniflare: {
+        outboundService: OFFLINE_WORKER,
+        workers: [
+          {
+            name: OFFLINE_WORKER,
+            modules: true,
+            script: OFFLINE_WORKER_SOURCE,
+            compatibilityDate: '2026-01-01',
+          },
+        ],
+      },
+    }),
+  ],
   resolve: {
     // The example imports this package by name
     alias: [
