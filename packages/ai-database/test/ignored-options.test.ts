@@ -28,10 +28,50 @@ describe('list() of the records of the schema', () => {
     expect(await ids({ offset: 1 })).toEqual(['c', 'a'])
     expect(await ids({ offset: 1, limit: 1 })).toEqual(['c'])
     expect(await ids({ limit: 0 })).toEqual([])
+    for (const options of [{ limit: -1 }, { limit: NaN }, { offset: -1 }]) {
+      await expect(list(options)).rejects.toThrow(Object.keys(options)[0])
+    }
   })
 })
 
-describe('where of forEach()', () => {
+describe('forEach() of a type', () => {
+  const setup = async () => {
+    const { db } = DB(
+      { Lead: { rank: 'number' }, Team: { leads: ['->Lead'], head: '->Lead' } },
+      { provider: createMemoryProvider() }
+    )
+    for (const rank of [2, 3, 1]) await db.Lead.create(`l${rank}`, { rank })
+    return db
+  }
+
+  it.each(['Lead', 'Noun', 'Verb', 'Edge'] as const)('sorts and pages %s', async (type) => {
+    const db = (await setup()) as unknown as Record<string, unknown>
+    const operations = db[type] as {
+      list(options?: object): Promise<{ $id: string }[]>
+      forEach(callback: (row: { $id: string }) => void, options?: object): Promise<unknown>
+      forEach(options: object, callback: (row: { $id: string }) => void): Promise<unknown>
+    }
+    const all = (await operations.list()).map(({ $id }) => $id)
+    expect(all.length).toBeGreaterThan(1)
+    const sorted = [...all].sort()
+    for (const [options, expected] of [
+      [{ orderBy: '$id' }, sorted],
+      [{ orderBy: '$id', order: 'desc', limit: 1 }, sorted.slice(-1)],
+      [{ offset: 1 }, all.slice(1)],
+      [{ limit: 0 }, []],
+    ] as const) {
+      const seen: string[] = []
+      await operations.forEach(({ $id }) => void seen.push($id), options)
+      await operations.forEach(options, ({ $id }) => void seen.push($id))
+      expect(seen).toEqual([...expected, ...expected])
+    }
+    for (const options of [{ limit: -1 }, { limit: NaN }, { offset: -1 }]) {
+      await expect(operations.forEach(() => {}, options)).rejects.toThrow(Object.keys(options)[0])
+    }
+  })
+})
+
+describe('where and paging of forEach()', () => {
   const setup = async () => {
     const { db } = DB({ Lead: { status: 'string' } }, { provider: createMemoryProvider() })
     await db.Lead.create('1', { status: 'new' })
@@ -42,8 +82,10 @@ describe('where of forEach()', () => {
   it('is refused for a list, which is there already', async () => {
     const db = await setup()
     const seen = vi.fn()
-    const options = { where: { status: 'new' } } as object
-    await expect(db.Lead.list().forEach(seen, options)).rejects.toThrow('list({ where })')
+    for (const options of [{ where: { status: 'new' } }, { orderBy: 'status' }, { limit: 0 }]) {
+      const name = Object.keys(options)[0]
+      await expect(db.Lead.list().forEach(seen, options)).rejects.toThrow(`list({ ${name} })`)
+    }
     expect(seen).not.toHaveBeenCalled()
   })
 
