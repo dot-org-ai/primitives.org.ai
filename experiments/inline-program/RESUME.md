@@ -6830,3 +6830,12 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `722b19d561c62f9a1f8bb2489a17a84b7a0e9706` / P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`: all 11 held files byte-match `f9b36b6320195627186606bbeb9c41f8c1fb1dde`. Independent archived Node/Bun **8/8** each across four scopes, zero skips; no broad.
 - Actual paired membership before read of the same resolved owner cell. Read distinguishes true ready undefined, lexical TDZ before a typeof result, and deferred ready number; tail call attribution and provider-defining cell stay separate. Prior named-import typeof/native evidence separate, exact unsupported carriers/source inert. Native confirms outward traces without exposing namespace or asserting private readiness records.
+
+### Cyclic namespace membership broad provenance
+
+- Exact R `722b19d561c62f9a1f8bb2489a17a84b7a0e9706` / P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a` scoped broad **1668/1669** across 681 files (371.25s), sole historical authored-mock provenance classifier failure. No rerun.
+
+### Finite namespace readiness noninterference model
+
+- R `7289f81a1932db32c69bd2b8b86b28ff8323a899` / unchanged P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`, exact held match `36d6a697732232017b259fcdabf8178545018db8`. Isolated Node/Bun **3/3** each, two files, no skips/broad.
+- Exact transcript agreement across 28,000 abstract graphs and 168,000 queries between Rust per-index readiness and JS fixed point with row formula. Missing/ambiguous have no admitted read; a selected cell returns only its own readiness despite changed rival or equal numeric values. Abstract only, no source, decoder, execution, or actual receipt claim.
