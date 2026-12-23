@@ -12,6 +12,7 @@ import {
   isTerminalActionStatus,
   type ActionStatusType,
 } from 'digital-objects/action-status'
+import { asyncLocal } from './async-local.js'
 import { quote } from './ch-adapter.js'
 import type {
   ExecutionPriority,
@@ -194,6 +195,10 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
   private batchTimer: ReturnType<typeof setTimeout> | null = null
   /** Promises that are not in the batch yet, because their row is still being saved */
   private readonly joining = new Set<Promise<void>>()
+  /** The batches whose work has not ended */
+  private readonly running = new Set<Promise<void>>()
+  /** Set in the work of a batch of this provider */
+  private readonly inBatch = asyncLocal<true>()
   /** The last change of each action that has not ended */
   private readonly changes = new Map<string, Promise<unknown>>()
 
@@ -478,7 +483,8 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
   }
 
   /**
-   * Do the work of all batch promises made before. Returns when the work is done.
+   * Do the work of all batch promises made before. Returns when the work is done. It does not wait for
+   * a batch that runs already, so work can call it.
    *
    * At most `concurrency.batch` of them work at the same time. Work that waits for another batch
    * promise keeps its place, so if such work takes all places, it can wait forever. Name the other
@@ -500,6 +506,18 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
 
     if (promises.length === 0) return
 
+    const start = () => this.workOn(promises)
+    const { storage } = this.inBatch
+    const batch = storage ? storage.run(true, start) : start()
+    this.running.add(batch)
+    try {
+      await batch
+    } finally {
+      this.running.delete(batch)
+    }
+  }
+
+  private async workOn(promises: DurablePromise<unknown>[]): Promise<void> {
     // Group by method prefix (provider)
     const groups = new Map<string, DurablePromise<unknown>[]>()
     for (const promise of promises) {
@@ -712,7 +730,14 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
   // ===========================================================================
 
   /**
-   * Close the provider
+   * Do the work of all batch promises made before, wait for batches that run already, and stop being
+   * the scheduler.
+   *
+   * If the work of a batch calls this, it starts the remaining work and returns without waiting for
+   * any, because its own batch is one of those it would wait for. In a runtime without
+   * AsyncLocalStorage (browsers, and Workers without the flag "nodejs_compat" or "nodejs_als") it
+   * cannot tell who calls. There it waits for the work that it starts, as flush() does, and not for
+   * batches that run already.
    */
   async close(): Promise<void> {
     if (this.batchTimer) {
@@ -720,8 +745,14 @@ export class ClickHouseDurableProvider implements BatchScheduler, DurableActionS
       this.batchTimer = null
     }
 
-    // Flush any remaining batch
-    await this.flush()
+    const { storage } = this.inBatch
+    if (storage?.getStore()) {
+      await Promise.allSettled(this.joining)
+      void this.runBatch()
+    } else {
+      await this.flush()
+      while (storage && this.running.size > 0) await Promise.allSettled(this.running)
+    }
 
     setBatchScheduler(null)
   }

@@ -131,6 +131,34 @@ describe('batch promises in an ExecutionQueue', () => {
     }
   })
 
+  it('lets the work of a running batch end before the process does', async () => {
+    const on = vi.spyOn(process, 'on').mockReturnValue(process)
+    const exit = vi.spyOn(process, 'exit').mockReturnValue(undefined as never)
+    try {
+      queue = createExecutionQueue()
+      const handlers = new Map(on.mock.calls as unknown as [string, () => void][])
+      const provider = createMemoryProvider()
+      let end = () => {}
+      const promise = make(provider, () => new Promise<void>((resolve) => (end = resolve)))
+      const running = queue.flush()
+      await later(5)
+      // Another flush() returns before that work ends, so that work can call it
+      await queue.flush()
+      expect(promise.status).toBe('active')
+
+      handlers.get('SIGTERM')!()
+      await later(10)
+      expect(exit).not.toHaveBeenCalled()
+      end()
+      await running
+      await later(5)
+      expect(exit).toHaveBeenCalledOnce()
+      expect((await provider.getAction(promise.actionId))?.status).toBe('completed')
+    } finally {
+      vi.restoreAllMocks()
+    }
+  })
+
   it('waits for dependencies without taking the place of the work they need', async () => {
     queue = open()
     const provider = createMemoryProvider()
@@ -181,7 +209,7 @@ describe('batch promises in an ExecutionQueue', () => {
 
 describe('batch promises in ClickHouseDurableProvider', () => {
   type Row = Record<string, unknown>
-  function open(namespace: string) {
+  function open(namespace: string, batch = 1000) {
     const rows = new Map<string, Row>()
     let isAway = false
     let delays: number[] = []
@@ -201,6 +229,7 @@ describe('batch promises in ClickHouseDurableProvider', () => {
         close: async () => {},
       },
       namespace,
+      concurrency: { batch },
       autoRecover: false,
     })
     return {
@@ -244,6 +273,36 @@ describe('batch promises in ClickHouseDurableProvider', () => {
     })
     await provider.close()
     expect(rows.get(promise.actionId)).toMatchObject({ status: 'completed', batchTotal: 1 })
+  })
+
+  it('waits in close() for a running batch', async () => {
+    const { provider, rows } = open('a')
+    const make = (executor: () => Promise<unknown>) =>
+      provider.createPromise({ method: 'test.work', priority: 'batch', executor })
+    const slow = make(() => later(30))
+    const running = provider.flush()
+    await later(5)
+    await provider.close()
+    expect(rows.get(slow.actionId)).toMatchObject({ status: 'completed' })
+    await running
+  })
+
+  // Two of them, which would also wait for each other, and for a place if there is only one
+  it.each([1, 1000])('does not hang if work calls close(), with %i places', async (places) => {
+    const { provider } = open('a', places)
+    const make = (executor: () => Promise<unknown>) =>
+      provider.createPromise({ method: 'test.work', priority: 'batch', executor })
+    let last: DurablePromise<unknown> | undefined
+    const closing = [1, 2].map((n) =>
+      make(async () => {
+        await later(5)
+        if (n === 1) last = make(async () => 'last')
+        await provider.close()
+        return n
+      })
+    )
+    await provider.flush()
+    expect(await Promise.all([...closing, last])).toEqual([1, 2, 'last'])
   })
 
   it('does not write back an old row over a cancel()', async () => {

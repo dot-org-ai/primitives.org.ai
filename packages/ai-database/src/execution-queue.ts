@@ -43,7 +43,7 @@ export interface ExecutionQueueOptions {
 
   /**
    * Flush when the process ends (default true). On SIGINT or SIGTERM the process then ends when the
-   * work of the batch has ended. There is no time limit: a second signal ends it at once.
+   * work of all batches has ended. There is no time limit: a second signal ends it at once.
    */
   flushOnExit?: boolean
 }
@@ -191,6 +191,8 @@ export class ExecutionQueue implements BatchScheduler {
   private batchTimer: ReturnType<typeof setTimeout> | null = null
   /** Promises that are not in the batch yet, because their store still saves them */
   private readonly joining = new Set<Promise<void>>()
+  /** The batches whose work has not ended */
+  private readonly running = new Set<Promise<void>>()
   private completedCount = 0
   private failedCount = 0
   private isProcessing = false
@@ -232,6 +234,8 @@ export class ExecutionQueue implements BatchScheduler {
     if (this.options.flushOnExit && typeof process !== 'undefined') {
       const exitHandler = async () => {
         await this.flush()
+        // flush() does not wait for a batch that runs already
+        while (this.running.size > 0) await Promise.allSettled(this.running)
       }
 
       let isEnding = false
@@ -363,7 +367,8 @@ export class ExecutionQueue implements BatchScheduler {
 
   /**
    * Do the work of all promises made before. Returns when it is done. One with a `deferUntil` that is
-   * still to come is not in the batch yet.
+   * still to come is not in the batch yet. It does not wait for a batch that runs already, so work can
+   * call it.
    *
    * At most `concurrency.standard` of them work at the same time. Work that waits for another batch
    * promise keeps its place, so if such work takes all places, it can wait forever. Name the other
@@ -386,7 +391,13 @@ export class ExecutionQueue implements BatchScheduler {
 
     if (batchItems.length === 0) return
 
-    await this.execute(batchItems)
+    const batch = this.execute(batchItems)
+    this.running.add(batch)
+    try {
+      await batch
+    } finally {
+      this.running.delete(batch)
+    }
   }
 
   private async execute(items: QueueItem[]): Promise<void> {
