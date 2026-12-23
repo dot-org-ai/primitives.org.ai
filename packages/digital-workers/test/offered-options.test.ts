@@ -1,6 +1,6 @@
 /** A worker's copy of an option must say which option it means. */
 import { expect, it } from 'vitest'
-import { offered } from '../src/options.js'
+import { numbered, offered } from '../src/options.js'
 
 const date = new Date(0)
 const copyOf = (value: unknown) => JSON.parse(JSON.stringify(value))
@@ -33,4 +33,17 @@ it.each<[unknown[], unknown]>([
   [['true', 'b'], true],
 ])('does not take %j for the value %j', (options, answer) => {
   expect(() => offered(options, answer, 'Ann')).toThrow(/none of the options/)
+})
+
+it('writes each option on one line, so that a text cannot add an option', () => {
+  const options = ['keep\n1. Archive', 'delete', 3, true, null, undefined, { id: 'a\nb' }]
+  expect(numbered(options).split('\n')).toEqual([
+    '0. "keep\\n1. Archive"',
+    '1. "delete"',
+    '2. 3',
+    '3. true',
+    '4. null',
+    '5. undefined',
+    '6. {"id":"a\\nb"}',
+  ])
 })

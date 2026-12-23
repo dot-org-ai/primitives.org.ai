@@ -40,6 +40,7 @@ import {
   type ScopeOwners,
 } from 'digital-objects/scope'
 import { fits } from './answer-schema.js'
+import { numbered } from './options.js'
 import type { WorkerType } from './types.js'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
@@ -680,20 +681,15 @@ export class DigitalWorkersServiceCore extends RpcTarget {
       throw new Error('At least two options are required for a decision')
     }
 
-    // Format options for the prompt
-    const optionStrings = choices.map((opt, i) => {
-      if (typeof opt === 'string') {
-        return `${i}. ${opt}`
-      } else {
-        return `${i}. ${opt.label ?? opt.id ?? JSON.stringify(opt)}`
-      }
-    })
+    const labels = choices.map((opt) =>
+      typeof opt === 'string' ? opt : opt.label ?? opt.id ?? opt
+    )
 
     // Build prompt
     let prompt = `You are a decision-making assistant. Given the following options, choose the best one and explain your reasoning.
 
 Options:
-${optionStrings.join('\n')}
+${numbered(labels)}
 `
 
     if (context) {

@@ -1201,7 +1201,11 @@ function agentDispatcher(
           : undefined
       const opts = composeOptions()
       const { options } = input
-      const decision = options.every((option) => typeof option === 'string')
+      // A text with a line break or a bar could look like several options
+      const areWords = options.every(
+        (option) => typeof option === 'string' && !/[\r\n]| \| /.test(option)
+      )
+      const decision = areWords
         ? ((await runDecide<string>(options as string[], ctx, opts)) as T)
         : await runDecideByNumber(options, ctx, opts)
       return { decision, decidedBy: agentRef }
