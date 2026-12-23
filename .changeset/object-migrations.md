@@ -2,7 +2,7 @@
 'digital-objects': minor
 ---
 
-**Breaking:** `DO()` of `digital-objects` waits for each async migration before it starts the next one and records its version. It recorded the version at once, so a migration that failed later counted as done and never ran again.
+**Breaking:** `DO()` of `digital-objects` waits for each async migration before it starts the next one and records its version. It recorded the version at once, so a migration that failed later counted as done and never ran again. If that happened to you, run the migration again yourself.
 
 - `bind()` still returns at once. With an async migration, wait for the new `ready()` before you use the object. It rejects if a migration fails. Without an async migration, nothing changes: they are done when `bind()` returns, and it throws if one fails.
 - The first migration that fails stops the others. The version of each finished one is recorded, so the next start goes on with the one that failed, and does not repeat those before it.
