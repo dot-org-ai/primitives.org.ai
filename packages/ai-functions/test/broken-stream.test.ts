@@ -185,6 +185,30 @@ it.each(names.slice(2))('%s rejects its result with the same error', async (name
   await expect(Promise.resolve(stream.result)).rejects.toBe(error)
 })
 
+it.each([
+  [{ type: 'error', error: { message: 'Server error' } }, 'Server error'],
+  [{ type: 'overloaded_error' }, 'overloaded_error'],
+  [{ code: 7 }, 'unknown reason'],
+  [
+    {
+      get message() {
+        throw new Error('no message')
+      },
+      get status() {
+        throw new Error('no status')
+      },
+    },
+    'unknown reason',
+  ],
+  ['a text', 'a text'],
+  [undefined, 'unknown reason'],
+])('finds the message in an error of any form: %#', (cause, message) => {
+  const error = new BrokenStreamError(cause, 'Once')
+  expect(error.message).toBe(`The stream broke off: ${message}`)
+  expect(error.cause).toBe(cause)
+  expect(error.status).toBeUndefined()
+})
+
 it('leaves the other parts of the result of streamText() as they are', async () => {
   fixture.model = failing('error part and finish')
   const options = { model: fixture.model as never, prompt: 'Hi' }

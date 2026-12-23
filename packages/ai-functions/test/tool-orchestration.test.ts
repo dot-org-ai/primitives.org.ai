@@ -1078,5 +1078,8 @@ describe('AgenticLoop with an answer that was cut off', () => {
     const loop = new AgenticLoop({ tools: [], maxSteps: 3 })
     const result = await loop.run({ model: { generate }, prompt: 'A story' })
     expect(result.stopReason).toBe('length')
+    const events: unknown[] = []
+    for await (const event of loop.stream({ model: { generate }, prompt: 'Hi' })) events.push(event)
+    expect(events.at(-1)).toMatchObject({ type: 'end', stopReason: 'length' })
   })
 })

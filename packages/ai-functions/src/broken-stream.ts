@@ -4,11 +4,24 @@
  * @packageDocumentation
  */
 
-/** Providers send errors as plain objects too, such as `{ type, message }` */
+/** A field of an unknown value. A getter that throws counts as no field. */
+function fieldOf(value: unknown, key: string): unknown {
+  try {
+    return (value as Record<string, unknown> | null | undefined)?.[key]
+  } catch {
+    return undefined
+  }
+}
+
+/** Providers send errors as plain objects too: `{ type, message }`, or `{ type, error: { message } }` */
 function messageOf(cause: unknown): string {
-  const { message, type } = (cause ?? {}) as Record<string, unknown>
-  const text = message || type
-  if (typeof text === 'string') return text
+  const candidates = [
+    fieldOf(cause, 'message'),
+    fieldOf(fieldOf(cause, 'error'), 'message'),
+    fieldOf(cause, 'type'),
+  ]
+  const text = candidates.find((each) => typeof each === 'string' && each !== '')
+  if (text !== undefined) return text as string
   return cause && typeof cause !== 'object' ? String(cause) : 'unknown reason'
 }
 
@@ -23,7 +36,7 @@ export class BrokenStreamError extends Error {
     super(`The stream broke off: ${messageOf(cause)}`, { cause })
     this.name = 'BrokenStreamError'
     this.text = text
-    const { status, statusCode = status } = (cause ?? {}) as Record<string, unknown>
+    const statusCode = fieldOf(cause, 'statusCode') ?? fieldOf(cause, 'status')
     if (typeof statusCode === 'number') this.status = statusCode
   }
 }

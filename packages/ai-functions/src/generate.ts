@@ -122,7 +122,7 @@ function warnIfCutOff(result: End, options: GenerateOptions): void {
 /** Also what a stream looks like when its connection closed too early, but without an error */
 function warnIfNoReason({ finishReason, rawFinishReason }: End): void {
   if (finishReason !== 'other' || rawFinishReason !== undefined) return
-  console.warn('The provider did not say why the answer ended, so it may not be complete.')
+  console.warn('We do not know why the answer ended, so it may not be complete.')
 }
 
 /**
