@@ -2094,12 +2094,15 @@ function createSchemaOperations(
         throw wrapDatabaseError(error, 'create', typeName, entityId)
       }
 
+      // resolve() has found or created the others
+      const checked = (relation: PendingRelation): PendingRelation =>
+        supplied[relation.fieldName] == null ? { ...relation, isUnchecked: false } : relation
       await writeRelations(
         provider,
         typeName,
         entityId,
-        pendingRelations,
-        fuzzyPendingRelations,
+        pendingRelations.map(checked),
+        fuzzyPendingRelations.map(checked),
         '-'
       )
 

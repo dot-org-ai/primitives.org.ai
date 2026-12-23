@@ -2,6 +2,7 @@ import { matchedType, typesOfGivenIds } from '../dataloader.js'
 import { ValidationError } from '../errors.js'
 import type { ParsedEntity, ParsedField } from '../types.js'
 import type { PendingRelation } from './entity-operations.js'
+import { rememberReads } from './follow-ids.js'
 import type { DBProvider } from './provider.js'
 import { typesOfRecords } from './reference-ids.js'
 
@@ -111,6 +112,8 @@ export function refuseEmptyIds(entity: ParsedEntity | undefined, data: Row, befo
  * The relations of the ids that a new record was given for a `->` or `~>` field. For a union this also
  * sets the type of each id in `row`, which can name them already.
  *
+ * An id can belong to no record. writeRelations() looks, unless the search for the type has found it.
+ *
  * The one id of a record that does not exist yet gets no type, because a read finds it in any type of
  * the union once it exists. A `->` field then has no relation either.
  *
@@ -129,7 +132,8 @@ export async function relationsOfGivenIds(
   const wrong = ids.findIndex((id) => typeof id !== 'string' || id === '')
   if (wrong >= 0) throw wrongId(ids[wrong], fieldName, field, value)
   const ofRecords = typesOfRecords(value)
-  const types = await typesOfGivenIds(field, ids, get, {
+  const reader = rememberReads({ get })
+  const types = await typesOfGivenIds(field, ids, reader.get, {
     known: (index) =>
       ofRecords?.[index] ??
       matchedType(row, fieldName, field.unionTypes!, field.isArray ? index : undefined),
@@ -144,15 +148,18 @@ export async function relationsOfGivenIds(
     else delete row[`${fieldName}$matchedType`]
   }
 
+  const relationTo = (targetId: string, index: number): PendingRelation => {
+    const targetType = typeOf(index)
+    const isUnchecked = !reader.hasFound({ type: targetType, id: targetId })
+    return { fieldName, targetType, targetId, ...(isUnchecked && { isUnchecked }) }
+  }
   if (!isFuzzy) {
     if (!field.isArray && !types[0]) return []
-    return ids.map((targetId, index) => ({ fieldName, targetType: typeOf(index), targetId }))
+    return ids.map(relationTo)
   }
   const score = field.isArray ? undefined : (row[`${fieldName}$score`] as number | undefined)
   return ids.map((targetId, index) => ({
-    fieldName,
-    targetType: typeOf(index),
-    targetId,
+    ...relationTo(targetId, index),
     ...(score !== undefined && { similarity: score }),
     matchedType: typeOf(index),
   }))
