@@ -760,7 +760,8 @@ export class SlackTransport {
   /**
    * Get the transport handler for registration.
    *
-   * `threadId` is the `ts` of the message in Slack to answer to.
+   * `threadId` is the `ts` of the message in Slack to answer to. It takes one recipient, because the
+   * message is in one channel.
    *
    * With several recipients, each gets a message of its own. An approval or a question has the same
    * `requestId` for all of them. The result is a success if every message was sent, and has the
@@ -791,6 +792,13 @@ export class SlackTransport {
           success: false,
           transport: 'slack',
           error: `Not sent, because the threadId "${threadTs}" is not the ts of a Slack message`,
+        }
+      }
+      if (threadTs !== undefined && targets.length > 1) {
+        return {
+          success: false,
+          transport: 'slack',
+          error: 'Not sent, because a threadId belongs to one channel. Give one recipient with it.',
         }
       }
       const send = (to: string) => this.deliver(to, payload, requestId, threadTs)
