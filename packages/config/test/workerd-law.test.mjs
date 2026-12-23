@@ -144,11 +144,8 @@ test('next build starts no local runtime for the site, and next dev does', async
   })
 })
 
-test('the server for the storage of Workers tests keeps idle connections', async () => {
-  // Node.js closes a connection that is idle for some seconds. workerd cannot see that while a test
-  // computes, and uses the connection for the next change of the storage. That request is lost, and
-  // the test fails with "Network connection lost" or "Stack underflow". Newer versions of Miniflare
-  // keep the connections, and patches/ has that change for ours.
+/** The entry of each Miniflare that a runner of Workers tests has */
+function runnerMiniflares() {
   const runner = '@cloudflare/vitest-pool-workers'
   const paths = getPackageDirs().flatMap((dir) => {
     const { dependencies, devDependencies } = readJson(join(dir, 'package.json'))
@@ -158,7 +155,15 @@ test('the server for the storage of Workers tests keeps idle connections', async
     return [createRequire(manifest).resolve('miniflare')]
   })
   assert.ok(paths.length > 0)
-  for (const path of new Set(paths)) {
+  return new Set(paths)
+}
+
+test('the server for the storage of Workers tests keeps idle connections', async () => {
+  // Node.js closes a connection that is idle for some seconds. workerd cannot see that while a test
+  // computes, and uses the connection for the next change of the storage. That request is lost, and
+  // the test fails with "Network connection lost" or "Stack underflow". Newer versions of Miniflare
+  // keep the connections, and patches/ has that change for ours.
+  for (const path of runnerMiniflares()) {
     const contents = 'export default {}'
     const manifest = { mainModule: 'x.js', modules: { 'x.js': { type: 'esm', contents } } }
     const { version } = createRequire(path)('miniflare/package.json')
@@ -192,5 +197,67 @@ test('the server for the storage of Workers tests keeps idle connections', async
       { cwd: here('..') }
     )
     assert.equal(stdout.trim(), '0', path)
+  }
+})
+
+test('the modules of a Workers test take no local port each', async () => {
+  // A test file loads some 450 modules, and older versions of workerd open a connection for each.
+  // The closed connections keep their ports for 30 s on macOS, which has 16,384 of them. Newer
+  // versions use one connection, and patches/ gives our Miniflare a Unix socket for the modules.
+  const count = 20
+  const imports = Array.from({ length: count }, (_, i) => `import '/m${i}.mjs'`).join('\n')
+  const contents = `${imports}\nexport default { fetch: () => new Response('ok') }`
+  for (const path of runnerMiniflares()) {
+    const { version } = createRequire(path)('miniflare/package.json')
+    const worker = version.startsWith('5.')
+      ? {
+          config: {
+            type: 'worker',
+            name: 'x',
+            compatibilityDate: '2025-01-20',
+            manifest: { mainModule: 'x.mjs', modules: { 'x.mjs': { type: 'esm', contents } } },
+          },
+          dev: { useModuleFallbackService: true },
+        }
+      : {
+          name: 'x',
+          compatibilityDate: '2025-01-20',
+          modules: [{ type: 'ESModule', path: '/x.mjs', contents }],
+          modulesRoot: '/',
+          unsafeUseModuleFallbackService: true,
+        }
+    // In a process of its own, because it watches each server that Miniflare makes
+    const script = `
+      import http from 'node:http'
+      import { createRequire } from 'node:module'
+      let modules = 0
+      let ports = 0
+      const { createServer } = http
+      http.createServer = (...args) =>
+        createServer(...args).on('connection', (socket) => {
+          if (socket.remotePort) ports++
+        })
+      const { Miniflare, Response } = createRequire(import.meta.url)(${JSON.stringify(path)})
+      const runtime = new Miniflare({
+        workers: [${JSON.stringify(worker)}],
+        unsafeModuleFallbackService(request) {
+          modules++
+          const name = new URL(request.url).searchParams.get('specifier').slice(1)
+          return Response.json({ name, esModule: 'export {}' })
+        },
+      })
+      const response = await runtime.dispatchFetch('http://localhost')
+      console.log(JSON.stringify({ text: await response.text(), modules, ports }))
+      await runtime.dispose()
+    `
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      { cwd: here('..'), timeout: 60_000 }
+    )
+    const { text, modules, ports } = JSON.parse(stdout)
+    assert.equal(text, 'ok', path)
+    assert.equal(modules, count, path)
+    assert.ok(ports <= 3, `${ports} connections for ${count} modules: ${path}`)
   }
 })
