@@ -1,5 +1,5 @@
 ---
-"ai-database": minor
+'ai-database': minor
 ---
 
 `db.on('Post.created', handler)` works. It took any name, but called the handler only for `draft` and `resolve`. All other names now go to the events of the store, as with `events.on()`.

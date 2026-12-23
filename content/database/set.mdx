@@ -3,7 +3,7 @@ title: set
 description: Set entity data by ID
 ---
 
-Set entity data directly by ID. Creates if doesn't exist, updates if it does.
+Set entity data directly by ID. Creates if doesn't exist, replaces if it does.
 
 ## Import
 
@@ -32,11 +32,11 @@ await db.set('Config', 'theme', {
   value: { mode: 'dark', accent: 'blue' },
 })
 
-// Replaces the value of each field that you give
+// Replaces entire entity if exists
 await db.set('Config', 'theme', {
+  key: 'theme',
   value: { mode: 'light' },  // previous value replaced
 })
-// `key` is still 'theme'
 ```
 
 ## vs create/update/upsert
@@ -46,14 +46,18 @@ await db.set('Config', 'theme', {
 | `create` | Fails if exists |
 | `update` | Fails if doesn't exist |
 | `upsert` | Creates, or updates the given fields |
-| `set` | As `upsert`, but takes the type as a string and does not check the fields |
-
-Not supported yet: `set()` does not remove the fields that you leave out. To replace a whole record, delete it first:
+| `set` | Always replaces entirely |
 
 ```typescript
-await db.Config.delete('theme')
+// set replaces the entire entity
 await db.set('Config', 'theme', { key: 'theme' })
+// `value` is gone
+
+// update and upsert keep the other fields
+await db.Config.update('theme', { key: 'dark-theme' })
 ```
+
+`$id`, `$type`, `createdAt` and `updatedAt` are not yours to set, so they stay. TypeScript does not check the fields that you pass to `set()`.
 
 ## Use Cases
 
@@ -91,6 +95,6 @@ With the memory provider, set emits `{Type}.created` or `{Type}.updated`:
 await db.set('Config', 'new-key', { key: 'new-key' })
 // Emits: Config.created (if new)
 
-await db.set('Config', 'new-key', { value: { on: true } })
+await db.set('Config', 'new-key', { key: 'new-key', value: { on: true } })
 // Emits: Config.updated (if exists)
 ```

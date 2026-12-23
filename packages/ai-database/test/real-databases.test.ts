@@ -52,6 +52,7 @@ import {
 } from './relations-of-two-types.js'
 import { refusesHandlers } from './db-on.js'
 import { storesCopiesOfRecords } from './record-copies.js'
+import { replacesRecords } from './replaces-records.js'
 import { findsRelationsOfOlderVersions, storesRelationsOnce } from './repeated-cascade.js'
 import { sortsRecords } from './sort-order.js'
 
@@ -108,6 +109,7 @@ function createQueryParitySuite(
 ) {
   it('stores the relations of a repeated cascade once', () => storesRelationsOnce(open()), 60_000)
   it('refuses a handler of db.on(), because it has no events', () => refusesHandlers(open()))
+  it('replaces a record with db.set()', () => replacesRecords(open()), 60_000)
   it('commits many actions with an id once', async () => {
     const actions = Array.from({ length: 1000 }, (_, n) => ({
       id: `${'i'.repeat(200)}${n}`,

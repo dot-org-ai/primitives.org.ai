@@ -59,16 +59,17 @@ For `digital-objects`, `ai-database`, `digital-workers`, `human-in-the-loop`.
 
 Skip this step if you only use the classes of the packages.
 
-| Package             | If you implement        | Add                                                                                                                       |
-| ------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `digital-objects`   | `DigitalObjectsAPI`     | `put()`, `exportPage()`, `getNoun()`, `getVerb()`, `listNouns()`, `listVerbs()` and `deleteAction()`                      |
-| `digital-objects`   | a bucket for the WAL    | `list()`                                                                                                                  |
-| `ai-database`       | `ClickHouseHttpFetcher` | Send each entry of the new third argument, `params`, as the URL parameter `param_<name>`                                  |
-| `ai-database`       | `PgExecutor`            | Return the rows of `INSERT ... RETURNING`                                                                                 |
-| `ai-database`       | a provider              | Store each record under the id that it is given                                                                           |
-| `digital-workers`   | `HumanRequestStore`     | `updatePending()`, if several processes share the store. Raise `storeTimeoutMs` if a call can take longer than 30 seconds |
-| `human-in-the-loop` | `HumanStore`            | Set `completedAt` with each decision, and refuse a decision after the deadline                                            |
-| `human-in-the-loop` | `LifecycleStore`        | `claim()`                                                                                                                 |
+| Package             | If you implement                         | Add                                                                                                                                                                                                     |
+| ------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `digital-objects`   | `DigitalObjectsAPI`                      | `put()`, `exportPage()`, `getNoun()`, `getVerb()`, `listNouns()`, `listVerbs()` and `deleteAction()`                                                                                                    |
+| `digital-objects`   | a bucket for the WAL                     | `list()`                                                                                                                                                                                                |
+| `ai-database`       | `ClickHouseHttpFetcher`                  | Send each entry of the new third argument, `params`, as the URL parameter `param_<name>`                                                                                                                |
+| `ai-database`       | `PgExecutor`                             | Return the rows of `INSERT ... RETURNING`                                                                                                                                                               |
+| `ai-database`       | `recordAction()` without `commitBatch()` | **Next:** Store the `id` that `generateCascade()` gives for a relation, and throw an error with "already exists" if you have that `id`. Otherwise a cascade that runs again records its relations twice |
+| `ai-database`       | a provider                               | Store each record under the id that it is given                                                                                                                                                         |
+| `digital-workers`   | `HumanRequestStore`                      | `updatePending()`, if several processes share the store. Raise `storeTimeoutMs` if a call can take longer than 30 seconds                                                                               |
+| `human-in-the-loop` | `HumanStore`                             | Set `completedAt` with each decision, and refuse a decision after the deadline                                                                                                                          |
+| `human-in-the-loop` | `LifecycleStore`                         | `claim()`                                                                                                                                                                                               |
 
 ### Step 4: Variables and bindings of the Workers that you deploy
 
@@ -393,6 +394,7 @@ Except for `allowNetwork`, these calls are for code in the sandbox with `sdk`.
 | `.list().forEach(` with `where`, `orderBy`, `order`, `limit` or `offset` | **Next:** It throws. It ignored them and called your function for every entity. Use `db.Lead.list({ where })` or `db.Lead.forEach({ where }, …)`.                                                                                                                 |
 | `analyticsQuery(` of ClickHouse with parameters                          | **Next:** It throws. Put them in the SQL.                                                                                                                                                                                                                         |
 | an empty text as an id in `create(`                                      | **Next:** It throws for a single `->` field too. Leave the field out.                                                                                                                                                                                             |
+| `db.set(`                                                                | **Next:** It removes the fields that you leave out, as documented. To keep them, use `db.Lead.update()` or `db.Lead.upsert()`.                                                                                                                                    |
 | `db.on(`, `events.on(`                                                   | **Next:** They throw if the store has no events, such as Postgres, ClickHouse and `DOSqliteAdapter`. The handler never ran there. Call your code after the write.                                                                                                 |
 
 ### digital-objects

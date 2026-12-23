@@ -187,6 +187,7 @@ import {
 } from './schema/cascade.js'
 import { generateId, recordWrites } from './schema/recorded-writes.js'
 import { withReferenceIds } from './schema/reference-ids.js'
+import { replaceEntity } from './schema/replace.js'
 import { upsertEntity } from './schema/upsert.js'
 
 // Import entity operation factories for internal use
@@ -1076,7 +1077,7 @@ export type TypedDB<TSchema extends DatabaseSchema> = {
     callback: (entity: unknown) => void | Promise<void>
   ): Promise<void>
 
-  /** Set entity data by ID (creates or replaces) */
+  /** Set entity data by ID (creates or replaces). A field that `data` leaves out is removed. */
   set(type: string, id: string, data: Record<string, unknown>): Promise<unknown>
 
   /**
@@ -1530,7 +1531,7 @@ export function DB<TSchema extends DatabaseSchema>(
     async set(type: string, id: string, data: Record<string, unknown>) {
       const entity = parsedSchema.entities.get(type)
       const stored = withReferenceIds(entity, data)
-      return upsertEntity(await getProvider(), type, id, stored, entity)
+      return replaceEntity(await getProvider(), type, id, stored, entity)
     },
 
     async generate(options: GenerateOptions) {

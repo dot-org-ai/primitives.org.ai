@@ -8,6 +8,7 @@ import { filtersActions } from '../action-filters.js'
 import { linksEqualText } from '../exact-references.js'
 import { refusesHandlers } from '../db-on.js'
 import { storesCopiesOfRecords } from '../record-copies.js'
+import { replacesRecords } from '../replaces-records.js'
 import {
   acceptsTheWrongType,
   findsRelationsWithTheWrongType,
@@ -46,6 +47,8 @@ it('search() filters before it applies offset and limit', async () => {
 it('sorts as every provider does', () => sortsRecords(open()))
 
 it('refuses a handler of db.on(), because it has no events', () => refusesHandlers(open()))
+
+it('replaces a record with db.set()', () => replacesRecords(open()), 60_000)
 
 it('stores copies of records', () => storesCopiesOfRecords(open()), 60_000)
 
