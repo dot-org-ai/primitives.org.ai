@@ -124,6 +124,7 @@ Every package under `packages/` has an [executable contract](./verification/READ
 ## Documentation
 
 - [Getting Started](./docs/getting-started.md)
+- [Upgrading from 2.4.0](./UPGRADING.md)
 - [Examples](./examples)
 
 ## Installation

@@ -1,0 +1,431 @@
+# From 2.4.0 to this release
+
+This guide is for you if you use version 2.4.0 of these packages from npm.
+It has the steps in order: before the update, deploying, after the update, and what to search your code for.
+Each step names the packages that it concerns. The changelog of each package has the details.
+
+Update all packages from this repository at the same time.
+
+## Which steps concern you
+
+| You use                            | Steps                                                                                                                                                                                  | Search your code                              |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `ai-functions`                     | [1](#step-1-node-22-and-the-sandbox), [12](#step-12-costs-and-limits)                                                                                                                  | [ai-functions](#ai-functions)                 |
+| `ai-evaluate`                      | [1](#step-1-node-22-and-the-sandbox)                                                                                                                                                   | [ai-evaluate](#ai-evaluate)                   |
+| `ai-database`                      | [3](#step-3-your-own-implementations), [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [7](#step-7-servers-first-then-clients), [11](#step-11-damaged-references)  | [ai-database](#ai-database)                   |
+| `digital-objects`                  | [3](#step-3-your-own-implementations), [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [7](#step-7-servers-first-then-clients) to [9](#step-9-the-write-ahead-log) | [digital-objects](#digital-objects)           |
+| `ai-workflows`                     | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [12](#step-12-costs-and-limits)                                                                                    | [ai-workflows](#ai-workflows-and-ai-props)    |
+| `ai-props`                         | [12](#step-12-costs-and-limits)                                                                                                                                                        | [ai-props](#ai-workflows-and-ai-props)        |
+| `digital-tasks`                    | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [7](#step-7-servers-first-then-clients), [12](#step-12-costs-and-limits)                                           | [digital-tasks](#digital-tasks)               |
+| `digital-workers`                  | [3](#step-3-your-own-implementations) to [6](#step-6-several-customers-in-one-process), [10](#step-10-requests-that-are-still-open), [12](#step-12-costs-and-limits)                   | [digital-workers](#digital-workers)           |
+| `human-in-the-loop`                | [3](#step-3-your-own-implementations) to [5](#step-5-approvals), [10](#step-10-requests-that-are-still-open)                                                                           | [human-in-the-loop](#human-in-the-loop)       |
+| `autonomous-agents`                | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy), [12](#step-12-costs-and-limits)                                                                                    | [autonomous-agents](#autonomous-agents)       |
+| `digital-products`                 | [4](#step-4-variables-and-bindings-of-the-workers-that-you-deploy)                                                                                                                     | nothing                                       |
+| `business-as-code`                 | [2](#step-2-workflow-conditions)                                                                                                                                                       | [business-as-code](#business-as-code)         |
+| `services-as-software`             | [12](#step-12-costs-and-limits)                                                                                                                                                        | [services-as-software](#services-as-software) |
+| `digital-tools`                    | none                                                                                                                                                                                   | [digital-tools](#digital-tools)               |
+| `@org.ai/types`, `language-models` | none                                                                                                                                                                                   | [Types and model data](#types-and-model-data) |
+
+`ai-primitives` installs most of these packages. Follow the rows of those that you use through it.
+Steps 4 and 7 concern you only if you deploy a Worker or Durable Object from these packages.
+
+## Before the update
+
+### Step 1: Node 22 and the sandbox
+
+For `ai-evaluate`, and `ai-functions` if you run generated code.
+
+`ai-evaluate` has a new major version. Follow its [migration guide](./packages/ai-evaluate/MIGRATION.md). In short:
+
+- Use Node 22 or later. In Node, `ai-functions` also needs this to run generated code.
+- In your Wrangler configuration, rename the `worker_loaders` binding `LOADER` to `loader`, and the service binding `TEST` to `test`.
+- If you pass a list to `fetch`, or use `outboundRpc`, add `export { OutboundGateway } from 'ai-evaluate/worker'` to your Worker and set `compatibility_date` to `2025-11-17` or later.
+- If your Worker uses `createReplSession()`, it also needs `SandboxHost`, with a Durable Object binding and a migration.
+- `env` takes only strings. Put other values in `bindings`.
+- Each call gets a new isolate. If your code needs the state of an earlier call, pass `isolation: 'cached'`.
+
+### Step 2: Workflow conditions
+
+For `business-as-code`.
+
+Check the conditions that you pass to `evaluateCondition()`. **Some that never fired may start to**: those that begin with a path, such as `customer.plan === "pro"`, and those with braces, such as `{{customer.plan}} == "pro"`.
+Arithmetic, function calls, brackets such as `items[0]`, and an empty condition now throw a `SyntaxError`.
+
+### Step 3: Your own implementations
+
+For `digital-objects`, `ai-database`, `digital-workers`, `human-in-the-loop`.
+
+Skip this step if you only use the classes of the packages.
+
+| Package             | If you implement        | Add                                                                                                                       |
+| ------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `digital-objects`   | `DigitalObjectsAPI`     | `put()`, `exportPage()`, `getNoun()`, `getVerb()`, `listNouns()`, `listVerbs()` and `deleteAction()`                      |
+| `digital-objects`   | a bucket for the WAL    | `list()`                                                                                                                  |
+| `ai-database`       | `ClickHouseHttpFetcher` | Send each entry of the new third argument, `params`, as the URL parameter `param_<name>`                                  |
+| `ai-database`       | `PgExecutor`            | Return the rows of `INSERT ... RETURNING`                                                                                 |
+| `ai-database`       | a provider              | Store each record under the id that it is given                                                                           |
+| `digital-workers`   | `HumanRequestStore`     | `updatePending()`, if several processes share the store. Raise `storeTimeoutMs` if a call can take longer than 30 seconds |
+| `human-in-the-loop` | `HumanStore`            | Set `completedAt` with each decision, and refuse a decision after the deadline                                            |
+| `human-in-the-loop` | `LifecycleStore`        | `claim()`                                                                                                                 |
+
+### Step 4: Variables and bindings of the Workers that you deploy
+
+Each Worker now serves only the data that its configuration names. Until you set the variable, it refuses every call.
+
+**One namespace.** Set the variable to the name that your callers use, or to `default` if they send none. No data moves.
+
+| Package           | Worker                                      | Variable             |
+| ----------------- | ------------------------------------------- | -------------------- |
+| `digital-objects` | the handler of `NS`, `DigitalObjectsWorker` | `NS_NAMESPACE`       |
+| `ai-database`     | `DatabaseService`                           | `DATABASE_NAMESPACE` |
+
+`NS` needs `new_sqlite_classes` in its migration. If yours has `new_classes`, `NS` never stored anything. See the note in the [changelog](./packages/digital-objects/CHANGELOG.md) before you change it.
+
+**One scope.** Set the variable, bind the class, export it from your Worker and add a migration with `new_sqlite_classes`:
+
+| Package             | Variable             | Binding                 | Class                                      |
+| ------------------- | -------------------- | ----------------------- | ------------------------------------------ |
+| `ai-workflows`      | `WORKFLOW_SCOPE`     | `WORKFLOW_STATE`        | `WorkflowStateDO`                          |
+| `autonomous-agents` | `AGENT_SCOPE`        | `AGENT_STATE`           | `AgentStateDO`                             |
+| `digital-workers`   | `WORKER_SCOPE`       | `WORKER_STATE`          | `WorkerStateDO`                            |
+| `digital-products`  | `PRODUCT_SCOPE`      | `PRODUCT_CATALOG`       | `ProductCatalogDO`                         |
+| `human-in-the-loop` | `HUMAN_REVIEW_SCOPE` | `HUMAN_REVIEW_STATE`    | `HumanReviewStateDO`                       |
+| `digital-tasks`     | `TASK_SCOPE`         | `TASK_STATE`, as before | `TaskStateDO`, as before: no new migration |
+
+For example, for `ai-workflows`:
+
+```ts
+export { WorkflowService as default, WorkflowStateDO } from 'ai-workflows/worker'
+```
+
+```jsonc
+// wrangler.jsonc
+"durable_objects": { "bindings": [{ "name": "WORKFLOW_STATE", "class_name": "WorkflowStateDO" }] },
+// If your Worker has migrations already, add this one after them, with a new tag
+"migrations": [{ "tag": "v1", "new_sqlite_classes": ["WorkflowStateDO"] }],
+"vars": {
+  "WORKFLOW_SCOPE": { "tenant": "acme", "env": "live", "ns": "shop", "branch": "main", "variant": "control" }
+}
+```
+
+- **What was only in memory is gone after the deployment**, as after every restart before: workflows, agents, workers, messages, products and reviews. From now on it is stored.
+- **`digital-tasks`: tasks that exist.** Set `TASK_GLOBAL_SCOPE` too. With one tenant, give it the same value as `TASK_SCOPE`, and no data moves. With several tenants, follow the [README](./packages/digital-tasks/README.md#upgrading-a-deployment-that-has-tasks).
+- **Several tenants or namespaces.** Identify each caller in your own Worker, and give each one a grant, `{ namespace, authorize }` or `{ scope, authorize }`. Never take the namespace or scope from the request. The README of each package has an example.
+- **Calls over a service binding.** Use `env.SERVICE.open()`. `env.SERVICE.connect()` does not work there.
+
+### Step 5: Approvals
+
+For `digital-workers`, `human-in-the-loop`.
+
+- **Email replies** decide nothing until you pass `verifiedDomain` to `handleWebhook()`. Set it to the domain in From, and only when your mail provider reports that the message passed DMARC.
+- **Approvals in a Slack channel, or by email to a group address**, need `responders`: the Slack user IDs or email addresses of those who may decide.
+- **Slack clicks:** pass them to `handleSlackWebhook()`, which checks the signature and who clicked.
+- **`approve()` and `ask()`** return before the person answers. Look at `pending` first:
+
+  ```ts
+  const result = await approve('Deploy to production', manager, { via: 'slack' })
+  if (result.pending) {
+    // Nobody has decided. `approved` is false, but this is not a refusal.
+  } else if (result.approved) {
+    await deploy()
+  }
+  ```
+
+- **`byDefault: true`** means that nobody decided and the answer is your default. Check it where only the decision of a person counts.
+- **`human-in-the-loop`:** pass `{ respondedBy }` as the third argument of `completeRequest()` and `rejectRequest()`. Without it, somebody who was asked before an escalation can still answer.
+- **`FallbackChain.executeWithFallback()`** needs your function `ask`, which asks the person and returns the answer.
+
+### Step 6: Several customers in one process
+
+For `digital-workers`.
+
+Pass `transports` with every call, such as `notify(target, message, { transports })`. Without it nothing fails, but **messages can go out through the Slack or email account of another customer**. The [README](./packages/digital-workers/README.md#transports-for-several-customers) shows how to make a set for each customer.
+
+## Deploying
+
+### Step 7: Servers first, then clients
+
+For `digital-objects`, `ai-database`, `digital-tasks`.
+
+This also concerns `ai-functions` and `ai-workflows` if they store their data in `NS`.
+
+First go through [Search your code](#search-your-code), because many calls now throw. Then deploy in this order:
+
+1. **The Workers that host `NS`, `DigitalObjectsWorker` and `DatabaseDO`.** With an older server, a new client fails or can leave out matches without an error.
+2. **The Workers that replay the WAL** of `digital-objects`, before those that write to it. An older version skips the new entries.
+3. **All clients, soon after.** An old client of the new `DigitalObjectsWorker` gets a `ConflictError` where `create()` or an import replaced a thing before.
+
+- **`digital-tasks`:** stop what creates tasks, deploy to 100% at once and go on when no old instance is left. A task that the old version stores during a gradual deployment can stay hidden.
+- **To go back with `DatabaseDO`,** use the reverse order: first the clients, then the Worker with `DatabaseDO`.
+- **Lists that somebody reads in pages with `orderBy` and `offset`:** start again after the deployment, because the order has changed.
+
+## After the update
+
+### Step 8: New verbs, backups and snapshots
+
+For `digital-objects`.
+
+**Backups that you made with 2.4.0 can be incomplete**: they hold only the first 100 things of each noun and the first 100 actions. When servers and clients are updated:
+
+1. Define your verbs again if they have a `frame`, a `source` or the `canonical` flag. `NS` did not store these.
+2. Make new backups with `exportJSONL()` or `exportToR2()`, and a new snapshot with `createSnapshot()`. Keep the old ones until you have checked the new ones.
+
+### Step 9: The write-ahead log
+
+For `digital-objects`, if you call `appendWAL()`.
+
+- Add the ID of the action to each `perform` entry. Without it, a replay can perform the action twice.
+- Log each `deleteAction()` and `unrelate()`. Without the entry, a replay brings the action back.
+
+```ts
+const { id, verb, subject, object, data } = await provider.perform('like', 'user1', 'post1')
+await appendWAL(r2, namespace, {
+  type: 'perform',
+  id,
+  verb,
+  subject,
+  object,
+  data,
+  timestamp: Date.now(),
+})
+
+await provider.deleteAction(id)
+await appendWAL(r2, namespace, {
+  type: 'deleteAction',
+  id,
+  verb,
+  subject,
+  object,
+  data,
+  timestamp: Date.now(),
+})
+```
+
+For `unrelate()`, the entry is `{ type: 'unrelate', subject, verb, object, timestamp }`.
+`compactWAL()` deletes nothing until there is a snapshot from this release.
+
+### Step 10: Requests that are still open
+
+For `digital-workers`, `human-in-the-loop`.
+
+- **`digital-workers`:** send approvals again that went to a Slack channel without `responders`. Nobody can decide them now.
+- **`human-in-the-loop`:** escalate requests with a `timeout` again if they were escalated before the update. Their time runs from their creation and has usually passed.
+
+### Step 11: Damaged references
+
+For `ai-database`.
+
+If your code saved a copy of a record, such as `db.Job.update(id, { ...job, title: 'New' })`, version 2.4.0 stored `{}` in place of the ids of its references. This release saves such copies correctly, but does not repair what is stored. A damaged field reads as `null`. A damaged list is empty, or throws a `ValidationError` when you await it.
+
+**1. Find them.** `schema` is your schema, and `provider` is the one that you pass to `setProvider()`:
+
+```ts
+import { parseSchema } from 'ai-database'
+
+for (const [type, { fields }] of parseSchema(schema).entities) {
+  for (const record of await provider.list(type)) {
+    for (const [name, field] of fields) {
+      if (!field.isRelation || field.operator === '<-') continue
+      const values = [record[name]].flat()
+      if (!values.some((value) => value && typeof value === 'object')) continue
+
+      const id = record.$id as string
+      const related = await provider.related(type, id, name)
+      console.log(
+        type,
+        id,
+        name,
+        'ids:',
+        related.map((other) => other.$id)
+      )
+    }
+  }
+}
+```
+
+**2. Get the ids.** The script prints those that the relations still have, as they were when the record was created. That works for `~>` fields and for `->` lists. If it prints none, or the reference changed later, look in:
+
+- the `<Type>.created` event of the record, if your provider keeps events
+- with `DatabaseDO`, the update event that did the damage. `GET /events?event=Job.updated&object=Job/<id>` lists them, and `previousData` has all ids
+- a backup
+
+**3. Repair them** with the ids. A list needs all of them, and a field that never had one gets `undefined`:
+
+```ts
+await db.Job.update('job1', { team: 'team1', tags: ['tag1', 'tag2'] })
+```
+
+Then run the script again. It prints nothing when all is repaired.
+
+### Step 12: Costs and limits
+
+For the packages below.
+
+- **`ai-functions`: budgets.** `maxCost` now uses the real price of nearly every model. Many counted $1 and $3 per million tokens before, so a budget can stop earlier or later. Set `customPricing` for a price of your own.
+- **`ai-functions`: `maxSteps`** now has an effect, so there can be more model calls. Use `totalUsage` for costs, because `usage` has only the last call.
+- **`ai-workflows`, `ai-props`: retries of a cascade.** A tier that fails is now called once. If it should be tried again, set the number:
+
+  ```ts
+  tierConfig: {
+    generative: { retries: { limit: 5, delay: 10_000, backoff: 'exponential' } },
+  }
+  ```
+
+- **`ai-workflows`:** `tierConfig.<tier>.timeout` of a cascade was ignored and now applies.
+- **`services-as-software`:** the costs in `cost-incurred` events change, because they use real prices and count every model call of an `Agentic` step.
+- **`digital-workers`, `digital-tasks`, `autonomous-agents` on Workers AI:** the services use another model, because Cloudflare stopped the old one. Its output costs 2.7 times as much. `WORKERS_AI_MODEL` chooses another.
+
+## Search your code
+
+Many functions reported a success or an answer that did not exist. They now throw, or say so in the result.
+
+### ai-functions
+
+| Search for                            | Now                                                                                                                                                                                                                    |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maxTokens`                           | It limits the answer, including the thinking of the model. An answer that is cut off throws `OutputLimitError`; `generateText()` and `streamText()` return it with a `finishReason`. Raise the number or leave it out. |
+| `maxSteps`                            | The model goes on after a tool call, up to that many calls.                                                                                                                                                            |
+| `read(`, `browse(`                    | They throw. Fetch the page yourself and pass its text.                                                                                                                                                                 |
+| `ask`, `approve`, `review`            | They only write the request and always return `pending: true`. `if (await approve(…))` is always true. For a real answer, use `digital-workers` or `human-in-the-loop`.                                                |
+| `decide`                              | It throws when the model chooses none of the options.                                                                                                                                                                  |
+| `.map(` and batches                   | `.map()` throws when one request fails. The error has the other `results`. A batch result that is cut off has the status `failed`.                                                                                     |
+| `${…}` with a field of another answer | It throws if the answer does not have the field.                                                                                                                                                                       |
+| `parseTemplate`, `withTemplate`       | They throw for a promise. Await it first.                                                                                                                                                                              |
+| `getToolsForSDK`                      | Its keys are names that providers accept, such as `web_search` for `web.search`.                                                                                                                                       |
+| `continueOnError: false`              | It now ends the loop after a tool fails.                                                                                                                                                                               |
+
+### ai-evaluate
+
+These calls are for code in the sandbox with `sdk`.
+
+| Search for                                         | Now                                                                                                                                |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `sdk: true`                                        | `ai`, and `db.search({ semantic: true })`, throw without `sdk: { aiGatewayUrl }`. They made up answers.                            |
+| `aiGatewayUrl`                                     | It must be an http(s) URL. Otherwise the result has `success: false`.                                                              |
+| `ai` and its methods                               | They throw when the gateway fails, or gives no usable answer or only a part of one. Catch this where you accepted an empty answer. |
+| `ai.classify(`                                     | It takes only a whole label, and throws when none or more than one fits. It no longer returns `confidence`.                        |
+| `ai.extract(`                                      | It throws when the answer is not JSON, or has more than one block of JSON.                                                         |
+| `db.generate(`, `generate: true`, `actor(…).send(` | They always throw.                                                                                                                 |
+| `getDomainCheckCode`                               | It is gone. Use the `fetch` option.                                                                                                |
+
+### ai-database
+
+| Search for                                                               | Now                                                                                                                                                   |
+| ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| code that runs without a model                                           | `create()` and queries reject with `AIGenerationError`. They stored placeholder text. To keep that, call `configureAIGeneration({ enabled: false })`. |
+| `stopOnError`, `onError`                                                 | `stopOnError` is `true` by default.                                                                                                                   |
+| `new DatabaseServiceCore(`                                               | It takes `{ namespace }`. Await `on()`, `clear()` and `setEmbeddingsConfig()`.                                                                        |
+| `createWorkerProvider(`, `createBasicWorkerProvider(`                    | They throw for a `namespace`. Pass it to `open()`.                                                                                                    |
+| `list(`, `search(`, `queryActions(`                                      | Without `limit` you get every match, on every provider. `limit: 0` gives none, and a negative one throws.                                             |
+| `create(` with an id, on Postgres or ClickHouse                          | It throws if the id exists. Use `upsert()`.                                                                                                           |
+| `update(` with `undefined`                                               | It removes the field. Use `null` to keep the field empty.                                                                                             |
+| fields named `__proto__`, or `constructor` or `prototype` with an object | They are refused. Rename them.                                                                                                                        |
+| `orderBy`                                                                | Records without the field come last, or first with `desc`.                                                                                            |
+| `where` with `true` or `false`, on `DatabaseDO`                          | They no longer match `1` and `0`. A filter that the object cannot read gets status 400.                                                               |
+| `~>` references                                                          | Without semantic search, they link a record with the same name in place of a new one. Use `->` to always get a new one.                               |
+
+### digital-objects
+
+| Search for                                                   | Now                                                                                                                          |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `create(` with an id                                         | It throws a `ConflictError` if the id exists. Use `update()` to change a thing or `put()` to replace it. An empty id throws. |
+| `find(`, and `list(` or `search(` of the ai-database adapter | They return every match, not the first 100. Set a `limit` with `list()` if you want fewer.                                   |
+| `unrelate(`                                                  | An empty or missing value no longer means "any".                                                                             |
+| `switch` over the status of an action                        | There is a new status, `refused`.                                                                                            |
+| `SQLITE_TOOBIG`                                              | The error for data that is too large has another text.                                                                       |
+| the `STORAGE` binding                                        | The Worker no longer needs the bucket `digital-objects-storage`.                                                             |
+
+### ai-workflows and ai-props
+
+| Search for                                                                                     | Now                                                                                                                                   |
+| ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `sendGlobal`, `registerGlobalEvent`, `registerGlobalSchedule` and the other `…Global…` methods | They are gone. Use `send`, `on` and `every` of `ai-workflows`. For all workflows of a scope of the hosted service, use `emitToAll()`. |
+| `new WorkflowServiceCore(`                                                                     | Each instance has its own workflows. Keep one if several parts of your code share them.                                               |
+| `createWithSetup`, `registerWorkflow`, `createTestContext` on the hosted service               | They are gone there. Use `createFromDefinition()`.                                                                                    |
+| `registerWorkflow(` with `.at()`, `.timezone()` or `.every(n)`                                 | The schedule now runs at the time that it says. One that cannot be kept throws.                                                       |
+| `ctx.ai`, `requestHumanReview` in a cascade                                                    | The tier fails without an AI binding or a handler. Pass `ai` and `humanReviewHandler` to `run()`.                                     |
+| `sleep('30s')`, `waitForEvent(…, 0)`                                                           | Short forms now wait as long as they say, and 0 ends at once. An instance that is running can repeat such a sleep.                    |
+| `validate(` of a `DurableGraph`                                                                | It throws for a cycle.                                                                                                                |
+| `export const metadata` in MDX (`ai-props`)                                                    | Only plain values are allowed, not `new Date()`.                                                                                      |
+
+### digital-tasks
+
+| Search for                                                                                         | Now                                                                                       |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `new TaskServiceCore(`                                                                             | It needs a grant as the second argument.                                                  |
+| `executeWithAI(`                                                                                   | The task fails when the model is not available, or gives no answer or only a part of one. |
+| `complete(`, `fail(`, `updateProgress(` from another connection than the one that started the task | Pass `{ attempt }`.                                                                       |
+
+### digital-workers
+
+| Search for                                                | Now                                                                                                           |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `withWorkers`, `registerWorkerActions`                    | They are gone. Use `createDollar({ workflow }).extend(workers)`, with `createDollar` from `business-as-code`. |
+| `notify(`                                                 | Without a transport it returns `sent: false`. In the worker service it throws.                                |
+| `notify.schedule(`, `browse(`                             | They throw.                                                                                                   |
+| `via:`                                                    | `ask()` and `approve()` use only these channels, and throw if the person has no contact for them.             |
+| `$.notify`, `$.ask`, `$.approve`, `$.decide`, `Worker.do` | They now really send, ask and decide. They throw when no transport reaches the target.                        |
+| `approve.any(`, `approve.all(`                            | `approve.any()` returns the first approval, not the first answer. Both throw for an empty list.               |
+| `approve.withDeadline(`                                   | It throws a `TimeoutError` after the deadline. Catch it.                                                      |
+| `image(`, `video(`                                        | Set `IMAGE_GATEWAY_URL` or `VIDEO_GATEWAY_URL`. `image()` throws without one, and `video()` returns `failed`. |
+| `decide(`, `askAI(`                                       | They throw without a model, and for an answer that does not fit. `confidence` can be missing.                 |
+| `timeout: -1`, `timeout: 0`                               | A negative number throws. Use `0` or `Infinity` for no limit. `submitRequest()` refuses `0`.                  |
+| `simulateRetrySuccess`, `simulateRetryFailure`            | They are gone. Use `engine.recordRetry()`.                                                                    |
+| code that replaces `+` in Slack answers                   | Remove it. The answers are correct now.                                                                       |
+
+### human-in-the-loop
+
+| Search for                            | Now                                                                                      |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `new HumanReviewServiceCore(`         | It needs a grant as the second argument.                                                 |
+| `updateStatus(` of the review service | It refuses `completed` and `rejected`. Call `approve()` or `reject()`, with `decidedBy`. |
+| `completeRequest(`, `rejectRequest(`  | They throw when the request is closed or its time has passed.                            |
+| `notify(`                             | It returns `sent: false`, because it only makes a record.                                |
+
+### autonomous-agents
+
+| Search for                                         | Now                                                                                                                 |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `plan(`, `execute(`, `coordinate(`                 | Without an answer of the model, `plan()` throws, `execute()` returns `failure` and `coordinate()` returns `failed`. |
+| `getProgress(` of a KPI                            | It returns `null` without a target.                                                                                 |
+| `agent.notify(`, `team.broadcast(`, `team.sendTo(` | They return `sent: false`, because they only write to the console.                                                  |
+
+### business-as-code
+
+| Search for            | Now                                                                                               |
+| --------------------- | ------------------------------------------------------------------------------------------------- |
+| `parseWaitDuration(`  | It throws for a number without a known unit, such as `30` or `2 months`. Those gave a wrong time. |
+| `calculateLTVMetric(` | Pass exactly one of `churnRate` and `customerChurnRate`.                                          |
+| `foundedAt`           | It is `undefined` if you do not set it.                                                           |
+
+### services-as-software
+
+| Search for                                            | Now                                                                                                                                                             |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `asRPC(`                                              | It throws.                                                                                                                                                      |
+| `signOffPolicy: 'weighted'`                           | It throws. Use `'majority'`.                                                                                                                                    |
+| `mode: 'aggregate-single-call'`                       | Set `modelHint` or `model`.                                                                                                                                     |
+| `evaluators`, `evaluator-signoff`                     | `invoke()` asks no evaluators and sends no such event for them. Run the panel yourself.                                                                         |
+| `dispute(`                                            | The dispute stays open until somebody decides. Call `configureDisputeAuthority()` and `decideDispute()`, and wait for `CLOSED` or `REFUNDED`, not for `failed`. |
+| a `Code` step with the name of an action as `handler` | The invocation fails. Pass a function.                                                                                                                          |
+| listings for several audiences                        | Publish them again, so that each audience finds them.                                                                                                           |
+
+### digital-tools
+
+| Search for                                                                                                            | Now                                                                                                                                                                                       |
+| --------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sendEmail`, `sendSlackMessage`, `sendSms`, `sendNotification`, `systemTools`, `registerBuiltinTools(`                | The tools throw `ToolNotConfiguredError`. Make them with `createCommunicationTools()` and `createSystemTools()`.                                                                          |
+| `defineTool(` with a Zod schema                                                                                       | For Zod 4, pass `z.toJSONSchema(schema, { io: 'input' })`. For Zod 3, the parameters have their own names, not `input`.                                                                   |
+| `task.todoist`, `project.linear`, `code.github`, `sales.hubspot`, `commerce.shopify`, `form.typeform`, `meeting.zoom` | The IDs in `allProviders` are now `tasks.todoist`, `project-management.linear`, `development.github`, `crm.hubspot`, `ecommerce.shopify`, `forms.typeform` and `video-conferencing.zoom`. |
+| `endMeeting`, `getParticipants`, `getRecordings`                                                                      | Google Meet, Teams and Jitsi no longer have them.                                                                                                                                         |
+| `jwtSecret` of Jitsi                                                                                                  | It also needs `jwtAppId`.                                                                                                                                                                 |
+| `updateTicket(` of Zendesk with `description`                                                                         | It throws. Use `addTicketComment()`.                                                                                                                                                      |
+
+### Types and model data
+
+- **`@org.ai/types`:** a `switch` over `WorkerType` needs the new cases `code` and `generative`. If you import from `org.ai`, import from `@org.ai/types`, and remove `org.ai` from your `overrides`.
+- **`language-models`:** `data/models.json` is gone. Use `list()`.
+
+## If you built version 2.5.0 from the repository
+
+This was never on npm. Do not go back to it once a `StateMachineDurableObject` (`ai-workflows`) has started with this release: it replaces the stored state by an error.
