@@ -66,7 +66,7 @@
  *     throw new Error('Needs AI review')
  *   },
  *   generative: async (input, ctx) => {
- *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+ *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
  *       messages: [{ role: 'user', content: 'Approve refund?' }]
  *     })
  *     return { approved: result.response.trim().toLowerCase() === 'yes' }
@@ -86,7 +86,7 @@ import {
   type CascadeContext as BaseCascadeContext,
   type FiveWHEvent,
 } from '../cascade-context.js'
-import { runStep } from './run-step.js'
+import { nativeDuration, runStep } from './run-step.js'
 
 /**
  * Configuration for retry behavior
@@ -219,10 +219,10 @@ export class StepContext {
    * Sleep for a specified duration
    *
    * @param name - Unique name for this sleep operation
-   * @param duration - Duration to sleep (string like '5 seconds' or number in ms)
+   * @param duration - Duration to sleep (string like '5 seconds' or '500ms', or number in ms)
    */
   sleep(name: string, duration: string | number): Promise<void> {
-    return this.workflowStep.sleep(name, duration)
+    return this.workflowStep.sleep(name, nativeDuration(duration))
   }
 
   /**
@@ -337,7 +337,7 @@ export class DurableStep<TInput = void, TOutput = void> {
    *     throw new Error('Needs AI review')
    *   },
    *   generative: async (input, ctx) => {
-   *     const result = await ctx.ai.run('@cf/meta/llama-3-8b-instruct', {
+   *     const result = await ctx.ai.run('@cf/meta/llama-3.3-70b-instruct-fp8-fast', {
    *       messages: [{ role: 'user', content: 'Approve refund?' }]
    *     })
    *     return { approved: result.response.trim().toLowerCase() === 'yes' }

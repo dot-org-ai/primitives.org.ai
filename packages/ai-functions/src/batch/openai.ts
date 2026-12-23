@@ -23,6 +23,7 @@ import {
   processConcurrently,
   registerBatchAdapter,
   registerFlexAdapter,
+  checkCutOff,
   tryParseJson,
   zodToJsonSchema,
   type BatchAdapter,
@@ -59,7 +60,7 @@ interface OpenAIBatchResponse {
     status_code: number
     body: {
       id: string
-      choices: Array<{ message: { content: string } }>
+      choices: Array<{ message: { content: string }; finish_reason?: string }>
       usage: {
         prompt_tokens: number
         completion_tokens: number
@@ -298,17 +299,22 @@ const openaiAdapter: BatchAdapter = {
           })
         } else if (response.response) {
           const content = response.response.body.choices[0]?.message?.content
-          results.push({
-            id: response.custom_id,
-            customId: response.custom_id,
-            status: 'completed',
-            result: tryParseJson(content),
-            usage: {
-              promptTokens: response.response.body.usage.prompt_tokens,
-              completionTokens: response.response.body.usage.completion_tokens,
-              totalTokens: response.response.body.usage.total_tokens,
-            },
-          })
+          results.push(
+            checkCutOff(
+              {
+                id: response.custom_id,
+                customId: response.custom_id,
+                status: 'completed',
+                result: tryParseJson(content),
+                usage: {
+                  promptTokens: response.response.body.usage.prompt_tokens,
+                  completionTokens: response.response.body.usage.completion_tokens,
+                  totalTokens: response.response.body.usage.total_tokens,
+                },
+              },
+              response.response.body.choices[0]?.finish_reason
+            )
+          )
         }
       }
     }
@@ -396,23 +402,27 @@ async function processOpenAIItem(item: BatchItem, model: string): Promise<BatchR
   }
 
   const data = (await response.json()) as {
-    choices: Array<{ message: { content: string } }>
+    choices: Array<{ message: { content: string }; finish_reason?: string }>
     usage: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
   }
 
   const content = data.choices[0]?.message?.content
 
-  return {
-    id: item.id,
-    customId: item.id,
-    status: 'completed',
-    result: tryParseJson(content, !!item.schema),
-    usage: {
-      promptTokens: data.usage.prompt_tokens,
-      completionTokens: data.usage.completion_tokens,
-      totalTokens: data.usage.total_tokens,
+  return checkCutOff(
+    {
+      id: item.id,
+      customId: item.id,
+      status: 'completed',
+      result: tryParseJson(content, !!item.schema),
+      usage: {
+        promptTokens: data.usage.prompt_tokens,
+        completionTokens: data.usage.completion_tokens,
+        totalTokens: data.usage.total_tokens,
+      },
     },
-  }
+    data.choices[0]?.finish_reason,
+    item.options?.maxTokens
+  )
 }
 
 // `failedResult` re-imported only to keep the import surface stable for tests

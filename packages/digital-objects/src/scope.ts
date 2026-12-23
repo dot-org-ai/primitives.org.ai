@@ -114,20 +114,90 @@ interface EntryWriter {
   put(entries: Record<string, unknown>): Promise<void>
 }
 
+/** Whether storage refused a value or a row for its size. The second text is that of objects without SQLite. */
+export function isTooLarge(error: unknown): boolean {
+  return /SQLITE_TOOBIG|Values cannot be larger than/.test(String(error))
+}
+
+/** The error for an entry that is too large. It names the entry, whose key can be long itself. */
+export function tooLarge(key: string): Error {
+  const name = key.length > 200 ? `${key.slice(0, 200)}…` : key
+  return Error(`The stored entry "${name}" would be too large, so nothing was changed`)
+}
+
+type Entries = [key: string, value: unknown][]
+
+/**
+ * A key for the check below, which leaves nothing stored under it. No host would choose the control
+ * character DEL. It has one byte, as local storage limits a key and its value together.
+ */
+const SIZE_CHECK = '\u007f'
+const MAX_KEY_BYTES = 2048
+
+/**
+ * Refuse entries that are too large for an object without SQLite. Its storage checks them in a put(),
+ * but not within a transaction, which then fails after the caller has heard that it succeeded.
+ */
+async function checkSizes(owner: object, entries: Entries): Promise<void> {
+  const storage = owner as DurableObjectStorage
+  try {
+    // Only an object without SQLite refuses this. A stand-in for tests has no `sql`.
+    void storage.sql?.databaseSize
+    return
+  } catch {
+    // Check below
+  }
+  for (const [key] of entries)
+    if (new TextEncoder().encode(key).length > MAX_KEY_BYTES) throw tooLarge(key)
+  // Nothing may wait before the delete. Storage then takes all of this as one write, the delete.
+  const checks = Promise.allSettled(entries.map(([, value]) => storage.put(SIZE_CHECK, value)))
+  const removed = storage.delete(SIZE_CHECK)
+  for (const [i, check] of (await checks).entries()) {
+    if (check.status === 'fulfilled') continue
+    await removed
+    throw isTooLarge(check.reason) ? tooLarge(entries[i]![0]) : check.reason
+  }
+  await removed
+}
+
+/**
+ * Write entries within a transaction. If one is too large, the error names it, and the transaction
+ * has to end with that error. Pass the `storage` of the transaction too: without it, an object
+ * without SQLite does not notice an entry that is too large.
+ */
+export async function putEntries(
+  tx: EntryWriter,
+  entries: Entries,
+  storage?: object
+): Promise<void> {
+  if (storage) await checkSizes(storage, entries)
+  // One call accepts 128 keys
+  for (let i = 0; i < entries.length; i += 128) {
+    const some = entries.slice(i, i + 128)
+    try {
+      await tx.put(Object.fromEntries(some))
+    } catch (error) {
+      if (!isTooLarge(error)) throw error
+      // Storage does not say which one it was
+      for (const [key, value] of some) {
+        await tx.put({ [key]: value }).catch((cause: unknown) => {
+          throw isTooLarge(cause) ? tooLarge(key) : cause
+        })
+      }
+      throw error
+    }
+  }
+}
+
 /**
  * Store all entries or none. Without a transaction, the entries before one that is too
- * large stay written, even within a single `put()`.
+ * large stay written, even within a single `put()`. The error names an entry that is too large.
  */
 export async function putAll(
   storage: { transaction(write: (tx: EntryWriter) => Promise<void>): Promise<void> },
-  entries: [key: string, value: unknown][]
+  entries: Entries
 ): Promise<void> {
-  await storage.transaction(async (tx) => {
-    // One call accepts 128 keys
-    for (let i = 0; i < entries.length; i += 128) {
-      await tx.put(Object.fromEntries(entries.slice(i, i + 128)))
-    }
-  })
+  await storage.transaction((tx) => putEntries(tx, entries, storage))
 }
 
 /**

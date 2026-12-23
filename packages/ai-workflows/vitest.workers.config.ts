@@ -58,12 +58,16 @@ export default defineWorkersConfig({
 
     // Only include worker-specific tests
     include: ['test/worker/**/*.test.ts'],
-    // The state-machine Durable Object test needs the STATE_MACHINE_DO binding,
-    // which this config's wrangler.jsonc does not declare — it runs under
-    // vitest.sm-workers.config.ts (wrangler.sm.jsonc) via `test:sm-workers`.
+    // These need the STATE_MACHINE_DO binding, which this config's wrangler.jsonc
+    // does not declare. They run under vitest.sm-workers.config.ts and
+    // vitest.sm-kv-workers.config.ts (wrangler.sm.jsonc) via `test:sm-workers`.
     // Excluding it here keeps `test:workers` green (otherwise its DO namespace is
     // undefined and every case errors with "Cannot read properties of undefined").
-    exclude: [...defaultExclude, 'test/worker/state-machine-durable-object.test.ts'],
+    exclude: [
+      ...defaultExclude,
+      'test/worker/state-machine-durable-object.test.ts',
+      'test/worker/key-value-storage.test.ts',
+    ],
     testTimeout: 60000,
     hookTimeout: 30000,
 

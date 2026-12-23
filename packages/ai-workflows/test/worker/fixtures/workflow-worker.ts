@@ -80,6 +80,30 @@ async function callsOf(step: Step, name: string, config: StepConfig) {
 }
 
 const topologicalScenarios: Record<string, (step: Step) => Promise<unknown>> = {
+  'short-durations-test': async (step) => {
+    const elapsed = async (wait: () => Promise<unknown>) => {
+      const started = Date.now()
+      const outcome = await wait().then(
+        () => 'done',
+        (error: Error) => error.name
+      )
+      return { outcome, ms: Date.now() - started }
+    }
+    const dx = createCloudflareWorkflowsDurableExecution({ binding: () => ({} as never) })
+    dx.register('body', async (ctx) => ({
+      sleep: await elapsed(() => ctx.sleep('500ms')),
+      sleepLong: await elapsed(() => ctx.sleep('1 second')),
+      event: await elapsed(() => ctx.waitForEvent('never', '500ms')),
+      noTime: await elapsed(() => ctx.waitForEvent('never', '0ms')),
+      zero: await elapsed(() => ctx.waitForEvent('never', 0)),
+    }))
+    const event = { payload: { __wfName: 'body', __wfInput: null } }
+    const body = (await dx.entrypointHandler(event, step as never)) as Record<string, unknown>
+    const inStep = await new DurableStep('naps', async (_: unknown, ctx) =>
+      elapsed(() => ctx!.sleep('nap', '500ms'))
+    ).run(step, {})
+    return { ...body, inStep }
+  },
   'no-binding-test': (step) =>
     DurableStep.cascade<unknown, unknown>('no-binding', {
       generative: (_input, { ai }) => ai.run('model', { messages: [] }),

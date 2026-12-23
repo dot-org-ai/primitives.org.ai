@@ -211,9 +211,9 @@ function getLocalSDKTemplate(ns: string, aiGatewayUrl: string, aiGatewayToken: s
 // ============================================================
 
 const __SDK_CONFIG__ = {
-  ns: '${ns}',
-  aiGatewayUrl: '${aiGatewayUrl}',
-  aiGatewayToken: '${aiGatewayToken}'
+  ns: ${JSON.stringify(ns)},
+  aiGatewayUrl: ${JSON.stringify(aiGatewayUrl)},
+  aiGatewayToken: ${JSON.stringify(aiGatewayToken)}
 };
 
 // In-memory database storage (mirrors MemoryDB structure)
@@ -362,7 +362,7 @@ const __cosineSimilarity__ = (a, b) => {
   return magnitude === 0 ? 0 : dotProduct / magnitude;
 };
 
-// Embedding cache for semantic search (stores URL -> embedding)
+// Embedding cache for semantic search (URL -> the text and its embedding)
 const __embeddings__ = new Map();
 
 ${getDbCoreTemplate()}
@@ -414,13 +414,14 @@ const __db_core__ = {
       for (const thing of __db_things__.values()) {
         if (!__matchesQuery__(thing, options)) continue;
         const thingUrl = thing.url || thing.id;
-        let thingEmbedding = __embeddings__.get(thingUrl);
-        if (!thingEmbedding) {
-          const textContent = JSON.stringify(thing.data);
-          thingEmbedding = await __aiMethods__.embed(textContent);
-          __embeddings__.set(thingUrl, thingEmbedding);
+        const text = JSON.stringify(thing.data);
+        let known = __embeddings__.get(thingUrl);
+        // The content can have changed since
+        if (known?.text !== text) {
+          known = { text, embedding: await __aiMethods__.embed(text) };
+          __embeddings__.set(thingUrl, known);
         }
-        const score = __cosineSimilarity__(queryEmbedding, thingEmbedding);
+        const score = __cosineSimilarity__(queryEmbedding, known.embedding);
         if (score >= minScore) results.push({ thing, score });
       }
       results.sort((a, b) => b.score - a.score);
@@ -765,24 +766,120 @@ const __aiGateway__ = {
       const error = await response.text();
       throw new Error('AI Gateway error: ' + response.status + ' ' + error);
     }
-    return response.json();
+    const text = await response.text();
+    try {
+      const result = JSON.parse(text);
+      if (result && typeof result === 'object') return result;
+    } catch { }
+    throw __noAnswer__(text);
+  },
+  // Ask a model of Bedrock. Its answer can have other parts than text, such as its reasoning.
+  async converse(messages, options) {
+    const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
+    const result = await this.fetch('aws-bedrock', '/model/' + model + '/converse', {
+      messages,
+      ...(options.maxTokens && { inferenceConfig: { maxTokens: options.maxTokens } })
+    });
+    __complete__(result);
+    const content = result.output?.message?.content;
+    const part = Array.isArray(content) && content.find((part) => typeof part?.text === 'string');
+    if (!part) throw __noAnswer__(JSON.stringify(result));
+    return { text: part.text, model, usage: result.usage };
   }
 };
+
+// Without maxTokens, the default of the model counts
+const __complete__ = (result) => {
+  if (result.stopReason === 'model_context_window_exceeded') {
+    throw new Error('The answer was cut off: the context window of the model is full. Send a shorter prompt.');
+  }
+  if (result.stopReason === 'max_tokens') {
+    throw new Error('The answer was cut off: the model reached its limit of output tokens. Allow more with maxTokens.');
+  }
+};
+
+const __noAnswer__ = (text) =>
+  new Error('The AI Gateway gave no usable answer: ' + (text.slice(0, 200) || '(empty)'));
 `
 }
 
 function getAiMethodsTemplate(): string {
   return `
+// The JSON of an answer. Models often put it in a code block, with text around it.
+const __jsonIn__ = (text) => {
+  const parse = (json) => {
+    try { return { value: JSON.parse(json) }; } catch { return undefined; }
+  };
+  const open = /\`{3}(?:json)?/i;
+  // All of it, or all from the first mark of a block to the last, as the JSON can have such marks in it
+  const whole = parse(text) || parse(text.replace(/^\\s*\`{3}(?:json)?|\`{3}\\s*$/gi, ''));
+  if (whole) return whole;
+  const start = text.match(open);
+  const end = text.lastIndexOf('\`\`\`');
+  if (!start || end <= start.index) return undefined;
+  const outer = parse(text.slice(start.index + start[0].length, end));
+  if (outer) return outer;
+  const blocks = [...text.matchAll(/\`{3}(?:json)?([^]*?)\`{3}/gi)].map((match) => parse(match[1])).filter(Boolean);
+  // Which one is the answer is for the model to say
+  return blocks.length === 1 ? blocks[0] : undefined;
+};
+
+// Letters of languages that put no space between words, or that add endings to them
+const __unspaced__ = '[\\\\p{scx=Han}\\\\p{scx=Hira}\\\\p{scx=Kana}\\\\p{scx=Hang}\\\\p{scx=Thai}\\\\p{scx=Laoo}\\\\p{scx=Khmr}\\\\p{scx=Mymr}]';
+
+// A label as a whole word. In those languages it can also be a part of the text.
+const __wordsOf__ = (label, flags) => {
+  const letter = '(?!' + __unspaced__ + ')[\\\\p{L}\\\\p{N}\\\\p{M}]';
+  const starts = new RegExp('^' + __unspaced__, 'u').test(label);
+  const ends = new RegExp(__unspaced__ + '$', 'u').test(label);
+  return new RegExp(
+    // "stock" is no word in "in_stock", but "good" is one in "_good_". "3.5" has no "5" in it.
+    '(?<!\\\\p{N}[.,](?=\\\\p{N}))' +
+    (starts ? '' : '(?<!' + letter + '[_-]*)') +
+      label.replace(/[\\\\^$.*+?()[\\]{}|]/g, '\\\\$&') +
+      (ends ? '' : '(?![_-]*' + letter + ')') +
+      '(?!(?<=\\\\p{N})[.,]\\\\p{N})',
+    flags
+  );
+};
+
+// The labels that an answer names: the label that is the answer, or else those in it as whole words
+const __labelsIn__ = (text, labels) => {
+  // The same letter can have two forms, such as "é" and "e" with an accent
+  const form = (value) => value.trim().normalize('NFC');
+  // The small letter of "İ" is an "i" with a dot of its own
+  const fold = (value) => form(value).toLowerCase().replace(/i\\u0307/g, 'i').normalize('NFC');
+  const answer = form(text);
+  const equal = labels.filter((label) => form(label) === answer);
+  if (equal.length === 1) return equal;
+  // Without quotes or the marks of Markdown around it
+  const bare = answer.replace(/^[\\s*_\`"']+|[\\s*_\`"'.!]+$/g, '');
+  const same = labels.filter((label) => [fold(answer), fold(bare)].includes(fold(label)));
+  if (same.length > 0) return same;
+
+  // Labels that differ only in case, together. Long ones first, as "customer support" has "support" in it.
+  const groups = new Map();
+  for (const label of labels) {
+    if (fold(label)) groups.set(fold(label), [...(groups.get(fold(label)) || []), label]);
+  }
+  const found = new Set();
+  let rest = answer;
+  let folded = fold(answer);
+  for (const key of [...groups.keys()].sort((a, b) => b.length - a.length)) {
+    if (!__wordsOf__(key, 'u').test(folded)) continue;
+    const group = groups.get(key);
+    const exact = group.filter((label) => __wordsOf__(form(label), 'u').test(rest));
+    for (const label of exact.length > 0 ? exact : group) found.add(label);
+    folded = folded.replace(__wordsOf__(key, 'gu'), ' ');
+    for (const label of group) rest = rest.replace(__wordsOf__(form(label), 'giu'), ' ');
+  }
+  return labels.filter((label) => found.has(label));
+};
+
 // AI implementation - callable as function or via methods
 const __aiMethods__ = {
   async generate(prompt, options = {}) {
-    const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
-    const result = await __aiGateway__.fetch('aws-bedrock', '/model/' + model + '/converse', {
-      messages: [{ role: 'user', content: [{ text: prompt }] }],
-      inferenceConfig: { maxTokens: options.maxTokens || 1024 }
-    });
-    const text = result.output?.message?.content?.[0]?.text || '';
-    return { text, model, usage: result.usage };
+    return __aiGateway__.converse([{ role: 'user', content: [{ text: prompt }] }], options);
   },
   async embed(text, options = {}) {
     const dimensions = options.dimensions || 768;
@@ -791,7 +888,9 @@ const __aiMethods__ = {
       outputDimensionality: dimensions
     });
     const values = result.embedding?.values;
-    if (!values?.length) throw new Error('The model returned no embedding');
+    if (!Array.isArray(values) || !values.length || !values.every(Number.isFinite)) {
+      throw new Error('The model returned no embedding');
+    }
     return values;
   },
   async embedMany(texts, options = {}) {
@@ -800,13 +899,11 @@ const __aiMethods__ = {
     return embeddings;
   },
   async chat(messages, options = {}) {
-    const model = options.model || 'anthropic.claude-opus-4-5-20251101-v1:0';
-    const result = await __aiGateway__.fetch('aws-bedrock', '/model/' + model + '/converse', {
-      messages: messages.map(m => ({ role: m.role, content: [{ text: m.content }] })),
-      inferenceConfig: { maxTokens: options.maxTokens || 1024 }
-    });
-    const content = result.output?.message?.content?.[0]?.text || '';
-    return { role: 'assistant', content, usage: result.usage };
+    const { text, usage } = await __aiGateway__.converse(
+      messages.map(m => ({ role: m.role, content: [{ text: m.content }] })),
+      options
+    );
+    return { role: 'assistant', content: text, usage };
   },
   async complete(prompt, options = {}) {
     const result = await ai.generate(prompt, options);
@@ -814,24 +911,24 @@ const __aiMethods__ = {
   },
   async classify(text, labels, options = {}) {
     const prompt = 'Classify the following text into one of these categories: ' + labels.join(', ') + '\\n\\nText: ' + text + '\\n\\nRespond with just the category name.';
-    const result = await ai.generate(prompt, { ...options, maxTokens: 50 });
-    const label = labels.find(l => result.text.toLowerCase().includes(l.toLowerCase()));
-    if (label === undefined) throw new Error('The model answered with none of the labels: ' + result.text);
-    return { label };
+    const result = await ai.generate(prompt, options);
+    const found = __labelsIn__(result.text, [...new Set(labels)]);
+    if (found.length === 0) throw new Error('The model answered with none of the labels: ' + result.text);
+    if (found.length > 1) {
+      throw new Error('The model answered with more than one of the labels (' + found.join(', ') + '): ' + result.text);
+    }
+    return { label: found[0] };
   },
   async extract(text, schema, options = {}) {
     const prompt = 'Extract the following information from the text and return as JSON:\\n\\nSchema: ' + JSON.stringify(schema) + '\\n\\nText: ' + text + '\\n\\nRespond with valid JSON only.';
     const result = await ai.generate(prompt, options);
-    try {
-      // Models often put JSON in a code block
-      return JSON.parse(result.text.replace(/^\\s*\`{3}(?:json)?|\`{3}\\s*$/g, ''));
-    } catch {
-      throw new Error('The answer of the model is not JSON: ' + result.text);
-    }
+    const found = __jsonIn__(result.text);
+    if (!found) throw new Error('The answer of the model is not JSON: ' + result.text);
+    return found.value;
   },
   async summarize(text, options = {}) {
     const prompt = 'Summarize the following text concisely:\\n\\n' + text;
-    const result = await ai.generate(prompt, { ...options, maxTokens: options.maxTokens || 256 });
+    const result = await ai.generate(prompt, options);
     return result.text;
   },
   createDatabaseTools(database) {
@@ -911,7 +1008,8 @@ const __aiMethods__ = {
             const identifier = url || id;
             if (!identifier) return error('Either id or url is required');
             const result = await dbInstance.delete(identifier);
-            return success({ deleted: result.deleted !== false });
+            // Another database can answer with an object
+            return success({ deleted: (result?.deleted ?? result) !== false });
           } catch (err) {
             return error('Failed to delete document: ' + (err.message || String(err)));
           }
@@ -927,12 +1025,12 @@ const ai = Object.assign(
     if (Array.isArray(promptOrStrings) && 'raw' in promptOrStrings) {
       const prompt = promptOrStrings.reduce((acc, str, i) => acc + str + (values[i] ?? ''), '');
       const result = await __aiMethods__.generate(prompt);
-      return result.text || result;
+      return result.text;
     }
     const prompt = promptOrStrings;
     const options = values[0] || {};
     const result = await __aiMethods__.generate(prompt, options);
-    return result.text || result;
+    return result.text;
   },
   __aiMethods__
 );
@@ -1413,73 +1511,63 @@ const __parseEvent__ = (event) => {
   return { noun: parts[0], event: parts[1] };
 };
 
-const __registerEventHandler__ = (noun, event, handler) => {
-  const key = noun + '.' + event;
+// Gives a function that removes this handler, and not another entry of the same function
+const __registerEventHandler__ = (key, handler, filter = null, source = handler.toString()) => {
   if (!__event_handlers__.has(key)) __event_handlers__.set(key, []);
-  __event_handlers__.get(key).push({ handler, source: handler.toString() });
+  const handlers = __event_handlers__.get(key);
+  const entry = { handler, filter, source };
+  handlers.push(entry);
+  return () => {
+    const index = handlers.indexOf(entry);
+    if (index > -1) handlers.splice(index, 1);
+  };
 };
 
+// Gives a function that removes this job
 const __registerScheduleHandler__ = (interval, handler) => {
-  __schedule_handlers__.push({ interval, handler, source: handler.toString() });
+  const entry = { interval, handler, source: handler.toString() };
+  __schedule_handlers__.push(entry);
+  return () => {
+    const index = __schedule_handlers__.indexOf(entry);
+    if (index > -1) __schedule_handlers__.splice(index, 1);
+  };
+};
+
+// A job that never runs here, because nothing keeps the time
+const __registerJob__ = (interval, handler) => {
+  const remove = __registerScheduleHandler__(interval, handler);
+  const stop = () => {
+    remove();
+    job.stopped = true;
+  };
+  const job = { stop, cancel: stop, name: interval.natural, stopped: false };
+  if (interval.type === 'cron') job.cron = interval.expression;
+  return job;
 };
 
 const on = new Proxy(function(event, filterOrHandler, handler) {
   if (typeof event === 'string') {
     const actualHandler = typeof filterOrHandler === 'function' ? filterOrHandler : handler;
     const filter = typeof filterOrHandler === 'object' ? filterOrHandler : null;
-    const key = event;
-    if (!__event_handlers__.has(key)) __event_handlers__.set(key, []);
-    __event_handlers__.get(key).push({ handler: actualHandler, filter, source: actualHandler.toString() });
-    return {
-      off: () => {
-        const handlers = __event_handlers__.get(key);
-        if (handlers) {
-          const idx = handlers.findIndex(h => h.handler === actualHandler);
-          if (idx > -1) handlers.splice(idx, 1);
-        }
-      }
-    };
+    return { off: __registerEventHandler__(event, actualHandler, filter) };
   }
 }, {
   get: (target, prop) => {
     if (prop === 'once') {
       return (event, handler) => {
         const wrapper = async (data, $) => {
-          const key = event;
-          const handlers = __event_handlers__.get(key);
-          if (handlers) {
-            const idx = handlers.findIndex(h => h.handler === wrapper);
-            if (idx > -1) handlers.splice(idx, 1);
-          }
+          off();
           return handler(data, $);
         };
-        const key = event;
-        if (!__event_handlers__.has(key)) __event_handlers__.set(key, []);
-        __event_handlers__.get(key).push({ handler: wrapper, source: handler.toString() });
-        return { off: () => {} };
+        const off = __registerEventHandler__(event, wrapper, null, handler.toString());
+        return { off };
       };
     }
     const noun = String(prop);
     return new Proxy({}, {
       get: (_, eventName) => (handler) => {
-        const key = noun + '.' + String(eventName);
-        __registerEventHandler__(noun, String(eventName), handler);
-        return {
-          off: () => {
-            const handlers = __event_handlers__.get(key);
-            if (handlers) {
-              const idx = handlers.findIndex(h => h.handler === handler);
-              if (idx > -1) handlers.splice(idx, 1);
-            }
-          },
-          unsubscribe: () => {
-            const handlers = __event_handlers__.get(key);
-            if (handlers) {
-              const idx = handlers.findIndex(h => h.handler === handler);
-              if (idx > -1) handlers.splice(idx, 1);
-            }
-          }
-        };
+        const off = __registerEventHandler__(noun + '.' + String(eventName), handler);
+        return { off, unsubscribe: off };
       }
     });
   },
@@ -1545,6 +1633,7 @@ const every = new Proxy(function(intervalOrName, handlerOrCronOrOptions, handler
       stopped = true;
       job.stopped = true;
       if (timer) clearInterval(timer);
+      remove();
     },
     // Jobs with a cron expression are only registered
     next: () => (durationMs ? new Date(Date.now() + durationMs) : null)
@@ -1560,7 +1649,7 @@ const every = new Proxy(function(intervalOrName, handlerOrCronOrOptions, handler
     __schedule_timers__.push(timer);
   }
 
-  __registerScheduleHandler__({
+  const remove = __registerScheduleHandler__({
     type: isCron ? 'cron' : 'duration',
     expression: isCron ? interval : null,
     ms: durationMs,
@@ -1573,37 +1662,22 @@ const every = new Proxy(function(intervalOrName, handlerOrCronOrOptions, handler
     const propStr = String(prop);
     const pattern = __KNOWN_PATTERNS__[propStr];
     if (pattern) {
-      const result = (handler) => {
-        __registerScheduleHandler__({ type: 'cron', expression: pattern, natural: propStr }, handler);
-        return { stop: () => {}, cancel: () => {}, name: propStr, cron: pattern, stopped: false };
-      };
-      return new Proxy(result, {
+      const register = (handler) =>
+        __registerJob__({ type: 'cron', expression: pattern, natural: propStr }, handler);
+      return new Proxy(register, {
         get: (_, timeKey) => {
           const time = __TIME_PATTERNS__[String(timeKey)];
-          if (time) {
-            const parts = pattern.split(' ');
-            parts[0] = String(time.minute);
-            parts[1] = String(time.hour);
-            const cron = parts.join(' ');
-            return (handler) => {
-              __registerScheduleHandler__({ type: 'cron', expression: cron, natural: propStr + '.' + String(timeKey) }, handler);
-              return { stop: () => {}, cancel: () => {}, name: propStr + '.' + String(timeKey), cron, stopped: false };
-            };
-          }
-          return undefined;
-        },
-        apply: (_, __, args) => {
-          __registerScheduleHandler__({ type: 'cron', expression: pattern, natural: propStr }, args[0]);
-          return { stop: () => {}, cancel: () => {}, name: propStr, cron: pattern, stopped: false };
+          if (!time) return undefined;
+          const cron = [time.minute, time.hour, ...pattern.split(' ').slice(2)].join(' ');
+          return (handler) =>
+            __registerJob__({ type: 'cron', expression: cron, natural: propStr + '.' + String(timeKey) }, handler);
         }
       });
     }
     const pluralUnits = { seconds: 'second', minutes: 'minute', hours: 'hour', days: 'day', weeks: 'week' };
     if (pluralUnits[propStr]) {
-      return (value) => (handler) => {
-        __registerScheduleHandler__({ type: pluralUnits[propStr], value, natural: value + ' ' + propStr }, handler);
-        return { stop: () => {}, cancel: () => {}, name: value + ' ' + propStr, stopped: false };
-      };
+      return (value) => (handler) =>
+        __registerJob__({ type: pluralUnits[propStr], value, natural: value + ' ' + propStr }, handler);
     }
     return undefined;
   },
@@ -2054,8 +2128,7 @@ const events = {
     for (const evt of evts) await handler(evt);
   },
   subscribe(type, handler) {
-    on(type, handler);
-    return { unsubscribe: () => {} };
+    return { unsubscribe: on(type, handler).off };
   },
   async emit(type, data, metadata = {}) {
     const event = await events.record({ type, data, metadata });
@@ -2285,9 +2358,9 @@ function getRemoteSDKTemplate(rpcUrl: string, token: string, ns: string): string
 // ============================================================
 
 const __SDK_CONFIG__ = {
-  rpcUrl: '${rpcUrl}',
-  token: '${token}',
-  ns: '${ns}'
+  rpcUrl: ${JSON.stringify(rpcUrl)},
+  token: ${JSON.stringify(token)},
+  ns: ${JSON.stringify(ns)}
 };
 
 // HTTP RPC client

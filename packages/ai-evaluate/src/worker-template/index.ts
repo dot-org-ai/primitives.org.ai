@@ -24,4 +24,4 @@ export { transformModuleCode, hoistImports } from './code-transforms.js'
 export type { HoistedImports } from './code-transforms.js'
 
 // Shared utility functions
-export { getExportNames, wrapScriptForReturn } from './helpers.js'
+export { CONSOLE_CAPTURE, getExportNames, wrapScriptForReturn } from './helpers.js'

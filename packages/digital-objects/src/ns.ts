@@ -42,7 +42,7 @@ import { NotFoundError, ValidationError, errorToResponse } from './errors.js'
 import { CreationTimes } from './creation-times.js'
 import { recordJSON, recordsJSON } from './record-json.js'
 import { sortByField } from './sort-order.js'
-import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
+import { bindNamespace, checkNamespace, isTooLarge, type NamespaceGrant } from './scope.js'
 import { ZodError } from 'zod'
 import {
   NounDefinitionSchema,
@@ -890,7 +890,7 @@ export class NS implements DigitalObjectsProvider {
     try {
       return this.sql.exec(sql, ...params)
     } catch (error) {
-      if (!String(error).includes('SQLITE_TOOBIG')) throw error
+      if (!isTooLarge(error)) throw error
       throw new ValidationError(`The data of ${record} is too large to store in one record`, [
         { field: 'data', message: 'Too large' },
       ])
