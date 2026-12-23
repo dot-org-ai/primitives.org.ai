@@ -95,8 +95,8 @@ describe('the dependency graph of a union', () => {
       D: named,
     })
     expect(hasCycles(graph)).toBe(false)
-    expect(topologicalSort(graph, 'A')).toEqual(['D', 'C', 'A'])
-    expect(topologicalSort(graph, 'B')).toEqual(['D', 'C', 'B'])
+    expect(topologicalSort(graph, 'A')).toEqual(['D', 'C', 'B', 'A'])
+    expect(topologicalSort(graph, 'B')).toEqual(['D', 'C', 'A', 'B'])
   })
 
   it('does not lead into a cycle that another type of it does not have', () => {
