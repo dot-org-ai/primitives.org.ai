@@ -141,6 +141,8 @@ export interface EmitOptions {
 export class EventBridge {
   private handlers = new Map<string, EventHandler[]>()
   private wildcardHandlers: EventHandler[] = []
+  /** The types that there was a warning about */
+  private unhandledTypes = new Set<string>()
   private config: ResolvedEventBridgeConfig
 
   /**
@@ -391,8 +393,9 @@ export class EventBridge {
     const allHandlers = [...handlers, ...this.wildcardHandlers]
 
     if (allHandlers.length === 0) {
-      if (this.config.debug) {
-        console.log(`[EventBridge] No handlers for event: ${event.type}`)
+      if (!this.unhandledTypes.has(event.type)) {
+        this.unhandledTypes.add(event.type)
+        console.warn(`[EventBridge] No handlers for event: ${event.type}. It is dropped.`)
       }
       return
     }

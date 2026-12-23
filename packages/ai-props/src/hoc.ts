@@ -9,6 +9,7 @@
 
 import type { SimpleSchema } from 'ai-functions'
 import type { PropSchema, AIComponentOptions, AIPropsConfig } from './types.js'
+import { warnOfFallback } from './fallback.js'
 import { generateProps, mergeWithGenerated } from './generate.js'
 
 /**
@@ -78,6 +79,7 @@ export function createPropsEnhancer<P extends Record<string, unknown>>(
       })
     } catch (error) {
       if (fallback) {
+        warnOfFallback(error)
         return { ...defaults, ...fallback, ...partialProps } as P
       }
       throw error

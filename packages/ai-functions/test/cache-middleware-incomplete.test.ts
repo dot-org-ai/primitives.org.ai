@@ -72,6 +72,19 @@ it.each([
   expect(await requests('generate', [{ content: [], usage, ...end }])).toBe(2)
 })
 
+it('does not keep what the provider sent beside the parts', async () => {
+  const kept: Array<{ streamChunks: unknown[] }> = []
+  const store = { get: () => undefined, set: (_: string, entry: never) => void kept.push(entry) }
+  const parts = [{ type: 'raw', rawValue: { a: 1 } }, text, finish(reason('stop', 'stop'))]
+  const { stream } = await cacheMiddleware({ enabled: true, store: store as never }).wrapStream!({
+    doStream: async () => ({ stream: ReadableStream.from(parts) }),
+    params: { prompt: [] },
+    model: { modelId: 'm' },
+  } as never)
+  expect(await Array.fromAsync(stream as never)).toEqual(parts)
+  expect(kept.map(({ streamChunks }) => streamChunks)).toEqual([parts.slice(1)])
+})
+
 it('asks again for a part that an older version kept', async () => {
   const entries = new Map<string, unknown>()
   const store = {
@@ -88,4 +101,20 @@ it('asks again for a part that an older version kept', async () => {
   } as never)
   expect(await Array.fromAsync(stream as never)).toEqual(parts)
   expect(entries.size).toBe(1)
+})
+
+it('keeps the answers of calls that alternate between a stream and none', async () => {
+  const middleware = cacheMiddleware({ enabled: true, keyHash: () => 'k' })
+  const parts = [text, finish(reason('stop', 'stop'))]
+  const doStream = vi.fn(async () => ({ stream: ReadableStream.from(parts) }))
+  const result = { content: [], finishReason: reason('stop', 'stop'), usage }
+  const doGenerate = vi.fn(async () => result)
+  const input = { doGenerate, doStream, params: { prompt: [] }, model: { modelId: 'm' } } as never
+  for (let i = 0; i < 3; i++) {
+    const { stream } = await middleware.wrapStream!(input)
+    expect(await Array.fromAsync(stream as never)).toEqual(parts)
+    expect(await middleware.wrapGenerate!(input)).toEqual(result)
+  }
+  expect(doStream).toHaveBeenCalledOnce()
+  expect(doGenerate).toHaveBeenCalledOnce()
 })

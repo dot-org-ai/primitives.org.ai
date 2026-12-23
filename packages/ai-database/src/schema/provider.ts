@@ -248,7 +248,19 @@ export function bindProvider(
 /** File count threshold for suggesting ClickHouse upgrade */
 const FILE_COUNT_THRESHOLD = 10_000
 
-/** Pass null to reset the default and resolve DATABASE_URL on the next read. */
+/**
+ * Set the store of every `DB()` that got no `provider` of its own.
+ *
+ * There is one for the whole process, and the last call wins, also for a `DB()` made before. Two
+ * Durable Objects can share a process, and so can two requests. Where they have different stores,
+ * do not call this: a call then writes to the store of another. Give each its own instead:
+ *
+ * ```ts
+ * const { db } = DB(schema, { provider })
+ * ```
+ *
+ * Pass null to reset the default and resolve DATABASE_URL on the next read.
+ */
 export function setProvider(provider: DBProvider | null): void {
   defaultProvider = provider ? () => Promise.resolve(provider) : lazyProvider(loadProvider)
   setProviderResolver(resolveProvider)

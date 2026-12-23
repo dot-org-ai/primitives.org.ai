@@ -342,6 +342,23 @@ describe('a promise in a map, after its streams', () => {
     }
   )
 
+  it('is the object when the text fails while the objects are on their way', async () => {
+    const answer = await inMap('object', async (stream, answer) => {
+      const textModel = answering(['x', 'y'], 'lost')
+      const objectModel = fixture.model
+      fixture.model = textModel
+      const text = read(stream.textStream)
+      await vi.waitFor(() => expect(textModel.doStreamCalls).toHaveLength(1), { interval: 1 })
+      fixture.model = objectModel
+      const objects = read(stream.partialObjectStream)
+      expect((await text).error).toMatchObject({ name: 'BrokenStreamError' })
+      const value = await answer()
+      await objects
+      return value
+    })
+    expect(answer).toEqual(WHOLE.object)
+  })
+
   it('fails when its objects were stopped, whatever the text is', async () => {
     const failing = inMap('object', async (stream, answer) => {
       await read(stream.partialObjectStream, { most: 1 })

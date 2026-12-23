@@ -12,6 +12,7 @@
  * @packageDocumentation
  */
 
+import { warnOfFallback } from './fallback.js'
 import { generateProps } from './generate.js'
 
 // ============================================================================
@@ -569,6 +570,7 @@ export function createAIComponent<P extends Record<string, unknown>>(
       } catch (error) {
         // Use fallback on error
         if (fallback) {
+          warnOfFallback(error)
           finalProps = {
             ...fallback,
             ...partialProps,
@@ -640,6 +642,7 @@ export function withAIProps<P extends Record<string, unknown>>(
         } as P
       } catch (error) {
         if (fallback) {
+          warnOfFallback(error)
           finalProps = {
             ...fallback,
             ...partialProps,
