@@ -6516,3 +6516,9 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - Exact R `1431fa5d25c2fa0077594cebc426237a98e474ff` / P unchanged `5ff2828e`, three held paths byte-for-byte `a1c5eae9d5c39d98afbe396525ebb4bd539f91e0`. Independent immutable scoped Node/Bun **3/3** each same two files, no skips/broad.
 - Exact fixed checked /4 uses existing owned heap and same allocation through nonconfigurable obstruction, shrink refusal/partial deletion, length2 descriptor restored, existing index update, and distinct growth success/refusal by lock. Actual paired snapshots capture post-shrink deletion state and physical identity; **no raw per-index deletion-attempt order**. Descending [3,2] then obstructed1 is independent reducer/model evidence, not established by native or portable raw snapshots. No generic descriptor admission.
+
+### Late-lock terminal and independent Assign/Spread audit
+
+- Late-lock R `1431fa5d25c2fa0077594cebc426237a98e474ff` / P `5ff2828e` broad terminal **1507/1508** across 590 (393.21s), sole historical authored-mock provenance failure.
+- Exact Assign/Spread R `b23ad366088ff6bbda8192ff3623b047688e63e5` / unchanged P `5ff2828e`, three held paths byte-identical to `e2cef8cc06509550f165082003f2d879a6b64076`. Independent scoped Node **6/6** in four compatible files and Bun **27/27** in same four plus Bun-specific legacy portable-accessor; no skips or broad duplicate.
+- Exact authored source/private plan and actual paired raw own visitation: assign Set to existing target, invokes setter with target Receiver and scalar 6 separately; abrupt retains earlier a and seen writes without evaluating trailing c getter, unlike normal. Spread fresh own data b on new destination without original setter. Same successful public 18 is not phase equivalence; native public observations separate from private actual. No generic Object.assign admission, new host authority or rollback promise.
