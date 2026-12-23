@@ -35,6 +35,7 @@ export default defineWorkersConfig({
       'test/verbs.integration.ts',
       'test/sorting.integration.ts',
       'test/removing.integration.ts',
+      'test/searching.integration.ts',
     ],
   },
 })

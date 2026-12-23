@@ -40,6 +40,7 @@ import { deriveNoun, deriveVerb } from './linguistic.js'
 import { requireThingId, validateData } from './schema-validation.js'
 import { NotFoundError, ValidationError, errorToResponse } from './errors.js'
 import { CreationTimes } from './creation-times.js'
+import { sortByField } from './sort-order.js'
 import { bindNamespace, checkNamespace, type NamespaceGrant } from './scope.js'
 import { ZodError } from 'zod'
 import {
@@ -167,20 +168,30 @@ function whereConditions(
 /** One RPC call carries 32 MiB, and a character can take two bytes */
 const MAX_FIND_SIZE = 12_000_000
 
-/** SQL for a filter, to use after WHERE in a query on things. Undefined if no stored value can match. */
-function thingConditions({
-  noun,
-  where,
-  query,
-}: ExportFilter): { sql: string; params: unknown[] } | undefined {
+interface Conditions {
+  sql: string
+  params: unknown[]
+  /** Whether a row that SQL gives meets the conditions. Absent if it always does. */
+  matches?: ((row: Record<string, unknown>) => boolean) | undefined
+}
+
+/**
+ * SQL for a filter, to use after WHERE in a query on things, and a check for each row that it
+ * gives. Undefined if no stored value can match.
+ *
+ * SQLite lowers only ASCII letters, so it passes on every row with other characters, and the check
+ * compares as the memory provider does. LIKE is of no use: a Durable Object refuses a pattern of
+ * more than 50 bytes.
+ */
+function thingConditions({ noun, where, query }: ExportFilter): Conditions | undefined {
   const conditions = whereConditions(where)
   if (!conditions) return undefined
   const parts: string[] = []
   const params: unknown[] = []
-  if (query !== undefined) {
-    // Escape LIKE wildcards (%, _, \) so they match literally
-    parts.push(`LOWER(data) LIKE ? ESCAPE '\\'`)
-    params.push(`%${escapeLikePattern(query.toLowerCase())}%`)
+  const text = query?.toLowerCase()
+  if (text !== undefined) {
+    parts.push('(instr(LOWER(data), ?) > 0 OR length(data) < length(CAST(data AS BLOB)))')
+    params.push(text)
   }
   if (noun !== undefined) {
     parts.push('noun = ?')
@@ -189,6 +200,10 @@ function thingConditions({
   return {
     sql: (parts.join(' AND ') || '1=1') + conditions.sql,
     params: [...params, ...conditions.params],
+    matches:
+      text === undefined
+        ? undefined
+        : (row) => (row['data'] as string).toLowerCase().includes(text),
   }
 }
 
@@ -299,20 +314,6 @@ function validateWhereField(field: string): void {
       },
     ])
   }
-}
-
-/**
- * Escapes LIKE pattern special characters (%, _, \) in a search query.
- * This prevents SQL LIKE wildcards from being interpreted as pattern characters.
- *
- * - % matches zero or more characters in LIKE
- * - _ matches exactly one character in LIKE
- * - \ is the escape character itself
- *
- * Example: "100%" becomes "100\%" to match literal "100%"
- */
-function escapeLikePattern(query: string): string {
-  return query.replace(/[%_\\]/g, '\\$&')
 }
 
 // Environment bindings
@@ -843,17 +844,18 @@ export class NS implements DigitalObjectsProvider {
   /** The things that meet a filter, in order, from the offset to the limit */
   private select<T>(filter: ExportFilter, options?: ListOptions): Thing<T>[] {
     const conditions = thingConditions(filter)
+    // Validate orderBy field to prevent SQL injection
+    if (options?.orderBy && !validateOrderByField(options.orderBy)) {
+      throw new ValidationError(`Invalid orderBy field: ${options.orderBy}`, [
+        { field: 'orderBy', message: 'Expected a field name' },
+      ])
+    }
     if (!conditions) return []
-    let sql = `SELECT * FROM things WHERE ${conditions.sql}`
+    if (conditions.matches) return this.selectMatching<T>(conditions, options)
     const { params } = conditions
+    let sql = `SELECT * FROM things WHERE ${conditions.sql}`
 
     if (options?.orderBy) {
-      // Validate orderBy field to prevent SQL injection
-      if (!validateOrderByField(options.orderBy)) {
-        throw new ValidationError(`Invalid orderBy field: ${options.orderBy}`, [
-          { field: 'orderBy', message: 'Expected a field name' },
-        ])
-      }
       // The order of sort-order.ts
       const nulls = options.order === 'desc' ? 'DESC NULLS FIRST' : 'ASC NULLS LAST'
       sql += ` ORDER BY json_extract(data, '$.${options.orderBy}') ${nulls}, rowid`
@@ -871,6 +873,60 @@ export class NS implements DigitalObjectsProvider {
     }
 
     return [...this.sql.exec(sql, ...params)].map(thingFromRow<T>)
+  }
+
+  /** `select()` with a query */
+  private selectMatching<T>(
+    conditions: Conditions,
+    { orderBy, order, limit, offset }: ListOptions = {}
+  ): Thing<T>[] {
+    const start = Math.max(0, offset ?? 0)
+    const count = effectiveLimit(limit)
+    if (Number.isNaN(start + count)) return []
+    // SQLite takes a negative limit as none
+    const end = count < 0 ? Infinity : start + count
+    let things: Thing<T>[] = []
+    if (!orderBy) {
+      let skip = start
+      for (const row of this.matchingRows('things', conditions, 0, end))
+        if (skip-- <= 0) things.push(thingFromRow<T>(row))
+      return things
+    }
+    for (const row of this.matchingRows('things', conditions)) {
+      things.push(thingFromRow<T>(row))
+      // Keep no more in memory than the answer can need
+      if (things.length >= 2 * end) things = sortByField(things, orderBy, order).slice(0, end)
+    }
+    return sortByField(things, orderBy, order).slice(start, end)
+  }
+
+  /** At most `count` rows after a position, in the order of creation */
+  private *matchingRows(
+    table: 'things' | 'actions',
+    { sql, params, matches }: Conditions,
+    after = 0,
+    count = Infinity
+  ): Iterable<Record<string, unknown>> {
+    let read: number
+    let wanted: number
+    do {
+      // SQL has to know how many to give, because a cursor always looks for one more. It
+      // continues after the last row when some of them did not match.
+      read = 0
+      wanted = count
+      for (const row of this.sql.exec(
+        `SELECT rowid AS position, * FROM ${table} WHERE rowid > ? AND ${sql} ORDER BY rowid LIMIT ?`,
+        after,
+        ...params,
+        Number.isFinite(wanted) ? wanted : -1
+      )) {
+        read++
+        after = row['position'] as number
+        if (matches && !matches(row)) continue
+        count--
+        yield row
+      }
+    } while (count > 0 && read === wanted)
   }
 
   async find<T>(noun: string, where: Partial<T>): Promise<Thing<T>[]> {
@@ -1148,12 +1204,7 @@ export class NS implements DigitalObjectsProvider {
     const items: (Thing<unknown> | Action<unknown>)[] = []
     let size = 0
     // A rowid stays with its row, so deleting other rows does not move the next page
-    for (const row of this.sql.exec(
-      `SELECT rowid AS position, * FROM ${table} WHERE rowid > ? AND ${conditions.sql} ORDER BY rowid LIMIT ?`,
-      after,
-      ...conditions.params,
-      MAX_LIMIT
-    )) {
+    for (const row of this.matchingRows(table, conditions, after, MAX_LIMIT)) {
       items.push(decode(row))
       size += (row['data'] as string | null)?.length ?? 0
       if (items.length === MAX_LIMIT || size >= EXPORT_PAGE_SIZE)
