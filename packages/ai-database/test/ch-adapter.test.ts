@@ -20,6 +20,7 @@
  * Integration tests against a real ClickHouse instance are out of scope.
  */
 
+import { storesCopiesOfRecords } from './record-copies.js'
 import { createUndoSuite } from './undo-suite.js'
 import { describe, it, expect, beforeEach } from 'vitest'
 import {
@@ -1260,6 +1261,11 @@ describe('ClickHouseProvider — Tier 4 vector search', () => {
     expect(hits[0]?.entity['words']).toBe(3)
   })
 })
+
+it('stores copies of records', () =>
+  storesCopiesOfRecords(
+    new ClickHouseProvider({ fetcher: makeFakeFetcher(new FakeChStore()), namespace: 'tenant-1' })
+  ))
 
 createUndoSuite('ClickHouseProvider', {
   factory: () =>
