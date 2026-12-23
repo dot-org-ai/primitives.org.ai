@@ -49,9 +49,38 @@ describe.each([
 
 it.each([[[]], [['']]])('looks up the configured calendar if %j is given', async (given) => {
   const provider = await google({ calendarId: 'team@example.com' })
-  const [found] = await provider.findAvailability!([], new Date(), new Date())
+  const [found] = await provider.findAvailability!(given, new Date(), new Date())
   expect(found).toMatchObject({ calendarId: 'team@example.com', busy: [{}] })
   expect(JSON.parse(send.mock.lastCall![1]!.body as string).items).toEqual([
     { id: 'team@example.com' },
   ])
+})
+
+describe('a conference of a Google Calendar event', () => {
+  const now = new Date()
+  const event = { summary: 's', start: now, end: now }
+
+  it('is a Google Meet', async () => {
+    const provider = await google({})
+    const conferenceData = { type: 'hangoutsMeet' } as const
+    await provider.createEvent('', { ...event, conferenceData })
+    await provider.updateEvent('', 'e', { conferenceData })
+    expect(send).toHaveBeenCalledTimes(2)
+    for (const [url, init] of send.mock.calls) {
+      expect(new URL(url).searchParams.get('conferenceDataVersion')).toBe('1')
+      expect(JSON.parse(init!.body as string).conferenceData.createRequest).toEqual({
+        requestId: expect.any(String),
+        conferenceSolutionKey: { type: 'hangoutsMeet' },
+      })
+    }
+  })
+
+  it.each(['zoom', 'teams'] as const)('is refused for %s', async (type) => {
+    const provider = await google({})
+    const conferenceData = { type }
+    const message = `Google Calendar cannot create a "${type}" conference`
+    await expect(provider.createEvent('', { ...event, conferenceData })).rejects.toThrow(message)
+    await expect(provider.updateEvent('', 'e', { conferenceData })).rejects.toThrow(message)
+    expect(send).not.toHaveBeenCalled()
+  })
 })

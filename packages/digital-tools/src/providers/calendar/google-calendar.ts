@@ -37,6 +37,22 @@ export const googleCalendarInfo: ProviderInfo = {
   optionalConfig: ['calendarId'],
 }
 
+/** Google creates only its own conferences. One of another service must exist there already. */
+function createConference(type: NonNullable<CreateEventOptions['conferenceData']>['type']) {
+  if (type !== 'hangoutsMeet') {
+    throw new Error(
+      `Google Calendar cannot create a "${type}" conference, only "hangoutsMeet". Create the ` +
+        'meeting with its own provider and put its link in the location or description.'
+    )
+  }
+  return {
+    createRequest: {
+      requestId: `${Date.now()}-${Math.random()}`,
+      conferenceSolutionKey: { type },
+    },
+  }
+}
+
 /**
  * Create Google Calendar provider
  *
@@ -183,17 +199,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
             }
           : { useDefault: true },
         recurrence: event.recurrence,
-        conferenceData: event.conferenceData
-          ? {
-              createRequest: {
-                requestId: `${Date.now()}-${Math.random()}`,
-                conferenceSolutionKey: {
-                  type:
-                    event.conferenceData.type === 'hangoutsMeet' ? 'hangoutsMeet' : 'hangoutsMeet',
-                },
-              },
-            }
-          : undefined,
+        conferenceData: event.conferenceData && createConference(event.conferenceData.type),
       }
 
       const params = event.conferenceData ? '?conferenceDataVersion=1' : ''
@@ -291,9 +297,15 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       if (updates.recurrence) {
         body.recurrence = updates.recurrence
       }
+      if (updates.conferenceData) {
+        body.conferenceData = createConference(updates.conferenceData.type)
+      }
 
+      const params = updates.conferenceData ? '?conferenceDataVersion=1' : ''
       const result = await apiRequest<any>(
-        `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
+        `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(
+          eventId
+        )}${params}`,
         {
           method: 'PATCH',
           body: JSON.stringify(body),
