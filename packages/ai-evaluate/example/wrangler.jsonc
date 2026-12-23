@@ -22,7 +22,8 @@
   ],
 
   // The SandboxHost Durable Object (SQLite): owns the per-sandbox facets of
-  // `evaluate({ facet, sandboxId })`; exported from src/index.ts
+  // `evaluate({ facet, sandboxId })`; exported from src/index.ts, which does not
+  // use it until it identifies its callers
   "durable_objects": {
     "bindings": [{ "name": "SANDBOX_HOST", "class_name": "SandboxHost" }]
   },

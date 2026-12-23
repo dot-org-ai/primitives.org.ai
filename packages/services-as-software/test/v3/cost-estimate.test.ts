@@ -1,0 +1,97 @@
+import { ALIASES, get, list } from 'language-models'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { estimateCostFromUsage } from '../../src/v3/invoke/cost-estimate.js'
+
+const million = { inputTokens: 1_000_000, outputTokens: 1_000_000 }
+
+const catalogCost = (id: string) => {
+  const { prompt, completion } = get(id)!.pricing
+  return (Number(prompt) + Number(completion)) * 1_000_000
+}
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('estimateCostFromUsage', () => {
+  it.each(['anthropic/claude-opus-4.5', 'openai/gpt-4o-mini', 'deepseek/deepseek-chat'])(
+    'uses the catalog price of %s',
+    (id) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(estimateCostFromUsage(million, id)).toBeCloseTo(catalogCost(id))
+      expect(warn).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ['opus', 'anthropic/claude-opus-4.5'],
+    ['haiku', 'anthropic/claude-haiku-4.5'],
+    ['llama', 'meta-llama/llama-4-maverick'],
+  ])('prices the alias %s as %s', (alias, id) => {
+    expect(estimateCostFromUsage(million, alias)).toBeCloseTo(catalogCost(id))
+  })
+
+  it.each([
+    ['Opus', 'anthropic/claude-opus-4.5'],
+    [' OPUS ', 'anthropic/claude-opus-4.5'],
+    ['Anthropic/Claude-Opus-4.5', 'anthropic/claude-opus-4.5'],
+    ['anthropic:opus', 'anthropic/claude-opus-4.5'],
+    ['anthropic:claude-opus-4.5', 'anthropic/claude-opus-4.5'],
+    ['openrouter:anthropic/claude-opus-4.5', 'anthropic/claude-opus-4.5'],
+    ['claude-opus-4.5', 'anthropic/claude-opus-4.5'],
+    ['claude-opus-4-5', 'anthropic/claude-opus-4.5'],
+    ['claude-opus-4-5-20251101', 'anthropic/claude-opus-4.5'],
+    ['anthropic:claude-opus-4-5-20251101', 'anthropic/claude-opus-4.5'],
+    ['claude-opus-4-1-20250805', 'anthropic/claude-opus-4.1'],
+    ['claude-opus-4-1@20250805', 'anthropic/claude-opus-4.1'],
+    ['anthropic/claude-opus-4-20250514', 'anthropic/claude-opus-4'],
+    ['gpt-5-2025-08-07', 'openai/gpt-5'],
+  ])('prices %j as %s', (name, id) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(estimateCostFromUsage(million, name)).toBeCloseTo(catalogCost(id))
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it.each(Object.entries(ALIASES))('gives the alias %s the price of %s', (alias, id) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(estimateCostFromUsage(million, alias)).toBe(estimateCostFromUsage(million, id))
+    if (get(id)) expect(estimateCostFromUsage(million, alias)).toBeCloseTo(catalogCost(id))
+  })
+
+  it('tells the alias sonar from the model perplexity/sonar', () => {
+    expect(estimateCostFromUsage(million, 'sonar')).toBeCloseTo(18)
+    expect(estimateCostFromUsage(million, 'perplexity/sonar')).toBeCloseTo(2)
+    expect(estimateCostFromUsage(million, 'perplexity:sonar')).toBeCloseTo(2)
+  })
+
+  it('assumes Sonnet when no model is named', () => {
+    expect(estimateCostFromUsage(million)).toBe(estimateCostFromUsage(million, 'sonnet'))
+  })
+
+  it('charges nothing for a free model', () => {
+    const free = list().find(({ pricing }) => +pricing.prompt === 0 && +pricing.completion === 0)!
+    expect(estimateCostFromUsage(million, free.id)).toBe(0)
+  })
+
+  it.each(['claude-3-sonnet-20240229', 'anthropic:Claude-3-Sonnet-20240229'])(
+    'keeps the BudgetTracker price of %s, which is outside the catalog',
+    (model) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(estimateCostFromUsage(million, model)).toBeCloseTo(18)
+      expect(warn).not.toHaveBeenCalled()
+    }
+  )
+
+  it('keeps the price of Claude 3 Opus', () => {
+    expect(estimateCostFromUsage(million, 'claude-3-opus-20240229')).toBeCloseTo(90)
+  })
+
+  // The catalog gives a price of -1 to a router, whose price depends on the model it picks
+  it.each(['unheard-of', 'openrouter/auto', 'acme:opus', 'constructor', '__proto__'])(
+    'warns once and uses Sonnet rates for %s',
+    (id) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(estimateCostFromUsage(million, id)).toBeCloseTo(18)
+      estimateCostFromUsage(million, id)
+      expect(warn).toHaveBeenCalledOnce()
+    }
+  )
+})

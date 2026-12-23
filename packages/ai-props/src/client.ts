@@ -42,7 +42,7 @@ export type {
   InferProps,
 } from './types.js'
 
-// Re-export RPC types from rpc.ts
+// Re-export RPC types
 export type {
   PropsServiceCoreInterface,
   PropsClientOptions,
@@ -53,9 +53,14 @@ export type {
   RetryBackoff,
   PropsServiceBinding,
   ExtractService,
-} from './rpc.js'
+} from './rpc-client.js'
 
-export { isPropsRPCError, withRetry, calculateRetryDelay, DEFAULT_RETRY_CONFIG } from './rpc.js'
+export {
+  isPropsRPCError,
+  withRetry,
+  calculateRetryDelay,
+  DEFAULT_RETRY_CONFIG,
+} from './rpc-client.js'
 
 // ==================== HTTP Client Types ====================
 
