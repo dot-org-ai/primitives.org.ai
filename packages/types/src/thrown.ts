@@ -326,8 +326,8 @@ export function printableValue(value: unknown): unknown {
   )
 }
 
-/** The fields of a log entry for the console. The later ones win. A getter is read, and may throw. */
-export function printableFields(
+/** The fields of all sources in one object. The later ones win. A getter is read, and may throw. */
+export function readFields(
   ...sources: Array<Record<string, unknown> | undefined>
 ): Record<string, unknown> {
   const fields = sources.flatMap((source = {}) =>
@@ -336,7 +336,14 @@ export function printableFields(
       return [name, read ? read.value : UNREADABLE]
     })
   )
-  return printableValue(Object.fromEntries(fields)) as Record<string, unknown>
+  return Object.fromEntries(fields)
+}
+
+/** The fields of a log entry for the console, read by `readFields()` */
+export function printableFields(
+  ...sources: Array<Record<string, unknown> | undefined>
+): Record<string, unknown> {
+  return printableValue(readFields(...sources)) as Record<string, unknown>
 }
 
 /** The error itself, or for anything else that was thrown an error with it as its `cause` */
