@@ -271,6 +271,7 @@ export {
   type RemainingBudget,
   type CheckBudgetOptions,
 } from './budget.js'
+export { findModelPricing } from './model-pricing.js'
 
 // Export agentic tool orchestration
 export {
