@@ -39,6 +39,15 @@ export const OTHER_PRICING: Record<string, ModelPricing> = {
   'gemini-1.5-flash': { inputPricePerMillion: 0.075, outputPricePerMillion: 0.3 },
 }
 
+/**
+ * Names that only the API of the maker has, and whose price in the catalog is that of a cheaper host. They
+ * come before the catalog.
+ */
+const MAKER_PRICING = new Map<string, ModelPricing>([
+  // The price at peak hours, twice the other: https://api-docs.deepseek.com/quick_start/pricing
+  ['deepseek-flash', { inputPricePerMillion: 0.3, outputPricePerMillion: 1.2 }],
+])
+
 /** `Claude-Opus-4.5` -> `claude-opus-4-5` */
 const spell = (model: string): string => model.trim().toLowerCase().replace(/[.@]/g, '-')
 
@@ -149,7 +158,7 @@ function catalogPricing(name: string): ModelPricing | undefined {
  * The list price of a model, or `undefined` if it is unknown.
  * For a part of a name it is an assumption, with the model in `assumedModel`: `'claude-opus'` has the
  * price of the model that `resolve()` of `language-models` finds, and `'gpt-6'`, for which it finds none,
- * the highest price of all that fit. A model is free only by its full id or with `:free`.
+ * the highest input plus output price of the models that fit. A model is free only by its full id or with `:free`.
  *
  * Prices come from the `language-models` catalog, by full id (`'anthropic/claude-opus-4.5'`) or by
  * alias (`'opus'`). Case, `provider:` instead of `provider/`, a missing provider, dashes for dots
@@ -193,7 +202,7 @@ function namesFreeModel(model: string): boolean {
   )
 }
 
-/** The highest price of the models that a short name can mean, and for a free one that of its paid twin */
+/** The highest input plus output price of the models that a short name can mean, and for a free one that of its paid twin */
 function assumedPrice(model: string): ModelPricing | undefined {
   return modelsFor(model)
     .flatMap(({ id }) => {
@@ -217,6 +226,9 @@ function listPrice(model: string): ModelPricing | undefined {
 
 function namedPrice(model: string): ModelPricing | undefined {
   const name = normalize(model)
+  const ofMaker = MAKER_PRICING.get(name.replace(/^(openrouter\/)?deepseek\//, ''))
+  if (ofMaker) return ofMaker
+
   // A colon can also start a variant without a provider, such as `gpt-4o:extended`
   const exact = catalogPricing(spell(model)) ?? catalogPricing(name)
   if (exact) return exact

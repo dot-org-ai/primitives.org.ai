@@ -79,6 +79,30 @@ describe('findModelPricing', () => {
     }
   )
 
+  // The prices on the pages of the makers, 2026-12-22. DeepSeek has a higher price at peak hours.
+  it.each([
+    ['gpt-5.6', 'openai', 5, 30],
+    ['deepseek-flash', 'deepseek', 0.3, 1.2],
+    ['mistral-medium-latest', 'mistralai', 1.5, 7.5],
+    ['codestral-latest', 'mistralai', 0.3, 0.9],
+    ['grok-4.7-latest', 'x-ai', 2, 6],
+    ['grok-4.6-latest', 'x-ai', 2, 6],
+    ['grok-4.5-latest', 'x-ai', 2, 6],
+    ['grok-4.3-latest', 'x-ai', 1.25, 2.5],
+  ])('counts %s of %s at the price of its maker or more', (alias, maker, input, output) => {
+    for (const name of [alias, `${maker}:${alias}`, `${maker}/${alias}`, alias.toUpperCase()]) {
+      const price = findModelPricing(name)!
+      expect(price.inputPricePerMillion, name).toBeGreaterThan(input - 1e-9)
+      expect(price.outputPricePerMillion, name).toBeGreaterThan(output - 1e-9)
+      expect(price, name).not.toHaveProperty('assumedModel')
+    }
+  })
+
+  it('counts the price of OpenRouter for the full id of the model that deepseek-flash runs', () => {
+    const id = resolve('deepseek-flash')
+    expect(findModelPricing(id)).toEqual(catalog(id))
+  })
+
   it.each([
     'llama-3.3-70b',
     'llama-3.2-3b',

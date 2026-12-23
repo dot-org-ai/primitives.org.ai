@@ -59,7 +59,9 @@ describe('estimateCostFromUsage', () => {
     expect(warn).not.toHaveBeenCalled()
   })
 
-  it.each(Object.entries(ALIASES))('gives the alias %s the price of %s', (alias, id) => {
+  // `deepseek-flash` has the price of DeepSeek, not that of the host in the catalog
+  const aliases = Object.entries(ALIASES).filter(([alias]) => alias !== 'deepseek-flash')
+  it.each(aliases)('gives the alias %s the price of %s', (alias, id) => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(estimateCostFromUsage(million, alias)).toBe(estimateCostFromUsage(million, id))
     // A million tokens is a long prompt, which can have another price
