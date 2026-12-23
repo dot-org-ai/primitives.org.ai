@@ -6816,3 +6816,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 ### Saved/catch/finally broad provenance
 
 - Exact R `36250129b20869d549ddec15e91f9b6c6b9cc2fe` / P `191a21d396e51119d7b3f1a3843d8ee1d4693cc3` scoped broad **1660/1661** across 677 files (405.46s); sole historical authored-mock provenance classifier failure. No rerun.
+
+### Exact ordered nested terminal Call
+
+- R `cab0fbbeea9325c514c5fd76e6a6583d3f3602f1` / P `01012ecf3c28b0f7ad87f3fa8a2339b8633f46e5`: all 22 held files byte-match `a2bcd6fe14169353fc699789e66b01b3a6756834`; independently archived Node/Bun **10/10** each across five named files, zero skips, no broad.
+- Four exact typed/erased/YAML artifact byte pins and paired neutral/socketless phase validation. Actual acquired combine role precedes both indexed private mark Calls; normal staged vector [1,2] vs [2,1] enters combine once despite same outward3, seen17/18. Abrupt argument origins retain seen1/7 with no combine entry/publication. Native independently witnesses outward state, not the ordered private vector. Denied shapes stay inert; no runtime/transport change or generic terminal Call admission.
