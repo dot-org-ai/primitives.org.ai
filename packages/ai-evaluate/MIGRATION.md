@@ -12,26 +12,26 @@ to do. The [CHANGELOG](./CHANGELOG.md) has the per-change detail; the
 
 ## At a glance
 
-| 2.x                                                                  | 3.0                                                                                                                                                   |
-| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `miniflare@^3` (optional), `esbuild` (optional), Node 18+            | `miniflare@^5.20260907.0-alpha` (optional), no esbuild, **Node >= 22**                                                                                |
-| `env.LOADER` / `env.TEST` accepted as aliases                        | `env.loader` / `env.test` only                                                                                                                        |
-| Per-call Miniflare instance; `configurePool`, `warmPool`, ...        | One Miniflare 5 host worker per process; `dispose()`, `createLocalRuntime()`                                                                          |
-| Separate dev worker template (`generateDevWorkerCode`)               | One template; the embedded test runner is `testRunner: 'embedded'` (`buildWorkerTemplate({ dev: true })`)                                             |
-| `fetch: string[]` enforced by a patched `fetch` inside the isolate   | Enforced by the runtime as the loaded worker's `globalOutbound`; host must `export { OutboundGateway } from 'ai-evaluate/worker'`                     |
-| `imports: ['lodash']` exposes packages as globals via esm.sh         | `dependencies: { lodash: '4.17.21' }` + real `import`; bundled by `@cloudflare/worker-bundler`; `imports` deprecated (still works, warns once)         |
-| Identical code reused one cached isolate (`LOADER.get`, random id)   | `isolation: 'fresh'` (default, `loader.load`) - a new isolate per call; `'cached'` opts in, keyed by `workerCodeId(spec)`                             |
-| `env` option documented but never reached the sandbox               | `env` (strings) reaches the sandbox; `bindings` carries RPC stubs and cloneable values; raw host bindings are rejected                                 |
-| REPL context re-serialized into source; `ReplEvalResult.exports`     | REPL is a thin client over `evaluate()` with a `ReplState` facet; `sandboxId` resumes a session; `exports` gone, `getContext()` deprecated            |
-| JSX/TypeScript via esbuild on the Node side                          | Transformed inside the worker by bundled sucrase (`jsx` option); works identically on both paths                                                      |
-| No `limits`, `tails`, `compatibilityFlags`, `facet`, `modules`, ...  | All passed through to the Dynamic Workers spec (see [New options](#new-options))                                                                      |
+| 2.x                                                                 | 3.0                                                                                                                                            |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `miniflare@^3` (optional), `esbuild` (optional), Node 18+           | `miniflare@5.20261217.1` (optional), no esbuild, **Node >= 22.19**                                                                             |
+| `env.LOADER` / `env.TEST` accepted as aliases                       | `env.loader` / `env.test` only                                                                                                                 |
+| Per-call Miniflare instance; `configurePool`, `warmPool`, ...       | One Miniflare 5 host worker per process; `dispose()`, `createLocalRuntime()`                                                                   |
+| Separate dev worker template (`generateDevWorkerCode`)              | One template; the embedded test runner is `testRunner: 'embedded'` (`buildWorkerTemplate({ dev: true })`)                                      |
+| `fetch: string[]` enforced by a patched `fetch` inside the isolate  | Enforced by the runtime as the loaded worker's `globalOutbound`; host must `export { OutboundGateway } from 'ai-evaluate/worker'`              |
+| `imports: ['lodash']` exposes packages as globals via esm.sh        | `dependencies: { lodash: '4.17.21' }` + real `import`; bundled by `@cloudflare/worker-bundler`; `imports` deprecated (still works, warns once) |
+| Identical code reused one cached isolate (`LOADER.get`, random id)  | `isolation: 'fresh'` (default, `loader.load`) - a new isolate per call; `'cached'` opts in, keyed by `workerCodeId(spec)`                      |
+| `env` option documented but never reached the sandbox               | `env` (strings) reaches the sandbox; `bindings` carries RPC stubs and cloneable values; raw host bindings are rejected                         |
+| REPL context re-serialized into source; `ReplEvalResult.exports`    | REPL is a thin client over `evaluate()` with a `ReplState` facet; `sandboxId` resumes a session; `exports` gone, `getContext()` deprecated     |
+| JSX/TypeScript via esbuild on the Node side                         | Transformed inside the worker by bundled sucrase (`jsx` option); works identically on both paths                                               |
+| No `limits`, `tails`, `compatibilityFlags`, `facet`, `modules`, ... | All passed through to the Dynamic Workers spec (see [New options](#new-options))                                                               |
 
 ## Requirements
 
-| Environment                  | 2.x                                     | 3.0                                                                                                                        |
-| ---------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Cloudflare Workers           | wrangler v4, `worker_loaders`           | the same, plus a compatibility date of `2025-11-17` or later where `fetch` allowlists, `outboundRpc` or `facet` are used (`ctx.exports`) |
-| Node.js (`ai-evaluate/node`) | Node 18+, `miniflare@^3`, `esbuild`     | **Node >= 22**, `miniflare@^5.20260907.0-alpha` (optional dependency; older Node skips it at install time and `evaluate()` reports `MINIFLARE_UNAVAILABLE_ERROR`) |
+| Environment                  | 2.x                                 | 3.0                                                                                                                                                           |
+| ---------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cloudflare Workers           | wrangler v4, `worker_loaders`       | the same, plus a compatibility date of `2025-11-17` or later where `fetch` allowlists, `outboundRpc` or `facet` are used (`ctx.exports`)                      |
+| Node.js (`ai-evaluate/node`) | Node 18+, `miniflare@^3`, `esbuild` | **Node >= 22.19**, `miniflare@5.20261217.1` (optional dependency; older Node skips it at install time and `evaluate()` reports `MINIFLARE_UNAVAILABLE_ERROR`) |
 
 `esbuild` is no longer needed for anything: JSX/TypeScript sources are
 transformed inside the worker by a bundled copy of sucrase, and the host
@@ -41,7 +41,7 @@ into your artifact. Keep `miniflare` external when you bundle.
 
 ```bash
 pnpm remove esbuild            # if you added it for ai-evaluate
-pnpm add ai-evaluate@3 miniflare@^5.20260907.0-alpha   # Node >= 22
+pnpm add ai-evaluate@3 miniflare@5.20261217.1   # Node >= 22.19
 ```
 
 ## Breaking changes
@@ -60,16 +60,21 @@ binding) and `env.test` (the optional ai-tests service binding).
 
 ```ts
 // before
-interface Env { LOADER: unknown; TEST?: unknown }
+interface Env {
+  LOADER: unknown
+  TEST?: unknown
+}
 // after
-interface Env { loader: unknown; test?: unknown }
+interface Env {
+  loader: unknown
+  test?: unknown
+}
 ```
 
 A host env that only has `LOADER` now fails with
-`Sandbox requires worker_loaders binding \`loader\`` (an error result, before
-any loader call). The `SandboxEnv` type no longer has the uppercase keys, so
-this is a type error as well as a runtime one. `ai-functions`' `runInSandbox`
-follows: an env without `env.loader` takes the Node fallback.
+`Sandbox requires worker_loaders binding \`loader\``(an error result, before
+any loader call). The`SandboxEnv`type no longer has the uppercase keys, so
+this is a type error as well as a runtime one.`ai-functions`' `runInSandbox`follows: an env without`env.loader` takes the Node fallback.
 
 ### 2. Local runtime: one Miniflare 5 host, no pool API
 
@@ -138,10 +143,10 @@ already, so allowlists work locally with no setup.
 
 **What changes for the sandboxed code:**
 
-| `fetch`          | 2.x rejection                                             | 3.0 rejection                                                        |
-| ---------------- | --------------------------------------------------------- | -------------------------------------------------------------------- |
-| `false` / `null` | `fetch is disabled in this sandbox`                       | workerd's own message (`... not permitted to access the internet`)   |
-| `string[]`       | `Network access blocked: domain not in allowlist. ...`    | unchanged                                                            |
+| `fetch`          | 2.x rejection                                          | 3.0 rejection                                                      |
+| ---------------- | ------------------------------------------------------ | ------------------------------------------------------------------ |
+| `false` / `null` | `fetch is disabled in this sandbox`                    | workerd's own message (`... not permitted to access the internet`) |
+| `string[]`       | `Network access blocked: domain not in allowlist. ...` | unchanged                                                          |
 
 `outboundRpc` (declared in 2.x, never wired) now works: it is asked first for
 every request; a `Response` answers, `null` falls through to the `fetch`
@@ -185,10 +190,10 @@ and does not see `env`; pass values in as arguments) - and it is **strings
 only**. Everything else
 goes in the new `bindings`:
 
-| Option     | Accepts                                                                                            | Rejected (`ValidationError`, as an error result)              |
-| ---------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `env`      | strings                                                                                            | any non-string                                                |
-| `bindings` | RPC stubs (service bindings, `WorkerEntrypoint` stubs, `ctx.exports.X`) and structured-cloneable values | raw KV / D1 / R2 / DO namespaces, functions and closures      |
+| Option     | Accepts                                                                                                 | Rejected (`ValidationError`, as an error result)         |
+| ---------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| `env`      | strings                                                                                                 | any non-string                                           |
+| `bindings` | RPC stubs (service bindings, `WorkerEntrypoint` stubs, `ctx.exports.X`) and structured-cloneable values | raw KV / D1 / R2 / DO namespaces, functions and closures |
 
 The key `TEST` is reserved; a key may not appear in both. `ai-evaluate/node`
 without a host env rejects `bindings` (its JSON boundary cannot carry a stub).
@@ -280,20 +285,20 @@ reused isolate.
 
 All of these reach the Dynamic Workers spec the loader receives.
 
-| Option               | What                                                                                                                                               | Content-addressed? |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
-| `limits`             | `{ cpuMs?, subRequests? }` (`subRequests` in camel case, as workerd spells it; `subrequests` is rejected) enforced by Cloudflare (accepted, not enforced, by local workerd); `cpuMs` defaults to `timeout`                         | yes                |
-| `tails`              | tail workers (service bindings with a `tail()` handler) receiving the loaded worker's trace events; needs a live loader                            | no                 |
-| `compatibilityFlags` | e.g. `['nodejs_compat']` (default none)                                                                                                            | yes                |
-| `compatibilityDate`  | `YYYY-MM-DD` (default `COMPATIBILITY_DATE`, `2026-01-01`)                                                                                           | yes                |
-| `bindings`           | RPC stubs and structured-cloneable values, as `env.NAME` in the sandbox                                                                            | no                 |
-| `isolation`          | `'fresh'` (default) or `'cached'` - see [above](#4-isolation-defaults-to-fresh-ids-are-workercodeidspec)                                            | -                  |
-| `facet`, `sandboxId` | a class of `module` as a SQLite-backed Durable Object facet of the sandbox `sandboxId`, called as `env.<BINDING>`                                   | yes (`sandbox.json`) |
-| `jsx`                | `{ factory?, fragment?, importSource? }` for JSX in `module` / `tests` / `script` (default `h` / `Fragment`)                                        | yes (the transformed source) |
-| `dependencies`       | npm packages, package.json style, imported with real `import` syntax                                                                               | yes (`package.json`) |
-| `bundler`            | `false` skips `@cloudflare/worker-bundler` and uses the esm.sh fallback                                                                             | -                  |
-| `modules`            | extra ES modules of the worker by name, importable as `./name.js`                                                                                  | yes                |
-| `outboundRpc`        | host-side interceptor asked first for every outbound request (now wired; see [3](#3-fetch-allowlists-are-enforced-by-a-gateway-not-by-code-in-the-isolate)) | id only            |
+| Option               | What                                                                                                                                                                                                       | Content-addressed?           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| `limits`             | `{ cpuMs?, subRequests? }` (`subRequests` in camel case, as workerd spells it; `subrequests` is rejected) enforced by Cloudflare (accepted, not enforced, by local workerd); `cpuMs` defaults to `timeout` | yes                          |
+| `tails`              | tail workers (service bindings with a `tail()` handler) receiving the loaded worker's trace events; needs a live loader                                                                                    | no                           |
+| `compatibilityFlags` | e.g. `['nodejs_compat']` (default none)                                                                                                                                                                    | yes                          |
+| `compatibilityDate`  | `YYYY-MM-DD` (default `COMPATIBILITY_DATE`, `2026-01-01`)                                                                                                                                                  | yes                          |
+| `bindings`           | RPC stubs and structured-cloneable values, as `env.NAME` in the sandbox                                                                                                                                    | no                           |
+| `isolation`          | `'fresh'` (default) or `'cached'` - see [above](#4-isolation-defaults-to-fresh-ids-are-workercodeidspec)                                                                                                   | -                            |
+| `facet`, `sandboxId` | a class of `module` as a SQLite-backed Durable Object facet of the sandbox `sandboxId`, called as `env.<BINDING>`                                                                                          | yes (`sandbox.json`)         |
+| `jsx`                | `{ factory?, fragment?, importSource? }` for JSX in `module` / `tests` / `script` (default `h` / `Fragment`)                                                                                               | yes (the transformed source) |
+| `dependencies`       | npm packages, package.json style, imported with real `import` syntax                                                                                                                                       | yes (`package.json`)         |
+| `bundler`            | `false` skips `@cloudflare/worker-bundler` and uses the esm.sh fallback                                                                                                                                    | -                            |
+| `modules`            | extra ES modules of the worker by name, importable as `./name.js`                                                                                                                                          | yes                          |
+| `outboundRpc`        | host-side interceptor asked first for every outbound request (now wired; see [3](#3-fetch-allowlists-are-enforced-by-a-gateway-not-by-code-in-the-isolate))                                                | id only                      |
 
 New subpaths: `ai-evaluate/worker` (`OutboundGateway`, `SandboxHost`) and
 `ai-evaluate/codemode` (`createExecutor`, an `Executor` for
@@ -302,16 +307,16 @@ is under "Exports" in the README and pinned by `test/index.test.ts`.
 
 ## Removed symbols
 
-| Entry                   | Removed                                                                                                                                     | Use instead                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `ai-evaluate` (types)   | `SandboxEnv.LOADER`, `SandboxEnv.TEST`                                                                                                      | `SandboxEnv.loader`, `SandboxEnv.test`                                   |
-| `ai-evaluate/node`      | `configurePool`, `getPoolConfig`, `getPoolStats`, `warmPool`, `acquireInstance`, `disposePool`, `resetPool`, `PoolConfig`, `WorkerOptions`, `OutboundServiceHandler` (the `miniflare-pool` module) | `dispose()`, `createLocalRuntime()`                                      |
-| `ai-evaluate/node`      | the `process.on('exit' / 'SIGINT' / 'SIGTERM')` handlers installed on import                                                                | nothing needed; `dispose()` to release early                             |
-| `ai-evaluate/node`      | `bundleHostWorker`, `loadHostWorker`, `HOST_MODULE`, `HOST_WORKER_NAME` (internal)                                                          | -                                                                        |
-| `ai-evaluate/static`    | `getDomainCheckCode`, `BuildWorkerOptions.fetch`                                                                                            | the loader's `globalOutbound` (`fetch` option of `evaluate()`)           |
-| `ai-evaluate/repl`      | `ReplEvalResult.exports`; `buildContextModule` (internal)                                                                                   | `ReplSession.sandboxId` / a facet; the value is the last expression      |
-| internal (worker-template) | `generateDevWorkerCode`, `generateDomainCheckCode`, `generateFetchControlCode`, `generateSandboxId`, the `fetch` option of `generateWorkerCode` / `buildWorkerTemplate` | `generateWorkerCode({ testRunner: 'embedded' })`, `workerCodeId(spec)` |
-| `package.json`          | `optionalDependencies.esbuild`; `miniflare@^3`                                                                                              | `miniflare@^5.20260907.0-alpha`, Node >= 22                              |
+| Entry                      | Removed                                                                                                                                                                                            | Use instead                                                            |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `ai-evaluate` (types)      | `SandboxEnv.LOADER`, `SandboxEnv.TEST`                                                                                                                                                             | `SandboxEnv.loader`, `SandboxEnv.test`                                 |
+| `ai-evaluate/node`         | `configurePool`, `getPoolConfig`, `getPoolStats`, `warmPool`, `acquireInstance`, `disposePool`, `resetPool`, `PoolConfig`, `WorkerOptions`, `OutboundServiceHandler` (the `miniflare-pool` module) | `dispose()`, `createLocalRuntime()`                                    |
+| `ai-evaluate/node`         | the `process.on('exit' / 'SIGINT' / 'SIGTERM')` handlers installed on import                                                                                                                       | nothing needed; `dispose()` to release early                           |
+| `ai-evaluate/node`         | `bundleHostWorker`, `loadHostWorker`, `HOST_MODULE`, `HOST_WORKER_NAME` (internal)                                                                                                                 | -                                                                      |
+| `ai-evaluate/static`       | `getDomainCheckCode`, `BuildWorkerOptions.fetch`                                                                                                                                                   | the loader's `globalOutbound` (`fetch` option of `evaluate()`)         |
+| `ai-evaluate/repl`         | `ReplEvalResult.exports`; `buildContextModule` (internal)                                                                                                                                          | `ReplSession.sandboxId` / a facet; the value is the last expression    |
+| internal (worker-template) | `generateDevWorkerCode`, `generateDomainCheckCode`, `generateFetchControlCode`, `generateSandboxId`, the `fetch` option of `generateWorkerCode` / `buildWorkerTemplate`                            | `generateWorkerCode({ testRunner: 'embedded' })`, `workerCodeId(spec)` |
+| `package.json`             | `optionalDependencies.esbuild`; `miniflare@^3`                                                                                                                                                     | `miniflare@5.20261217.1`, Node >= 22.19                                |
 
 Deprecated (still present, warns once): `EvaluateOptions.imports`,
 `ReplSession.getContext()`.
@@ -337,7 +342,7 @@ new major:
 
 - `ai-functions` routes all dynamic code execution through `ai-evaluate`
   (ADR-0010). Its Node fallback (`runInSandbox` without an env) now needs
-  Miniflare 5, so **`ai-functions` on Node requires Node >= 22**; the monorepo
+  Miniflare 5, so **`ai-functions` on Node requires Node >= 22.19**; the monorepo
   root `engines.node` moved with it.
 - `ai-functions`' `runInSandbox(options, env)` no longer honours `env.LOADER`
   / `env.TEST`; an env without `env.loader` takes the Node fallback.
@@ -347,7 +352,7 @@ CHANGELOG entry.
 
 ## Checklist
 
-- [ ] Node >= 22; `miniflare@^5.20260907.0-alpha` installed where `ai-evaluate/node` is used; `esbuild` removed
+- [ ] Node >= 22.19; `miniflare@5.20261217.1` installed where `ai-evaluate/node` is used; `esbuild` removed
 - [ ] `worker_loaders` binding renamed to `loader` (and ai-tests to `test`); `Env` types updated
 - [ ] `export { OutboundGateway } from 'ai-evaluate/worker'` in every Worker using `fetch: string[]` or `outboundRpc`; compatibility date >= `2025-11-17`
 - [ ] `export { SandboxHost }` + Durable Object binding and migration where `facet` or the REPL is used

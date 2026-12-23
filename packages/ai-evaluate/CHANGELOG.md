@@ -4,6 +4,12 @@
 
 ### Minor Changes
 
+- `ai-evaluate/node` uses exactly `miniflare@5.20261217.1`, the version that it is tested with. The range `^5.20260907.0-alpha` of 3.0 also allowed the stable versions of Miniflare 5, and these refuse the options of that alpha, so every local evaluation failed with `Unrecognized key: "type"`.
+
+  - **Your own `miniflare`:** if your `package.json` names it, use the same version. The alpha no longer works with `ai-evaluate/node`.
+  - **Node.js:** this version of Miniflare needs 22.19 or newer. On an older one, package managers can leave it out, and `evaluate()` says so.
+  - The local runtime stays out of the registry in which Miniflare now lists the workers of all local dev servers, so these cannot reach it.
+
 - 6c7b586: `openai`, `ai`, `@anthropic-ai/sdk`, `ethers` and similar packages now fit in the install cache, so a new script over them does not install them again. The cache leaves out source maps, Markdown and type declarations. A script that imports such a file gets a new install, which keeps it. An install that is still over 32 MiB is not cached. That is so for `three`, `typescript` 5 and some versions of `effect`; `effect` 3.12.0 is cached.
 
   An import that a package does not export now uses the esm.sh fallback, because the bundler installs one version of each package and it can be the wrong one.

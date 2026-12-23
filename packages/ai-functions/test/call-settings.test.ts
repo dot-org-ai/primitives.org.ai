@@ -1,16 +1,20 @@
 /** The settings of a call reach the model, and an answer that was cut off does not look complete. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { simulateReadableStream, stepCountIs } from 'ai'
+import { NoObjectGeneratedError, simulateReadableStream, stepCountIs } from 'ai'
 import { MockLanguageModelV3 } from 'ai/test'
 import { z } from 'zod'
 import {
   generateObject,
   generateText,
+  is,
+  list,
   OutputLimitError,
   streamObject,
   streamText,
+  withRetry,
   write,
 } from '../src/index.js'
+import { limitErrorOf } from '../src/output-limit.js'
 import { generate } from '../src/primitives.js'
 import { AIPromise, createTextPromise } from '../src/ai-promise.js'
 import { createBatchMap } from '../src/batch-map.js'
@@ -167,17 +171,21 @@ describe('an answer that was cut off', () => {
   it('is an error for an object, even if what there is fits the schema', async () => {
     for (const text of ['{"a":"b', '{"a":"b"}']) {
       const options = { ...cut(text), schema, maxTokens: 5 }
-      await expect(generateObject(options)).rejects.toThrow(OutputLimitError)
+      const error = {
+        name: 'OutputLimitError',
+        retryable: false,
+        text,
+        usage: { inputTokens: 1, outputTokens: 1 },
+        message: expect.stringContaining('maxTokens: 5'),
+      }
+      await expect(generateObject(options)).rejects.toMatchObject(error)
       const { partialObjectStream } = await streamObject(options)
       const seen: unknown[] = []
       await expect(
         (async () => {
           for await (const part of partialObjectStream) seen.push(part)
         })()
-      ).rejects.toMatchObject({
-        text: undefined,
-        message: expect.stringContaining('maxTokens: 5'),
-      })
+      ).rejects.toMatchObject(error)
       expect(seen).toEqual([{ a: 'b' }])
     }
   })
@@ -189,7 +197,10 @@ describe('an answer that was cut off', () => {
     model.doGenerate = async (options) => ({ ...(await doGenerate(options)), finishReason: full })
     await generateText({ model, prompt: 'Hi' })
     expect(warn.mock.calls[0]![0]).toContain('context window')
-    await expect(generateObject({ model, prompt: 'Hi', schema })).rejects.toThrow('context window')
+    const onFinish = vi.fn()
+    const object = generateObject({ model, prompt: 'Hi', schema, onFinish } as never)
+    await expect(object).rejects.toMatchObject({ name: 'OutputLimitError', reason: full.raw })
+    expect(onFinish).toHaveBeenCalledOnce()
     // Older packages give only the answer of the provider
     model.doGenerate = async (options) => ({
       ...(await doGenerate(options)),
@@ -197,10 +208,94 @@ describe('an answer that was cut off', () => {
       response: { body: { stop_reason: full.raw } },
     })
     named.model = model
+    await expect(generateObject({ model, prompt: 'Hi', schema })).rejects.toMatchObject({
+      name: 'OutputLimitError',
+      reason: full.raw,
+      text: 'Once upon',
+    })
     await expect(generate('text', 'Hi')).rejects.toMatchObject({
       name: 'OutputLimitError',
       reason: full.raw,
     })
+  })
+
+  it('tells the tokens of all steps', async () => {
+    const [call, end] = [answering('', 'tool-calls'), answering('{"a":"b', 'length')]
+    const answers = [call, end]
+    const model = answering('')
+    model.doGenerate = async (options) => answers.shift()!.doGenerate(options)
+    const tools = { look: { inputSchema: z.object({}), execute: async () => 'seen' } }
+    const object = generateObject({ model, prompt: 'Hi', schema, tools, maxSteps: 3 } as never)
+    await expect(object).rejects.toMatchObject({
+      name: 'OutputLimitError',
+      usage: { inputTokens: 2, outputTokens: 2 },
+    })
+  })
+
+  // Only newer versions of the AI SDK throw this error for a cut-off object, and the lockfile can
+  // have an older one
+  describe('in an error of the AI SDK', () => {
+    const failed = (finishReason: End, body?: object) =>
+      new NoObjectGeneratedError({
+        text: '{"a":"b',
+        finishReason,
+        usage: { inputTokens: 1 } as never,
+        response: { id: '1', modelId: 'm', timestamp: new Date(), body } as never,
+      })
+
+    it('becomes an OutputLimitError', () => {
+      const error = failed('length')
+      const found = limitErrorOf(error, undefined, 5)
+      expect(found).toBeInstanceOf(OutputLimitError)
+      expect(found).toMatchObject({
+        text: '{"a":"b',
+        reason: 'length',
+        usage: { inputTokens: 1 },
+        cause: error,
+        retryable: false,
+        message: expect.stringContaining('maxTokens: 5'),
+      })
+      const end = { finishReason: 'length', totalUsage: { inputTokens: 3 } }
+      expect(limitErrorOf(error, end)).toMatchObject({ usage: { inputTokens: 3 } })
+    })
+
+    it('finds a full context window in what the provider said', () => {
+      const reason = 'model_context_window_exceeded'
+      const error = failed('stop')
+      expect(limitErrorOf(error, { rawFinishReason: reason })).toMatchObject({ reason })
+      expect(limitErrorOf(failed('stop', { stop_reason: reason }), undefined)).toMatchObject({
+        reason,
+      })
+    })
+
+    it('stays as it is if the answer was not cut off, or if it is another error', () => {
+      const [complete, other] = [failed('stop'), new Error('busy')]
+      expect(limitErrorOf(complete, { finishReason: 'stop' })).toBe(complete)
+      expect(limitErrorOf(other, { finishReason: 'length' })).toBe(other)
+      expect(limitErrorOf('busy', { finishReason: 'length' })).toBe('busy')
+    })
+  })
+
+  it('is no OutputLimitError when the answer ended, but does not fit', async () => {
+    const error = await generateObject({ model: answering('{"b":1}'), prompt: 'Hi', schema }).catch(
+      (error) => error
+    )
+    expect(error.name).toBe('AI_NoObjectGeneratedError')
+  })
+
+  it('is the same error for every function that asks for an object, and is not tried again', async () => {
+    const model = answering('{"answer":"tr', 'length')
+    named.model = model
+    const error = { name: 'OutputLimitError', text: '{"answer":"tr' }
+    await expect(is`true`).rejects.toMatchObject(error)
+    await expect(list`names`).rejects.toMatchObject(error)
+    const answers = createBatchMap(['a'], (name) => is`${name}`, { immediate: true })
+    await expect(answers.resolve()).rejects.toMatchObject(error)
+    expect(model.doGenerateCalls).toHaveLength(3)
+    await expect(
+      withRetry(() => generateObject({ model, prompt: 'Hi', schema }), { baseDelay: 1 })
+    ).rejects.toMatchObject(error)
+    expect(model.doGenerateCalls).toHaveLength(4)
   })
 
   it('is an error where the caller gets only the text', async () => {

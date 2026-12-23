@@ -151,19 +151,18 @@ For local development, import from the `/node` subpath. It runs the **same
 Workers behaviour rather than a separate dev template.
 
 ```bash
-pnpm add ai-evaluate miniflare   # Miniflare 5 requires Node >= 22
+pnpm add ai-evaluate   # Miniflare 5 requires Node >= 22.19
 ```
 
-`miniflare` is an optional dependency of ai-evaluate, pinned to
-`^5.20260907.0-alpha`: every Miniflare 5 release so far is an `-alpha`
-prerelease (it is the `latest` dist-tag), and under npm semver a bare `^5`
-matches no prerelease, so the range names the alpha tuple explicitly. It also
-admits the first stable 5.x once one ships; re-pin to plain `^5` then. Miniflare
-5 declares `engines.node >= 22`, so on older Node your package manager skips
+`miniflare` is an optional dependency of ai-evaluate, pinned to the exact
+version that ai-evaluate is tested with, `5.20261217.1`. Miniflare changes how a
+worker is described between releases of 5.x, and each release brings another
+`workerd`, so a range could break local evaluation without a change here. If you
+name `miniflare` in your own package.json, use the same version. Miniflare 5
+declares `engines.node >= 22.19.0`, so on older Node your package manager skips
 the optional dependency at install time and the first `evaluate()` fails with
 `MINIFLARE_UNAVAILABLE_ERROR` (exported from `ai-evaluate/node`) saying so.
-`ai-evaluate` declares `engines.node >= 22` for the same reason; the `.`
-export runs inside Workers and is unaffected.
+The `.` export runs inside Workers and is unaffected.
 
 ```typescript
 import { evaluate, dispose } from 'ai-evaluate/node'
@@ -945,10 +944,10 @@ console.log(result.value) // 7
 
 ## Requirements
 
-| Environment                  | Requirement                                                       |
-| ---------------------------- | ----------------------------------------------------------------- |
-| Cloudflare Workers           | wrangler v4+, `worker_loaders` binding                            |
-| Node.js (`ai-evaluate/node`) | Node >= 22, `miniflare@^5.20260907.0-alpha` (optional dependency) |
+| Environment                  | Requirement                                                   |
+| ---------------------------- | ------------------------------------------------------------- |
+| Cloudflare Workers           | wrangler v4+, `worker_loaders` binding                        |
+| Node.js (`ai-evaluate/node`) | Node >= 22.19, `miniflare@5.20261217.1` (optional dependency) |
 
 ## Security Model
 

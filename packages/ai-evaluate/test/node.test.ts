@@ -754,7 +754,7 @@ describe('ai-evaluate/node', () => {
       const { MINIFLARE_UNAVAILABLE_ERROR } = await import('../src/node.js')
       const { shared, explicit, message } = await runFixture('missing')
       expect(message).toBe(MINIFLARE_UNAVAILABLE_ERROR)
-      expect(MINIFLARE_UNAVAILABLE_ERROR).toMatch(/Node >= 22/)
+      expect(MINIFLARE_UNAVAILABLE_ERROR).toMatch(/Node >= 22\.19/)
       for (const result of [shared, explicit]) {
         expect(result.success).toBe(false)
         // What is missing and why, then the resolver's own message

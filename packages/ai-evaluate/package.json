@@ -76,7 +76,7 @@
     "wrangler": "^4.39.0"
   },
   "optionalDependencies": {
-    "miniflare": "^5.20260907.0-alpha"
+    "miniflare": "5.20261217.1"
   },
   "engines": {
     "node": ">=22"
