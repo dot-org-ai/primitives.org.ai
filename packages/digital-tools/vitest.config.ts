@@ -1,4 +1,5 @@
 import { defineWorkersConfig } from '@cloudflare/vitest-pool-workers/config'
+import { site } from './test/support/site'
 
 export default defineWorkersConfig({
   test: {
@@ -12,12 +13,14 @@ export default defineWorkersConfig({
       workers: {
         wrangler: { configPath: './wrangler.jsonc' },
         miniflare: {
+          outboundService: site,
           compatibilityDate: '2025-01-20',
           compatibilityFlags: ['nodejs_compat_v2'],
         },
       },
     },
 
+    setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
 
     // Coverage configuration
