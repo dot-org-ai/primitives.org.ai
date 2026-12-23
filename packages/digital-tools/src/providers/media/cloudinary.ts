@@ -18,7 +18,7 @@ import type {
   TransformOptions,
   UrlOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 import { base64url, sha1 } from '../signing.js'
 
 const CLOUDINARY_API_VERSION = 'v1_1'
@@ -99,7 +99,7 @@ export async function signDeliveryPath(path: string, apiSecret: string): Promise
 /**
  * Create Cloudinary media provider
  */
-export function createCloudinaryProvider(_config: ProviderConfig): MediaProvider {
+export function createCloudinaryProvider(config: ProviderConfig): MediaProvider {
   let cloudName: string
   let apiKey: string
   let apiSecret: string
@@ -134,6 +134,7 @@ export function createCloudinaryProvider(_config: ProviderConfig): MediaProvider
     info: cloudinaryInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       cloudName = cfg['cloudName'] as string
       apiKey = cfg['apiKey'] as string
       apiSecret = cfg['apiSecret'] as string

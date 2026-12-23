@@ -137,7 +137,7 @@ pnpm fetch-models
 
 Fetches the latest models from OpenRouter and updates `data/models.js`.
 
-It stops and changes nothing if OpenRouter's catalog of native model IDs cannot be read, or if a model would lose its native ID. If that loss is right, add `--allow-lost`.
+It stops and changes nothing if OpenRouter's catalog of native model IDs cannot be read, if a model would lose its native ID, or if more than a fifth of the known models are missing. If such a loss is right, add `--allow-lost`.
 
 ## License
 

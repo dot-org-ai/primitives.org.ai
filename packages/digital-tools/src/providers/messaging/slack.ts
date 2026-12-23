@@ -25,7 +25,7 @@ import type {
   WorkspaceData,
   PaginatedResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const SLACK_API_URL = 'https://slack.com/api'
 
@@ -215,7 +215,7 @@ export const slackInfo: ProviderInfo = {
 /**
  * Create Slack messaging provider
  */
-export function createSlackProvider(_config: ProviderConfig): MessagingProvider {
+export function createSlackProvider(config: ProviderConfig): MessagingProvider {
   let token: string
 
   async function slackApi<T extends SlackApiResponse>(
@@ -239,6 +239,7 @@ export function createSlackProvider(_config: ProviderConfig): MessagingProvider 
     info: slackInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       token = (cfg['accessToken'] || cfg['botToken']) as string
       if (!token) {
         throw new Error('Slack access token or bot token is required')

@@ -117,6 +117,16 @@ export interface ProviderDefinition<T extends BaseProvider = BaseProvider> {
 }
 
 /**
+ * The config of a provider: what `initialize()` got, and for the rest what its factory got.
+ *
+ * @internal
+ */
+export function withDefaults(config: ProviderConfig, defaults: ProviderConfig): ProviderConfig {
+  const given = Object.entries(config).filter(([, value]) => value !== undefined)
+  return { ...defaults, ...Object.fromEntries(given) }
+}
+
+/**
  * Helper to define a provider with type safety
  */
 export function defineProvider<T extends BaseProvider>(

@@ -107,6 +107,10 @@ export interface CascadeStep {
   id: string
   tier: string
   status: 'pending' | 'running' | 'completed' | 'failed'
+  /** Who does the step */
+  actor?: string
+  /** What they do */
+  action?: string
   startTime?: number
   endTime?: number
   error?: string
@@ -306,7 +310,7 @@ export function createCascadeContext(options: { name: string }): CascadeContext 
 export function recordStep(
   context: CascadeContext,
   tier: string,
-  _meta: { actor: string; action: string }
+  meta: { actor: string; action: string }
 ): {
   complete: () => void
   fail: (error: Error) => void
@@ -315,6 +319,8 @@ export function recordStep(
     id: `${tier}-${Date.now()}`,
     tier,
     status: 'running',
+    actor: meta.actor,
+    action: meta.action,
     startTime: Date.now(),
   }
   context.steps.push(step)

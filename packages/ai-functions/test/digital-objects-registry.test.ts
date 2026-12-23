@@ -831,6 +831,38 @@ describe('DigitalObjectsFunctionRegistry - more than one page', () => {
     await expect(registry.clearAsync()).rejects.toThrow(/keep/)
   })
 
+  it('clearAsync() clears the other kinds when some fail', async () => {
+    for (const noun of Object.values(FUNCTION_NOUNS)) await provider.create(noun, { name: noun })
+    const list = provider.list.bind(provider)
+    provider.list = async (noun, options) => {
+      if (noun === FUNCTION_NOUNS.CODE) throw new Error('code is locked')
+      return list(noun, options) as never
+    }
+    await expect(registry.clearAsync()).rejects.toThrow(/^code is locked$/)
+    for (const noun of Object.values(FUNCTION_NOUNS)) {
+      expect(await list(noun)).toHaveLength(noun === FUNCTION_NOUNS.CODE ? 1 : 0)
+    }
+
+    provider.list = async (noun) => {
+      throw new Error(`${noun} is locked`)
+    }
+    const error = await registry.clearAsync().catch((reason: unknown) => reason)
+    expect(error).toBeInstanceOf(AggregateError)
+    expect((error as AggregateError).errors).toHaveLength(Object.keys(FUNCTION_NOUNS).length)
+    expect((error as AggregateError).message).toContain('CodeFunction is locked')
+  })
+
+  it('clearAsync() does not blame the provider when somebody creates the same function again', async () => {
+    await provider.create(FUNCTION_NOUNS.CODE, { name: 'again' }, 'again')
+    const remove = provider.delete.bind(provider)
+    provider.delete = async (id) => {
+      const deleted = await remove(id)
+      await provider.create(FUNCTION_NOUNS.CODE, { name: 'again' }, 'again')
+      return deleted
+    }
+    await expect(registry.clearAsync()).rejects.toThrow(/created .* again/)
+  })
+
   it('listAsync() names every function', async () => {
     await storeFunctions()
     expect(new Set(await registry.listAsync()).size).toBe(TOTAL)
