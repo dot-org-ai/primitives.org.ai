@@ -462,6 +462,8 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   private readonly namespace: string
   private readonly schema: string
   private readonly vectorDimensions: number
+  /** Whether the table of embeddings was seen */
+  private hasEmbeddings = false
   private readonly _shardingModel: 'partitioned-by-tenant' | 'unsharded'
   private readonly driver: string
 
@@ -643,10 +645,7 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
     const existing = await this.get(type, id)
     if (!existing) return false
 
-    await this.executor(
-      `DELETE FROM ${this.schema}.things WHERE ns = $1 AND type = $2 AND id = $3`,
-      [this.namespace, type, id]
-    )
+    await this.deleteThing('ns = $1 AND type = $2 AND id = $3', [this.namespace, type, id])
     // Cascade-delete actions where this thing is subject or object.
     await this.executor(
       `DELETE FROM ${this.schema}.actions
@@ -657,10 +656,30 @@ export class PostgresProvider implements DBProviderPort, DBProviderSVO, VectorSe
   }
 
   async undoCreate(type: string, id: string, created: Record<string, unknown>): Promise<void> {
+    await this.deleteThing(`ns = $1 AND type = $2 AND id = $3 AND data->>'createdAt' = $4`, [
+      this.namespace,
+      type,
+      id,
+      created['createdAt'],
+    ])
+  }
+
+  /** Delete a record and its embedding in one statement */
+  private async deleteThing(where: string, params: unknown[]): Promise<void> {
+    const sql = `DELETE FROM ${this.schema}.things WHERE ${where}`
+    // Without pgvector there is no table of embeddings. An error would end a transaction, so ask
+    this.hasEmbeddings ||= !!(
+      await this.executor(`SELECT to_regclass($1::text) IS NOT NULL AS found`, [
+        `${this.schema}.embeddings`,
+      ])
+    )[0]?.['found']
     await this.executor(
-      `DELETE FROM ${this.schema}.things
-       WHERE ns = $1 AND type = $2 AND id = $3 AND data->>'createdAt' = $4`,
-      [this.namespace, type, id, created['createdAt']]
+      this.hasEmbeddings
+        ? `WITH gone AS (${sql} RETURNING ns, id)
+           DELETE FROM ${this.schema}.embeddings e USING gone
+           WHERE e.ns = gone.ns AND e.thing_id = gone.id`
+        : sql,
+      params
     )
   }
 

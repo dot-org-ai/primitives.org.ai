@@ -753,6 +753,8 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
         ? `${end} = ${quote(id)}`
         : `(${end} = ${quote(id)} AND JSONExtractString(data, '${typeKey}') = ${quote(type)})`
 
+    // First, because after the record is gone a second call would not come here
+    await this.deleteEmbedding(type, id)
     // ALTER ... DELETE is asynchronous on MergeTree; for synchronous
     // visibility we use lightweight DELETE (CH 23.3+) with mutations
     // SETTINGS to wait. Fallback path uses ALTER ... DELETE.
@@ -779,6 +781,20 @@ export class ClickHouseProvider implements DBProviderPort, DBProviderSVO, Vector
         String(created['createdAt'])
       )}`
     )
+    if (!(await this.get(type, id))) await this.deleteEmbedding(type, id)
+  }
+
+  private async deleteEmbedding(type: string, id: string): Promise<void> {
+    try {
+      await this.fetcher(
+        `DELETE FROM ${this.database}.embeddings WHERE ns = ${quote(
+          this.namespace
+        )} AND type = ${quote(type)} AND thing_id = ${quote(id)}`
+      )
+    } catch (error) {
+      // A database of an older version does not have the table
+      if (!/UNKNOWN_TABLE|Code: 60\b/.test(String(error))) throw error
+    }
   }
 
   // ===========================================================================

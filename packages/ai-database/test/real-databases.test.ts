@@ -399,6 +399,31 @@ describe.runIf(pgUrl)('Postgres', () => {
 
   createQueryParitySuite(open, (json) => psql(`UPDATE ${NAME}.things SET data = $1::jsonb`, [json]))
 
+  it('deletes the embedding with the record', async () => {
+    const provider = open()
+    // As bootstrapSchema() makes it, without the extension pgvector
+    await psql(`CREATE TABLE ${NAME}.embeddings (ns text, thing_id text, type text, embedding text,
+      PRIMARY KEY (ns, thing_id))`)
+    const created: Record<string, Record<string, unknown>> = {}
+    for (const id of ['a', 'b', 'c']) created[id] = await provider.create('Post', id, {})
+    await psql(`INSERT INTO ${NAME}.embeddings
+      SELECT ns, id, type, '[1]' FROM (VALUES ('test'), ('other')) n (ns),
+      (VALUES ('a', 'Post'), ('b', 'Post'), ('c', 'Post')) t (id, type)`)
+    const embedded = async () =>
+      (await psql(`SELECT ns || ' ' || thing_id AS id FROM ${NAME}.embeddings ORDER BY 1`)).map(
+        ({ id }) => id
+      )
+
+    expect(await provider.delete('Post', 'a')).toBe(true)
+    await provider.undoCreate('Post', 'b', created['b']!)
+    // Not the record that it is told of
+    await provider.undoCreate('Post', 'c', { createdAt: 'x' })
+    expect(await provider.get('Post', 'a')).toBeNull()
+    expect(await provider.get('Post', 'b')).toBeNull()
+    expect(await provider.get('Post', 'c')).not.toBeNull()
+    expect(await embedded()).toEqual(['other a', 'other b', 'other c', 'test c'])
+  })
+
   it('lets one of several concurrent creates win', async () => {
     const attempts = Array.from({ length: 8 }, (_, n) => open().create('User', 'u', { n }))
     const results = await Promise.allSettled(attempts)
@@ -478,6 +503,44 @@ describe.runIf(chUrl)('ClickHouse', () => {
     await provider.upsertEmbedding('Post', 'p', [1, 0])
     const [hit] = await provider.vectorSearch('Post', [1, 0], { limit: 1 })
     expect(hit?.entity).toMatchObject({ $id: 'p', title: 'Hello' })
+  })
+
+  it('deletes the embedding with the record', async () => {
+    const provider = open()
+    const created: Record<string, Record<string, unknown>> = {}
+    for (const id of ['a', 'b', 'c']) {
+      created[id] = await provider.create('Post', id, {})
+      await provider.upsertEmbedding('Post', id, [1, 0])
+      await provider.upsertEmbedding('Note', id, [1, 0])
+      await open('other').upsertEmbedding('Post', id, [1, 0])
+    }
+    const embedded = async () =>
+      (
+        await fetcher(
+          `SELECT concat(ns, ' ', type, ' ', thing_id) FROM ${NAME}.embeddings FINAL
+           WHERE ns = 'test' AND type = 'Post' OR thing_id = 'a' ORDER BY 1 FORMAT TSV`
+        )
+      )
+        .trim()
+        .split('\n')
+    expect(await provider.delete('Post', 'a')).toBe(true)
+    await provider.undoCreate('Post', 'b', created['b']!)
+    // Not the record that it is told of
+    await provider.undoCreate('Post', 'c', { createdAt: 'x' })
+    expect(await embedded()).toEqual(['other Post a', 'test Note a', 'test Post c'])
+
+    await provider.create('Post', 'a', { title: 'new' })
+    expect(await provider.vectorSearch('Post', [1, 0], { limit: 5 })).toHaveLength(1)
+  })
+
+  it('deletes from a database of an older version, without the table of embeddings', async () => {
+    await fetcher(`RENAME TABLE ${NAME}.embeddings TO ${NAME}.embeddings_away`)
+    try {
+      await open().create('Post', 'a', {})
+      expect(await open().delete('Post', 'a')).toBe(true)
+    } finally {
+      await fetcher(`RENAME TABLE ${NAME}.embeddings_away TO ${NAME}.embeddings`)
+    }
   })
 
   it('gives up when another instance created the id after the first look', async () => {
