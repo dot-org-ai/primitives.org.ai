@@ -504,6 +504,10 @@ describe('Slack', () => {
     })
     // The description is there
     expect(String(fetch.mock.lastCall![0])).toContain('setPurpose')
+    fetch.mockImplementation(async (url) =>
+      Response.json({ ok: !String(url).includes('setTopic'), channel: { id: 'C9', name: 'a' } })
+    )
+    await expect(create()).rejects.toThrow('topic (Slack gave no reason)')
     const offline = new Error('No network')
     fetch.mockImplementation(async (url) => {
       if (String(url).includes('conversations.set')) throw offline

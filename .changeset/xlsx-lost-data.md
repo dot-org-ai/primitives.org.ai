@@ -12,5 +12,6 @@ The in-memory `xlsx` provider no longer loses data without an error.
 - No two sheets of a workbook have the same number. After a deletion, a new sheet could have the number of another one, and `deleteSheet()` with that number deleted the wrong sheet.
 - A renamed sheet keeps its place. It moved to the end, so a range without a sheet name meant another sheet.
 - A cell in row 0 throws. A write to it was lost.
-- A range can name a sheet with `!` in its name, and one with `'` as Excel writes it: `'it''s'!A1`. A range such as `!A1`, with an empty name, throws. It meant the first sheet.
-- `B2:A1`, `a1:b2` and `$A$1:$B$2` are the range `A1:B2`, as in Excel.
+- A range can name a sheet with `!` in its name, and one with `'` as Excel writes it: `'it''s'!A1`.
+- **Breaking:** A range such as `!A1`, with an empty name, throws. It meant the first sheet.
+- **Breaking:** `B2:A1` is the range `A1:B2`, as in Excel. A write or an append started at column B, a read gave nothing and `clearRange()` did nothing. `a1:b2` and `$A$1:$B$2` work too; they threw.

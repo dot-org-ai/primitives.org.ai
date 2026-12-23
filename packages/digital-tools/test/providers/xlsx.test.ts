@@ -106,6 +106,14 @@ describe('a range', () => {
     expect(await cells()).toEqual(unchanged)
   })
 
+  it('has a name with a line break, but no cell ß1', async () => {
+    await provider.addSheet(id, 'a\nb')
+    await provider.writeRange(id, "'a\nb'!A1", [['x']])
+    expect(await cells()).toEqual([...unchanged, ['a\nb', 'x']])
+    // In capitals it is SS1
+    await expect(provider.writeRange(id, 'Data!ß1', [['x']])).rejects.toThrow('Invalid cell')
+  })
+
   it.each(["'it''s'!A1", "it's!A1"])("%s means the sheet it's", async (range) => {
     await provider.addSheet(id, "it's")
     await provider.writeRange(id, range, [['x']])
