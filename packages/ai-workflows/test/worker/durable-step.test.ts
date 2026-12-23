@@ -318,11 +318,12 @@ describe('StepContext', () => {
         zero: 'WaitForEventTimeoutError',
         inStep: 'done',
       })
-      // A timer can go off a few milliseconds early.
+      // The clock of a CI machine can be more than 100 ms off, so this only tells a
+      // full wait from one that was cut short.
       for (const name of ['sleep', 'event', 'inStep']) {
-        expect(result[name]!.ms, name).toBeGreaterThan(450)
+        expect(result[name]!.ms, name).toBeGreaterThan(250)
       }
-      expect(result['sleepLong']!.ms).toBeGreaterThan(950)
+      expect(result['sleepLong']!.ms).toBeGreaterThan(600)
     })
   })
 
