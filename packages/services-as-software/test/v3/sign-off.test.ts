@@ -1,5 +1,5 @@
 /** A step that needs a person is delivered only after that person has approved its output. */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import type * as AiFunctions from 'ai-functions'
 import {
@@ -12,6 +12,8 @@ import {
   type HumanRationale,
 } from 'digital-tools'
 import {
+  configureMarketplaceRepo,
+  InMemoryMarketplaceRepo,
   Service,
   type ClarificationRequest,
   type ClarificationResponse,
@@ -396,5 +398,51 @@ describe('verify()', () => {
     expect((await service().verify({ fixtures, onClarification })).failures).toMatchObject([
       { detail: 'nobody is there' },
     ])
+  })
+  describe('with the action log', () => {
+    const create = vi.fn(async (_action: object) => ({ $id: 'action' }))
+    beforeEach(() => {
+      create.mockClear()
+      configureMarketplaceRepo(
+        Object.assign(new InMemoryMarketplaceRepo(), { db: { actions: { create } } })
+      )
+    })
+    afterEach(() => configureMarketplaceRepo(new InMemoryMarketplaceRepo()))
+
+    const log = async (cascade: FunctionRef[], answer: Answer) => {
+      await define(cascade).verify({
+        fixtures: [{ input: '42' }],
+        onClarification: () => answer,
+        emitToCascadeEventLog: true,
+      })
+      return create.mock.calls.map(([action]) => (action as { objectData: LogEntry }).objectData)
+    }
+    type LogEntry = { event: string; payload: Record<string, unknown> }
+    const human = Human({ name: 'check', rationale: 'approval', expirationPolicy: {} })
+
+    it.each<[string, FunctionRef[]]>([
+      ['a step that needs a sign-off', [agent({ mode: 'manual' })]],
+      // The step before the human step has a preview
+      ['a human step', [Generative({ name: 'work' }), human]],
+    ])('does not write the output that a person refused at %s', async (_, cascade) => {
+      for (const answer of [{ choice: 'reject' }, {}]) {
+        create.mockClear()
+        const entries = await log(cascade, answer)
+        expect(
+          JSON.stringify(entries, (_key, v) => (typeof v === 'bigint' ? `${v}` : v))
+        ).not.toContain('draft')
+        const asked = entries.find(({ event }) => event === 'clarification-needed')
+        expect(asked!.payload['request']).toMatchObject({ choices: ['approve', 'reject'] })
+        expect(entries.at(-1)).toMatchObject({ event: 'failed' })
+      }
+    })
+
+    it('writes an approved output with the preview and the delivery only', async () => {
+      const entries = await log([Generative({ name: 'work' }), human], approve)
+      const having = entries.filter(({ payload }) => payload['payload'] === 'draft')
+      expect(having.map(({ event }) => event)).toEqual(['preview-available', 'delivered'])
+      const asked = entries.find(({ event }) => event === 'clarification-needed')
+      expect(asked!.payload['request']).not.toHaveProperty('output')
+    })
   })
 })
