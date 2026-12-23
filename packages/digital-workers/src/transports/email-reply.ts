@@ -6,7 +6,8 @@
  * possible to tell who wrote a line. These rules hold in every case:
  *
  * 1. No text is dropped. Every line that is not marked with ">" and is not the decision
- *    itself is returned, so that it reaches the notes.
+ *    itself is returned, so that it reaches the notes. In HTML only an element marks a
+ *    quote, so a line that starts with ">" is returned too.
  * 2. Every returned line is checked for conditions, also one that looks like a mail
  *    header, an attribution or a signature. The only exceptions are a legal footer made
  *    of a fixed list of words, the exact subject of the email that was sent, and, on the
@@ -441,7 +442,8 @@ function readAttributes(source: string): Map<string, string> {
 function isHidden(name: string, attributes: Map<string, string>): boolean {
   if (STRUCK.has(name) || FIELDS.has(name) || attributes.has('hidden')) return true
   const style = attributes.get('style') ?? ''
-  if (style.length > MAX_STYLE_LENGTH || hasEntity(style)) return true
+  // A backslash can spell any letter, as in `d\69splay:none`
+  if (style.length > MAX_STYLE_LENGTH || style.includes('\\') || hasEntity(style)) return true
   return HIDING_STYLE.test(
     style
       .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -489,6 +491,11 @@ const ENTITIES = new Map<string, string>([
     Scaron: '\u0160',
     scaron: '\u0161',
     Yuml: '\u0178',
+    hairsp: '\u200a',
+    larr: '\u2190',
+    rarr: '\u2192',
+    hearts: '\u2665',
+    check: '\u2713',
   }),
 ])
 
@@ -565,8 +572,15 @@ export function htmlToText(html: string): ReplyText {
     if (hiding) hiddenLine = ''
     else line = ''
     if (!text) return
-    if (!hiding) visible.push(quotes ? `> ${text}` : text)
-    else if (!quotes) hidden.push(text)
+    if (hiding) {
+      if (!quotes) hidden.push(text)
+    } else if (quotes) visible.push(`> ${text}`)
+    else if (text.startsWith('>')) {
+      // Typed, or a quote without an element. It opens a quote, but its words are not dropped.
+      visible.push('>')
+      const words = text.replace(/^[>\s]+/, '')
+      if (words) visible.push(words)
+    } else visible.push(text)
   }
 
   let at = 0

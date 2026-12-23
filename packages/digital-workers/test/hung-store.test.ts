@@ -1,0 +1,165 @@
+/** A store call that never returns may not hold up other answers, or let two of them win. */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import {
+  createHumanRequestProcessor,
+  InMemoryRequestStore,
+  type HumanRequestStore,
+} from '../src/runtime.js'
+
+beforeEach(() => void vi.useFakeTimers())
+afterEach(() => void vi.useRealTimers())
+
+const SECOND = 1000
+
+/** A store without updatePending(), of which some calls wait until they are released */
+async function setup(options: { timeout?: number; storeTimeoutMs?: number } = {}) {
+  const memory = new InMemoryRequestStore()
+  const held: Array<() => void> = []
+  const hang = { get: false, update: false }
+  const hold = async <T>(isHeld: boolean, run: () => Promise<T>): Promise<T> => {
+    if (isHeld) await new Promise<void>((resolve) => held.push(resolve))
+    return run()
+  }
+  let reads = 0
+  const store: HumanRequestStore = {
+    create: (data) => memory.create(data),
+    // The first get() of a call finds the request, and the second checks it before the write
+    get: (id) =>
+      hold(hang.get && ++reads % 2 === 0, async () => structuredClone(await memory.get(id))),
+    update: (id, data) => hold(hang.update, () => memory.update(id, data)),
+    findByExternalId: (id) => memory.findByExternalId(id),
+    listPending: () => memory.listPending(),
+    listExpired: () => memory.listExpired(),
+  }
+  const onComplete = vi.fn()
+  const onTimeout = vi.fn()
+  const processor = createHumanRequestProcessor({
+    store,
+    transports: {},
+    onComplete,
+    onTimeout,
+    checkIntervalMs: 40 * SECOND,
+    ...(options.storeTimeoutMs !== undefined && { storeTimeoutMs: options.storeTimeoutMs }),
+  })
+  const create = async () =>
+    (
+      await memory.create({
+        type: 'approval',
+        target: 'UANN',
+        content: 'Deploy',
+        transport: 'slack',
+        ...(options.timeout !== undefined && { expiresAt: new Date(Date.now() + options.timeout) }),
+      })
+    ).id
+  const id = await create()
+  const respond = (approved: boolean) =>
+    processor.handleWebhook('slack', {
+      type: 'approval_response',
+      requestId: id,
+      approved,
+      respondedBy: { id: 'UANN' },
+    })
+  const release = async () => {
+    for (const go of held.splice(0)) go()
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  return { memory, processor, onComplete, onTimeout, hang, release, id, create, respond }
+}
+
+it('gives up on a read that never returns, and accepts the next answer', async () => {
+  const { memory, onComplete, hang, release, id, respond } = await setup()
+  hang.get = true
+  const first = respond(true)
+  await vi.advanceTimersByTimeAsync(31 * SECOND)
+  expect(await first).toMatchObject({
+    success: false,
+    error: expect.stringMatching(/not recorded/),
+  })
+
+  hang.get = false
+  expect(await respond(false)).toMatchObject({ success: true })
+  // The first answer may not be written after all
+  await release()
+  expect((await memory.get(id))?.result?.approved).toBe(false)
+  expect(onComplete).toHaveBeenCalledOnce()
+})
+
+it('accepts no other answer while a write may still arrive', async () => {
+  const { memory, onComplete, hang, release, id, respond } = await setup()
+  hang.update = true
+  const first = respond(true)
+  await vi.advanceTimersByTimeAsync(31 * SECOND)
+  expect(await first).toMatchObject({
+    success: false,
+    error: expect.stringMatching(/may still be recorded/),
+  })
+
+  hang.update = false
+  const second = respond(false)
+  const third = respond(false)
+  await vi.advanceTimersByTimeAsync(31 * SECOND)
+  for (const answer of [second, third]) {
+    expect(await answer).toMatchObject({
+      success: false,
+      error: expect.stringMatching(/not recorded/),
+    })
+  }
+  expect((await memory.get(id))?.status).toBe('pending')
+
+  // The host still learns of the decision when it is recorded
+  await release()
+  expect((await memory.get(id))?.result?.approved).toBe(true)
+  expect(onComplete).toHaveBeenCalledOnce()
+  expect(onComplete.mock.calls[0]![0].result.approved).toBe(true)
+  expect(await respond(false)).toMatchObject({ error: expect.stringMatching(/'completed'/) })
+})
+
+it('accepts another answer once the late write has failed', async () => {
+  const { memory, onComplete, hang, id, respond } = await setup()
+  const { update } = memory
+  let fail = () => {}
+  memory.update = () => new Promise((_, reject) => (fail = () => reject(new Error('offline'))))
+  const first = respond(true)
+  await vi.advanceTimersByTimeAsync(31 * SECOND)
+  expect(await first).toMatchObject({ success: false })
+  fail()
+  memory.update = update
+  hang.update = false
+  expect(await respond(false)).toMatchObject({ success: true })
+  expect((await memory.get(id))?.result?.approved).toBe(false)
+  expect(onComplete).toHaveBeenCalledOnce()
+})
+
+it('answers a cancellation too', async () => {
+  const { processor, hang, id } = await setup()
+  hang.update = true
+  const cancelled = processor.cancelRequest(id)
+  await vi.advanceTimersByTimeAsync(31 * SECOND)
+  expect(await cancelled).toMatchObject({
+    success: false,
+    error: expect.stringMatching(/may still be recorded/),
+  })
+})
+
+it('expires other requests when one write never returns', async () => {
+  const { memory, processor, onTimeout, hang, create } = await setup({ timeout: SECOND })
+  const other = await create()
+  const { update } = memory
+  hang.update = false
+  let calls = 0
+  memory.update = (id, data) =>
+    ++calls === 1 ? new Promise(() => {}) : update.call(memory, id, data)
+  await vi.advanceTimersByTimeAsync(75 * SECOND)
+  processor.destroy()
+  expect((await memory.get(other))?.status).toBe('expired')
+  expect(onTimeout).toHaveBeenCalledOnce()
+})
+
+it('waits as long as the host says', async () => {
+  const { hang, release, respond } = await setup({ storeTimeoutMs: 60 * SECOND })
+  hang.update = true
+  const answer = respond(true)
+  await vi.advanceTimersByTimeAsync(59 * SECOND)
+  await release()
+  expect(await answer).toMatchObject({ success: true })
+})

@@ -699,7 +699,8 @@ export function parseApprovalReply(
   if (decision.approved && text.trim() && html.trim()) {
     // The plain text version does not show what was struck out or hidden, or images
     const other = read(shown.text, shown.hidden)
-    const plain = content.replace(/\s+/g, ' ')
+    // A line that only the plain text marks as a quote is not in the notes yet
+    const plain = content.replace(/^[^\S\n]*>.*$/gm, '').replace(/\s+/g, ' ')
     const missing = (other.notes ?? '')
       .split('\n')
       .filter((line) => !plain.includes(line.replace(/\s+/g, ' ').trim()))
