@@ -37,7 +37,7 @@ import type {
   LanguageModelV3Usage,
 } from '@ai-sdk/provider'
 import type { BudgetTracker, ModelPricing } from '../budget.js'
-import { currentCall, openCall, runInCall, type BudgetCall } from '../budget-context.js'
+import { currentCall, recordAnswer, type BudgetCall } from '../budget-context.js'
 import { reportedCost } from '../reported-cost.js'
 
 // ============================================================================
@@ -91,19 +91,13 @@ function coerceUsage(usage: LanguageModelV3Usage | undefined): {
   }
 }
 
-/** The request that `withBudget()` counts too, so that it counts once. Without one, a request of its own. */
-function requestAround(): BudgetCall {
-  const call = currentCall()
-  return call?.isRequest ? call : openCall(true)
-}
-
 function record(
   tracker: BudgetTracker,
   pricing: PricingOverlay | undefined,
   modelId: string,
   usage: LanguageModelV3Usage | undefined,
   providerMetadata: unknown,
-  call: BudgetCall
+  around: BudgetCall | undefined
 ): void {
   const { inputTokens, outputTokens } = coerceUsage(usage)
   const charged = reportedCost(providerMetadata)
@@ -116,7 +110,7 @@ function record(
   // breaking change.
   void pricing
   const recorded = { inputTokens, outputTokens, model: modelId, reportedCost: charged }
-  runInCall(call, () => tracker.recordUsage(recorded))
+  recordAnswer({ around, answer: usage }, () => tracker.recordUsage(recorded))
 }
 
 // ============================================================================
@@ -151,14 +145,14 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
   return {
     specificationVersion: 'v3',
     async wrapGenerate({ doGenerate, model }) {
-      const call = requestAround()
+      const around = currentCall()
       const result = await doGenerate()
       const modelId = modelIdOverride ?? model.modelId
-      record(tracker, pricing, modelId, result.usage, result.providerMetadata, call)
+      record(tracker, pricing, modelId, result.usage, result.providerMetadata, around)
       return result
     },
     async wrapStream({ doStream, model }) {
-      const call = requestAround()
+      const around = currentCall()
       const result = await doStream()
       const modelId = modelIdOverride ?? model.modelId
       let finalUsage: LanguageModelV3Usage | undefined
@@ -173,7 +167,7 @@ export function budgetMiddleware(options: BudgetMiddlewareOptions): LanguageMode
             controller.enqueue(chunk)
           },
           flush() {
-            record(tracker, pricing, modelId, finalUsage, finalMetadata, call)
+            record(tracker, pricing, modelId, finalUsage, finalMetadata, around)
           },
         })
       )

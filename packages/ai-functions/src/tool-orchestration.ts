@@ -181,6 +181,10 @@ export interface ModelGenerationOptions {
 export interface RunOptions {
   /** Model to use for generation */
   model: {
+    /**
+     * One step. The `usage` of the answer is for all requests in it: `withBudget()` counts what calls of this
+     * package and `recordUsage()` inside have not counted yet.
+     */
     generate: (options: ModelGenerationOptions) => Promise<ModelResponse>
     /** The name of the model, for its price in the budget of `withBudget()` */
     modelId?: string
@@ -692,7 +696,7 @@ export class AgenticLoop {
         steps++
 
         // Call the model
-        const response = await budget.request(() =>
+        const response = await budget.step(() =>
           model.generate({
             messages: this.buildMessages(system, messages),
             tools: this.getToolsForSDK(),
@@ -819,7 +823,7 @@ export class AgenticLoop {
         steps++
         yield { type: 'step_start', stepNumber: steps, timestamp: Date.now() }
 
-        const response = await budget.request(() =>
+        const response = await budget.step(() =>
           model.generate({
             messages: this.buildMessages(system, messages),
             tools: this.getToolsForSDK(),

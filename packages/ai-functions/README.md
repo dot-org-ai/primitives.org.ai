@@ -259,8 +259,10 @@ const result = await withBudget({ maxCost: 5.00 }, async (tracker) => {
 - **Nested budgets** each count what is inside them, and the limit of each one stops it.
 - **Not counted:** embeddings, and calls that you make with other libraries. Give those to `tracker.recordUsage()`, as below.
 - **`recordUsage()` always counts**, so do not use it for the calls that `withBudget()` counts. They would count twice, and the first time there is a warning. With `budgetMiddleware()` for the same budget, a call still counts once. Both throw as soon as a limit is passed.
-- **Prices:** a batch counts at the full price, without the discount of the provider. For `AgenticLoop`, set `modelId` next to `generate`, or the price of an unknown model counts.
-- **In a Cloudflare Worker**, this needs the compatibility flag `nodejs_compat` or `nodejs_als`. Without it, `withBudget()` warns once and counts only what you record.
+- **Calls inside a model or a middleware** count as calls of their own, such as a guardrail that asks another model first. So a model of your own whose `doGenerate` only passes on to `generateText()` counts twice.
+- **`AgenticLoop`:** the `usage` that `generate` returns is for the whole step. What calls inside `generate` have counted already does not count again, so include their usage. Set `modelId` next to `generate`, or the price of an unknown model counts.
+- **Prices:** a batch counts at the full price, without the discount of the provider.
+- **In a Cloudflare Worker**, this package needs the compatibility flag `nodejs_compat`. In another runtime without `AsyncLocalStorage`, `withBudget()` warns once and counts only what you record.
 
 ```typescript
 import OpenAI from 'openai'

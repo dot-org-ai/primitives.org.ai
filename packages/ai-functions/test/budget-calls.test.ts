@@ -1,5 +1,5 @@
 /** What the calls of this package record in the budget of `withBudget()`, here with a scripted model */
-import { wrapLanguageModel, tool } from 'ai'
+import { generateText as sdkGenerateText, wrapLanguageModel, tool } from 'ai'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import '../src/batch/memory.js'
@@ -25,6 +25,7 @@ import {
   write,
   type BatchResult,
 } from '../src/index.js'
+import type * as Lib from '../src/index.js'
 import { memoryAdapter } from '../src/batch/memory.js'
 
 interface Reply {
@@ -538,6 +539,73 @@ describe('nothing counts twice', () => {
   })
 })
 
+describe('a middleware that makes a call of its own', () => {
+  /** Asks a model before the real one, as a guardrail does */
+  const guarded = (help: () => Promise<unknown>, model = scripted) => ({
+    generate: wrapLanguageModel({
+      model,
+      middleware: {
+        specificationVersion: 'v3',
+        wrapGenerate: async ({ doGenerate }) => (await help(), doGenerate()),
+        wrapStream: async ({ doStream }) => (await help(), doStream()),
+      },
+    }),
+    params: wrapLanguageModel({
+      model,
+      middleware: {
+        specificationVersion: 'v3',
+        transformParams: async ({ params }) => (await help(), params),
+      },
+    }),
+  })
+  const read = async (model: never) =>
+    readAll((await streamText({ model, prompt: 'Hi' })).textStream)
+
+  it.each(['generate', 'params'] as const)('counts both, in %s', async (kind) => {
+    const model = guarded(() => text())[kind] as never
+    await withBudget({}, async (outer) => {
+      expect(await tokensOf(() => text({ model }))).toBe(30)
+      expect(await tokensOf(() => read(model))).toBe(30)
+      expect(outer.getTotalTokens()).toBe(60)
+    })
+  })
+
+  it('counts both for budgetMiddleware() around it', async () => {
+    const run = async (tracker: BudgetTracker) => {
+      const model = wrapLanguageModel({
+        model: guarded(() => text()).generate,
+        middleware: budgetMiddleware({ tracker }),
+      }) as never
+      await text({ model })
+      await read(model)
+    }
+    expect(await tokensOf(run)).toBe(60)
+  })
+
+  it('counts both when only the other call has budgetMiddleware()', async () => {
+    const run = async (tracker: BudgetTracker) => {
+      const helper = wrapLanguageModel({
+        model: scripted,
+        middleware: budgetMiddleware({ tracker }),
+      })
+      const model = guarded(() => sdkGenerateText({ model: helper, prompt: 'Hi' }))
+        .generate as never
+      await text({ model })
+      await read(model)
+    }
+    expect(await tokensOf(run)).toBe(60)
+  })
+
+  it('counts both when it records the other call with recordUsage()', async () => {
+    const run = async (tracker: BudgetTracker) => {
+      const help = async () => tracker.recordUsage({ inputTokens: 90, outputTokens: 10 })
+      await text({ model: guarded(help).generate })
+      await read(guarded(help).generate as never)
+    }
+    expect(await tokensOf(run)).toBe(230)
+  })
+})
+
 describe('recordUsage() inside withBudget()', () => {
   const usage = { inputTokens: 10, outputTokens: 5 }
 
@@ -562,7 +630,10 @@ describe('recordUsage() inside withBudget()', () => {
 
   /** The warnings of a new copy of the package, which has not warned yet */
   async function warningsOf(
-    run: (tracker: BudgetTracker, lib: { generateText: typeof generateText }) => Promise<unknown>
+    run: (
+      tracker: BudgetTracker,
+      lib: Pick<typeof Lib, 'generateText' | 'budgetMiddleware'>
+    ) => Promise<unknown>
   ) {
     vi.resetModules()
     const lib = await import('../src/index.js')
@@ -604,7 +675,10 @@ describe('recordUsage() inside withBudget()', () => {
       tracker.recordUsage({ ...usage, model: 'claude-opus-4-5' }) // another price
       await lib.generateText({
         ...call,
-        model: wrapLanguageModel({ model: scripted, middleware: budgetMiddleware({ tracker }) }),
+        model: wrapLanguageModel({
+          model: scripted,
+          middleware: lib.budgetMiddleware({ tracker }),
+        }),
       })
     })
     expect(warnings).toEqual([])
@@ -728,22 +802,52 @@ describe('AgenticLoop', () => {
     expect(generate).toHaveBeenCalledTimes(1)
   })
 
-  it('counts a step once when its model calls generateText() or recordUsage()', async () => {
-    const own = external()
-    const viaText = async () => (await text(), own())
-    expect(await tokensOf(() => loop().run({ model: { generate: viaText }, prompt: 'Hi' }))).toBe(
-      30
-    )
-    const again = external()
-    const byHand = async (tracker: BudgetTracker) => {
+  /** One step whose `generate` does this and returns this usage, in all */
+  const step = (inside: (tracker: BudgetTracker) => Promise<unknown>, total: number, output = 5) =>
+    tokensOf((tracker) => {
       const generate = async () => {
-        // Other numbers than the answer has: it is known by its place
-        tracker.recordUsage({ inputTokens: 12, outputTokens: 5 })
-        return again()
+        await inside(tracker)
+        const all = { promptTokens: total - output, completionTokens: output, totalTokens: total }
+        return { text: 'Sun', finishReason: 'stop' as const, usage: all }
       }
-      await loop().run({ model: { generate }, prompt: 'Hi' })
-    }
-    expect(await tokensOf(byHand)).toBe(34)
+      return loop().run({ model: { generate }, prompt: 'Hi' })
+    })
+
+  it('counts what the calls inside its model have not counted yet', async () => {
+    expect(await step(() => text(), 15)).toBe(15)
+    expect(await step(() => text(), 100)).toBe(100)
+    expect(await step(async () => (await text(), await text()), 100, 10)).toBe(100)
+    expect(await step(async () => {}, 100)).toBe(100)
+    const other = { inputTokens: 40, outputTokens: 5 }
+    expect(await step(async (tracker) => tracker.recordUsage(other), 45)).toBe(45)
+    expect(await step(async (tracker) => tracker.recordUsage(other), 100)).toBe(100)
+  })
+
+  it('counts once when its model has budgetMiddleware()', async () => {
+    const run = (call: typeof generateText) => (tracker: BudgetTracker) =>
+      call({
+        model: wrapLanguageModel({ model: scripted, middleware: budgetMiddleware({ tracker }) }),
+        prompt: 'Hi',
+      })
+    expect(await step(run(generateText), 15)).toBe(15)
+    expect(await step(run(sdkGenerateText as never), 15)).toBe(15)
+  })
+
+  it('counts nothing for a cached answer of its model', async () => {
+    const model = wrapLanguageModel({
+      model: scripted,
+      middleware: cacheMiddleware({ enabled: true }),
+    })
+    expect(await step(() => text({ model }), 15)).toBe(15)
+    expect(await step(() => text({ model }), 15)).toBe(0)
+    const streamed = wrapLanguageModel({
+      model: scripted,
+      middleware: cacheMiddleware({ enabled: true }),
+    })
+    const read = async () =>
+      readAll((await streamText({ model: streamed, prompt: 'Hi' })).textStream)
+    expect(await step(read, 15)).toBe(15)
+    expect(await step(read, 15)).toBe(0)
   })
 })
 

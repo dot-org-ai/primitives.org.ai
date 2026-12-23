@@ -483,7 +483,8 @@ export class BatchQueue {
     }
 
     // Throws if the budget has nothing left
-    const budget = countGroup()
+    const { provider = 'openai', model = DEFAULT_BATCH_MODELS[provider] } = this.options
+    const budget = countGroup(model)
     this.budget = budget
     this.submitted = true
 
@@ -523,8 +524,7 @@ export class BatchQueue {
    * the items, with their own IDs, and then any result that belongs to no item.
    */
   private settle(results: BatchResult[]): BatchResult[] {
-    const { provider = 'openai', model = DEFAULT_BATCH_MODELS[provider] } = this.options
-    this.budget?.record(results, () => model)
+    this.budget?.record(results)
     const byItem = new Map<BatchItem, BatchResult>()
     const others: BatchResult[] = []
     for (const result of results) {

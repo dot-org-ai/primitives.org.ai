@@ -14,10 +14,11 @@
 import {
   canFindBudgets,
   currentBudget,
+  cover,
   currentCall,
-  markCounted,
   runInBudget,
-  type BudgetCall,
+  takeAnswer,
+  type CallGroup,
 } from './budget-context.js'
 import { getLogger } from './logger.js'
 import { findModelPricing } from './model-pricing.js'
@@ -289,7 +290,7 @@ export class BudgetTracker {
   private pending: Set<{ usage: () => TokenUsage; model: string; pricing: ModelPricing }> =
     new Set()
   /** The last calls that were recorded by themselves, for a warning of `recordUsage()` */
-  private calls: BudgetCall[] = []
+  private calls: CallGroup[] = []
 
   private readonly config: BudgetConfig
 
@@ -308,12 +309,24 @@ export class BudgetTracker {
    * libraries. It always counts, also what is counted already. Then it warns once.
    */
   recordUsage(usage: TokenUsage): void {
-    const call = currentCall()
-    if (call?.isRequest) call.usage = usage
-    else this.warnIfCounted(usage)
+    const middleware = takeAnswer()
+    if (!middleware) this.warnIfCounted(usage)
+    const call = middleware ? middleware.around : currentCall()
     const trackers = this.withParents()
+    if (middleware && call?.isRequest) {
+      // The request does not count this answer again if it is its own
+      const { answer } = middleware
+      call.last = { answer, usage }
+      call.recorded.set(answer, new Set([...(call.recorded.get(answer) ?? []), ...trackers]))
+      if (answer === call.answer) {
+        for (const each of trackers) {
+          call.pending.get(each)?.()
+          call.pending.delete(each)
+        }
+      }
+    }
     for (const each of trackers) {
-      markCounted(call, each)
+      if (call && !call.isRequest) cover(call, each, usage)
       each.add(usage)
     }
 
@@ -362,7 +375,7 @@ export class BudgetTracker {
   }
 
   /** @internal Keeps a call, for a warning when `recordUsage()` gets it too */
-  remember(call: BudgetCall): void {
+  remember(call: CallGroup): void {
     for (const each of this.withParents()) {
       each.calls.push(call)
       if (each.calls.length > MAX_CALLS) each.calls.shift()
@@ -863,7 +876,7 @@ export function openBudget<T>(config: BudgetConfig, fn: (tracker: BudgetTracker)
     hasWarned = true
     getLogger().warn(
       'A budget of withBudget() or withContext() cannot count calls by itself, because this runtime has no ' +
-        'AsyncLocalStorage. In a Worker, set the compatibility flag "nodejs_compat" or "nodejs_als". ' +
+        'AsyncLocalStorage. In a Worker, set the compatibility flag "nodejs_compat". ' +
         'Until then, only recordUsage() and budgetMiddleware() count.'
     )
   }
@@ -897,6 +910,7 @@ export function openBudget<T>(config: BudgetConfig, fn: (tracker: BudgetTracker)
  *   without an answer counts nothing. For a stream that did not come to its end, an estimate counts.
  * - **Nested budgets** each count what is inside them, and each limit stops it.
  * - An answer from `cacheMiddleware()` counts nothing.
+ * - **A call inside a model or a middleware** counts as a call of its own.
  *
  * @example
  * ```ts

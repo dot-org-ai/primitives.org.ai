@@ -198,7 +198,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     const batchItems = this._toBatchItems(operations, model)
 
     // Throws if the budget has nothing left
-    const budget = countGroup()
+    const budget = countGroup(model)
 
     // Only what asks the provider: an error in the results must not send everything again
     let results: BatchResult[]
@@ -216,7 +216,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
       getLogger().warn(`Flex adapter not available, falling back to batch API`)
       return this._resolveViaBatchAPI()
     }
-    budget.record(results, () => model)
+    budget.record(results)
     return this._reconstructResults(results, operations)
   }
 

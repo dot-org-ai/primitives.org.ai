@@ -11,30 +11,64 @@ import type { LanguageModel } from 'ai'
 import { TokenCounter, type BudgetTracker, type TokenUsage } from './budget.js'
 import {
   currentBudget,
-  markCounted,
-  openCall,
+  cover,
+  groupsOf,
+  openGroup,
+  openRequest,
   runInCall,
-  type BudgetCall,
+  type CallGroup,
+  type ModelRequest,
 } from './budget-context.js'
 import { reportedCost } from './reported-cost.js'
 
 const counter = new TokenCounter()
 
 /** Keeps the usage of an answer, for the warning when `recordUsage()` gets it again */
-function addStep(call: BudgetCall, usage: TokenUsage): void {
-  for (let each: BudgetCall | undefined = call; each; each = each.parent) each.steps.push(usage)
+function addStep(group: CallGroup, usage: TokenUsage): void {
+  for (const { steps } of groupsOf(group)) steps.push(usage)
 }
 
-/** Counts an answer in each budget that does not have it yet */
-function record(tracker: BudgetTracker, call: BudgetCall, usage: TokenUsage, alias?: string): void {
-  if (call.steps.length === 0) addStep(call, usage)
-  const missing = tracker.withParents().filter((each) => !call.counted.has(each))
-  for (const each of missing) {
-    markCounted(call, each)
-    each.addCall(usage, alias)
-  }
+/** Counts the answer of a request in each budget that does not have it from `budgetMiddleware()` */
+function endRequest(
+  tracker: BudgetTracker,
+  request: ModelRequest,
+  usage: TokenUsage,
+  alias?: string
+): void {
+  const { parent, recorded, answer, pending, isCached } = request
+  for (const remove of pending.values()) remove()
+  pending.clear()
+
+  const trackers = tracker.withParents()
+  for (const each of trackers) cover(parent, each, usage)
+  if (isCached) return
+  const missing = trackers.filter((each) => !recorded.get(answer)?.has(each))
+  for (const each of missing) each.addCall(usage, alias)
   // After all have it, because `onAlert` can throw
   for (const each of missing) each.checkAlerts()
+}
+
+/**
+ * Counts what code of others says that it used, without what calls inside it have counted already. The sum
+ * of these usages must have those calls in it.
+ */
+function recordRest(tracker: BudgetTracker, group: CallGroup, usages: TokenUsage[]): void {
+  const trackers = tracker.withParents()
+  for (const each of trackers) {
+    const rest = { inputTokens: 0, outputTokens: 0, ...group.covered.get(each) }
+    for (const usage of usages) {
+      const inputTokens = Math.max(0, usage.inputTokens - rest.inputTokens)
+      const outputTokens = Math.max(0, usage.outputTokens - rest.outputTokens)
+      rest.inputTokens -= usage.inputTokens - inputTokens
+      rest.outputTokens -= usage.outputTokens - outputTokens
+      if (inputTokens + outputTokens === 0) continue
+      const missing = { ...usage, inputTokens, outputTokens }
+      cover(group, each, missing)
+      each.addCall(missing)
+      if (each === tracker) addStep(group, missing)
+    }
+  }
+  for (const each of trackers) each.checkAlerts()
 }
 
 /** Usage as batches and `AgenticLoop` have it */
@@ -56,29 +90,27 @@ const toTokenUsage = (usage: PlainUsage, model: string | undefined): TokenUsage 
 export function countGroup(model?: string) {
   const tracker = currentBudget()
   tracker?.assertSomethingLeft()
-  const group = openCall(false)
+  const group = openGroup()
   tracker?.remember(group)
   let isDone = false
   return {
-    /** Runs what sends the requests. If it uses calls that record by themselves, `record()` does nothing. */
+    /** Runs what sends the requests */
     run: <T>(fn: () => T): T => (tracker ? runInCall(group, fn) : fn()),
-    /** One more request, as a part of this group, that is recorded if it did not record by itself */
-    async request<R extends { usage?: PlainUsage }>(send: () => Promise<R>): Promise<R> {
+    /** Runs one step and counts its usage, without what calls inside it have counted already */
+    async step<R extends { usage?: PlainUsage }>(send: () => Promise<R>): Promise<R> {
       if (!tracker) return send()
       tracker.assertSomethingLeft()
-      const call = openCall(false, group)
-      const response = await runInCall(call, send)
-      if (response.usage) record(tracker, call, toTokenUsage(response.usage, model))
+      const step = openGroup(group)
+      const response = await runInCall(step, send)
+      if (response.usage) recordRest(tracker, step, [toTokenUsage(response.usage, model)])
       return response
     },
-    /** Counts the results, once */
-    record(results: Array<{ usage?: PlainUsage }>, nameOf: (index: number) => string | undefined) {
+    /** Counts the results, once, without what calls inside `run()` have counted already */
+    record(results: Array<{ usage?: PlainUsage }>) {
       if (!tracker || isDone) return
       isDone = true
-      if (group.counted.size > 0) return
-      for (const [i, { usage }] of results.entries()) {
-        if (usage) record(tracker, openCall(false, group), toTokenUsage(usage, nameOf(i)))
-      }
+      const usages = results.flatMap(({ usage }) => (usage ? [toTokenUsage(usage, model)] : []))
+      recordRest(tracker, group, usages)
     },
   }
 }
@@ -131,17 +163,20 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
   if (!tracker || typeof model === 'string') return model
   // Here too, because the AI SDK does not throw an error that a stream has
   tracker.assertSomethingLeft()
-  const group = openCall(false)
+  const group = openGroup()
   tracker.remember(group)
   const target = model as unknown as Model
 
-  async function send<T>(call: BudgetCall, request: () => PromiseLike<T>): Promise<T> {
+  async function send<T>(call: ModelRequest, request: () => PromiseLike<T>): Promise<T> {
     tracker!.assertSomethingLeft()
     try {
       return await runInCall(call, request)
     } catch (error) {
       // budgetMiddleware() threw for its own budget after it recorded the answer
-      if (call.usage) record(tracker!, call, call.usage, name)
+      if (call.last) {
+        call.answer = call.last.answer
+        endRequest(tracker!, call, call.last.usage, name)
+      }
       throw error
     }
   }
@@ -160,22 +195,18 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
   }
 
   async function doGenerate(options: unknown): Promise<Answer> {
-    const call = openCall(true, group)
+    const call = openRequest(group)
     const answer = await send(call, () => target.doGenerate(options))
-    if (!call.isCached) {
-      const estimated = (): [number, number] => [
-        estimatePrompt(options),
-        estimateContent(answer.content),
-      ]
-      record(tracker!, call, usageOf(answer, estimated), name)
-    }
+    const usage = usageOf(answer, () => [estimatePrompt(options), estimateContent(answer.content)])
+    call.answer = answer.usage
+    if (!call.isCached) addStep(group, usage)
+    endRequest(tracker!, call, usage, name)
     return answer
   }
 
   async function doStream(options: unknown): Promise<{ stream: ReadableStream<Part> }> {
-    const call = openCall(true, group)
+    const call = openRequest(group)
     const result = await send(call, () => target.doStream(options))
-    if (call.isCached) return result
 
     // A stream that nobody reads to the end is paid for too, but only its last part has the usage
     const input = estimatePrompt(options)
@@ -183,14 +214,16 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
     let final: TokenUsage | undefined
     const current = (): TokenUsage =>
       final ?? { model: target.modelId, inputTokens: input, outputTokens: Math.ceil(output) }
-    for (const each of tracker!.withParents()) {
-      if (!call.counted.has(each)) call.pending.set(each, each.addPending(current, name))
+    if (!call.isCached) {
+      for (const each of tracker!.withParents()) {
+        call.pending.set(each, each.addPending(current, name))
+      }
     }
     let isRecorded = false
     const end = () => {
       if (isRecorded) return
       isRecorded = true
-      record(tracker!, call, current(), name)
+      endRequest(tracker!, call, current(), name)
     }
 
     const reader = result.stream.getReader()
@@ -212,7 +245,8 @@ export function countRequests(model: LanguageModel, name?: string): LanguageMode
               final = usageOf(value, () => [input, Math.ceil(output)])
               // Before the caller gets it in `onFinish`. It is recorded at the end of the stream, because
               // budgetMiddleware() can still do it.
-              addStep(call, final)
+              call.answer = value.usage
+              if (!call.isCached) addStep(group, final)
             }
             controller.enqueue(value)
           } catch (error) {

@@ -240,7 +240,7 @@ function defaultKeyHash(params: LanguageModelV3CallOptions, modelId: string): st
 /** Tells the budget of `withBudget()` that this answer costs nothing */
 function markCached(): void {
   const call = currentCall()
-  if (call) call.isCached = true
+  if (call?.isRequest) call.isCached = true
 }
 
 function envGateEnabled(): boolean {
