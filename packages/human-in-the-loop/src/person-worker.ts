@@ -41,6 +41,7 @@ import type {
   WorkerIsInput,
   WorkerIsOutput,
 } from 'digital-workers'
+import { checkDelay, dateAfter, limitOrZero } from 'digital-workers/delay'
 import type { Human } from './types.js'
 import type {
   LifecycleItem,
@@ -300,6 +301,7 @@ function personDispatcher(
 ): WorkerDispatcher {
   const store = options.store ?? new LifecycleStoreMemory()
   const slaMs = options.slaMs ?? DEFAULT_SLA_MS
+  checkDelay('slaMs', slaMs)
   const priority = options.priority ?? 'normal'
   const assignee = options.assignee ?? person.id
 
@@ -318,6 +320,7 @@ function personDispatcher(
     context?: Record<string, unknown>
     resolveVerb: string
   }): Promise<string> => {
+    const timeout = limitOrZero('timeout', params.timeout)
     const now = new Date()
     const artifact: ArtifactRef = {
       kind: params.artifactKind,
@@ -336,8 +339,8 @@ function personDispatcher(
       artifact,
       assignee,
       createdAt: now,
-      slaDeadline: new Date(now.getTime() + (params.timeout || slaMs)),
-      ...(params.timeout && { expiresAt: new Date(now.getTime() + params.timeout) }),
+      slaDeadline: dateAfter(now, timeout || slaMs),
+      ...(timeout > 0 && { expiresAt: dateAfter(now, timeout) }),
       updatedAt: now,
     }
 
@@ -484,6 +487,7 @@ function personDispatcher(
   // Without it `digital-workers.approve` falls back to channel routing.
   if (options.approveResolver) {
     dispatcher.approve = async (input: WorkerApproveInput): Promise<WorkerApproveOutput> => {
+      const timeout = limitOrZero('timeout', input.timeout)
       const now = new Date()
       const escalateOnReject = options.escalateOnReject ?? false
       const artifact: ArtifactRef = {
@@ -502,8 +506,8 @@ function personDispatcher(
         artifact,
         assignee,
         createdAt: now,
-        slaDeadline: new Date(now.getTime() + (input.timeout || slaMs)),
-        ...(input.timeout && { expiresAt: new Date(now.getTime() + input.timeout) }),
+        slaDeadline: dateAfter(now, timeout || slaMs),
+        ...(timeout > 0 && { expiresAt: dateAfter(now, timeout) }),
         updatedAt: now,
       }
 
@@ -587,7 +591,7 @@ function personDispatcher(
       artifact,
       assignee,
       createdAt: now,
-      slaDeadline: new Date(now.getTime() + slaMs),
+      slaDeadline: dateAfter(now, slaMs),
       updatedAt: now,
     }
 

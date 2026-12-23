@@ -6,6 +6,7 @@
  */
 
 import { createHmac, timingSafeEqual } from 'crypto'
+import { checkDelay, MAX_DELAY_MS, startTimer } from 'digital-workers/delay'
 
 /**
  * Webhook event types for human requests
@@ -177,11 +178,7 @@ export interface WebhookRegistry {
 /**
  * Sign a payload using HMAC-SHA256
  */
-export function signPayload(
-  payload: unknown,
-  secret: string,
-  timestamp: number
-): string {
+export function signPayload(payload: unknown, secret: string, timestamp: number): string {
   const stringPayload = typeof payload === 'string' ? payload : JSON.stringify(payload)
   const signatureBase = `${timestamp}.${stringPayload}`
   const hmac = createHmac('sha256', secret)
@@ -246,6 +243,7 @@ export function createWebhookRegistry(options: WebhookRegistryOptions = {}): Web
     maxBatchSize = 100,
     maxDeadLetterQueueSize = 1000,
   } = options
+  checkDelay('batchWindowMs', batchWindowMs)
 
   /**
    * Validate URL format
@@ -275,10 +273,7 @@ export function createWebhookRegistry(options: WebhookRegistryOptions = {}): Web
   /**
    * Deliver a batch of events
    */
-  async function deliverBatch(
-    webhookId: string,
-    events: WebhookEvent[]
-  ): Promise<DeliveryResult> {
+  async function deliverBatch(webhookId: string, events: WebhookEvent[]): Promise<DeliveryResult> {
     const webhook = webhooks.get(webhookId)
     if (!webhook) {
       return {
@@ -396,9 +391,7 @@ export function createWebhookRegistry(options: WebhookRegistryOptions = {}): Web
     },
 
     getByEvent(eventType) {
-      return Array.from(webhooks.values()).filter(
-        (w) => w.enabled && w.events.includes(eventType)
-      )
+      return Array.from(webhooks.values()).filter((w) => w.enabled && w.events.includes(eventType))
     },
 
     async deliver(webhookId, event) {
@@ -466,6 +459,8 @@ export function createWebhookRegistry(options: WebhookRegistryOptions = {}): Web
 
     async deliverWithRetry(webhookId, event, options) {
       const { maxRetries, initialDelayMs, maxDelayMs } = options
+      checkDelay('initialDelayMs', initialDelayMs)
+      checkDelay('maxDelayMs', maxDelayMs)
       let attempts = 0
       let lastResult: DeliveryResult = {
         success: false,
@@ -493,10 +488,7 @@ export function createWebhookRegistry(options: WebhookRegistryOptions = {}): Web
         }
 
         // Calculate delay with exponential backoff
-        const delay = Math.min(
-          initialDelayMs * Math.pow(2, attempts - 1),
-          maxDelayMs
-        )
+        const delay = Math.min(initialDelayMs * Math.pow(2, attempts - 1), maxDelayMs, MAX_DELAY_MS)
         await new Promise((resolve) => setTimeout(resolve, delay))
       }
 
@@ -543,9 +535,10 @@ export function createWebhookRegistry(options: WebhookRegistryOptions = {}): Web
             await flushWebhookBatch(webhook.id)
           } else if (!state.timer) {
             // Set timer to flush after window
-            state.timer = setTimeout(() => {
-              flushWebhookBatch(webhook.id)
-            }, batchWindowMs)
+            state.timer =
+              startTimer(() => {
+                flushWebhookBatch(webhook.id)
+              }, batchWindowMs) ?? null
           }
         } else {
           // Immediate delivery

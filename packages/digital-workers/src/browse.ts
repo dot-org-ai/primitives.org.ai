@@ -19,6 +19,7 @@
  */
 
 import { define } from 'ai-functions'
+import { checkDelay, withinTime } from './delay.js'
 
 // ============================================================================
 // Types
@@ -241,6 +242,7 @@ export async function browse(
     waitFor,
     humanFallback = false,
   } = options
+  checkDelay('timeout', timeout)
 
   const startTime = Date.now()
   const actions: BrowseAction[] = []
@@ -295,19 +297,13 @@ Plan your actions step by step to accomplish the task efficiently.`,
   })
 
   try {
-    const response = (await Promise.race([
-      browserFn.call({
-        url,
-        task,
-        contextInfo: context ? JSON.stringify(context) : '',
-        viewportSize: `${viewport.width}x${viewport.height}`,
-      }),
-      timeout
-        ? new Promise((_, reject) =>
-            setTimeout(() => reject(new Error('Browser automation timeout')), timeout)
-          )
-        : new Promise(() => {}),
-    ])) as {
+    const call: Promise<unknown> = browserFn.call({
+      url,
+      task,
+      contextInfo: context ? JSON.stringify(context) : '',
+      viewportSize: `${viewport.width}x${viewport.height}`,
+    })
+    const response = (await withinTime(call, timeout, 'Browser automation timeout')) as {
       success: boolean
       data?: unknown
       actions?: Array<{ type: string; target?: string; value?: string }>

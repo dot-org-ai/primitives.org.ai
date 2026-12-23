@@ -13,6 +13,7 @@
  * @packageDocumentation
  */
 
+import { checkDelay, dateAfter, startInterval, startTimer } from './delay.js'
 import type { Transport, DeliveryResult } from './transports.js'
 import type { WorkerRef } from './types.js'
 import type { SlackTransport, SlackWebhookRequest } from './transports/slack.js'
@@ -403,7 +404,7 @@ export interface ProcessorConfig {
    * still counts, and the result of `handleWebhook()` and `onComplete` have a `noticeError`.
    */
   notifyRequestor?: boolean
-  /** Interval for checking expired requests (ms) */
+  /** Interval for checking expired requests (ms). `Infinity` turns the checks off. */
   checkIntervalMs?: number
   /**
    * How long to wait for a store without `updatePending()` to record a decision (ms, 30
@@ -414,6 +415,8 @@ export interface ProcessorConfig {
    *
    * It also limits the read before `onComplete`, for every store. If that read fails or takes
    * longer, `onComplete` gets the request as it was read before, with the decision added.
+   *
+   * `Infinity` means no limit. The longest limit is 2^31 - 1, almost 25 days.
    */
   storeTimeoutMs?: number
 }
@@ -477,6 +480,8 @@ export class HumanRequestProcessor {
     this.notifyRequestor = config.notifyRequestor ?? false
     this.checkIntervalMs = config.checkIntervalMs ?? 30000
     this.storeTimeoutMs = config.storeTimeoutMs ?? 30000
+    checkDelay('checkIntervalMs', this.checkIntervalMs)
+    checkDelay('storeTimeoutMs', this.storeTimeoutMs)
 
     // Start timeout checker if onTimeout callback is provided
     if (this.onTimeoutCallback) {
@@ -502,8 +507,14 @@ export class HumanRequestProcessor {
 
     // Calculate expiration time if timeout specified
     let expiresAt: Date | undefined
-    if (data.timeout !== undefined) {
-      expiresAt = new Date(Date.now() + data.timeout)
+    try {
+      checkDelay('timeout', data.timeout)
+    } catch (error) {
+      return { success: false, error: (error as Error).message }
+    }
+    // JSON turns Infinity into null
+    if (data.timeout != null && data.timeout !== Infinity) {
+      expiresAt = dateAfter(new Date(), data.timeout)
     }
 
     // Create request in store
@@ -836,11 +847,11 @@ export class HumanRequestProcessor {
       `This was not recorded, because an earlier change to request '${id}' is still open: the store has not answered. Do not try again before the store answers, and check the status of the request then.`
     if (this.openWrites.has(id)) return stillOpen()
 
-    let timer: ReturnType<typeof setTimeout>
+    let timer: ReturnType<typeof setTimeout> | undefined
     let hasTimedOut = false
     let isWriting = false
     const timeout = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => {
+      timer = startTimer(() => {
         hasTimedOut = true
         if (isWriting) this.openWrites.add(id)
         resolve(undefined)
@@ -879,7 +890,7 @@ export class HumanRequestProcessor {
     try {
       done = await Promise.race([attempt.then((error) => ({ error })), timeout])
     } finally {
-      clearTimeout(timer!)
+      if (timer !== undefined) clearTimeout(timer)
     }
     if (done) {
       if (done.error === undefined) await onClosed?.()
@@ -994,16 +1005,16 @@ export class HumanRequestProcessor {
    * @returns undefined if the store did not return the request in time
    */
   private async readRecorded(id: string): Promise<HumanRequest | undefined> {
-    let timer: ReturnType<typeof setTimeout>
+    let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<undefined>((resolve) => {
-      timer = setTimeout(() => resolve(undefined), this.storeTimeoutMs)
+      timer = startTimer(() => resolve(undefined), this.storeTimeoutMs)
     })
     try {
       return (await Promise.race([this.store.get(id), timeout])) ?? undefined
     } catch {
       return undefined
     } finally {
-      clearTimeout(timer!)
+      if (timer !== undefined) clearTimeout(timer)
     }
   }
 
@@ -1035,7 +1046,7 @@ export class HumanRequestProcessor {
   }
 
   private startTimeoutChecker(): void {
-    this.timeoutChecker = setInterval(async () => {
+    const checker = startInterval(async () => {
       if (this.destroyed) {
         return
       }
@@ -1052,6 +1063,7 @@ export class HumanRequestProcessor {
         // Swallow errors in timeout checker
       }
     }, this.checkIntervalMs)
+    this.timeoutChecker = checker ?? null
   }
 }
 

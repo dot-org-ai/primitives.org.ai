@@ -11,6 +11,7 @@
 /// <reference types="@cloudflare/workers-types" />
 
 import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
+import { dateAfter } from 'digital-workers/delay'
 import { bindOwner, type Scope, type ScopeGrant } from 'digital-objects/scope'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
@@ -291,8 +292,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
     if (refused) return refused
     const now = new Date()
     const timeout = params.timeout ?? 0
-    const expiresAt = new Date(now.getTime() + timeout)
-    if (typeof timeout !== 'number' || !(timeout >= 0) || Number.isNaN(expiresAt.getTime())) {
+    if (typeof timeout !== 'number' || !(timeout >= 0)) {
       return { denied: `Invalid timeout: ${timeout}. Must be a number of milliseconds` }
     }
     const request: ReviewRequest = {
@@ -309,7 +309,7 @@ export class HumanReviewStateDO extends DurableObject<Env> {
       ...(role !== undefined && { role }),
       ...(team !== undefined && { team }),
       ...(metadata !== undefined && { metadata }),
-      ...(timeout > 0 && { expiresAt }),
+      ...(timeout > 0 && timeout !== Infinity && { expiresAt: dateAfter(now, timeout) }),
     }
     await this.#save({
       request,
