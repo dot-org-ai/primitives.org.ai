@@ -41,7 +41,15 @@ interface Call {
   tools?: Array<{ name: string }>
   prompt: unknown
 }
-type Reply = { text?: string; tool?: boolean; name?: string; input?: string; finish?: string }
+type Reply = {
+  text?: string
+  tool?: boolean
+  name?: string
+  input?: string
+  finish?: string
+  /** The stop reason in the body of the response */
+  stop?: string
+}
 type Answer = Reply | Error | ((options: Call) => Reply)
 const DOLLAR = 100_000_000n
 
@@ -57,7 +65,7 @@ async function runWith(permissions: string[], answers: Answer[]) {
     const answer = answers[Math.min(doGenerate.mock.calls.length, answers.length) - 1]!
     if (answer instanceof Error) throw answer
     const reply: Reply = typeof answer === 'function' ? answer(options) : answer
-    const { text, tool, name = 'weather', input = '{"city":"Rome"}', finish } = reply
+    const { text, tool, name = 'weather', input = '{"city":"Rome"}', finish, stop } = reply
     const call = {
       type: 'tool-call',
       toolCallId: 'c',
@@ -69,6 +77,7 @@ async function runWith(permissions: string[], answers: Answer[]) {
       finishReason: { unified: finish ?? (tool ? 'tool-calls' : 'stop'), raw: undefined },
       usage: { inputTokens: { total: 100_000 }, outputTokens: { total: 46_667 } },
       warnings: [],
+      ...(stop && { response: { body: { stop_reason: stop } } }),
     }
   })
   model.current = {
@@ -208,8 +217,12 @@ describe('an agentic step with tools', () => {
     expect(last).toMatchObject({ kind: 'delivered', payload: 'I could not look' })
   })
 
-  it('fails when the last answer was cut off, and still reports the cost of all calls', async () => {
-    const { costs, last } = await run({ tool: true }, { text: 'It is 2', finish: 'length' })
+  it.each([
+    { finish: 'length' },
+    // As the installed package of Anthropic gives it
+    { finish: 'other', stop: 'model_context_window_exceeded' },
+  ])('fails when the last answer was cut off, and still reports the cost: %j', async (end) => {
+    const { costs, last } = await run({ tool: true }, { text: 'It is 2', ...end })
     expect(last).toMatchObject({ kind: 'failed', detail: expect.stringContaining('cut off') })
     expect(dollars(costs)).toBeCloseTo(2, 3)
   })

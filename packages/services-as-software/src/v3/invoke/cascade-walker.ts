@@ -31,7 +31,13 @@
  * @packageDocumentation
  */
 
-import { generateObject, generateText, toolInputForModel, toolNamesForModel } from 'ai-functions'
+import {
+  cutOffReason,
+  generateObject,
+  generateText,
+  toolInputForModel,
+  toolNamesForModel,
+} from 'ai-functions'
 import { z, type ZodTypeAny } from 'zod'
 
 import type { Money } from 'business-as-code/finance'
@@ -521,9 +527,10 @@ async function runAgenticStep<TIn>(opts: {
   // `usage` has only the last call
   emitCost(result.totalUsage)
 
-  const isFull = result.rawFinishReason === 'model_context_window_exceeded'
-  if (result.finishReason === 'length' || isFull) {
-    const limit = isFull ? 'the end of its context window' : 'its limit of output tokens'
+  const reason = cutOffReason(result)
+  if (reason) {
+    const limit =
+      reason === 'length' ? 'its limit of output tokens' : 'the end of its context window'
     throw new Error(
       `Agentic step '${fn.name}' has no complete result: the answer was cut off when the model reached ${limit}`
     )
