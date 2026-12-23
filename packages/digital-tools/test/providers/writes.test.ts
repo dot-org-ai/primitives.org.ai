@@ -236,22 +236,47 @@ it('Linear gives false only for an issue that it does not know', async () => {
   }
 })
 
-it('Cloudinary looks for an asset of each type before it gives false', async () => {
+it('Cloudinary deletes an asset only if one type has its ID', async () => {
   const provider = await cloudinary()
-  const typesWith = (found: string) =>
-    fetch.mockImplementation(async (url) =>
-      Response.json({
-        deleted: { a: String(url).includes(`/${found}/`) ? 'deleted' : 'not_found' },
-      })
-    )
-  for (const type of ['image', 'video', 'raw']) {
-    typesWith(type)
-    expect(await provider.delete('a')).toBe(true)
+  /** Cloudinary with an asset `a/logo 1` in each of these types */
+  const has = (...types: string[]) => {
+    fetch.mockClear()
+    fetch.mockImplementation(async (url, init) => {
+      const { pathname } = new URL(url)
+      const type = pathname.split('/')[4]!
+      if (init!.method === 'DELETE') {
+        expect(JSON.parse(String(init!.body))).toEqual({ public_ids: ['a/logo 1'] })
+        return Response.json({
+          deleted: { 'a/logo 1': types.includes(type) ? 'deleted' : 'not_found' },
+        })
+      }
+      expect(pathname).toBe(`/v1_1/a/resources/${type}/upload/a/logo%201`)
+      return types.includes(type)
+        ? Response.json({ public_id: 'a/logo 1' })
+        : Response.json({ error: { message: 'Resource not found' } }, { status: 404 })
+    })
   }
-  typesWith('none')
-  expect(await provider.delete('a')).toBe(false)
+  const deletes = () =>
+    fetch.mock.calls
+      .filter(([, init]) => init!.method === 'DELETE')
+      .map(([url]) => String(url).split('/').at(-2))
+
+  for (const type of ['image', 'video', 'raw']) {
+    has(type)
+    expect(await provider.delete('a/logo 1')).toBe(true)
+    expect(deletes()).toEqual([type])
+  }
+  has()
+  expect(await provider.delete('a/logo 1')).toBe(false)
+  expect(deletes()).toEqual([])
+  has('image', 'video')
+  await expect(provider.delete('a/logo 1')).rejects.toThrow(/image, video.*nothing was deleted/)
+  expect(deletes()).toEqual([])
+
+  fetch.mockClear()
   answer({ error: { message: 'Invalid credentials' } }, 401)
   await expect(provider.delete('a')).rejects.toThrow('Invalid credentials')
+  expect(deletes()).toEqual([])
 })
 
 describe('Slack', () => {

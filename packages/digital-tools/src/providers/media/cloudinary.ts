@@ -305,24 +305,41 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
     },
 
     async delete(assetId: string): Promise<boolean> {
-      // An ID says nothing of its type
-      for (const type of ['image', 'video', 'raw']) {
-        const response = await fetch(`${getApiUrl()}/resources/${type}/upload`, {
-          method: 'DELETE',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: getAuthHeader(),
-          },
-          body: JSON.stringify({ public_ids: [assetId] }),
-        })
-        if (!response.ok) {
-          const { error } = (await response.json().catch(() => ({}))) as CloudinaryErrorResponse
-          throw new Error(`Delete failed: ${error?.message || `HTTP ${response.status}`}`)
-        }
-        const { deleted } = (await response.json()) as CloudinaryDeleteResponse
-        if (deleted?.[assetId] === 'deleted') return true
+      const failure = async (response: Response) => {
+        const { error } = (await response.json().catch(() => ({}))) as CloudinaryErrorResponse
+        return new Error(`Delete failed: ${error?.message || `HTTP ${response.status}`}`)
       }
-      return false
+      // An ID says nothing of its type, and assets of several types can have the same one
+      const path = assetId.split('/').map(encodeURIComponent).join('/')
+      const types: string[] = []
+      for (const type of ['image', 'video', 'raw']) {
+        const response = await fetch(`${getApiUrl()}/resources/${type}/upload/${path}`, {
+          method: 'GET',
+          headers: { Authorization: getAuthHeader() },
+        })
+        if (response.ok) types.push(type)
+        else if (response.status !== 404) throw await failure(response)
+      }
+      if (types.length === 0) return false
+      if (types.length > 1) {
+        throw new Error(
+          `Cloudinary has ${assetId} as ${types.join(
+            ', '
+          )}, so nothing was deleted. Delete the right one at Cloudinary.`
+        )
+      }
+
+      const response = await fetch(`${getApiUrl()}/resources/${types[0]}/upload`, {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: getAuthHeader(),
+        },
+        body: JSON.stringify({ public_ids: [assetId] }),
+      })
+      if (!response.ok) throw await failure(response)
+      const { deleted } = (await response.json()) as CloudinaryDeleteResponse
+      return deleted?.[assetId] === 'deleted'
     },
 
     async list(options?: MediaListOptions): Promise<PaginatedResult<MediaAssetData>> {
