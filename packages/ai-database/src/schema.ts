@@ -37,7 +37,7 @@ import {
   type ForEachResult,
 } from './ai-promise-db.js'
 import type { EmbeddingsConfig } from './semantic.js'
-import { isDraft, extractRefs, isPlainObject, getSchemaMetadata } from './type-guards.js'
+import { isDraft, extractRefs, isPlainObject } from './type-guards.js'
 
 import { createEventBridge, type EventBridgeAPI } from './eventbridge.js'
 export type { EventBridgeAPI } from './eventbridge.js'
@@ -177,7 +177,7 @@ import {
   type AIGenerationConfig,
   getAIGenerationConfig,
   generateAIFields,
-  generateEntity as cascadeGenerateEntity,
+  generateEntity,
   generateContextAwareValue,
   generateNaturalLanguageContent,
   DEFAULT_MAX_DEPTH,
@@ -205,7 +205,6 @@ import {
   hasSemanticSearch,
   hasEmbeddingsConfig,
   type DBProvider,
-  type SemanticSearchResult,
 } from './schema/provider.js'
 import {
   createRelationHydrator,
@@ -214,7 +213,13 @@ import {
   resolveNestedPending,
 } from './schema/resolve.js'
 import { refuseRequiredCycle } from './schema/required-cycle.js'
+import { readHint } from './schema/exact-match.js'
 import { createNLQueryFn } from './schema/nl-query.js'
+import {
+  resolveBackwardFuzzy,
+  resolveForwardFuzzy,
+  resolveReferenceSpec,
+} from './schema/semantic.js'
 
 // Import parse functions for internal use (DB() factory needs parseSchema)
 import { parseSchema } from './schema/parse.js'
@@ -300,31 +305,6 @@ import type {
 } from './types.js'
 
 import { Verbs } from './types.js'
-
-// =============================================================================
-// Internal Type Definitions for Type Safety
-// =============================================================================
-
-/**
- * Result from semantic search with matched type info for union types
- * @internal
- */
-interface SemanticMatchResult {
-  id: string
-  type: string
-  score: number
-}
-
-/**
- * Schema metadata fields that can be present in raw EntitySchema
- * Used for type-safe access to $fuzzyThreshold and other schema metadata
- * These are $ prefixed fields that are not FieldDefinitions
- * @internal
- */
-interface SchemaMetadata {
-  $fuzzyThreshold?: number
-  $instructions?: string
-}
 
 /**
  * Create a Noun definition with type inference
@@ -1594,127 +1574,19 @@ function parseUrl(url: string): { type: string; id: string } {
 }
 
 // =============================================================================
-// Forward Exact Resolution - Auto-generate related entities
+// Reference Resolution
 // =============================================================================
 
 /**
- * Generate an entity based on its type and context
+ * Find the type of each supplied forward ID and queue the links of the array fields.
  *
- * Calls the model unless generation is off. Then it returns deterministic placeholder values
- * and lists them in `$placeholderFields`.
- *
- * @param type - The type of entity to generate
- * @param prompt - Optional prompt for generation context
- * @param context - Parent context information (parent type name, parentData, and optional parentId)
- * @param schema - The parsed schema
- */
-async function generateEntity(
-  type: string,
-  prompt: string | undefined,
-  context: { parent: string; parentData: Record<string, unknown>; parentId?: string },
-  schema: ParsedSchema,
-  generation?: AIGenerationConfig
-): Promise<Record<string, unknown>> {
-  if ((generation ?? getAIGenerationConfig()).enabled) {
-    return cascadeGenerateEntity(type, prompt, context, schema, 0, generation)
-  }
-
-  refuseRequiredCycle(type, schema)
-
-  const entity = schema.entities.get(type)
-  if (!entity) throw new Error(`Unknown type: ${type}`)
-
-  // Gather context for generation
-  const parentEntity = schema.entities.get(context.parent)
-  // EntitySchema is Record<string, FieldDefinition | unknown> - safe to treat as Record
-  const parentSchema = parentEntity?.schema ?? {}
-  // Use type guard helper to safely extract schema metadata
-  const instructions = getSchemaMetadata<string>(
-    parentSchema as Record<string, unknown>,
-    '$instructions'
-  )
-  const schemaContext = getSchemaMetadata<string>(
-    parentSchema as Record<string, unknown>,
-    '$context'
-  )
-
-  // Extract relevant parent data for context (excluding metadata fields)
-  const parentContextFields: string[] = []
-  for (const [key, value] of Object.entries(context.parentData)) {
-    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-      parentContextFields.push(`${key}: ${value}`)
-    }
-  }
-
-  // Build context string for generation
-  const contextParts: string[] = []
-  if (prompt && prompt.trim()) {
-    contextParts.push(prompt)
-  }
-  if (instructions) {
-    contextParts.push(instructions)
-  }
-  if (schemaContext) {
-    contextParts.push(schemaContext)
-  }
-  if (parentContextFields.length > 0) {
-    contextParts.push(parentContextFields.join(', '))
-  }
-
-  const fullContext = contextParts.join(' | ')
-
-  const data: Record<string, unknown> = {}
-  for (const [fieldName, field] of entity.fields) {
-    if (!field.isRelation) {
-      if (field.type === 'string') {
-        const value = generateContextAwareValue(fieldName, type, fullContext, prompt)
-        data[fieldName] = field.isArray ? [value] : value
-        markPlaceholders(data, [fieldName])
-      }
-    } else if (field.operator === '<-' && field.direction === 'backward') {
-      // Backward relation to parent - set the parent's ID if this entity's
-      // related type matches the parent type
-      if (field.relatedType === context.parent && context.parentId) {
-        // Store the parent ID directly - this is a reference back to the parent
-        data[fieldName] = context.parentId
-      }
-    } else if (field.operator === '->' && field.direction === 'forward') {
-      // Recursively generate nested forward exact relations
-      // This handles cases like Person.bio -> Bio (single relations, not arrays)
-      // Array generation is handled by cascadeGenerate.
-      if (!field.isOptional && !field.isArray) {
-        const nestedGenerated = await generateEntity(
-          field.relatedType!,
-          field.prompt,
-          { parent: type, parentData: data },
-          schema,
-          generation
-        )
-        // We need to create the nested entity too, but we can't do that here
-        // because we don't have access to the provider yet.
-        // This will be handled by resolveForwardExact when it calls us
-        data[`_pending_${fieldName}`] = { type: field.relatedType!, data: nestedGenerated }
-      }
-    }
-  }
-  return data
-}
-
-/**
- * Resolve supplied forward IDs, queue array links and generate missing
- * required single references. Only cascadeGenerate creates array entries.
- *
- * @param parentId - Pre-generated ID of the parent entity, so generated children
- *                   can set backward references to it
+ * resolve() has already created the missing required references, and only cascadeGenerate()
+ * creates array entries.
  */
 async function resolveForwardExact(
-  typeName: string,
   data: Record<string, unknown>,
   entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider,
-  parentId: string,
-  generation?: AIGenerationConfig
+  provider: DBProvider
 ): Promise<{
   data: Record<string, unknown>
   pendingRelations: PendingRelation[]
@@ -1750,39 +1622,6 @@ async function resolveForwardExact(
         if (field.unionTypes && matches.length) {
           if (field.isArray) resolved[`${fieldName}$matchedTypes`] = matches
           else resolved[`${fieldName}$matchedType`] = matches[0]
-        }
-        continue
-      }
-
-      if (field.isOptional || field.isArray) continue
-
-      // Single non-optional forward relation - generate the related entity
-      // For union types, use first type for generation
-      const generateType = field.relatedType!
-      const generated = await generateEntity(
-        generateType,
-        field.prompt,
-        { parent: typeName, parentData: data, parentId },
-        schema,
-        generation
-      )
-
-      // Resolve any pending nested relations in the generated data
-      const relatedEntity = schema.entities.get(generateType)
-      if (relatedEntity) {
-        const resolvedGenerated = await resolveNestedPending(
-          generated,
-          relatedEntity,
-          schema,
-          provider
-        )
-        const created = await provider.create(generateType, undefined, resolvedGenerated)
-        resolved[fieldName] = created['$id']
-        resolved[`${fieldName}$autoGenerated`] = true
-
-        // Store matched type for union types
-        if (field.unionTypes) {
-          resolved[`${fieldName}$matchedType`] = generateType
         }
       }
     }
@@ -1901,7 +1740,7 @@ async function cascadeGenerate(
       // Generate new related entities
       if (field.isArray) {
         // Generate array of related entities using AI-enabled generation
-        const generated = await cascadeGenerateEntity(
+        const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
           { parent: entityDef.name, parentData: entity, parentId: entityId },
@@ -1950,7 +1789,7 @@ async function cascadeGenerate(
         )
       } else {
         // Generate single related entity using AI-enabled generation
-        const generated = await cascadeGenerateEntity(
+        const generated = await generateEntity(
           field.relatedType!,
           field.prompt,
           { parent: entityDef.name, parentData: entity, parentId: entityId },
@@ -2001,550 +1840,6 @@ async function cascadeGenerate(
       })
     }
   }
-}
-
-/**
- * Resolve backward fuzzy (<~) fields by using semantic search to find existing entities
- *
- * The <~ operator differs from <- in that it uses semantic/fuzzy matching:
- * - Uses AI/embedding-based similarity to find the best match from existing entities
- * - Does NOT generate new entities - only grounds to existing reference data
- * - Uses hint fields (e.g., categoryHint for category field) to guide matching
- *
- * @param typeName - The type of entity being created
- * @param data - The input data including hint fields
- * @param entity - The parsed entity definition
- * @param schema - The parsed schema
- * @param provider - The database provider (must support semanticSearch)
- * @returns The resolved data with backward fuzzy fields populated with matched entity IDs
- */
-async function resolveBackwardFuzzy(
-  typeName: string,
-  data: Record<string, unknown>,
-  entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider
-): Promise<Record<string, unknown>> {
-  const resolved = { ...data }
-  // Type-safe access to schema metadata with default fallback
-  const schemaWithMeta = entity.schema as SchemaMetadata | undefined
-  const threshold = schemaWithMeta?.$fuzzyThreshold ?? 0.75
-
-  /**
-   * Search all union types in parallel and return matches
-   */
-  async function searchUnionTypes(
-    types: string[],
-    searchQuery: string,
-    threshold: number,
-    limit: number
-  ): Promise<SemanticMatchResult[]> {
-    if (!hasSemanticSearch(provider)) return []
-
-    // Search all types in parallel
-    const allMatches = await Promise.all(
-      types.map(async (type) => {
-        const matches = await provider.semanticSearch(type, searchQuery, {
-          minScore: threshold,
-          limit,
-        })
-        return matches.map((m): SemanticMatchResult => ({ id: m.$id, type, score: m.$score }))
-      })
-    )
-
-    // Flatten and sort by score (best first)
-    return allMatches.flat().sort((a, b) => b.score - a.score)
-  }
-
-  for (const [fieldName, field] of entity.fields) {
-    if (field.operator === '<~' && field.direction === 'backward') {
-      // Skip if value already provided
-      if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        continue
-      }
-
-      // Get the hint field value - uses fieldNameHint convention
-      const hintKey = `${fieldName}Hint`
-      const searchQuery = (data[hintKey] as string) || field.prompt || ''
-
-      // Skip if no search query available (optional fields without hint)
-      if (!searchQuery) {
-        continue
-      }
-
-      // Get all types to search (union types or just the single related type)
-      const typesToSearch = field.unionTypes || [field.relatedType!]
-
-      // Check if provider supports semantic search
-      if (hasSemanticSearch(provider)) {
-        if (field.unionTypes && field.unionTypes.length > 0) {
-          // Union type - search all types
-          const matches = await searchUnionTypes(
-            typesToSearch,
-            searchQuery,
-            threshold,
-            field.isArray ? 10 : 1
-          )
-
-          if (matches.length > 0) {
-            if (field.isArray) {
-              // For array fields, return all matches above threshold
-              const validMatches = matches.filter((m) => m.score >= threshold)
-              resolved[fieldName] = validMatches.map((m) => m.id)
-              resolved[`${fieldName}$matchedTypes`] = validMatches.map((m) => m.type)
-              resolved[`${fieldName}$scores`] = validMatches.map((m) => m.score)
-              resolved[`${fieldName}$searchOrder`] = typesToSearch
-              // Check if any match came from a non-first type (fallback)
-              const firstType = typesToSearch[0]
-              const fallbackUsed = validMatches.some((m) => m.type !== firstType)
-              if (fallbackUsed) {
-                resolved[`${fieldName}$fallbackUsed`] = true
-              }
-            } else {
-              // For single fields, return the best match
-              const firstMatch = matches[0]
-              if (firstMatch) {
-                resolved[fieldName] = firstMatch.id
-                resolved[`${fieldName}$matchedType`] = firstMatch.type
-                resolved[`${fieldName}$score`] = firstMatch.score
-                resolved[`${fieldName}$searchOrder`] = typesToSearch
-                // Fallback is triggered if the matched type is not the first type in the union
-                const firstType = typesToSearch[0]
-                if (firstMatch.type !== firstType) {
-                  resolved[`${fieldName}$fallbackUsed`] = true
-                }
-              }
-            }
-          }
-        } else {
-          // Non-union type - use standard search
-          const matches = await provider.semanticSearch(field.relatedType!, searchQuery, {
-            minScore: threshold,
-            limit: field.isArray ? 10 : 1,
-          })
-
-          if (matches.length > 0) {
-            if (field.isArray) {
-              // For array fields, return all matches above threshold
-              // SemanticSearchResult has $id and $score properties
-              resolved[fieldName] = matches.filter((m) => m.$score >= threshold).map((m) => m.$id)
-            } else {
-              // For single fields, return the best match
-              const firstMatch = matches[0]
-              if (firstMatch) {
-                resolved[fieldName] = firstMatch.$id
-              }
-            }
-          }
-        }
-      }
-      // Note: <~ typically doesn't generate - it grounds to existing data
-      // If no match found and field is optional, leave as undefined
-    }
-  }
-
-  return resolved
-}
-
-/**
- * Resolve forward fuzzy (~>) fields via semantic search then generation
- *
- * The ~> operator differs from -> in that it first attempts semantic search:
- * - Searches existing entities via embedding similarity
- * - If a match is found above threshold, reuses the existing entity
- * - If no match is found, generates a new entity
- * - Respects configurable similarity threshold ($fuzzyThreshold or field-level)
- *
- * @param typeName - The type of entity being created
- * @param data - The input data including hint fields
- * @param entity - The parsed entity definition
- * @param schema - The parsed schema
- * @param provider - The database provider (must support semanticSearch)
- * @param parentId - Pre-generated ID of the parent entity for backward refs
- * @returns Object with resolved data and pending relations for array fields
- */
-async function resolveForwardFuzzy(
-  typeName: string,
-  data: Record<string, unknown>,
-  entity: ParsedEntity,
-  schema: ParsedSchema,
-  provider: DBProvider,
-  parentId: string,
-  generation?: AIGenerationConfig
-): Promise<{
-  data: Record<string, unknown>
-  pendingRelations: PendingRelation[]
-}> {
-  const resolved = { ...data }
-  const pendingRelations: PendingRelation[] = []
-  // Type-safe access to schema metadata with default fallback
-  const schemaWithMeta = entity.schema as SchemaMetadata | undefined
-  const defaultThreshold = schemaWithMeta?.$fuzzyThreshold ?? 0.75
-
-  /**
-   * Search all union types in parallel and return the best match
-   */
-  async function searchUnionTypes(
-    types: string[],
-    searchQuery: string,
-    threshold: number
-  ): Promise<SemanticMatchResult | null> {
-    if (!hasSemanticSearch(provider)) return null
-
-    // Search all types in parallel - results include $matchedType for tracking
-    interface SearchResultWithType extends SemanticSearchResult {
-      $matchedType: string
-    }
-
-    const allMatches = await Promise.all(
-      types.map(async (type) => {
-        const matches = await provider.semanticSearch(type, searchQuery, {
-          minScore: threshold,
-          limit: 3,
-        })
-        return matches.map((m): SearchResultWithType => ({ ...m, $matchedType: type }))
-      })
-    )
-
-    // Flatten and find the best match
-    const flat = allMatches.flat()
-    if (flat.length === 0) return null
-
-    const best = flat.reduce((a, b) => (a.$score > b.$score ? a : b))
-    return best.$score >= threshold
-      ? { id: best.$id, type: best.$matchedType, score: best.$score }
-      : null
-  }
-
-  for (const [fieldName, field] of entity.fields) {
-    if (field.operator === '~>' && field.direction === 'forward') {
-      // Skip if value already provided (e.g., resolved by draft/resolve pipeline)
-      if (resolved[fieldName] !== undefined && resolved[fieldName] !== null) {
-        if (field.isArray && Array.isArray(resolved[fieldName])) {
-          // Array field - create relationships with matched type metadata
-          const ids = resolved[fieldName] as string[]
-          const matchedTypes = resolved[`${fieldName}$matchedTypes`] as string[] | undefined
-          for (let i = 0; i < ids.length; i++) {
-            const targetType = matchedTypes?.[i] || field.relatedType!
-            pendingRelations.push({
-              fieldName,
-              targetType,
-              targetId: ids[i]!,
-              matchedType: targetType,
-            })
-          }
-        } else if (typeof resolved[fieldName] === 'string') {
-          // Single field - create relationship with matched type metadata
-          const targetId = resolved[fieldName] as string
-          const matchedType = (resolved[`${fieldName}$matchedType`] as string) || field.relatedType!
-          const score = resolved[`${fieldName}$score`] as number | undefined
-          pendingRelations.push({
-            fieldName,
-            targetType: matchedType,
-            targetId,
-            ...(score !== undefined ? { similarity: score } : {}),
-            matchedType,
-          })
-        }
-        continue
-      }
-
-      // Get the hint field value - uses fieldNameHint convention
-      const hintKey = `${fieldName}Hint`
-      const hintValue = data[hintKey]
-      const searchQuery =
-        (typeof hintValue === 'string' ? hintValue : undefined) || field.prompt || fieldName
-
-      // Get threshold - field-level overrides entity-level
-      const threshold = field.threshold ?? defaultThreshold
-
-      // Get all types to search (union types or just the single related type)
-      const typesToSearch = field.unionTypes || [field.relatedType!]
-
-      if (field.isArray) {
-        // Array fuzzy field - can contain both matched and generated
-        const hints = Array.isArray(hintValue) ? hintValue : [hintValue].filter(Boolean)
-        const resultIds: string[] = []
-        const matchedTypes: string[] = []
-
-        for (const hint of hints) {
-          const hintStr = String(hint || fieldName)
-          let matched = false
-
-          // Try semantic search across all union types
-          const match = await searchUnionTypes(typesToSearch, hintStr, threshold)
-          if (match) {
-            resultIds.push(match.id)
-            matchedTypes.push(match.type)
-            pendingRelations.push({
-              fieldName,
-              targetType: match.type,
-              targetId: match.id,
-              similarity: match.score,
-              matchedType: match.type,
-            })
-            matched = true
-          }
-
-          // Generate if no match found - use first type in union
-          if (!matched) {
-            const generateType = typesToSearch[0]!
-            const generated = await generateEntity(
-              generateType,
-              hintStr,
-              { parent: typeName, parentData: data, parentId },
-              schema,
-              generation
-            )
-
-            // Resolve any pending nested relations
-            const relatedEntity = schema.entities.get(generateType)
-            if (relatedEntity) {
-              const resolvedGenerated = await resolveNestedPending(
-                generated,
-                relatedEntity,
-                schema,
-                provider
-              )
-              const created = await provider.create(generateType, undefined, {
-                ...resolvedGenerated,
-                $generated: true,
-                $generatedBy: parentId,
-                $sourceField: fieldName,
-              })
-              resultIds.push(created['$id'] as string)
-              matchedTypes.push(generateType)
-              pendingRelations.push({
-                fieldName,
-                targetType: generateType,
-                targetId: created['$id'] as string,
-                matchedType: generateType,
-              })
-            }
-          }
-        }
-
-        resolved[fieldName] = resultIds
-        // Store matched types for array fields
-        if (matchedTypes.length > 0) {
-          resolved[`${fieldName}$matchedTypes`] = matchedTypes
-        }
-      } else {
-        // Single fuzzy field
-        let matched = false
-
-        // Try semantic search across all union types
-        const match = await searchUnionTypes(typesToSearch, searchQuery, threshold)
-        if (match) {
-          resolved[fieldName] = match.id
-          resolved[`${fieldName}$matched`] = true
-          resolved[`${fieldName}$score`] = match.score
-          resolved[`${fieldName}$matchedType`] = match.type
-          pendingRelations.push({
-            fieldName,
-            targetType: match.type,
-            targetId: match.id,
-            similarity: match.score,
-            matchedType: match.type,
-          })
-          matched = true
-        }
-
-        // Generate if no match found - use first type in union
-        if (!matched) {
-          const generateType = typesToSearch[0]!
-          const generated = await generateEntity(
-            generateType,
-            searchQuery, // Use searchQuery which prioritizes hint over field.prompt
-            { parent: typeName, parentData: data, parentId },
-            schema,
-            generation
-          )
-
-          // Resolve any pending nested relations
-          const relatedEntity = schema.entities.get(generateType)
-          if (relatedEntity) {
-            const resolvedGenerated = await resolveNestedPending(
-              generated,
-              relatedEntity,
-              schema,
-              provider
-            )
-            const created = await provider.create(generateType, undefined, {
-              ...resolvedGenerated,
-              $generated: true,
-              $generatedBy: parentId,
-              $sourceField: fieldName,
-            })
-            resolved[fieldName] = created['$id']
-            resolved[`${fieldName}$matchedType`] = generateType
-            pendingRelations.push({
-              fieldName,
-              targetType: generateType,
-              targetId: created['$id'] as string,
-              matchedType: generateType,
-            })
-          }
-        }
-      }
-    }
-  }
-
-  return { data: resolved, pendingRelations }
-}
-
-// =============================================================================
-// Two-Phase Draft/Resolve Helper Functions
-// =============================================================================
-
-/**
- * Resolve a single reference specification to an entity ID
- *
- * For exact matches (-> and <-), creates new entities.
- * For fuzzy matches (~> and <~), searches for existing entities first.
- */
-async function resolveReferenceSpec(
-  spec: ReferenceSpec,
-  contextData: Record<string, unknown>,
-  schema: ParsedSchema,
-  provider: DBProvider,
-  generation?: AIGenerationConfig
-): Promise<string | null> {
-  const targetEntity = schema.entities.get(spec.type)
-  if (!targetEntity) {
-    throw new Error(`Unknown target type: ${spec.type}`)
-  }
-
-  if (spec.matchMode === 'fuzzy') {
-    // For fuzzy references, try to find an existing entity first
-    if (hasSemanticSearch(provider)) {
-      const searchQuery = spec.generatedText || spec.prompt || spec.field
-      const threshold = spec.threshold ?? 0.75
-      // Search across all union types (or just the single type)
-      const typesToSearch = spec.unionTypes || [spec.type]
-
-      let bestMatch: { $id: string; $score: number; $matchedType: string } | null = null
-
-      for (const searchType of typesToSearch) {
-        const matches = await provider.semanticSearch(searchType, searchQuery, {
-          minScore: threshold,
-          limit: 1,
-        })
-
-        if (matches.length > 0 && matches[0]) {
-          if (!bestMatch || matches[0].$score > bestMatch.$score) {
-            bestMatch = {
-              $id: matches[0].$id,
-              $score: matches[0].$score,
-              $matchedType: searchType,
-            }
-          }
-        }
-      }
-
-      if (bestMatch) {
-        // Set metadata on contextData so it's available in the resolved entity
-        contextData[`${spec.field}$matched`] = true
-        contextData[`${spec.field}$score`] = bestMatch.$score
-        contextData[`${spec.field}$matchedType`] = bestMatch.$matchedType
-        return bestMatch.$id
-      }
-    }
-
-    // If no match found for fuzzy, fall through to create
-  }
-
-  // Create a new entity
-  refuseRequiredCycle(spec.type, schema)
-  let generatedData: Record<string, unknown> = {}
-  const useModel = (generation ?? getAIGenerationConfig()).enabled
-  if (useModel) {
-    const generated = await cascadeGenerateEntity(
-      spec.type,
-      spec.prompt,
-      { parent: String(contextData['$type'] ?? ''), parentData: contextData },
-      schema,
-      0,
-      generation
-    )
-    generatedData = await resolveNestedPending(generated, targetEntity, schema, provider)
-  }
-
-  // Build context for generation from contextData
-  const genCtxParts: string[] = []
-  // Include $instructions from source entity schema (injected during resolve)
-  if (typeof contextData['$instructions'] === 'string') {
-    genCtxParts.push(contextData['$instructions'])
-  }
-  // Include target entity's $instructions
-  const tgtInstructions = targetEntity.schema?.['$instructions']
-  if (typeof tgtInstructions === 'string') {
-    genCtxParts.push(tgtInstructions)
-  }
-  // Include spec prompt
-  if (spec.prompt) {
-    genCtxParts.push(spec.prompt)
-  }
-  for (const [key, value] of Object.entries(contextData)) {
-    if (!key.startsWith('$') && !key.startsWith('_') && typeof value === 'string' && value) {
-      genCtxParts.push(`${key}: ${value}`)
-    }
-  }
-  const genCtx = genCtxParts.filter(Boolean).join(' | ')
-
-  // With generation off, fill the target entity's fields with placeholder values
-  for (const [fieldName, field] of useModel ? [] : targetEntity.fields) {
-    if (!field.isRelation) {
-      const isPrompt = isPromptField(field)
-      // Generate both required fields and optional prompt fields
-      if (!field.isOptional || isPrompt) {
-        if (field.type === 'string' || isPrompt) {
-          const fldHint = isPrompt ? field.type : undefined
-          generatedData[fieldName] = generateContextAwareValue(
-            fieldName,
-            spec.type,
-            genCtx,
-            fldHint
-          )
-        } else if (field.type === 'number') {
-          generatedData[fieldName] = 0
-        } else if (field.type === 'boolean') {
-          generatedData[fieldName] = false
-        }
-        if (fieldName in generatedData) markPlaceholders(generatedData, [fieldName])
-      }
-    } else if (field.isRelation && field.operator === '->' && !field.isArray && !field.isOptional) {
-      // Recursively resolve nested forward exact relations
-      const nestedSpec: ReferenceSpec = {
-        field: fieldName,
-        operator: '->',
-        type: field.relatedType!,
-        matchMode: 'exact',
-        resolved: false,
-        ...(field.prompt !== undefined && { prompt: field.prompt }),
-      }
-      const nestedId = await resolveReferenceSpec(
-        nestedSpec,
-        generatedData,
-        schema,
-        provider,
-        generation
-      )
-      if (nestedId) {
-        generatedData[fieldName] = nestedId
-      }
-    }
-  }
-
-  const created = await provider.create(spec.type, undefined, {
-    ...generatedData,
-    $generated: true,
-    $generatedBy:
-      (contextData['$id'] as string) ||
-      (spec.matchMode === 'fuzzy' ? 'fuzzy-resolution' : 'reference-resolution'),
-    $sourceField: spec.field,
-  })
-  return created['$id'] as string
 }
 
 /** The DB creation pipeline owns draft, resolve and their lifecycle events. */
@@ -2621,13 +1916,9 @@ function createSchemaOperations(
       }
 
       const { data: resolvedData, pendingRelations } = await resolveForwardExact(
-        typeName,
         data,
         entity,
-        schema,
-        provider,
-        entityId,
-        generation
+        provider
       )
 
       // Resolve forward fuzzy (~>) fields by semantic search then generation
@@ -2644,7 +1935,6 @@ function createSchemaOperations(
 
       // Resolve backward fuzzy (<~) fields by semantic search against existing entities
       const backwardResolvedData = await resolveBackwardFuzzy(
-        typeName,
         fuzzyResolvedData,
         entity,
         schema,
@@ -2795,6 +2085,7 @@ function createSchemaOperations(
 
             const refSpecs: ReferenceSpec[] = hints.map((hint: unknown) => {
               const generatedText = String(hint)
+              const given = hintValue ? readHint(hint) : undefined
               return {
                 field: fieldName,
                 operator: field.operator!,
@@ -2803,6 +2094,7 @@ function createSchemaOperations(
                 resolved: false,
                 ...(field.unionTypes !== undefined && { unionTypes: field.unionTypes }),
                 ...(field.prompt !== undefined && { prompt: field.prompt }),
+                ...(given !== undefined && { hint: given }),
                 ...(generatedText !== undefined && { generatedText }),
                 ...(threshold !== undefined && { threshold }),
               } as ReferenceSpec
@@ -2826,6 +2118,7 @@ function createSchemaOperations(
               hintValue ||
               generateNaturalLanguageContent(fieldName, field.prompt, field.relatedType, data)
             draftData[fieldName] = generatedText
+            const given = readHint(hintValue)
 
             refs[fieldName] = {
               field: fieldName,
@@ -2835,6 +2128,7 @@ function createSchemaOperations(
               resolved: false,
               ...(field.unionTypes !== undefined && { unionTypes: field.unionTypes }),
               ...(field.prompt !== undefined && { prompt: field.prompt }),
+              ...(given !== undefined && { hint: given }),
               ...(generatedText !== undefined && { generatedText }),
               ...(threshold !== undefined && { threshold }),
             }
