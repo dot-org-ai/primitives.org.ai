@@ -1,4 +1,7 @@
 import { defineConfig, defaultExclude } from 'vitest/config'
+import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+
+prepareModelEnvironment([])
 
 export default defineConfig({
   test: {
@@ -10,6 +13,7 @@ export default defineConfig({
 
     globals: true,
     environment: 'node',
+    setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     // cloudflare:test bindings live in the Workflows and state-machine Workers pools.
     // The RPC and service-core unit tests in test/*.test.ts still run in Node.
