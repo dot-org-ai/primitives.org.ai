@@ -78,6 +78,23 @@ describe.each(entries)('%s', (_, evaluate) => {
     expect(requests).toBe(0)
   })
 
+  it.each([['return 1'], [['return 1']], [1], [null], [undefined]])(
+    'refuses %j as the options',
+    async (options) => {
+      const error = 'options must be an object'
+      expect(await evaluate(options as unknown as EvaluateOptions)).toMatchObject({
+        success: false,
+        error,
+      })
+    }
+  )
+
+  it('leaves out a module or a dependency that is undefined', async () => {
+    const none = undefined as unknown as string
+    const options = { modules: { 'a.js': none }, dependencies: { lodash: none } }
+    expect(await evaluate({ script: 'return 1', ...options })).toMatchObject({ value: 1 })
+  })
+
   it('reads `fetch` once', async () => {
     let reads = 0
     const options = {
@@ -119,6 +136,10 @@ describe('a list of hosts in ai-evaluate/node', () => {
     ['with its own toJSON()', () => Object.assign(['a.test'], { toJSON: () => undefined })],
     ['with a toJSON() that allows more', () => Object.assign(['a.test'], { toJSON: () => true })],
     [
+      'with its own iterator',
+      () => Object.assign(['a.test'], { [Symbol.iterator]: () => ['127.0.0.1'].values() }),
+    ],
+    [
       'in a Proxy',
       () =>
         new Proxy(['a.test'], {
@@ -153,5 +174,11 @@ describe('limits in ai-evaluate', () => {
     const limits = hide({ cpuMs: 50, subRequests: 2 } as object) as object
     await evaluateInWorker(hide({ script: 'return 1', limits }), withLoader())
     expect(bridge.loaded[0]?.limits).toEqual({ cpuMs: 50, subRequests: 2 })
+  })
+
+  it('reach the loader also with a name that this package does not know', async () => {
+    const limits = { cpuMs: 50, memoryMb: 64 }
+    await evaluateInWorker({ script: 'return 1', limits }, withLoader())
+    expect(bridge.loaded[0]?.limits).toEqual(limits)
   })
 })

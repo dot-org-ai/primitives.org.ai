@@ -50,7 +50,8 @@ export type { SandboxEnv } from 'ai-evaluate'
 export function readFetchConfig(fetch: unknown): FetchConfig | undefined {
   if (fetch === undefined || fetch === null || typeof fetch === 'boolean') return fetch
   if (Array.isArray(fetch)) {
-    const hosts: unknown[] = Array.from(fetch)
+    // By index, because a list can have an iterator of its own
+    const hosts = Array.from({ length: fetch.length }, (_, index): unknown => fetch[index])
     const isHost = (host: unknown): host is string =>
       typeof host === 'string' && host !== '' && !/\s/.test(host)
     if (hosts.every(isHost)) return hosts

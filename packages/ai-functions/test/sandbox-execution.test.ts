@@ -342,7 +342,10 @@ describe('the network of the code', () => {
 
     const provider = createMemoryProvider()
     const registry = await createDigitalObjectsRegistry({ provider })
-    const list = Object.assign(['a.test'], { toJSON: () => undefined })
+    const list = Object.assign(['a.test'], {
+      toJSON: () => undefined,
+      [Symbol.iterator]: () => ['127.0.0.1'].values(),
+    })
     const storing = registry.setAsync(
       'get',
       defineFunction({ type: 'code', name: 'get', args: {}, code: 'return 1', fetch: list })
