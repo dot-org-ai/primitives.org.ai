@@ -22,7 +22,7 @@ import type {
   PRListOptions,
   DevCommentData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const GITHUB_API_URL = 'https://api.github.com'
 
@@ -151,7 +151,7 @@ export const githubInfo: ProviderInfo = {
 /**
  * Create GitHub development provider
  */
-export function createGitHubProvider(_config: ProviderConfig): DevelopmentProvider {
+export function createGitHubProvider(config: ProviderConfig): DevelopmentProvider {
   let accessToken: string
   let baseUrl: string
 
@@ -159,6 +159,7 @@ export function createGitHubProvider(_config: ProviderConfig): DevelopmentProvid
     info: githubInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg.accessToken as string
       baseUrl = (cfg.baseUrl as string) || GITHUB_API_URL
 

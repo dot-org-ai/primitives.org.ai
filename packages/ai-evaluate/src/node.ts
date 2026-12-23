@@ -16,20 +16,23 @@
  * For Workers-only builds, import from 'ai-evaluate' instead.
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { ChildProcess } from 'node:child_process'
+import { subscribe, unsubscribe } from 'node:diagnostics_channel'
 import { Server, Socket } from 'node:net'
 import { basename } from 'node:path'
 import type { Miniflare as MiniflareInstance } from 'miniflare'
 import type * as MiniflareModule from 'miniflare'
 import type { EvaluateOptions, EvaluateResult, SandboxEnv } from './types.js'
 import { evaluate as evaluateInWorker, DEFAULT_TIMEOUT } from './evaluate.js'
-import { COMPATIBILITY_DATE, EVALUATE_PATH } from './shared.js'
+import { CONFIRM_MS, START_LIMIT_MS } from './limits.js'
+import { COMPATIBILITY_DATE, EVALUATE_PATH, START_LIMIT_HEADER } from './shared.js'
 import { HOST_WORKER_NAME, loadHostWorker, type HostWorkerModules } from './host-modules.js'
 import { SANDBOX_HOST_EXPORT } from './facets.js'
 
 /**
- * Extra time (ms) the Node side waits past `timeout` before treating the
- * host as wedged. The host worker's own `AbortSignal.timeout` fires first for
+ * Extra time (ms) the Node side waits past `timeout` for an answer of the host
+ * before treating it as wedged. The host worker's own `AbortSignal.timeout` fires first for
  * async hangs; the Node backstop only triggers for CPU-bound loops, which
  * block the single-threaded local workerd (no CPU limits are enforced there).
  *
@@ -43,6 +46,10 @@ import { SANDBOX_HOST_EXPORT } from './facets.js'
  * it is reported as `WEDGED_HOST_ERROR` rather than a bare `fetch failed`.
  */
 const TIMEOUT_GRACE_MS = 250
+
+/** How often to ask a host whether it is wedged, when an evaluation takes longer than its timeout */
+const MAX_CHECK_MS = 1000
+const MIN_CHECK_MS = 250
 
 /** Error reported by evaluations caught in flight when a wedged host is reset */
 export const WEDGED_HOST_ERROR =
@@ -142,6 +149,10 @@ function activeHandles(): unknown[] {
   return typeof getter === 'function' ? getter.call(process) : []
 }
 
+function isWorkerd(handle: unknown): boolean {
+  return handle instanceof ChildProcess && basename(handle.spawnfile).startsWith('workerd')
+}
+
 /**
  * Pick out, from the handles that appeared during host startup, the ones that
  * belong to Miniflare: the `workerd` child (matched by its executable name,
@@ -155,7 +166,7 @@ function findHostHandles(before: Set<unknown>, after: unknown[]): HostHandles {
   for (const handle of after) {
     if (before.has(handle)) continue
     if (handle instanceof ChildProcess) {
-      if (!basename(handle.spawnfile).startsWith('workerd')) continue
+      if (!isWorkerd(handle)) continue
       workerd ??= handle
       for (const pipe of handle.stdio) if (pipe instanceof Socket) others.push(pipe)
     } else if (handle instanceof Server) {
@@ -181,6 +192,86 @@ function setHandlesActive(handles: HostHandles, active: boolean): void {
     } catch {
       // Handle already closed - nothing to (un)ref
     }
+  }
+}
+
+/** The programs that the Miniflare of this async context has started */
+const owner = new AsyncLocalStorage<Set<ChildProcess>>()
+
+function noteOwned(message: unknown): void {
+  const { process: child } = message as { process: ChildProcess }
+  owner.getStore()?.add(child)
+}
+
+/**
+ * Creates a Miniflare, and lists the programs that this one starts. Others can start at the same
+ * time in this process, for example a Miniflare of the caller.
+ */
+function startOwned(create: () => MiniflareInstance): {
+  miniflare: MiniflareInstance
+  children: ReadonlySet<ChildProcess>
+} {
+  const children = new Set<ChildProcess>()
+  // Once: Node.js calls a listener as often as it was added
+  unsubscribe('child_process', noteOwned)
+  subscribe('child_process', noteOwned)
+  return { miniflare: owner.run(children, create), children }
+}
+
+/** The value, or an error when it takes longer than the limit for a start */
+async function withStartLimit<T>(value: Promise<T>, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(message)), START_LIMIT_MS)
+  })
+  try {
+    return await Promise.race([value, limit])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Finds out that a host is not going to answer an evaluation, and why. The host itself ends work
+ * before the script that takes too long, and a script that waits.
+ *
+ * - `wedged`: a script blocks it. Only then does the host not answer a check. The script may have
+ *   started right after the last answer, so the host is wedged when it has been silent for the whole
+ *   timeout and the grace.
+ * - `overdue`: it answers checks, but is past both of its limits.
+ *
+ * Resolves with null when `ended` aborts first.
+ */
+async function findFailure(
+  host: Host,
+  timeout: number,
+  ended: AbortSignal
+): Promise<'wedged' | 'overdue' | null> {
+  const sent = Date.now()
+  let answered = sent
+  let wait = timeout
+  for (;;) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, wait)
+      ended.addEventListener('abort', () => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+    if (ended.aborted) return null
+    const left = answered + timeout + TIMEOUT_GRACE_MS - Date.now()
+    const silent = AbortSignal.timeout(Math.max(left, TIMEOUT_GRACE_MS))
+    try {
+      await host.miniflare.dispatchFetch(`http://${HOST_WORKER_NAME}/`, {
+        signal: AbortSignal.any([ended, silent]),
+      })
+      answered = Date.now()
+    } catch {
+      if (ended.aborted) return null
+      if (silent.aborted) return 'wedged'
+    }
+    if (Date.now() - sent > START_LIMIT_MS + timeout + CONFIRM_MS) return 'overdue'
+    wait = Math.min(Math.max(timeout, MIN_CHECK_MS), MAX_CHECK_MS)
   }
 }
 
@@ -239,32 +330,43 @@ export function createLocalRuntime(): LocalRuntime {
     // 'worker-loader' }` and the SandboxHost Durable Object as an export. The Miniflare 4 shape (`modules: true`, `script`,
     // `workerLoaders: { loader: {} }`) is not used; Miniflare 5 only accepts it
     // through its `convertV4MiniflareOptions()` shim, which went with the pool.
-    const miniflare = new Miniflare({
-      workers: [
-        {
-          config: {
-            name: HOST_WORKER_NAME,
-            type: 'worker',
-            compatibilityDate: COMPATIBILITY_DATE,
-            manifest: {
-              mainModule,
-              modules: Object.fromEntries(
-                Object.entries(modules).map(([name, contents]) => [name, { type: 'esm', contents }])
-              ),
+    const { miniflare, children } = startOwned(
+      () =>
+        new Miniflare({
+          workers: [
+            {
+              config: {
+                name: HOST_WORKER_NAME,
+                type: 'worker',
+                compatibilityDate: COMPATIBILITY_DATE,
+                manifest: {
+                  mainModule,
+                  modules: Object.fromEntries(
+                    Object.entries(modules).map(([name, contents]) => [
+                      name,
+                      { type: 'esm', contents },
+                    ])
+                  ),
+                },
+                env: { loader: { type: 'worker-loader' } },
+                // The host's SandboxHost Durable Object (facets of `facet` /
+                // `sandboxId`), SQLite-backed; Miniflare keeps its storage in
+                // memory, so facet state lives as long as this host.
+                exports: { [SANDBOX_HOST_EXPORT]: { type: 'durable-object', storage: 'sqlite' } },
+              },
             },
-            env: { loader: { type: 'worker-loader' } },
-            // The host's SandboxHost Durable Object (facets of `facet` /
-            // `sandboxId`), SQLite-backed; Miniflare keeps its storage in
-            // memory, so facet state lives as long as this host.
-            exports: { [SANDBOX_HOST_EXPORT]: { type: 'durable-object', storage: 'sqlite' } },
-          },
-        },
-      ],
-    })
+          ],
+        })
+    )
     try {
-      await miniflare.ready
+      await withStartLimit(
+        miniflare.ready,
+        `The local runtime did not start within ${START_LIMIT_MS / 1000} seconds`
+      )
     } catch (error) {
-      await miniflare.dispose().catch(() => {})
+      // Miniflare waits for a workerd that is still starting, and that keeps this process alive
+      for (const child of children) if (isWorkerd(child)) child.kill('SIGKILL')
+      miniflare.dispose().catch(() => {})
       throw error
     }
     const handles = findHostHandles(before, activeHandles())
@@ -317,7 +419,7 @@ export function createLocalRuntime(): LocalRuntime {
   }
 
   /**
-   * Retire `host` because an evaluation on it hit the Node backstop. Only the
+   * Retire `host` because an evaluation wedged it. Only the
    * host that wedged is torn down: if it has already been replaced (another
    * evaluation got there first, or the caller disposed), the replacement is
    * left alone.
@@ -364,37 +466,44 @@ export function createLocalRuntime(): LocalRuntime {
     }
     inFlight++
     let host: Host | null = null
-    // The backstop clock starts once the host is ready: host startup is not
-    // the script's time, and a cold start must never register as a timeout.
-    let backstop: AbortSignal | null = null
+    const ended = new AbortController()
     try {
       host = await getHost()
       setHandlesActive(host.handles, true)
-      backstop = AbortSignal.timeout(timeout + TIMEOUT_GRACE_MS)
-      const response = await host.miniflare.dispatchFetch(
-        `http://${HOST_WORKER_NAME}${EVALUATE_PATH}`,
-        {
+      const answer = host.miniflare
+        .dispatchFetch(`http://${HOST_WORKER_NAME}${EVALUATE_PATH}`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
+          headers: {
+            'content-type': 'application/json',
+            [START_LIMIT_HEADER]: String(START_LIMIT_MS),
+          },
           body: JSON.stringify(options),
-          signal: backstop,
-        }
-      )
-      const result = (await response.json()) as EvaluateResult
-      return { ...result, duration: Date.now() - start }
-    } catch (error) {
-      if (host && backstop?.aborted) {
-        // The host did not answer in time: a CPU-bound loop has wedged the
-        // local workerd. Tear it down so the next call gets a fresh host.
+          signal: ended.signal,
+        })
+        .then((response) => response.json() as Promise<EvaluateResult>)
+      const result = await Promise.race([answer, findFailure(host, timeout, ended.signal)])
+      if (result === 'wedged') {
+        // A CPU-bound loop has wedged the local workerd. Tear it down so the
+        // next call gets a fresh host.
         await retire(host)
         return fail(`Timeout: Script execution exceeded ${timeout}ms`)
       }
+      if (result === 'overdue' || result === null) {
+        // Only the host knows whether the script has started, so it must not go on
+        await retire(host)
+        return fail(
+          'The local runtime did not finish the evaluation and was replaced. The script may have run.'
+        )
+      }
+      return { ...result, duration: Date.now() - start }
+    } catch (error) {
       if (host?.teardown) {
         // Killed out from under this evaluation by a retire or a dispose
         return fail(host.teardown)
       }
       return fail(error instanceof Error ? error.message : String(error))
     } finally {
+      ended.abort()
       inFlight--
       // Idle the host that is current now - not `host`, which may since have
       // been retired and replaced while this evaluation was in flight.

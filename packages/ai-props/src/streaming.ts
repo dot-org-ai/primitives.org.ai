@@ -110,7 +110,7 @@ export interface StreamingStats {
   timeToFirstByte: number
   /** Total streaming duration in ms */
   totalDuration: number
-  /** Whether backpressure was encountered */
+  /** Whether the stream had to wait for its reader, because `highWaterMark` was reached */
   encounteredBackpressure: boolean
 }
 
@@ -394,7 +394,7 @@ export function createStreamingRenderer(options: OptimizedStreamingRendererOptio
       let timeToFirstByte = 0
       let totalBytes = 0
       let totalChunks = 0
-      const encounteredBackpressure = false
+      let encounteredBackpressure = false
 
       // Create hydration context
       const ctx = options.includeHydration ? createHydrationContext() : null
@@ -472,6 +472,10 @@ export function createStreamingRenderer(options: OptimizedStreamingRendererOptio
             totalBytes += chunk.length
             totalChunks++
             offset = end
+            // The queue is full, so the rest waits until somebody reads
+            if (offset < contentLength && (controller.desiredSize ?? 0) <= 0) {
+              encounteredBackpressure = true
+            }
 
             tracker.update(totalBytes, totalChunks, 'streaming')
           },

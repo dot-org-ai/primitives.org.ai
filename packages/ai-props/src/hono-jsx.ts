@@ -64,7 +64,7 @@ export interface StreamingOptions {
   }
   /** Error handler */
   onError?: (error: Error) => string
-  /** Enable progressive enhancement */
+  /** @deprecated This has no effect: AI props are generated before the component renders. */
   progressive?: boolean
   /** Custom headers for response */
   headers?: Record<string, string>
@@ -96,7 +96,7 @@ export interface AIComponentProps<P = Record<string, unknown>> {
   render: (props: P) => string | Promise<string>
   /** Fallback props on error */
   fallback?: Partial<P>
-  /** Enable progressive enhancement */
+  /** @deprecated This has no effect: AI props are generated before the component renders. */
   progressive?: boolean
 }
 

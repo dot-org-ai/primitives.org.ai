@@ -226,6 +226,43 @@ describe('S3 requests', () => {
     expect(nextCursor).toBe('1+2')
   })
 
+  it.each([
+    'http://localhost:9000/a+b/my-bucket',
+    'http://localhost:9000/a%2Bb/my-bucket/',
+    "http://localhost:9000/it's (1)/ü%20/my-bucket",
+  ])('are signed for the custom endpoint %s', async (endpoint) => {
+    const provider = await s3({ endpoint })
+    const path = decodeURIComponent(new URL(endpoint).pathname).replace(/\/$/, '')
+    await provider.download('c+d.txt')
+    const { pathname } = new URL(verifiedRequest().url)
+    expect(decodeURIComponent(pathname)).toBe(`${path}/c+d.txt`)
+    // S3 encodes the path that it received, so it must be encoded as S3 does
+    expect(pathname).toBe(`${path}/c+d.txt`.split('/').map(encode).join('/'))
+    await provider.list()
+    verifiedRequest()
+    const url = await provider.getSignedUrl!('c+d.txt')
+    expect(new URL(url).pathname).toBe(pathname)
+    expect(new URL(url).searchParams.get('X-Amz-Signature')).toBe(
+      s3Signature({ method: 'GET', url })
+    )
+  })
+
+  it.each<[string, (provider: Awaited<ReturnType<typeof s3>>) => Promise<unknown>]>([
+    ['upload', (p) => p.upload('', 'x')],
+    ['download', (p) => p.download('')],
+    ['delete', (p) => p.delete('')],
+    ['getMetadata', (p) => p.getMetadata('')],
+    ['copy from', (p) => p.copy!('', 'b')],
+    ['copy to', (p) => p.copy!('a', '')],
+    ['move from', (p) => p.move!('', 'b')],
+    ['move to', (p) => p.move!('a', '')],
+    ['getSignedUrl', (p) => p.getSignedUrl!('')],
+    ['createFolder', (p) => p.createFolder!('')],
+  ])('refuse an empty key in %s, which would address the bucket', async (_, call) => {
+    await expect(call(await s3())).rejects.toThrow('S3 key must not be empty')
+    expect(send).not.toHaveBeenCalled()
+  })
+
   it.each(['a/../b', './a', '..'])('refuse the key %s, which a URL cannot express', async (key) => {
     const provider = await s3()
     await expect(provider.download(key)).rejects.toThrow('must not have a "." or ".." part')

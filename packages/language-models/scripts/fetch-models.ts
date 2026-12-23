@@ -7,8 +7,8 @@
  * - /api/frontend/v1/catalog/models - The host that serves each model, and its native model ID there.
  *   This address is public but not documented, so it can change without notice.
  *
- * Writes nothing if the native IDs cannot be read, or if a model would lose the one it has.
- * `--allow-lost` accepts the latter.
+ * Writes nothing if the native IDs cannot be read, if a model would lose the one it has, or if more
+ * than a fifth of the known models are missing. `--allow-lost` accepts the last two.
  *
  * Usage: npx tsx scripts/fetch-models.ts [--allow-lost]
  */
@@ -21,6 +21,9 @@ const CATALOG_URL = 'https://openrouter.ai/api/frontend/v1/catalog/models'
 const OUTPUT_PATH = fileURLToPath(new URL('../data/models.js', import.meta.url))
 const HEADER =
   '// Written by scripts/fetch-models.ts. A module and not JSON, because every runtime and bundler can import it.'
+
+/** Models retire, but a list without more than this part of the known ones is probably incomplete */
+const MAX_MISSING = 0.2
 
 export interface Model {
   id: string
@@ -57,6 +60,12 @@ function removeNativeId(model: Model): void {
   delete model.endpoint
 }
 
+/** `claude-haiku-4.5` is `claude-haiku-4-5` at its host */
+const plainName = (name: string): string => name.replaceAll('.', '-')
+
+const DATE = /-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/
+const VERSION = /-(?:\d{3,}|latest)$|-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/
+
 /** Adds the host and the native ID of each model. A variant never stands in for its model. */
 function addRouting(models: Model[], catalog: CatalogEntry[]): void {
   const standard = new Map(
@@ -80,16 +89,20 @@ function addRouting(models: Model[], catalog: CatalogEntry[]): void {
     sharing.set(key, [...(sharing.get(key) ?? []), model])
   }
 
-  // Models with different prices are not the same model, whatever the catalog says. The native ID
-  // belongs to the one with that name.
+  // The native ID belongs to the model with that name. Another model with the same price can be that
+  // name without its version, as `mistral-large` for `mistral-large-2407`, but nothing else:
+  // `o3-mini-high` is `o3-mini` with a setting that the native ID does not have.
   for (const group of sharing.values()) {
     const prices = new Set(
       group.map(({ pricing }) => JSON.stringify(Object.entries(pricing).sort()))
     )
-    if (prices.size === 1) continue
+    if (group.length === 1) continue
     for (const model of group) {
-      const name = model.provider_model_id!.replace(/-\d{4}-\d{2}-\d{2}$|[-@]\d{8}$/, '')
-      if (name !== model.id.slice(model.id.indexOf('/') + 1)) removeNativeId(model)
+      const nativeId = model.provider_model_id!
+      const name = plainName(model.id.slice(model.id.indexOf('/') + 1))
+      const isSame = plainName(nativeId.replace(DATE, '')) === name
+      const isShorter = prices.size === 1 && plainName(nativeId.replace(VERSION, '')) === name
+      if (!isSame && !isShorter && plainName(nativeId) !== name) removeNativeId(model)
     }
   }
 }
@@ -113,11 +126,20 @@ export async function fetchModels(options: {
   const lost = options.current
     .filter(({ id, provider_model_id }) => provider_model_id && offered.has(id) && !native.has(id))
     .map(({ id }) => id)
-  if (lost.length > 0 && !options.allowLost) {
-    throw new Error(
-      `${lost.length} models would lose their native ID: ${lost.join(', ')}. ` +
-        'Run again with --allow-lost if that is right.'
+  const missing = options.current.filter(({ id }) => !offered.has(id)).map(({ id }) => id)
+
+  const problems: string[] = []
+  if (missing.length > options.current.length * MAX_MISSING) {
+    problems.push(
+      `${missing.length} of the ${options.current.length} known models are missing: ` +
+        `${missing.join(', ')}.`
     )
+  }
+  if (lost.length > 0) {
+    problems.push(`${lost.length} models would lose their native ID: ${lost.join(', ')}.`)
+  }
+  if (problems.length > 0 && !options.allowLost) {
+    throw new Error(`${problems.join(' ')} Run again with --allow-lost if that is right.`)
   }
 
   // Newest first

@@ -19,7 +19,7 @@ import type {
   AvailabilityData,
   PaginationOptions,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const GOOGLE_CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3'
 
@@ -39,9 +39,12 @@ export const googleCalendarInfo: ProviderInfo = {
 
 /**
  * Create Google Calendar provider
+ *
+ * An empty calendar ID means the `calendarId` of the config, or else the user's primary calendar.
  */
-export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarProvider {
+export function createGoogleCalendarProvider(config: ProviderConfig): CalendarProvider {
   let accessToken: string
+  let defaultCalendarId = 'primary'
 
   /**
    * Helper to make authenticated API requests
@@ -84,11 +87,13 @@ export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarP
     info: googleCalendarInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg['accessToken'] as string
 
       if (!accessToken) {
         throw new Error('Google Calendar access token is required')
       }
+      defaultCalendarId = (cfg['calendarId'] as string) || 'primary'
     },
 
     async healthCheck(): Promise<ProviderHealth> {
@@ -138,6 +143,7 @@ export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarP
     },
 
     async getCalendar(calendarId: string): Promise<CalendarData | null> {
+      calendarId ||= defaultCalendarId
       const result = await apiRequest<any>(`/calendars/${encodeURIComponent(calendarId)}`)
 
       if (!result.ok || !result.data) {
@@ -156,6 +162,7 @@ export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarP
     },
 
     async createEvent(calendarId: string, event: CreateEventOptions): Promise<EventData> {
+      calendarId ||= defaultCalendarId
       const body = {
         summary: event.summary,
         description: event.description,
@@ -222,6 +229,7 @@ export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarP
     },
 
     async getEvent(calendarId: string, eventId: string): Promise<EventData | null> {
+      calendarId ||= defaultCalendarId
       const result = await apiRequest<any>(
         `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
       )
@@ -254,6 +262,7 @@ export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarP
       eventId: string,
       updates: Partial<CreateEventOptions>
     ): Promise<EventData> {
+      calendarId ||= defaultCalendarId
       const body: any = {}
       if (updates.summary !== undefined) body.summary = updates.summary
       if (updates.description !== undefined) body.description = updates.description
@@ -315,6 +324,7 @@ export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarP
     },
 
     async deleteEvent(calendarId: string, eventId: string): Promise<boolean> {
+      calendarId ||= defaultCalendarId
       const result = await apiRequest(
         `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`,
         {
@@ -329,6 +339,7 @@ export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarP
       calendarId: string,
       options?: EventListOptions
     ): Promise<PaginatedResult<EventData>> {
+      calendarId ||= defaultCalendarId
       const params = new URLSearchParams()
       if (options?.limit) params.append('maxResults', String(options.limit))
       if (options?.cursor) params.append('pageToken', options.cursor)
@@ -376,6 +387,7 @@ export function createGoogleCalendarProvider(_config: ProviderConfig): CalendarP
       timeMin: Date,
       timeMax: Date
     ): Promise<AvailabilityData[]> {
+      if (calendarIds.length === 0) calendarIds = [defaultCalendarId]
       const body = {
         timeMin: timeMin.toISOString(),
         timeMax: timeMax.toISOString(),

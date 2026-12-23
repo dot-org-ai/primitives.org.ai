@@ -97,7 +97,7 @@ export interface BaseProvider {
   /** Provider metadata */
   readonly info: ProviderInfo
 
-  /** Initialize the provider with config */
+  /** Initialize the provider. The built-in ones take a missing setting from their factory config. */
   initialize(config: ProviderConfig): Promise<void>
 
   /** Check provider health/connectivity */

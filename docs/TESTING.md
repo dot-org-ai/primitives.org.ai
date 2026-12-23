@@ -85,7 +85,8 @@ in a Vitest setup file.
 
 ai-evaluate has the same guard, and a second one for the code that it runs in sandboxes, which have a
 `fetch()` of their own: `test/support/offline-worker.ts` is the outbound service of every runtime
-that a test starts. Programs that a test starts, as in `test/node-exit.test.ts`, have no guard. A test
+that a test starts. It refuses `connect()` of `cloudflare:sockets` too, but the test does not fail for
+that, and in the Workers suite workerd 1.20260815.1 crashes. Programs that a test starts, as in `test/node-exit.test.ts`, have no guard. A test
 that needs packages calls `servePackages()` of `test/support/packages.ts`. It answers for
 the npm registry and esm.sh with small packages written for the tests, and lists the addresses that
 were asked for. After a change to it, compare it with the real services:
@@ -137,6 +138,12 @@ that each such suite does this. After `kill -9` of a run, look for processes wit
 ```bash
 ps -Ao pid,ppid,command | grep '[w]orkerd serve' | awk '$2 == 1'
 ```
+
+This lists the leftovers of every checkout and program on the machine. Stop only those whose path is in
+your checkout.
+
+A run ends when its terminal closes, also with `nohup`, because Node.js resets the signals that
+`nohup` ignores. For a run that must go on, use `tmux` or `screen`.
 
 ### RDB Tests
 

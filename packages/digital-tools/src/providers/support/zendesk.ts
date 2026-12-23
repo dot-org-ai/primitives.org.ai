@@ -18,7 +18,7 @@ import type {
   TicketCommentData,
   SupportUserData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 // =============================================================================
 // Zendesk API Response Types
@@ -148,7 +148,6 @@ interface ZendeskTicketUpdateBody {
   assignee_id?: string
   tags?: string[]
   custom_fields?: Record<string, unknown>
-  comment?: { body: string }
 }
 
 /**
@@ -168,7 +167,7 @@ export const zendeskInfo: ProviderInfo = {
 /**
  * Create Zendesk support provider
  */
-export function createZendeskProvider(_config: ProviderConfig): SupportProvider {
+export function createZendeskProvider(config: ProviderConfig): SupportProvider {
   let subdomain: string
   let apiKey: string
   let email: string
@@ -178,6 +177,7 @@ export function createZendeskProvider(_config: ProviderConfig): SupportProvider 
     info: zendeskInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       subdomain = cfg['subdomain'] as string
       apiKey = cfg['apiKey'] as string
       email = cfg['email'] as string
@@ -282,6 +282,13 @@ export function createZendeskProvider(_config: ProviderConfig): SupportProvider 
       ticketId: string,
       updates: Partial<CreateTicketOptions>
     ): Promise<TicketData> {
+      if (updates.description) {
+        throw new Error(
+          'Failed to update ticket: Zendesk cannot change the description of a ticket. ' +
+            'Use addTicketComment() to add a comment.'
+        )
+      }
+
       const ticketBody: ZendeskTicketUpdateBody = {
         ...(updates.subject && { subject: updates.subject }),
         ...(updates.priority && { priority: updates.priority }),
@@ -289,11 +296,6 @@ export function createZendeskProvider(_config: ProviderConfig): SupportProvider 
         ...(updates.assigneeId && { assignee_id: updates.assigneeId }),
         ...(updates.tags && { tags: updates.tags }),
         ...(updates.customFields && { custom_fields: updates.customFields }),
-      }
-
-      // Add comment if description is provided
-      if (updates.description) {
-        ticketBody.comment = { body: updates.description }
       }
 
       const body = { ticket: ticketBody }

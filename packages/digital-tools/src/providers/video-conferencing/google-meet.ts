@@ -17,7 +17,7 @@ import type {
   MeetingListOptions,
   PaginatedResult,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const CALENDAR_API_URL = 'https://www.googleapis.com/calendar/v3'
 
@@ -88,7 +88,7 @@ interface GoogleTokenResponse {
 /**
  * Create Google Meet provider
  */
-export function createGoogleMeetProvider(_config: ProviderConfig): VideoConferencingProvider {
+export function createGoogleMeetProvider(config: ProviderConfig): VideoConferencingProvider {
   let accessToken: string
   let clientId: string | undefined
   let clientSecret: string | undefined
@@ -202,6 +202,7 @@ export function createGoogleMeetProvider(_config: ProviderConfig): VideoConferen
     info: googleMeetInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       accessToken = cfg.accessToken as string
       clientId = cfg['clientId'] as string | undefined
       clientSecret = cfg['clientSecret'] as string | undefined

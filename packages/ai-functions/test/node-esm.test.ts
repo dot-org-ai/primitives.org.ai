@@ -60,6 +60,7 @@ describe('built package in plain Node', () => {
 
   it('keeps the disk cache between processes', () => {
     const diskPath = join(scratch, 'nested', 'cache.json')
+    const content = (text: string) => ({ content: [{ type: 'text', text }] })
     const generate = (text: string) =>
       runInNode(`
         import { cacheMiddleware } from ${JSON.stringify(dist('middleware/cache.js'))}
@@ -69,15 +70,15 @@ describe('built package in plain Node', () => {
           diskPath: ${JSON.stringify(diskPath)},
         })
         const result = await middleware.wrapGenerate({
-          doGenerate: async () => ({ text: ${JSON.stringify(text)} }),
+          doGenerate: async () => (${JSON.stringify(content(text))}),
           params: { prompt: [] },
           model: { modelId: 'test-model' },
         })
         console.log(JSON.stringify(result))
       `)
 
-    expect(generate('first')).toEqual({ text: 'first' })
+    expect(generate('first')).toEqual(content('first'))
     expect(Object.keys(JSON.parse(readFileSync(diskPath, 'utf-8')))).toHaveLength(1)
-    expect(generate('second')).toEqual({ text: 'first' })
+    expect(generate('second')).toEqual(content('first'))
   })
 })

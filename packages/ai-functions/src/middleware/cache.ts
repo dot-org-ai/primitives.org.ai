@@ -112,9 +112,22 @@ class MemoryStore implements CacheMiddlewareStore {
   }
 }
 
-/** Restores the dates and bytes of an entry, which JSON turned into strings and plain objects. */
+/** The bytes of a `Uint8Array` (`{"0":1}`) or a `Buffer` (`{"type":"Buffer","data":[1]}`) in JSON */
+function reviveBytes(json: object): Uint8Array {
+  const bytes = 'data' in json && Array.isArray(json.data) ? json.data : Object.values(json)
+  return Uint8Array.from(bytes)
+}
+
+/**
+ * Restores the dates and bytes of an entry, which JSON turned into strings and plain objects.
+ * Throws if it is not an entry.
+ */
 function revive(entry: CacheEntry): CacheEntry {
-  const { generateResult, streamChunks } = entry
+  const { generateResult, streamChunks, createdAt } = entry
+  const parts = generateResult ? generateResult.content : streamChunks
+  if (typeof createdAt !== 'number' || !Array.isArray(parts)) {
+    throw new Error('Malformed cache entry')
+  }
   const metadata = [
     generateResult?.response,
     ...(streamChunks?.filter((chunk) => chunk.type === 'response-metadata') ?? []),
@@ -124,7 +137,7 @@ function revive(entry: CacheEntry): CacheEntry {
   }
   for (const part of [...(generateResult?.content ?? []), ...(streamChunks ?? [])]) {
     if (part.type === 'file' && typeof part.data !== 'string') {
-      part.data = Uint8Array.from(Object.values(part.data))
+      part.data = reviveBytes(part.data)
     }
   }
   return entry
@@ -153,7 +166,11 @@ class DiskStore implements CacheMiddlewareStore {
         const raw = fs.readFileSync(this.path, 'utf-8')
         const parsed = JSON.parse(raw) as Record<string, CacheEntry>
         for (const [k, v] of Object.entries(parsed)) {
-          this.cache.set(k, revive(v))
+          try {
+            this.cache.set(k, revive(v))
+          } catch {
+            // Only this entry is lost
+          }
         }
       }
     } catch {

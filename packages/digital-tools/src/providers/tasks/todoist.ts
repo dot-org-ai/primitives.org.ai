@@ -18,7 +18,7 @@ import type {
   PaginatedResult,
   CommentData,
 } from '../types.js'
-import { defineProvider } from '../registry.js'
+import { defineProvider, withDefaults } from '../registry.js'
 
 const TODOIST_API_URL = 'https://api.todoist.com/rest/v2'
 
@@ -94,7 +94,7 @@ interface TodoistComment {
 /**
  * Create Todoist task provider
  */
-export function createTodoistProvider(_config: ProviderConfig): TaskProvider {
+export function createTodoistProvider(config: ProviderConfig): TaskProvider {
   let apiKey: string
 
   /**
@@ -177,6 +177,7 @@ export function createTodoistProvider(_config: ProviderConfig): TaskProvider {
     info: todoistInfo,
 
     async initialize(cfg: ProviderConfig): Promise<void> {
+      cfg = withDefaults(cfg, config)
       apiKey = cfg.apiKey as string
 
       if (!apiKey) {
