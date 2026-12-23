@@ -8,6 +8,7 @@
 import { ActionFinder, listed, removeRelation, sameRelation } from './every-page.js'
 import type { Relation } from './every-page.js'
 import { putThing } from './put-thing.js'
+import { recordJSON, recordsJSON } from './record-json.js'
 import { decodeUpdate, encodeUpdate, type JSONUpdate } from './removed-fields.js'
 import { DigitalObjectsError, ReplayGapError, ValidationError } from './errors.js'
 import type {
@@ -288,17 +289,11 @@ export async function createSnapshot(
 
   // In this order, as readCoverage() needs it
   const serialized = () => {
-    const snapshot: Snapshot = {
-      version: 1,
-      timestamp,
-      wal,
-      namespace,
-      nouns,
-      verbs,
-      things,
-      actions,
-    }
-    return JSON.stringify(snapshot, null, 2)
+    const head = JSON.stringify({ version: 1, timestamp, wal, namespace })
+    const lists = Object.entries({ nouns, verbs, things, actions } satisfies Partial<Snapshot>)
+    return `${head.slice(0, -1)},${lists
+      .map(([kind, records]) => `"${kind}":${recordsJSON(records)}`)
+      .join(',')}}`
   }
 
   let content = serialized()
@@ -329,8 +324,22 @@ export async function createSnapshot(
   }
 }
 
+/** Says in the error of `write` which record it was, as a restore has many */
+async function naming<T>(record: string, write: () => Promise<T>): Promise<T> {
+  try {
+    return await write()
+  } catch (error) {
+    if (error instanceof Error && !error.message.startsWith(record))
+      error.message = `${record}: ${error.message}`
+    throw error
+  }
+}
+
 /**
  * Restore provider state from a snapshot
+ *
+ * If the provider refuses a record, for example because it is too large for this kind of storage, the
+ * restore stops there, and the error names the record.
  */
 export async function restoreSnapshot(
   provider: DigitalObjectsProvider,
@@ -349,22 +358,26 @@ export async function restoreSnapshot(
 
   // Restore nouns
   for (const noun of snapshot.nouns) {
-    await provider.defineNoun(nounDefinition(noun))
+    await naming(`Noun "${noun.name}" of ${key}`, () => provider.defineNoun(nounDefinition(noun)))
   }
 
   // Restore verbs
   for (const verb of snapshot.verbs) {
-    await provider.defineVerb(verbDefinition(verb))
+    await naming(`Verb "${verb.name}" of ${key}`, () => provider.defineVerb(verbDefinition(verb)))
   }
 
   // Restore things
   for (const thing of snapshot.things) {
-    await putThing(provider, thing.noun, thing.data, thing.id)
+    await naming(`Thing "${thing.id}" of ${key}`, () =>
+      putThing(provider, thing.noun, thing.data, thing.id)
+    )
   }
 
   // Restore actions
   for (const action of snapshot.actions) {
-    await provider.perform(action.verb, action.subject, action.object, action.data)
+    await naming(`Action "${action.id}" of ${key}`, () =>
+      provider.perform(action.verb, action.subject, action.object, action.data)
+    )
   }
 }
 
@@ -535,23 +548,25 @@ export async function replayWAL(
     if (!obj) continue
 
     const entry = await obj.json<WALEntry>()
+    const write = <T>(run: () => Promise<T>) =>
+      naming(`WAL entry ${key}${'id' in entry && entry.id ? ` of "${entry.id}"` : ''}`, run)
     // This settles what the thing is, whatever came before
     if (entry.type === 'delete' || entry.type === 'create')
       missing = missing.filter(({ id }) => id !== entry.id)
 
     switch (entry.type) {
       case 'defineNoun':
-        await provider.defineNoun(nounDefinition(entry.data))
+        await write(() => provider.defineNoun(nounDefinition(entry.data)))
         break
       case 'defineVerb':
-        await provider.defineVerb(verbDefinition(entry.data))
+        await write(() => provider.defineVerb(verbDefinition(entry.data)))
         break
       case 'create':
-        await putThing(provider, entry.noun, entry.data, entry.id)
+        await write(() => putThing(provider, entry.noun, entry.data, entry.id))
         break
       case 'update':
         try {
-          await provider.update(entry.id, decodeUpdate(entry as JSONUpdate))
+          await write(() => provider.update(entry.id, decodeUpdate(entry as JSONUpdate)))
         } catch (error) {
           // An error that comes over RPC has lost its class
           if (await provider.get(entry.id)) throw error
@@ -574,7 +589,9 @@ export async function replayWAL(
           actions.set(entry.id, entry)
         }
         finder.performed(entry, {
-          id: (await provider.perform(entry.verb, entry.subject, entry.object, entry.data)).id,
+          id: (
+            await write(() => provider.perform(entry.verb, entry.subject, entry.object, entry.data))
+          ).id,
           data: entry.data,
         })
         break
@@ -668,6 +685,8 @@ export async function compactWAL(
   return old.filter(({ compacted }) => !compacted).length
 }
 
+const line = (type: string, record: object) => `{"type":"${type}","data":${recordJSON(record)}}`
+
 /**
  * Export all data as JSONL (JSON Lines), one line at a time, so that it need not fit in memory
  *
@@ -678,12 +697,10 @@ export async function compactWAL(
  */
 export async function* exportLines(provider: DigitalObjectsProvider): AsyncGenerator<string> {
   const nouns = await provider.listNouns()
-  for (const data of nouns) yield JSON.stringify({ type: 'noun', data })
-  for (const data of await provider.listVerbs()) yield JSON.stringify({ type: 'verb', data })
-  for await (const data of everything(provider, 'things', nouns))
-    yield JSON.stringify({ type: 'thing', data })
-  for await (const data of everything(provider, 'actions', nouns))
-    yield JSON.stringify({ type: 'action', data })
+  for (const data of nouns) yield line('noun', data)
+  for (const data of await provider.listVerbs()) yield line('verb', data)
+  for await (const data of everything(provider, 'things', nouns)) yield line('thing', data)
+  for await (const data of everything(provider, 'actions', nouns)) yield line('action', data)
 }
 
 /**
@@ -704,29 +721,37 @@ export async function importJSONL(
 
   const lines = typeof jsonl === 'string' ? jsonl.trim().split('\n').filter(Boolean) : jsonl
 
+  let number = 0
   for await (const line of lines) {
+    const at = `Line ${++number}`
     const entry = JSON.parse(line) as { type: string; data: unknown }
 
     switch (entry.type) {
       case 'noun': {
-        await provider.defineNoun(nounDefinition(entry.data as Noun))
+        const noun = entry.data as Noun
+        await naming(`${at}, noun "${noun.name}"`, () => provider.defineNoun(nounDefinition(noun)))
         stats.nouns++
         break
       }
       case 'verb': {
-        await provider.defineVerb(verbDefinition(entry.data as Verb))
+        const verb = entry.data as Verb
+        await naming(`${at}, verb "${verb.name}"`, () => provider.defineVerb(verbDefinition(verb)))
         stats.verbs++
         break
       }
       case 'thing': {
         const thing = entry.data as Thing
-        await putThing(provider, thing.noun, thing.data, thing.id)
+        await naming(`${at}, thing "${thing.id}"`, () =>
+          putThing(provider, thing.noun, thing.data, thing.id)
+        )
         stats.things++
         break
       }
       case 'action': {
         const action = entry.data as Action
-        await provider.perform(action.verb, action.subject, action.object, action.data)
+        await naming(`${at}, action "${action.id}"`, () =>
+          provider.perform(action.verb, action.subject, action.object, action.data)
+        )
         stats.actions++
         break
       }

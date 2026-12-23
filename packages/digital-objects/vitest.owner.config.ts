@@ -37,6 +37,7 @@ export default defineWorkersConfig({
       'test/removing.integration.ts',
       'test/searching.integration.ts',
       'test/limits.integration.ts',
+      'test/deep.integration.ts',
     ],
   },
 })

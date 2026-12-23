@@ -16,7 +16,7 @@ Over such an `NS`, `replayWAL()` through `NSClient` also stops with that error a
 removes a field, and the entries after it are not replayed. Run it again after the update, and it
 finishes. When `ai-database` undoes a creation that failed, it cannot remove a field that the
 creation added to an existing record. The error then says `Could not undo` and names the record, and
-the field keeps the value, also after the update. Remove it yourself.
+the field becomes `null`.
 
 No bindings, migrations or variables change.
 
