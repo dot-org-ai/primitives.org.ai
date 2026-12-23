@@ -55,6 +55,15 @@ it.each([
   })
 })
 
+it('says how long it waited when the timeout was cut', async () => {
+  const cut = 2 ** 31 - 1
+  const { events } = await waitFor(cut, { clarificationTimeout: 40 * DAY })
+  expect(events.at(-1)).toMatchObject({
+    reason: 'timeout',
+    detail: expect.stringMatching(new RegExp(`${cut}ms.*longest possible.*${40 * DAY}ms`)),
+  })
+})
+
 // setTimeout fires at once for more than about 25 days
 it.each([DAY, 40 * DAY, Infinity, 0])(
   'takes an answer within a timeout of %d ms',

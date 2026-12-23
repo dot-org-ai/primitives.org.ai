@@ -41,7 +41,9 @@
     "README.md",
     "CHANGELOG.md",
     "MIGRATION.md",
-    "!**/.*"
+    "!**/.*",
+    "!**/.*/**",
+    "!**/*.log"
   ],
   "scripts": {
     "build": "npm run sync:version && tsc -p tsconfig.json && npm run build:host-worker && npm run build:static",
