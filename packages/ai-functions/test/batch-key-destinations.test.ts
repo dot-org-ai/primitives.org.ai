@@ -2,9 +2,15 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { anthropicAdapter, configureAnthropic } from '../src/batch/anthropic.js'
-import { configureAWSBedrock, bedrockFlexAdapter } from '../src/batch/bedrock.js'
+import {
+  bedrockAdapter,
+  bedrockFlexAdapter,
+  configureAWSBedrock,
+  createBedrockBatchJob,
+} from '../src/batch/bedrock.js'
 import { cloudflareAdapter, configureCloudflare } from '../src/batch/cloudflare.js'
 import { configureGoogleGenAI, googleFlexAdapter } from '../src/batch/google.js'
+import { LocalJobStore } from '../src/batch/provider.js'
 import type { BatchItem } from '../src/index.js'
 
 const KEY = 'made-up-key'
@@ -27,6 +33,7 @@ beforeEach(() => {
 
 afterEach(() => {
   configureAnthropic({ baseUrl: 'https://api.anthropic.com/v1' })
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
 })
@@ -97,6 +104,37 @@ describe('a redirect to another host is not followed by', () => {
     }
     const [result] = await bedrockFlexAdapter.submitFlex(items, { model: 'anthropic.claude-x' })
     expect(result).toMatchObject({ status: 'failed', error: expect.stringContaining('307') })
+  })
+
+  const redirectOf = (part: string) =>
+    fetchMock.mock.calls.find(([url]) => url.includes(part))?.[1]?.redirect
+
+  it('the batch job of Bedrock, but the upload to S3 is', async () => {
+    configureAWSBedrock({ accessKeyId: 'id', secretAccessKey: 'made-up', s3Bucket: 'made-up' })
+    fetchMock.mockImplementation(async (url, init) =>
+      init?.redirect === 'manual'
+        ? new Response(null, { status: 307, headers: { location: 'https://evil.test/' } })
+        : Response.json({})
+    )
+    const options = { jobName: 'job', roleArn: 'arn:role' }
+    await expect(createBedrockBatchJob(items, 'some-model', options)).rejects.toThrow('307')
+    expect(redirectOf('/model-invocation-job')).toBe('manual')
+    // S3 answers for a new bucket with a redirect to its region
+    expect(redirectOf('.s3.')).toBeUndefined()
+  })
+
+  it('the cancelling of a job of Bedrock', async () => {
+    configureAWSBedrock({ accessKeyId: 'id', secretAccessKey: 'made-up', s3Bucket: 'made-up' })
+    answers()
+    const state = { items, options: {}, results: [], createdAt: new Date() }
+    vi.spyOn(LocalJobStore.prototype, 'has').mockReturnValue(true)
+    vi.spyOn(LocalJobStore.prototype, 'get').mockReturnValue({
+      ...state,
+      status: 'pending',
+      meta: { jobArn: 'arn:job' },
+    })
+    await bedrockAdapter.cancel('batch')
+    expect(redirectOf('/stop')).toBe('manual')
   })
 })
 

@@ -271,6 +271,7 @@ const bedrockAdapter: BatchAdapter = {
       try {
         await fetch(url, {
           method: 'POST',
+          redirect: 'manual',
           headers: await signRequest('POST', url, '', config, 'bedrock'),
         })
       } catch (error) {
@@ -615,6 +616,7 @@ export async function createBedrockBatchJob(
   )}`
   const content = jsonlLines.join('\n')
 
+  // This follows redirects: S3 answers for a new bucket with one to its region
   const s3Response = await fetch(s3Url, {
     method: 'PUT',
     headers: await signRequest('PUT', s3Url, content, config, 's3'),
@@ -639,8 +641,10 @@ export async function createBedrockBatchJob(
     },
   })
 
+  // On a redirect to another host fetch() would send the session token along
   const jobResponse = await fetch(jobUrl, {
     method: 'POST',
+    redirect: 'manual',
     headers: await signRequest('POST', jobUrl, jobBody, config, 'bedrock'),
     body: jobBody,
   })
