@@ -269,11 +269,16 @@ export class AIPromise<T> implements PromiseLike<T> {
       ...(this._options.maxTokens !== undefined && { maxTokens: this._options.maxTokens }),
     })
 
+    return this._accept(result.object)
+  }
+
+  /** Take what the model generated as the answer of this promise */
+  private _accept(generated: unknown): T {
     // Extract the value based on type
     // Type assertions here are safe because:
     // 1. Runtime type checking validates the response structure
     // 2. The type parameter T corresponds to the expected output type for each mode
-    let value = result.object as T
+    let value = generated as T
     if (
       this._options.type === 'text' &&
       typeof value === 'object' &&
@@ -918,6 +923,8 @@ export function createPromptPromise<T>(
         ),
         fillPrompt: () => raw['_fillPrompt'](),
         resolve: () => raw.resolve(),
+        schema: () => raw['_buildSchema'](),
+        accept: (generated) => raw['_accept'](generated),
       },
     })
   }

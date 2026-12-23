@@ -29,6 +29,7 @@ import {
 } from './context.js'
 import { getLogger } from './logger.js'
 import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
+import { tryParseJson } from './batch/provider.js'
 import { generateObject, generateText } from './generate.js'
 import type { SimpleSchema } from './schema.js'
 import { assertFilled, createPlaceholder, promptText } from './prompt.js'
@@ -81,6 +82,10 @@ export interface OperationSource {
   fillPrompt: () => Promise<string>
   /** Asks the model, once for all who need the answer */
   resolve: () => Promise<unknown>
+  /** The schema for the fields that the callback read */
+  schema: () => SimpleSchema
+  /** Takes what the model generated as the answer of the promise, and gives that */
+  accept: (generated: unknown) => unknown
 }
 
 /** An operation with its final prompt, or with its answer if another operation needed that */
@@ -90,7 +95,53 @@ interface PreparedOperation {
   opIndex: number
   op: CapturedOperation
   prompt: string
+  /** None for a text */
+  schema?: SimpleSchema
+  system?: string
   answer?: { value: unknown }
+}
+
+/** The schema of an operation without a source */
+const DEFAULT_SCHEMAS: Record<CapturedOperation['type'], SimpleSchema | undefined> = {
+  text: undefined,
+  boolean: { answer: 'true | false' },
+  list: { items: ['List items'] },
+  object: { result: 'The result' },
+}
+
+/** The value for what a model generated */
+function finishOperation({ type, source, finish }: CapturedOperation, generated: unknown): unknown {
+  if (source) return source.accept(generated)
+  const { answer, items } = (generated ?? {}) as { answer?: unknown; items?: unknown }
+  if (type === 'boolean') return answer === 'true' || answer === true
+  if (type === 'list') return items
+  return finish ? finish(generated, true) : generated
+}
+
+/**
+ * What a batch gave for an operation, in the form that its schema asks for. Some providers ignore the
+ * schema, and give a text or another object. Undefined if that does not say the answer.
+ */
+function batchAnswer(type: CapturedOperation['type'], generated: unknown): unknown {
+  if (type !== 'boolean' && type !== 'list') return generated
+  let value = generated
+  if (typeof value === 'string') {
+    const text = value.replace(/^\s*`{3}(?:json)?|`{3}\s*$/gi, '').trim()
+    if (type === 'boolean') value = text.replace(/^"|[".]+$/g, '').toLowerCase()
+    else value = tryParseJson(text, true)
+  }
+  const field = type === 'boolean' ? 'answer' : 'items'
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const fields = Object.values(value)
+    if (field in value) value = (value as Record<string, unknown>)[field]
+    // The only field is the answer, whatever its name
+    else value = fields.length === 1 ? fields[0] : undefined
+  }
+  const isAnswer =
+    type === 'list'
+      ? Array.isArray(value)
+      : [true, false, 'true', 'false'].includes(value as string)
+  return isAnswer ? { [field]: value } : undefined
 }
 
 /**
@@ -272,25 +323,29 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
   private async _prepareOne(
     op: CapturedOperation,
     itemIndex: number
-  ): Promise<Pick<PreparedOperation, 'prompt' | 'answer'>> {
+  ): Promise<Omit<PreparedOperation, 'id' | 'itemIndex' | 'opIndex' | 'op'>> {
     if (op.isNeeded && op.source) {
       return { prompt: op.prompt, answer: { value: await op.source.resolve() } }
     }
     const text = op.source ? await op.source.fillPrompt() : op.prompt
     // Replaced by a function, because `$&` in a string has a meaning
     const prompt = text.replaceAll(op.itemPlaceholder, () => promptText(this._items[itemIndex]))
-    assertFilled(prompt, op.system)
-    return { prompt }
+    const system = op.system ?? (op.type === 'boolean' ? 'Answer with true or false.' : undefined)
+    assertFilled(prompt, system)
+    // The fields are known only now, after the callback
+    const schema =
+      op.type === 'text' ? undefined : op.source?.schema() ?? op.schema ?? DEFAULT_SCHEMAS[op.type]
+    return { prompt, ...(schema && { schema }), ...(system !== undefined && { system }) }
   }
 
   private _toBatchItems(operations: PreparedOperation[], model: string): BatchItem[] {
     return operations
       .filter(({ answer }) => !answer)
-      .map(({ id, op, prompt }) => ({
+      .map(({ id, prompt, schema, system }) => ({
         id,
         prompt,
-        ...(op.schema !== undefined && { schema: op.schema }),
-        options: { model, ...(op.system !== undefined && { system: op.system }) },
+        ...(schema !== undefined && { schema }),
+        options: { model, ...(system !== undefined && { system }) },
         status: 'pending',
       }))
   }
@@ -306,8 +361,8 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     for (let itemIndex = 0; itemIndex < this._items.length; itemIndex++) {
       const operations = await this._prepare([itemIndex])
       const answers = await Promise.all(
-        operations.map(({ op, prompt, answer }) =>
-          answer ? answer.value : this._executeOperation(op, prompt, model)
+        operations.map((operation) =>
+          operation.answer ? operation.answer.value : this._executeOperation(operation, model)
         )
       )
 
@@ -325,51 +380,12 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
    * Execute a single operation
    */
   private async _executeOperation(
-    op: CapturedOperation,
-    prompt: string,
+    { op, prompt, schema, system }: PreparedOperation,
     model: string
   ): Promise<unknown> {
-    switch (op.type) {
-      case 'text': {
-        const textResult = await generateText({
-          model,
-          prompt,
-          ...(op.system !== undefined && { system: op.system }),
-        })
-        return textResult.text
-      }
-
-      case 'boolean': {
-        const boolResult = await generateObject({
-          model,
-          schema: { answer: 'true | false' },
-          prompt,
-          system: op.system || 'Answer with true or false.',
-        })
-        return (boolResult.object as { answer: string }).answer === 'true'
-      }
-
-      case 'list': {
-        const listResult = await generateObject({
-          model,
-          schema: { items: ['List items'] },
-          prompt,
-          ...(op.system !== undefined && { system: op.system }),
-        })
-        return (listResult.object as { items: string[] }).items
-      }
-
-      case 'object':
-      default: {
-        const objResult = await generateObject({
-          model,
-          schema: op.schema || { result: 'The result' },
-          prompt,
-          ...(op.system !== undefined && { system: op.system }),
-        })
-        return op.finish ? op.finish(objResult.object, true) : objResult.object
-      }
-    }
+    const options = { model, prompt, ...(system !== undefined && { system }) }
+    if (schema === undefined) return (await generateText(options)).text
+    return finishOperation(op, (await generateObject({ ...options, schema })).object)
   }
 
   /**
@@ -394,10 +410,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     // Fill in results
     const byId = new Map(batchResults.map((result) => [result.id, result.result]))
     for (const { id, itemIndex, opIndex, op, answer } of prepared) {
-      const generated = byId.get(id)
-      // A failed request has no result to finish
-      const finish = generated === undefined ? undefined : op.finish
-      const result = answer ? answer.value : finish ? await finish(generated, true) : generated
+      const result = answer ? answer.value : await this._finishBatched(op, id, byId.get(id))
       if (this._operations[itemIndex]?.length === 1) {
         results[itemIndex] = result as T
       } else {
@@ -406,6 +419,17 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     }
 
     return results as T[]
+  }
+
+  private _finishBatched(op: CapturedOperation, id: string, given: unknown): unknown {
+    // A failed request has no result
+    if (given === undefined) return undefined
+    const generated = batchAnswer(op.type, given)
+    if (generated === undefined) {
+      getLogger().warn(`The batch gave no usable answer for ${id}, which asked for a ${op.type}`)
+      return undefined
+    }
+    return finishOperation(op, generated)
   }
 
   /**
