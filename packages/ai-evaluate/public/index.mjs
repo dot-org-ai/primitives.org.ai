@@ -1,7 +1,7 @@
 /**
  * ai-evaluate v3.1.0
  * Static worker template for evaluate.workers.do
- * Generated: 2026-12-23T10:59:27.860Z
+ * Generated: 2026-12-23T11:41:51.716Z
  *
  * @license MIT
  */
@@ -199,14 +199,19 @@ const __logText__ = (value) => {
     return '[a value without a text]';
   }
 };
-// A text without the logins of addresses. An address in quotes or <> ends there. A password that is not
-// encoded can have an '@', '/' or space in it, so otherwise, without a port, all up to the last '@'
-// within 500 characters of the line goes.
-const __quotedLogin__ = /(?<=["'\x60<][\w+.-]{0,30}:?)\/\/(?:[^\s/"'\x60<>]*@)?(?=[^\s/?#@:"'\x60<>]+(?::\d+)?\\?(?:[/?#][^\s@"'\x60<>]*)?["'\x60>](?:[\s,;:)\]}\\]|$))/;
-const __login__ = /\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/;
-// The usual form of an address for git has a path after the colon
-const __gitLogin__ = /(?<=ssh:)\/\/git@(?=[^\s/:@]+:)/;
-const __logins__ = new RegExp([__quotedLogin__, __gitLogin__, __login__].map((each) => each.source).join('|'), 'g');
+// A text without the logins of addresses. A password that is not encoded can have an '@', '/' or space
+// in it, so without a port, all up to the last '@' within 500 characters of the line goes.
+// An address in quotes or <> ends at the same quote, if a comma, a bracket or the like follows. If a
+// login has exactly that in it, the rest stays: "https://me:12",secret@host" cannot be told from
+// "https://localhost:80","me@host".
+const __logins__ = new RegExp([
+  // In quotes, also without a login, so that the last form does not look behind the quote
+  /(?<=(?<!\\)(\\{0,9})(["'\x60])[\w+.-]{0,30}:?)\/\/(?:[^\s/"'\x60<>\\]*@)?(?=[^\s/?#@:"'\x60<>\\]+(?::\d+)?(?:[/?#][^\s@"'\x60<>\\]*)?\1\2(?:[\s,;:)\]}]|$))/,
+  /(?<=<[\w+.-]{0,30}:?)\/\/(?:[^\s/"'\x60<>\\]*@)?(?=[^\s/?#@:"'\x60<>\\]+(?::\d+)?(?:[/?#][^\s@"'\x60<>\\]*)?>(?:[\s,;:)\]}]|$))/,
+  // The address of a repository. Any other path after the colon can be a password.
+  /(?<=ssh:)\/\/git@(?=[^\s/:@\\]+:[^\s/@]+\/[^\s@]{1,300}?\.git(?:#[^\s@]{0,100})?(?:\s|$))/,
+  /\/\/(?:[^\s/:[]*:(?!\d*(?:[/?#\s]|$))[^\n]{0,500}@|[^\s/]+@)/,
+].map((form) => form.source).join('|'), 'g');
 const __withoutLogins__ = (text) => text.replace(__logins__, '//');
 // The code and message of the cause of an Error, or ''
 const __causeText__ = (error) => {

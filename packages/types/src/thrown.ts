@@ -32,8 +32,12 @@ const ADDRESS_START = (() => {
 /** What ends the login and host of an address, and of an encoded one */
 const HOST_END = /[\\/?#\s]/g
 const ENCODED_HOST_END = /[\\/?#\s]|%(?:25)*(?:2f|5c|3f|23)/gi
-/** The quote or `>` that closes a quoted address. In a password that is not encoded, more text follows. */
-const CLOSING = /["'`>](?=[\s,;:)\]}\\]|$)/
+/** The quote or `<` before the scheme of an address, with the backslashes of a quote in a quoted text */
+const OPENING = /(\\*)(["'`<])([\w+.-]{0,30})$/
+/** What follows the quote that closes an address. In a password that is not encoded, more text does. */
+const AFTER_CLOSING = /^(?:[\s,;:)\]}]|$)/
+/** The address of a repository, up to the end of the word. Any other path can be a password. */
+const GIT_ADDRESS = /^git@[^\s/:@\\]+:[^\s/@]+\/[^\s@]{1,300}?\.git(?:#[^\s@]{0,100})?(?:\s|$)/
 const COLON = /:|%(?:25)*3a/i
 const AT = /@|%(?:25)*40/gi
 
@@ -49,6 +53,10 @@ function afterLastAt(text: string): number {
  * not encoded looks like the end of the host. If there is no port before it, all up to the last `@` of
  * the line goes, which can be too much.
  *
+ * An address in quotes ends at the same quote, if a comma, a bracket or the like follows. If a login
+ * has exactly that in it, the rest of the login stays: `"https://me:12",secret@host"` cannot be told
+ * from `"https://localhost:80","me@host"`.
+ *
  * It takes linear time: no two addresses share a part that is searched, and a line is searched once.
  */
 function withoutLogins(text: string): string {
@@ -61,31 +69,42 @@ function withoutLogins(text: string): string {
     const hostEnd = /[\\/]/.test(found) ? HOST_END : ENCODED_HOST_END
     hostEnd.lastIndex = from
     let end = hostEnd.exec(text)?.index ?? text.length
-    if (/["'`<][\w+.-]{0,30}$/.test(text.slice(Math.max(0, start - 31), start))) {
-      const closing = CLOSING.exec(text.slice(from, end + 1))
-      if (closing) end = from + closing.index
+    /** Whether an escaped quote follows that did not open the address, so that it goes on */
+    let goesOn = false
+    const opening = OPENING.exec(text.slice(Math.max(0, start - 40), start))
+    // Without a scheme before the colon, this is no address, but a field such as `"a":\\"b"`
+    if (opening && (opening[3] || !/^[:%]/.test(found))) {
+      const [, escape = '', quote] = opening
+      const closing = escape + (quote === '<' ? '>' : quote)
+      const isClosing = (at: number) =>
+        text.startsWith(closing, at) &&
+        AFTER_CLOSING.test(text.slice(at + closing.length, at + closing.length + 1))
+      const word = text.slice(from, end)
+      let at = word.indexOf(closing)
+      while (at >= 0 && !isClosing(from + at)) at = word.indexOf(closing, at + 1)
+      if (at >= 0) end = from + at
+      else goesOn = !isClosing(end) && /^\\+["'`]/.test(text.slice(end, end + 20))
     }
     const authority = text.slice(from, end)
     // The usual form of an address for git, with a path and no port after the colon
     const isGit =
-      authority.startsWith('git@') && /ssh$/i.test(text.slice(Math.max(0, start - 3), start))
+      GIT_ADDRESS.test(text.slice(from, from + 1_000)) &&
+      /ssh$/i.test(text.slice(Math.max(0, start - 3), start))
     const at = afterLastAt(authority)
     // An `@` at the start, as in the name of a package, has no login before it
     let cut = at > 1 ? from + at : from
 
     const host = text.slice(cut, end)
     const colon = isGit || host.startsWith('[') ? null : COLON.exec(host)
-    if (colon) {
-      const port = host.slice(colon.index + colon[0].length)
-      const isLastWord = end === text.length || /\s/.test(text[end]!)
-      if (!(isLastWord ? /^\d*\W*$/ : /^\d+$/).test(port)) {
-        if (line.end < from) {
-          const newline = text.indexOf('\n', from)
-          line = { end: newline < 0 ? text.length : newline, lastAt: 0 }
-          line.lastAt = from + afterLastAt(text.slice(from, line.end))
-        }
-        cut = Math.max(cut, line.lastAt)
+    const port = colon ? host.slice(colon.index + colon[0].length) : '0'
+    const isLastWord = end === text.length || /\s/.test(text[end]!)
+    if (goesOn || !(isLastWord ? /^\d*\W*$/ : /^\d+$/).test(port)) {
+      if (line.end < from) {
+        const newline = text.indexOf('\n', from)
+        line = { end: newline < 0 ? text.length : newline, lastAt: 0 }
+        line.lastAt = from + afterLastAt(text.slice(from, line.end))
       }
+      cut = Math.max(cut, line.lastAt)
     }
     if (cut === from) continue
     shown += text.slice(index, from)

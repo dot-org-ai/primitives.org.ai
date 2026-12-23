@@ -51,6 +51,18 @@ describe('a login in an address', () => {
     ['"https://u:s3"cr,et@h"', '"https://h"'],
     ['"https://u:s3",cret@h"', '"https://h"'],
     ['"https://s3"cret@h"', '"https://h"'],
+    // Only the quote that opened the address closes it
+    [`{"url":"https://tok')s3cret@h"}`, '{"url":"https://h"}'],
+    [`"https://me:12',s3cret@h"`, '"https://h"'],
+    [`{"url":"https://me:p@ss'),s3cret@h"}`, '{"url":"https://h"}'],
+    ['{"url":"https://me:12\\"\\"s3cret@h"}', '{"url":"https://h"}'],
+    ['{\\"url\\":\\"https://me:12\\"\\"s3cret@h\\"}', '{\\"url\\":\\"https://h\\"}'],
+    ['{\\"url\\":\\"https://me:12",s3cret@h\\"}', '{\\"url\\":\\"https://h\\"}'],
+    // A password after git@, which is no path
+    ['ssh://git@x.com:s3cret@h/a', 'ssh://h/a'],
+    ['git+ssh://git@x.com:s3/cret@h', 'git+ssh://h'],
+    ['git+ssh://git@x.com:a/b s3cret@h', 'git+ssh://h'],
+    ['ssh://git@x.com:s3 cret@h', 'ssh://h'],
     // The usual form of an address for git has a path after the colon
     ['git+ssh://git@h:org/repo.git from a@b.c', 'git+ssh://h:org/repo.git from a@b.c'],
     ['https://git@x.com:s3/cret@h', 'https://h'],
