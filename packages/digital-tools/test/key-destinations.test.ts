@@ -164,6 +164,17 @@ describe('a redirect of Shopify', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('to http on the same host is not blamed on shopDomain', async () => {
+    const shop = await redirected('http://old.myshopify.com/admin/x.json')
+    const error: Error = await shop.getProduct('1').then(
+      () => expect.fail('It was followed'),
+      (error) => error
+    )
+    expect(error.message).toContain('to http://old.myshopify.com')
+    expect(error.message).not.toMatch(/set shopDomain/i)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     [303, 'GET'],
     [307, 'POST'],

@@ -30,15 +30,19 @@ const API_VERSION = '2026-10'
 
 const MAX_REDIRECTS = 5
 
-/** The shop answers from another host, which must not get the token. No call can work until the setting changes. */
+/** The shop answers from another address, which must not get the token. The caller must know. */
 class ShopMovedError extends Error {
-  constructor(from: string, to: string) {
+  constructor(from: URL, to: URL) {
     super(
-      `The Shopify shopDomain ${from} redirects to ${to}, which must not get the access token. ${
-        to.endsWith('.myshopify.com')
-          ? `If ${to} is your shop, set shopDomain to it.`
-          : 'Set shopDomain to the permanent myshopify.com name of the shop.'
-      }`
+      from.hostname === to.hostname
+        ? `Shopify redirects from ${from.origin} to ${to.origin}, which must not get the access token. The shopDomain is right, so look for a proxy in between.`
+        : `The Shopify shopDomain ${from.host} redirects to ${
+            to.host
+          }, which must not get the access token. ${
+            to.host.endsWith('.myshopify.com')
+              ? `If ${to.host} is your shop, set shopDomain to it.`
+              : 'Set shopDomain to the permanent myshopify.com name of the shop.'
+          }`
     )
     this.name = 'ShopMovedError'
   }
@@ -229,7 +233,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       if (!location) break
       const from = new URL(url)
       const to = new URL(location, url)
-      if (to.origin !== from.origin) throw new ShopMovedError(from.host, to.host)
+      if (to.origin !== from.origin) throw new ShopMovedError(from, to)
       url = to.href
       // As fetch() does
       if (status === 303 || (status < 307 && method === 'POST')) {
