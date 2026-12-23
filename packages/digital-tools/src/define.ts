@@ -20,7 +20,7 @@ import type {
 } from './types.js'
 import { registry } from './registry.js'
 import { errorMessage } from './error-message.js'
-import { inputRules, toJSONSchema } from './json-schema.js'
+import { inputRules, objectFields, toJSONSchema, WRAPPED, wrappedSchema } from './json-schema.js'
 
 /**
  * A tool needs something that the host did not give, such as a provider or a handler.
@@ -38,14 +38,13 @@ export class ToolNotConfiguredError extends Error {
 /**
  * Convert a schema definition to tool parameters
  */
-function schemaToParameters(schema: Schema, toolId: string): ToolParameter[] {
-  const jsonSchema = toJSONSchema(schema, toolId)
-
-  if (jsonSchema.type !== 'object' || !jsonSchema.properties) {
+function schemaToParameters(jsonSchema: JSONSchema): ToolParameter[] {
+  const fields = objectFields(jsonSchema)
+  if (!fields) {
     // Single parameter
     return [
       {
-        name: 'input',
+        name: WRAPPED,
         description: jsonSchema.description || 'Input value',
         schema: jsonSchema,
         required: true,
@@ -53,9 +52,9 @@ function schemaToParameters(schema: Schema, toolId: string): ToolParameter[] {
     ]
   }
 
-  const required = jsonSchema.required || []
+  const { properties, required } = fields
 
-  return Object.entries(jsonSchema.properties).map(([name, propSchema]) => ({
+  return Object.entries(properties).map(([name, propSchema]) => ({
     name,
     description: (propSchema as JSONSchema).description || `Parameter: ${name}`,
     schema: propSchema as JSONSchema,
@@ -94,7 +93,10 @@ function schemaToParameters(schema: Schema, toolId: string): ToolParameter[] {
 export function defineTool<TInput, TOutput>(
   options: DefineToolOptions<TInput, TOutput>
 ): Tool<TInput, TOutput> {
-  const rules = inputRules(options.input, options.id)
+  const given = toJSONSchema(options.input, options.id)
+  const isWrapped = !objectFields(given)
+  const schema = isWrapped ? wrappedSchema(given, options.id) : given
+  const rules = inputRules(isWrapped ? schema : options.input, options.id)
   const tool: Tool<TInput, TOutput> = {
     id: options.id,
     name: options.name,
@@ -109,7 +111,7 @@ export function defineTool<TInput, TOutput>(
     ...(options.frame !== undefined && { frame: options.frame }),
     ...(options.auth !== undefined && { auth: options.auth }),
     ...(options.pricing !== undefined && { pricing: options.pricing }),
-    parameters: schemaToParameters(options.input, options.id),
+    parameters: schemaToParameters(schema),
     ...(rules && { inputRules: rules }),
     ...(options.output && {
       output: {

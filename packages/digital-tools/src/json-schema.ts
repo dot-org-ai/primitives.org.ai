@@ -43,18 +43,211 @@ function parameterSchema({ schema, description }: ToolParameter, toolId: string)
   return { ...declared, description }
 }
 
+/** The fields of an object, and those of them that it always needs */
+interface Fields {
+  properties: Record<string, JSONSchema>
+  required: string[]
+}
+
+const isSchema = (value: unknown): value is JSONSchema =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+/** What `#/$defs/order` points to, or undefined if that is not in the schema */
+function resolvePointer(reference: unknown, root: JSONSchema): JSONSchema | undefined {
+  if (typeof reference !== 'string' || !/^#(\/|$)/.test(reference)) return undefined
+  let found: unknown = root
+  for (const part of reference.split('/').slice(1)) {
+    let key = part
+    try {
+      key = decodeURIComponent(part)
+    } catch {
+      // Not encoded
+    }
+    key = key.replace(/~1/g, '/').replace(/~0/g, '~')
+    if (typeof found !== 'object' || found === null || !Object.hasOwn(found, key)) return undefined
+    found = (found as Record<string, unknown>)[key]
+  }
+  return isSchema(found) ? found : undefined
+}
+
+/** One schema for a field that several parts of the whole declare */
+function joinField(schemas: JSONSchema[], by: 'allOf' | 'anyOf'): JSONSchema {
+  const texts = new Set<string>()
+  const distinct = schemas.filter((schema) => {
+    const text = JSON.stringify(schema)
+    return !texts.has(text) && texts.add(text)
+  })
+  return distinct.length === 1 ? distinct[0]! : { [by]: distinct }
+}
+
+function join(parts: Fields[], by: 'allOf' | 'anyOf'): Fields {
+  const names = [...new Set(parts.flatMap(({ properties }) => Object.keys(properties)))]
+  const isNeeded = ({ required }: Fields, name: string) => required.includes(name)
+  return {
+    // Not by assignment, which would lose a field with the name `__proto__`
+    properties: Object.fromEntries(
+      names.map((name) => [
+        name,
+        joinField(
+          parts.flatMap(({ properties }) =>
+            Object.hasOwn(properties, name) ? [properties[name]!] : []
+          ),
+          by
+        ),
+      ])
+    ),
+    required: [...new Set(parts.flatMap(({ required }) => required))].filter((name) =>
+      by === 'allOf'
+        ? parts.some((part) => isNeeded(part, name))
+        : parts.every((part) => isNeeded(part, name))
+    ),
+  }
+}
+
+/**
+ * The fields that a schema declares, also in what it refers to and in its parts. `isObject` is false
+ * if it allows something else, and undefined if it does not say.
+ */
+function collectFields(
+  schema: JSONSchema,
+  root: JSONSchema,
+  parents: readonly JSONSchema[] = []
+): Fields & { isObject: boolean | undefined } {
+  // A schema that refers to itself says nothing new
+  if (parents.includes(schema)) return { properties: {}, required: [], isObject: undefined }
+
+  const { properties, required } = schema
+  const type: unknown = schema.type
+  let isObject =
+    type === undefined
+      ? isSchema(properties) || undefined
+      : type === 'object' || (Array.isArray(type) && type.length === 1 && type[0] === 'object')
+  const parts: Fields[] = [
+    {
+      properties: isSchema(properties) ? (properties as Record<string, JSONSchema>) : {},
+      required: Array.isArray(required) ? required : [],
+    },
+  ]
+  const collect = (part: unknown) =>
+    collectFields(isSchema(part) ? part : {}, root, [...parents, schema])
+
+  const rules = schema as Record<string, unknown>
+  const all = Array.isArray(rules['allOf']) ? rules['allOf'] : []
+  for (const part of [resolvePointer(rules['$ref'], root), ...all].filter(isSchema)) {
+    const fields = collect(part)
+    if (fields.isObject !== undefined) isObject = fields.isObject && isObject !== false
+    parts.push(fields)
+  }
+  for (const key of ['anyOf', 'oneOf']) {
+    const given = rules[key]
+    if (!Array.isArray(given) || given.length === 0) continue
+    const choices = given.map(collect)
+    if (isObject === undefined) {
+      if (choices.some((choice) => choice.isObject === false)) isObject = false
+      else if (choices.every((choice) => choice.isObject)) isObject = true
+    }
+    parts.push(
+      join(
+        choices.filter((choice) => choice.isObject !== false),
+        'anyOf'
+      )
+    )
+  }
+  return { ...join(parts, 'allOf'), isObject }
+}
+
+/**
+ * The fields of a schema that describes an object: its own properties, or else those of what it refers
+ * to and of its parts. Of a choice between objects, the fields of all, and as required what each of
+ * them requires.
+ *
+ * Undefined for any other schema, which must become a parameter of its own. So does an object with
+ * names that nobody knows, such as a dictionary, because a parameter needs a name.
+ */
+export function objectFields(schema: JSONSchema): Fields | undefined {
+  const { type, properties, required = [] } = schema
+  if (properties && (type === undefined || type === 'object')) {
+    return { properties: properties as Record<string, JSONSchema>, required }
+  }
+  const { isObject, ...found } = collectFields(schema, schema)
+  if (!isObject) return undefined
+  const isClosed = (schema as Record<string, unknown>)['additionalProperties'] === false
+  if (isClosed) return { properties: {}, required: [] }
+  return Object.keys(found.properties).length > 0 ? found : undefined
+}
+
+/** The name of the parameter for an input that is no object */
+export const WRAPPED = 'input'
+
+/** The keywords whose value is a schema, a list of schemas, or schemas by name */
+const HOLDS_SCHEMAS = new Set(
+  (
+    'items additionalItems prefixItems contains additionalProperties unevaluatedProperties ' +
+    'unevaluatedItems propertyNames contentSchema not if then else allOf anyOf oneOf'
+  ).split(' ')
+)
+const HOLDS_NAMED_SCHEMAS = new Set(
+  'properties patternProperties dependentSchemas dependencies $defs definitions'.split(' ')
+)
+
+/** Whether references such as `#` in the schema start at the schema itself, wherever it is */
+const hasOwnAddress = (schema: JSONSchema) => {
+  const { $id } = schema as Record<string, unknown>
+  return typeof $id === 'string' && !$id.startsWith('#')
+}
+
+/**
+ * The schema as the parameter `input`: `#` and `#/items` in it become `#/properties/input` and
+ * `#/properties/input/items`. The definitions move to the top of the whole, so references to them stay.
+ */
+export function wrappedSchema(schema: JSONSchema, toolId: string): JSONSchema {
+  /** The same object if nothing changes, so that shared parts stay shared */
+  const move = (value: unknown): unknown => {
+    if (Array.isArray(value)) return keep(value, value.map(move))
+    if (!isSchema(value) || hasOwnAddress(value)) return value
+    const moved = Object.entries(value as Record<string, unknown>).map(([key, held]) => {
+      if (key === '$recursiveRef') {
+        throw new Error(
+          `The input of the tool "${toolId}" is no object and has $recursiveRef, which would point to the whole input. Use $ref instead.`
+        )
+      }
+      if ((key === '$ref' || key === '$dynamicRef') && typeof held === 'string') {
+        const first = held.split('/')[1]
+        const moves = /^#(\/|$)/.test(held) && !(first && DEFINITIONS.includes(first))
+        return [key, moves ? `#/properties/${WRAPPED}${held.slice(1)}` : held]
+      }
+      if (HOLDS_SCHEMAS.has(key)) return [key, move(held)]
+      if (HOLDS_NAMED_SCHEMAS.has(key) && isSchema(held)) {
+        const named = Object.entries(held).map(([name, each]) => [name, move(each)])
+        return [key, keep(held, Object.fromEntries(named))]
+      }
+      return [key, held]
+    })
+    return keep(value, Object.fromEntries(moved))
+  }
+  const keep = <T extends object>(before: T, after: T): T =>
+    Object.entries(after).every(
+      ([key, value]) => (before as Record<string, unknown>)[key] === value
+    )
+      ? before
+      : after
+  return move(schema) as JSONSchema
+}
+
 /**
  * What a schema of an object says beside its properties and those of them that it requires. Of any
- * other schema, only the definitions that it refers to. Nothing for a Zod schema: Zod drops unknown
+ * other schema, only the definitions that it refers to. Nothing for a Zod object: Zod drops unknown
  * properties, but its JSON Schema refuses them.
  */
 export function inputRules(schema: Schema, toolId: string): JSONSchema | undefined {
-  if (isZodSchema(schema)) return undefined
-  const { type, properties, required = [], ...others } = toJSONSchema(schema, toolId)
+  const whole = toJSONSchema(schema, toolId)
+  const { type: _type, properties, required: _required, ...others } = whole
+  if (isZodSchema(schema) && properties) return undefined
+  const fields = objectFields(whole)
   // Any other schema becomes the parameter `input`. Its references start at the top of the whole.
-  if (type !== 'object' || !properties) return definitionsOf(others)
+  if (!fields) return hasOwnAddress(whole) ? undefined : definitionsOf(whole)
 
-  const unknown = required.filter((name) => !Object.hasOwn(properties, name))
+  const unknown = (whole.required ?? []).filter((name) => !Object.hasOwn(fields.properties, name))
   const rules = { ...others, ...(unknown.length > 0 && { required: unknown }) }
   return Object.keys(rules).length > 0 ? rules : undefined
 }
