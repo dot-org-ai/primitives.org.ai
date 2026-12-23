@@ -61,7 +61,15 @@ import type {
 import type { Agent as AutonomousAgent } from './types.js'
 import type { AIGenerateOptions, JSONSchema, SimpleSchema } from 'ai-functions'
 import { generateObject } from 'ai-functions'
-import { answerText, isCutOff, outputLimit, WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
+import {
+  answerText,
+  isCutOff,
+  outputLimit,
+  requestFailed,
+  type WORKERS_AI_MODEL,
+  workersAIModel,
+  type WorkersAIVariables,
+} from '@org.ai/types/workers-ai'
 import { runAsk, runDo, runDecide, runDecideByNumber, runGenerate, runIs } from './ask-dispatch.js'
 
 export type { Scope, ScopeGrant } from 'digital-objects/scope'
@@ -71,10 +79,8 @@ export type { Scope, ScopeGrant } from 'digital-objects/scope'
 /**
  * Environment bindings for the AgentService worker
  */
-export interface Env {
+export interface Env extends WorkersAIVariables {
   AI: Ai
-  /** The text model for `AI`, by default `WORKERS_AI_MODEL` of `@org.ai/types/workers-ai` */
-  WORKERS_AI_MODEL?: string
   AGENT_STATE: ScopeOwners<AgentStateDO>
   /** The scope that AgentService serves. It refuses connections when this is absent. */
   AGENT_SCOPE?: Scope
@@ -613,16 +619,19 @@ Only output the JSON, nothing else.`,
   async #complete(system: string, content: string): Promise<string> {
     const ai = this.#env?.AI
     if (!ai) throw new Error('There is no model: configure the AI binding of the Worker')
-    const max_tokens = outputLimit(system + content)
-    const model = (this.#env.WORKERS_AI_MODEL ?? WORKERS_AI_MODEL) as typeof WORKERS_AI_MODEL
-    const answer: unknown = await ai.run(model, {
-      max_tokens,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content },
-      ],
-    })
-    if (isCutOff(answer, max_tokens)) {
+    const { model, contextWindow } = workersAIModel(this.#env)
+    const max_tokens = outputLimit(system + content, contextWindow)
+    const messages = [
+      { role: 'system', content: system },
+      { role: 'user', content },
+    ]
+    let answer: unknown
+    try {
+      answer = await ai.run(model as typeof WORKERS_AI_MODEL, { max_tokens, messages })
+    } catch {
+      throw new Error(`The model gave no answer: ${requestFailed(model)}`)
+    }
+    if (isCutOff(answer, max_tokens, contextWindow)) {
       throw new Error('The answer of the model was too long and was cut off')
     }
     const text = answerText(answer)

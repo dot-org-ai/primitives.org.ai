@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest'
-import { answerText, isCutOff, outputLimit } from '../src/workers-ai.js'
+import {
+  answerText,
+  isCutOff,
+  outputLimit,
+  requestFailed,
+  WORKERS_AI_MODEL,
+  workersAIModel,
+} from '../src/workers-ai.js'
 
 it.each([
   ['Say hello', 2048],
@@ -31,7 +38,7 @@ it.each([
   ['a short text', { response: 'Hello' }, false],
   ['nothing', undefined, false],
 ])('sees whether an answer was cut off: %s', (_what, response, expected) => {
-  expect(isCutOff(response, 2048)).toBe(expected)
+  expect(isCutOff(response, 2048, 24_000)).toBe(expected)
 })
 
 it.each([
@@ -44,4 +51,44 @@ it.each([
   ['nothing', undefined, ''],
 ])('reads the answer from %s', (_what, response, expected) => {
   expect(answerText(response)).toBe(expected)
+})
+
+const SCOUT = '@cf/meta/llama-4-scout-17b-16e-instruct'
+const standard = { model: WORKERS_AI_MODEL, contextWindow: 24_000 }
+it.each([
+  [{}, standard],
+  [{ WORKERS_AI_MODEL: '' }, standard],
+  [{ WORKERS_AI_MODEL: ' \n' }, standard],
+  [{ WORKERS_AI_MODEL: ` ${SCOUT} ` }, { model: SCOUT, contextWindow: 131_000 }],
+  [{ WORKERS_AI_MODEL: '@cf/own/model' }, { model: '@cf/own/model' }],
+  [
+    { WORKERS_AI_MODEL: '@cf/own/model', WORKERS_AI_CONTEXT_WINDOW: '64000' },
+    { model: '@cf/own/model', contextWindow: 64_000 },
+  ],
+  [{ WORKERS_AI_CONTEXT_WINDOW: 8_000 }, { model: WORKERS_AI_MODEL, contextWindow: 8_000 }],
+  ...['', ' ', 'large', '-1', '0', '1.5', 'Infinity'].map(
+    (size) => [{ WORKERS_AI_CONTEXT_WINDOW: size }, standard] as const
+  ),
+])('reads the model from the variables %j', (variables, expected) => {
+  expect(workersAIModel(variables)).toEqual(expected)
+})
+
+it('gives a long prompt the room that the model has', () => {
+  const prompt = 'word '.repeat(32_000)
+  expect(outputLimit(prompt, 131_000)).toBe(2048)
+  // Safe for a model that nobody knows
+  expect(outputLimit(prompt)).toBe(256)
+})
+
+it('counts a full context window only for the size that the model has', () => {
+  const answer = { response: 'Yes.', usage: { completion_tokens: 100, total_tokens: 40_100 } }
+  expect(isCutOff(answer, 2048, 131_000)).toBe(false)
+  expect(isCutOff(answer, 2048)).toBe(false)
+  expect(isCutOff(answer, 2048, 40_100)).toBe(true)
+  expect(isCutOff(answer, 100)).toBe(true)
+})
+
+it('names the model and the variable when a request failed', () => {
+  expect(requestFailed(SCOUT)).toContain(SCOUT)
+  expect(requestFailed(SCOUT)).toContain('WORKERS_AI_MODEL')
 })

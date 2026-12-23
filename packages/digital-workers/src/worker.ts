@@ -28,7 +28,14 @@
 
 /// <reference types="@cloudflare/workers-types" />
 
-import { answerText, isCutOff, outputLimit, WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
+import {
+  answerText,
+  isCutOff,
+  outputLimit,
+  requestFailed,
+  workersAIModel,
+  type WorkersAIVariables,
+} from '@org.ai/types/workers-ai'
 import { DurableObject, WorkerEntrypoint, RpcTarget } from 'cloudflare:workers'
 import { ascendingDates } from 'digital-objects/creation-times'
 import {
@@ -247,10 +254,8 @@ type WorkerStateStub = Pick<WorkerStateDO, Exclude<keyof WorkerStateDO, keyof Du
 /**
  * Environment bindings
  */
-export interface Env {
+export interface Env extends WorkersAIVariables {
   AI?: AIBinding | undefined
-  /** The text model for `AI`, by default `WORKERS_AI_MODEL` of `@org.ai/types/workers-ai` */
-  WORKERS_AI_MODEL?: string
   WORKER_STATE: ScopeOwners<WorkerStateStub>
   /** The scope that DigitalWorkersService serves. It refuses connections when this is absent. */
   WORKER_SCOPE?: Scope
@@ -758,18 +763,18 @@ Respond only with valid JSON.`
 
   /** The text that the AI binding answers. Throws if there is none, never a made-up one. */
   async #askModel(method: string, prompt: string): Promise<string> {
-    const { AI, WORKERS_AI_MODEL: model = WORKERS_AI_MODEL } = this.#env
+    const { AI } = this.#env
     if (!AI) throw new Error(`${method} failed: the worker has no AI binding named AI`)
-    const max_tokens = outputLimit(prompt)
+    const { model, contextWindow } = workersAIModel(this.#env)
+    const max_tokens = outputLimit(prompt, contextWindow)
     let answer: unknown
     try {
       const messages = [{ role: 'user', content: prompt }]
       answer = await AI.run(model, { messages, max_tokens })
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error)
-      throw new Error(`${method} failed: the AI failed: ${reason}`, { cause: error })
+    } catch {
+      throw new Error(`${method} failed: ${requestFailed(model)}`)
     }
-    if (isCutOff(answer, max_tokens)) {
+    if (isCutOff(answer, max_tokens, contextWindow)) {
       throw new Error(`${method} failed: the answer of the AI was too long and was cut off`)
     }
     const text = answerText(answer).trim()

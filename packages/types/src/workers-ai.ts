@@ -6,40 +6,71 @@
  * @packageDocumentation
  */
 
-/**
- * The default model. Another one must be in the catalog of Workers AI, give its answer in `response`, and
- * have a context window of at least 24,000 tokens.
- */
+/** The default model. Another one must be in the catalog of Workers AI and give its answer in `response`. */
 export const WORKERS_AI_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast'
 
-/** The prompt and the answer together, as the model page of Cloudflare says */
-const CONTEXT_WINDOW = 24_000
+/** The tokens of the prompt and the answer together, as the model pages of Cloudflare say */
+const CONTEXT_WINDOWS = new Map([
+  [WORKERS_AI_MODEL, 24_000],
+  ['@cf/meta/llama-4-scout-17b-16e-instruct', 131_000],
+  ['@cf/ibm-granite/granite-4.0-h-micro', 131_000],
+])
+/** For the limit of the answer, if the window is unknown */
+const SAFE_WINDOW = 24_000
 const DEFAULT_LIMIT = 256
 const LONGEST_ANSWER = 2048
 
 const bytes = (text: string) => new TextEncoder().encode(text).length
 
+/** The variables of a Worker that choose the model. Blank ones do not count. */
+export interface WorkersAIVariables {
+  /** The text model for `AI`, by default `WORKERS_AI_MODEL` of `@org.ai/types/workers-ai` */
+  WORKERS_AI_MODEL?: string
+  /** The context window of that model in tokens, if `@org.ai/types/workers-ai` does not know it */
+  WORKERS_AI_CONTEXT_WINDOW?: string | number
+}
+
+/** The model that the variables choose. `contextWindow` is missing if it is unknown. */
+export function workersAIModel(variables: WorkersAIVariables): {
+  model: string
+  contextWindow?: number
+} {
+  const model = variables.WORKERS_AI_MODEL?.trim() || WORKERS_AI_MODEL
+  const given = Number(variables.WORKERS_AI_CONTEXT_WINDOW)
+  const contextWindow =
+    Number.isSafeInteger(given) && given > 0 ? given : CONTEXT_WINDOWS.get(model)
+  return { model, ...(contextWindow !== undefined && { contextWindow }) }
+}
+
+/**
+ * What to say when a request to the model failed. The error of Workers AI is left out, because it can have
+ * parts of the prompt or details of the account.
+ */
+export const requestFailed = (model: string): string =>
+  `the request to the model ${model} on Workers AI failed. The variable WORKERS_AI_MODEL chooses the model`
+
 /**
  * The `max_tokens` to send with a prompt: up to 2048, and less for a long prompt, so that both fit
  * into the context window. Never less than the 256 of Workers AI.
  */
-export function outputLimit(prompt: string): number {
+export function outputLimit(prompt: string, contextWindow = SAFE_WINDOW): number {
   // English has about 4 bytes for each token, but hex and base64 have only about 2
-  const room = CONTEXT_WINDOW - Math.ceil(bytes(prompt) / 2)
+  const room = contextWindow - Math.ceil(bytes(prompt) / 2)
   return Math.max(DEFAULT_LIMIT, Math.min(LONGEST_ANSWER, room))
 }
 
 /**
  * Whether the model stopped at the limit and not at the end of its answer. Without `usage` this is
  * an estimate: the text is as long as the limit allows, and does not end like a sentence or a block.
+ * A full context window counts only if its size is known.
  */
-export function isCutOff(response: unknown, limit: number): boolean {
+export function isCutOff(response: unknown, limit: number, contextWindow = Infinity): boolean {
   const { response: answer = response, usage } = (response ?? {}) as {
     response?: unknown
     usage?: { completion_tokens?: number; total_tokens?: number }
   }
   if (usage?.completion_tokens) {
-    return usage.completion_tokens >= limit || (usage.total_tokens ?? 0) >= CONTEXT_WINDOW
+    return usage.completion_tokens >= limit || (usage.total_tokens ?? 0) >= contextWindow
   }
   if (typeof answer !== 'string') return false
   return bytes(answer) >= limit * 3 && !/[.!?…。！？:;)\]}>"'”’»`*|]\s*$/.test(answer)

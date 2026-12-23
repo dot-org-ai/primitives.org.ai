@@ -499,7 +499,7 @@ describe('AgentServiceCore via connect()', () => {
           async () => {
             throw new Error('overloaded')
           },
-          /overloaded/,
+          /the request to the model .*llama.* failed/,
         ],
         ['the model says nothing', async () => ({ response: '' }), /no answer/],
         ['the answer is no JSON', async () => ({ response: 'First, think.' }), /no valid plan/],
@@ -642,6 +642,36 @@ describe('AgentServiceCore via connect()', () => {
         const { id } = await core.create({ name: 'A' })
         expect((await core.execute(id, 'think', {})).status).toBe('success')
         expect(run).toHaveBeenCalledWith(model, expect.anything())
+      })
+
+      it('uses the context window of the chosen model', async () => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const usage = { completion_tokens: 100, total_tokens: 40_100 }
+        const run = vi.fn(async () => ({ response: 'Yes.', usage }))
+        const WORKERS_AI_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct'
+        const host = { ...env, WORKERS_AI_MODEL, AI: { run } }
+        const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const { id } = await core.create({ name: 'A' })
+        const thought = await core.execute(id, 'think', { about: 'word '.repeat(32_000) })
+        expect(thought).toMatchObject({ status: 'success', result: 'Yes.' })
+        expect(run).toHaveBeenCalledWith(
+          WORKERS_AI_MODEL,
+          expect.objectContaining({ max_tokens: 2048 })
+        )
+      })
+
+      it('names the model and the variable when the request fails, and nothing of the AI error', async () => {
+        const { AgentServiceCore } = await import('../src/worker.js')
+        const scope = { tenant: 'a', env: 'live', ns: 'x', branch: 'main', variant: 'control' }
+        const run = async () => Promise.reject(new Error('5007: private detail'))
+        const host = { ...env, WORKERS_AI_MODEL: '@cf/own/model', AI: { run } }
+        const core = new AgentServiceCore(host as any, { scope, authorize: () => true })
+        const { id } = await core.create({ name: 'A' })
+        const { status, error } = await core.execute(id, 'think', {})
+        expect(status).toBe('failure')
+        expect(error).toMatch(/@cf\/own\/model.*WORKERS_AI_MODEL/)
+        expect(error).not.toContain('private')
       })
 
       it('should handle action failure gracefully', async () => {

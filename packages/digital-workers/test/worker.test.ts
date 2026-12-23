@@ -1072,6 +1072,31 @@ describe('Stateless Actions - decide()', () => {
     expect(own.run).toHaveBeenCalledWith('@cf/own/model', expect.anything())
   })
 
+  it('uses the context window of the chosen model', async () => {
+    const run = vi.fn(async () => ({
+      response: 'Yes.',
+      usage: { completion_tokens: 100, total_tokens: 40_100 },
+    }))
+    const vars = { WORKERS_AI_MODEL: '@cf/meta/llama-4-scout-17b-16e-instruct' }
+    const host = { ...vars, WORKER_STATE: env.WORKER_STATE, AI: { run } }
+    const core = new DigitalWorkersServiceCore(host as any, grant)
+    expect(await core.askAI('word '.repeat(32_000))).toBe('Yes.')
+    expect(run).toHaveBeenCalledWith(
+      vars.WORKERS_AI_MODEL,
+      expect.objectContaining({ max_tokens: 2048 })
+    )
+  })
+
+  it('names the model and the variable when the request fails, and nothing of the AI error', async () => {
+    const { core } = serviceWith(new Error('5007: private detail'), {
+      WORKERS_AI_MODEL: '@cf/own/model',
+    })
+    const error = await core.askAI('Why?').catch((e: Error) => e)
+    expect(String(error)).toMatch(/@cf\/own\/model.*WORKERS_AI_MODEL/)
+    expect(String(error)).not.toContain('private')
+    expect((error as Error).cause).toBeUndefined()
+  })
+
   it('returns what the AI decided', async () => {
     const { core, run } = serviceWith(answer)
     const decision = await core.decide({ options, context: 'Legacy system', criteria: ['cost'] })
@@ -1125,7 +1150,9 @@ describe('Stateless Actions - decide()', () => {
 
   it('throws when the AI fails', async () => {
     const { core } = serviceWith(new Error('overloaded'))
-    await expect(core.decide({ options })).rejects.toThrow(/AI failed.*overloaded/)
+    await expect(core.decide({ options })).rejects.toThrow(
+      /failed: the request to the model .*llama.* failed/
+    )
   })
 
   it.each([
@@ -1351,7 +1378,7 @@ describe('Stateless Actions - askAI()', () => {
 
   it('throws when the AI fails or says nothing', async () => {
     await expect(serviceWith(new Error('overloaded')).core.askAI('Hello?')).rejects.toThrow(
-      /AI failed.*overloaded/
+      /failed: the request to the model .*llama.* failed/
     )
     await expect(serviceWith('  ').core.askAI('Hello?')).rejects.toThrow(/AI gave no/)
   })

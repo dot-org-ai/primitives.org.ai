@@ -12,7 +12,14 @@
 
 /// <reference types="@cloudflare/workers-types" />
 
-import { answerText, isCutOff, outputLimit, WORKERS_AI_MODEL } from '@org.ai/types/workers-ai'
+import {
+  answerText,
+  isCutOff,
+  outputLimit,
+  requestFailed,
+  workersAIModel,
+  type WorkersAIVariables,
+} from '@org.ai/types/workers-ai'
 import {
   blockers,
   isBlocking,
@@ -69,7 +76,7 @@ export type {
 type TaskStateStub = Pick<TaskStateDO, Exclude<keyof TaskStateDO, keyof DurableObject>> &
   Pick<DurableObjectStub, 'id' | 'name'>
 
-export interface Env {
+export interface Env extends WorkersAIVariables {
   TASK_STATE: Pick<DurableObjectNamespace, 'idFromName' | 'idFromString' | 'newUniqueId'> & {
     get(id: DurableObjectId): TaskStateStub
   }
@@ -79,8 +86,6 @@ export interface Env {
   TASK_GLOBAL_SCOPE?: Scope
   TASK_QUEUE?: Queue
   AI?: { run(model: string, inputs: unknown): Promise<unknown> }
-  /** The text model for `AI`, by default `WORKERS_AI_MODEL` of `@org.ai/types/workers-ai` */
-  WORKERS_AI_MODEL?: string
 }
 
 type TaskPlan =
@@ -728,19 +733,17 @@ export class TaskServiceCore extends RpcTarget implements TaskServiceAPI {
 
     const input = task.input as { text?: string; prompt?: string } | undefined
     const prompt = input?.text || input?.prompt || task.description
-    const limit = outputLimit(prompt)
+    const { model, contextWindow } = workersAIModel(this.#env)
+    const limit = outputLimit(prompt, contextWindow)
     let response: unknown
     try {
-      response = await this.#env.AI.run(this.#env.WORKERS_AI_MODEL ?? WORKERS_AI_MODEL, {
-        prompt,
-        max_tokens: limit,
-      })
+      response = await this.#env.AI.run(model, { prompt, max_tokens: limit })
     } catch {
       // The provider error may include the prompt or private account details.
-      return { status: 'failed', error: 'AI request failed' }
+      return { status: 'failed', error: `AI request failed: ${requestFailed(model)}` }
     }
     const output = answerText(response)
-    if (isCutOff(response, limit))
+    if (isCutOff(response, limit, contextWindow))
       return { status: 'failed', error: 'The answer of the AI was too long and was cut off' }
     if (!output.trim()) return { status: 'failed', error: 'AI returned no text' }
     return { status: 'completed', output }

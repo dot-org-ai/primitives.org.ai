@@ -1400,6 +1400,32 @@ describe('AI-Powered Task Execution', () => {
     expect(run).toHaveBeenCalledWith(model, expect.anything())
   })
 
+  it('executeWithAI uses the context window of the chosen model', async () => {
+    const usage = { completion_tokens: 100, total_tokens: 40_100 }
+    const run = vi.fn(async () => ({ response: 'Yes.', usage }))
+    const WORKERS_AI_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct'
+    const service = localService(run, { WORKERS_AI_MODEL })
+    const { task } = await workflow(service, { prompt: 'word '.repeat(12_000) })
+    expect(await service.executeWithAI(task.id)).toMatchObject({
+      status: 'completed',
+      output: 'Yes.',
+    })
+    expect(run).toHaveBeenCalledWith(
+      WORKERS_AI_MODEL,
+      expect.objectContaining({ max_tokens: 2048 })
+    )
+  })
+
+  it('executeWithAI names the model and the variable when the request fails, and nothing of the AI error', async () => {
+    const run = async () => Promise.reject(new Error('5007: private detail'))
+    const service = localService(run, { WORKERS_AI_MODEL: '@cf/own/model' })
+    const { task } = await workflow(service, { prompt: 'Say hello' })
+    const { status, error } = await service.executeWithAI(task.id)
+    expect(status).toBe('failed')
+    expect(error).toMatch(/@cf\/own\/model.*WORKERS_AI_MODEL/)
+    expect(error).not.toContain('private')
+  })
+
   it.each([
     { input: { text: 'Summarize the report' }, prompt: 'Summarize the report', output: 'Summary' },
     { input: { prompt: 'Say hello' }, prompt: 'Say hello', output: 'Hello' },
