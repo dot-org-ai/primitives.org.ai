@@ -64,6 +64,8 @@ const human = Human({
 
 If `onRequest` throws or rejects, the request stays open, because somebody can still find it in the queue. The error goes to `console.error`. If the request then times out, it is the `cause` of that error. To retry, catch it in your function. `onRequest` belongs to one `Human()`: the functions that you import directly, such as `approve`, do not call it. It is not called again after an escalation.
 
+Your function gets a copy of the request, so that changes to it do not reach the stored one. Functions and instances of classes in it are not copied: they are the same ones as in the request.
+
 ## API Reference
 
 ### Core Functions

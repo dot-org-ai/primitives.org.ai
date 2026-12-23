@@ -1,5 +1,5 @@
 /** `onRequest` tells the application about a request, so that it can tell the assignee. */
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Human, InMemoryHumanStore } from '../src/index.js'
 import type { HumanManager } from '../src/index.js'
 import type { HumanOptions, HumanRequest } from '../src/types.js'
@@ -72,6 +72,71 @@ it('does not wait for the callback, and cannot be changed by it', async () => {
   await human.completeRequest(request!.id, { approved: true })
   await vi.advanceTimersByTimeAsync(1000)
   expect(await answer).toEqual({ approved: true })
+})
+
+describe('what the callback gets', () => {
+  /** What the callback got for an approval of `input`, and what is stored */
+  async function announce(input: unknown, change: (got: never) => void = () => {}) {
+    let got: unknown
+    const { store, human, logged } = setup((request) => {
+      got = request.input
+      change(request.input as never)
+    })
+    const answer = human.approve({ ...base, description: 'Pay 7', subject: 'Invoice', input })
+    await vi.advanceTimersByTimeAsync(1000)
+    const [request] = await store.list()
+    expect(logged).not.toHaveBeenCalled()
+    await human.completeRequest(request!.id, { approved: true })
+    await vi.advanceTimersByTimeAsync(1000)
+    await answer
+    return { got: got as never, stored: request!.input as never }
+  }
+
+  it('is a copy at every level', async () => {
+    const create = () => ({
+      amount: 7,
+      lines: [{ price: 7 }],
+      due: new Date(0),
+      tags: new Set([{ name: 'a' }]),
+      notes: new Map([['n', { text: 'a' }]]),
+    })
+    const { stored } = await announce(create(), (got: ReturnType<typeof create>) => {
+      expect(got).toEqual(create())
+      got.amount = 7000
+      got.lines[0]!.price = 7000
+      got.lines.push({ price: 1 })
+      got.due.setTime(1)
+      for (const tag of got.tags) tag.name = 'b'
+      got.notes.get('n')!.text = 'b'
+    })
+    expect(stored).toEqual(create())
+  })
+
+  it('shares functions and instances of classes, and copies what is around them', async () => {
+    class Money {
+      constructor(public cents: number) {}
+      format = () => `${this.cents} cents`
+    }
+    const send = () => {}
+    const input = { price: new Money(7), send, nested: { send, amount: 7 } }
+    const { stored } = await announce(input, (got: typeof input) => {
+      expect(got.price).toBe(input.price)
+      expect(got.price.format()).toBe('7 cents')
+      expect(got.nested.send).toBe(send)
+      got.nested.amount = 7000
+    })
+    expect(stored).toMatchObject({ nested: { amount: 7 } })
+  })
+
+  it('keeps circular and repeated references', async () => {
+    const line = { price: 7 }
+    const input = { lines: [line, line], send: () => {}, self: null as unknown }
+    input.self = input
+    const { got } = await announce(input)
+    expect(got).not.toBe(input)
+    expect((got as typeof input).self).toBe(got)
+    expect((got as typeof input).lines[0]).toBe((got as typeof input).lines[1])
+  })
 })
 
 const down = new Error('Slack is down')

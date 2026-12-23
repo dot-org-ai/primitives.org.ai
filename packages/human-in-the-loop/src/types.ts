@@ -535,6 +535,9 @@ export interface HumanOptions {
    * Called once for each request of `approve()`, `ask()`, `do()`, `decide()` and `review()`, when
    * it is stored. Use it to tell the assignee. It is not called again after an escalation.
    *
+   * It gets a copy, so that a change to it does not change the stored request. Functions and
+   * instances of classes are not copied: they are the same ones as in the request.
+   *
    * The call does not wait for it. When it throws or rejects, the request stays open, because
    * somebody can still find it with `getQueue()`. The error goes to `console.error`, and is the
    * `cause` of the error if the request times out. To retry, or to handle an error in another

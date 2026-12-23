@@ -27,6 +27,7 @@ import type {
 } from './types.js'
 import { limitOrZero, MAX_DELAY_MS } from 'digital-workers/delay'
 import { assertDecidable, assertEscalatable, closedBetween, sameTime } from './decidable.js'
+import { deepCopy } from './deep-copy.js'
 import { InMemoryHumanStore } from './store.js'
 import { HumanRetryPolicy, HumanCircuitBreaker, SLATracker } from './timeout-retry.js'
 
@@ -691,7 +692,7 @@ export class HumanManager {
   /** Call `onRequest`. Its error is logged, and is the `cause` if the request then times out. */
   private async announce(request: HumanRequest, timedOut: Error): Promise<void> {
     try {
-      await this.options.onRequest?.({ ...request })
+      await this.options.onRequest?.(deepCopy(request))
     } catch (error) {
       timedOut.cause = error
       console.error(`[human-in-the-loop] onRequest failed for request ${request.id}:`, error)
