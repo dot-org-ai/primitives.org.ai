@@ -46,7 +46,8 @@ import type {
   LanguageModelV3StreamResult,
 } from '@ai-sdk/provider'
 import { hashKey } from '../cache.js'
-import { cutOffReason } from '../output-limit.js'
+import { sentEnd, type SentEnd } from '../blocked-answer.js'
+import { blockedErrorOf, cutOffReason } from '../output-limit.js'
 
 // ============================================================================
 // Types
@@ -258,9 +259,11 @@ function isExpired(entry: CacheEntry, ttlMs: number): boolean {
 
 /**
  * Whether the model got to the end of its answer. The limit of output tokens is no part of the key, so
- * a cut-off answer would come back also with a higher limit.
+ * a cut-off answer would come back also with a higher limit. A blocked answer is none.
+ *
+ * @param sent - What the provider sent in a stream, which the entry does not have
  */
-function isComplete({ generateResult, streamChunks }: CacheEntry): boolean {
+function isComplete({ generateResult, streamChunks }: CacheEntry, sent?: SentEnd): boolean {
   if (streamChunks?.some((chunk) => chunk.type === 'error')) return false
   const end = generateResult ?? streamChunks?.find((chunk) => chunk.type === 'finish')
   if (!end) return false
@@ -273,11 +276,13 @@ function isComplete({ generateResult, streamChunks }: CacheEntry): boolean {
     reason === 'unknown' || (typeof reason === 'object' && unified === 'other' && !raw)
   if (streamChunks && isUnknown) return false
   const response = generateResult?.response
-  return !cutOffReason({
+  const known = {
     finishReason: unified,
     rawFinishReason: raw,
+    sent,
     ...(response && { response }),
-  })
+  }
+  return !cutOffReason(known) && !blockedErrorOf(known)
 }
 
 // ============================================================================
@@ -359,16 +364,18 @@ export function cacheMiddleware(options: CacheMiddlewareOptions = {}): LanguageM
       const result = await doStream()
       // Tee the stream: forward to caller, accumulate for cache.
       const chunks: LanguageModelV3StreamPart[] = []
+      let sent: SentEnd | undefined
       const transformedStream = result.stream.pipeThrough(
         new TransformStream<LanguageModelV3StreamPart, LanguageModelV3StreamPart>({
           transform(chunk, controller) {
             // streamText() always asks for what the provider sent, which would double the entry
-            if (chunk.type !== 'raw') chunks.push(chunk)
+            if (chunk.type === 'raw') sent = sentEnd(chunk.rawValue, sent)
+            else chunks.push(chunk)
             controller.enqueue(chunk)
           },
           flush() {
             const entry = { streamChunks: chunks, createdAt: Date.now() }
-            if (isComplete(entry)) store.set(key, entry)
+            if (isComplete(entry, sent)) store.set(key, entry)
           },
         })
       )

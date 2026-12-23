@@ -5,6 +5,7 @@
  */
 
 import type { LanguageModel } from 'ai'
+import { sentEnd, type SentEnd } from './blocked-answer.js'
 
 /** A field of an unknown value. A getter that throws counts as no field. */
 function fieldOf(value: unknown, key: string): unknown {
@@ -107,13 +108,16 @@ function kindOf(sent: unknown): 'part' | 'end' | undefined {
  * takes such a part as a whole answer. If the model said so without a reason, that is no error.
  *
  * The packages for OpenAI, Google and Bedrock say so in any case. For them, what the provider sent counts.
+ *
+ * @param end - Gets what the provider sent about the end of the last answer
  */
-export function requireFinish(model: LanguageModel): LanguageModel {
+export function requireFinish(model: LanguageModel, end: { sent?: SentEnd } = {}): LanguageModel {
   if (typeof model === 'string') return model
   const target = model as unknown as Model
   const doStream: Model['doStream'] = async (options) => {
     const result = await target.doStream({ ...options, includeRawChunks: true })
     const reader = result.stream.getReader()
+    delete end.sent
     let hasEnd = false
     /** What the provider sent until now, if we know its form */
     let sent: 'part' | 'end' | undefined
@@ -126,6 +130,7 @@ export function requireFinish(model: LanguageModel): LanguageModel {
             const { done, value } = await reader.read()
             if (!done) {
               if (value.type === 'raw') {
+                end.sent = sentEnd(value.rawValue, end.sent)
                 if (sent !== 'end') sent = kindOf(value.rawValue) ?? sent
                 if (!options.includeRawChunks) continue
               }
@@ -156,10 +161,13 @@ export function requireFinish(model: LanguageModel): LanguageModel {
 /**
  * The text of a stream of the AI SDK, which ends without an error when it breaks off. This one ends
  * with a {@link BrokenStreamError}, except when the caller aborted it.
+ *
+ * @param check - Gets the whole text at the end, and throws if that is no answer
  */
 export function textOrError(
   parts: ReadableStream<unknown>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  check?: (text: string) => Promise<unknown>
 ): ReadableStream<string> {
   const reader = (parts as ReadableStream<StreamPart>).getReader()
   let text = ''
@@ -172,8 +180,7 @@ export function textOrError(
             const { done, value } = await reader.read()
             if (done) {
               if (failure && !signal?.aborted) throw failure.cause
-              controller.close()
-              return
+              break
             }
             if (value.type === 'text-delta') {
               text += value.text
@@ -186,6 +193,13 @@ export function textOrError(
           }
         } catch (error) {
           controller.error(signal?.aborted ? error : new BrokenStreamError(error, text))
+          return
+        }
+        try {
+          await check?.(text)
+          controller.close()
+        } catch (error) {
+          controller.error(error)
         }
       },
       cancel: (reason) => reader.cancel(reason),

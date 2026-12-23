@@ -161,10 +161,3 @@ describe.each(Object.entries(providers))('%s', (_, provider) => {
     expect(await types({ includeRawChunks: true })).toContain('raw')
   })
 })
-
-it('takes an empty answer of Google to a prompt that it blocked', async () => {
-  const provider = providers['Google']!
-  const model = answering(provider, [{ promptFeedback: { blockReason: 'SAFETY' } }])
-  const { textStream } = await streamText({ model, prompt: 'Hi' })
-  expect(await read(textStream)).toEqual({ chunks: [] })
-})
