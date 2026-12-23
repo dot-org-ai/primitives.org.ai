@@ -33,10 +33,14 @@ it.each(['worker', 'registry'])(
           },
         },
       ],
+      // Wrangler uploads every .wasm that any file imports, also when the code around it is dropped
+      loader: { '.wasm': 'empty' },
       logLevel: 'silent',
     })
     const inputs = Object.keys(metafile.inputs)
-    expect(inputs.filter((input) => /ai-functions|\.wasm$/.test(input))).toEqual([])
+    expect(
+      inputs.filter((input) => /ai-functions|ai-evaluate|miniflare|\.wasm$/.test(input))
+    ).toEqual([])
     expect(gzipSync(outputFiles[0]!.contents).length / 1024).toBeLessThan(MAX_GZIPPED_KB)
   }
 )
