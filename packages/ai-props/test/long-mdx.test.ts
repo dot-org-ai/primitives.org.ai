@@ -9,22 +9,24 @@ const LENGTH = 200_000
 const blanks = (length: number) => ' '.repeat(length)
 
 it.each<[string, (length: number) => string, (text: string) => unknown]>([
-  ['list items with blanks', (n) => `a:\n  - b\n  -${blanks(n)}c\u2028`, parseYAML],
-  ['values with blanks', (n) => `a:${blanks(n)}c\u2028`, parseYAML],
+  ['list items with blanks', (n) => `a:\n  - b\n  -${blanks(n)}c\u2028d`, parseYAML],
+  ['values with blanks', (n) => `a:${blanks(n)}c\u2028d`, parseYAML],
   ['tags without an end', (n) => '<A '.repeat(n / 3), extractComponentProps],
   ['a long word in a tag', (n) => `<A ${'a'.repeat(n)}>`, extractComponentProps],
   ['values without an end', (n) => `<A ${'a={'.repeat(n / 3)}>`, extractComponentProps],
   ['a long word', (n) => 'a'.repeat(n), validateMDX],
   ['closing tags without an end', (n) => '</A'.repeat(n / 3), validateMDX],
-  [
-    'blanks after the metadata',
-    (n) => `export const metadata = {};${blanks(n)}\n`,
-    extractMetadata,
-  ],
+  ['blanks after the metadata', (n) => `export const metadata = {}${blanks(n)}x`, extractMetadata],
   ['blanks after a function', (n) => `export function${blanks(n)}!`, removeStatements],
-  ['many backticks', (n) => `${'`'.repeat(n / 2)}${'a'.repeat(n / 2)}`, findThrowInExpression],
+  ['many backticks', (n) => `${'`'.repeat(n / 2)}${'!'.repeat(n / 2)}\``, findThrowInExpression],
 ])('reads %s in linear time', async (label, fill, read) => {
-  await expectFast(label, LENGTH, fill, read)
+  await expectFast(label, LENGTH, fill, (text) => {
+    try {
+      read(text)
+    } catch {
+      // Only the time counts
+    }
+  })
 })
 
 it('renders many elements without an end in linear time', async () => {
