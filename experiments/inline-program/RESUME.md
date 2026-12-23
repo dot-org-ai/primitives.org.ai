@@ -6839,3 +6839,8 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `7289f81a1932db32c69bd2b8b86b28ff8323a899` / unchanged P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`, exact held match `36d6a697732232017b259fcdabf8178545018db8`. Isolated Node/Bun **3/3** each, two files, no skips/broad.
 - Exact transcript agreement across 28,000 abstract graphs and 168,000 queries between Rust per-index readiness and JS fixed point with row formula. Missing/ambiguous have no admitted read; a selected cell returns only its own readiness despite changed rival or equal numeric values. Abstract only, no source, decoder, execution, or actual receipt claim.
+
+### Observed restricted namespace readiness bridge
+
+- Exact R `89d93b542fea6fa513ae26c5ad40eefbf1c927b7` / unchanged P `1b814969a78ff6e667bbd8a38fc640cedb2dd43a`, independent archive Node/Bun **4/4** each, three files, zero skips. No broad.
+- Actual neutral/socketless comparison before projection: three frozen cyclic lanes yield four ordered membership/read pairs (var undefined then number, early let TDZ, deferred let number); two acyclic star artifacts show ambiguity omitted and exact explicit override, with no read of that member. Maps only queried keys and their defining cells; the evaluation cycle is not an export-star edge. No observed missing-member read or rival perturbation and no coverage claim across the entire abstract domain.
