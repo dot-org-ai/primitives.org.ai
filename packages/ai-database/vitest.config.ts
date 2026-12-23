@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitest/config'
 import { resolve } from 'path'
-import { prepareModelEnvironment } from '../ai-functions/test/support/model-environment.js'
+import {
+  liveTestsRequested,
+  prepareModelEnvironment,
+} from '../ai-functions/test/support/model-environment.js'
 
 // Offline unless AI_LIVE_TESTS=true. A live run also reads the root .env.
 prepareModelEnvironment([resolve(__dirname, '../../.env')])
@@ -19,7 +22,7 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['test/**/*.test.ts'],
-    setupFiles: ['./test/setup.ts'],
+    setupFiles: [...(liveTestsRequested() ? [] : ['./test/support/offline.ts']), './test/setup.ts'],
     // These import 'cloudflare:test' and need workerd, so `pnpm test:workers` runs them with
     // vitest.workers.config.ts.
     exclude: ['node_modules/**', 'dist/**', 'test/worker/**'],

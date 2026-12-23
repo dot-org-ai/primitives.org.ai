@@ -410,6 +410,9 @@ describe('Blog Generation', () => {
 
     it('handles invalid model gracefully', async () => {
       configure({ model: 'invalid-model-xyz' })
+      // What a provider says about such a model, so that a live run does not ask one either
+      const error = { message: 'invalid-model-xyz is not a valid model ID' }
+      vi.stubGlobal('fetch', async () => Response.json({ error }, { status: 400 }))
 
       const action = await createAction({
         action: 'generate',
@@ -430,6 +433,8 @@ describe('Blog Generation', () => {
           status: 'failed',
           error: e instanceof Error ? e.message : 'Unknown error',
         })
+      } finally {
+        vi.unstubAllGlobals()
       }
 
       const final = await db.getAction(action.id)

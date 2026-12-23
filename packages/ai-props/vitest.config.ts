@@ -15,6 +15,7 @@ export default defineConfig({
     globals: true,
     testTimeout: 60_000,
     environment: 'node',
+    setupFiles: ['./test/support/offline.ts'],
     include: ['test/**/*.test.ts'],
     // Exclude worker tests that require cloudflare:test module
     exclude: ['test/worker/**/*.test.ts', '**/node_modules/**'],
