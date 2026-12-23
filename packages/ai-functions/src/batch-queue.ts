@@ -163,7 +163,7 @@ export interface BatchResult<T = unknown> {
   customId?: string
   /** Status */
   status: 'completed' | 'failed'
-  /** The result (if successful) */
+  /** The result, or the part that there is if the answer was cut off (then `status` is `failed`) */
   result?: T
   /** Error message (if failed) */
   error?: string

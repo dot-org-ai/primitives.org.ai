@@ -16,6 +16,7 @@ import {
   LocalJobStore,
   processConcurrently,
   registerBatchAdapter,
+  checkCutOff,
   tryParseJson,
   type BatchAdapter,
   type BatchItem,
@@ -163,10 +164,11 @@ async function processCloudflareItem(
     { role: 'user', content: item.prompt },
   ]
 
+  const limit = item.options?.maxTokens || 4096
   const body: Record<string, unknown> = {
     model: model.replace(`${provider}/`, ''),
     messages,
-    max_tokens: item.options?.maxTokens || 4096,
+    max_tokens: limit,
     ...(item.options?.temperature !== undefined && { temperature: item.options.temperature }),
     ...(item.schema && { response_format: { type: 'json_object' } }),
   }
@@ -186,7 +188,8 @@ async function processCloudflareItem(
   }
 
   const data = (await response.json()) as {
-    choices?: Array<{ message: { content: string } }>
+    choices?: Array<{ message: { content: string }; finish_reason?: string }>
+    stop_reason?: string
     content?: Array<{ text: string }>
     response?: string
     usage?: { prompt_tokens: number; completion_tokens: number; total_tokens: number }
@@ -196,19 +199,23 @@ async function processCloudflareItem(
   const content =
     data.choices?.[0]?.message?.content ?? data.content?.[0]?.text ?? data.response ?? undefined
 
-  return {
-    id: item.id,
-    customId: item.id,
-    status: 'completed',
-    result: tryParseJson(content, !!item.schema),
-    ...(data.usage && {
-      usage: {
-        promptTokens: data.usage.prompt_tokens,
-        completionTokens: data.usage.completion_tokens,
-        totalTokens: data.usage.total_tokens,
-      },
-    }),
-  }
+  return checkCutOff(
+    {
+      id: item.id,
+      customId: item.id,
+      status: 'completed',
+      result: tryParseJson(content, !!item.schema),
+      ...(data.usage && {
+        usage: {
+          promptTokens: data.usage.prompt_tokens,
+          completionTokens: data.usage.completion_tokens,
+          totalTokens: data.usage.total_tokens,
+        },
+      }),
+    },
+    data.choices?.[0]?.finish_reason ?? data.stop_reason,
+    limit
+  )
 }
 
 /** Map a model id to the AI Gateway provider segment + endpoint path. */
