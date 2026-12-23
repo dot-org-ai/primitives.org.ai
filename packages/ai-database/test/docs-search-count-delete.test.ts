@@ -55,8 +55,10 @@ describe('search.mdx', () => {
       expect(typeof best![key]).toBe('number')
     }
 
-    const post = { $id: 'early', title: 'Machine Learning' }
-    const found = await db.Post.semanticSearch(post.title, { limit: 6 })
+    const post = await db.Post.get('early')
+    if (!post) throw new Error('No such post')
+    expectTypeOf(post.title).toEqualTypeOf<unknown>()
+    const found = await db.Post.semanticSearch(String(post.title), { limit: 6 })
     expect(ids(found.filter(({ $id }) => $id !== post.$id))).not.toContain('early')
   })
 

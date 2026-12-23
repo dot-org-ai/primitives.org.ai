@@ -119,6 +119,10 @@ Its default embeddings come from a small word list and are only fit for tests. F
 ## Related Posts
 
 ```typescript
-const found = await db.Post.semanticSearch(post.title, { limit: 6 })
+const post = await db.Post.get('hello-world')
+if (!post) throw new Error('No such post')
+
+// The fields of a record are typed as unknown
+const found = await db.Post.semanticSearch(String(post.title), { limit: 6 })
 const related = found.filter(({ $id }) => $id !== post.$id)
 ```
