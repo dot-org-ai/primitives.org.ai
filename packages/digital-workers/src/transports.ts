@@ -399,6 +399,53 @@ export function listTransports(...registry: [registry?: Transports]): Transport[
 // Default Transport Handlers (Stubs - implemented by providers)
 // =============================================================================
 
+const NOT_SHOWN = '(not shown)'
+
+/** The parsed address of a webhook, also if it was written without `https://` */
+function parseWebAddress(value: string): URL | undefined {
+  for (const address of [value, `https://${value.replace(/^\/+/, '')}`]) {
+    try {
+      const url = new URL(address)
+      if (url.protocol === 'https:' || url.protocol === 'http:') return url
+    } catch {
+      // Not a complete address
+    }
+  }
+  return undefined
+}
+
+/**
+ * An address for logs and errors. Who knows the address of a webhook can often post to it, so of a
+ * web address only the host is shown, and nothing of one that is not complete. The names of people
+ * and channels have no slash.
+ */
+export function printableAddress(transport: Transport, value: string): string {
+  if (/^https?:/i.test(value.trim())) return parseWebAddress(value)?.origin ?? NOT_SHOWN
+  return transport === 'webhook' || /[/\\%]/.test(value) ? NOT_SHOWN : value
+}
+
+/** The error of a transport without the addresses that can be a secret, such as in errors of fetch() */
+function withoutAddresses(
+  result: DeliveryResult,
+  transport: Transport,
+  { to }: MessagePayload
+): DeliveryResult {
+  let { error } = result
+  if (!error) return result
+  for (const value of [to].flat()) {
+    const printable = value && printableAddress(transport, value)
+    if (!printable || printable === value) continue
+    const url = parseWebAddress(value)
+    const path = url && url.pathname.length > 1 ? url.pathname : ''
+    // The longest first, so that no part of one stays
+    for (const text of [value, url?.href]) if (text) error = error.replaceAll(text, printable)
+    if (url && path) {
+      error = error.replaceAll(path + url.search, NOT_SHOWN).replaceAll(path, NOT_SHOWN)
+    }
+  }
+  return { ...result, error }
+}
+
 /**
  * Send via transport, from the given registry or else the one shared by the process
  */
@@ -418,13 +465,11 @@ export async function sendViaTransport(
   }
 
   try {
-    return await handler(payload, config || { transport })
+    const result = await handler(payload, config || { transport })
+    return withoutAddresses(result, transport, payload)
   } catch (error) {
-    return {
-      success: false,
-      transport,
-      error: error instanceof Error ? error.message : String(error),
-    }
+    const message = error instanceof Error ? error.message : String(error)
+    return withoutAddresses({ success: false, transport, error: message }, transport, payload)
   }
 }
 

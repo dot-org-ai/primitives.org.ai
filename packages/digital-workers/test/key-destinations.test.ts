@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { image } from '../src/image.js'
 import { notify } from '../src/notify.js'
+import { sendViaTransport, type DeliveryResult, type Transports } from '../src/transports.js'
 import { video } from '../src/video.js'
 
 const DATA_URL = 'data:image/png;base64,AAAA'
@@ -234,6 +235,11 @@ it.each([
   ['api', { endpoint: 'https://hooks.test/made-up-secret' }],
   ['slack', 'https://hooks.test/made-up-secret'],
   ['webhook', 'hooks.test/made-up-secret'],
+  ['webhook', 'made-up-secret'],
+  ['slack', 'hooks.test/services/made-up-secret'],
+  ['slack', { channel: '//hooks.test/made-up-secret' }],
+  ['teams', 'hooks.test:443/made-up-secret'],
+  ['discord', { channel: 'hooks.test/api/webhooks/1/made-up-secret' }],
 ])('prints no address of a %s contact that can be a secret', async (via, contact) => {
   const log = vi.spyOn(console, 'log').mockImplementation(() => {})
   const worker = { id: 'ann', type: 'human', name: 'Ann', status: 'available' }
@@ -246,6 +252,57 @@ it.each([
   const printed = JSON.stringify(log.mock.calls)
   expect(printed).not.toContain('made-up-secret')
   if (JSON.stringify(contact).includes('https://')) expect(printed).toContain('https://hooks.test')
+})
+
+it.each([
+  ['slack', '#general'],
+  ['slack', 'U0123'],
+  ['teams', '19:abc@thread.tacv2'],
+  ['email', 'ann@example.com'],
+  ['sms', '+1 555 0100'],
+])('prints the address of a %s contact: %s', async (via, contact) => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {})
+  const worker = { id: 'ann', type: 'human', name: 'Ann', status: 'available' }
+  await notify({ ...worker, contacts: { [via]: contact } } as never, 'Down', {
+    via: via as never,
+    transports: new Map(),
+  })
+  expect(log.mock.calls[0]![1]).toMatchObject({ to: contact })
+})
+
+describe('the error of a transport', () => {
+  const ADDRESS = 'https://hooks.test/made-up-secret?key=ä'
+  const failures: [string, (to: string) => DeliveryResult][] = [
+    ['returned', (to) => ({ success: false, transport: 'webhook', error: `No answer from ${to}` })],
+    [
+      'thrown',
+      (to) => {
+        throw new TypeError(`Failed to fetch ${new URL(to).href} or ${new URL(to).pathname}`)
+      },
+    ],
+  ]
+
+  it.each(failures)('does not have the address of a webhook: %s', async (_, fail) => {
+    const payload = { to: ADDRESS, body: 'Down' } as never
+    const transports: Transports = new Map([['webhook', async () => fail(ADDRESS)]])
+    const result = await sendViaTransport('webhook', payload, undefined, transports)
+    expect(result.success).toBe(false)
+    expect(result.error).toContain('https://hooks.test')
+    expect(result.error).not.toContain('made-up-secret')
+  })
+
+  it('has the address of a person, and stays as it is without an address', async () => {
+    const error = 'ann@example.com is unknown'
+    const transports: Transports = new Map([
+      ['email', async () => ({ success: false, transport: 'email', error })],
+    ])
+    for (const to of ['ann@example.com', ['ann@example.com'], '']) {
+      const payload = { to, body: 'Down' } as never
+      expect(await sendViaTransport('email', payload, undefined, transports)).toMatchObject({
+        error,
+      })
+    }
+  })
 })
 
 it('does not print the secret of a webhook contact when nothing was sent', async () => {
