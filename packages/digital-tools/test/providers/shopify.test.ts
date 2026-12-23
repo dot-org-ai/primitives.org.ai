@@ -257,53 +257,162 @@ describe('a product', () => {
   })
 
   describe('that gets new images', () => {
-    const parts = (fails?: string) => {
-      let reads = 0
-      answer = ({ query }) => {
-        if (fails && query.includes(fails)) {
-          const result = { userErrors: [], mediaUserErrors: [{ message: 'Busy' }] }
-          return { data: { [fails]: result } }
+    type Media = { id: string; status?: string; image?: { url: string } | null }
+    const url = (id: number) => `https://cdn.test/${id}.png`
+    const ready = (id: number): Media => ({ ...image(id), status: 'READY' })
+    const loading = (id: number, status = 'PROCESSING'): Media => ({ ...image(id, null), status })
+    const video: Media = { id: gid('Video', 1) }
+    const isImage = ({ status }: Media) => !!status
+    const media = (...ids: number[]) => ids.map((id) => gid('MediaImage', id))
+    /** What Shopify has, which the fake changes as Shopify does */
+    let has: Media[]
+    let checks: number
+    /** Called before each look at the images after the update */
+    let onCheck: () => void
+    let refuse: Record<string, () => unknown>
+    const names = () => sent.map(({ query }) => /(product\w*|job)\(/.exec(query)![1])
+    const deleted = () =>
+      sent
+        .filter(({ query }) => query.includes('MediaIds'))
+        .map(({ variables }) => variables['media'])
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      ;[has, checks, onCheck, refuse] = [[ready(3), ready(4)], 0, () => {}, {}]
+      let next = 9
+      let isUpdated = false
+      const whole = () => product(1, { media: page(has.filter(isImage)) })
+      answer = ({ query, variables }) => {
+        const [, name = ''] = /(product\w*|job)\(/.exec(query)!
+        if (refuse[name]) return refuse[name]()
+        if (name === 'productUpdate') {
+          isUpdated = true
+          for (const _ of variables['media'] ?? []) has.push(loading(next++))
+          return { data: { productUpdate: { product: whole(), userErrors: [] } } }
         }
-        if (query.includes('productUpdate')) {
-          return { data: { productUpdate: { product: product(1), userErrors: [] } } }
+        if (name === 'productReorderMedia') {
+          for (const { id, newPosition } of variables['moves']) {
+            const [moved] = has.splice(
+              has.findIndex((entry) => entry.id === id),
+              1
+            )
+            has.splice(Number(newPosition), 0, moved!)
+          }
+          const job = { id: gid('Job', 'a'), done: false }
+          return { data: { productReorderMedia: { job, mediaUserErrors: [] } } }
         }
-        if (query.includes('productDeleteMedia')) {
+        if (name === 'job') return { data: { job: { done: true } } }
+        if (name === 'productDeleteMedia') {
+          has = has.filter(({ id }) => !variables['media'].includes(id))
           return { data: { productDeleteMedia: { deletedMediaIds: [], mediaUserErrors: [] } } }
         }
-        return { data: { product: product(1, { media: page([image(reads++ ? 9 : 3)]) }) } }
+        if (query.includes('title')) return { data: { product: whole() } }
+        if (isUpdated) {
+          checks++
+          onCheck()
+        }
+        return { data: { product: { media: page(has) } } }
       }
+    })
+    const load = () => {
+      has = has.map((entry) =>
+        entry.status === 'PROCESSING' ? ready(Number(entry.id.split('/').pop())) : entry
+      )
+    }
+    const update = async (images: string[]) => {
+      const done = (await shop()).updateProduct('1', { images })
+      done.catch(() => {})
+      await vi.advanceTimersByTimeAsync(60_000)
+      return done
     }
 
-    it('loses the old ones, after it has the new ones', async () => {
-      parts()
-      const found = await (await shop()).updateProduct('1', { images: ['https://a.test/9.png'] })
-      expect(found.images).toEqual(['https://cdn.test/9.png'])
-      expect(sent.map(({ query }) => /(product\w*)\(/.exec(query)![1])).toEqual([
-        'product',
-        'productUpdate',
-        'productDeleteMedia',
-        'product',
-      ])
+    it('loses the old ones when the new ones are loaded', async () => {
+      onCheck = () => {
+        expect(deleted()).toEqual([])
+        if (checks === 3) load()
+      }
+      expect((await update(['https://a.test/9.png'])).images).toEqual([url(9)])
+      expect(checks).toBe(3)
       expect(sent[1]!.variables).toEqual({
         product: { id: gid('Product', 1) },
         media: [{ originalSource: 'https://a.test/9.png', mediaContentType: 'IMAGE' }],
       })
-      expect(sent[2]!.variables).toEqual({
-        id: gid('Product', 1),
-        media: [gid('MediaImage', 3)],
-      })
+      expect(sent.at(-2)!.variables).toEqual({ id: gid('Product', 1), media: media(3, 4) })
     })
 
-    it('names what is left if the old ones stay', async () => {
-      parts('productDeleteMedia')
-      const provider = await shop()
-      const { message } = await errorOf(provider.updateProduct('1', { images: [] }))
-      expect(message).toMatch(/updated the product 1, but .*old images.*still there.*Busy/)
+    it('keeps the old ones if a new one cannot be loaded', async () => {
+      onCheck = () => {
+        if (checks === 2) has = has.map((entry) => (entry.image ? entry : loading(9, 'FAILED')))
+      }
+      const error = await errorOf(update(['https://a.test/dead.png']))
+      expect(error.message).toMatch(
+        /updated the product 1, but .*old.*may still be there.*Shopify could not load a new image/
+      )
+      expect(checks).toBe(2)
+      expect(deleted()).toEqual([])
+    })
+
+    it('keeps the old ones if a new one is not loaded in time', async () => {
+      const error = await errorOf(update(['https://a.test/slow.png']))
+      expect(error.message).toContain('Shopify has not loaded the new images yet')
+      expect(checks).toBe(30)
+      expect(deleted()).toEqual([])
+    })
+
+    it('keeps the listed ones, and puts all in the order of the list', async () => {
+      has.unshift(video)
+      onCheck = load
+      const found = await update(['https://a.test/9.png', url(4)])
+      expect(found.images).toEqual([url(9), url(4)])
+      expect(sent[1]!.variables['media']).toHaveLength(1)
+      expect(deleted()).toEqual([media(3)])
+      // The video keeps its place
+      expect(has[0]).toEqual(video)
+      expect(names()).toEqual([
+        ...['product', 'productUpdate', 'product', 'productReorderMedia', 'job'],
+        ...['productDeleteMedia', 'product'],
+      ])
+      expect(sent[3]!.variables['moves'][0]).toEqual({ id: media(9)[0], newPosition: '1' })
+    })
+
+    it('does not wait if no old one goes', async () => {
+      expect((await update([url(3), url(4), 'https://a.test/9.png'])).images).toEqual([
+        url(3),
+        url(4),
+      ])
+      expect(names()).toEqual(['product', 'productUpdate'])
+      expect((await update([url(3), url(4)])).images).toEqual([url(3), url(4)])
+      expect(deleted()).toEqual([[gid('MediaImage', 9)]])
+    })
+
+    it('loses all of them for an empty list', async () => {
+      has.push(video)
+      expect((await update([])).images).toEqual([])
+      expect(sent[1]!.variables).toEqual({ product: { id: gid('Product', 1) } })
+      expect(deleted()).toEqual([media(3, 4)])
+      expect(has).toEqual([video])
+    })
+
+    it.each<[string, () => unknown]>([
+      [
+        'productReorderMedia',
+        () => ({ data: { productReorderMedia: { mediaUserErrors: [{ message: 'Busy' }] } } }),
+      ],
+      ['job', () => ({ data: { job: { done: false } } })],
+      ['productDeleteMedia', () => new Response('', { status: 502 })],
+    ])('says that old ones may be left if %s fails', async (name, result) => {
+      onCheck = load
+      refuse[name] = result
+      const { message } = await errorOf(update(['https://a.test/9.png', url(4)]))
+      expect(message).toMatch(/updated the product 1, but .*may still be there/)
+      expect(deleted()).toHaveLength(name === 'productDeleteMedia' ? 1 : 0)
     })
 
     it('keeps the old ones if the update fails', async () => {
-      parts('productUpdate')
-      await errorOf((await shop()).updateProduct('1', { images: [] }))
+      refuse['productUpdate'] = () => ({
+        data: { productUpdate: { userErrors: [{ message: 'No' }] } },
+      })
+      await errorOf(update([]))
       expect(sent).toHaveLength(2)
     })
   })
@@ -317,6 +426,31 @@ describe('a product', () => {
     const userErrors = [{ field: ['id'], message: 'Product does not exist' }]
     answer = () => ({ data: { productDelete: { deletedProductId: null, userErrors } } })
     expect(await provider.deleteProduct!('1')).toBe(false)
+  })
+})
+
+describe('a new product', () => {
+  it.each<[string, () => Response, boolean]>([
+    [
+      'the network',
+      () => {
+        throw new Error('No network')
+      },
+      true,
+    ],
+    ['status 503', () => new Response('', { status: 503 }), true],
+    ['no JSON', () => new Response('<html>'), true],
+    ['another answer', () => Response.json({ products: [] }), true],
+    [
+      'status 422',
+      () => Response.json({ errors: { title: ['is blank'] } }, { status: 422 }),
+      false,
+    ],
+  ])('may exist after an error of %s', async (_, result, isUnknown) => {
+    created = result
+    const { message } = await errorOf((await shop()).createProduct({ title: 'Saw', price: 5 }))
+    expect(/product may exist.*Look/.test(message)).toBe(isUnknown)
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -573,7 +707,7 @@ describe('a list of orders', () => {
     answer = () => ({ data: { orders: page([order(1)]) } })
     expect(await provider.listOrders()).toEqual({ items: [bought], hasMore: false })
     expect(sent[0]!.query).toContain('sortKey: PROCESSED_AT, reverse: true')
-    expect(sent[0]!.variables).toEqual({ first: 20, after: null, query: 'status:open' })
+    expect(sent[0]!.variables).toEqual({ first: 20, after: null, query: 'status:"open"' })
     const any = { status: 'any', financialStatus: 'any', fulfillmentStatus: 'any' }
     await provider.listOrders(any)
     await provider.listOrders({ status: 'closed', financialStatus: 'unpaid' })
@@ -583,8 +717,8 @@ describe('a list of orders', () => {
     })
     expect(sent.slice(1).map(({ variables }) => variables['query'])).toEqual([
       null,
-      'status:closed (financial_status:authorized OR financial_status:partially_paid)',
-      "status:open (financial_status:paid OR financial_status:refunded) fulfillment_status:partial customer_id:7 created_at:>='2026-01-02T03:00:00.000Z' created_at:<='2026-02-01T00:00:00.000Z'",
+      'status:"closed" (financial_status:"authorized" OR financial_status:"partially_paid")',
+      `status:"open" (financial_status:"paid" OR financial_status:"refunded") fulfillment_status:"partial" customer_id:"7" created_at:>='2026-01-02T03:00:00.000Z' created_at:<='2026-02-01T00:00:00.000Z'`,
     ])
   })
 })
@@ -642,8 +776,8 @@ describe('a list of products', () => {
     const vendor = 'A "B" OR status:draft'
     await provider.listProducts({ status: 'active,draft', vendor, collection: '7' })
     expect(sent.map(({ variables }) => variables['query'])).toEqual([
-      'status:active,archived,draft,unlisted',
-      'status:active,draft vendor:"A \\"B\\" OR status:draft" collection_id:7',
+      '(status:"active" OR status:"archived" OR status:"draft" OR status:"unlisted")',
+      '(status:"active" OR status:"draft") vendor:"A \\"B\\" OR status:draft" collection_id:"7"',
     ])
   })
 
@@ -671,7 +805,33 @@ describe('a list of products', () => {
     answer = () => ({ data: { products: page([]) } })
     const last = await provider.listProducts({ limit: 5, cursor: list.nextCursor! })
     expect(last).toEqual({ items: [], hasMore: false })
-    expect(sent[0]!.variables).toEqual({ first: 5, after: 'c60', query: 'status:draft' })
+    expect(sent[0]!.variables).toEqual({ first: 5, after: 'c60', query: 'status:"draft"' })
+  })
+
+  it('has only the products of the vendor, and full pages', async () => {
+    const provider = await shop()
+    const vendors = ['Acme', 'Acme Pro', 'ACME', 'Pro Acme', 'Acme', 'Acme']
+    const all = vendors.map((vendor, index) => product(index, { vendor }))
+    answer = ({ variables: { first, after } }) => {
+      const start = Number(after ?? 0)
+      const end = start + first
+      return {
+        data: { products: page(all.slice(start, end), end < all.length ? `${end}` : undefined) },
+      }
+    }
+    const first = await provider.listProducts({ vendor: 'Acme', limit: 3 })
+    expect(first.items.map(({ id }) => id)).toEqual(['0', '2', '4'])
+    expect(sent.map(({ variables }) => variables['first'])).toEqual([3, 1, 1])
+    const last = await provider.listProducts({ limit: 3, cursor: first.nextCursor! })
+    expect(last.items.map(({ id }) => id)).toEqual(['5'])
+    expect(last.hasMore).toBe(false)
+  })
+
+  it('ends if the cursors go in turn', async () => {
+    answer = (_, count) => ({ data: { products: page([], count % 2 ? 'a' : 'b') } })
+    const list = (await shop()).listProducts({ vendor: 'x' })
+    await expect(list).rejects.toThrow('no new cursor')
+    expect(sent).toHaveLength(3)
   })
 
   it('refuses a cursor from before, and ends if Shopify gives no new one', async () => {

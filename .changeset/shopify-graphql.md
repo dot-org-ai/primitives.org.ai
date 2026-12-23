@@ -17,7 +17,8 @@ What works now:
 What is different:
 
 - The provider waits up to 10 seconds and tries again, at most twice, if Shopify has no room for a request. It never sends a change again if Shopify may have made it. The error then says that you must look first.
-- `updateProduct()` with `images` adds the new images and then removes the old ones. If the second step fails, both are there and the error says so. A new image is missing in `images` until Shopify has loaded it.
+- `updateProduct()` with `images` adds the new images, waits up to about 30 seconds until Shopify has loaded them, and then removes the old ones that are not in the list. An old image stays if its URL is in the list exactly as `getProduct()` gives it. The images get the order of the list, for which the method can wait up to 30 seconds more. If an image cannot be loaded or a later step fails, the old ones may still be there beside the new ones, and the error says so. If no old image goes and the order stays, the method does not wait, and a new image is missing in `images` until Shopify has loaded it.
+- `createProduct()` says that the product may exist if there was no clear answer, such as after a network error.
 - A product can have the status `unlisted`, and an order the financial status `expired`.
 - A product without a description has no `description`, also if the text is empty.
 - `updateInventory()` throws for a variant whose inventory Shopify does not track.

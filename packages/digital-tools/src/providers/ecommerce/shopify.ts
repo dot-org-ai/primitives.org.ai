@@ -46,6 +46,9 @@ const MAX_REDIRECTS = 5
 // Shopify API Response Types
 // =============================================================================
 
+/** Shopify made no change */
+class RefusedError extends Error {}
+
 /** Shopify API error response */
 interface ShopifyErrorResponse {
   errors?: string | Record<string, string[]>
@@ -88,6 +91,7 @@ interface ShopifyProduct {
 interface ProductNode {
   id: string
   title: string
+  vendor?: string
   descriptionHtml: string
   tags: string[]
   status: string
@@ -112,13 +116,50 @@ interface ImageNode {
   image?: { url: string } | null
 }
 
+/** An image, or another file of a product, which has no `status` here */
+interface MediaNode extends ImageNode {
+  status?: string
+}
+
+const MEDIA = 'id ... on MediaImage { status image { url } }'
+
+/** Shopify loads a new image, and puts images in order, after its answer */
+const CHECKS = 30
+const CHECK_EVERY_MS = 1000
+
+async function waitUntil(isDone: () => Promise<boolean>, text: string): Promise<void> {
+  for (let check = 1; !(await isDone()); check++) {
+    if (check === CHECKS) throw new Error(text)
+    await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS))
+  }
+}
+
+/** The moves, one after the other, that bring a list into another order. Both have the same IDs. */
+function movesFor(from: string[], to: string[]): { id: string; newPosition: string }[] {
+  const list = [...from]
+  return to.flatMap((id, index) => {
+    if (list[index] === id) return []
+    list.splice(list.indexOf(id), 1)
+    list.splice(index, 0, id)
+    return [{ id, newPosition: String(index) }]
+  })
+}
+
+/** Shopify can also find a part of the name of a vendor. REST gave only the vendor itself. */
+function keepVendor(query: string): (node: ProductNode) => boolean {
+  const vendor = /(?:^|\s)vendor:("(?:[^"\\]|\\.)*")/.exec(query)?.[1]
+  if (!vendor) return () => true
+  const name = (JSON.parse(vendor) as string).toLowerCase()
+  return (node) => node.vendor?.toLowerCase() === name
+}
+
 const VARIANT = 'id title price compareAtPrice sku inventoryQuantity'
 const IMAGE = '... on MediaImage { id image { url } }'
 const ONLY_IMAGES = ', query: "media_type:IMAGE"'
 
 /** The fields of a product, with this many of its variants and images */
 const productFields = (nested: number) =>
-  `id title descriptionHtml tags status createdAt updatedAt variants(first: ${nested}) ${page(
+  `id title vendor descriptionHtml tags status createdAt updatedAt variants(first: ${nested}) ${page(
     VARIANT
   )} media(first: ${nested}${ONLY_IMAGES}) ${page(IMAGE)}`
 
@@ -241,12 +282,22 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
     }
   }
 
-  async function makeRequest<T>(
-    endpoint: string,
-    method: string = 'GET',
-    body?: unknown
-  ): Promise<T> {
-    return (await send(endpoint, method, body)).json() as Promise<T>
+  /** Make a product with REST. Nobody knows whether it exists if there is no clear answer. */
+  async function postProduct(body: { product: object }): Promise<ShopifyProduct> {
+    const unclear = (text: string, cause?: unknown) =>
+      new Error(`${text} (The product may exist all the same. Look before you try it again.)`, {
+        cause,
+      })
+    let response: Response
+    try {
+      response = await send('/products.json', 'POST', body)
+    } catch (error) {
+      if (error instanceof ShopMovedError || error instanceof RefusedError) throw error
+      throw unclear(error instanceof Error ? error.message : String(error), error)
+    }
+    const answer = (await response.json().catch(() => null)) as { product?: ShopifyProduct } | null
+    if (!answer?.product) throw unclear('Shopify API error: the answer has no product')
+    return answer.product
   }
 
   async function send(endpoint: string, method: string, body?: unknown): Promise<Response> {
@@ -287,10 +338,88 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
           ? JSON.stringify(errorData.errors)
           : response.statusText
       const message = `Shopify API error: ${response.status} - ${errorMessage}`
-      throw response.status === 404 ? new NotFoundError(message) : new Error(message)
+      const isRefused = response.status >= 400 && response.status < 500
+      throw isRefused ? new RefusedError(message) : new Error(message)
     }
 
     return response
+  }
+
+  /** All files of a product, in their order */
+  async function readMedia(id: string): Promise<MediaNode[]> {
+    const { product } = await client.graphql<{ product: { media: Connection<MediaNode> } | null }>(
+      `query ($id: ID!) { product(id: $id) { media(first: ${NESTED_PAGE}) ${page(MEDIA)} } }`,
+      { id }
+    )
+    if (!product) throw new NotFoundError(`Shopify has no product ${fromGid(id)}`)
+    return client.all(id, 'media', MEDIA, product.media)
+  }
+
+  /**
+   * After the new images were added: wait for them, put all in the order of `wanted`, and only then
+   * delete the images `gone`, which nobody can undo.
+   *
+   * @param wanted - The image that is already there, or `undefined` for a new one
+   */
+  async function finishImages(
+    id: string,
+    before: MediaNode[],
+    wanted: (MediaNode | undefined)[],
+    gone: MediaNode[]
+  ): Promise<void> {
+    const known = new Set(before.map((entry) => entry.id))
+    const count = wanted.filter((entry) => !entry).length
+    let media: MediaNode[] = []
+    let added: MediaNode[] = []
+    await waitUntil(async () => {
+      media = await readMedia(id)
+      added = media.filter((entry) => entry.status && !known.has(entry.id))
+      if (added.some(({ status }) => status === 'FAILED')) {
+        throw new Error('Shopify could not load a new image')
+      }
+      return added.length >= count && added.every(({ status }) => status === 'READY')
+    }, 'Shopify has not loaded the new images yet')
+
+    // Other files, such as videos, keep their places
+    const present = new Set(media.map((entry) => entry.id))
+    const isNext = [...added]
+    const first = wanted
+      .map((entry) => (entry ?? isNext.shift()!).id)
+      .filter((it) => present.has(it))
+    const rest = media.flatMap((entry) =>
+      entry.status && !first.includes(entry.id) ? [entry.id] : []
+    )
+    const images = [...first, ...rest]
+    const from = media.map((entry) => entry.id)
+    const moves = movesFor(
+      from,
+      media.map((entry) => (entry.status ? images.shift()! : entry.id))
+    )
+    if (moves.length > 0) {
+      const { productReorderMedia } = await client.graphql<{
+        productReorderMedia: { job?: { id: string; done: boolean } | null }
+      }>(
+        'mutation ($id: ID!, $moves: [MoveInput!]!) { productReorderMedia(id: $id, moves: $moves) { job { id done } mediaUserErrors { field message } } }',
+        { id, moves }
+      )
+      const { job } = productReorderMedia
+      if (job && !job.done) {
+        await waitUntil(async () => {
+          const now = await client.graphql<{ job: { done: boolean } | null }>(
+            'query ($id: ID!) { job(id: $id) { done } }',
+            { id: job.id }
+          )
+          return !now.job || now.job.done
+        }, 'Shopify has not put the images in order yet')
+      }
+    }
+
+    if (gone.length > 0) {
+      await client.graphql(
+        'mutation ($id: ID!, $media: [ID!]!) { productDeleteMedia(productId: $id, mediaIds: $media) { deletedMediaIds mediaUserErrors { field message } } }',
+        { id, media: gone.map((entry) => entry.id) }
+      )
+    }
   }
 
   /** Set the stock that can be sold, whatever it was before */
@@ -462,10 +591,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         })
       }
 
-      const response = await makeRequest<{ product: ShopifyProduct }>('/products.json', 'POST', {
-        product: shopifyProduct,
-      })
-      const made = response.product
+      const made = await postProduct({ product: shopifyProduct })
       if (locationId) {
         const productId = made.id.toString()
         try {
@@ -521,12 +647,15 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         ...(status && { status: status.toUpperCase() }),
       }
 
-      // The images are a new list, but Shopify only adds to the old one
-      let old: ImageNode[] = []
-      if (images) {
-        const { media } = await findProduct(id)
-        old = await client.all(id, 'media', IMAGE, media, ONLY_IMAGES)
-      }
+      // The images are a new list, but Shopify only adds to the old one. A caller can also list the
+      // URLs that getProduct() gave: those images stay.
+      const before = images ? await readMedia(id) : []
+      const gone = before.filter((entry) => entry.status)
+      const wanted = (images ?? []).map((url) => {
+        const index = gone.findIndex((entry) => entry.image?.url === url)
+        return index < 0 ? undefined : gone.splice(index, 1)[0]
+      })
+      const added = (images ?? []).filter((_, index) => !wanted[index])
 
       // productSet() replaces images in one step, but its guide says that it removes left-out variants
       const { productUpdate } = await client.graphql<{ productUpdate: { product: ProductNode } }>(
@@ -535,22 +664,20 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         )} } userErrors { field message } } }`,
         {
           product,
-          ...(images && {
-            media: images.map((originalSource) => ({ originalSource, mediaContentType: 'IMAGE' })),
+          ...(added.length > 0 && {
+            media: added.map((originalSource) => ({ originalSource, mediaContentType: 'IMAGE' })),
           }),
         }
       )
 
-      let step = 'could not remove its old images, which are still there beside the new ones'
+      // Shopify puts the new ones at the end
+      const places = wanted.map((entry) => (entry ? before.indexOf(entry) : before.length))
+      const isInOrder = places.every((place, index) => index === 0 || place >= places[index - 1]!)
+      let step = 'could not read all of it'
       try {
-        if (old.length === 0) {
-          step = 'could not read all of it'
-          return await readProduct(productUpdate.product)
-        }
-        await client.graphql(
-          'mutation ($id: ID!, $media: [ID!]!) { productDeleteMedia(productId: $id, mediaIds: $media) { deletedMediaIds mediaUserErrors { field message } } }',
-          { id, media: old.map((image) => image.id) }
-        )
+        if (gone.length === 0 && isInOrder) return await readProduct(productUpdate.product)
+        step = 'did not finish its images, so old ones may still be there beside the new ones'
+        await finishImages(id, before, wanted, gone)
         step = 'could not read it again'
         return await readProduct(await findProduct(id))
       } catch (error) {
@@ -586,7 +713,7 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
       // The reference calls `active` the default, so ask for each status
       const statuses = options?.status?.split(',') ?? ['active', 'archived', 'draft', 'unlisted']
       const filters = [
-        `status:${statuses.map((status) => filterValue(status.trim())).join(',')}`,
+        eitherOf('status', statuses),
         ...(options?.vendor ? [`vendor:${filterValue(options.vendor)}`] : []),
         ...(options?.collection ? [`collection_id:${filterValue(options.collection)}`] : []),
       ]
@@ -595,7 +722,9 @@ export function createShopifyProvider(config: ProviderConfig): EcommerceProvider
         productFields(10),
         filters,
         options,
-        PRODUCTS_PER_QUERY
+        PRODUCTS_PER_QUERY,
+        '',
+        keepVendor
       )
       const products: EcommerceProductData[] = []
       for (const node of items) products.push(await readProduct(node))

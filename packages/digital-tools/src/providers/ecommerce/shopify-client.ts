@@ -87,8 +87,8 @@ export function toGid(type: string, id: string): string {
 /** The number in an ID of Shopify */
 export const fromGid = (gid: string) => gid.slice(gid.lastIndexOf('/') + 1)
 
-/** A value of a filter, in quotes if it could be read as something else */
-export const filterValue = (value: string) => (/^\w+$/.test(value) ? value : JSON.stringify(value))
+/** A value of a filter. Without quotes, words such as `OR` and `NOT` have a meaning. */
+export const filterValue = (value: string) => JSON.stringify(value)
 
 /** An app without the approval for a personal field gets the record without it, as from REST */
 const isRedacted = ({ message, path }: GraphQLError) =>
@@ -261,6 +261,7 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
    *
    * @param chunk - How many records one query may ask for
    * @param args - More arguments of the list, such as its order
+   * @param keep - Makes a check for records that a filter should not have found
    */
   async function list<T>(
     field: string,
@@ -268,7 +269,8 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
     filters: string[],
     options: PaginationOptions = {},
     chunk: number = MAX_PAGE,
-    args = ''
+    args = '',
+    keep: (query: string) => (node: T) => boolean = () => () => true
   ): Promise<PaginatedResult<T>> {
     let after: string | null = null
     let query = filters.join(' ')
@@ -281,9 +283,11 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
       query = options.cursor.slice(end + 1)
     }
     const items: T[] = []
-    let left = Math.min(options.limit || DEFAULT_PAGE, MAX_PAGE)
+    const limit = Math.min(options.limit || DEFAULT_PAGE, MAX_PAGE)
+    const isKept = keep(query)
+    const seen = new Set([after])
     for (;;) {
-      const first = Math.min(left, chunk)
+      const first = Math.min(limit - items.length, chunk)
       const data: Record<string, Connection<T>> = await graphql(
         `query ($first: Int!, $after: String, $query: String) { ${field}(first: $first, after: $after, query: $query${args}) ${page(
           selection
@@ -291,14 +295,14 @@ export function createShopifyClient(baseUrl: string, accessToken: string) {
         { first, after, query: query || null }
       )
       const { nodes, pageInfo } = data[field]!
-      items.push(...nodes)
-      left -= first
+      items.push(...nodes.filter(isKept))
       if (!pageInfo.hasNextPage) return { items, hasMore: false }
-      if (!pageInfo.endCursor || pageInfo.endCursor === after) {
+      if (!pageInfo.endCursor || seen.has(pageInfo.endCursor)) {
         throw new Error('Shopify API error: no new cursor')
       }
       after = pageInfo.endCursor
-      if (left <= 0) return { items, hasMore: true, nextCursor: `${after}:${query}` }
+      seen.add(after)
+      if (items.length >= limit) return { items, hasMore: true, nextCursor: `${after}:${query}` }
     }
   }
 
