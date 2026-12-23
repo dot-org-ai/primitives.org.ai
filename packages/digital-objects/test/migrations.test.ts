@@ -176,7 +176,7 @@ describe('async migrations', () => {
     wait.open()
     await ready
     expect(a.data.get('new')).toMatchObject({ title: 'of A' })
-    expect([...b.data.keys()].sort()).toEqual(['$', '$version'])
+    expect([...b.data.keys()].sort()).toEqual(['$', '$bound', '$version'])
   })
 })
 
