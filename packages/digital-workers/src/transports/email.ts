@@ -239,6 +239,9 @@ function toBase64(content: ArrayBuffer): string {
   return btoa(binary)
 }
 
+/** Required by Resend, and not sent by `fetch` in Cloudflare Workers */
+const USER_AGENT = 'digital-workers'
+
 /**
  * Resend email provider
  *
@@ -261,6 +264,7 @@ export function createResendProvider(config: { apiKey: string; apiUrl?: string }
           headers: {
             Authorization: `Bearer ${config.apiKey}`,
             'Content-Type': 'application/json',
+            'User-Agent': USER_AGENT,
           },
           body: JSON.stringify({
             from: message.from,
@@ -310,6 +314,7 @@ export function createResendProvider(config: { apiKey: string; apiUrl?: string }
         const response = await fetch(`${apiUrl}/domains`, {
           headers: {
             Authorization: `Bearer ${config.apiKey}`,
+            'User-Agent': USER_AGENT,
           },
         })
         return response.ok

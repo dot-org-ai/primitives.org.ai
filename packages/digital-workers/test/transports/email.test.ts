@@ -888,6 +888,20 @@ describe('createResendProvider', () => {
     expect(provider.name).toBe('resend')
   })
 
+  it('names itself, as Resend refuses a request without a User-Agent', async () => {
+    const mockFetch = vi.fn(async (_url: string, init: RequestInit) =>
+      new Headers(init.headers).has('User-Agent')
+        ? Response.json({ id: 'resend_msg_123' })
+        : Response.json({ message: 'Forbidden' }, { status: 403 })
+    )
+    vi.stubGlobal('fetch', mockFetch)
+    const provider = createResendProvider({ apiKey: 'test-api-key' })
+    const email = { to: 'ann@example.com', from: 'bot@example.com', subject: 'Hi', text: 'Hello' }
+    expect(await provider.send(email)).toMatchObject({ success: true })
+    expect(await provider.verify!()).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
   it('should send email via Resend API', async () => {
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
