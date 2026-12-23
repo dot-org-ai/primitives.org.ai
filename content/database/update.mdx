@@ -98,7 +98,7 @@ try {
 }
 ```
 
-The types of the values are not checked at runtime. `update()` stores what it gets.
+> Not supported yet: a check at runtime. The plan is that `update('hello', { title: 123 })` throws `Expected string for 'title', got number`. Today, `update()` stores what it gets.
 
 ## Optimistic Updates
 

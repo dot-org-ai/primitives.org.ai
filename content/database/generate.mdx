@@ -126,6 +126,8 @@ await db.Persona.forEach(async (persona) => {
 | `count` | number | Number to generate |
 | `mode` | string | `'sync'` or `'background'` |
 
+> Not supported yet: the option `model`, for the model of one call.
+
 To choose the model, use `configureAIGeneration()`, or the option `aiGeneration` of [`DB()`](/database/DB#options):
 
 ```typescript
