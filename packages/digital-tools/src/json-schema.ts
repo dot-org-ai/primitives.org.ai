@@ -4,9 +4,13 @@
  * @packageDocumentation
  */
 
-import { isZodSchema, type JSONSchema } from 'ai-functions'
+import type { JSONSchema } from 'ai-functions'
+import { z, type ZodTypeAny } from 'zod'
 import { zodToJsonSchema } from 'zod-to-json-schema'
 import type { AnyTool, Schema, ToolParameter } from './types.js'
+
+// As in ai-functions, which would bring every model provider into a Worker that imports this
+const isZodSchema = (value: object): value is ZodTypeAny => '_def' in value && 'parse' in value
 
 /**
  * Convert a schema to JSON Schema format. A Zod schema gives what the caller must send,
@@ -19,11 +23,13 @@ export function toJSONSchema(schema: Schema, toolId: string): JSONSchema {
         `The input of the tool "${toolId}" is a schema of Zod 4, which cannot be converted here. Pass z.toJSONSchema(schema, { io: 'input' }) instead.`
       )
     }
-    const { $schema: _, ...jsonSchema } = zodToJsonSchema(schema, {
+    // JSON Schema says only of a property that it is optional. On its own, an optional schema would
+    // become a choice between it and `not: {}`, which some providers refuse.
+    const { properties } = zodToJsonSchema(z.object({ value: schema }), {
       $refStrategy: 'none',
       pipeStrategy: 'input',
     }) as JSONSchema
-    return jsonSchema
+    return properties?.['value'] ?? {}
   }
   return schema as JSONSchema
 }
@@ -40,6 +46,9 @@ function parameterSchema({ schema, description }: ToolParameter, toolId: string)
 /**
  * The input of a tool as the JSON Schema of an object, with the type of each parameter that
  * declares one. Give it to a model together with the tool.
+ *
+ * Of a parameter with a schema of Zod 4, only the description is left, because it cannot be converted
+ * here. Declare `z.toJSONSchema(schema, { io: 'input' })` to keep its type.
  */
 export function toolInputSchema(tool: Pick<AnyTool, 'id' | 'parameters'>): JSONSchema {
   return {
