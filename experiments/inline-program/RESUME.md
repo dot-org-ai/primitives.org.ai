@@ -6991,3 +6991,7 @@ repin same sources and model-focused1/1 each. No runtime edits.
 
 - R `aff7ad612dfe943e38be774eedb2fce0f7626c22` / P `acc4abfdeb14d424c397a00627a6995f9c890684`: all 17 held files match `22a8c44bc64f27f5ca455795d31e00b7bcf5f095`. Independent archived Node/Bun **6/6** each across three named files, zero skips; no broad.
 - Actual paired owned Member Reference keeps holder and original physical Receiver separate from scalar [2]. Exact single active lexical arrow loan binds original parent/descriptor, reads its same own data property and closes before method lease/entry publish. Different Receiver ordinals despite same 6. Old owned-method carrier path remains pinned; ordinary nested strict TypeError stays native-only and other source/carrier forms are denied inertly. No generic nested-this, escape, optional/setter role expansion.
+
+### Method arrow lexical Receiver broad provenance
+
+- Exact R `aff7ad612dfe943e38be774eedb2fce0f7626c22` / P `acc4abfdeb14d424c397a00627a6995f9c890684` scoped broad **1741/1742** across 721 files (500.63s), sole historical authored-mock provenance classifier failure. No rerun.
