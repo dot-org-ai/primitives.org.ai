@@ -111,7 +111,7 @@ it('Mixpanel gets no user for an event of nobody', async () => {
   await provider.initialize({ projectToken: 'test' })
   fetch.mockImplementation(async () => Response.json({ status: 1 }))
   expect(await provider.track({ event: 'Deployed' })).toBe(true)
-  // Mixpanel keeps such an event out of the behaviour of users. Any other text is one user.
+  // An empty text stands for no user. Mixpanel does not allow "unknown".
   expect(sent()).toMatchObject([{ properties: { distinct_id: '' } }])
 })
 
