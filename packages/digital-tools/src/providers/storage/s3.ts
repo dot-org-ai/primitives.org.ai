@@ -534,6 +534,13 @@ export function createS3Provider(config: ProviderConfig): StorageProvider {
 
     async move(source: string, destination: string): Promise<StorageFileData> {
       try {
+        // The delete below would remove the only file
+        if (source === destination) {
+          const unmoved = await this.getMetadata(source)
+          if (!unmoved) throw new Error(`S3 has no file ${source}`)
+          return unmoved
+        }
+
         // Copy to destination
         const metadata = await this.copy!(source, destination)
 

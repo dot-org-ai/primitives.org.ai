@@ -18,7 +18,6 @@ import {
   mockErrorResponse,
   mockNetworkError,
   getLastFetchCall,
-  getFetchCall,
   parseFetchJsonBody,
   hubspotMocks,
 } from './helpers.js'
@@ -369,22 +368,6 @@ describe('HubSpot CRM Provider', () => {
       expect(body.properties.amount).toBe('50000')
       expect(body.properties.deal_currency_code).toBe('USD')
       expect(body.properties.hs_deal_stage_probability).toBe('0.75')
-    })
-
-    it('should associate deal with contact when contactId provided', async () => {
-      mockFetch
-        .mockResolvedValueOnce(mockJsonResponse(hubspotMocks.deal('deal-123')))
-        .mockResolvedValueOnce(mockJsonResponse({})) // association call
-
-      await provider.createDeal({
-        name: 'Deal',
-        stage: 'negotiation',
-        contactId: 'contact-456',
-      })
-
-      expect(mockFetch).toHaveBeenCalledTimes(2)
-      const { url } = getFetchCall(mockFetch, 1)
-      expect(url).toContain('associations/contacts/contact-456')
     })
   })
 

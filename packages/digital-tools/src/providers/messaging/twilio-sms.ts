@@ -72,9 +72,13 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
     })
   }
 
+  /** The text of an error can quote the address, which has the account in it */
+  const withoutAccount = (message: string) => message.replaceAll(accountSid, '[accountSid]')
+
   /** Sends a message. The answer can be an error, which is part of the result. */
   async function twilioApi(path: string, method: string, body: URLSearchParams): Promise<any> {
-    return (await request(path, method, body)).json()
+    const data: any = await (await request(path, method, body)).json()
+    return data.message ? { ...data, message: withoutAccount(data.message) } : data
   }
 
   /** Reads a record or a list. Any error is thrown, with the message of Twilio. */
@@ -82,7 +86,7 @@ export function createTwilioSmsProvider(config: ProviderConfig): SmsProvider {
     const response = await request(path)
     if (response.ok) return response.json()
     const { message } = (await response.json().catch(() => ({}))) as { message?: string }
-    throw new Error(`Twilio: ${message || `HTTP ${response.status}`}`)
+    throw new Error(`Twilio: ${message ? withoutAccount(message) : `HTTP ${response.status}`}`)
   }
 
   return {

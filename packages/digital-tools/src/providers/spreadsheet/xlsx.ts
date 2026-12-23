@@ -56,6 +56,30 @@ interface SheetContent {
 }
 
 /**
+ * Throws for a name that Excel would refuse. For Excel, `Data` and `data` are the same name.
+ *
+ * @param others - The names of the other sheets
+ * @see https://support.microsoft.com/en-us/office/rename-a-worksheet-3f1f7148-ee83-404d-8ef0-9ff99fbad1f9
+ */
+function checkSheetName(name: string, others: Iterable<string>): void {
+  const same = [...others].find((other) => other.toLowerCase() === name.toLowerCase())
+  if (same !== undefined) throw new Error(`Sheet ${same} already exists, so nothing was done.`)
+  if (!name || name.length > 31 || /[[\]:*?/\\]|^'|'$|^history$/i.test(name)) {
+    throw new Error(
+      `Excel does not allow the sheet name "${name}", so nothing was done. A name has 1 to 31 characters, ` +
+        "none of []:*?/\\ and no ' at its start or end, and is not History."
+    )
+  }
+}
+
+/** Puts the sheets in the order of their numbers */
+function setSheets(workbook: WorkbookData, sheets: SheetContent[]): void {
+  sheets.sort((a, b) => a.index - b.index)
+  workbook.sheets = new Map(sheets.map((sheet) => [sheet.name, sheet]))
+  workbook.modifiedAt = new Date()
+}
+
+/**
  * Create XLSX spreadsheet provider
  */
 export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider {
@@ -69,15 +93,20 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
     startCol: number
     endRow: number
     endCol: number
+    hasEnd: boolean
   } {
     // Parse A1 notation like "Sheet1!A1:C10" or just "A1:C10"
     let sheetName: string | undefined
     let cellRange = range
 
-    if (range.includes('!')) {
-      const parts = range.split('!')
-      sheetName = parts[0]!.replace(/^'|'$/g, '')
-      cellRange = parts[1]!
+    // The name of a sheet can have a ! too
+    const mark = range.lastIndexOf('!')
+    if (mark !== -1) {
+      sheetName = range.slice(0, mark)
+      // Excel writes 'it''s'!A1 for the sheet it's
+      if (/^'.*'$/.test(sheetName)) sheetName = sheetName.slice(1, -1).replaceAll("''", "'")
+      if (!sheetName) throw new Error(`Invalid range without the name of a sheet: ${range}`)
+      cellRange = range.slice(mark + 1)
     }
 
     const [start, end] = cellRange.split(':')
@@ -86,15 +115,41 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
 
     return {
       ...(sheetName !== undefined && { sheet: sheetName }),
-      startRow: startCell.row,
-      startCol: startCell.col,
-      endRow: endCell.row,
-      endCol: endCell.col,
+      // For Excel, B2:A1 is A1:B2
+      startRow: Math.min(startCell.row, endCell.row),
+      startCol: Math.min(startCell.col, endCell.col),
+      endRow: Math.max(startCell.row, endCell.row),
+      endCol: Math.max(startCell.col, endCell.col),
+      hasEnd: end !== undefined,
     }
   }
 
+  /** Where a write goes. Throws before anything is written. */
+  function writeTarget(spreadsheetId: string, range: string, values: CellValue[][]) {
+    const workbook = spreadsheets.get(spreadsheetId)
+    if (!workbook) {
+      throw new Error(`Spreadsheet ${spreadsheetId} not found`)
+    }
+
+    const parsed = parseRange(range)
+    // Get sheet (default to first sheet)
+    const sheet = parsed.sheet
+      ? workbook.sheets.get(parsed.sheet)
+      : Array.from(workbook.sheets.values())[0]
+    if (!sheet) {
+      throw new Error(`Sheet not found`)
+    }
+
+    const rows = parsed.endRow - parsed.startRow + 1
+    const columns = parsed.endCol - parsed.startCol + 1
+    if (parsed.hasEnd && (values.length > rows || values.some((row) => row.length > columns))) {
+      throw new Error(`The values do not fit into ${range}, so nothing was written.`)
+    }
+    return { ...parsed, workbook, sheet, sheetName: parsed.sheet }
+  }
+
   function parseCell(cell: string): { row: number; col: number } {
-    const match = cell.match(/^([A-Z]+)(\d+)$/)
+    const match = cell.toUpperCase().match(/^\$?([A-Z]+)\$?(0*[1-9]\d*)$/)
     if (!match) {
       throw new Error(`Invalid cell reference: ${cell}`)
     }
@@ -159,6 +214,7 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
       // Create default sheet or sheets from options
       const sheetNames = options?.sheets?.map((s) => s.name) || ['Sheet1']
       sheetNames.forEach((sheetName, index) => {
+        checkSheetName(sheetName, workbook.sheets.keys())
         workbook.sheets.set(sheetName, {
           name: sheetName,
           index,
@@ -272,11 +328,22 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
         throw new Error(`Spreadsheet ${spreadsheetId} not found`)
       }
 
-      if (workbook.sheets.has(name)) {
-        throw new Error(`Sheet ${name} already exists`)
+      checkSheetName(name, workbook.sheets.keys())
+      if (
+        options?.index !== undefined &&
+        !(Number.isInteger(options.index) && options.index >= 0)
+      ) {
+        throw new Error(
+          `The index of a sheet is a whole number from 0, not ${options.index}, so nothing was done.`
+        )
       }
 
-      const index = options?.index ?? workbook.sheets.size
+      const sheets = [...workbook.sheets.values()]
+      const index = options?.index ?? Math.max(-1, ...sheets.map((other) => other.index)) + 1
+      // The sheets from there on move, or two would have the same number
+      if (sheets.some((other) => other.index === index)) {
+        for (const other of sheets) if (other.index >= index) other.index++
+      }
 
       const sheet: SheetContent = {
         name,
@@ -284,8 +351,7 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
         data: [],
       }
 
-      workbook.sheets.set(name, sheet)
-      workbook.modifiedAt = new Date()
+      setSheets(workbook, [...sheets, sheet])
 
       return {
         id: name,
@@ -338,10 +404,12 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
       if (!oldName || !workbook.sheets.has(oldName)) return false
 
       const sheet = workbook.sheets.get(oldName)!
-      workbook.sheets.delete(oldName)
+      checkSheetName(
+        name,
+        [...workbook.sheets.keys()].filter((other) => other !== oldName)
+      )
       sheet.name = name
-      workbook.sheets.set(name, sheet)
-      workbook.modifiedAt = new Date()
+      setSheets(workbook, [...workbook.sheets.values()])
 
       return true
     },
@@ -382,22 +450,11 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
       range: string,
       values: CellValue[][]
     ): Promise<UpdateResult> {
-      const workbook = spreadsheets.get(spreadsheetId)
-      if (!workbook) {
-        throw new Error(`Spreadsheet ${spreadsheetId} not found`)
-      }
-
-      const { sheet: sheetName, startRow, startCol } = parseRange(range)
-
-      // Get sheet (default to first sheet)
-      const sheet = sheetName
-        ? workbook.sheets.get(sheetName)
-        : Array.from(workbook.sheets.values())[0]
-
-      if (!sheet) {
-        throw new Error(`Sheet not found`)
-      }
-
+      const { workbook, sheet, sheetName, startRow, startCol } = writeTarget(
+        spreadsheetId,
+        range,
+        values
+      )
       let updatedCells = 0
 
       values.forEach((rowValues, rowOffset) => {
@@ -519,6 +576,8 @@ export function createXlsxProvider(_config: ProviderConfig): SpreadsheetProvider
       let totalRows = 0
       let totalCols = 0
 
+      // An error in a later range must not leave the earlier ones written
+      for (const { range, values } of data) writeTarget(spreadsheetId, range, values)
       for (const { range, values } of data) {
         const result = await this.writeRange(spreadsheetId, range, values)
         totalCells += result.updatedCells

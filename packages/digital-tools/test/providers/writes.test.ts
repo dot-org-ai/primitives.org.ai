@@ -230,6 +230,17 @@ it('S3 moves nothing if the copy failed, which it can say with the status 200', 
   expect(methods()).toEqual(['PUT', 'HEAD', 'DELETE'])
 })
 
+it('S3 keeps a file that is moved to its own place', async () => {
+  const provider = await ready(createS3Provider, s3Config)
+  fetch.mockImplementation(async (_url, init) =>
+    init!.method === 'PUT' ? new Response('<CopyObjectResult/>') : new Response(null)
+  )
+  expect(await provider.move!('a/b', 'a/b')).toMatchObject({ path: 'a/b' })
+  expect(fetch.mock.calls.map(([, init]) => init!.method)).toEqual(['HEAD'])
+  fetch.mockImplementation(async () => new Response(null, { status: 404 }))
+  await expect(provider.move!('a', 'a')).rejects.toThrow('S3 has no file a')
+})
+
 it('Linear gives false only for an issue that it does not know', async () => {
   const provider = await linear()
   for (const write of [
@@ -291,26 +302,84 @@ it('Cloudinary deletes an asset only if one type has its ID', async () => {
   expect(deletes()).toEqual([])
 })
 
-it('HubSpot names the deal that it created but did not link', async () => {
-  const deal = { id: '9', properties: { dealname: 'a' }, createdAt: '2026-01-01' }
-  const options = { name: 'a', stage: 'new', contactId: '1', companyId: '2' }
+it('HubSpot creates a deal together with its links, or not at all', async () => {
   const provider = await hubspot()
-  const refuse = (part: string) =>
-    fetch.mockImplementation(async (url) =>
-      String(url).includes(part)
-        ? Response.json({ message: 'No access' }, { status: 403 })
-        : Response.json(deal)
-    )
-  refuse('/contacts/')
-  await expect(provider.createDeal!(options)).rejects.toThrow(
-    /created the deal 9.*contact 1 \(No access\).*second deal/
+  answer({ id: '9', properties: { dealname: 'a' }, createdAt: '2026-01-01' })
+  const linksOf = async (ids: object) => {
+    fetch.mockClear()
+    expect(await provider.createDeal!({ name: 'a', stage: 'new', ...ids })).toMatchObject({
+      id: '9',
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    return JSON.parse(String(fetch.mock.lastCall![1]!.body)).associations
+  }
+  const link = (id: string, associationTypeId: number) => ({
+    to: { id },
+    types: [{ associationCategory: 'HUBSPOT_DEFINED', associationTypeId }],
+  })
+  expect(await linksOf({ contactId: '1', companyId: '2' })).toEqual([link('1', 3), link('2', 5)])
+  expect(await linksOf({ companyId: '2' })).toEqual([link('2', 5)])
+  expect(await linksOf({})).toBeUndefined()
+
+  fetch.mockClear()
+  answer({ message: 'No such contact' }, 400)
+  await expect(provider.createDeal!({ name: 'a', stage: 'new', contactId: '1' })).rejects.toThrow(
+    'No such contact'
   )
-  // The other link is there
-  expect(String(fetch.mock.lastCall![0])).toContain('/companies/2')
-  refuse('/associations/')
-  await expect(provider.createDeal!(options)).rejects.toThrow(/contact 1 .*company 2 /)
-  refuse('nothing')
-  expect(await provider.createDeal!(options)).toMatchObject({ id: '9' })
+  expect(fetch).toHaveBeenCalledTimes(1)
+})
+
+it('Stripe and Mailchimp name the record that they created only in part', async () => {
+  const refuse = (part: string, record: object) =>
+    fetch.mockImplementation(async (url) => {
+      const refused = String(url).includes(part)
+      const error = { error: { message: 'Too many' }, detail: 'Too many', title: 'Too many' }
+      return Response.json(refused ? error : record, { status: refused ? 429 : 200 })
+    })
+  const lineItems = [{ description: 'a', quantity: 1, unitPrice: 1 }]
+  refuse('/invoiceitems', { id: 'in_1' })
+  const invoice = (await stripe()).createInvoice({ customerId: 'c', currency: 'usd', lineItems })
+  await expect(invoice).rejects.toMatchObject({
+    message: expect.stringMatching(/created the invoice in_1.*Too many/),
+    invoiceId: 'in_1',
+    cause: { message: expect.stringContaining('Too many') },
+  })
+
+  // The items are there, but the invoice cannot be read
+  for (const [status, reason] of [
+    [404, 'No such invoice'],
+    [400, 'Bad request'],
+    [undefined, 'No network'],
+  ] as const) {
+    fetch.mockImplementation(async (_url, init) => {
+      if (init?.method === 'POST') return Response.json({ id: 'in_1' })
+      if (!status) throw new Error(reason)
+      return Response.json({ error: { message: reason } }, { status })
+    })
+    const unread = (await stripe()).createInvoice({ customerId: 'c', currency: 'usd', lineItems })
+    await expect(unread).rejects.toMatchObject({
+      message: expect.stringMatching(
+        `^Stripe created the invoice in_1 with its items, but did not give it back: .*${reason}`
+      ),
+      invoiceId: 'in_1',
+      cause: { message: expect.stringContaining(reason) },
+    })
+  }
+
+  refuse('/content', { id: 'k1', settings: {}, recipients: {} })
+  const campaign = (await mailchimp()).createCampaign!({
+    name: 'a',
+    audienceId: '1',
+    subject: 's',
+    fromName: 'f',
+    fromEmail: 'f@a.example',
+    content: { html: '<p>a</p>' },
+  } as never)
+  await expect(campaign).rejects.toMatchObject({
+    message: expect.stringMatching(/created the campaign k1.*Too many/),
+    campaignId: 'k1',
+    cause: { message: expect.stringContaining('Too many') },
+  })
 })
 
 it('Cal.com throws for a list that it does not find', async () => {
@@ -345,6 +414,15 @@ it('Resend and Twilio throw for what they do not give', async () => {
     fetch.mockImplementation(async () => new Response('<html>', { status: 502 }))
     await expect(read()).rejects.toThrow('HTTP 502')
   }
+  // Twilio names the address, which has the account in it
+  answer({ message: 'The resource /Accounts/AC1/Messages/SM1.json was not found' }, 404)
+  const hidden = 'The resource /Accounts/[accountSid]/Messages/SM1.json was not found'
+  await expect(twilio.getStatus!('SM1')).rejects.toThrow(hidden)
+  const sms = { to: '1', from: '2', body: 'a' }
+  expect(await twilio.send(sms)).toMatchObject({ error: { message: hidden } })
+  expect(await twilio.sendMms!({ ...sms, mediaUrls: [] })).toMatchObject({
+    error: { message: hidden },
+  })
   // A message that is not sent is still a result
   answer({ code: 21211, message: 'Invalid number', status: 400 }, 400)
   expect(await twilio.send({ to: '1', from: '2', body: 'a' })).toEqual({
@@ -420,8 +498,18 @@ describe('Slack', () => {
     const create = () => provider.createChannel!('a', { topic: 't', description: 'd' })
     refuse('setTopic')
     await expect(create()).rejects.toThrow(/created the channel C9.*topic \(missing_scope\)/)
+    await expect(create()).rejects.toMatchObject({
+      channelId: 'C9',
+      cause: { message: 'missing_scope' },
+    })
     // The description is there
     expect(String(fetch.mock.lastCall![0])).toContain('setPurpose')
+    const offline = new Error('No network')
+    fetch.mockImplementation(async (url) => {
+      if (String(url).includes('conversations.set')) throw offline
+      return Response.json({ ok: true, channel: { id: 'C9', name: 'a' } })
+    })
+    expect(await create().catch((error: Error) => error.cause)).toBe(offline)
     refuse('conversations.set')
     await expect(create()).rejects.toThrow(/topic \(missing_scope\) and description \(missing/)
     refuse('nothing')

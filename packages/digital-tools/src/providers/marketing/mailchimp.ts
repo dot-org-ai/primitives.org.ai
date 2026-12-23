@@ -22,6 +22,7 @@ import type {
   PaginatedResult,
 } from '../types.js'
 import { defineProvider, withDefaults } from '../registry.js'
+import { createdInPart } from '../created-in-part.js'
 import { refuseOptions } from '../refuse-options.js'
 import { ifFound, NotFoundError, orNull } from '../not-found.js'
 import { urlAt } from '../key-hosts.js'
@@ -416,6 +417,14 @@ export function createMailchimpProvider(config: ProviderConfig): MarketingProvid
         await makeRequest(`/campaigns/${response.id}/content`, {
           method: 'PUT',
           body: JSON.stringify(contentBody),
+        }).catch((error: unknown) => {
+          throw createdInPart(
+            `Mailchimp created the campaign ${response.id}, but did not set its content: ${
+              error instanceof Error ? error.message : 'Unknown error'
+            }`,
+            { campaignId: response.id },
+            error
+          )
         })
       }
 
