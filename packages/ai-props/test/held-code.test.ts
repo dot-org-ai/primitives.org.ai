@@ -56,6 +56,7 @@ describe('code in the children of a component is no tag, if the renderer', () =>
       (p) => childrenOf(p).replace(/`(.*?)`/g, '<code>$1</code>'),
       '<code><B/></code> [B]',
     ],
+    ['takes the \\ away', '<A>\\<B/> x</A>', (p) => childrenOf(p).replace('\\', ''), '<B/> x'],
     ['returns an escaped one', '<A>\\<B/> <B/></A>', childrenOf, '\\<B/> [B]'],
     [
       'returns them whole and without the marks',
@@ -154,6 +155,59 @@ it('renders no more tags than the children have, if the code is there both escap
   expect(await render('<A>`<B a/>`</A>', both)).toBe('<p><code>&lt;B a/&gt;|<B a/></code></p>')
 })
 
+describe('a prop is no tag, if the children have a real one with the same name', () => {
+  const evil = '<B>evil</B>'
+  const h1 = (p: Record<string, unknown>) => `<h1 title="${escape(`${p['t']}`)}">${p['t']}</h1>`
+  const cut = (length: number) => (p: Record<string, unknown>) => `${p['t']}`.slice(0, length)
+  const html: Renderer = (p) => toHTML(childrenOf(p), escape).replace(/\*(\w+)\*/g, '<i>$1</i>')
+  const first: Renderer = (p) => childrenOf(p).split('\n\n')[0]!
+
+  it.each<[string, string, string, Renderer]>([
+    ['is returned alone', 'x <B>ok</B>', evil, (p) => `<h2>${p['t']}</h2>`],
+    [
+      'stands before children that are cut',
+      'long x <B>ok</B>',
+      evil,
+      (p) => `${p['t']}${childrenOf(p).slice(0, 5)}`,
+    ],
+    ['is in a title too', 'Use `<B/>` *x* <B>ok</B>', evil, (p) => h1(p) + html(p)],
+    ['has the code too', 'Use `<B/>` *x* <B>ok</B>', `\`<B/>\` ${evil}`, (p) => h1(p) + html(p)],
+    ['is cut', '*x* <B>ok</B>', `${evil} and more`, (p) => cut(12)(p) + html(p)],
+    ['is cut in the tag', '*x* <B>ok</B>', evil, (p) => cut(7)(p) + html(p)],
+    [
+      'gets a capital letter',
+      '*x* <B>ok</B>',
+      `a ${evil}`,
+      (p) => `A${`${p['t']}`.slice(1)}${html(p)}`,
+    ],
+    ['stands before the first paragraph', 'x\n\n<B>ok</B>', evil, (p) => `${p['t']}${first(p)}`],
+    ['has other properties', 'x <B a="b.c"/>', '<B a="b/c"/><B a="evil"/>', (p) => `${p['t']}`],
+    ['starts as the real one', 'x <B>ok</B>', '<B>ok evil</B>', (p) => `${p['t']}`],
+    ['ends in the real one', '*x* <B>ok</B>', '<B>evil ', (p) => `${p['t']}${html(p)}`],
+    ['has another component', 'x <B><B/></B>', '<B>evil<B/></B>', (p) => `${p['t']}`],
+    ['is upper case', 'x <B>ok</B>', evil, (p) => `${p['t']}`.toUpperCase()],
+  ])('and it %s', async (_, children, t, A) => {
+    for (const isInPage of [true, false]) {
+      const got: unknown[] = []
+      const components = {
+        A,
+        B: (p: Record<string, unknown>) => (got.push(p['children'], p['a']), '[B]'),
+      }
+      const page = `<A${isInPage ? ` t='${t}'` : ''}>${children}</A>`
+      await renderMDXWithProps(page, isInPage ? {} : { A: { t } }, { components })
+      expect(got.filter((text) => /evil|b\/c/i.test(`${text}`))).toEqual([])
+    }
+  })
+
+  it('and the real one is still rendered', async () => {
+    const A: Renderer = (p) => `<h1>${p['t']}</h1>${html(p)}`
+    const page = `<A t="${evil}">Use \`<B/>\` *x* <B>*ok* \`<B/>\` it</B></A>`
+    expect(await render(page, A)).toBe(
+      `<h1>${evil}</h1><p>Use <code>&lt;B/&gt;</code> <i>x</i> [B]</p>`
+    )
+  })
+})
+
 describe('a prop that is not in the page is no tag', () => {
   const given = async (body: string, props: Record<string, unknown>, A: Renderer) => {
     const components = { A, B: () => '[B]' }
@@ -167,9 +221,10 @@ describe('a prop that is not in the page is no tag', () => {
     ['alone', '<A/>', '<B/>', both, '<h1><B/></h1>'],
     ['in an element', '<A>x</A>', 'a <B>b</B>', both, '<h1>a <B>b</B></h1>x'],
     ['beside a tag in the children', '<A>x <B/></A>', '<B/>', both, '<h1><B/></h1>x [B]'],
-    ['with the text of the children', '<A><B/></A>', 'a <B/> ', both, '<h1>a <B/> </h1><B/>'],
-    ['trimmed', '<A><B/></A>', 'a <B/> ', (p) => `${p['t']}`.trim() + childrenOf(p), 'a <B/><B/>'],
+    ['with the text of the children', '<A><B/></A>', 'a <B/> ', both, '<h1>a <B/> </h1>[B]'],
+    ['trimmed', '<A><B/></A>', 'a <B/> ', (p) => `${p['t']}`.trim() + childrenOf(p), 'a <B/>[B]'],
     ['not returned', '<A><B/></A>', '<B/>', childrenOf, '[B]'],
+    ['the same as the children', '<A><B/></A>', '<B/>', both, '<h1><B/></h1><B/>'],
     [
       'escaped, beside children as HTML',
       '<A>*x* <B/></A>',
@@ -199,6 +254,8 @@ describe('a prop that is not in the page is no tag', () => {
     t['t'] = t
     Object.defineProperty(t, 'd', { enumerable: true, get: () => expect.unreachable() })
     expect(await given('<A/>', { t }, (p) => `${(p['t'] as typeof t)['a']}`)).toBe('<B/>')
+    const proxy = new Proxy({}, { ownKeys: () => expect.unreachable() })
+    expect(await given('<A/>', { p: proxy, t: '<B/>' }, both)).toBe('<h1><B/></h1>')
   })
 })
 
@@ -219,6 +276,10 @@ it.each([
   ['1. a\n\n   b\n   2. ', false],
   ['> a\n> - 2. ', false],
   ['- a\n2. ', true],
+  ['- > f\n> - 2. ', true],
+  ['> g\n- > f\n> 2. ', true],
+  ['- > f\n> > 2. ', true],
+  ['- a\n\n  > f\n> - 2. ', true],
   ['- - a\n  2. ', true],
   ['a\n- 1. ', true],
   ['a\n- * ', true],

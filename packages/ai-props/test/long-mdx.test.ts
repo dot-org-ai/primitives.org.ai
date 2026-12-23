@@ -182,6 +182,33 @@ it.each<[string, (length: number) => string, (props: Record<string, unknown>) =>
   await expectFast(label, LENGTH / 2, fill, (mdx) => renderMDXWithProps(mdx, {}, { components }))
 })
 
+it.each<[string, (length: number) => string, (length: number) => string]>([
+  ['the caller', (n) => '<A><B/> x</A>'.repeat(n / 13), (n) => '<B/> '.repeat(n / 5)],
+  [
+    'the page',
+    (n) => `<A t="${'<B/> '.repeat(n / 5)}" />${'<A><B/> x</A>'.repeat(n / 13)}`,
+    () => '',
+  ],
+])('looks for props of %s in many children in linear time', async (label, fill, fillProp) => {
+  const components = { A: (p: Record<string, unknown>) => `${p['children']}!`, B: () => '' }
+  await expectFast(
+    label,
+    LENGTH / 4,
+    (n) => ({ mdx: fill(n), t: fillProp(n) }),
+    ({ mdx, t }) => renderMDXWithProps(mdx, { A: { t } }, { components })
+  )
+})
+
+it('compares elements in each other in linear time', async () => {
+  const A = (p: Record<string, unknown>) => `*${String(p['children']).replace('`', '')}`
+  await expectFast(
+    'elements',
+    LENGTH / 4,
+    (n) => `<A>\`<B>\`${'<B>'.repeat(n / 8)}${'</B>'.repeat(n / 8)}</A>`,
+    (mdx) => renderMDXWithProps(mdx, {}, { components: { A, B: () => '' } })
+  )
+})
+
 it('renders many elements without an end in linear time', async () => {
   const render = (mdx: string) => renderMDXWithProps(mdx, {}, { components: { A: () => '' } })
   await expectFast('elements', LENGTH, (n) => '</A>'.repeat(n / 7) + '<A>'.repeat(n / 7), render)

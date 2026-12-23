@@ -31,7 +31,8 @@ import {
   createParseError,
 } from './mdx-utils.js'
 import { extractMetadata, findThrowInExpression } from './mdx-metadata.js'
-import { findStrings, maskCode } from './mdx-code.js'
+import { maskCode } from './mdx-code.js'
+import { findStrings } from './real-tags.js'
 import { removeStatements } from './mdx-statements.js'
 
 // Re-export types from mdx-types.ts
