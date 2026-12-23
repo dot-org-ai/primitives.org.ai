@@ -261,8 +261,8 @@ function dataToDefinition(data: StoredFunctionDefinition): FunctionDefinition {
   }
 }
 
-/** When clearAsync() gives up. A provider returns up to 1,000 functions for each round. */
-const MAX_CLEAR_ROUNDS = 10_000
+/** When clearAsync() gives up on a kind. A provider returns up to 1,000 functions for each round. */
+const MAX_CLEAR_ROUNDS = 1_000
 
 /**
  * Read every record, page by page. Without a limit, a provider returns the first 100 records only,
@@ -622,7 +622,8 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
    * Clear all functions (async version)
    *
    * Rejects when the provider does not delete a function, and when others keep adding functions so
-   * fast that there is no end.
+   * fast that there is no end. It still clears the other kinds of function then. With more than one
+   * error, it rejects with an `AggregateError`.
    */
   async clearAsync(): Promise<void> {
     await this.ensureInitialized()
@@ -630,8 +631,16 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
     this.functionCache.clear()
 
     // Delete all functions from storage
+    const errors: unknown[] = []
     for (const noun of Object.values(FUNCTION_NOUNS)) {
-      await this.clearNoun(noun)
+      await this.clearNoun(noun).catch((error: unknown) => errors.push(error))
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) {
+      const messages = errors.map((error) =>
+        error instanceof Error ? error.message : String(error)
+      )
+      throw new AggregateError(errors, `Could not clear all functions: ${messages.join('; ')}`)
     }
   }
 
@@ -642,7 +651,12 @@ export class DigitalObjectsFunctionRegistry implements FunctionRegistry {
       const page = await this.provider.list<StoredFunctionDefinition>(noun, { limit: 1000 })
       if (page.length === 0) return
       const next = page.filter(({ id }) => !deleted.has(id))
-      if (next.length === 0) throw new Error(`The provider did not delete ${page.length} ${noun}`)
+      if (next.length === 0) {
+        throw new Error(
+          `${page.length} ${noun} are still there: the provider did not delete them, or somebody ` +
+            'created them again'
+        )
+      }
       for (const { id } of next) {
         await this.provider.delete(id)
         deleted.add(id)
