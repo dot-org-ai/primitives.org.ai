@@ -30,7 +30,9 @@ export function unrelatesExactly(
       const unrelate = unrelateOf(source)
       const verb = `like${crypto.randomUUID()}`
       // More than a page of others comes first
-      for (let n = 0; n < 600; n++) await source.perform(verb, `u${n}`, 'b1')
+      const others = Array.from({ length: 600 }, (_, n) => `u${n}`)
+      while (others.length)
+        await Promise.all(others.splice(0, 50).map((id) => source.perform(verb, id, 'b1')))
       const pairs = [
         ['', 'b1'],
         ['', 'b1'],
