@@ -8,7 +8,7 @@
  * @packageDocumentation
  */
 
-import { printableError } from '@org.ai/types'
+import { printableValue } from '@org.ai/types'
 
 // =============================================================================
 // Logger Interface
@@ -86,8 +86,7 @@ export const noopLogger: Logger = {
 }
 
 /** The console prints every field of an error, and those of an HTTP client can hold secrets */
-const printable = (args: unknown[]) =>
-  args.map((arg) => (arg instanceof Error ? printableError(arg) : arg))
+const printable = (args: unknown[]) => args.map((arg) => printableValue(arg))
 
 /**
  * Create a console logger

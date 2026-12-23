@@ -28,7 +28,7 @@
  * @packageDocumentation
  */
 
-import { printableError } from '@org.ai/types'
+import { printableValue } from '@org.ai/types'
 
 // ============================================================================
 // Logger Interface
@@ -75,8 +75,7 @@ const LOG_LEVELS: Record<string, number> = {
 }
 
 /** The console prints every field of an error, and those of an HTTP client can hold secrets */
-const printable = (args: unknown[]) =>
-  args.map((arg) => (arg instanceof Error ? printableError(arg) : arg))
+const printable = (args: unknown[]) => args.map((arg) => printableValue(arg))
 
 /**
  * Default console-based logger. It prints only the name, message, stack, code, status and cause of an

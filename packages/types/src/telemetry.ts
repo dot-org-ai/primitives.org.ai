@@ -10,7 +10,7 @@
  * @packageDocumentation
  */
 
-import { printableFields, printableThrown, thrownMessage } from './thrown.js'
+import { printableThrown, printableValue, thrownMessage } from './thrown.js'
 
 // ============================================================================
 // W3C Trace Context Types
@@ -704,7 +704,10 @@ export function createConsoleLogger(name: string): Logger {
       timestamp: Date.now(),
       traceId: traceContext ? parseTraceparent(traceContext.traceparent)?.traceId : undefined,
       spanId: traceContext ? parseTraceparent(traceContext.traceparent)?.spanId : undefined,
-      attributes: printableFields({ ...contextAttributes, ...attributes }),
+      attributes: printableValue({ ...contextAttributes, ...attributes }) as Record<
+        string,
+        unknown
+      >,
       error,
     }
     return record
