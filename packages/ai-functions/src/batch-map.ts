@@ -31,7 +31,7 @@ import { getLogger } from './logger.js'
 import { createBatch, getBatchAdapter, type BatchItem, type BatchResult } from './batch-queue.js'
 import { generateObject, generateText } from './generate.js'
 import type { SimpleSchema } from './schema.js'
-import { assertFilled, createPlaceholder } from './prompt.js'
+import { assertFilled, createPlaceholder, promptText } from './prompt.js'
 
 // ============================================================================
 // Types
@@ -278,7 +278,7 @@ export class BatchMapPromise<T> implements PromiseLike<T[]> {
     }
     const text = op.source ? await op.source.fillPrompt() : op.prompt
     // Replaced by a function, because `$&` in a string has a meaning
-    const prompt = text.replace(op.itemPlaceholder, () => String(this._items[itemIndex]))
+    const prompt = text.replaceAll(op.itemPlaceholder, () => promptText(this._items[itemIndex]))
     assertFilled(prompt, op.system)
     return { prompt }
   }

@@ -37,11 +37,43 @@ export function fill(prompt: string, texts: ReadonlyMap<string, string>): string
   return prompt.replace(new RegExp(keys.join('|'), 'g'), (key) => texts.get(key)!)
 }
 
-/** A value as part of a prompt: objects and arrays as YAML on lines of their own */
+/** A field of an error, which may have a getter that throws itself */
+function errorField(error: object, field: 'name' | 'message'): string {
+  try {
+    const value = (error as Record<string, unknown>)[field]
+    return typeof value === 'string' ? value : ''
+  } catch {
+    return ''
+  }
+}
+
+/** The text that an object has of its own, such as a URL. Undefined if it has none. */
+function ownText(value: object): string | undefined {
+  if (Array.isArray(value)) return undefined
+  // Not String(error), nor its fields: those can hold secrets, such as the headers of a request
+  if (value instanceof Error || Object.prototype.toString.call(value) === '[object Error]') {
+    const parts = [errorField(value, 'name'), errorField(value, 'message')]
+    return parts.filter(Boolean).join(': ') || 'Error'
+  }
+  try {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString()
+    const text = String(value)
+    return text.startsWith('[object ') ? undefined : text
+  } catch {
+    // No prototype, or a toString() that throws
+    return undefined
+  }
+}
+
+/**
+ * A value as part of a prompt. An object with a text of its own is that text, also inside others.
+ * Arrays and other objects are YAML on lines of their own.
+ */
 export function promptText(value: unknown): string {
-  return typeof value === 'object' && value !== null
-    ? '\n' + stringify(value).trim()
-    : String(value)
+  if (typeof value !== 'object' || value === null) return String(value)
+  const inner = (_key: unknown, child: unknown): unknown =>
+    typeof child === 'object' && child !== null ? ownText(child) ?? child : child
+  return ownText(value) ?? '\n' + stringify(value, inner).trim()
 }
 
 /** An AIPromise, without an import of it, which would be circular */

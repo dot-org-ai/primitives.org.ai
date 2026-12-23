@@ -6,7 +6,8 @@ A field of an AI result works in the template of another function. `` ai`why ${b
 
 - **Values:** fields, fields of fields, items of a list, and objects or arrays with such values in them work in every function that takes a template, also with `stream()` and in `.map()`. `decide` takes them as options too. Several fields of one result need one call of the model.
 - **Schema:** `book.author.name` asks the model for an author with a name, and `ideas[0]` of `list` asks for a list. Before, the first asked for a text and the second for a field with the name "0".
-- **Objects and arrays** in a prompt are YAML. An object was `[object Object]`, and an array was its items with commas.
+- **Arrays and plain objects** in a prompt are YAML. A plain object was `[object Object]`, and an array was its items with commas. This is also so for the items of `.map()`.
+- **Objects with a text of their own**, such as a URL or an instance of a class with `toString()`, are still that text, now also inside an array or an object. A `Date` is its ISO text. An `Error` is only its name and message, whatever its `toString()` gives.
 - **`.map()`:** `do` and `decide` work in the callback. They gave no result.
 - **`stream()` of a field** gives that field.
 - **Memory:** a field that was read is freed after use. Each one stayed in memory, about 1.2 KB.
