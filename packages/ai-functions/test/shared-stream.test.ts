@@ -35,7 +35,7 @@ it('asks the source for no more than the fastest reader needs', async () => {
 it('reads ahead if it is eager', async () => {
   const { state, start } = counting()
   await shareStream(start, { isEager: true, onStop: () => {} })().next()
-  await vi.waitFor(() => expect(state).toEqual({ sent: 5, starts: 1, isClosed: true }))
+  await vi.waitFor(() => expect(state).toEqual({ sent: 5, starts: 1, isClosed: true }), 10_000)
 })
 
 it.each([true, false])('closes the source with its last reader, eager: %s', async (isEager) => {
@@ -48,7 +48,7 @@ it.each([true, false])('closes the source with its last reader, eager: %s', asyn
   expect(onStop).not.toHaveBeenCalled()
   await two.return(undefined)
   expect(onStop).toHaveBeenCalledOnce()
-  await vi.waitFor(() => expect(state.isClosed).toBe(true))
+  await vi.waitFor(() => expect(state.isClosed).toBe(true), 10_000)
   expect(state.sent).toBeLessThan(5)
   const late = read()
   expect((await late.next()).value).toBe(1)

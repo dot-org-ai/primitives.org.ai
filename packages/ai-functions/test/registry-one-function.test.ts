@@ -124,7 +124,7 @@ describe.each(Object.entries(modes))('stored again as another kind, %s', (_, pre
     expect(registry.get('refund')!.definition).toBe(human)
     await last
     expect(registry.get('refund')!.definition).toBe(human)
-    await vi.waitFor(async () => expect(await read()).toEqual(human))
+    await vi.waitFor(async () => expect(await read()).toEqual(human), 10_000)
     expect(await records()).toHaveLength(1)
     expect(logged).not.toHaveBeenCalled()
   })

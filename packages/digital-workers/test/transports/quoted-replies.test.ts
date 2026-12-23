@@ -9,6 +9,7 @@ import {
   generateApprovalEmail,
   type EmailMessage,
 } from '../../src/transports/email.js'
+import { expectFast } from '../support/speed.js'
 import { parseApprovalReply } from './verified.js'
 import { htmlToText } from '../../src/transports/email-reply.js'
 
@@ -752,14 +753,12 @@ describe('large bodies', () => {
     '&a',
     '&amp;amp;',
     '&ograve',
-  ])('stay fast when filled with %j', (part) => {
-    const filled = part.repeat(Math.ceil(190_000 / part.length))
-    const started = Date.now()
-    parse(filled)
-    parse(`On 1 ${filled}`)
-    parse(`Approved\n${filled}`)
-    parseHtml(filled)
-    expect(Date.now() - started).toBeLessThan(10_000)
+  ])('stay fast when filled with %j', async (part) => {
+    const fill = (length: number) => part.repeat(Math.ceil(length / part.length))
+    await expectFast('text', 190_000, fill, (filled) => parse(filled))
+    await expectFast('quote', 190_000, fill, (filled) => parse(`On 1 ${filled}`))
+    await expectFast('approval', 190_000, fill, (filled) => parse(`Approved\n${filled}`))
+    await expectFast('html', 190_000, fill, (filled) => parseHtml(filled))
   })
 })
 

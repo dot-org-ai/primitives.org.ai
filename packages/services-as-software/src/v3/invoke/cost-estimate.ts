@@ -25,8 +25,7 @@
  * tracking already happens at the {@link InvocationHandle} layer via
  * `cost-incurred` events.
  *
- * Returns USD as a `number` — sub-cent precision is preserved by the caller
- * via `usdToMicroCents` when settling into a {@link Money} amount. The
+ * Returns USD as a `number`, which `cost-incurred` events have as `costUsd`. The
  * signature is unchanged from the round-7/8 surface so callers in
  * `cascade-walker.ts` and `evaluator-panel.ts` need no churn.
  *
@@ -85,9 +84,7 @@ function warnUnknownModelOnce(model: string, assumed?: string): void {
  *     legacy round-7/8 behaviour for tool-only Code-step or smoke-test
  *     mocks that never round-tripped to a model).
  *
- * Returns USD as a `number`. The caller (`cascade-walker.ts`,
- * `evaluator-panel.ts`) converts to a `Money` micro-cents bigint via
- * `usdToMicroCents` at emission time.
+ * Returns USD as a `number`.
  *
  * Synchronous by design — runs inside the cascade walker's hot loop and
  * inside `evaluator-panel.run`'s `Promise.all`. A fresh `BudgetTracker` is

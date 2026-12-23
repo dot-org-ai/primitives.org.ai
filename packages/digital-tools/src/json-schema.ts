@@ -44,23 +44,39 @@ function parameterSchema({ schema, description }: ToolParameter, toolId: string)
 }
 
 /**
- * What a schema of an object says beside its properties. Nothing for a Zod schema: Zod drops unknown
+ * What a schema of an object says beside its properties and those of them that it requires. Of any
+ * other schema, only the definitions that it refers to. Nothing for a Zod schema: Zod drops unknown
  * properties, but its JSON Schema refuses them.
  */
 export function inputRules(schema: Schema, toolId: string): JSONSchema | undefined {
-  const {
-    type,
-    properties,
-    required: _required,
-    $schema: _version,
-    ...rules
-  } = toJSONSchema(schema, toolId)
-  const hasRules = type === 'object' && properties && Object.keys(rules).length > 0
-  return hasRules && !isZodSchema(schema) ? rules : undefined
+  if (isZodSchema(schema)) return undefined
+  const { type, properties, required = [], ...others } = toJSONSchema(schema, toolId)
+  // Any other schema becomes the parameter `input`. Its references start at the top of the whole.
+  // With an address of its own they start at the schema itself, so its definitions stay in it.
+  if (type !== 'object' || !properties) return '$id' in others ? undefined : definitionsOf(others)
+
+  const unknown = required.filter((name) => !Object.hasOwn(properties, name))
+  const rules = { ...others, ...(unknown.length > 0 && { required: unknown }) }
+  return Object.keys(rules).length > 0 ? rules : undefined
+}
+
+const DEFINITIONS = ['$defs', 'definitions']
+
+function definitionsOf(schema: JSONSchema): JSONSchema | undefined {
+  const found = Object.entries(schema).filter(([key]) => DEFINITIONS.includes(key))
+  return found.length > 0 ? Object.fromEntries(found) : undefined
+}
+
+/** The schema without the definitions that the whole has at its top */
+function withoutDefinitionsOf(whole: JSONSchema | undefined, schema: JSONSchema): JSONSchema {
+  const definitions: Record<string, unknown> = (whole && definitionsOf(whole)) ?? {}
+  return Object.fromEntries(
+    Object.entries(schema).filter(([key, value]) => !value || definitions[key] !== value)
+  )
 }
 
 /** Some model providers refuse a tool with one of these at the top of its input */
-const REFUSED_AT_TOP = ['anyOf', 'oneOf', 'allOf', 'not', 'enum', 'if', 'then', 'else']
+const REFUSED_AT_TOP = ['anyOf', 'oneOf', 'allOf', 'not', 'enum', 'const', 'if', 'then', 'else']
 
 /**
  * The input of a tool as the JSON Schema of an object, with all that the tool declares, for MCP.
@@ -73,9 +89,15 @@ export function fullInputSchema(
     ...tool.inputRules,
     type: 'object',
     properties: Object.fromEntries(
-      tool.parameters.map((parameter) => [parameter.name, parameterSchema(parameter, tool.id)])
+      tool.parameters.map((parameter) => [
+        parameter.name,
+        withoutDefinitionsOf(tool.inputRules, parameterSchema(parameter, tool.id)),
+      ])
     ),
-    required: tool.parameters.filter((p) => p.required).map((p) => p.name),
+    required: [
+      ...tool.parameters.filter((p) => p.required).map((p) => p.name),
+      ...(tool.inputRules?.required ?? []),
+    ],
   }
 }
 
@@ -88,8 +110,8 @@ export function fullInputSchema(
  *
  * A choice between whole inputs, such as an `anyOf` beside the properties, is left out, because some
  * providers refuse it. Say it in the description of the tool. So is what allows fields that are no
- * parameter, or can require them, such as `patternProperties` or a `$ref` beside the properties: `toolInputForModel()` of `ai-functions` drops these fields.
- * `toMCP()` keeps both.
+ * parameter, or can require them, such as `patternProperties` or a `$ref` beside the properties:
+ * `toolInputForModel()` of `ai-functions` drops these fields. `toMCP()` keeps both, and `$schema`.
  */
 export function toolInputSchema(
   tool: Pick<AnyTool, 'id' | 'parameters' | 'inputRules'>
@@ -114,13 +136,14 @@ export function toolInputSchema(
         (['dependentRequired', 'dependencies'].includes(key) && requiresOther(rule))
     )
     .map(([key]) => key)
-  return Object.fromEntries(
+  const input = Object.fromEntries(
     Object.entries(full).filter(([key, rule]) => {
-      if (key === 'patternProperties') return false
+      if (key === 'patternProperties' || key === '$schema') return false
       if (key === 'additionalProperties') return rule === false
       // It would forbid the fields that one of the rules left out declares
       if (key === 'unevaluatedProperties') return rule === false && refused.length === 0
       return !refused.includes(key)
     })
   )
+  return { ...input, required: full.required?.filter((name) => names.includes(name)) ?? [] }
 }

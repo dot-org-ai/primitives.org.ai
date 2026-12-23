@@ -16,7 +16,10 @@ const factories = Object.entries(providers)
   .filter(([name]) => /^create\w+Provider$/.test(name))
   .map(([name, create]) => {
     const info: ProviderInfo = (create as Factory)({}).info
-    const config = Object.fromEntries(info.requiredConfig.map((key) => [key, `test-${key}`]))
+    const keys = [...info.requiredConfig]
+    // Zendesk needs one of two kinds of credentials, so `requiredConfig` cannot name them
+    if (info.id === 'support.zendesk') keys.push('accessToken')
+    const config = Object.fromEntries(keys.map((key) => [key, `test-${key}`]))
     return { name, create: create as Factory, config }
   })
   .filter(({ config }) => Object.keys(config).length > 0)

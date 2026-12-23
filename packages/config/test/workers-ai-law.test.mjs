@@ -8,6 +8,27 @@ const root = new URL('../../../', import.meta.url)
 /** Models that Workers AI no longer runs. A request to one fails. */
 const gone = new Set(
   `
+  2025-09-18 in https://developers.cloudflare.com/workers-ai/changelog/
+  @hf/thebloke/zephyr-7b-beta-awq
+  @hf/thebloke/mistral-7b-instruct-v0.1-awq
+  @hf/thebloke/llama-2-13b-chat-awq
+  @hf/thebloke/openhermes-2.5-mistral-7b-awq
+  @hf/thebloke/neural-chat-7b-v3-1-awq
+  @hf/thebloke/llamaguard-7b-awq
+  @hf/thebloke/deepseek-coder-6.7b-base-awq
+  @hf/thebloke/deepseek-coder-6.7b-instruct-awq
+  @cf/deepseek-ai/deepseek-math-7b-instruct
+  @cf/openchat/openchat-3.5-0106
+  @cf/tiiuae/falcon-7b-instruct
+  @cf/thebloke/discolm-german-7b-v1-awq
+  @cf/qwen/qwen1.5-0.5b-chat
+  @cf/qwen/qwen1.5-1.8b-chat
+  @cf/qwen/qwen1.5-7b-chat-awq
+  @cf/qwen/qwen1.5-14b-chat-awq
+  @cf/tinyllama/tinyllama-1.1b-chat-v1.0
+  @hf/nexusflow/starling-lm-7b-beta
+  @cf/fblgit/una-cybertron-7b-v2-bf16
+
   https://developers.cloudflare.com/changelog/post/2026-05-08-planned-model-deprecations/
   @cf/moonshotai/kimi-k2.5
   @hf/meta-llama/meta-llama-3-8b-instruct
@@ -77,7 +98,9 @@ test('no file names a model that Workers AI no longer runs', () => {
   const own = 'packages/config/test/workers-ai-law.test.mjs'
   const found = files
     .split('\0')
-    .filter((file) => /\.([cm]?[jt]sx?|mdx?|jsonc?|toml|ya?ml)$/.test(file))
+    .filter((file) =>
+      /\.([cm]?[jt]sx?|mdx?|jsonc?|toml|ya?ml|html|sh|py|txt|astro|vue)$/.test(file)
+    )
     .filter((file) => file !== own && !exempt.test(file) && existsSync(new URL(file, root)))
     .flatMap((file) =>
       goneIn(readFileSync(new URL(file, root), 'utf8')).map((name) => `${file}: ${name}`)

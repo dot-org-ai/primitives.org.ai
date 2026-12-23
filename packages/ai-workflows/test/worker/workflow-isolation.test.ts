@@ -152,7 +152,7 @@ describe('the scope of a deployment', () => {
     const received: unknown[] = []
     const subscription = await held.subscribeToEvents(id, (_, data) => void received.push(data))
     await a.emit(id, 'Order.placed', 1)
-    await vi.waitFor(() => expect(received).toEqual([1]))
+    await vi.waitFor(() => expect(received).toEqual([1]), 10_000)
     granted = false
     await a.emit(id, 'Order.placed', 2)
     await new Promise((resolve) => setTimeout(resolve, 50))

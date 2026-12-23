@@ -80,7 +80,8 @@ function withoutLogins(text: string): string {
         text.startsWith(closing, at) &&
         AFTER_CLOSING.test(text.slice(at + closing.length, at + closing.length + 1))
       const word = text.slice(from, end)
-      let at = word.indexOf(closing)
+      // Not among quotes at the start: an address has a host
+      let at = word.indexOf(closing, Math.max(1, word.search(/[^"'`<>]|$/)))
       while (at >= 0 && !isClosing(from + at)) at = word.indexOf(closing, at + 1)
       if (at >= 0) end = from + at
       else goesOn = !isClosing(end) && /^\\+["'`]/.test(text.slice(end, end + 20))

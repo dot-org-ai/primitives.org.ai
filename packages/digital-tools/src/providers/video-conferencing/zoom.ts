@@ -177,13 +177,13 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
       id: meeting.id.toString(),
       topic: meeting.topic,
       ...(meeting.start_time && { startTime: new Date(meeting.start_time) }),
-      ...(meeting.duration !== undefined && { duration: meeting.duration }),
-      ...(meeting.timezone !== undefined && { timezone: meeting.timezone }),
-      ...(meeting.agenda !== undefined && { agenda: meeting.agenda }),
+      ...(meeting.duration != null && { duration: meeting.duration }),
+      ...(meeting.timezone != null && { timezone: meeting.timezone }),
+      ...(meeting.agenda != null && { agenda: meeting.agenda }),
       joinUrl: meeting.join_url,
       hostId: meeting.host_id,
       status: meeting.status as 'waiting' | 'started' | 'finished',
-      ...(meeting.password !== undefined && { password: meeting.password }),
+      ...(meeting.password != null && { password: meeting.password }),
       createdAt: new Date(meeting.created_at),
     }
   }
@@ -379,7 +379,7 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
         items: response.meetings.map(convertMeeting),
         total: response.total_records,
         hasMore: !!response.next_page_token,
-        ...(response.next_page_token !== undefined && { nextCursor: response.next_page_token }),
+        ...(response.next_page_token != null && { nextCursor: response.next_page_token }),
       }
     },
 
@@ -408,10 +408,10 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
           (p): ParticipantData => ({
             id: p.id,
             name: p.name,
-            ...(p.user_email !== undefined && { email: p.user_email }),
+            ...(p.user_email != null && { email: p.user_email }),
             joinTime: new Date(p.join_time),
             ...(p.leave_time && { leaveTime: new Date(p.leave_time) }),
-            ...(p.duration !== undefined && { duration: p.duration }),
+            ...(p.duration != null && { duration: p.duration }),
           })
         )
       } catch (error) {
@@ -439,7 +439,7 @@ export function createZoomProvider(config: ProviderConfig): VideoConferencingPro
                 ? 'transcript'
                 : 'video',
             url: r.download_url,
-            ...(r.file_size !== undefined && { size: r.file_size }),
+            ...(r.file_size != null && { size: r.file_size }),
             createdAt: new Date(r.recording_start),
           })
         )

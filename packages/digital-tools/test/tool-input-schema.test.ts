@@ -95,8 +95,53 @@ describe('what a schema says beside its properties', () => {
     expect(input).toMatchObject({ $defs: contact.$defs, additionalProperties: false })
     for (const choice of ['anyOf', 'oneOf', 'allOf', 'not'])
       expect(input).not.toHaveProperty(choice)
-    const choices = { oneOf: [{}], allOf: [{}], not: {}, enum: [{}] }
+    const choices = { oneOf: [{}], allOf: [{}], not: {}, enum: [{}], const: {} }
     expect(toolInputSchema(define({ ...contact, ...choices }))).toEqual(input)
+  })
+
+  it('keeps required names that are no property, and its version, for MCP only', () => {
+    const $schema = 'http://json-schema.org/draft-07/schema#'
+    const input = { ...contact, $schema, required: ['fax', 'email'] }
+    const { inputSchema } = toMCP(define(input))
+    expect(inputSchema).toMatchObject({ $schema, required: ['email', 'fax'] })
+    const service = new ToolServiceCore()
+    const mcpTool = { name: 'a.b', description: 'A', inputSchema }
+    const again = service.toMCP(service.fromMCP(mcpTool, async () => undefined))
+    expect(again.inputSchema).toEqual(inputSchema)
+    // A model could not give a field that it does not see
+    expect(toolInputSchema(define(input))).toMatchObject({ required: ['email'] })
+    expect(toolInputSchema(define(input))).not.toHaveProperty('$schema')
+  })
+
+  it.each(['$defs', 'definitions'])('keeps %s where the references point', (key) => {
+    const defs = { order: { type: 'object', properties: { id: { type: 'string' } } } }
+    const input = { $ref: `#/${key}/order`, [key]: defs }
+    const expected = {
+      type: 'object',
+      properties: { input: { $ref: input.$ref, description: 'Input value' } },
+      required: ['input'],
+      [key]: defs,
+    }
+    expect(toMCP(define(input)).inputSchema).toEqual(expected)
+    expect(toolInputSchema(define(input))).toEqual(expected)
+    // The parameter on its own is still complete
+    expect(define(input).parameters[0]!.schema).toEqual(input)
+  })
+
+  it('leaves the definitions of a schema with its own $id in it, where its references start', () => {
+    const Order = { type: 'object', properties: { id: { type: 'string' } } }
+    const input = {
+      $id: 'https://example.com/u',
+      anyOf: [{ $ref: '#/$defs/Order' }, { type: 'string' }],
+      $defs: { Order },
+    }
+    const expected = {
+      type: 'object',
+      properties: { input: { ...input, description: 'Input value' } },
+      required: ['input'],
+    }
+    expect(toMCP(define(input)).inputSchema).toEqual(expected)
+    expect(toolInputSchema(define(input))).toEqual(expected)
   })
 
   it('adds nothing for a Zod object', () => {

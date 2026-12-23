@@ -52,7 +52,12 @@ it('each provider asks only its own host', async () => {
   const asked: Record<string, string[]> = {}
   for (const { info, factory } of builtinProviders) {
     fetchMock.mockClear()
-    const config = Object.fromEntries(info.requiredConfig.map((name) => [name, 'made-up']))
+    // Zendesk takes this or an API key, so it requires neither
+    const names = [
+      ...info.requiredConfig,
+      ...(info.id === 'support.zendesk' ? ['accessToken'] : []),
+    ]
+    const config = Object.fromEntries(names.map((name) => [name, 'made-up']))
     const provider = await factory(config)
     await provider.initialize(config)
     await provider.healthCheck()
@@ -131,7 +136,7 @@ describe('a redirect of Shopify', () => {
     return provider
   }
 
-  // Also the calls that answer null or false when something is not found
+  // Also the calls that answer null for a missing record, or false for an error
   it.each<[string, (shop: Shopify) => Promise<unknown>]>([
     ['createProduct', (shop) => shop.createProduct({ title: 'a', price: 1 })],
     ['getProduct', (shop) => shop.getProduct('1')],
@@ -159,6 +164,17 @@ describe('a redirect of Shopify', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('to http on the same host is not blamed on shopDomain', async () => {
+    const shop = await redirected('http://old.myshopify.com/admin/x.json')
+    const error: Error = await shop.getProduct('1').then(
+      () => expect.fail('It was followed'),
+      (error) => error
+    )
+    expect(error.message).toContain('to http://old.myshopify.com')
+    expect(error.message).not.toMatch(/set shopDomain/i)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     [303, 'GET'],
     [307, 'POST'],
@@ -173,12 +189,17 @@ describe('a redirect of Shopify', () => {
   })
 })
 
-// Cal.com's API v1 takes the key only in the address, which some errors of fetch() quote
+// Cal.com's API v2 takes the key in a header, which an error of fetch() can quote
 describe('Cal.com', () => {
   const apiKey = 'made-up/key+1'
 
   it.each([
-    ['an error of fetch()', async (url: string) => Promise.reject(new TypeError(`Bad URL ${url}`))],
+    [
+      'an error of fetch()',
+      async (_url: string, init?: RequestInit) => {
+        throw new TypeError(`Bad header ${new Headers(init?.headers).get('authorization')}`)
+      },
+    ],
     [
       'an answer that repeats the key',
       async () => Response.json({ message: `No such key: ${apiKey}` }, { status: 401 }),
@@ -189,7 +210,7 @@ describe('Cal.com', () => {
     await provider.initialize({ apiKey })
     const { healthy, message } = await provider.healthCheck()
     expect(healthy).toBe(false)
-    expect(message).toMatch(/^(Bad URL|No such key)/)
+    expect(message).toMatch(/^(Bad header Bearer|Cal\.com: No such key)/)
     expect(message).not.toContain(apiKey)
     expect(message).not.toContain(encodeURIComponent(apiKey))
   })

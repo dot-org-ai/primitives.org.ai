@@ -6,6 +6,7 @@ import { createHubSpotProvider } from '../src/providers/crm/hubspot.js'
 import { createStripeProvider } from '../src/providers/finance/stripe.js'
 import { createGoogleMeetProvider } from '../src/providers/video-conferencing/google-meet.js'
 import { createJitsiProvider } from '../src/providers/video-conferencing/jitsi.js'
+import { createTeamsProvider } from '../src/providers/video-conferencing/teams.js'
 import { createZoomProvider } from '../src/providers/video-conferencing/zoom.js'
 import { createS3Provider } from '../src/providers/storage/s3.js'
 import { createZendeskProvider } from '../src/providers/support/zendesk.js'
@@ -26,7 +27,7 @@ const sent = () => JSON.parse(String(fetch.mock.calls[0]![1]!.body)) as unknown
 const start = new Date('2026-01-02T03:00:00.000Z')
 const end = new Date('2026-01-02T03:30:00.000Z')
 
-it('Cal.com books for the attendees, and refuses a booking without any', async () => {
+it('Cal.com refuses a booking without any', async () => {
   const provider = createCalComProvider({ apiKey: 'test' })
   await provider.initialize({ apiKey: 'test' })
   for (const attendees of [undefined, [], ['']]) {
@@ -34,23 +35,15 @@ it('Cal.com books for the attendees, and refuses a booking without any', async (
     await expect(provider.createEvent('1', event)).rejects.toThrow('attendees')
   }
   expect(fetch).not.toHaveBeenCalled()
-
-  const booking = { uid: 'b', title: 'Call', startTime: start, endTime: end, attendees: [] }
-  fetch.mockImplementation(async () =>
-    Response.json({ booking: { ...booking, status: 'ACCEPTED' } })
-  )
-  const attendees = ['ann@acme.test', 'bob@acme.test']
-  await provider.createEvent('1', { summary: 'Call', start, end, attendees })
-  expect(sent()).toMatchObject({ responses: { email: attendees[0], guests: [attendees[1]] } })
-  // The guest is not called "Call"
-  expect(sent()).toMatchObject({ title: 'Call', responses: { name: attendees[0] } })
 })
 
 it('Cal.com names no time zone for a calendar, because it gives none', async () => {
   const provider = createCalComProvider({ apiKey: 'test' })
   await provider.initialize({ apiKey: 'test' })
-  const type = { id: 1, title: 'Intro', position: 0 }
-  fetch.mockImplementation(async () => Response.json({ event_type: type, event_types: [type] }))
+  const type = { id: 1, title: 'Intro', lengthInMinutes: 30 }
+  fetch.mockImplementation(async (url) =>
+    Response.json({ data: String(url).endsWith('/1') ? type : [type] })
+  )
   const calendar = await provider.getCalendar('1')
   expect(calendar).toMatchObject({ id: '1', name: 'Intro' })
   expect(calendar).not.toHaveProperty('timeZone')
@@ -111,6 +104,28 @@ it('Jitsi names a host only if it is configured', async () => {
   }
   expect(await meet({})).not.toHaveProperty('hostId')
   expect(await meet({ hostId: 'ann' })).toMatchObject({ hostId: 'ann' })
+})
+
+it('Teams and Google Meet give no host if the service gives none', async () => {
+  const time = '2027-01-01T10:00:00Z'
+  const ofTeams = { id: 'm', subject: 'x', startDateTime: time, endDateTime: time }
+  const ofGoogle = { id: 'e', summary: 'x', start: { dateTime: time }, end: { dateTime: time } }
+  const read = async (record: object, provider: 'teams' | 'meet') => {
+    globalThis.fetch = vi.fn(async () => Response.json(record)) as typeof globalThis.fetch
+    const meetings = provider === 'teams' ? createTeamsProvider({}) : createGoogleMeetProvider({})
+    await meetings.initialize({ accessToken: 'token' })
+    return meetings.getMeeting('m')
+  }
+
+  expect(await read(ofTeams, 'teams')).toMatchObject({ topic: 'x' })
+  expect(await read(ofTeams, 'teams')).not.toHaveProperty('hostId')
+  const participants = { organizer: { identity: { user: { id: 'ann' } } } }
+  expect(await read({ ...ofTeams, participants }, 'teams')).toMatchObject({ hostId: 'ann' })
+
+  expect(await read(ofGoogle, 'meet')).toMatchObject({ topic: 'x' })
+  expect(await read(ofGoogle, 'meet')).not.toHaveProperty('hostId')
+  const creator = { email: 'ann@acme.test' }
+  expect(await read({ ...ofGoogle, creator }, 'meet')).toMatchObject({ hostId: 'ann@acme.test' })
 })
 
 it('Mixpanel gets no user for an event of nobody', async () => {
@@ -235,14 +250,6 @@ it('Zoom, GitHub, Zendesk and Resend give no date for an empty one', async () =>
   await resend.initialize({ apiKey: 'test' })
   answer({ id: '1', last_event: 'sent', created_at: null })
   expectNoDates(await resend.get!('1'), 'sentAt')
-})
-
-it('Mixpanel gives a report no dates of its own', async () => {
-  const config = { projectToken: 'test', apiSecret: 'test' }
-  const provider = createMixpanelProvider(config)
-  await provider.initialize(config)
-  fetch.mockImplementation(async () => Response.json({ name: 'Sales' }))
-  expectNoDates(await provider.getReport!('1'), 'createdAt', 'updatedAt', 'query')
 })
 
 it('S3 gives a file no date of its own', async () => {

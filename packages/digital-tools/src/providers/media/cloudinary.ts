@@ -236,9 +236,9 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
           format: data.format,
           bytes: data.bytes,
           createdAt: new Date(data.created_at),
-          ...(data.width !== undefined && { width: data.width }),
-          ...(data.height !== undefined && { height: data.height }),
-          ...(data.duration !== undefined && { duration: data.duration }),
+          ...(data.width != null && { width: data.width }),
+          ...(data.height != null && { height: data.height }),
+          ...(data.duration != null && { duration: data.duration }),
         }
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'Upload failed')
@@ -246,45 +246,29 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
     },
 
     async get(assetId: string): Promise<MediaAssetData | null> {
-      try {
-        // Try image first
-        const response = await fetch(`${getApiUrl()}/resources/image/upload/${assetId}`, {
+      // Try image first
+      const response = await fetch(`${getApiUrl()}/resources/image/upload/${assetId}`, {
+        method: 'GET',
+        headers: {
+          Authorization: getAuthHeader(),
+        },
+      })
+
+      if (response.status === 404) {
+        // Try video
+        const videoResponse = await fetch(`${getApiUrl()}/resources/video/upload/${assetId}`, {
           method: 'GET',
           headers: {
             Authorization: getAuthHeader(),
           },
         })
 
-        if (!response.ok) {
-          // Try video
-          const videoResponse = await fetch(`${getApiUrl()}/resources/video/upload/${assetId}`, {
-            method: 'GET',
-            headers: {
-              Authorization: getAuthHeader(),
-            },
-          })
-
-          if (!videoResponse.ok) {
-            return null
-          }
-
-          const data = (await videoResponse.json()) as CloudinaryResource
-          return {
-            id: data.public_id,
-            publicId: data.public_id,
-            url: data.url,
-            secureUrl: data.secure_url,
-            resourceType: data.resource_type as 'image' | 'video' | 'raw',
-            format: data.format,
-            bytes: data.bytes,
-            createdAt: new Date(data.created_at),
-            ...(data.width !== undefined && { width: data.width }),
-            ...(data.height !== undefined && { height: data.height }),
-            ...(data.duration !== undefined && { duration: data.duration }),
-          }
+        if (videoResponse.status === 404) return null
+        if (!videoResponse.ok) {
+          throw new Error(`Cloudinary API error: ${videoResponse.status}`)
         }
 
-        const data = (await response.json()) as CloudinaryResource
+        const data = (await videoResponse.json()) as CloudinaryResource
         return {
           id: data.public_id,
           publicId: data.public_id,
@@ -294,12 +278,29 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
           format: data.format,
           bytes: data.bytes,
           createdAt: new Date(data.created_at),
-          ...(data.width !== undefined && { width: data.width }),
-          ...(data.height !== undefined && { height: data.height }),
-          ...(data.duration !== undefined && { duration: data.duration }),
+          ...(data.width != null && { width: data.width }),
+          ...(data.height != null && { height: data.height }),
+          ...(data.duration != null && { duration: data.duration }),
         }
-      } catch {
-        return null
+      }
+
+      if (!response.ok) {
+        throw new Error(`Cloudinary API error: ${response.status}`)
+      }
+
+      const data = (await response.json()) as CloudinaryResource
+      return {
+        id: data.public_id,
+        publicId: data.public_id,
+        url: data.url,
+        secureUrl: data.secure_url,
+        resourceType: data.resource_type as 'image' | 'video' | 'raw',
+        format: data.format,
+        bytes: data.bytes,
+        createdAt: new Date(data.created_at),
+        ...(data.width != null && { width: data.width }),
+        ...(data.height != null && { height: data.height }),
+        ...(data.duration != null && { duration: data.duration }),
       }
     },
 
@@ -379,15 +380,15 @@ export function createCloudinaryProvider(config: ProviderConfig): MediaProvider 
           format: resource.format,
           bytes: resource.bytes,
           createdAt: new Date(resource.created_at),
-          ...(resource.width !== undefined && { width: resource.width }),
-          ...(resource.height !== undefined && { height: resource.height }),
-          ...(resource.duration !== undefined && { duration: resource.duration }),
+          ...(resource.width != null && { width: resource.width }),
+          ...(resource.height != null && { height: resource.height }),
+          ...(resource.duration != null && { duration: resource.duration }),
         }))
 
         return {
           items,
           hasMore: !!data.next_cursor,
-          ...(data.next_cursor !== undefined && { nextCursor: data.next_cursor }),
+          ...(data.next_cursor != null && { nextCursor: data.next_cursor }),
         }
       } catch (error) {
         throw new Error(error instanceof Error ? error.message : 'List failed')

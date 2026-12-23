@@ -879,3 +879,17 @@ it('/embeddings/generate keeps a good embedding and says what it could not embed
   )
   expect(await rows()).toMatchObject([{ vector: [1, 0, 0.1], source: 'ai' }])
 })
+
+it('sends no login of a URL to the AI binding, and stores it', async () => {
+  const sent: string[] = []
+  await bindAI(async (_, { text }) => {
+    sent.push(...text)
+    return { data: text.map(vectorOf) }
+  })
+  const title = 'pasta at https://ann:pw@acme.example/a'
+  await post('a', title)
+  expect(await idsOf(await search(title))).toEqual(['a'])
+  expect(sent.length).toBeGreaterThan(1)
+  for (const text of sent) expect(text).toContain('pasta at https://acme.example/a')
+  expect(await (await doRequest(stub, '/data/a')).json()).toMatchObject({ data: { title } })
+})

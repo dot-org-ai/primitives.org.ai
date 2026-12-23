@@ -209,6 +209,7 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
     const startTime = new Date(meeting.startDateTime)
     const endTime = new Date(meeting.endDateTime)
     const duration = Math.round((endTime.getTime() - startTime.getTime()) / 60000) // minutes
+    const hostId = meeting.participants?.organizer?.identity?.user?.id
 
     return {
       id: meeting.id,
@@ -216,7 +217,7 @@ export function createTeamsProvider(config: ProviderConfig): VideoConferencingPr
       startTime,
       duration,
       joinUrl: meeting.joinWebUrl || meeting.joinUrl || '',
-      hostId: meeting.participants?.organizer?.identity?.user?.id || '',
+      ...(hostId && { hostId }),
       status: 'waiting',
       createdAt: new Date(meeting.creationDateTime),
     }

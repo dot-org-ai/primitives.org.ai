@@ -156,7 +156,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       return {
         items,
         hasMore: !!result.data.nextPageToken,
-        ...(result.data.nextPageToken !== undefined && { nextCursor: result.data.nextPageToken }),
+        ...(result.data.nextPageToken != null && { nextCursor: result.data.nextPageToken }),
       }
     },
 
@@ -164,8 +164,9 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       calendarId ||= defaultCalendarId
       const result = await apiRequest<any>(`/calendars/${encodeURIComponent(calendarId)}`)
 
+      if (result.status === 404) return null
       if (!result.ok || !result.data) {
-        return null
+        throw new Error(`Google Calendar API error: ${result.error ?? 'the answer is empty'}`)
       }
 
       const cal = result.data
@@ -242,8 +243,9 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
         `/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`
       )
 
+      if (result.status === 404) return null
       if (!result.ok || !result.data) {
-        return null
+        throw new Error(`Google Calendar API error: ${result.error ?? 'the answer is empty'}`)
       }
 
       const evt = result.data
@@ -393,7 +395,7 @@ export function createGoogleCalendarProvider(config: ProviderConfig): CalendarPr
       return {
         items,
         hasMore: !!result.data.nextPageToken,
-        ...(result.data.nextPageToken !== undefined && { nextCursor: result.data.nextPageToken }),
+        ...(result.data.nextPageToken != null && { nextCursor: result.data.nextPageToken }),
       }
     },
 

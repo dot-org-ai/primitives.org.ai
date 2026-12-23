@@ -5,13 +5,12 @@ import {
   createEmailTransportWithProvider,
   generateApprovalEmail,
 } from '../../src/transports/email.js'
+import { expectFast } from '../support/speed.js'
 import { parseApprovalReply } from './verified.js'
 import { computeHmacSha256Hex, createSlackTransport } from '../../src/transports/slack.js'
 import { readApprovalDecision } from '../../src/utils/decision.js'
 
 const LENGTH = 200_000
-/** Normal input takes under 0.4 s here. CI machines are slower, and bad patterns take minutes. */
-const LIMIT_MS = 10_000
 vi.setConfig({ testTimeout: 120_000 })
 const PARTS = [
   ' ',
@@ -60,17 +59,9 @@ const FRAMES: Array<[before: string, after: string]> = [
   ['Approved\nFrom: ', '\nTo: Bob\nx'],
   ['Approved\nOn 1 ', ' wrote:\n> x'],
 ]
-const fill = (part: string, [before, after]: [string, string]) => {
-  const length = LENGTH - before.length - after.length
+const fill = (part: string, [before, after]: [string, string], whole: number) => {
+  const length = whole - before.length - after.length
   return before + part.repeat(Math.ceil(length / part.length)).slice(0, length) + after
-}
-
-/** Uses Date, because performance.now() stands still during synchronous code in workerd */
-function timed(label: string, run: () => unknown): void {
-  const started = Date.now()
-  run()
-  const elapsed = Date.now() - started
-  expect(elapsed, label).toBeLessThan(LIMIT_MS)
 }
 
 const sent = {
@@ -80,30 +71,34 @@ const sent = {
 const email = { from: 'Ann <ann@example.com>', to: '', subject: '' }
 
 describe.each(PARTS)('stays fast with %j repeated', (part) => {
-  it('in headers', () => {
+  it('in headers', async () => {
+    const text = 'Approved\n\nFrom: Bob\nTo: Ann\n\nPay'
     for (const frame of FRAMES) {
-      const text = 'Approved\n\nFrom: Bob\nTo: Ann\n\nPay'
-      const value = fill(part, frame)
-      timed(`From ${frame[0]}`, () =>
+      const fast = (label: string, read: (value: string) => unknown) =>
+        expectFast(`${label} ${frame[0]}`, LENGTH, (length) => fill(part, frame, length), read)
+      await fast('From', (value) =>
         parseApprovalReply({ ...email, from: `${value} <ann@example.com>`, text }, { sent })
       )
-      timed(`Subject ${frame[0]}`, () => parseApprovalReply({ ...email, subject: value, text }))
+      await fast('Subject', (value) => parseApprovalReply({ ...email, subject: value, text }))
       for (const key of ['from', 'to', 'replyTo', 'subject', 'text'] as const) {
-        timed(`sent ${key} ${frame[0]}`, () =>
+        await fast(`sent ${key}`, (value) =>
           parseApprovalReply({ ...email, text }, { sent: { ...sent, [key]: value } })
         )
       }
     }
   }, 120_000)
 
-  it('in bodies', () => {
+  it('in bodies', async () => {
     for (const frame of FRAMES) {
-      const value = fill(part, frame)
-      timed(`text ${frame[0]}`, () => parseApprovalReply({ ...email, text: value }, { sent }))
-      timed(`html ${frame[0]}`, () => parseApprovalReply({ ...email, html: value }, { sent }))
-      timed(`decision ${frame[0]}`, () => readApprovalDecision(value, value))
-      const html = `<p style="${value.replace(/"/g, '')}">x</p>`.slice(0, LENGTH)
-      timed(`style ${frame[0]}`, () => parseApprovalReply({ ...email, html }))
+      const fast = (label: string, read: (value: string) => unknown) =>
+        expectFast(`${label} ${frame[0]}`, LENGTH, (length) => fill(part, frame, length), read)
+      await fast('text', (value) => parseApprovalReply({ ...email, text: value }, { sent }))
+      await fast('html', (value) => parseApprovalReply({ ...email, html: value }, { sent }))
+      await fast('decision', (value) => readApprovalDecision(value, value))
+      await fast('style', (value) => {
+        const html = `<p style="${value.replace(/"/g, '')}">x</p>`.slice(0, LENGTH)
+        return parseApprovalReply({ ...email, html })
+      })
     }
   }, 120_000)
 
@@ -118,56 +113,92 @@ describe.each(PARTS)('stays fast with %j repeated', (part) => {
     const { requestId = '' } = await processor.submitRequest({ ...data, target: 'ann@example.com' })
     const timestamp = String(Math.floor(Date.now() / 1000))
     for (const frame of FRAMES) {
-      const value = fill(part, frame)
-      const body = `payload=${encodeURIComponent(
-        JSON.stringify({
-          type: 'block_actions',
-          user: { id: value },
-          actions: [{ type: 'button', action_id: value, value }],
+      const fast = <Input>(
+        label: string,
+        input: (value: string) => Promise<Input>,
+        read: (input: Input) => unknown
+      ) =>
+        expectFast(
+          `${label} ${frame[0]}`,
+          LENGTH,
+          (length) => input(fill(part, frame, length)),
+          async (given) => read(await given)
+        )
+      const asIs = async (value: string) => value
+      await fast('target', asIs, (value) => processor.submitRequest({ ...data, target: value }))
+      await fast('responder', asIs, (value) =>
+        processor.submitRequest({ ...data, target: 'a@b.co', responders: [value] })
+      )
+      await fast('reply', asIs, (value) =>
+        processor.handleWebhook('email', {
+          type: 'email_reply',
+          requestId,
+          from: value,
+          verifiedDomain: value,
         })
-      )}`
-      const signature = `v0=${await computeHmacSha256Hex(`v0:${timestamp}:${body}`, 's')}`
-      const headers = { 'x-slack-signature': signature, 'x-slack-request-timestamp': timestamp }
-      const calls: Array<[string, () => Promise<unknown>]> = [
-        ['target', () => processor.submitRequest({ ...data, target: value })],
-        [
-          'responder',
-          () => processor.submitRequest({ ...data, target: 'a@b.co', responders: [value] }),
-        ],
-        [
-          'reply',
-          () =>
-            processor.handleWebhook('email', {
-              type: 'email_reply',
-              requestId,
-              from: value,
-              verifiedDomain: value,
-            }),
-        ],
-        ['Slack', () => processor.handleSlackWebhook({ headers, body })],
-      ]
-      for (const [label, call] of calls) {
-        const started = Date.now()
-        await call()
-        expect(Date.now() - started, `${label} ${frame[0]}`).toBeLessThan(LIMIT_MS)
+      )
+      const signed = async (value: string) => {
+        const body = `payload=${encodeURIComponent(
+          JSON.stringify({
+            type: 'block_actions',
+            user: { id: value },
+            actions: [{ type: 'button', action_id: value, value }],
+          })
+        )}`
+        const signature = `v0=${await computeHmacSha256Hex(`v0:${timestamp}:${body}`, 's')}`
+        const headers = { 'x-slack-signature': signature, 'x-slack-request-timestamp': timestamp }
+        return { headers, body }
       }
+      await fast('Slack', signed, (request) => processor.handleSlackWebhook(request))
     }
   }, 120_000)
 })
 
-it('stays fast when many lines appear only in the HTML version', () => {
-  const lines = (word: string) => Array.from({ length: 12_000 }, (_, i) => `${word}${i}`)
-  const text = `Approved\n${'a'.repeat(150_000)}`
-  const html = `<p>Approved</p>${lines('aaab')
-    .map((line) => `<p>${line}`)
-    .join('')}`
-  timed('both', () => parseApprovalReply({ ...email, text, html }))
+it.each([
+  ' ',
+  '\t',
+  '\n',
+  '\r',
+  '\u00a0',
+  '\u2028',
+  '\u2029',
+  '\ufeff',
+  '\n ',
+  '\n>',
+  '\u2028>',
+  '> ',
+])('stays fast when the text has many %j and there is an HTML version', (part) =>
+  expectFast(
+    JSON.stringify(part),
+    LENGTH,
+    (length) => fill(part, ['Approved\n', ''], length),
+    (text) => parseApprovalReply({ ...email, text, html: '<p>Approved</p>' }, { sent })
+  )
+)
+
+it.each([
+  ['many', (index: number) => `<p>ab${index}`],
+  ['many equal', () => '<p>ab'],
+])('stays fast when %s lines appear only in the HTML version', async (_, line) => {
+  // Each of them nearly matches everywhere in the text
+  const fill = (length: number) => {
+    const lines = Array.from({ length: Math.floor(length / 11) }, (_, index) => line(index))
+    return {
+      text: `Approved\n${'a'.repeat(length - 10)}`,
+      html: `<p>Approved</p>${lines.join('')}`,
+    }
+  }
+  await expectFast('both', 200_000, fill, (reply) =>
+    expect(parseApprovalReply({ ...email, ...reply }).approved).toBe(true)
+  )
 })
 
-it('stays fast when the request nearly matches the reply', () => {
-  const request = `b ${'a '.repeat(45_000)}`
-  const text = `Approved\n----\n${'a '.repeat(99_000)}`
-  timed('near match', () =>
+it('stays fast when the request nearly matches the reply', async () => {
+  const fill = (count: number) => ({
+    request: `b ${'a '.repeat(count)}`,
+    text: `Approved\n----\n${'a '.repeat(count * 2.2)}`,
+  })
+  await expectFast('near match', 45_000, fill, ({ request, text }) =>
     parseApprovalReply({ ...email, text }, { sent: { text: request, subject: request } })
   )
 })

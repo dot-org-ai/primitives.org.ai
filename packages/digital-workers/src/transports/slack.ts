@@ -125,6 +125,9 @@ export interface SlackTransportConfig extends TransportConfig {
   logger?: Logger
 }
 
+/** How long one call waits in all, if Slack answers that there were too many */
+const MAX_WAIT_SECONDS = 30
+
 /**
  * Slack Block Kit block types
  */
@@ -769,8 +772,14 @@ export class SlackTransport {
    */
   getHandler(): TransportHandler {
     return async (payload: MessagePayload, _config: TransportConfig): Promise<DeliveryResult> => {
-      const targets = [...new Set(Array.isArray(payload.to) ? payload.to : [payload.to])]
-      if (targets.length === 0 || targets.some((target) => !target)) {
+      // `#general` and `general` are the same channel, and get the message once
+      const channels = new Map<string, string>()
+      for (const to of Array.isArray(payload.to) ? payload.to : [payload.to]) {
+        const channel = to?.replace(/^#/, '') ?? ''
+        if (!channels.has(channel)) channels.set(channel, to)
+      }
+      const targets = [...channels.values()]
+      if (targets.length === 0 || channels.has('')) {
         return {
           success: false,
           transport: 'slack',
@@ -1116,14 +1125,31 @@ export class SlackTransport {
     method: string,
     body: Record<string, unknown>
   ): Promise<T> {
-    const response = await fetch(`${this.apiBaseUrl}/${method}`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${this.config.botToken}`,
-        'Content-Type': 'application/json; charset=utf-8',
-      },
-      body: JSON.stringify(body),
-    })
+    const request = () =>
+      fetch(`${this.apiBaseUrl}/${method}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.config.botToken}`,
+          'Content-Type': 'application/json; charset=utf-8',
+        },
+        body: JSON.stringify(body),
+      })
+
+    let response = await request()
+    let waited = 0
+    // Slack did nothing with a request that it refused with 429
+    while (response.status === 429) {
+      const seconds = Number(response.headers.get('Retry-After'))
+      if (!(seconds > 0)) break
+      waited += seconds
+      if (waited > MAX_WAIT_SECONDS) {
+        throw new Error(
+          `Slack API error: 429 ${response.statusText}. Slack asks to wait ${seconds} seconds.`
+        )
+      }
+      await new Promise((resolve) => setTimeout(resolve, seconds * 1000))
+      response = await request()
+    }
 
     if (!response.ok) {
       throw new Error(`Slack API error: ${response.status} ${response.statusText}`)

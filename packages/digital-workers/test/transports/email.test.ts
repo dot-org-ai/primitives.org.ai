@@ -687,6 +687,52 @@ describe('EmailTransport', () => {
 
       expect(result.metadata?.requestId).toMatch(/^apr_/)
     })
+
+    it.each(['notification', 'question', 'approval'] as const)(
+      'answers to the email of the threadId, with a %s',
+      async (type) => {
+        const message = { to: 'ann@example.com', body: 'Hello', type }
+        const threadId = '<CAF1+x@mail.example.com>'
+        await transport.createHandler()({ ...message, threadId }, { transport: 'email' })
+
+        expect(mockProvider.send).toHaveBeenCalledWith(
+          expect.objectContaining({
+            headers: expect.objectContaining({ 'In-Reply-To': threadId, References: threadId }),
+          })
+        )
+      }
+    )
+
+    it.each(['question', 'approval'] as const)(
+      'starts a thread for the %s of a request, whose ID is no email',
+      async (type) => {
+        const payload = { to: 'ann@example.com', body: 'Hello', type, threadId: 'req_1' }
+        const metadata = { requestId: 'req_1' }
+        const result = await transport.createHandler()(
+          { ...payload, metadata },
+          { transport: 'email' }
+        )
+
+        expect(result.success).toBe(true)
+        const { headers } = vi.mocked(mockProvider.send).mock.calls[0]![0]
+        expect(headers ?? {}).not.toHaveProperty('In-Reply-To')
+      }
+    )
+
+    it.each(['1700000000.000100', '<a@b>\r\nBcc: <eve@example.com>', ''])(
+      'does not send if the threadId is not the Message-ID of an email: %j',
+      async (threadId) => {
+        const message = { to: 'ann@example.com', body: 'Hello', type: 'notification' as const }
+        const result = await transport.createHandler()(
+          { ...message, threadId },
+          { transport: 'email' }
+        )
+
+        expect(result).toMatchObject({ success: false, transport: 'email' })
+        expect(result.error).toContain('is not the Message-ID of an email')
+        expect(mockProvider.send).not.toHaveBeenCalled()
+      }
+    )
   })
 
   describe('register', () => {
