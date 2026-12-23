@@ -6,4 +6,4 @@
 
 **Warnings and errors now go to the console by default**, as in `ai-functions` and `ai-workflows`. Nobody saw them before. `info` and `debug` stay silent. To log nothing, call `setLogger(null)`.
 
-The warning that a record has no embedding names the type and the error, and no longer the ID of the record.
+Warnings about records without an embedding name the type and the error, and no longer the ID of a record. This also holds for `DatabaseDO`.
